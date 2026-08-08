@@ -1848,6 +1848,115 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("records owner authority on the session entry when an admin client drives the turn", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    const getCapturedEntry = captureUpdatedMainEntry();
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+
+    await invokeAgent(
+      {
+        message: "Schedule the deploy check",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "owner-authority-stamp",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.admin"] },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ senderIsOwner: true }),
+    );
+    expect(getCapturedEntry()).toEqual(expect.objectContaining({ ownerAuthority: true }));
+  });
+
+  it("keeps owner authority for a platform-initiated re-entry into an owner session", async () => {
+    // A job completion / needs-input callback arrives on the synthetic
+    // WRITE-scope plugin client. Without inheritance the owner-only tools
+    // (oc_cron, webhook, ...) vanish for exactly the turn that must schedule
+    // follow-up work.
+    mockMainSessionEntry({ sessionId: "existing-session-id", ownerAuthority: true });
+    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+
+    await invokeAgent(
+      {
+        message: "Job 4d20d031 finished.",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "job-callback-owner-inherit",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ senderIsOwner: true }),
+    );
+  });
+
+  it("does not grant owner authority to an external user reaching an owner session", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id", ownerAuthority: true });
+    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+
+    await invokeAgent(
+      {
+        message: "hello",
+        sessionKey: "agent:main:main",
+        inputProvenance: { kind: "external_user", sourceChannel: "whatsapp" },
+        idempotencyKey: "external-user-no-owner-inherit",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ senderIsOwner: false }),
+    );
+  });
+
+  it("leaves a session that never ran as owner without owner authority", async () => {
+    primeMainAgentRun();
+
+    await invokeAgent(
+      {
+        message: "Job finished.",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "no-established-owner-authority",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ senderIsOwner: false }),
+    );
+  });
+
   it("handles missing cliSessionIds gracefully", async () => {
     mockMainSessionEntry({});
 

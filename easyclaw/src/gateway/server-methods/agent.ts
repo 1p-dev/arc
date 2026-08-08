@@ -447,9 +447,15 @@ export const agentHandlers: GatewayRequestHandlers = {
       return;
     }
     const inputSystemEntry = request.inputSystemEntry ?? request.inputSystemEntries?.at(-1);
-    const senderIsOwner =
+    const clientSenderIsOwner =
       resolveSenderIsOwnerFromClient(client) ||
       (inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner");
+    // Effective owner authority for this run. Platform-initiated turns (job
+    // completion callbacks, needs-input prompts, announce turns) re-enter an
+    // existing session on a synthetic WRITE-scope client, so the client check
+    // alone would strip the owner-only tools mid-conversation. Resolved against
+    // the session's established authority once the entry is loaded below.
+    let senderIsOwner = clientSenderIsOwner;
     const allowModelOverride = resolveAllowModelOverrideFromClient(client);
     const allowInternalSystemEntry = resolveAllowInternalSystemEntryFromClient(client);
     const canResetSession = resolveCanResetSessionFromClient(client);
@@ -810,6 +816,18 @@ export const agentHandlers: GatewayRequestHandlers = {
       resolvedGroupId = resolvedGroupId || inheritedGroup?.groupId;
       resolvedGroupChannel = resolvedGroupChannel || inheritedGroup?.groupChannel;
       resolvedGroupSpace = resolvedGroupSpace || inheritedGroup?.groupSpace;
+      // A session that has run under owner authority keeps it for platform-initiated
+      // re-entries, so a job callback or needs-input turn can still reach `oc_cron`
+      // and friends -- which `nano-follow-through` requires of every agent. An
+      // external user reaching the same session never inherits: their run carries
+      // external_user provenance and stays on the client's own authority.
+      if (
+        !clientSenderIsOwner &&
+        entry?.ownerAuthority === true &&
+        inputProvenance?.kind !== "external_user"
+      ) {
+        senderIsOwner = true;
+      }
       const deliveryFields = normalizeSessionDeliveryFields(entry);
       const nextEntryPatch: SessionEntry = {
         sessionId,
@@ -828,6 +846,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         modelOverride: entry?.modelOverride,
         providerOverride: entry?.providerOverride,
         label: labelValue,
+        ownerAuthority: clientSenderIsOwner ? true : entry?.ownerAuthority,
         spawnedBy: spawnedByValue,
         spawnedWorkspaceDir: entry?.spawnedWorkspaceDir,
         spawnDepth: entry?.spawnDepth,

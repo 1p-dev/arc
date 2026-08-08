@@ -85,6 +85,17 @@ export type SessionEntry = {
   easySessionVersion?: number;
   updatedAt: number;
   sessionFile?: string;
+  /**
+   * True once this session has run under owner authority (an admin-scoped
+   * client drove a turn). Platform-initiated re-entries into the same session
+   * -- job completion callbacks, needs-input prompts, announce turns -- arrive
+   * on a synthetic WRITE-scope client, so without this the owner-only tool set
+   * (`oc_cron`, `webhook`, `gateway`, ...) would silently disappear for exactly
+   * the turns that need to schedule follow-up work. Only ever consulted for
+   * runs that are not external-user provenance, so a non-owner reaching the
+   * session cannot inherit owner powers.
+   */
+  ownerAuthority?: boolean;
   /** Parent session key that spawned this session (used for sandbox session-tool scoping). */
   spawnedBy?: string;
   /** Workspace inherited by spawned sessions and reused on later turns for the same child session. */
