@@ -84,6 +84,7 @@ function appendRateLimitWindows(
       label: prefixWindowLabel(prefix, resolvePrimaryWindowLabel(windowHours)),
       usedPercent: clampPercent(primary.used_percent || 0),
       resetAt: primary.reset_at ? primary.reset_at * 1000 : undefined,
+      ...(prefix ? { accountWide: false } : {}),
     });
   }
 
@@ -98,6 +99,7 @@ function appendRateLimitWindows(
       label: prefixWindowLabel(prefix, label),
       usedPercent: clampPercent(secondary.used_percent || 0),
       resetAt: secondary.reset_at ? secondary.reset_at * 1000 : undefined,
+      ...(prefix ? { accountWide: false } : {}),
     });
   }
 }

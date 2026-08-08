@@ -116,6 +116,7 @@ describe("fetchCodexUsage", () => {
         label: "GPT-5.3-Codex-Spark · Week",
         usedPercent: 12,
         resetAt: 1_784_559_647_000,
+        accountWide: false,
       },
     ]);
   });
@@ -134,7 +135,12 @@ describe("fetchCodexUsage", () => {
 
     const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
     expect(result.windows).toEqual([
-      { label: "Code review · Day", usedPercent: 21, resetAt: undefined },
+      {
+        label: "Code review · Day",
+        usedPercent: 21,
+        resetAt: undefined,
+        accountWide: false,
+      },
     ]);
   });
 

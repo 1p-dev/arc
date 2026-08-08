@@ -4,6 +4,8 @@ export type UsageWindow = {
   label: string;
   usedPercent: number;
   resetAt?: number;
+  /** False when exhausting this model or feature meter does not block the account. */
+  accountWide?: boolean;
 };
 
 export type ProviderUsageRefreshIssue = {

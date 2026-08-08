@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { usageMeterStrategy } from "./usage-meter.js";
-import type { CooldownContext } from "../types.js";
 import type { ProviderUsageSnapshot, UsageWindow } from "../../../infra/provider-usage.types.js";
+import type { CooldownContext } from "../types.js";
+import { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } from "./usage-meter.js";
 
 const NOW = 1_700_000_000_000;
 const FIVE_H = NOW + 4 * 60 * 60_000;
@@ -62,12 +62,24 @@ describe("usageMeterStrategy", () => {
     ).toEqual({ until: FIVE_H, reason: "day-limit" });
   });
 
-  it("ignores maxed windows that have no reset time (e.g. per-model shares)", () => {
+  it("ignores maxed supplemental windows even when they have a reset time", () => {
     expect(
       usageMeterStrategy.evaluate(
-        ctx("anthropic", [{ label: "Opus", usedPercent: 100 }]),
+        ctx("anthropic", [
+          { label: "Fable 5", usedPercent: 100, resetAt: WEEK, accountWide: false },
+        ]),
       ),
     ).toBeNull();
+  });
+
+  it("does not let a full supplemental meter hide available account capacity", () => {
+    const usage = ctx("anthropic", [
+      { label: "5h", usedPercent: 20, resetAt: FIVE_H },
+      { label: "Week", usedPercent: 40, resetAt: WEEK },
+      { label: "Fable 5", usedPercent: 100, resetAt: WEEK, accountWide: false },
+    ]).usage!;
+
+    expect(usageSnapshotShowsAvailableCapacity(usage, NOW)).toBe(true);
   });
 
   it("ignores a maxed window whose reset is already in the past", () => {

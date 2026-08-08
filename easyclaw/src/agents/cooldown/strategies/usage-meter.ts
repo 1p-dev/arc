@@ -13,8 +13,10 @@ import type { CooldownContext, CooldownDecision, CooldownStrategy } from "../typ
  * cooldown; a 5-hour window gives a few hours. When more than one window is
  * maxed, the latest reset wins (you are blocked until the longest one lifts).
  *
- * Windows without a `resetAt` (e.g. Claude's per-model Sonnet/Opus shares) are
- * ignored: with no reset time we cannot bound a cooldown.
+ * Supplemental model or feature windows are ignored even when they expose a
+ * reset time: exhausting Fable 5, Spark, or code review still leaves the main
+ * account usable. Other windows without a `resetAt` are also ignored because
+ * their cooldown cannot be bounded.
  */
 
 /** Utilisation that counts as "over the limit". `usedPercent` is clamped 0..100. */
@@ -34,7 +36,8 @@ export function usageSnapshotShowsAvailableCapacity(
     return false;
   }
   const activeBoundedWindows = snapshot.windows.filter(
-    (window) => typeof window.resetAt === "number" && window.resetAt > now,
+    (window) =>
+      window.accountWide !== false && typeof window.resetAt === "number" && window.resetAt > now,
   );
   return (
     activeBoundedWindows.length > 0 &&
@@ -56,6 +59,9 @@ export const usageMeterStrategy: CooldownStrategy = {
     const windows = ctx.usage?.windows ?? [];
     let best: CooldownDecision | null = null;
     for (const window of windows) {
+      if (window.accountWide === false) {
+        continue;
+      }
       if (window.usedPercent < FULL_UTILIZATION) {
         continue;
       }

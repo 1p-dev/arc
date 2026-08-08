@@ -182,6 +182,37 @@ describe("reconcileProviderUsageCooldowns", () => {
     });
   });
 
+  it("does not cool a Claude account when only its Fable 5 allowance is full", async () => {
+    const profileId = "anthropic:default";
+    const store = makeStore();
+    store.profiles[profileId] = { type: "oauth", provider: "anthropic", expires: RESET };
+    store.usageStats![profileId] = {};
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+    const summary = makeSummary({
+      windows: [
+        { label: "5h", usedPercent: 20, resetAt: RESET },
+        { label: "Week", usedPercent: 80, resetAt: RESET + 60_000 },
+        {
+          label: "Fable 5",
+          usedPercent: 100,
+          resetAt: RESET + 60_000,
+          accountWide: false,
+        },
+      ],
+    });
+    summary.providers[0] = {
+      ...summary.providers[0]!,
+      provider: "anthropic",
+      displayName: "Claude",
+      profileId,
+    };
+
+    await reconcileProviderUsageCooldowns(summary, NOW);
+
+    expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+  });
+
   it("does not change cooldown state from a stale full meter", async () => {
     mocks.loadAuthProfileStoreForRuntime.mockReturnValue(makeStore({ [PROFILE_ID]: {} }));
 
