@@ -1,5 +1,6 @@
 import * as os from "node:os";
 import * as path from "node:path";
+import * as v8 from "node:v8";
 import type { OpenClawConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
@@ -81,6 +82,47 @@ export interface RecentPressurePeak {
   fraction: number | null;
 }
 
+/**
+ * The gateway's own process memory, split the way attribution actually needs.
+ * `topProcesses` already reports the gateway's RSS, but RSS alone cannot say
+ * whether a step is live JS, off-heap buffers, or V8/allocator reservation, and
+ * every consumer so far has had to guess. Two root causes were called wrong for
+ * exactly that reason (the boot-RSS step blamed on providers-store structures,
+ * then on the curated-models scrub; both were allocator high-water), which is
+ * why the rule is never to attribute an RSS step without the heapUsed split.
+ *
+ * How to read it: heapUsed is live JS, so `heapUsed` near `rss` means real
+ * retention and a heap snapshot will name the retainer. `heapUsed` far below
+ * `rss` means the memory is native, buffers, code or reservation, and a JS
+ * heap snapshot will not show it. `heapLimitBytes` is V8's ceiling for the old
+ * space: RSS approaching it points at heap sizing rather than a leak.
+ */
+export interface GatewayMemory {
+  rssBytes: number;
+  heapTotalBytes: number;
+  heapUsedBytes: number;
+  externalBytes: number;
+  arrayBuffersBytes: number;
+  /** V8's old-space ceiling: `--max-old-space-size`, or the Node default. */
+  heapLimitBytes: number;
+}
+
+/**
+ * Cheap enough for every tick: `process.memoryUsage()` reads /proc/self/statm
+ * on Linux and the V8 statistics call is in-process bookkeeping.
+ */
+export function readGatewayMemory(): GatewayMemory {
+  const usage = process.memoryUsage();
+  return {
+    rssBytes: usage.rss,
+    heapTotalBytes: usage.heapTotal,
+    heapUsedBytes: usage.heapUsed,
+    externalBytes: usage.external,
+    arrayBuffersBytes: usage.arrayBuffers,
+    heapLimitBytes: v8.getHeapStatistics().heap_size_limit,
+  };
+}
+
 export interface ResourceSnapshot {
   v: 1;
   atMs: number;
@@ -110,6 +152,12 @@ export interface ResourceSnapshot {
     queuedTasks: number;
   };
   topProcesses: ResourceProcess[];
+  /**
+   * The sampling process's own heap breakdown. Additive and optional: markers
+   * written by older gateways lack it, and absent means unknown. The sampler
+   * runs in the gateway, so in practice this is the gateway's own memory.
+   */
+  gateway?: GatewayMemory;
   /** Recent high-water evidence retained after the live state recovers. */
   recentPressurePeak?: RecentPressurePeak;
   projectedMsToLimit: number | null;
@@ -999,6 +1047,7 @@ export function startResourceMonitor(opts: {
           reader.listProcesses(512),
           getProcessSupervisor().listRecords(),
         ).slice(0, TOP_PROCESS_COUNT),
+        gateway: readGatewayMemory(),
         projectedMsToLimit: update.projectedMsToLimit,
         ...(recentPressurePeak ? { recentPressurePeak } : {}),
         ...(lastDisk ? { disk: lastDisk } : {}),

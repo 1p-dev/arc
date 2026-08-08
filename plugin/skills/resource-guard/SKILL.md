@@ -15,8 +15,28 @@ Everything on this instance -- every chat, job, and background process -- shares
 ## What's available
 
 - `oc_resource_status` -- the container's envelope: pressure state, used vs limit, top processes by memory, and disk usage per watched mount with a breakdown of what is taking the space. Your measurement and your verification. If it is missing on this build, read the cgroup directly with `exec` (`memory.current` vs `memory.max` under `/sys/fs/cgroup/...` from `/proc/self/cgroup`) and `df` for disk.
+- `gatewayMemory` inside that response -- Easy's own footprint, split into live JS heap versus off-heap, with `diagnosis` and its `shedableByAgent` flag. Read this before shedding anything; see the table below. On builds without it, `rssMiB` for the gateway in `topProcesses` is all you get, and you cannot tell retention from allocator growth: say so rather than guessing.
 - Ownership lookups: `process` (background exec sessions), `worker_list` + `job_list`/`job_status` (which job owns which worker), `oc_subagents` (live subagent runs). A process parented to the gateway that none of these claim is unowned.
 - Shedding levers: `job_cancel` (resumable later via `job_resume`), `worker_cancel` (cooperative), `oc_subagents` kill, `process` kill, or `exec` a targeted `kill <pid>` for an unowned process.
+
+## First decide whether shedding can help at all
+
+Before you cancel anything, read `gatewayMemory.diagnosis` in `oc_resource_status`. Shedding load only works when the memory belongs to work you can stop. When Easy itself holds it, cancelling jobs costs the user their work and frees nothing.
+
+`shedableByAgent: false` means stop here and report. The `verdict` tells you why:
+
+| Verdict | What it means | What to do |
+|---|---|---|
+| `healthy` | The gateway is a normal share of the instance. | Look at other processes; the gateway is not your problem. |
+| `js-heap` | Most of the resident memory is live JS objects, so something is genuinely retained. | Report it and ask an operator for `debug.heapsnapshot`. Shedding will not release retained objects. |
+| `native-arena` | The memory sits in the allocator's main arena, not the JS heap. | Report and escalate for a **full instance restart**. Nothing else reaches it. |
+| `native-other` | Off-heap: native allocations, buffers or code. | Report the split and escalate. A heap snapshot will not show this. |
+| `unknown` | No reading available. | Treat as unknown, never as healthy. |
+
+Two traps this table exists to prevent:
+
+- **A heap snapshot is not a default move.** When `heapUsedMiB` is small next to `rssMiB`, a snapshot shows a small tidy heap and reads as "no leak" while the instance is dying. Check the verdict first. Snapshots are also expensive: on an instance near its limit, writing one can trigger the very kill you are diagnosing.
+- **A gateway restart does not reclaim memory on a hosted instance.** It restarts in place, keeping the same process and the same allocated memory. Only a full instance stop/start replaces the process. Never tell a user a gateway restart will fix a memory problem.
 
 ## The way we do it
 
@@ -25,10 +45,22 @@ Everything on this instance -- every chat, job, and background process -- shares
 - **Smallest loss first.** Pause/cancel resumable jobs before cancelling workers, workers before killing subagents, and kill a raw process last -- that one loses its work outright.
 - **Re-measure after every action** and stop shedding as soon as the state drops below high. Do not start new work or spawn subagents while pressure is high or critical.
 - **Narrate as you act**: what you stopped, why it was chosen over the alternatives, what survives, and afterwards one summary with before/after numbers and what to restart later (staggered, not all at once).
-- **If nothing reducible is running** (the top consumer is the gateway itself), kill nothing: report the numbers and the largest consumers -- a restart decision belongs to the operator. If memory keeps climbing despite shedding, say a restart may be coming rather than letting it surprise anyone.
+- **If nothing reducible is running** (the top consumer is the gateway itself), kill nothing: report the numbers, the largest consumers and the `gatewayMemory.diagnosis` verdict -- the restart decision belongs to the operator, and per the table above it has to be a full instance restart. If memory keeps climbing despite shedding, say a restart may be coming rather than letting it surprise anyone.
+- **Orphaned browser processes are shedable and easy to miss.** Chromium left behind by a finished or cancelled browser job is owned by nothing, survives a gateway restart, and can hold a large share of the instance. If `topProcesses` shows `chrome`/`chromium` that no job, worker or subagent claims, that is reducible: kill it by pid and re-measure.
 
 ## Disk pressure
 
 Load `heal-diskspace` immediately. It owns the disk-specific health surface, the hard-safeguard operator gate, safe cleanup boundaries, and fresh measurement after every action.
 
 Do not begin disk inspection or apply this memory-shedding sequence first. When the low-disk safeguard is active, stop ordinary work and wait for the operator to choose the recovery chat exactly as `heal-diskspace` directs.
+
+## Where this sits
+
+| Neighbour | When it owns the problem instead |
+| --- | --- |
+| `heal-exec-reservation` | Exec admission is blocked but `execReservations` is non-zero: that is reservation cleanup, not pressure. Zero reservations with real pressure comes back here. |
+| `heal-diskspace` | The pressure is disk, not memory. It has its own operator gate; route immediately. |
+| `heal-troubleshooting` | The symptom is not yet known to be memory. Come here once restarts or memory refusals are in evidence. |
+| `bug-report` | The verdict is `js-heap`, `native-arena` or `native-other` and nothing on this instance is reducible. Capture the full `gatewayMemory` block, the pressure state and what was ruled out. |
+
+An unreducible verdict is a finished diagnosis, not a dead end. Report the numbers and hand over rather than shedding work to look busy.

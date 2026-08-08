@@ -14,7 +14,7 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | First response: UI, login, connection, missing feature, gateway or service | `heal-troubleshooting` |
 | Unclear fault or evidence gathering | `heal-scan-evidence` |
 | Critical disk space or disk safeguard | `heal-diskspace` |
-| Memory pressure or OOM risk | `resource-guard` |
+| Memory pressure, repeated OOM kills or Easy's own memory growing | `resource-guard` |
 | Protected exec reservation, stuck exec cancellation or process kill that does not settle | `heal-exec-reservation` |
 | Chat identity, transcript generations, sidebar or Trash semantics | `heal-chat-history` |
 | Lost chat, missing child, orphaned row, missing transcript or archive recovery | `heal-chat-recovery` |

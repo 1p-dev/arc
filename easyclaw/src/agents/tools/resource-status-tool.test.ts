@@ -11,6 +11,7 @@ import {
 import { buildResourceStatusPayload } from "./resource-status-tool.js";
 
 const GIB = 1024 ** 3;
+const MIB = 1024 ** 2;
 
 function snapshot(): ResourceSnapshot {
   return {
@@ -61,5 +62,105 @@ describe("resource status protected exec diagnostics", () => {
     expect(payload.execReservations.note).toContain("later zero");
     expect(payload.execReservations.reservations[0]?.owner).toEqual({ agentId: "worker" });
     expect(JSON.stringify(payload.execReservations)).not.toContain("command");
+  });
+});
+
+type GatewayMemoryPayload = {
+  rssMiB: number;
+  heapUsedMiB: number;
+  heapLimitMiB: number;
+  percentOfContainerLimit: number | null;
+  note?: string;
+};
+
+function withGateway(gateway: Partial<ResourceSnapshot["gateway"]> = {}): ResourceSnapshot {
+  return {
+    ...snapshot(),
+    gateway: {
+      rssBytes: 2210 * MIB,
+      heapTotalBytes: 400 * MIB,
+      heapUsedBytes: 300 * MIB,
+      externalBytes: 40 * MIB,
+      arrayBuffersBytes: 10 * MIB,
+      heapLimitBytes: 4096 * MIB,
+      ...gateway,
+    },
+  };
+}
+
+function readGatewayMemoryPayload(): GatewayMemoryPayload | undefined {
+  return (buildResourceStatusPayload(Date.now()) as { gatewayMemory?: GatewayMemoryPayload })
+    .gatewayMemory;
+}
+
+describe("resource status gateway memory attribution", () => {
+  it("reports the heap split against the container limit", () => {
+    setResourceMonitorSnapshotForTests(withGateway());
+
+    const gatewayMemory = readGatewayMemoryPayload();
+    expect(gatewayMemory).toMatchObject({
+      rssMiB: 2210,
+      heapUsedMiB: 300,
+      heapLimitMiB: 4096,
+      // 2210 of a 4 GiB container: the gateway alone is over half the envelope.
+      percentOfContainerLimit: 54,
+    });
+  });
+
+  it("calls a low live-heap share off-heap rather than retention", () => {
+    setResourceMonitorSnapshotForTests(withGateway());
+
+    expect(readGatewayMemoryPayload()?.note).toContain("outside the live JS heap");
+  });
+
+  it("names a heap snapshot as the next step when live JS dominates", () => {
+    setResourceMonitorSnapshotForTests(
+      withGateway({ heapUsedBytes: 1800 * MIB, heapTotalBytes: 2000 * MIB }),
+    );
+
+    const note = readGatewayMemoryPayload()?.note ?? "";
+    expect(note).toContain("live JS objects");
+    expect(note).toContain("debug.heapsnapshot");
+  });
+
+  it("points at heap sizing when resident memory nears V8's ceiling", () => {
+    setResourceMonitorSnapshotForTests(withGateway({ heapLimitBytes: 2400 * MIB }));
+
+    expect(readGatewayMemoryPayload()?.note).toContain("heap ceiling");
+  });
+
+  it("omits the section for snapshots written before the field existed", () => {
+    setResourceMonitorSnapshotForTests(snapshot());
+
+    expect(readGatewayMemoryPayload()).toBeUndefined();
+  });
+
+  it("tells the caller that shedding agent work cannot reclaim Easy's own memory", () => {
+    const base = withGateway();
+    setResourceMonitorSnapshotForTests({
+      ...base,
+      state: "high",
+      topProcesses: [{ pid: process.pid, ppid: 1, name: "easy-gateway", rssBytes: 2210 * MIB }],
+    });
+
+    const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string })
+      .recommendation;
+    expect(recommendation).toContain("Easy itself");
+    expect(recommendation).toContain("will not reclaim it");
+  });
+
+  it("still blames the workload when the largest consumer is not the gateway", () => {
+    setResourceMonitorSnapshotForTests({
+      ...withGateway(),
+      state: "high",
+      topProcesses: [
+        { pid: process.pid + 1, ppid: process.pid, name: "chrome", rssBytes: 1900 * MIB },
+      ],
+    });
+
+    const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string })
+      .recommendation;
+    expect(recommendation).toContain("chrome");
+    expect(recommendation).not.toContain("Easy itself");
   });
 });

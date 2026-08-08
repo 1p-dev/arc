@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vitest";
 import type { RunRecord } from "../process/supervisor/types.js";
-import { attributeProcessesToRuns, updateRecentPressurePeak } from "./resource-monitor.js";
+import {
+  attributeProcessesToRuns,
+  readGatewayMemory,
+  updateRecentPressurePeak,
+} from "./resource-monitor.js";
+
+describe("gateway memory reading", () => {
+  it("splits resident memory into heap, off-heap and V8's ceiling", () => {
+    const gateway = readGatewayMemory();
+
+    for (const value of Object.values(gateway)) {
+      expect(value).toBeTypeOf("number");
+      expect(Number.isFinite(value)).toBe(true);
+      expect(value).toBeGreaterThan(0);
+    }
+    // The invariants that make the split readable: live JS cannot exceed the
+    // heap it lives in, and V8's ceiling bounds that heap.
+    expect(gateway.heapUsedBytes).toBeLessThanOrEqual(gateway.heapTotalBytes);
+    expect(gateway.heapTotalBytes).toBeLessThanOrEqual(gateway.heapLimitBytes);
+  });
+});
 
 describe("recent pressure peak", () => {
   it("survives a calmer final sample and expires after ten minutes", () => {

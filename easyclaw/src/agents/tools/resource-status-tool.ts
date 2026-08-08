@@ -8,6 +8,11 @@ import {
   requestResourceDiskRefresh,
   type ResourceSnapshot,
 } from "../../infra/resource-monitor.js";
+import {
+  diagnoseGatewayMemory,
+  readNativeMemoryBreakdown,
+  type NativeMemoryBreakdown,
+} from "../../infra/resource-native-memory.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult } from "./common.js";
 
@@ -55,11 +60,94 @@ function execReservationPayload(nowMs: number) {
   };
 }
 
+/**
+ * The gateway's own footprint, with the interpretation attached. RSS alone has
+ * twice driven a wrong root cause here, so the payload states which way to read
+ * the split rather than leaving the caller to guess from numbers.
+ */
+function gatewayMemoryPayload(
+  snapshot: ResourceSnapshot,
+  readNative: () => NativeMemoryBreakdown | null = readNativeMemoryBreakdown,
+) {
+  const gateway = snapshot.gateway;
+  if (!gateway) {
+    return undefined;
+  }
+  // Read smaps only when it would change the answer: once off-heap dominates,
+  // the arena figure decides between "retention a snapshot can name" and
+  // "allocator high-water nothing can reach". Gating on pressure state instead
+  // would miss the early ratchet, which runs for hours while state is still ok.
+  const offHeapBytes = Math.max(
+    0,
+    gateway.rssBytes - gateway.heapTotalBytes - gateway.externalBytes,
+  );
+  const offHeapDominates = gateway.rssBytes > 0 && offHeapBytes / gateway.rssBytes >= 0.5;
+  const native = offHeapDominates || snapshot.state !== "ok" ? readNative() : null;
+  const liveShare = gateway.rssBytes > 0 ? gateway.heapUsedBytes / gateway.rssBytes : null;
+  const nearHeapLimit =
+    gateway.heapLimitBytes > 0 && gateway.rssBytes / gateway.heapLimitBytes >= 0.85;
+  const notes: string[] = [];
+  if (liveShare !== null && liveShare >= 0.6) {
+    notes.push(
+      "Most of this is live JS objects, so it is retention: debug.heapsnapshot will name the retainer.",
+    );
+  } else if (liveShare !== null) {
+    notes.push(
+      "Most of this sits outside the live JS heap (native, buffers, code or V8/allocator " +
+        "reservation), so a JS heap snapshot will not show it.",
+    );
+  }
+  if (nearHeapLimit) {
+    notes.push(
+      "Resident memory is close to V8's heap ceiling, which points at heap sizing rather than a leak.",
+    );
+  }
+  const diagnosis = diagnoseGatewayMemory({
+    gateway,
+    native,
+    containerLimitBytes: snapshot.memory.limitBytes,
+  });
+  return {
+    diagnosis: {
+      verdict: diagnosis.verdict,
+      headline: diagnosis.headline,
+      nextStep: diagnosis.nextStep,
+      shedableByAgent: diagnosis.shedableByAgent,
+    },
+    native: native
+      ? {
+          mainArenaMiB: mib(native.mainArenaBytes),
+          largestAnonRegionMiB: mib(native.largestAnonBytes),
+          totalAnonMiB: mib(native.totalAnonBytes),
+          largeAnonRegions: native.largeAnonRegions,
+        }
+      : undefined,
+    rssMiB: mib(gateway.rssBytes),
+    heapUsedMiB: mib(gateway.heapUsedBytes),
+    heapTotalMiB: mib(gateway.heapTotalBytes),
+    externalMiB: mib(gateway.externalBytes),
+    arrayBuffersMiB: mib(gateway.arrayBuffersBytes),
+    heapLimitMiB: mib(gateway.heapLimitBytes),
+    percentOfContainerLimit:
+      typeof snapshot.memory.limitBytes === "number" && snapshot.memory.limitBytes > 0
+        ? Math.round((gateway.rssBytes / snapshot.memory.limitBytes) * 100)
+        : null,
+    note: notes.join(" ") || undefined,
+  };
+}
+
 function recommendationFor(snapshot: ResourceSnapshot): string {
   const top = snapshot.topProcesses[0];
-  const topNote = top
-    ? ` Largest consumer: ${top.name} (pid ${top.pid}, ${mib(top.rssBytes)} MiB).`
-    : "";
+  // When the gateway is itself the largest consumer, "stop the heaviest
+  // process" is not an action any agent can take, and shedding agent work will
+  // not recover the memory. Say so instead of implying the workload is at fault.
+  const topNote = !top
+    ? ""
+    : top.pid === process.pid
+      ? ` Largest consumer: ${top.name} (pid ${top.pid}, ${mib(top.rssBytes)} MiB) — that is Easy` +
+        " itself, so shedding agent work will not reclaim it. See gatewayMemory, and report it" +
+        " rather than retrying."
+      : ` Largest consumer: ${top.name} (pid ${top.pid}, ${mib(top.rssBytes)} MiB).`;
   switch (snapshot.state) {
     case "critical":
       return (
@@ -157,6 +245,7 @@ export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, u
       name: p.name,
       rssMiB: mib(p.rssBytes),
     })),
+    gatewayMemory: gatewayMemoryPayload(snapshot),
     disk: snapshot.disk
       ? {
           state: snapshot.disk.state,
@@ -195,7 +284,9 @@ export function createResourceStatusTool(): AnyAgentTool {
       "Read the container's current resource envelope: memory used vs the real container limit " +
       "(cgroup-aware), pressure state (ok/elevated/high/critical), CPU usage and throttling, activity " +
       "counters, the largest processes by memory, and disk usage on the watched mounts (with a " +
-      "breakdown of what is taking the space). Pass refresh=true to take a fresh disk reading after " +
+      "breakdown of what is taking the space), plus Easy's own memory split into live JS heap versus " +
+      "off-heap and reservation, so a large gateway footprint can be told apart from a heavy workload. " +
+      "Pass refresh=true to take a fresh disk reading after " +
       "cleanup; ordinary reads use the cached monitor value and are cheap. Check it before spawning " +
       "subagents, starting parallel jobs, or running memory-heavy commands (transcription, video, large " +
       "builds), and whenever the system warns about memory or disk pressure. Includes active protected " +
