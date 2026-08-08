@@ -58,3 +58,5 @@ disable-model-invocation: true
 - The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. Check the current model's available levels with `models({ action: "list", format: "full", search: "<your model id>" })`; ask the operator before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree.
 
 - If you see many gateway restarts in a session, and you're resuming, check if you might be the cause and stop your turn if that's the case. Otherwise a customer's tokens might be burnt away in loops.
+
+- NEVER supply an easy platform link to a user unless you have confirmed the path is correct. `web-ui-pages` is the skill you need. This mistake happens a lot and confuses users, be careful.
