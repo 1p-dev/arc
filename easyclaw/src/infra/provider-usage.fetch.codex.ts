@@ -67,6 +67,10 @@ function prefixWindowLabel(prefix: string | undefined, label: string): string {
   return prefix ? `${prefix} · ${label}` : label;
 }
 
+function isUnsupportedAdditionalRateLimit(name: string): boolean {
+  return /\bspark\b/i.test(name);
+}
+
 function appendRateLimitWindows(
   windows: UsageWindow[],
   rateLimit: CodexRateLimit | null | undefined,
@@ -142,7 +146,7 @@ export async function fetchCodexUsage(
   appendRateLimitWindows(windows, data.code_review_rate_limit, "Code review");
   for (const additional of data.additional_rate_limits ?? []) {
     const name = additional.limit_name?.trim();
-    if (name) {
+    if (name && !isUnsupportedAdditionalRateLimit(name)) {
       appendRateLimitWindows(windows, additional.rate_limit, name);
     }
   }

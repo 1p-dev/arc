@@ -80,7 +80,7 @@ describe("fetchCodexUsage", () => {
     ]);
   });
 
-  it("parses the current weekly window shape and named additional limits", async () => {
+  it("parses named additional limits and filters unsupported Spark meters", async () => {
     const mockFetch = createProviderUsageFetch(async () =>
       makeResponse(200, {
         rate_limit: {
@@ -105,6 +105,17 @@ describe("fetchCodexUsage", () => {
               secondary: null,
             },
           },
+          {
+            limit_name: "GPT-5.5-Codex",
+            rate_limit: {
+              primary: {
+                limit_window_seconds: 604_800,
+                used_percent: 24,
+                reset_at: 1_784_559_648,
+              },
+              secondary: null,
+            },
+          },
         ],
       }),
     );
@@ -113,9 +124,9 @@ describe("fetchCodexUsage", () => {
     expect(result.windows).toEqual([
       { label: "Week", usedPercent: 69, resetAt: 1_784_490_172_000 },
       {
-        label: "GPT-5.3-Codex-Spark · Week",
-        usedPercent: 12,
-        resetAt: 1_784_559_647_000,
+        label: "GPT-5.5-Codex · Week",
+        usedPercent: 24,
+        resetAt: 1_784_559_648_000,
         accountWide: false,
       },
     ]);
