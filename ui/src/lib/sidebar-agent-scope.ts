@@ -124,7 +124,8 @@ export function agentPagePathForSelection(pathname: string, agentId: string | nu
 }
 
 /** Canonical new-chat URL for the shared agent selector. */
-export function newChatPathForSelection(agentId: string): string {
+export function newChatPathForSelection(agentId: string | null): string {
+  if (agentId === null) return "/chat";
   const safeAgentId = canChatWithAgent(agentId) ? agentId : "main";
   return safeAgentId === "main" ? "/chat" : `/chat/${encodeURIComponent(safeAgentId)}`;
 }

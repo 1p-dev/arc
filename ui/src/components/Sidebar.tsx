@@ -1274,11 +1274,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     // (main canonicalises back to bare /chat there). Agent-detail pages mirror
     // the same selection into their route. With a session open, or on any
     // ordinary page, the pick only scopes this list and never tears down the
-    // current content. "All agents" (null) is otherwise a list filter only.
+    // current content. "All agents" clears an agent-specific blank-chat URL
+    // so that stale route intent cannot immediately select that agent again.
     const agentPagePath = agentPagePathForSelection(location.pathname, id);
     if (agentPagePath) {
       navigate(agentPagePath, { replace: true });
-    } else if (canChatWithAgent(id) && isNewChatPath(location.pathname)) {
+    } else if (isNewChatPath(location.pathname) && (id === null || canChatWithAgent(id))) {
       navigate(newChatPathForSelection(id), { replace: true });
     }
   }, [onPickerActivity, setSelectedAgentId, navigate, location.pathname]);

@@ -166,6 +166,10 @@ describe("agentPagePathForSelection", () => {
 });
 
 describe("newChatPathForSelection", () => {
+  it("clears an agent-specific route for the all-agents selection", () => {
+    expect(newChatPathForSelection(null)).toBe("/chat");
+  });
+
   it("uses the canonical bare route for main", () => {
     expect(newChatPathForSelection("main")).toBe("/chat");
   });
