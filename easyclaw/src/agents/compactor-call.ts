@@ -6,7 +6,11 @@ import type {
   ProviderHeaders,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { curatedTokenizerFamily } from "../catalog/curated-models.js";
+import {
+  clampEffortLevel,
+  curatedTokenizerFamily,
+  effortSpecForModel,
+} from "../catalog/curated-models.js";
 import { retryAsync } from "../infra/retry.js";
 import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
 import {
@@ -16,6 +20,30 @@ import {
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
+
+/**
+ * The cheapest reasoning this model will actually accept.
+ *
+ * Summarising needs no deep reasoning, so the compactor asks for the bottom of
+ * the ladder -- but "minimal" is not a universal rung. Sending it to a model
+ * whose catalogue row omits it is a hard 400 that kills the compaction before
+ * a single token is summarised: `openai-codex/gpt-5.6-luna` answers
+ * "Unsupported value: 'minimal' ... Supported values are: 'none', 'low',
+ * 'medium', 'high', 'xhigh', and 'max'". The catalogue already records each
+ * model's ladder, and `clampEffortLevel` already snaps onto it without
+ * silently disabling reasoning, so ask rather than assume.
+ *
+ * A model with no reasoning surface at all resolves to "off", which is correct
+ * rather than a fallback.
+ */
+export function resolveCompactorReasoningLevel(model: Model<Api>): string {
+  const spec = effortSpecForModel({
+    provider: model.provider,
+    id: model.id,
+    reasoning: model.reasoning,
+  });
+  return clampEffortLevel("minimal", spec);
+}
 
 export type EasyCompactorRequest = {
   systemPrompt: string;
@@ -175,7 +203,9 @@ export async function runEasyCompactorCall(params: {
           signal: params.signal,
           maxTokens: requestOutputLimitTokens, // secret-scan-ok -- provider output limit
           maxRetries: 0,
-          reasoning: "minimal",
+          reasoning: resolveCompactorReasoningLevel(
+            params.model,
+          ) as SimpleStreamOptions["reasoning"],
         }),
       {
         attempts: 3,
