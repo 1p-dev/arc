@@ -14,14 +14,10 @@ import {
   EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
   EASY_COMPACTION_HISTORY_TARGET_TOKENS,
   decodeEasyCompactionResponse,
-  extractCompactionReportCitations,
   parseProvisionalCompactionEntryMarkers,
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
   sanitizeCheckpointLocatorMetadata,
-  isFatalCheckpointStructureReason,
-  validateCheckpointStructure,
-  validateCompactionReport,
   type CompactionCoveredRange,
   type EasyCompactionPromptVariant,
 } from "./compaction-prompt.js";
@@ -300,79 +296,40 @@ async function runV2CompactorPass(params: {
 }
 
 /**
- * Validate one finished checkpoint against the source it claims to cover.
+ * Finish a checkpoint. There is no validation pass.
  *
- * Split out from the request path so it runs ONCE, on the single summary that
- * survives, against the WHOLE source -- regardless of how many passes produced
- * it. That is what lets the summariser divide the work without touching the
- * citation contract: a citation raised in any chunk still resolves, because the
- * marker index is built from the entire serialized conversation.
+ * Operator decision 2026-08-05, and it is the endpoint of a direction taken all
+ * that day: citation shape went first, then structure, then the rest. Every one
+ * of those guards was correct on the input it was given, and every one of them
+ * still cancelled real compactions over summaries a session could have used --
+ * a 7,423-character checkpoint discarded for missing headings, then three more
+ * discarded for citations the combine pass had mangled.
+ *
+ * The bar is now: did we get text. A summary the model did its best on beats a
+ * thread that cannot continue, and nothing here is load-bearing enough to be
+ * worth that trade.
+ *
+ * Sanitising STAYS, because it is cleaning rather than checking: operation
+ * nonces and locator markers are internal metadata, and stripping them is how
+ * we keep them out of durable content without needing to test for them.
  */
 function finaliseV2Checkpoint(params: {
   rawCheckpoint: string;
-  serializedConversation: string;
   expectedNonce: string;
-  previousSummary?: string;
 }): EasyCompactionArtifacts {
-  const checkpoint = sanitizeCheckpointLocatorMetadata(params.rawCheckpoint, params.expectedNonce);
-  if (checkpoint !== params.rawCheckpoint) {
+  const checkpoint = sanitizeCheckpointLocatorMetadata(
+    params.rawCheckpoint,
+    params.expectedNonce,
+  ).trim();
+  if (checkpoint !== params.rawCheckpoint.trim()) {
     log.warn("[compaction] removed model-echoed internal locator metadata from checkpoint.");
   }
-  const structure = validateCheckpointStructure(checkpoint, {
-    expectedNonce: params.expectedNonce,
-  });
-  // Structure is not tested, only safety. Operator decision 2026-08-05: the
-  // heading grammar is a shape preference, and enforcing it discards usable
-  // summaries -- live that day a 7,423-character checkpoint was thrown away for
-  // omitting four headings, cancelling a compaction the session needed. Shape
-  // problems stay visible as diagnostics so drift is noticeable, but they no
-  // longer strand a thread.
-  const fatalReasons = structure.reasons.filter(isFatalCheckpointStructureReason);
-  if (fatalReasons.length > 0) throw new CompactionCheckpointInvalidError(fatalReasons);
-  if (structure.reasons.length > 0) {
-    log.warn(
-      `[compaction] checkpoint shape differs from the requested grammar ` +
-        `(${structure.reasons.join(", ")}); preserved.`,
-    );
-  }
-  const sourceRange = resolveSerializedCompactionCoveredRange({
-    serializedConversation: params.serializedConversation,
-    expectedNonce: params.expectedNonce,
-  });
-  if (!sourceRange) {
-    throw new CompactionCheckpointInvalidError(["covered_range_not_serialized"]);
-  }
-  const citationValidation = validateCompactionReport({
-    report: checkpoint,
-    serializedConversation: params.serializedConversation,
-    expectedNonce: params.expectedNonce,
-    coveredRange: sourceRange,
-    allowedInheritedCitations: params.previousSummary
-      ? extractCompactionReportCitations(params.previousSummary)
-      : [],
-    requireCurrentCitation: true,
-  });
-  if (!citationValidation.ok) {
-    // Log a bounded excerpt of what was REJECTED, not just why. Without this a
-    // validation failure is undiagnosable: the checkpoint is discarded with the
-    // compaction, so the only record is a list of reason codes and the text
-    // that produced them is gone. Live 2026-08-05 this left a stuck session
-    // with no way to tell a formatting quirk from a wrong covered range.
-    log.warn(
-      `Compactor checkpoint rejected (${citationValidation.reasons.join(", ")}); ` +
-        `checkpointChars=${checkpoint.length} ` +
-        `coveredRange=${sourceRange.firstEntryId}..${sourceRange.lastEntryId} ` +
-        `head=${JSON.stringify(checkpoint.slice(0, 600))} ` +
-        `tail=${JSON.stringify(checkpoint.slice(-600))}`,
-    );
-    throw new CompactionCheckpointInvalidError(citationValidation.reasons);
-  }
-  return {
-    checkpoint,
-    reportFragments: [],
-    reportStatus: "valid",
-  };
+  // The one remaining refusal. An empty checkpoint would delete history in
+  // exchange for nothing, which is the only outcome worse than not compacting.
+  if (!checkpoint) throw new CompactionCheckpointInvalidError(["empty_checkpoint"]);
+  return { checkpoint, reportFragments: [], reportStatus: "valid" };
 }
+
 export async function summarizeInStagesV2(params: {
   messages: AgentMessage[];
   model: NonNullable<ExtensionContext["model"]>;
@@ -426,13 +383,11 @@ export async function summarizeInStagesV2(params: {
     params.contextWindow && params.contextWindow > 0
       ? Math.floor(params.contextWindow)
       : resolveContextWindowTokens(params.model);
-  const renderInstructions = (forVariant: EasyCompactionPromptVariant): string =>
-    renderCanonicalCompactionSystemInstruction({
-      variant: forVariant,
-      reportInstructions: params.reportInstructions,
-      additionalInstructions: instructionBlocks,
-    });
-  const chunkInstructions = renderInstructions(variant);
+  const chunkInstructions = renderCanonicalCompactionSystemInstruction({
+    variant,
+    reportInstructions: params.reportInstructions,
+    additionalInstructions: instructionBlocks,
+  });
   // What every request carries besides the instructions and the source. The
   // retained trail lives here and can be tens of thousands of tokens, so the
   // summariser has to know about it or it will size chunks against a budget
@@ -493,7 +448,6 @@ export async function summarizeInStagesV2(params: {
     summariseSource({
       source: units,
       instructions: chunkInstructions,
-      combineInstructions: renderInstructions("merge"),
       targetTokens, // secret-scan-ok -- token target
       // The refusal is authoritative and is the ONLY thing that divides the
       // work. A compactor request carries no base prompt, no tools and no
@@ -579,9 +533,7 @@ export async function summarizeInStagesV2(params: {
 
   return finaliseV2Checkpoint({
     rawCheckpoint: result.summary,
-    serializedConversation,
     expectedNonce: params.expectedNonce,
-    previousSummary: params.previousSummary,
   });
 }
 

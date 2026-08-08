@@ -45,14 +45,14 @@ describe("summariseSource", () => {
 
     const result = await summariseSource({
       ...base(call, ["a", "b", "c", "d"]),
-      combineInstructions: "combine these",
       isOverflow,
     });
 
-    // One refused attempt, two halves, one combine.
-    expect(call).toHaveBeenCalledTimes(4);
-    expect(call.mock.calls.at(-1)?.[0].instructions).toBe("combine these");
+    // One refused attempt and two halves. There is no fourth call: the pieces
+    // are concatenated, never re-summarised.
+    expect(call).toHaveBeenCalledTimes(3);
     expect(result.chunks).toBe(2);
+    expect(result.summary).toContain("summary of");
   });
 
   it("never splits a single unit apart", async () => {
@@ -108,23 +108,40 @@ describe("summariseSource", () => {
     expect(call).toHaveBeenCalledTimes(1);
   });
 
-  it("hands back joined partials rather than failing when the combine will not fit", async () => {
-    let attempts = 0;
-    const call = vi.fn<SummariseCall>(async ({ instructions }) => {
-      attempts += 1;
-      if (attempts === 1) throw new Refused("source too big");
-      if (instructions === "combine these") throw new Refused("partials too big");
-      return `partial ${attempts}`;
+  it("concatenates the pieces instead of re-summarising them", async () => {
+    let refused = false;
+    const call = vi.fn<SummariseCall>(async ({ text }) => {
+      if (!refused) {
+        refused = true;
+        throw new Refused("too big");
+      }
+      return `summary of ${text}`;
     });
 
-    const result = await summariseSource({
-      ...base(call, ["a", "b"]),
-      combineInstructions: "combine these",
-      isOverflow,
+    const result = await summariseSource({ ...base(call, ["a", "b"]), isOverflow });
+
+    // One refusal, two halves, and nothing after: the pieces survive verbatim.
+    expect(call).toHaveBeenCalledTimes(3);
+    expect(result.summary).toBe("summary of a\n\n---\n\nsummary of b");
+  });
+
+  it("divides the target across the pieces so the whole stays near it", async () => {
+    let refused = false;
+    const asks: number[] = [];
+    const call = vi.fn<SummariseCall>(async ({ maxOutputTokens }) => {
+      if (!refused) {
+        refused = true;
+        throw new Refused("too big");
+      }
+      asks.push(maxOutputTokens);
+      return "piece";
     });
 
-    // A long summary is a diagnostic warning; an absent one loses the conversation.
-    expect(result.summary).toBe("partial 2\n\npartial 3");
+    await summariseSource({ ...base(call, ["a", "b"]), targetTokens: 1_000, isOverflow });
+
+    // Two pieces at half each, so concatenating lands near the target rather
+    // than at twice it. Compaction has to reduce.
+    expect(asks).toEqual([500, 500]);
   });
 
   it("reports each refusal so a division is never silent", async () => {

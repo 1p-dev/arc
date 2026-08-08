@@ -219,25 +219,22 @@ describe("single-pass v2 compaction", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects a wholly uncited summary without a report-only repair call", async () => {
-    // Strips EVERY citation, not just one. Partial coverage is now accepted --
-    // the bar is traceability, not typography -- so the fixture has to remove
-    // all of them to exercise the rejection that still matters: we are about to
-    // delete the source, and a checkpoint nothing traces back to is not safe.
-    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
-      carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(request.userMessage).replaceAll(
-          / \{"fromEntryId":"[^"]*","toEntryId":"[^"]*"\}/gu,
-          "",
-        )}</easy-checkpoint>`,
-      ),
+  // Operator decision 2026-08-05, the endpoint of a direction taken across that
+  // whole day: citation shape went first, then structure, then the rest. Every
+  // guard was correct on its input and every one still cancelled real
+  // compactions over summaries a session could have used. The bar is now "did
+  // we get text".
+  it("keeps an uncited summary rather than cancelling the compaction", async () => {
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async () =>
+      carrierResult("<easy-checkpoint>Rebuilt the carrier and shipped it.</easy-checkpoint>"),
     );
     __testing.setRunEasyCompactorCallForTest(run);
 
-    await expect(
-      summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)])),
-    ).rejects.toBeInstanceOf(CompactionCheckpointInvalidError);
-    expect(run).toHaveBeenCalledTimes(1);
+    const result = await summarizeInStagesV2(
+      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
+    );
+
+    expect(result.checkpoint).toBe("Rebuilt the carrier and shipped it.");
   });
 
   it("sends a large source whole rather than dividing it up front", async () => {
