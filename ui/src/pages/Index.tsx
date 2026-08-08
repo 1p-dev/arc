@@ -29,7 +29,10 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { chatComposerDraftId } from "@/lib/composer-drafts";
-import { newChatPathForSelection } from "@/lib/sidebar-agent-scope";
+import {
+  newChatPathForSelection,
+  sidebarAgentSelectionAfterChatOpen,
+} from "@/lib/sidebar-agent-scope";
 import type { AgentEntry } from "@/monitors/agents";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
@@ -1010,6 +1013,7 @@ export default function Dashboard() {
 
   // Pick up session key from /chat/... URL and load it
   const sessionConsumedRef = useRef<string | null>(null);
+  const newChatAgentConsumedRef = useRef<string | null>(null);
 
   // The agent we INTEND to be selected, by id. selectedIndex is positional,
   // and the agents array can re-order between monitor refreshes (recency
@@ -1027,16 +1031,26 @@ export default function Dashboard() {
   }, [agents, selectedIndex]);
 
   useEffect(() => {
-    if (!sessionKeyFromPath || agents.length === 0) return;
+    if (!sessionKeyFromPath) {
+      sessionConsumedRef.current = null;
+      return;
+    }
+    if (agents.length === 0) return;
     if (sessionConsumedRef.current === sessionKeyFromPath) return;
     sessionConsumedRef.current = sessionKeyFromPath;
 
-    // Auto-select the agent that matches the session key
+    // A newly opened chat updates a specific sidebar scope once. A later
+    // manual picker choice must remain authoritative while this chat stays
+    // open, and the intentional all-agents scope is never replaced.
     const agentId = parseAgentIdFromKey(sessionKeyFromPath);
     if (agentId) {
       intendedAgentIdRef.current = agentId;
       const idx = agents.findIndex((a) => a.id === agentId);
       if (idx >= 0) setSelectedIndex(idx);
+      const nextSidebarAgentId = sidebarAgentSelectionAfterChatOpen(selectedAgentId, agentId);
+      if (nextSidebarAgentId !== selectedAgentId) {
+        setSelectedAgentId(nextSidebarAgentId);
+      }
     }
 
     // Skip continueSession for brand-new Forge/flow-edit sessions. These
@@ -1045,21 +1059,35 @@ export default function Dashboard() {
     if (!isForgeBootstrap && !flowEditPath) {
       void continueSession(sessionKeyFromPath);
     }
-  }, [sessionKeyFromPath, agents, continueSession, isForgeBootstrap, flowEditPath]);
+  }, [
+    sessionKeyFromPath,
+    agents,
+    continueSession,
+    isForgeBootstrap,
+    flowEditPath,
+    selectedAgentId,
+    setSelectedAgentId,
+  ]);
 
   // /chat/<agent-id> -- pre-select that agent for a brand-new (blank) chat.
   // No continueSession: there's no session to resume, just a chosen agent.
   useEffect(() => {
-    if (!newChatAgentId || agents.length === 0) return;
+    if (!newChatAgentId) {
+      newChatAgentConsumedRef.current = null;
+      return;
+    }
+    if (agents.length === 0 || newChatAgentConsumedRef.current === newChatAgentId) return;
+    newChatAgentConsumedRef.current = newChatAgentId;
     // Select FIRST, canonicalise after: /chat/main must still move the
     // composer onto main (the Sidebar's agent picker deep-links main this
     // way); the old early return left the previous agent composing.
     intendedAgentIdRef.current = newChatAgentId;
     const idx = agents.findIndex((a) => a.id === newChatAgentId);
     if (idx >= 0) setSelectedIndex(idx);
+    setSelectedAgentId(newChatAgentId);
     // main is the default agent -> canonicalise /chat/main back to bare /chat.
     if (newChatAgentId === "main") navigate("/chat", { replace: true });
-  }, [newChatAgentId, agents, navigate]);
+  }, [newChatAgentId, agents, navigate, setSelectedAgentId]);
 
   // A blank chat composes for the shared sidebar selection (main when no
   // project-specific selection has been made). Keep the positional picker in
@@ -1150,19 +1178,6 @@ export default function Dashboard() {
   })();
   const selected = safeIndex >= 0 ? agents[safeIndex] : undefined;
   const name = selected ? agentDisplayName(selected) : "Agent";
-
-  // Keep a specific sidebar scope aligned with the chat's actual agent. The
-  // intentional all-agents scope is the exception: it remains global while
-  // the composer or open session still uses its required concrete agent.
-  const settledAgentId = selected?.id;
-  useEffect(() => {
-    if (
-      selectedAgentId === null
-      || !settledAgentId
-      || settledAgentId !== intendedAgentIdRef.current
-    ) return;
-    setSelectedAgentId(settledAgentId);
-  }, [selectedAgentId, settledAgentId, setSelectedAgentId]);
 
   // Quick-switch row: the best agents by usage (main pinned first), minus the
   // current agent -- so the one you're on is the one that "jumped" into the

@@ -7,6 +7,7 @@ import {
   readSidebarAgentSelection,
   resolveSidebarAgentId,
   resolveSidebarAgentScope,
+  sidebarAgentSelectionAfterChatOpen,
   sidebarAgentIdForPath,
   writeSidebarAgentSelection,
 } from "@/lib/sidebar-agent-scope";
@@ -51,6 +52,16 @@ describe("resolveSidebarAgentId", () => {
 
   it("does not expose the fail-open agent list before membership is ready", () => {
     expect(resolveSidebarAgentId(projectAgents, "project-worker", false)).toBeNull();
+  });
+});
+
+describe("sidebarAgentSelectionAfterChatOpen", () => {
+  it("moves a specific scope to the newly opened chat's agent", () => {
+    expect(sidebarAgentSelectionAfterChatOpen("travel", "main")).toBe("main");
+  });
+
+  it("keeps the intentional all-agents scope", () => {
+    expect(sidebarAgentSelectionAfterChatOpen(null, "main")).toBeNull();
   });
 });
 

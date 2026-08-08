@@ -43,6 +43,18 @@ export function resolveSidebarAgentId(
   return resolveSidebarAgentScope(agents, selectedAgentId, ready).agentId;
 }
 
+/**
+ * A newly opened chat updates a specific sidebar scope once. The intentional
+ * all-agents scope remains global and is never replaced implicitly.
+ */
+export function sidebarAgentSelectionAfterChatOpen(
+  selectedAgentId: string | null,
+  openedAgentId: string,
+): string | null {
+  if (selectedAgentId === null) return null;
+  return normaliseSidebarAgentSelection(openedAgentId);
+}
+
 export type SidebarAgentScope = {
   agentId: string | null;
   ready: boolean;
