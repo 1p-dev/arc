@@ -297,6 +297,7 @@ export class ProviderUsageOrchestrator {
       seen.add(key);
 
       let state = this.states.get(key);
+      let credentialChanged = false;
       if (!state) {
         state = {
           key,
@@ -308,7 +309,17 @@ export class ProviderUsageOrchestrator {
         };
         this.states.set(key, state);
       } else {
+        credentialChanged = auth.token.length > 0 && state.auth.token !== auth.token;
         state.auth = auth;
+        if (credentialChanged) {
+          // A newly issued credential is the one safe reason to bypass the old
+          // credential's request floor or auth-error backoff. Invalidate its
+          // generation so a late response cannot restore the signed-out state.
+          state.epoch += 1;
+          state.invalidated = true;
+          state.nextRefreshAt = options.now;
+          state.rateLimitFailures = 0;
+        }
       }
       if (options.force) {
         state.invalidated = true;
@@ -324,8 +335,10 @@ export class ProviderUsageOrchestrator {
       }
 
       const hadObservation = Boolean(state.lastObserved || state.lastSuccessful);
-      const pending = this.startRefresh(state, policy, options.now, options.read);
-      if (pending && (!hadObservation || options.force)) {
+      const pending = credentialChanged
+        ? this.startRefreshAfterInFlight(state, policy, options.now, options.read)
+        : this.startRefresh(state, policy, options.now, options.read);
+      if (pending && (!hadObservation || options.force || credentialChanged)) {
         firstLoads.push(pending);
       }
     }
@@ -336,6 +349,22 @@ export class ProviderUsageOrchestrator {
       updatedAt: summaryObservedAt(providers, options.now),
       providers,
     };
+  }
+
+  /** Serialize a credential-change refresh behind any obsolete request. */
+  private startRefreshAfterInFlight(
+    state: AccountState,
+    policy: ProviderUsagePolicy,
+    now: number,
+    read: (auth: ProviderAuth) => Promise<ProviderUsageSnapshot>,
+  ): Promise<void> | undefined {
+    const obsolete = state.inFlight;
+    if (!obsolete) {
+      return this.startRefresh(state, policy, now, read);
+    }
+    return obsolete.then(async () => {
+      await this.startRefresh(state, policy, now, read);
+    });
   }
 
   private startRefresh(

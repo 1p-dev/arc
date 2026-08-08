@@ -9,6 +9,7 @@ process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 const mocks = vi.hoisted(() => ({
   loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),
   clearProfileUsageCooldown: vi.fn(async () => {}),
+  markProfileUsageCooldown: vi.fn(async () => {}),
 }));
 
 vi.mock("../auth-profiles/store.js", () => ({
@@ -17,6 +18,7 @@ vi.mock("../auth-profiles/store.js", () => ({
 
 vi.mock("../auth-profiles/usage.js", () => ({
   clearProfileUsageCooldown: mocks.clearProfileUsageCooldown,
+  markProfileUsageCooldown: mocks.markProfileUsageCooldown,
 }));
 
 const NOW = 1_700_000_000_000;
@@ -48,6 +50,7 @@ function makeSummary(params: {
   error?: string;
   updatedAt?: number;
   lastSuccessAt?: number;
+  stale?: boolean;
 }): UsageSummary {
   return {
     updatedAt: params.updatedAt ?? NOW,
@@ -60,6 +63,7 @@ function makeSummary(params: {
         error: params.error,
         observedAt: params.updatedAt ?? NOW,
         lastSuccessAt: params.lastSuccessAt ?? params.updatedAt ?? NOW,
+        stale: params.stale,
       },
     ],
   };
@@ -68,6 +72,7 @@ function makeSummary(params: {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.clearProfileUsageCooldown.mockResolvedValue(undefined);
+  mocks.markProfileUsageCooldown.mockResolvedValue(undefined);
 });
 
 afterEach(() => setCooldownEventSink(null));
@@ -104,7 +109,94 @@ describe("reconcileProviderUsageCooldowns", () => {
 
     expect(cleared).toEqual([]);
     expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.loadAuthProfileStoreForRuntime).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    {
+      label: "5-hour window",
+      windows: [
+        { label: "5h", usedPercent: 100, resetAt: RESET },
+        { label: "Week", usedPercent: 85, resetAt: RESET + 60_000 },
+      ],
+      until: RESET,
+      reason: "5h-limit",
+    },
+    {
+      label: "weekly window",
+      windows: [
+        { label: "5h", usedPercent: 85, resetAt: RESET },
+        { label: "Week", usedPercent: 100, resetAt: RESET + 60_000 },
+      ],
+      until: RESET + 60_000,
+      reason: "weekly-limit",
+    },
+  ])(
+    "sets an account cooldown when the $label reaches 100%",
+    async ({ windows, until, reason }) => {
+      const store = makeStore({ [PROFILE_ID]: {} });
+      mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+      const fired: CooldownEvent[] = [];
+      setCooldownEventSink((event) => fired.push(event));
+
+      const cleared = await reconcileProviderUsageCooldowns(makeSummary({ windows }), NOW);
+
+      expect(cleared).toEqual([]);
+      expect(mocks.markProfileUsageCooldown).toHaveBeenCalledWith({
+        store,
+        profileId: PROFILE_ID,
+        until,
+        reason,
+      });
+      expect(fired).toEqual([
+        { type: "set", profileId: PROFILE_ID, provider: "openai-codex", until, reason },
+      ]);
+      expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+    },
+  );
+
+  it("applies the same full-window rule to Claude accounts", async () => {
+    const profileId = "anthropic:default";
+    const store = makeStore();
+    store.profiles[profileId] = { type: "oauth", provider: "anthropic", expires: RESET };
+    store.usageStats![profileId] = {};
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+    const summary = makeSummary({
+      windows: [{ label: "Week", usedPercent: 100, resetAt: RESET }],
+    });
+    summary.providers[0] = {
+      ...summary.providers[0]!,
+      provider: "anthropic",
+      displayName: "Claude",
+      profileId,
+    };
+
+    await reconcileProviderUsageCooldowns(summary, NOW);
+
+    expect(mocks.markProfileUsageCooldown).toHaveBeenCalledWith({
+      store,
+      profileId,
+      until: RESET,
+      reason: "weekly-limit",
+    });
+  });
+
+  it("does not change cooldown state from a stale full meter", async () => {
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(makeStore({ [PROFILE_ID]: {} }));
+
+    const cleared = await reconcileProviderUsageCooldowns(
+      makeSummary({
+        windows: [{ label: "Week", usedPercent: 100, resetAt: RESET }],
+        stale: true,
+      }),
+      NOW,
+    );
+
+    expect(cleared).toEqual([]);
     expect(mocks.loadAuthProfileStoreForRuntime).not.toHaveBeenCalled();
+    expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
   });
 
   it("treats errored, unbounded, and provider-only snapshots as inconclusive", async () => {

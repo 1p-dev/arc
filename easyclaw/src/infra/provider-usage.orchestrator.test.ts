@@ -13,6 +13,11 @@ function anthropic(profileId: string): ProviderAuth {
   return { provider: "anthropic", profileId, token: profileId };
 }
 
+function replaceCredential(auth: ProviderAuth): ProviderAuth {
+  const replacement = auth.profileId?.toUpperCase() ?? "";
+  return { ...auth, token: replacement }; // secret-scan-ok -- synthetic rotation fixture
+}
+
 function snapshot(auth: ProviderAuth, usedPercent: number): ProviderUsageSnapshot {
   return {
     provider: auth.provider,
@@ -127,6 +132,84 @@ describe("ProviderUsageOrchestrator", () => {
       stale: true,
       lastSuccessAt: start,
       nextRefreshAt: start + 10 * minute,
+    });
+  });
+
+  it("lets a replaced credential bypass the old credential's floor once", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:one");
+    const renewed = replaceCredential(auth);
+    const read = vi.fn(async (current: ProviderAuth): Promise<ProviderUsageSnapshot> => {
+      if (current.token === auth.token) {
+        return {
+          ...snapshot(current, 0),
+          windows: [],
+          error: "Signed out",
+          issue: {
+            reason: "auth",
+            severity: "error",
+            title: "Sign-in expired",
+            message: "Reconnect this account.",
+            action: "reconnect",
+            actionLabel: "Reconnect",
+            attention: true,
+          },
+        };
+      }
+      return snapshot(current, 35);
+    });
+    await orchestrator.load({ auths: [auth], now: start, read });
+
+    const refreshed = await orchestrator.load({
+      auths: [renewed],
+      now: start + minute,
+      read,
+    });
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(refreshed.providers[0]).toMatchObject({
+      stale: false,
+      lastSuccessAt: start + minute,
+      windows: [{ usedPercent: 35 }],
+    });
+
+    const forced = await orchestrator.load({
+      auths: [renewed],
+      now: start + 2 * minute,
+      force: true,
+      read,
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(forced.providers[0]).toMatchObject({
+      stale: true,
+      nextRefreshAt: start + 11 * minute,
+    });
+  });
+
+  it("serializes a replacement check behind the obsolete in-flight request", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:one");
+    const renewed = replaceCredential(auth);
+    const obsolete = deferred<ProviderUsageSnapshot>();
+    const read = vi
+      .fn<(auth: ProviderAuth) => Promise<ProviderUsageSnapshot>>()
+      .mockImplementationOnce(async () => await obsolete.promise)
+      .mockResolvedValueOnce(snapshot(renewed, 40));
+    void orchestrator.load({ auths: [auth], now: start, read });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    const replacement = orchestrator.load({
+      auths: [renewed],
+      now: start + minute,
+      force: true,
+      read,
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    obsolete.resolve(snapshot(auth, 5));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+
+    await expect(replacement).resolves.toMatchObject({
+      providers: [{ stale: false, windows: [{ usedPercent: 40 }] }],
     });
   });
 
