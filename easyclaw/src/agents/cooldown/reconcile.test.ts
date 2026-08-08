@@ -47,6 +47,7 @@ function makeSummary(params: {
   profileId?: string;
   error?: string;
   updatedAt?: number;
+  lastSuccessAt?: number;
 }): UsageSummary {
   return {
     updatedAt: params.updatedAt ?? NOW,
@@ -57,6 +58,8 @@ function makeSummary(params: {
         profileId: params.profileId ?? PROFILE_ID,
         windows: params.windows,
         error: params.error,
+        observedAt: params.updatedAt ?? NOW,
+        lastSuccessAt: params.lastSuccessAt ?? params.updatedAt ?? NOW,
       },
     ],
   };
@@ -147,6 +150,32 @@ describe("reconcileProviderUsageCooldowns", () => {
       }),
       NOW,
     );
+
+    expect(cleared).toEqual([]);
+    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+  });
+
+  it("cannot clear from last-good data retained after a failed refresh", async () => {
+    const store = makeStore({
+      [PROFILE_ID]: {
+        usageCooldownUntil: COOLDOWN,
+        usageCooldownReason: "weekly-limit",
+        lastFailureAt: NOW,
+      },
+    });
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+    const summary = makeSummary({
+      windows: [{ label: "Week", usedPercent: 10, resetAt: RESET }],
+      updatedAt: NOW + 60_000,
+      lastSuccessAt: NOW - 60_000,
+    });
+    summary.providers[0]!.refreshIssue = {
+      message: "Rate limited",
+      observedAt: NOW + 60_000,
+      retryAt: NOW + 15 * 60_000,
+    };
+
+    const cleared = await reconcileProviderUsageCooldowns(summary, NOW);
 
     expect(cleared).toEqual([]);
     expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();

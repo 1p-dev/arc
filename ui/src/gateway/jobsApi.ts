@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { useOrchestrationEvents } from "./useOrchestrationEvents";
 import { useVisiblePolling } from "./useVisiblePolling";
@@ -15,11 +15,10 @@ import { toast } from "sonner";
 import {
   clearAccountCooldown,
   getCachedProviderHealth,
-  getCachedProviderUsage,
+  getProviderUsageStore,
   indexAccountCooldowns,
   loadProviderCooldowns,
   loadProviderHealth,
-  loadProviderUsage,
   type ProviderAccountCooldown,
   type ProviderAccountIssue,
   type ProviderHealthSummary,
@@ -2432,84 +2431,22 @@ export function useSessionUsage(windowHours = 5): {
 export function useProviderUsage(): {
   data: ProviderUsageSummary | null;
   loading: boolean;
+  refreshing: boolean;
   error: string | null;
   refetch: () => void;
 } {
   const gw = useGateway();
-  const { status } = useGatewayStatus();
-  const cachedData = getCachedProviderUsage();
-  const [data, setData] = useState<ProviderUsageSummary | null>(cachedData);
-  const [loading, setLoading] = useState(!cachedData);
-  const [error, setError] = useState<string | null>(null);
-  const fetchRef = useRef(0);
-  const prevStatusRef = useRef(status);
-
-  const doFetch = useCallback(
-    (force?: boolean) => {
-      // Force on the disconnected -> connected transition so a fresh boot (or a
-      // reconnect) pulls live numbers instead of serving a stale cache entry.
-      const justConnected = prevStatusRef.current !== "connected" && status === "connected";
-      prevStatusRef.current = status;
-
-      if (status !== "connected") {
-        setData(null);
-        setLoading(false);
-        return;
-      }
-
-      const id = ++fetchRef.current;
-      setLoading(true);
-      setError(null);
-
-      loadProviderUsage(gw, { force: force || justConnected }).then(
-        (payload) => {
-          if (id !== fetchRef.current) return;
-          if (!payload) {
-            setError("usage.status failed");
-            setLoading(false);
-            return;
-          }
-          setData(payload);
-          setLoading(false);
-          if (payload.providers.length === 0) {
-            // Gateway warm-up sentinel; retry once plugins finish compiling.
-            setTimeout(() => {
-              if (id === fetchRef.current) doFetch(true);
-            }, 3_000);
-          }
-        },
-        (err) => {
-          if (id !== fetchRef.current) return;
-          setError(err instanceof Error ? err.message : String(err));
-          setLoading(false);
-        },
-      );
-    },
-    [gw, status],
+  const store = useMemo(() => getProviderUsageStore(gw), [gw]);
+  const snapshot = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
   );
+  const refetch = useCallback(() => {
+    void store.refresh(true);
+  }, [store]);
 
-  useEffect(() => {
-    doFetch();
-  }, [doFetch]);
-
-  // Refresh every ~2 min while the tab is in use (non-force; the 30s cache TTL
-  // coalesces the header chips and the open "/" panel into one RPC per window).
-  useVisiblePolling(doFetch, status === "connected");
-
-  // Force a refresh after any server-confirmed credential add, remove or re-auth.
-  useEffect(
-    () =>
-      subscribeProviderUsageRefresh(() => {
-        // The old snapshot describes the credential that was just replaced or
-        // removed. Drop it before the provider API answers so stale errors and
-        // meters cannot remain visible when that one refresh is slow or fails.
-        setData(null);
-        doFetch(true);
-      }),
-    [doFetch],
-  );
-
-  return { data, loading, error, refetch: () => doFetch(true) };
+  return { ...snapshot, refetch };
 }
 
 // ---------------------------------------------------------------------------

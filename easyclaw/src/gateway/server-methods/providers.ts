@@ -29,7 +29,7 @@ import {
   upsertProvider,
 } from "../../agents/providers/store.js";
 import { loadConfig } from "../../config/config.js";
-import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.load.js";
+import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
@@ -358,6 +358,9 @@ export const providersHandlers: GatewayRequestHandlers = {
         // operator cleanup, but the auth-profile binding is already gone.
         vaultCleanupPending = true;
       }
+      for (const profileId of removedProfiles) {
+        invalidateProviderUsageSummaryCache({ profileId });
+      }
       emitCatalogChanged("providers.delete");
       respond(
         true,
@@ -499,7 +502,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      invalidateProviderUsageSummaryCache();
+      invalidateProviderUsageSummaryCache({ profileId });
       emitCatalogChanged("providers.setAccountName");
       respond(true, { ok: true, profileId, name: displayName ?? null }, undefined);
     } catch (err) {
@@ -667,6 +670,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       if (discovery) {
         void refreshProviderDiscovery().catch(() => {});
       }
+      invalidateProviderUsageSummaryCache({ profileId: `${providerId}:${label}` });
       // Refetch model/provider lists on every connected UI (this modal, the agent
       // `providers` tool, a second tab). Curated built-ins show immediately;
       // discovery providers reappear when the refresh above lands their live list.

@@ -28,9 +28,7 @@ import {
   formatUsageCooldownMessage,
   isProfileInCooldown,
   isProfileInUsageCooldown,
-  type AuthProfileFailureReason,
   listActiveUsageCooldowns,
-  markAuthProfileFailure,
   markAuthProfileGood,
   markAuthProfileUsed,
   resolveProfilesUnavailableReason,
@@ -61,8 +59,7 @@ import {
   evaluateContextWindowGuard,
   resolveContextWindowInfo,
 } from "../context-window-guard.js";
-import { resolveAuthProfileFailureReason } from "../cooldown/failure-signal.js";
-import { noteProviderRateLimit } from "../cooldown/on-failure.js";
+import { createProviderAccountFailureReporter } from "../cooldown/provider-account-failure.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import {
   buildDiskSafeguardBlockedRunResult,
@@ -1295,25 +1292,6 @@ export async function runEmbeddedPiAgent(
       let autoCompactionCount = 0;
       let runLoopIterations = 0;
       let overloadFailoverAttempts = 0;
-      const maybeMarkAuthProfileFailure = async (failure: {
-        profileId?: string;
-        reason?: AuthProfileFailureReason | null;
-        config?: RunEmbeddedPiAgentParams["config"];
-        agentDir?: RunEmbeddedPiAgentParams["agentDir"];
-      }) => {
-        const { profileId, reason } = failure;
-        if (!profileId || !reason || reason === "timeout") {
-          return;
-        }
-        await markAuthProfileFailure({
-          store: authStore,
-          profileId,
-          reason,
-          cfg: params.config,
-          agentDir,
-          runId: params.runId,
-        });
-      };
       const maybeBackoffBeforeOverloadFailover = async (reason: FailoverReason | null) => {
         if (reason !== "overloaded") {
           return;
@@ -1405,6 +1383,15 @@ export async function runEmbeddedPiAgent(
           const prompt =
             provider === "anthropic" ? scrubAnthropicRefusalMagic(params.prompt) : params.prompt;
 
+          const attemptProfileId = lastProfileId;
+          const attemptFailureReporter = createProviderAccountFailureReporter({
+            provider,
+            profileId: attemptProfileId,
+            store: authStore,
+            cfg: params.config,
+            agentDir,
+            runId: params.runId,
+          });
           const attempt = await runEmbeddedAttempt({
             sessionId: params.sessionId,
             sessionKey: params.sessionKey,
@@ -2014,34 +2001,18 @@ export async function runEmbeddedPiAgent(
                 },
               };
             }
-            const promptFailoverReason =
-              promptErrorDetails.reason ?? classifyFailoverReason(errorText);
-            const promptProfileFailureReason = resolveAuthProfileFailureReason(
-              promptFailoverReason,
-              errorText,
+            const promptFailureVerdict = await attemptFailureReporter.report(
+              normalizedPromptFailover ?? promptError,
             );
-            await maybeMarkAuthProfileFailure({
-              profileId: lastProfileId,
-              reason: promptProfileFailureReason,
-            });
+            const promptFailoverReason =
+              promptFailureVerdict.failoverReason ??
+              promptErrorDetails.reason ??
+              classifyFailoverReason(errorText);
+            const promptProfileFailureReason = promptFailureVerdict.profileFailureReason;
             const promptFailoverFailure =
               promptFailoverReason !== null || isFailoverErrorMessage(errorText);
             // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
-            const failedPromptProfileId = lastProfileId;
-            // Per-account cooldown trigger (prompt stage). Fires here, beside the
-            // per-profile mark, so it covers the no-fallback "surface_error" path
-            // too -- the model-fallback layer only sees a thrown FailoverError when
-            // fallbacks exist. Keyed on the PRE-rotation account (snapshot above);
-            // gated to genuine rate-limits inside.
-            noteProviderRateLimit({
-              provider,
-              profileId: failedPromptProfileId ?? "",
-              store: authStore,
-              error: normalizedPromptFailover ?? promptError,
-              now: Date.now(),
-              agentDir,
-              cfg: params.config,
-            });
+            const failedPromptProfileId = attemptProfileId;
             const logPromptFailoverDecision = createFailoverDecisionLogger({
               stage: "prompt",
               runId: params.runId,
@@ -2114,28 +2085,49 @@ export async function runEmbeddedPiAgent(
           const rateLimitFailure = isRateLimitAssistantError(lastAssistant);
           const billingFailure = isBillingAssistantError(lastAssistant);
           const failoverFailure = isFailoverAssistantError(lastAssistant);
-          const assistantFailoverReason = classifyFailoverReason(lastAssistant?.errorMessage ?? "");
-          const assistantProfileFailureReason = resolveAuthProfileFailureReason(
-            assistantFailoverReason,
+          const preliminaryAssistantFailoverReason = classifyFailoverReason(
             lastAssistant?.errorMessage ?? "",
           );
           const cloudCodeAssistFormatError = attempt.cloudCodeAssistFormatError;
           const imageDimensionError = parseImageDimensionError(lastAssistant?.errorMessage ?? "");
+
+          if (
+            authFailure &&
+            (await maybeRefreshRuntimeAuthForAuthError(
+              lastAssistant?.errorMessage ?? "",
+              runtimeAuthRetry,
+            ))
+          ) {
+            authRetryPending = true;
+            continue;
+          }
+          const assistantFailureVerdict =
+            failoverFailure || timedOut || authFailure || rateLimitFailure || billingFailure
+              ? await attemptFailureReporter.report(
+                  lastAssistant?.errorMessage?.trim()
+                    ? lastAssistant.errorMessage
+                    : new FailoverError(
+                        timedOut ? "LLM request timed out." : "LLM request failed.",
+                        {
+                          reason: timedOut
+                            ? "timeout"
+                            : rateLimitFailure
+                              ? "rate_limit"
+                              : billingFailure
+                                ? "billing"
+                                : authFailure
+                                  ? "auth"
+                                  : (preliminaryAssistantFailoverReason ?? "unknown"),
+                        },
+                      ),
+                )
+              : undefined;
+          const assistantFailoverReason =
+            assistantFailureVerdict?.failoverReason ?? preliminaryAssistantFailoverReason;
+          const assistantProfileFailureReason =
+            assistantFailureVerdict?.profileFailureReason ?? null;
           // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
-          const failedAssistantProfileId = lastProfileId;
-          // Per-account cooldown trigger (assistant stage). Placed before the
-          // rotate/fallback/surface branching so it fires on every assistant
-          // failure, including the no-fallback surface path. Keyed on the
-          // pre-rotation account; gated to genuine rate-limits inside.
-          noteProviderRateLimit({
-            provider: activeErrorContext.provider ?? "",
-            profileId: failedAssistantProfileId ?? "",
-            store: authStore,
-            error: lastAssistant?.errorMessage ?? "",
-            now: Date.now(),
-            agentDir,
-            cfg: params.config,
-          });
+          const failedAssistantProfileId = attemptProfileId;
           const logAssistantFailoverDecision = createFailoverDecisionLogger({
             stage: "assistant",
             runId: params.runId,
@@ -2149,17 +2141,6 @@ export async function runEmbeddedPiAgent(
             timedOut,
             aborted,
           });
-
-          if (
-            authFailure &&
-            (await maybeRefreshRuntimeAuthForAuthError(
-              lastAssistant?.errorMessage ?? "",
-              runtimeAuthRetry,
-            ))
-          ) {
-            authRetryPending = true;
-            continue;
-          }
           if (imageDimensionError && lastProfileId) {
             const details = [
               imageDimensionError.messageIndex !== undefined
@@ -2179,29 +2160,17 @@ export async function runEmbeddedPiAgent(
             );
           }
 
-          // Rotate on timeout to try another account/model path in this turn,
-          // but exclude post-prompt compaction timeouts (model succeeded; no profile issue).
-          const shouldRotate =
+          // Retryable path failures may still try another account in this turn,
+          // but only the account-failure reporter decides whether that account
+          // is benched or receives a deliberate usage cooldown.
+          const shouldFailover =
             (!aborted && failoverFailure) || (timedOut && !timedOutDuringCompaction);
 
-          if (shouldRotate) {
-            if (lastProfileId) {
-              const reason = timedOut ? "timeout" : assistantProfileFailureReason;
-              // Skip cooldown for timeouts: a timeout is model/network-specific,
-              // not an auth issue. Marking the profile would poison fallback models
-              // on the same provider (e.g. gpt-5.3 timeout blocks gpt-5.2).
-              await maybeMarkAuthProfileFailure({
-                profileId: lastProfileId,
-                reason,
-              });
-              if (timedOut && !isProbeSession) {
-                log.warn(`Profile ${lastProfileId} timed out. Trying next account...`);
-              }
-              if (cloudCodeAssistFormatError) {
-                log.warn(
-                  `Profile ${lastProfileId} hit Cloud Code Assist format error. Tool calls will be sanitized on retry.`,
-                );
-              }
+          if (shouldFailover) {
+            if (cloudCodeAssistFormatError && lastProfileId) {
+              log.warn(
+                `Profile ${lastProfileId} hit Cloud Code Assist format error. Tool calls will be sanitized on retry.`,
+              );
             }
 
             const rotated = await advanceAuthProfile();

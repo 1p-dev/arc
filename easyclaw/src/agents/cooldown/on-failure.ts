@@ -38,6 +38,8 @@ export interface NoteProviderRateLimitInput {
   cfg?: OpenClawConfig;
 }
 
+export type GenuineProviderRateLimitInput = Omit<NoteProviderRateLimitInput, "error">;
+
 export function noteProviderRateLimit(input: NoteProviderRateLimitInput): void {
   void noteProviderRateLimitAsync(input).catch(() => {
     // fail-open: cooldown bookkeeping must never disrupt a run.
@@ -49,7 +51,7 @@ const inFlightByProfile = new Map<string, Promise<void>>();
 /** Resolve the account's meter and run the decision. `recentRateLimits` is read
  *  HERE (at decision time), not snapshotted earlier, so the burst count reflects
  *  every event recorded up to this point. */
-async function runEvaluation(input: NoteProviderRateLimitInput): Promise<void> {
+async function runEvaluation(input: GenuineProviderRateLimitInput): Promise<void> {
   const usage = resolveAccountUsageProvider({
     provider: input.provider,
     profileId: input.profileId,
@@ -72,11 +74,24 @@ async function runEvaluation(input: NoteProviderRateLimitInput): Promise<void> {
 }
 
 /** The awaited core, exported for tests. */
-export async function noteProviderRateLimitAsync(
-  input: NoteProviderRateLimitInput,
+export async function noteProviderRateLimitAsync(input: NoteProviderRateLimitInput): Promise<void> {
+  const { error, ...genuineInput } = input;
+  if (!isCooldownWorthyRateLimit(error)) {
+    return;
+  }
+  await noteGenuineProviderRateLimitAsync(genuineInput);
+}
+
+/**
+ * Record and evaluate a rate limit that the caller has already classified as
+ * genuine. This is the mutation boundary used by the one-shot attempt
+ * reporter, so classification is not repeated before the burst count changes.
+ */
+export async function noteGenuineProviderRateLimitAsync(
+  input: GenuineProviderRateLimitInput,
 ): Promise<void> {
-  const { profileId, error, now } = input;
-  if (!profileId || !isCooldownWorthyRateLimit(error)) {
+  const { profileId, now } = input;
+  if (!profileId) {
     return;
   }
   // Every genuine event counts toward the burst, keyed per account.

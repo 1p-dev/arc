@@ -129,6 +129,7 @@ export async function fetchCodexUsage(
       provider: "openai-codex",
       status: res.status,
       tokenExpiredStatuses: [401, 403],
+      response: res,
     });
   }
 

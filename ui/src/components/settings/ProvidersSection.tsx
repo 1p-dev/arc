@@ -7,6 +7,7 @@ import { useRoutingApi } from "@/gateway/routing";
 import {
   invalidateProviderUsage,
   clearAccountCooldown,
+  providerUsageIndicatesSignedOut,
   type ProviderIssue,
 } from "@/gateway/providerUsage";
 import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gateway/jobsApi";
@@ -385,20 +386,15 @@ export function ProvidersSection({
     [providerHealth?.issues],
   );
   const [clearingCooldown, setClearingCooldown] = useState<string | null>(null);
-  // Per-account credential health from the usage sweep: the gateway resolves
-  // every account's own token there, so a dead sign-in (expired refresh token)
-  // carries a structured auth issue for that profileId. Older providers may
-  // still use the legacy "Signed out" error text. The row shows a signed-out
-  // tag instead of a stale router limit -- the identity block alone looks
-  // healthy because it renders the STORED account, not the credential.
+  // A refresh-time auth issue means the stored sign-in can no longer refresh
+  // itself. Transient usage refresh failures retain the last-good data and
+  // must not turn this row into a destructive account warning. Older gateways
+  // still use the legacy structured issue or "Signed out" text.
   const { data: providerUsage } = useProviderUsage();
   const signedOutAccounts = useMemo(() => {
     const map: Record<string, boolean> = {};
     for (const snap of providerUsage?.providers ?? []) {
-      if (
-        snap.profileId &&
-        (snap.issue?.reason === "auth" || snap.error?.trim() === "Signed out")
-      ) {
+      if (snap.profileId && providerUsageIndicatesSignedOut(snap)) {
         map[snap.profileId] = true;
       }
     }

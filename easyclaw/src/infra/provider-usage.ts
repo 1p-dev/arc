@@ -10,8 +10,10 @@ export {
 } from "./provider-usage.load.js";
 export { resolveUsageProviderId } from "./provider-usage.shared.js";
 export type {
+  ProviderUsageRefreshIssue,
   ProviderUsageSnapshot,
   UsageProviderId,
   UsageSummary,
   UsageWindow,
 } from "./provider-usage.types.js";
+export type { ProviderUsageInvalidationTarget } from "./provider-usage.orchestrator.js";

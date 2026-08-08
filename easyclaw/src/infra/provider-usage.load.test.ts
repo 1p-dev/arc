@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
-import { loadProviderUsageSummary } from "./provider-usage.load.js";
+import {
+  loadProviderUsageSummary,
+  resetProviderUsageSummaryCacheForTests,
+} from "./provider-usage.load.js";
 import { ignoredErrors } from "./provider-usage.shared.js";
 import {
   loadUsageWithAuth,
@@ -18,11 +21,12 @@ vi.mock("../plugins/provider-runtime.js", () => ({
 
 describe("provider-usage.load", () => {
   beforeEach(() => {
+    resetProviderUsageSummaryCacheForTests();
     resolveProviderUsageSnapshotWithPlugin.mockReset();
     resolveProviderUsageSnapshotWithPlugin.mockResolvedValue(null);
   });
 
-  it("loads snapshots for copilot gemini codex and xiaomi", async () => {
+  it("loads supported snapshots without calling Gemini usage", async () => {
     const mockFetch = createProviderUsageFetch(async (url) => {
       if (url.includes("api.github.com/copilot_internal/user")) {
         return makeResponse(200, {
@@ -66,7 +70,6 @@ describe("provider-usage.load", () => {
 
     expect(summary.providers.map((provider) => provider.provider)).toEqual([
       "github-copilot",
-      "google-gemini-cli",
       "openai-codex",
       "xiaomi",
     ]);
@@ -74,9 +77,8 @@ describe("provider-usage.load", () => {
       summary.providers.find((provider) => provider.provider === "github-copilot")?.windows,
     ).toEqual([{ label: "Chat", usedPercent: 20 }]);
     expect(
-      summary.providers.find((provider) => provider.provider === "google-gemini-cli")?.windows[0]
-        ?.label,
-    ).toBe("Pro");
+      mockFetch.mock.calls.some(([input]) => String(input).includes("cloudcode-pa.googleapis.com")),
+    ).toBe(false);
     expect(
       summary.providers.find((provider) => provider.provider === "openai-codex")?.windows[0]?.label,
     ).toBe("3h");

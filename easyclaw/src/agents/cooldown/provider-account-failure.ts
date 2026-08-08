@@ -1,0 +1,135 @@
+import type { OpenClawConfig } from "../../config/config.js";
+import {
+  type AuthProfileFailureReason,
+  type AuthProfileStore,
+  markAuthProfileFailure,
+} from "../auth-profiles.js";
+import { describeFailoverError } from "../failover-error.js";
+import { classifyFailoverReason, type FailoverReason } from "../pi-embedded-helpers.js";
+import {
+  isCooldownWorthyRateLimitClassification,
+  resolveAuthProfileFailureReason,
+} from "./failure-signal.js";
+import { noteGenuineProviderRateLimitAsync } from "./on-failure.js";
+
+const ROTATE_WORTHY_REASONS = new Set<AuthProfileFailureReason>([
+  "auth",
+  "auth_permanent",
+  "billing",
+  "rate_limit",
+]);
+
+export type ProviderAccountFailureVerdict = {
+  /** Canonical failover classification used by presentation and model fallback. */
+  failoverReason: FailoverReason | null;
+  /** Short auth-profile backoff reason, or null when the account is healthy. */
+  profileFailureReason: AuthProfileFailureReason | null;
+  /** True only when another account of this provider is worth trying. */
+  shouldRotate: boolean;
+  /** True only for a genuine account limit, never a transient throttle. */
+  genuineRateLimit: boolean;
+  message: string;
+};
+
+export type ProviderAccountFailureReporterParams = {
+  provider: string;
+  profileId?: string;
+  store: AuthProfileStore;
+  cfg?: OpenClawConfig;
+  agentDir?: string;
+  runId?: string;
+  now?: () => number;
+};
+
+export type ProviderAccountFailureReporter = {
+  /**
+   * Report the first failure from this provider attempt. Later calls return the
+   * same verdict and perform no further writes or burst accounting.
+   */
+  report(error: unknown): Promise<ProviderAccountFailureVerdict>;
+};
+
+const reporterDeps = {
+  markAuthProfileFailure,
+  noteGenuineProviderRateLimitAsync,
+};
+
+export const providerAccountFailureTesting = {
+  setDepsForTest(overrides: Partial<typeof reporterDeps> | null) {
+    reporterDeps.markAuthProfileFailure =
+      overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
+    reporterDeps.noteGenuineProviderRateLimitAsync =
+      overrides?.noteGenuineProviderRateLimitAsync ?? noteGenuineProviderRateLimitAsync;
+  },
+};
+
+/** Classify a provider failure without mutating account state. */
+export function classifyProviderAccountFailure(error: unknown): ProviderAccountFailureVerdict {
+  const { reason, message } = describeFailoverError(error);
+  const failoverReason = reason ?? classifyFailoverReason(message) ?? null;
+  const profileFailureReason = resolveAuthProfileFailureReason(failoverReason, message);
+  const genuineRateLimit = isCooldownWorthyRateLimitClassification(failoverReason, message);
+  return {
+    failoverReason,
+    profileFailureReason,
+    shouldRotate: profileFailureReason !== null && ROTATE_WORTHY_REASONS.has(profileFailureReason),
+    genuineRateLimit,
+    message,
+  };
+}
+
+async function recordProviderAccountFailure(
+  params: ProviderAccountFailureReporterParams,
+  error: unknown,
+): Promise<ProviderAccountFailureVerdict> {
+  const verdict = classifyProviderAccountFailure(error);
+  const profileId = params.profileId;
+  if (!profileId) {
+    return verdict;
+  }
+
+  if (verdict.profileFailureReason) {
+    await reporterDeps
+      .markAuthProfileFailure({
+        store: params.store,
+        profileId,
+        reason: verdict.profileFailureReason,
+        cfg: params.cfg,
+        agentDir: params.agentDir,
+        runId: params.runId,
+      })
+      .catch(() => {
+        // Failure bookkeeping is best-effort and must not mask the provider error.
+      });
+  }
+
+  if (verdict.genuineRateLimit) {
+    await reporterDeps
+      .noteGenuineProviderRateLimitAsync({
+        provider: params.provider,
+        profileId,
+        store: params.store,
+        now: params.now?.() ?? Date.now(),
+        agentDir: params.agentDir,
+        cfg: params.cfg,
+      })
+      .catch(() => {
+        // Deliberate cooldown evaluation is also fail-open bookkeeping.
+      });
+  }
+
+  return verdict;
+}
+
+/** Create one reporter for one request attempt on one provider account. */
+export function createProviderAccountFailureReporter(
+  params: ProviderAccountFailureReporterParams,
+): ProviderAccountFailureReporter {
+  let reported: Promise<ProviderAccountFailureVerdict> | undefined;
+  return {
+    report(error) {
+      reported ??= recordProviderAccountFailure(params, error);
+      return reported;
+    },
+  };
+}

@@ -1,10 +1,10 @@
+import type { OpenClawConfig } from "../../config/config.js";
+import type { ProviderAuth } from "../../infra/provider-usage.auth.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.load.js";
 import { resolveUsageProviderId } from "../../infra/provider-usage.shared.js";
 import type { UsageProviderId } from "../../infra/provider-usage.types.js";
-import type { OpenClawConfig } from "../../config/config.js";
-import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { resolveApiKeyForProfile } from "../auth-profiles/oauth.js";
-import type { ProviderAuth } from "../../infra/provider-usage.auth.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import type { UsageProvider } from "./types.js";
 
 /**
@@ -15,60 +15,34 @@ import type { UsageProvider } from "./types.js";
  * call the per-provider fetchers directly and never add a second usage code
  * path; this is just the cooldown-facing interface over what already exists.
  *
- * Loop-safety lives HERE, not in the caller: every instance caps real calls to
- * one per minute per provider (single-flight + a 60s cache), so any number of
- * failures -- or a runaway loop -- makes at most one outbound usage request a
- * minute and otherwise returns the freshest snapshot it already has.
+ * Loop-safety lives in the gateway usage orchestrator. This adapter only scopes
+ * the request to the failing account and projects its snapshot, so cooldown
+ * confirmation, UI polling and status commands share one cache, request floor
+ * and single-flight operation.
  */
 
-/** Matches `loadProviderUsageSummary`; injectable so the throttle is unit-tested. */
+/** Matches `loadProviderUsageSummary`; injectable for focused tests. */
 export type UsageSummaryLoader = typeof loadProviderUsageSummary;
 
-/** At most one live usage call per provider per this window. */
-export const USAGE_MIN_INTERVAL_MS = 60_000;
-
 /**
- * Build a usage provider for a known usage-meter provider id. `load` is injected
- * for tests; production uses the real loader via `usageProviderFor`. State is
- * held in the closure, so a single instance per provider carries the throttle
- * across calls.
+ * Build the cooldown-facing projection for a usage-meter provider. `load` is
+ * injected for tests; production uses the centrally orchestrated loader.
  */
 export function createUsageProvider(
   usageId: UsageProviderId,
   load: UsageSummaryLoader,
 ): UsageProvider {
-  let lastSnapshot: Awaited<ReturnType<UsageProvider["getUsageNow"]>> = null;
-  let lastAttemptAt = Number.NEGATIVE_INFINITY;
-  let inFlight: ReturnType<UsageProvider["getUsageNow"]> | null = null;
-
   return {
     async getUsageNow(now) {
-      // Coalesce concurrent callers onto one in-flight request.
-      if (inFlight) {
-        return inFlight;
+      try {
+        const summary = await load({ providers: [usageId], now });
+        return (
+          summary.providers.find((p) => resolveUsageProviderId(p.provider) === usageId) ?? null
+        );
+      } catch {
+        // Fail-open: an unreadable meter must never cool a provider down.
+        return null;
       }
-      // Within the throttle window, serve the freshest snapshot we have (which
-      // may be null if the last read failed) without a new outbound call.
-      if (now - lastAttemptAt < USAGE_MIN_INTERVAL_MS) {
-        return lastSnapshot;
-      }
-      lastAttemptAt = now;
-      inFlight = (async () => {
-        try {
-          const summary = await load({ providers: [usageId], now });
-          const snapshot =
-            summary.providers.find((p) => resolveUsageProviderId(p.provider) === usageId) ?? null;
-          lastSnapshot = snapshot;
-          return snapshot;
-        } catch {
-          // Fail-open: an unreadable meter must never cool a provider down.
-          lastSnapshot = null;
-          return null;
-        } finally {
-          inFlight = null;
-        }
-      })();
-      return inFlight;
     },
   };
 }
@@ -76,10 +50,7 @@ export function createUsageProvider(
 /** Test seam: override the loader and reset memoised instances. */
 let loaderOverride: UsageSummaryLoader | null = null;
 const instances = new Map<UsageProviderId, UsageProvider>();
-/** Per-ACCOUNT usage instances, keyed `${usageId}:${profileId}`. Separate from
- *  the provider-keyed `instances` so two accounts of one provider get
- *  INDEPENDENT throttles + snapshots (a maxed `:work` must never read
- *  `:default`'s cached usage). */
+/** Per-account projections, keyed `${usageId}:${profileId}`. */
 const accountInstances = new Map<string, UsageProvider>();
 
 export function setUsageLoaderForTests(load: UsageSummaryLoader | null): void {
@@ -91,8 +62,8 @@ export function setUsageLoaderForTests(load: UsageSummaryLoader | null): void {
 /**
  * The provider's link to its usage meter, or null if it has none. `null` is the
  * gate the cooldown path keys on: provider with a usage provider -> meter
- * cooldown; provider without -> generic. Instances are memoised per provider so
- * the throttle state persists across separate failures.
+ * cooldown; provider without -> generic. Instances are memoised only to avoid
+ * rebuilding the projection; request state belongs to the central orchestrator.
  */
 export function usageProviderFor(providerType: string): UsageProvider | null {
   const usageId = resolveUsageProviderId(providerType);
@@ -134,7 +105,8 @@ export function setAccountUsageProviderForTests(resolver: AccountUsageResolver |
  * pass it as `auth`, so loadProviderUsageSummary reads only the FAILING account
  * -- resolveProviderAuths short-circuits on a supplied `auth`, skipping the
  * default fan-out across every account, so a maxed `:work` never touches
- * `:default`'s usage endpoint. Mirrors resolveOAuthTokens (provider-usage.auth.ts)
+ * `:default`'s usage endpoint. The shared orchestrator then keys the result by
+ * this profile. Mirrors resolveOAuthTokens (provider-usage.auth.ts)
  * for a single profileId: token via resolveApiKeyForProfile, the OAuth header
  * account id, the gemini token unwrap.
  *
@@ -197,9 +169,8 @@ function accountUsageLoader(
 /**
  * The FAILING ACCOUNT's link to its live usage meter, or null if the provider
  * has no usage meter (-> generic burst path). Per-account: the meter is read for
- * the account that failed, with its own token and its own throttle (at most one
- * live call per minute per account), so a maxed `:work` never reads `:default`'s
- * usage.
+ * the account that failed, with its own token and the orchestrator's provider-
+ * specific policy, so a maxed `:work` never reads `:default`'s usage.
  */
 export function resolveAccountUsageProvider(params: AccountUsageParams): UsageProvider | null {
   if (accountResolverOverride) {

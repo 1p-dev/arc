@@ -10,9 +10,10 @@ import { usageSnapshotShowsAvailableCapacity } from "./strategies/usage-meter.js
  * before the originally reported reset time, so the persisted deadline cannot
  * be the only recovery signal.
  *
- * A summary older than the account's latest failure cannot clear anything. It
- * may be a cached pre-failure reading racing a newly-written cooldown. Empty,
- * errored, unbounded, and provider-only snapshots are likewise inconclusive.
+ * A successful account reading older than the account's latest failure cannot
+ * clear anything. It may be cached pre-failure data racing a newly-written
+ * cooldown. Empty, errored, stale-after-failure, unbounded, and provider-only
+ * snapshots are likewise inconclusive.
  */
 export async function reconcileProviderUsageCooldowns(
   summary: UsageSummary,
@@ -20,7 +21,10 @@ export async function reconcileProviderUsageCooldowns(
 ): Promise<string[]> {
   const recovered = summary.providers.filter(
     (snapshot) =>
-      snapshot.profileId && !snapshot.error && usageSnapshotShowsAvailableCapacity(snapshot, now),
+      snapshot.profileId &&
+      !snapshot.error &&
+      !snapshot.refreshIssue &&
+      usageSnapshotShowsAvailableCapacity(snapshot, now),
   );
   if (recovered.length === 0) {
     return [];
@@ -42,10 +46,12 @@ export async function reconcileProviderUsageCooldowns(
       continue;
     }
     const lastFailureAt = stats?.lastFailureAt;
+    const lastSuccessfulObservation =
+      snapshot.lastSuccessAt ?? snapshot.observedAt ?? summary.updatedAt;
     if (
       typeof lastFailureAt === "number" &&
       Number.isFinite(lastFailureAt) &&
-      (!Number.isFinite(summary.updatedAt) || summary.updatedAt < lastFailureAt)
+      (!Number.isFinite(lastSuccessfulObservation) || lastSuccessfulObservation < lastFailureAt)
     ) {
       continue;
     }

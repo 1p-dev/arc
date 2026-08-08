@@ -3,11 +3,13 @@ import { createProviderUsageFetch } from "../test-utils/provider-usage-fetch.js"
 
 const resolveProviderUsageSnapshotWithPluginMock = vi.fn();
 
-vi.mock("../config/config.js", () => ({
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => ({}),
 }));
 
-vi.mock("../plugins/provider-runtime.js", () => ({
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
   resolveProviderUsageSnapshotWithPlugin: (...args: unknown[]) =>
     resolveProviderUsageSnapshotWithPluginMock(...args),
 }));
@@ -40,13 +42,16 @@ describe("provider-usage.load plugin boundary", () => {
         auth: [{ provider: "github-copilot", token: "copilot-token" }],
         fetch: mockFetch as unknown as typeof fetch,
       }),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       updatedAt: usageNow,
       providers: [
         {
           provider: "github-copilot",
           displayName: "Copilot",
           windows: [{ label: "Plugin", usedPercent: 11 }],
+          observedAt: usageNow,
+          lastSuccessAt: usageNow,
+          stale: false,
         },
       ],
     });

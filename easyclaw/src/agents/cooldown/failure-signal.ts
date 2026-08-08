@@ -1,7 +1,7 @@
 import type { AuthProfileFailureReason } from "../auth-profiles.js";
 import { describeFailoverError } from "../failover-error.js";
-import { isTransientProviderLimitMessage } from "../pi-embedded-helpers/failover-matches.js";
 import type { FailoverReason } from "../pi-embedded-helpers.js";
+import { isTransientProviderLimitMessage } from "../pi-embedded-helpers/failover-matches.js";
 
 /**
  * Should this failure count towards a GENERIC provider cooldown?
@@ -25,6 +25,18 @@ import type { FailoverReason } from "../pi-embedded-helpers.js";
  */
 export function isCooldownWorthyRateLimit(err: unknown): boolean {
   const { reason, message } = describeFailoverError(err);
+  return isCooldownWorthyRateLimitClassification(reason ?? null, message);
+}
+
+/**
+ * The cooldown gate for callers that have already classified the failure.
+ * Keeping this separate avoids classifying one provider attempt twice when its
+ * verdict also drives auth-profile rotation and error presentation.
+ */
+export function isCooldownWorthyRateLimitClassification(
+  reason: FailoverReason | null,
+  message?: string,
+): boolean {
   if (reason !== "rate_limit") {
     return false;
   }

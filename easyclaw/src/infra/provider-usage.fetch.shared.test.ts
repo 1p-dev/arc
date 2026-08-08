@@ -113,4 +113,28 @@ describe("provider usage fetch shared helpers", () => {
 
     expect(snapshot.error).toBe("HTTP 429");
   });
+
+  it("normalizes Retry-After and reset headers onto the refresh issue", () => {
+    const now = 1_000_000;
+    const response = new Response("limited", {
+      status: 429,
+      headers: {
+        "Retry-After": "120",
+        "x-ratelimit-reset": "2000",
+      },
+    });
+
+    const snapshot = buildUsageHttpErrorSnapshot({
+      provider: "anthropic",
+      status: 429,
+      response,
+      now,
+    });
+
+    expect(snapshot.refreshIssue).toEqual({
+      message: "HTTP 429",
+      observedAt: now,
+      retryAt: 2_000_000,
+    });
+  });
 });

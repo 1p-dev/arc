@@ -1,0 +1,292 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ProviderAuth } from "./provider-usage.auth.js";
+import {
+  ProviderUsageOrchestrator,
+  type ProviderUsageInvalidationTarget,
+} from "./provider-usage.orchestrator.js";
+import type { ProviderUsageSnapshot } from "./provider-usage.types.js";
+
+const minute = 60_000;
+const start = Date.UTC(2026, 7, 8, 12, 0, 0);
+
+function anthropic(profileId: string): ProviderAuth {
+  return { provider: "anthropic", profileId, token: profileId };
+}
+
+function snapshot(auth: ProviderAuth, usedPercent: number): ProviderUsageSnapshot {
+  return {
+    provider: auth.provider,
+    displayName: auth.provider,
+    profileId: auth.profileId,
+    accountId: auth.accountId,
+    windows: [{ label: "Current", usedPercent }],
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("ProviderUsageOrchestrator", () => {
+  it("keeps same-provider accounts separate", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const first = anthropic("anthropic:first");
+    const second = anthropic("anthropic:second");
+    const read = vi.fn(async (auth: ProviderAuth) =>
+      snapshot(auth, auth.profileId === first.profileId ? 10 : 80),
+    );
+
+    const summary = await orchestrator.load({ auths: [first, second], now: start, read });
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(
+      summary.providers.map((provider) => [provider.profileId, provider.windows[0]?.usedPercent]),
+    ).toEqual([
+      ["anthropic:first", 10],
+      ["anthropic:second", 80],
+    ]);
+  });
+
+  it("isolates one account failure from successful sibling accounts", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const first = anthropic("anthropic:first");
+    const second = anthropic("anthropic:second");
+    const read = vi.fn(async (auth: ProviderAuth) => {
+      if (auth.profileId === first.profileId) {
+        throw new Error("account unavailable");
+      }
+      return snapshot(auth, 30);
+    });
+
+    const summary = await orchestrator.load({ auths: [first, second], now: start, read });
+
+    expect(summary.providers).toHaveLength(2);
+    expect(summary.providers[0]).toMatchObject({
+      profileId: first.profileId,
+      error: "account unavailable",
+      stale: true,
+    });
+    expect(summary.providers[1]).toMatchObject({
+      profileId: second.profileId,
+      windows: [{ usedPercent: 30 }],
+      stale: false,
+    });
+  });
+
+  it("uses provider and account id when no profile id exists", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auths: ProviderAuth[] = [
+      { provider: "openai-codex", accountId: "one", token: "token-one" },
+      { provider: "openai-codex", accountId: "two", token: "token-two" },
+    ];
+    const read = vi.fn(async (auth: ProviderAuth) =>
+      snapshot(auth, auth.accountId === "one" ? 1 : 2),
+    );
+
+    const summary = await orchestrator.load({ auths, now: start, read });
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(summary.providers.map((provider) => provider.accountId)).toEqual(["one", "two"]);
+  });
+
+  it("coalesces concurrent requests for one account", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:one");
+    const pending = deferred<ProviderUsageSnapshot>();
+    const read = vi.fn(async () => await pending.promise);
+
+    const first = orchestrator.load({ auths: [auth], now: start, read });
+    const second = orchestrator.load({ auths: [auth], now: start, read });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    pending.resolve(snapshot(auth, 25));
+    const [firstSummary, secondSummary] = await Promise.all([first, second]);
+    expect(firstSummary.providers[0]?.windows[0]?.usedPercent).toBe(25);
+    expect(secondSummary.providers[0]?.windows[0]?.usedPercent).toBe(25);
+  });
+
+  it("does not let force bypass the provider floor", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:one");
+    const read = vi.fn(async () => snapshot(auth, 25));
+    await orchestrator.load({ auths: [auth], now: start, read });
+
+    const forced = await orchestrator.load({
+      auths: [auth],
+      now: start + minute,
+      force: true,
+      read,
+    });
+
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(forced.providers[0]).toMatchObject({
+      stale: true,
+      lastSuccessAt: start,
+      nextRefreshAt: start + 10 * minute,
+    });
+  });
+
+  it("projects an account rename immediately without refreshing usage", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = { ...anthropic("anthropic:one"), displayName: "Old name" };
+    const read = vi.fn(async () => ({ ...snapshot(auth, 25), accountLabel: auth.displayName }));
+    await orchestrator.load({ auths: [auth], now: start, read });
+    orchestrator.invalidate({ profileId: auth.profileId });
+
+    const renamed = await orchestrator.load({
+      auths: [{ ...auth, displayName: "New name" }],
+      now: start + minute,
+      force: true,
+      read,
+    });
+
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(renamed.providers[0]).toMatchObject({
+      accountLabel: "New name",
+      windows: [{ usedPercent: 25 }],
+      stale: true,
+    });
+  });
+
+  it("applies Anthropic first-429 backoff and provider retry timing", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:one");
+    const providerRetryAt = start + 20 * minute;
+    const read = vi.fn(
+      async (): Promise<ProviderUsageSnapshot> => ({
+        provider: "anthropic",
+        displayName: "Anthropic",
+        profileId: auth.profileId,
+        windows: [],
+        error: "HTTP 429",
+        refreshIssue: {
+          message: "HTTP 429",
+          observedAt: start,
+          retryAt: providerRetryAt,
+        },
+      }),
+    );
+
+    const summary = await orchestrator.load({ auths: [auth], now: start, read });
+
+    expect(summary.providers[0]).toMatchObject({
+      observedAt: start,
+      nextRefreshAt: providerRetryAt,
+      stale: true,
+      refreshIssue: { message: "HTTP 429", retryAt: providerRetryAt },
+    });
+  });
+
+  it("retains the last successful snapshot after a refresh error", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = {
+      provider: "openai-codex",
+      profileId: "openai-codex:one",
+      token: "token",
+    } as const;
+    const read = vi
+      .fn<(auth: ProviderAuth) => Promise<ProviderUsageSnapshot>>()
+      .mockResolvedValueOnce(snapshot(auth, 40))
+      .mockResolvedValueOnce({
+        provider: "openai-codex",
+        displayName: "OpenAI Codex",
+        profileId: auth.profileId,
+        windows: [],
+        error: "HTTP 503",
+      });
+    await orchestrator.load({ auths: [auth], now: start, read });
+
+    const stale = await orchestrator.load({
+      auths: [auth],
+      now: start + 2 * minute,
+      force: true,
+      read,
+    });
+
+    expect(stale.providers[0]).toMatchObject({
+      windows: [{ usedPercent: 40 }],
+      observedAt: start + 2 * minute,
+      lastSuccessAt: start,
+      stale: true,
+      refreshIssue: { message: "HTTP 503", observedAt: start + 2 * minute },
+    });
+    expect(stale.updatedAt).toBe(start);
+  });
+
+  it("uses the conservative one-request Anthropic concurrency policy", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auths = [anthropic("anthropic:one"), anthropic("anthropic:two")];
+    const releases: Array<() => void> = [];
+    let active = 0;
+    let maximum = 0;
+    const read = vi.fn(async (auth: ProviderAuth) => {
+      active += 1;
+      maximum = Math.max(maximum, active);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      active -= 1;
+      return snapshot(auth, 10);
+    });
+
+    const loading = orchestrator.load({ auths, now: start, read });
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    expect(maximum).toBe(1);
+    releases.shift()?.();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    while (releases.length > 0) releases.shift()?.();
+    await loading;
+
+    expect(maximum).toBe(1);
+  });
+
+  it("never calls the Gemini usage reader", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const read = vi.fn(async (auth: ProviderAuth) => snapshot(auth, 10));
+
+    const summary = await orchestrator.load({
+      auths: [{ provider: "google-gemini-cli", profileId: "gemini:one", token: "token" }],
+      now: start,
+      read,
+    });
+
+    expect(read).not.toHaveBeenCalled();
+    expect(summary).toEqual({ updatedAt: start, providers: [] });
+  });
+
+  it("generation-invalidates a targeted in-flight result without breaking its floor", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:one");
+    const first = deferred<ProviderUsageSnapshot>();
+    const read = vi
+      .fn<(auth: ProviderAuth) => Promise<ProviderUsageSnapshot>>()
+      .mockImplementationOnce(async () => await first.promise)
+      .mockResolvedValueOnce(snapshot(auth, 90));
+    const staleRequest = orchestrator.load({ auths: [auth], now: start, read });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const target: ProviderUsageInvalidationTarget = { profileId: auth.profileId };
+    orchestrator.invalidate(target);
+
+    const heldRequest = orchestrator.load({
+      auths: [auth],
+      now: start + minute,
+      force: true,
+      read,
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    first.resolve(snapshot(auth, 5));
+    const [, held] = await Promise.all([staleRequest, heldRequest]);
+    expect(held.providers[0]).toMatchObject({ stale: true, nextRefreshAt: start + 5 * minute });
+
+    const fresh = await orchestrator.load({
+      auths: [auth],
+      now: start + 5 * minute,
+      force: true,
+      read,
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(fresh.providers[0]?.windows[0]?.usedPercent).toBe(90);
+  });
+});

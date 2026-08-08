@@ -1,6 +1,7 @@
 import type { OpenClawConfig } from "../config/config.js";
 import { createProviderUsageFetch } from "../test-utils/provider-usage-fetch.js";
 import type { ProviderAuth } from "./provider-usage.auth.js";
+import { resetProviderUsageSummaryCacheForTests } from "./provider-usage.load.js";
 import type { UsageSummary } from "./provider-usage.types.js";
 
 export const usageNow = Date.UTC(2026, 0, 7, 0, 0, 0);
@@ -21,6 +22,7 @@ export async function loadUsageWithAuth<T extends ProviderUsageLoader>(
   auth: ProviderUsageAuth<T>[],
   mockFetch: ReturnType<typeof createProviderUsageFetch>,
 ) {
+  resetProviderUsageSummaryCacheForTests();
   return await loadProviderUsageSummary({
     now: usageNow,
     auth,

@@ -8,9 +8,11 @@ import {
   stripCredentialHeaders,
 } from "./auth-profile-rotation.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { providerAccountFailureTesting } from "./cooldown/provider-account-failure.js";
 
 const loadAuthProfileStoreForRuntime = vi.fn();
 const markAuthProfileFailure = vi.fn(async (_params: { profileId: string; reason: string }) => {});
+const noteGenuineProviderRateLimitAsync = vi.fn(async (_params: { profileId: string }) => {});
 const getApiKeyForModel = vi.fn();
 const prepareProviderRuntimeAuth = vi.fn(async () => undefined);
 
@@ -47,12 +49,16 @@ beforeEach(() => {
     loadAuthProfileStoreForRuntime,
     getApiKeyForModel,
     prepareProviderRuntimeAuth,
-    markAuthProfileFailure,
   } as unknown as Parameters<typeof __testing.setDepsForTest>[0]);
+  providerAccountFailureTesting.setDepsForTest({
+    markAuthProfileFailure,
+    noteGenuineProviderRateLimitAsync,
+  } as unknown as Parameters<typeof providerAccountFailureTesting.setDepsForTest>[0]);
 });
 
 afterEach(() => {
   __testing.setDepsForTest(null);
+  providerAccountFailureTesting.setDepsForTest(null);
 });
 
 describe("runWithAuthProfileRotation", () => {
@@ -77,6 +83,36 @@ describe("runWithAuthProfileRotation", () => {
     expect(markAuthProfileFailure.mock.calls[0]?.[0]).toMatchObject({
       profileId: "anthropic:one",
       reason: "auth",
+    });
+  });
+
+  it("records a genuine rate limit only against the failing account before sibling success", async () => {
+    const seen: (string | undefined)[] = [];
+    const result = await runWithAuthProfileRotation({
+      model: MODEL,
+      preferredProfileId: "anthropic:one",
+      fallback: { apiKey: "inherited" },
+      now: () => 1_700_000_000_000,
+      attempt: async (binding) => {
+        seen.push(binding.profileId);
+        if (binding.profileId === "anthropic:one") {
+          throw new Error("429 rate limit exceeded");
+        }
+        return "summary";
+      },
+    });
+
+    expect(result).toBe("summary");
+    expect(seen).toEqual(["anthropic:one", "anthropic:two"]);
+    expect(markAuthProfileFailure).toHaveBeenCalledTimes(1);
+    expect(markAuthProfileFailure.mock.calls[0]?.[0]).toMatchObject({
+      profileId: "anthropic:one",
+      reason: "rate_limit",
+    });
+    expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
+    expect(noteGenuineProviderRateLimitAsync.mock.calls[0]?.[0]).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:one",
     });
   });
 

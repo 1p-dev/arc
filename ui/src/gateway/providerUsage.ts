@@ -1,4 +1,5 @@
 import type { GatewayClient } from "./client";
+import { USAGE_POLL_INTERVAL_MS } from "./useVisiblePolling";
 
 export type ProviderUsageWindow = {
   label: string;
@@ -37,6 +38,13 @@ export type ProviderIssue = {
   attention: boolean;
 };
 
+export type ProviderUsageRefreshIssue = {
+  message: string;
+  observedAt: number;
+  retryAt?: number;
+  issue?: ProviderIssue;
+};
+
 export type ProviderUsageSnapshot = {
   provider: string;
   displayName: string;
@@ -44,6 +52,18 @@ export type ProviderUsageSnapshot = {
   plan?: string;
   error?: string;
   issue?: ProviderIssue;
+  /** When this snapshot was last observed, whether or not the refresh worked. */
+  observedAt?: number;
+  /** Last successful provider observation. Retained while a later refresh fails. */
+  lastSuccessAt?: number;
+  /** Earliest time the gateway will retry a failed or throttled refresh. */
+  nextRefreshAt?: number;
+  /** The gateway is currently refreshing this account's usage. */
+  refreshing?: boolean;
+  /** The windows are retained from the last successful observation. */
+  stale?: boolean;
+  /** Failure from the latest refresh attempt, separate from account health. */
+  refreshIssue?: ProviderUsageRefreshIssue;
   /** Stable per-account profile id (e.g. "anthropic:work"). When a provider has
    *  more than one connected account the gateway emits one snapshot per account,
    *  each with its own profileId -- the chip key the header renders one chip per. */
@@ -92,26 +112,297 @@ export type ProviderHealthSummary = {
 
 const USAGE_CACHE_TTL_MS = 30_000;
 const USAGE_TIMEOUT_MS = 10_000;
-// After a timeout, don't retry for this long (avoids repeatedly hanging the gateway)
-const USAGE_BACKOFF_MS = 120_000;
 // Gateway returns { providers: [] } on the first call while Jiti plugins warm up
 // (see engram/concepts/problems/jiti-warmup-blockage.md). Retry faster than the
 // normal cache TTL so the bars appear once warm-up completes.
 const USAGE_WARMUP_RETRY_MS = 3_000;
 
-let usageCache: { data: ProviderUsageSummary; fetchedAt: number } | null = null;
-let usageInflight: Promise<ProviderUsageSummary | null> | null = null;
-let usageEpoch = 0;
-let lastTimeoutAt = 0;
-
 const dbg = (..._args: unknown[]) => {};
 
 const refreshListeners = new Set<() => void>();
 
-/** Subscribe to forced-refresh signals (a provider was added, removed or re-authenticated).
- *  Returns an unsubscribe function. The usage hooks subscribe so a credential
- *  change in Settings refreshes the header chips and the "/" usage panel
- *  immediately, without waiting for the next poll. */
+export type ProviderUsageStoreSnapshot = {
+  data: ProviderUsageSummary | null;
+  loading: boolean;
+  refreshing: boolean;
+  error: string | null;
+};
+
+export type ProviderUsageExternalStore = {
+  getSnapshot: () => ProviderUsageStoreSnapshot;
+  subscribe: (listener: () => void) => () => void;
+  refresh: (force?: boolean) => Promise<ProviderUsageSummary | null>;
+  invalidate: () => void;
+};
+
+function isDocumentVisible(): boolean {
+  return typeof document === "undefined" || document.visibilityState === "visible";
+}
+
+function refreshErrorMessage(value: unknown): string {
+  return value instanceof Error ? value.message : String(value);
+}
+
+class ProviderUsageStore implements ProviderUsageExternalStore {
+  private snapshot: ProviderUsageStoreSnapshot = {
+    data: null,
+    loading: true,
+    refreshing: false,
+    error: null,
+  };
+  private readonly listeners = new Set<() => void>();
+  private generation = 0;
+  private receivedAt = 0;
+  private inflight: {
+    token: object;
+    promise: Promise<ProviderUsageSummary | null>;
+  } | null = null;
+  private statusUnsubscribe: (() => void) | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private followUpTimer: ReturnType<typeof setTimeout> | null = null;
+  private warmupRetryUsed = false;
+  private lastRefreshingFollowUpKey: string | null = null;
+  private refreshOnStart = false;
+
+  constructor(private readonly gw: GatewayClient) {}
+
+  getSnapshot = (): ProviderUsageStoreSnapshot => this.snapshot;
+
+  subscribe = (listener: () => void): (() => void) => {
+    const starting = this.listeners.size === 0;
+    this.listeners.add(listener);
+    if (starting) this.start();
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0) this.stop();
+    };
+  };
+
+  refresh = (force = false): Promise<ProviderUsageSummary | null> =>
+    this.request(force, force);
+
+  invalidate = (): void => {
+    this.generation += 1;
+    this.inflight = null;
+    this.receivedAt = 0;
+    this.warmupRetryUsed = false;
+    this.lastRefreshingFollowUpKey = null;
+    this.clearFollowUp();
+    this.refreshOnStart = true;
+    if (this.listeners.size > 0 && this.gw.status === "connected") {
+      this.refreshOnStart = false;
+      // Credential RPCs invalidate exact profiles server-side. This ordinary
+      // summary read publishes the result without bypassing provider floors.
+      void this.request(false, true);
+    }
+  };
+
+  private start(): void {
+    this.statusUnsubscribe = this.gw.onStatus((status, error) => {
+      if (status === "connected") {
+        this.startPolling();
+        // Reconnect asks for the shared summary. Server-side account state owns
+        // eligibility and throttling, so this is deliberately not forced.
+        void this.request(false, true);
+      } else {
+        this.stopPolling();
+        this.clearFollowUp();
+        this.publish({ loading: false, refreshing: false, error: error ?? null });
+      }
+    });
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    if (this.gw.status === "connected") {
+      this.startPolling();
+      const bypassCache = this.refreshOnStart;
+      this.refreshOnStart = false;
+      void this.request(false, bypassCache);
+    } else {
+      this.publish({ loading: false, refreshing: false });
+    }
+  }
+
+  private stop(): void {
+    this.statusUnsubscribe?.();
+    this.statusUnsubscribe = null;
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    this.stopPolling();
+    this.clearFollowUp();
+  }
+
+  private readonly onVisibilityChange = (): void => {
+    if (isDocumentVisible()) {
+      this.startPolling();
+      if (this.gw.status === "connected") void this.request(false, true);
+    } else {
+      this.stopPolling();
+      this.clearFollowUp();
+    }
+  };
+
+  private startPolling(): void {
+    if (this.pollTimer !== null || !isDocumentVisible() || this.gw.status !== "connected") {
+      return;
+    }
+    this.pollTimer = setInterval(() => {
+      if (isDocumentVisible()) void this.request(false, true);
+    }, USAGE_POLL_INTERVAL_MS);
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer !== null) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  private clearFollowUp(): void {
+    if (this.followUpTimer !== null) {
+      clearTimeout(this.followUpTimer);
+      this.followUpTimer = null;
+    }
+  }
+
+  private scheduleFollowUp(data: ProviderUsageSummary): void {
+    this.clearFollowUp();
+    if (this.listeners.size === 0 || !isDocumentVisible() || this.gw.status !== "connected") {
+      return;
+    }
+
+    let delay: number | null = null;
+    if (data.providers.length === 0 && !this.warmupRetryUsed) {
+      this.warmupRetryUsed = true;
+      delay = USAGE_WARMUP_RETRY_MS;
+    } else if (data.providers.length > 0) {
+      this.warmupRetryUsed = false;
+    }
+
+    const refreshing = data.providers.filter((provider) => provider.refreshing);
+    if (refreshing.length > 0) {
+      const followUpKey = refreshing
+        .map((provider) => `${provider.profileId ?? provider.provider}:${provider.observedAt ?? 0}`)
+        .join("|");
+      if (followUpKey !== this.lastRefreshingFollowUpKey) {
+        this.lastRefreshingFollowUpKey = followUpKey;
+        delay = Math.min(delay ?? USAGE_WARMUP_RETRY_MS, USAGE_WARMUP_RETRY_MS);
+      }
+    } else {
+      this.lastRefreshingFollowUpKey = null;
+    }
+
+    const now = Date.now();
+    const nextRefreshAt = data.providers
+      .filter((provider) => provider.stale || provider.refreshIssue)
+      .map((provider) => provider.nextRefreshAt ?? provider.refreshIssue?.retryAt ?? 0)
+      .filter((at) => at > now + 250)
+      .sort((a, b) => a - b)[0];
+    if (nextRefreshAt) {
+      delay = Math.min(delay ?? Number.POSITIVE_INFINITY, nextRefreshAt - now + 100);
+    }
+
+    if (delay == null || !Number.isFinite(delay)) return;
+    this.followUpTimer = setTimeout(() => {
+      this.followUpTimer = null;
+      // Follow-ups are ordinary reads. A manual force never recursively forces.
+      void this.request(false, true);
+    }, delay);
+  }
+
+  private request(force: boolean, bypassCache: boolean): Promise<ProviderUsageSummary | null> {
+    if (this.gw.status !== "connected") {
+      this.publish({ loading: false, refreshing: false });
+      return Promise.resolve(null);
+    }
+
+    const cached = this.snapshot.data;
+    const needsFollowUp =
+      cached?.providers.some((provider) => provider.refreshing || provider.stale) ?? false;
+    if (
+      !force &&
+      !bypassCache &&
+      cached &&
+      !needsFollowUp &&
+      Date.now() - this.receivedAt < USAGE_CACHE_TTL_MS
+    ) {
+      return Promise.resolve(cached);
+    }
+
+    // All mounted consumers and manual callers join the same request. Only an
+    // explicit invalidation increments the generation and supersedes it.
+    if (this.inflight) return this.inflight.promise;
+
+    const requestGeneration = this.generation;
+    const token = {};
+    this.publish({
+      loading: cached === null,
+      refreshing: true,
+      error: null,
+    });
+
+    const promise = (async (): Promise<ProviderUsageSummary | null> => {
+      let timeout: ReturnType<typeof setTimeout> | null = null;
+      try {
+        const response = await Promise.race([
+          this.gw.request("usage.status", force ? { force: true } : {}),
+          new Promise<null>((resolve) => {
+            timeout = setTimeout(() => resolve(null), USAGE_TIMEOUT_MS);
+          }),
+        ]);
+        if (requestGeneration !== this.generation) return null;
+        if (!response || !response.ok || !response.payload) {
+          const message = response?.error?.message ?? "usage.status failed";
+          this.publish({ loading: false, refreshing: false, error: message });
+          return null;
+        }
+        const data = response.payload as ProviderUsageSummary;
+        this.receivedAt = Date.now();
+        this.publish({ data, loading: false, refreshing: false, error: null });
+        this.scheduleFollowUp(data);
+        return data;
+      } catch (error) {
+        if (requestGeneration !== this.generation) return null;
+        dbg("usage.status failed", error);
+        this.publish({
+          loading: false,
+          refreshing: false,
+          error: refreshErrorMessage(error),
+        });
+        return null;
+      } finally {
+        if (timeout !== null) clearTimeout(timeout);
+        if (this.inflight?.token === token) this.inflight = null;
+      }
+    })();
+    this.inflight = { token, promise };
+    return promise;
+  }
+
+  private publish(patch: Partial<ProviderUsageStoreSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch };
+    for (const listener of this.listeners) listener();
+  }
+}
+
+const providerUsageStores = new WeakMap<GatewayClient, ProviderUsageStore>();
+const allProviderUsageStores = new Set<ProviderUsageStore>();
+let lastProviderUsageStore: ProviderUsageStore | null = null;
+
+export function getProviderUsageStore(gw: GatewayClient): ProviderUsageExternalStore {
+  let store = providerUsageStores.get(gw);
+  if (!store) {
+    store = new ProviderUsageStore(gw);
+    providerUsageStores.set(gw, store);
+    allProviderUsageStores.add(store);
+  }
+  lastProviderUsageStore = store;
+  return store;
+}
+
+/** Subscribe to provider-state invalidation signals. Non-usage consumers use
+ * this to refresh their own cheap projections after a credential changes. */
 export function subscribeProviderUsageRefresh(fn: () => void): () => void {
   refreshListeners.add(fn);
   return () => {
@@ -119,87 +410,93 @@ export function subscribeProviderUsageRefresh(fn: () => void): () => void {
   };
 }
 
-/** Drop the cache and clear any timeout backoff, then notify subscribers to
- *  refetch now. Call after a provider credential changes. */
+/** Supersede the old credential snapshot and request the shared summary again.
+ * The gateway owns account eligibility, provider floors and retry backoff. */
 export function invalidateProviderUsage(): void {
-  usageEpoch += 1;
-  usageCache = null;
-  usageInflight = null;
-  lastTimeoutAt = 0;
+  for (const store of allProviderUsageStores) store.invalidate();
   invalidateProviderHealthCache();
   for (const fn of refreshListeners) fn();
 }
 
 export function getCachedProviderUsage(): ProviderUsageSummary | null {
-  return usageCache?.data ?? null;
+  return lastProviderUsageStore?.getSnapshot().data ?? null;
 }
 
 export async function loadProviderUsage(
   gw: GatewayClient,
   opts: { force?: boolean } = {},
 ): Promise<ProviderUsageSummary | null> {
-  if (gw.status !== "connected") {
-    dbg("skip: not connected");
-    return null;
-  }
+  return await getProviderUsageStore(gw).refresh(opts.force);
+}
 
-  if (!opts.force && usageCache && Date.now() - usageCache.fetchedAt < USAGE_CACHE_TTL_MS) {
-    const isWarmupSentinel = usageCache.data.providers.length === 0;
-    const cacheAge = Date.now() - usageCache.fetchedAt;
-    if (!isWarmupSentinel || cacheAge < USAGE_WARMUP_RETRY_MS) {
-      dbg("cache hit, age:", cacheAge, "ms", isWarmupSentinel ? "(warm-up sentinel, still fresh)" : "");
-      return usageCache.data;
-    }
-    dbg("cache has warm-up sentinel, refetching after", cacheAge, "ms");
+/** Only a refresh-time auth failure represents account health. A transient
+ * usage refresh issue leaves the last-good windows usable and must not turn
+ * the account into a destructive alert. Older gateways have no refreshIssue
+ * field, so retain their structured and text fallbacks. */
+export function providerUsageAccountIssue(
+  provider: ProviderUsageSnapshot,
+): ProviderIssue | null {
+  if (provider.refreshIssue) {
+    const issue = provider.refreshIssue.issue;
+    return issue?.reason === "auth" || issue?.reason === "auth_permanent" ? issue : null;
   }
+  return provider.issue ?? null;
+}
 
-  // Back off after a timeout to avoid hammering the gateway
-  if (!opts.force && lastTimeoutAt && Date.now() - lastTimeoutAt < USAGE_BACKOFF_MS) {
-    dbg("backoff: last timeout was", Date.now() - lastTimeoutAt, "ms ago, skipping");
-    return usageCache?.data ?? null;
+export function providerUsageIndicatesSignedOut(provider: ProviderUsageSnapshot): boolean {
+  if (provider.refreshIssue) {
+    const reason = provider.refreshIssue.issue?.reason;
+    return reason === "auth" || reason === "auth_permanent";
   }
+  return (
+    provider.issue?.reason === "auth" ||
+    provider.issue?.reason === "auth_permanent" ||
+    provider.error?.trim() === "Signed out"
+  );
+}
 
-  if (!usageInflight) {
-    const requestEpoch = usageEpoch;
-    const startedAt = Date.now();
-    dbg("firing usage.status RPC", new Error("caller trace").stack?.split("\n").slice(1, 4).join(" <- "));
-    usageInflight = Promise.race([
-      // `force` rides through to the gateway so it bypasses ITS short-lived
-      // server cache too (e.g. right after a credential change), not just ours.
-      gw.request("usage.status", opts.force ? { force: true } : {}),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), USAGE_TIMEOUT_MS)),
-    ]).then(
-      (res) => {
-        // Credential changes supersede any request that began against the old
-        // credential. Its result must not replace the newer cache or clear the
-        // newer in-flight request.
-        if (requestEpoch !== usageEpoch) return null;
-        usageInflight = null;
-        const elapsed = Date.now() - startedAt;
-        if (!res || !("ok" in res) || !res.ok || !res.payload) {
-          lastTimeoutAt = Date.now();
-          dbg("timeout/fail after", elapsed, "ms — backing off for", USAGE_BACKOFF_MS / 1000, "s");
-          return null;
-        }
-        lastTimeoutAt = 0;
-        const payload = res.payload as ProviderUsageSummary;
-        usageCache = { data: payload, fetchedAt: Date.now() };
-        dbg("success after", elapsed, "ms,", payload.providers.length, "providers");
-        return payload;
-      },
-      (err) => {
-        if (requestEpoch !== usageEpoch) return null;
-        usageInflight = null;
-        lastTimeoutAt = Date.now();
-        dbg("error after", Date.now() - startedAt, "ms:", err);
-        throw err;
-      },
-    );
-  } else {
-    dbg("joining existing inflight request");
+function compactDuration(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+/** Plain, shared freshness copy for every provider-usage surface. */
+export function formatProviderUsageFreshness(
+  provider: ProviderUsageSnapshot,
+  fallbackUpdatedAt?: number,
+  now: number = Date.now(),
+): string | null {
+  const hasNewFreshnessMetadata =
+    provider.observedAt != null ||
+    provider.lastSuccessAt != null ||
+    provider.stale != null ||
+    provider.refreshIssue != null;
+  const updatedAt =
+    provider.lastSuccessAt ??
+    (!provider.stale ? provider.observedAt : undefined) ??
+    (!hasNewFreshnessMetadata ? fallbackUpdatedAt : undefined);
+  const updated =
+    updatedAt && Number.isFinite(updatedAt)
+      ? `Updated ${compactDuration(now - updatedAt)} ago`
+      : null;
+  if (provider.refreshing) return updated ? `${updated} · refreshing` : "Refreshing";
+  const reason = provider.refreshIssue?.issue?.reason;
+  const permanentAuthFailure = reason === "auth" || reason === "auth_permanent";
+  if ((provider.stale || provider.refreshIssue) && !permanentAuthFailure) {
+    const retryAt = provider.nextRefreshAt ?? provider.refreshIssue?.retryAt;
+    const retrying = !retryAt
+      ? "retrying soon"
+      : retryAt <= now
+        ? "retrying now"
+        : `retrying in ${compactDuration(retryAt - now)}`;
+    return updated ? `${updated} · ${retrying}` : `${retrying[0].toUpperCase()}${retrying.slice(1)}`;
   }
-
-  return await usageInflight;
+  return updated;
 }
 
 // --- Per-account cooldowns (cooldowns.list) ----------------------------------

@@ -1,12 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayClient } from "./client";
 import {
   getCachedProviderHealth,
   getCachedProviderUsage,
+  getProviderUsageStore,
+  formatProviderUsageFreshness,
   invalidateProviderUsage,
   loadProviderHealth,
   loadProviderUsage,
+  providerUsageIndicatesSignedOut,
+  type ProviderIssue,
   type ProviderHealthSummary,
+  type ProviderUsageSnapshot,
+  type ProviderUsageRefreshIssue,
   type ProviderUsageSummary,
 } from "./providerUsage";
 
@@ -26,6 +32,7 @@ function gateway(summary: ProviderHealthSummary) {
 }
 
 beforeEach(() => invalidateProviderUsage());
+afterEach(() => vi.useRealTimers());
 
 describe("provider health cache", () => {
   it("deduplicates dashboard and Settings reads within the cache window", async () => {
@@ -91,5 +98,144 @@ describe("provider usage cache", () => {
     stale.resolve({ ok: true, payload: staleSummary });
     await expect(staleLoad).resolves.toBeNull();
     expect(getCachedProviderUsage()).toBe(freshSummary);
+  });
+
+  it("shares one initial request across mounted consumers", async () => {
+    vi.useFakeTimers();
+    const summary: ProviderUsageSummary = {
+      updatedAt: 2,
+      providers: [{ provider: "anthropic", displayName: "Claude", windows: [] }],
+    };
+    const request = vi.fn(async () => ({ ok: true, payload: summary }));
+    const onStatus = vi.fn(() => () => {});
+    const gw = { status: "connected", request, onStatus } as unknown as GatewayClient;
+    const store = getProviderUsageStore(gw);
+    const firstConsumer = vi.fn();
+    const secondConsumer = vi.fn();
+
+    const unsubscribeFirst = store.subscribe(firstConsumer);
+    const unsubscribeSecond = store.subscribe(secondConsumer);
+    await store.refresh();
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("usage.status", {});
+    expect(store.getSnapshot().data).toBe(summary);
+
+    unsubscribeSecond();
+    unsubscribeFirst();
+  });
+
+  it("coalesces concurrent manual refreshes", async () => {
+    const initial: ProviderUsageSummary = { updatedAt: 1, providers: [] };
+    const refreshed: ProviderUsageSummary = { updatedAt: 2, providers: [] };
+    const pending = deferred<{ ok: true; payload: ProviderUsageSummary }>();
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, payload: initial })
+      .mockReturnValueOnce(pending.promise);
+    const gw = { status: "connected", request } as unknown as GatewayClient;
+    const store = getProviderUsageStore(gw);
+    await store.refresh(true);
+
+    const first = store.refresh(true);
+    const second = store.refresh(true);
+    expect(first).toBe(second);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith("usage.status", { force: true });
+
+    pending.resolve({ ok: true, payload: refreshed });
+    await expect(first).resolves.toBe(refreshed);
+    await expect(second).resolves.toBe(refreshed);
+  });
+
+  it("keeps the last successful snapshot when refresh fails", async () => {
+    const lastGood: ProviderUsageSummary = {
+      updatedAt: 1,
+      providers: [
+        {
+          provider: "anthropic",
+          displayName: "Claude",
+          windows: [{ label: "Session", usedPercent: 42 }],
+        },
+      ],
+    };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, payload: lastGood })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { message: "Provider usage refresh timed out" },
+      });
+    const gw = { status: "connected", request } as unknown as GatewayClient;
+    const store = getProviderUsageStore(gw);
+
+    await store.refresh(true);
+    await expect(store.refresh(true)).resolves.toBeNull();
+
+    expect(store.getSnapshot()).toMatchObject({
+      data: lastGood,
+      loading: false,
+      refreshing: false,
+      error: "Provider usage refresh timed out",
+    });
+  });
+});
+
+describe("provider usage freshness", () => {
+  const now = 1_000_000;
+  const issue: ProviderIssue = {
+    reason: "timeout",
+    severity: "warning",
+    title: "Usage update delayed",
+    message: "The provider did not answer in time.",
+    action: "retry",
+    actionLabel: "Retry",
+    attention: false,
+  };
+  const provider: ProviderUsageSnapshot = {
+    provider: "anthropic",
+    displayName: "Claude",
+    windows: [],
+  };
+  const failedRefresh: ProviderUsageRefreshIssue = {
+    message: issue.message,
+    observedAt: now,
+    retryAt: now + 125_000,
+    issue,
+  };
+
+  it("formats updated, refreshing and retrying states", () => {
+    expect(
+      formatProviderUsageFreshness({ ...provider, lastSuccessAt: now - 65_000 }, undefined, now),
+    ).toBe("Updated 1m ago");
+    expect(
+      formatProviderUsageFreshness({ ...provider, refreshing: true }, undefined, now),
+    ).toBe("Refreshing");
+    expect(
+      formatProviderUsageFreshness(
+        {
+          ...provider,
+          lastSuccessAt: now - 65_000,
+          stale: true,
+          nextRefreshAt: now + 185_000,
+          refreshIssue: failedRefresh,
+        },
+        undefined,
+        now,
+      ),
+    ).toBe("Updated 1m ago · retrying in 3m");
+  });
+
+  it("keeps transient refresh failures separate from permanent account auth", () => {
+    expect(providerUsageIndicatesSignedOut({ ...provider, refreshIssue: failedRefresh })).toBe(false);
+    expect(
+      providerUsageIndicatesSignedOut({
+        ...provider,
+        refreshIssue: {
+          ...failedRefresh,
+          issue: { ...issue, reason: "auth_permanent" },
+        },
+      }),
+    ).toBe(true);
   });
 });

@@ -10,6 +10,11 @@ import {
   fetchMinimaxUsage,
   fetchZaiUsage,
 } from "./provider-usage.fetch.js";
+import { buildUsageHttpErrorSnapshot } from "./provider-usage.fetch.shared.js";
+import {
+  ProviderUsageOrchestrator,
+  type ProviderUsageInvalidationTarget,
+} from "./provider-usage.orchestrator.js";
 import {
   DEFAULT_TIMEOUT_MS,
   ignoredErrors,
@@ -38,12 +43,11 @@ async function fetchCopilotUsageFallback(
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
-    return {
+    return buildUsageHttpErrorSnapshot({
       provider: "github-copilot",
-      displayName: PROVIDER_LABELS["github-copilot"],
-      windows: [],
-      error: `HTTP ${res.status}`,
-    };
+      status: res.status,
+      response: res,
+    });
   }
   const data = (await res.json()) as {
     quota_snapshots?: {
@@ -117,6 +121,7 @@ async function fetchProviderUsageSnapshotFallback(params: {
 }
 
 type UsageSummaryOptions = {
+  force?: boolean;
   now?: number;
   timeoutMs?: number;
   providers?: UsageProviderId[];
@@ -235,6 +240,12 @@ async function fetchProviderUsageSnapshot(params: {
   );
 }
 
+const providerUsageOrchestrator = new ProviderUsageOrchestrator();
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export async function loadProviderUsageSummary(
   opts: UsageSummaryOptions = {},
 ): Promise<UsageSummary> {
@@ -258,19 +269,12 @@ export async function loadProviderUsageSummary(
     return { updatedAt: now, providers: [] };
   }
 
-  const tasks = auths.map((auth) =>
-    withTimeout(
-      fetchProviderUsageSnapshot({
-        auth,
-        config,
-        env,
-        agentDir: opts.agentDir,
-        workspaceDir: opts.workspaceDir,
-        timeoutMs,
-        fetchFn,
-      }),
-      timeoutMs + 1000,
-      stampAccountIdentity(
+  const summary = await providerUsageOrchestrator.load({
+    auths,
+    now,
+    force: opts.force,
+    read: async (auth) => {
+      const timeoutSnapshot = stampAccountIdentity(
         stampProviderIssue(
           {
             provider: auth.provider,
@@ -281,12 +285,38 @@ export async function loadProviderUsageSummary(
           auth,
         ),
         auth,
-      ),
-    ),
-  );
-
-  const snapshots = await Promise.all(tasks);
-  const providers = snapshots.filter((entry) => {
+      );
+      try {
+        return await withTimeout(
+          fetchProviderUsageSnapshot({
+            auth,
+            config,
+            env,
+            agentDir: opts.agentDir,
+            workspaceDir: opts.workspaceDir,
+            timeoutMs,
+            fetchFn,
+          }),
+          timeoutMs + 1000,
+          timeoutSnapshot,
+        );
+      } catch (error) {
+        return stampAccountIdentity(
+          stampProviderIssue(
+            {
+              provider: auth.provider,
+              displayName: PROVIDER_LABELS[auth.provider],
+              windows: [],
+              error: errorMessage(error),
+            },
+            auth,
+          ),
+          auth,
+        );
+      }
+    },
+  });
+  const providers = summary.providers.filter((entry) => {
     // Account-scoped chips (those carrying a profileId) always render, even with
     // no live usage / an ignored error, so a connected but cooled or signed-out
     // account stays visible to the operator.
@@ -302,32 +332,19 @@ export async function loadProviderUsageSummary(
     return !ignoredErrors.has(entry.error);
   });
 
-  return { updatedAt: now, providers };
+  return { updatedAt: summary.updatedAt, providers };
 }
 
-// --- Server-side usage cache -------------------------------------------------
-// The provider usage endpoints (Anthropic / ChatGPT / ...) are rate-limit
-// sensitive, and a single usage.status call now fans out to one API request PER
-// connected account. Without a server cache, every client that polls
-// usage.status (extra browser tabs, the menu bar, reconnect storms) would
-// trigger a fresh N-account sweep. Cache the summary for a short TTL and dedupe
-// concurrent loads so the upstream APIs are hit at most once per account per
-// window, no matter how many callers poll. `force` bypasses the cache so a
-// freshly connected/removed account refreshes immediately after a credential
-// change (the UI passes it on its forced refresh).
-const SERVER_USAGE_CACHE_TTL_MS = 60_000;
+/** Mark matching usage state stale without bypassing its request floor or backoff. */
+export function invalidateProviderUsageSummaryCache(
+  target?: ProviderUsageInvalidationTarget,
+): void {
+  providerUsageOrchestrator.invalidate(target);
+}
 
-let cachedUsageSummary: { at: number; summary: UsageSummary } | null = null;
-let inflightUsageSummary: Promise<UsageSummary> | null = null;
-// Prevent a request started before credential or route invalidation from
-// restoring its obsolete result after a replacement request has begun.
-let usageCacheGeneration = 0;
-
-/** Drop cached and in-flight state so the next load refetches changed provider inputs. */
-export function invalidateProviderUsageSummaryCache(): void {
-  usageCacheGeneration += 1;
-  cachedUsageSummary = null;
-  inflightUsageSummary = null;
+/** Test isolation only. Production invalidation deliberately retains request deadlines. */
+export function resetProviderUsageSummaryCacheForTests(): void {
+  providerUsageOrchestrator.reset();
 }
 
 export async function loadProviderUsageSummaryCached(
@@ -335,43 +352,10 @@ export async function loadProviderUsageSummaryCached(
     force?: boolean;
     now?: number;
     /** Injection seam for tests; defaults to the real loader. */
-    load?: (params: { now: number }) => Promise<UsageSummary>;
+    load?: (params: { now: number; force?: boolean }) => Promise<UsageSummary>;
   } = {},
 ): Promise<UsageSummary> {
   const now = opts.now ?? Date.now();
   const load = opts.load ?? loadProviderUsageSummary;
-
-  if (opts.force) {
-    invalidateProviderUsageSummaryCache();
-  } else {
-    if (cachedUsageSummary && now - cachedUsageSummary.at < SERVER_USAGE_CACHE_TTL_MS) {
-      return cachedUsageSummary.summary;
-    }
-    if (inflightUsageSummary) {
-      return inflightUsageSummary;
-    }
-  }
-
-  const generation = usageCacheGeneration;
-  let loadPromise: Promise<UsageSummary>;
-  try {
-    loadPromise = Promise.resolve(load({ now }));
-  } catch (error) {
-    loadPromise = Promise.reject(error);
-  }
-  let pending!: Promise<UsageSummary>;
-  pending = loadPromise
-    .then((summary) => {
-      if (generation === usageCacheGeneration) {
-        cachedUsageSummary = { at: now, summary };
-      }
-      return summary;
-    })
-    .finally(() => {
-      if (inflightUsageSummary === pending) {
-        inflightUsageSummary = null;
-      }
-    });
-  inflightUsageSummary = pending;
-  return pending;
+  return await load({ now, force: opts.force });
 }

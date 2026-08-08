@@ -19,6 +19,13 @@ const state = vi.hoisted(() => {
         profileId?: string;
         error?: string;
         issue?: { reason?: string };
+        stale?: boolean;
+        refreshIssue?: {
+          message: string;
+          observedAt: number;
+          retryAt?: number;
+          issue?: { reason?: string };
+        };
       }>;
     },
     gateway: {
@@ -47,7 +54,8 @@ vi.mock("@/gateway/routing", () => ({
   useRoutingApi: () => state.routing,
 }));
 
-vi.mock("@/gateway/providerUsage", () => ({
+vi.mock("@/gateway/providerUsage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/providerUsage")>()),
   invalidateProviderUsage: state.invalidateUsage,
   clearAccountCooldown: vi.fn(async () => undefined),
 }));
@@ -216,6 +224,52 @@ describe("ProvidersSection credential changes", () => {
           profileId: "openai-codex:default",
           error: "Token expired",
           issue: { reason: "auth" },
+        },
+      ],
+    };
+
+    render(<ProvidersSection />);
+
+    expect(await screen.findByText("Signed out")).toBeInTheDocument();
+  });
+
+  it("does not turn a stale transient usage refresh into a signed-out account", async () => {
+    state.providerUsage = {
+      updatedAt: Date.now(),
+      providers: [
+        {
+          profileId: "openai-codex:default",
+          error: "Signed out",
+          issue: { reason: "auth" },
+          stale: true,
+          refreshIssue: {
+            message: "Usage update delayed",
+            observedAt: Date.now(),
+            retryAt: Date.now() + 60_000,
+            issue: { reason: "timeout" },
+          },
+        },
+      ],
+    };
+
+    render(<ProvidersSection />);
+
+    await screen.findByRole("button", { name: "Test" });
+    expect(screen.queryByText("Signed out")).not.toBeInTheDocument();
+  });
+
+  it("keeps a permanent refresh-time auth failure actionable", async () => {
+    state.providerUsage = {
+      updatedAt: Date.now(),
+      providers: [
+        {
+          profileId: "openai-codex:default",
+          stale: true,
+          refreshIssue: {
+            message: "Sign-in expired",
+            observedAt: Date.now(),
+            issue: { reason: "auth_permanent" },
+          },
         },
       ],
     };

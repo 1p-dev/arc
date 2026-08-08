@@ -2,6 +2,10 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { Slash, Brain, Hash, MessageSquare, Settings, Zap, Activity } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProviderUsage } from "@/gateway/jobsApi";
+import {
+  formatProviderUsageFreshness,
+  providerUsageAccountIssue,
+} from "@/gateway/providerUsage";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
 
 // ---------------------------------------------------------------------------
@@ -131,8 +135,10 @@ export function UsageCommandButton({ onCommand }: { onCommand?: (cmd: string) =>
             : "hover:bg-accent text-muted-foreground hover:text-foreground"
         }`}
         title="Commands & usage"
+        aria-label="Commands and usage"
+        aria-expanded={open}
       >
-        <Slash className="w-4 h-4" />
+        <Slash className="w-4 h-4" aria-hidden="true" />
       </button>
 
       {open && (
@@ -183,7 +189,13 @@ export function UsageCommandButton({ onCommand }: { onCommand?: (cmd: string) =>
 // ---------------------------------------------------------------------------
 
 function ProviderUsageBars() {
-  const { data, loading } = useProviderUsage();
+  const { data, loading, refreshing } = useProviderUsage();
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   if (loading) {
     // Match skeleton count to previous data, or default to 1 provider with 3 bars
@@ -217,7 +229,8 @@ function ProviderUsageBars() {
     );
   }
 
-  const providers = data?.providers?.filter((p) => p.windows.length > 0 || p.error) ?? [];
+  const providers =
+    data?.providers?.filter((p) => p.windows.length > 0 || p.error || p.refreshIssue) ?? [];
 
   if (providers.length === 0) {
     return (
@@ -232,8 +245,15 @@ function ProviderUsageBars() {
     <div className="px-3 py-3 space-y-3">
       {providers.map((p, idx) => {
         const statusUrl = providerStatusUrl(p.provider);
+        const freshness = formatProviderUsageFreshness(
+          refreshing && !p.refreshing ? { ...p, refreshing: true } : p,
+          data?.updatedAt,
+          now,
+        );
+        const actionableIssue = providerUsageAccountIssue(p);
+        const legacyError = p.refreshIssue ? null : p.error;
         return (
-        <div key={p.provider}>
+        <div key={p.profileId ?? p.provider}>
           {idx > 0 && <div className="border-t border-border mb-3 -mx-3" />}
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
@@ -264,8 +284,19 @@ function ProviderUsageBars() {
                 />
               ))}
             </div>
-          ) : p.error ? (
-            <p className="text-xs text-muted-foreground">{p.error}</p>
+          ) : p.error || p.refreshIssue ? (
+            <p className="text-xs text-muted-foreground">
+              {actionableIssue?.message ??
+                p.refreshIssue?.issue?.message ??
+                p.refreshIssue?.message ??
+                legacyError ??
+                "Usage information is temporarily unavailable."}
+            </p>
+          ) : null}
+          {freshness ? (
+            <p className="mt-2 border-t border-border pt-1 text-[10px] text-muted-foreground/70">
+              {freshness}
+            </p>
           ) : null}
         </div>
         );
@@ -292,7 +323,7 @@ function UsageBar({ label, percent, resetAt }: { label: string; percent: number;
       </div>
       <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
         <div
-          className={`h-full rounded-full transition-all ${barColor}`}
+          className={`h-full rounded-full transition-[width] ${barColor}`}
           style={{ width: `${clamped}%` }}
         />
       </div>

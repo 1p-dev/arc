@@ -3,7 +3,12 @@ import { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback, Sus
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList } from "@/monitors/hooks";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldownState, useProviderHealth, clearAccountCooldown, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
-import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
+import {
+  formatProviderUsageFreshness,
+  providerUsageAccountIssue,
+  type ProviderAccountCooldown,
+  type ProviderAccountIssue,
+} from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
@@ -434,6 +439,8 @@ export type HeaderChip = {
   max: number;
   tokenUsage: SessionTokenUsage | null;
   account: ProviderAccount | null;
+  usageUpdatedAt?: number;
+  usageRefreshing?: boolean;
 };
 
 /**
@@ -454,8 +461,10 @@ export function buildHeaderChips(args: {
   accounts: ProviderAccountsMap | null;
   ollamaTokens: SessionTokenUsage | null;
   grokTokens: SessionTokenUsage | null;
+  updatedAt?: number;
+  refreshing?: boolean;
 }): HeaderChip[] {
-  const { providers, accounts, ollamaTokens, grokTokens } = args;
+  const { providers, accounts, ollamaTokens, grokTokens, updatedAt, refreshing } = args;
 
   const familyChips = (family: "Claude" | "ChatGPT"): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS[family] ?? [];
@@ -476,6 +485,8 @@ export function buildHeaderChips(args: {
         max: percents.length > 0 ? Math.max(...percents) : 0,
         tokenUsage: null,
         account,
+        usageUpdatedAt: updatedAt,
+        usageRefreshing: refreshing,
       };
     };
 
@@ -705,7 +716,7 @@ export function resolveHeaderProviderAlert(
   cooled: ProviderAccountCooldown | null,
   healthIssue: ProviderAccountIssue | null = null,
 ): ResolvedHeaderProviderAlert | null {
-  const usageIssue = chip.provider?.issue ?? null;
+  const usageIssue = chip.provider ? providerUsageAccountIssue(chip.provider) : null;
   // Router-owned health is the current local account state. The external usage
   // snapshot is slower and may still describe the credential before a repair.
   const issue = healthIssue ?? usageIssue;
@@ -714,7 +725,9 @@ export function resolveHeaderProviderAlert(
     return { kind: "issue", issue };
   }
 
-  const providerError = chip.provider?.error?.trim();
+  // New snapshots separate refresh failures from account health. Ignore the
+  // duplicated legacy error when refreshIssue says this is only a stale read.
+  const providerError = chip.provider?.refreshIssue ? null : chip.provider?.error?.trim();
   if (providerError && !issue) {
     return { kind: "error", error: providerError };
   }
@@ -937,7 +950,12 @@ function ProviderStatusTab({
       )}
 
       {chip.provider ? (
-        <ProviderUsagePanel provider={chip.provider} />
+        <ProviderUsagePanel
+          provider={chip.provider}
+          fallbackUpdatedAt={chip.usageUpdatedAt}
+          refreshInFlight={chip.usageRefreshing}
+          now={nowTick}
+        />
       ) : chip.account ? (
         <div className="px-3 py-3">
           <p className="text-xs text-muted-foreground">Usage information is not available yet.</p>
@@ -968,7 +986,7 @@ function ProviderStatusTab({
 
 function HeaderStatusIndicator() {
   const navigate = useNavigate();
-  const { data: providerData } = useProviderUsage();
+  const { data: providerData, refreshing: usageRefreshing } = useProviderUsage();
   const { data: accounts } = useProviderAccounts();
   const { data: cooldowns, refetch: refetchCooldowns } = useProviderCooldownState();
   const { data: providerHealth, refetch: refetchProviderHealth } = useProviderHealth();
@@ -990,8 +1008,17 @@ function HeaderStatusIndicator() {
         accounts: accounts ?? null,
         ollamaTokens,
         grokTokens,
+        updatedAt: providerData?.updatedAt,
+        refreshing: usageRefreshing,
       }),
-    [accounts, grokTokens, ollamaTokens, providerData?.providers],
+    [
+      accounts,
+      grokTokens,
+      ollamaTokens,
+      providerData?.providers,
+      providerData?.updatedAt,
+      usageRefreshing,
+    ],
   );
   const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
   const healthIssues = useMemo(
@@ -1057,9 +1084,9 @@ function HeaderStatusIndicator() {
     : null;
 
   useEffect(() => {
-    if (!open || !anyCooldown) return;
+    if (!open) return;
     setNowTick(Date.now());
-    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    const id = setInterval(() => setNowTick(Date.now()), anyCooldown ? 1000 : 30_000);
     return () => clearInterval(id);
   }, [open, anyCooldown]);
 
@@ -1409,13 +1436,36 @@ function HeaderStatusIndicator() {
   );
 }
 
-function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
-  if (provider.error && provider.windows.length === 0) {
+function ProviderUsagePanel({
+  provider,
+  fallbackUpdatedAt,
+  refreshInFlight,
+  now,
+}: {
+  provider: ProviderUsageSnapshot;
+  fallbackUpdatedAt?: number;
+  refreshInFlight?: boolean;
+  now: number;
+}) {
+  const freshness = formatProviderUsageFreshness(
+    refreshInFlight && !provider.refreshing ? { ...provider, refreshing: true } : provider,
+    fallbackUpdatedAt,
+    now,
+  );
+  const actionableIssue = providerUsageAccountIssue(provider);
+  const legacyError = provider.refreshIssue ? null : provider.error;
+
+  if (provider.windows.length === 0 && (provider.refreshIssue || actionableIssue || legacyError)) {
     return (
-      <div className="px-3 py-3">
+      <div className="space-y-1 px-3 py-3">
         <p className="text-xs text-muted-foreground">
-          {provider.issue?.message ?? provider.error}
+          {actionableIssue?.message ??
+            provider.refreshIssue?.issue?.message ??
+            provider.refreshIssue?.message ??
+            legacyError ??
+            "Usage information is temporarily unavailable."}
         </p>
+        {freshness ? <p className="text-[10px] text-muted-foreground/70">{freshness}</p> : null}
       </div>
     );
   }
@@ -1432,7 +1482,7 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
             </div>
             <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all ${usageBarColor(clamped)}`}
+                className={`h-full rounded-full transition-[width] ${usageBarColor(clamped)}`}
                 style={{ width: `${clamped}%` }}
               />
             </div>
@@ -1442,6 +1492,11 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
           </div>
         );
       })}
+      {freshness ? (
+        <p className="border-t border-border pt-1 text-[10px] text-muted-foreground/70">
+          {freshness}
+        </p>
+      ) : null}
     </div>
   );
 }

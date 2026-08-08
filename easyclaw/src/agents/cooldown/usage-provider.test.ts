@@ -5,7 +5,6 @@ import {
   createUsageProvider,
   resolveAccountUsageProvider,
   setUsageLoaderForTests,
-  USAGE_MIN_INTERVAL_MS,
   type UsageSummaryLoader,
   usageProviderFor,
 } from "./usage-provider.js";
@@ -33,30 +32,27 @@ function loaderReturning(...snapshots: ProviderUsageSnapshot[]) {
   return { load, calls: () => calls };
 }
 
-describe("createUsageProvider (throttle)", () => {
-  it("makes at most one real call per minute and serves the cached snapshot in between", async () => {
+describe("createUsageProvider (central orchestrator projection)", () => {
+  it("delegates every read so the central loader owns cache and request policy", async () => {
     const { load, calls } = loaderReturning(claude);
     const up = createUsageProvider("anthropic", load);
 
     expect(await up.getUsageNow(NOW)).toEqual(claude);
-    expect(await up.getUsageNow(NOW + 30_000)).toEqual(claude); // within window -> cached
-    expect(calls()).toBe(1);
-
-    expect(await up.getUsageNow(NOW + USAGE_MIN_INTERVAL_MS)).toEqual(claude); // window elapsed
+    expect(await up.getUsageNow(NOW + 30_000)).toEqual(claude);
     expect(calls()).toBe(2);
   });
 
-  it("coalesces concurrent callers onto a single in-flight request", async () => {
+  it("leaves concurrent coalescing to the injected central loader", async () => {
     const { load, calls } = loaderReturning(claude);
     const up = createUsageProvider("anthropic", load);
 
     const [a, b] = await Promise.all([up.getUsageNow(NOW), up.getUsageNow(NOW)]);
     expect(a).toEqual(claude);
     expect(b).toEqual(claude);
-    expect(calls()).toBe(1);
+    expect(calls()).toBe(2);
   });
 
-  it("fails open on a loader error (null) and still throttles", async () => {
+  it("fails open on a loader error without adding a second retry policy", async () => {
     let calls = 0;
     const load: UsageSummaryLoader = async () => {
       calls += 1;
@@ -65,8 +61,8 @@ describe("createUsageProvider (throttle)", () => {
     const up = createUsageProvider("anthropic", load);
 
     expect(await up.getUsageNow(NOW)).toBeNull();
-    expect(await up.getUsageNow(NOW + 1000)).toBeNull(); // within window -> no retry
-    expect(calls).toBe(1);
+    expect(await up.getUsageNow(NOW + 1000)).toBeNull();
+    expect(calls).toBe(2);
   });
 
   it("returns null when the provider is absent from the summary (e.g. no creds)", async () => {
@@ -91,7 +87,7 @@ describe("usageProviderFor (the meter gate)", () => {
     expect(usageProviderFor("openai")).toBeNull();
   });
 
-  it("memoises one instance per provider (throttle state persists across failures)", () => {
+  it("memoises one projection per provider", () => {
     setUsageLoaderForTests(async () => ({ updatedAt: 0, providers: [] }));
     expect(usageProviderFor("anthropic")).toBe(usageProviderFor("anthropic"));
   });
@@ -153,7 +149,7 @@ describe("resolveAccountUsageProvider (per-account meter)", () => {
     ]);
   });
 
-  it("gives each account an INDEPENDENT instance + throttle (no cross-contamination)", async () => {
+  it("gives each account an independent projection without cross-contamination", async () => {
     const calls: Record<string, number> = {};
     setUsageLoaderForTests(async (opts) => {
       const pid = (opts as { auth?: Array<{ profileId?: string }> })?.auth?.[0]?.profileId ?? "?";
@@ -162,15 +158,23 @@ describe("resolveAccountUsageProvider (per-account meter)", () => {
     });
 
     const store = makeStore();
-    const work = resolveAccountUsageProvider({ provider: "anthropic", profileId: "anthropic:work", store });
-    const def = resolveAccountUsageProvider({ provider: "anthropic", profileId: "anthropic:default", store });
+    const work = resolveAccountUsageProvider({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      store,
+    });
+    const def = resolveAccountUsageProvider({
+      provider: "anthropic",
+      profileId: "anthropic:default",
+      store,
+    });
     expect(work).not.toBe(def);
 
     await work?.getUsageNow(NOW);
     await def?.getUsageNow(NOW);
-    await work?.getUsageNow(NOW + 30_000); // within the throttle window -> cached, no new call
+    await work?.getUsageNow(NOW + 30_000);
 
-    expect(calls["anthropic:work"]).toBe(1);
+    expect(calls["anthropic:work"]).toBe(2);
     expect(calls["anthropic:default"]).toBe(1);
   });
 

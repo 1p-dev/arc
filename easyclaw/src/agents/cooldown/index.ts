@@ -22,17 +22,25 @@ export type {
 } from "./types.js";
 export { applyProviderCooldownOnFailure, type ProviderCooldownInput } from "./evaluate.js";
 export {
+  noteGenuineProviderRateLimitAsync,
   noteProviderRateLimit,
   noteProviderRateLimitAsync,
+  type GenuineProviderRateLimitInput,
   type NoteProviderRateLimitInput,
   resetCooldownCoordinatorForTests,
 } from "./on-failure.js";
+export { recentRateLimits, recordRateLimit, resetRateLimitLogForTests } from "./rate-limit-log.js";
 export {
-  recentRateLimits,
-  recordRateLimit,
-  resetRateLimitLogForTests,
-} from "./rate-limit-log.js";
-export { isCooldownWorthyRateLimit } from "./failure-signal.js";
+  isCooldownWorthyRateLimit,
+  isCooldownWorthyRateLimitClassification,
+} from "./failure-signal.js";
+export {
+  createProviderAccountFailureReporter,
+  classifyProviderAccountFailure,
+  type ProviderAccountFailureReporter,
+  type ProviderAccountFailureReporterParams,
+  type ProviderAccountFailureVerdict,
+} from "./provider-account-failure.js";
 export { type CooldownEvent, emitCooldownEvent, setCooldownEventSink } from "./events.js";
 export { genericStrategy } from "./strategies/generic.js";
 export { usageMeterStrategy } from "./strategies/usage-meter.js";
@@ -42,7 +50,6 @@ export {
   resolveAccountUsageProvider,
   setAccountUsageProviderForTests,
   setUsageLoaderForTests,
-  USAGE_MIN_INTERVAL_MS,
   type UsageSummaryLoader,
   usageProviderFor,
 } from "./usage-provider.js";

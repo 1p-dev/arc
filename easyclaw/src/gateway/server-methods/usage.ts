@@ -363,10 +363,9 @@ export const usageHandlers: GatewayRequestHandlers = {
       respond(true, { updatedAt: Date.now(), providers: [] }, undefined);
       return;
     }
-    // Served from a short-lived server cache (with concurrent-load dedup) so the
-    // rate-limit-sensitive usage APIs are hit at most once per account per
-    // window, regardless of how many clients poll. `force` bypasses the cache
-    // after a credential change so a freshly connected account appears at once.
+    // The central account orchestrator owns provider-specific request floors,
+    // backoff and concurrent-load dedup across every caller. `force` marks the
+    // projection stale, but never bypasses an upstream floor or active backoff.
     const summary = await loadProviderUsageSummaryCached({
       force: (params as { force?: boolean } | undefined)?.force === true,
     });

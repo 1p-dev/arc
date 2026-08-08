@@ -12,8 +12,8 @@
 // It decides NOTHING on its own: order, cooldowns and the "a pin is a
 // preference, not a lock" rule all come from `selectAuthProfile`; credential
 // resolution from `getApiKeyForModel`; failure classification from
-// `resolveAuthProfileFailureReason`; benching from `markAuthProfileFailure`.
-// The only thing added here is the loop itself.
+// the one-shot provider-account failure reporter. The only thing added here is
+// the loop itself.
 //
 // Rotation is always PROVIDER-SCOPED: candidates come from
 // `listProfilesForProvider` for the model's own provider, so this can never
@@ -32,10 +32,12 @@ import {
   type AuthProfileStore,
   listProfilesForProvider,
   loadAuthProfileStoreForRuntime,
-  markAuthProfileFailure,
   selectAuthProfile,
 } from "./auth-profiles.js";
-import { resolveAuthProfileFailureReason } from "./cooldown/failure-signal.js";
+import {
+  classifyProviderAccountFailure,
+  createProviderAccountFailureReporter,
+} from "./cooldown/provider-account-failure.js";
 import { describeFailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
 
@@ -46,7 +48,6 @@ const rotationDeps = {
   loadAuthProfileStoreForRuntime,
   getApiKeyForModel,
   prepareProviderRuntimeAuth,
-  markAuthProfileFailure,
 };
 
 export const __testing = {
@@ -56,8 +57,6 @@ export const __testing = {
     rotationDeps.getApiKeyForModel = overrides?.getApiKeyForModel ?? getApiKeyForModel;
     rotationDeps.prepareProviderRuntimeAuth =
       overrides?.prepareProviderRuntimeAuth ?? prepareProviderRuntimeAuth;
-    rotationDeps.markAuthProfileFailure =
-      overrides?.markAuthProfileFailure ?? markAuthProfileFailure;
   },
 };
 
@@ -123,6 +122,7 @@ export type AuthProfileRotationParams<T> = {
   cfg?: OpenClawConfig;
   agentDir?: string;
   workspaceDir?: string;
+  runId?: string;
   /** The caller's pinned/active account. A preference, never a lock. */
   preferredProfileId?: string;
   /**
@@ -161,8 +161,6 @@ export type AuthProfileRotationParams<T> = {
  * request, an empty response, a bug in the caller -- must surface as itself
  * instead of quietly burning the operator's remaining accounts.
  */
-const ROTATE_WORTHY_REASONS = new Set(["auth", "auth_permanent", "billing", "rate_limit"]);
-
 /**
  * Should this error move the work to a different account?
  *
@@ -175,12 +173,12 @@ export function isAuthProfileRotationWorthy(error: unknown): {
   reason: string;
   message: string;
 } {
-  const { reason, message } = describeFailoverError(error);
-  const profileReason = resolveAuthProfileFailureReason(reason ?? null, message);
-  if (!profileReason || !ROTATE_WORTHY_REASONS.has(profileReason)) {
-    return { rotate: false, reason: profileReason ?? reason ?? "unclassified", message };
-  }
-  return { rotate: true, reason: profileReason, message };
+  const verdict = classifyProviderAccountFailure(error);
+  return {
+    rotate: verdict.shouldRotate,
+    reason: verdict.profileFailureReason ?? verdict.failoverReason ?? "unclassified",
+    message: verdict.message,
+  };
 }
 
 function loadStore(agentDir?: string): AuthProfileStore | null {
@@ -332,27 +330,24 @@ export async function runWithAuthProfileRotation<T>(
       continue;
     }
 
+    const failureReporter = createProviderAccountFailureReporter({
+      provider,
+      profileId,
+      store,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      runId: params.runId,
+      now: params.now,
+    });
     try {
       return await params.attempt(binding);
     } catch (error) {
-      const verdict = isAuthProfileRotationWorthy(error);
-      if (!verdict.rotate) {
+      const verdict = await failureReporter.report(error);
+      if (!verdict.shouldRotate) {
         throw error;
       }
       lastError = error;
       tried.add(profileId);
-      await rotationDeps
-        .markAuthProfileFailure({
-          store,
-          profileId,
-          reason: verdict.reason as Parameters<typeof markAuthProfileFailure>[0]["reason"],
-          cfg: params.cfg,
-          agentDir: params.agentDir,
-        })
-        .catch(() => {
-          // Benching is best-effort bookkeeping; never let it mask the failure
-          // that triggered it or stop us reaching the next account.
-        });
       const peek = selectAuthProfile({
         cfg: params.cfg,
         store,
@@ -366,7 +361,7 @@ export async function runWithAuthProfileRotation<T>(
         kind: "rotate",
         from: profileId,
         to: peek.profileId ?? "none",
-        reason: verdict.reason,
+        reason: verdict.profileFailureReason ?? verdict.failoverReason ?? "unclassified",
         message: verdict.message,
       });
     }

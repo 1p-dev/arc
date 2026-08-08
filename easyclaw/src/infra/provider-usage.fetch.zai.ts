@@ -41,6 +41,7 @@ export async function fetchZaiUsage(
     return buildUsageHttpErrorSnapshot({
       provider: "zai",
       status: res.status,
+      response: res,
     });
   }
 

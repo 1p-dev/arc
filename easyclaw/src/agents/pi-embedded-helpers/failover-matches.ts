@@ -240,6 +240,7 @@ export function isTransientProviderLimitMessage(raw: string): boolean {
   if (lower.includes("not your usage limit") || lower.includes("temporarily limiting requests")) {
     return true;
   }
-  const looksRateLimited = lower.includes("rate_limit_error") || /\brate[ _]?limited\b/.test(lower);
+  const looksRateLimited =
+    lower.includes("rate_limit_error") || /\brate[ _]?limit(?:ed)?\b/.test(lower);
   return looksRateLimited && !GENUINE_RATE_LIMIT_SPECIFICS_RE.test(lower);
 }

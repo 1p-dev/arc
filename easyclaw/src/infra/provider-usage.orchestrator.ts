@@ -1,0 +1,435 @@
+import type { ProviderAuth } from "./provider-usage.auth.js";
+import { PROVIDER_LABELS } from "./provider-usage.shared.js";
+import type {
+  ProviderUsageRefreshIssue,
+  ProviderUsageSnapshot,
+  UsageProviderId,
+  UsageSummary,
+} from "./provider-usage.types.js";
+
+const MINUTE_MS = 60_000;
+const MAX_BACKOFF_MS = 60 * MINUTE_MS;
+const DEFAULT_PROVIDER_CONCURRENCY = 2;
+const DEFAULT_USAGE_POLICY: ProviderUsagePolicy = {
+  enabled: true,
+  scheduled: true,
+  concurrency: 2,
+  minimumIntervalMs: 5 * MINUTE_MS,
+  normalIntervalMs: 5 * MINUTE_MS,
+  rateLimitBackoffMs: 5 * MINUTE_MS,
+};
+
+export type ProviderUsagePolicy = {
+  enabled: boolean;
+  scheduled: boolean;
+  concurrency: number;
+  minimumIntervalMs: number;
+  normalIntervalMs: number;
+  rateLimitBackoffMs: number;
+};
+
+export const PROVIDER_USAGE_POLICIES: Record<UsageProviderId, ProviderUsagePolicy> = {
+  anthropic: {
+    enabled: true,
+    scheduled: true,
+    concurrency: 1,
+    minimumIntervalMs: 5 * MINUTE_MS,
+    normalIntervalMs: 10 * MINUTE_MS,
+    rateLimitBackoffMs: 15 * MINUTE_MS,
+  },
+  "openai-codex": {
+    enabled: true,
+    scheduled: true,
+    concurrency: 2,
+    minimumIntervalMs: MINUTE_MS,
+    normalIntervalMs: 2 * MINUTE_MS,
+    rateLimitBackoffMs: 5 * MINUTE_MS,
+  },
+  "github-copilot": {
+    enabled: true,
+    scheduled: true,
+    concurrency: 2,
+    minimumIntervalMs: 5 * MINUTE_MS,
+    normalIntervalMs: 5 * MINUTE_MS,
+    rateLimitBackoffMs: 5 * MINUTE_MS,
+  },
+  minimax: {
+    enabled: true,
+    scheduled: true,
+    concurrency: 2,
+    minimumIntervalMs: 5 * MINUTE_MS,
+    normalIntervalMs: 5 * MINUTE_MS,
+    rateLimitBackoffMs: 5 * MINUTE_MS,
+  },
+  zai: {
+    enabled: true,
+    scheduled: true,
+    concurrency: 2,
+    minimumIntervalMs: 5 * MINUTE_MS,
+    normalIntervalMs: 5 * MINUTE_MS,
+    rateLimitBackoffMs: 5 * MINUTE_MS,
+  },
+  "google-gemini-cli": {
+    enabled: false,
+    scheduled: false,
+    concurrency: 1,
+    minimumIntervalMs: 0,
+    normalIntervalMs: 0,
+    rateLimitBackoffMs: 0,
+  },
+  xiaomi: {
+    enabled: true,
+    scheduled: false,
+    concurrency: 1,
+    minimumIntervalMs: 0,
+    normalIntervalMs: 0,
+    rateLimitBackoffMs: 0,
+  },
+};
+
+export type ProviderUsageInvalidationTarget = {
+  profileId?: string;
+  provider?: UsageProviderId;
+  accountId?: string;
+};
+
+type AccountState = {
+  key: string;
+  auth: ProviderAuth;
+  epoch: number;
+  invalidated: boolean;
+  inFlight?: Promise<void>;
+  lastObserved?: ProviderUsageSnapshot;
+  lastSuccessful?: ProviderUsageSnapshot;
+  observedAt?: number;
+  lastSuccessAt?: number;
+  nextRefreshAt: number;
+  rateLimitFailures: number;
+  refreshIssue?: ProviderUsageRefreshIssue;
+};
+
+type LoadAccountsOptions = {
+  auths: ProviderAuth[];
+  now: number;
+  force?: boolean;
+  read: (auth: ProviderAuth) => Promise<ProviderUsageSnapshot>;
+};
+
+function accountKey(auth: ProviderAuth): string {
+  if (auth.profileId) {
+    return `profile:${auth.profileId}`;
+  }
+  return `provider:${auth.provider}/account:${auth.accountId ?? "default"}`;
+}
+
+function targetMatches(state: AccountState, target?: ProviderUsageInvalidationTarget): boolean {
+  if (!target) {
+    return true;
+  }
+  if (target.profileId) {
+    return state.auth.profileId === target.profileId;
+  }
+  if (target.provider && state.auth.provider !== target.provider) {
+    return false;
+  }
+  if (target.accountId !== undefined && state.auth.accountId !== target.accountId) {
+    return false;
+  }
+  return Boolean(target.provider || target.accountId !== undefined);
+}
+
+function isRateLimit(snapshot: ProviderUsageSnapshot): boolean {
+  return snapshot.issue?.reason === "rate_limit" || /^HTTP 429(?:\b|:)/i.test(snapshot.error ?? "");
+}
+
+function issueFromSnapshot(
+  snapshot: ProviderUsageSnapshot,
+  observedAt: number,
+): ProviderUsageRefreshIssue {
+  return {
+    message: snapshot.error ?? "Provider usage refresh failed",
+    observedAt,
+    retryAt: snapshot.refreshIssue?.retryAt,
+    issue: snapshot.issue ?? snapshot.refreshIssue?.issue,
+  };
+}
+
+function stripCoordinatorMetadata(snapshot: ProviderUsageSnapshot): ProviderUsageSnapshot {
+  const {
+    observedAt: _observedAt,
+    lastSuccessAt: _lastSuccessAt,
+    nextRefreshAt: _nextRefreshAt,
+    refreshing: _refreshing,
+    stale: _stale,
+    refreshIssue: _refreshIssue,
+    ...value
+  } = snapshot;
+  return value;
+}
+
+function placeholderSnapshot(state: AccountState): ProviderUsageSnapshot {
+  return {
+    provider: state.auth.provider,
+    displayName: PROVIDER_LABELS[state.auth.provider],
+    windows: [],
+    profileId: state.auth.profileId,
+    accountId: state.auth.accountId,
+    accountLabel: state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name,
+    plan: state.auth.account?.planLabel ?? state.auth.account?.plan,
+  };
+}
+
+function projectState(state: AccountState, now: number): ProviderUsageSnapshot {
+  const base = state.lastSuccessful ?? state.lastObserved ?? placeholderSnapshot(state);
+  const currentAccountLabel =
+    state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name;
+  const currentAccountId = state.auth.account?.accountId ?? state.auth.accountId;
+  const stale =
+    state.invalidated ||
+    Boolean(state.refreshIssue) ||
+    Boolean(state.inFlight && state.lastSuccessful) ||
+    (Boolean(state.lastSuccessful) && now >= state.nextRefreshAt);
+  return {
+    ...base,
+    profileId: state.auth.profileId ?? base.profileId,
+    accountLabel: currentAccountLabel ?? base.accountLabel,
+    accountId: currentAccountId ?? base.accountId,
+    plan: base.plan ?? state.auth.account?.planLabel ?? state.auth.account?.plan,
+    observedAt: state.observedAt,
+    lastSuccessAt: state.lastSuccessAt,
+    nextRefreshAt: state.nextRefreshAt,
+    refreshing: Boolean(state.inFlight),
+    stale,
+    refreshIssue: state.refreshIssue,
+  };
+}
+
+function summaryObservedAt(providers: ProviderUsageSnapshot[], fallback: number): number {
+  const observations = providers
+    .map((snapshot) => snapshot.lastSuccessAt ?? snapshot.observedAt)
+    .filter((value): value is number => value !== undefined);
+  return observations.length > 0 ? Math.min(...observations) : fallback;
+}
+
+class ProviderConcurrencyGate {
+  private readonly active = new Map<UsageProviderId, number>();
+  private readonly waiters = new Map<UsageProviderId, Array<() => void>>();
+
+  public constructor(private readonly limitForProvider: (provider: UsageProviderId) => number) {}
+
+  public async run<T>(provider: UsageProviderId, task: () => Promise<T>): Promise<T> {
+    await this.acquire(provider);
+    try {
+      return await task();
+    } finally {
+      this.release(provider);
+    }
+  }
+
+  private async acquire(provider: UsageProviderId): Promise<void> {
+    if ((this.active.get(provider) ?? 0) < this.limitForProvider(provider)) {
+      this.active.set(provider, (this.active.get(provider) ?? 0) + 1);
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      const queue = this.waiters.get(provider) ?? [];
+      queue.push(resolve);
+      this.waiters.set(provider, queue);
+    });
+  }
+
+  private release(provider: UsageProviderId): void {
+    const queue = this.waiters.get(provider);
+    const next = queue?.shift();
+    if (queue?.length === 0) {
+      this.waiters.delete(provider);
+    }
+    if (next) {
+      // Transfer the released slot directly to the queued request.
+      next();
+      return;
+    }
+    this.active.set(provider, Math.max(0, (this.active.get(provider) ?? 1) - 1));
+  }
+}
+
+export class ProviderUsageOrchestrator {
+  private readonly states = new Map<string, AccountState>();
+  private gate: ProviderConcurrencyGate;
+
+  public constructor(private readonly providerConcurrency?: number) {
+    this.gate = this.createGate();
+  }
+
+  public invalidate(target?: ProviderUsageInvalidationTarget): void {
+    for (const state of this.states.values()) {
+      if (!targetMatches(state, target)) {
+        continue;
+      }
+      state.epoch += 1;
+      state.invalidated = true;
+      // The obsolete request may still complete for its original caller, but it
+      // cannot repopulate this state. New callers keep joining it, so invalidation
+      // never creates a second request inside the floor it established.
+    }
+  }
+
+  /** Test isolation only. Production invalidation must retain policy deadlines. */
+  public reset(): void {
+    this.states.clear();
+    this.gate = this.createGate();
+  }
+
+  public async load(options: LoadAccountsOptions): Promise<UsageSummary> {
+    const orderedStates: AccountState[] = [];
+    const firstLoads: Promise<void>[] = [];
+    const seen = new Set<string>();
+
+    for (const auth of options.auths) {
+      const policy = PROVIDER_USAGE_POLICIES[auth.provider] ?? DEFAULT_USAGE_POLICY;
+      if (!policy.enabled) {
+        continue;
+      }
+      const key = accountKey(auth);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+
+      let state = this.states.get(key);
+      if (!state) {
+        state = {
+          key,
+          auth,
+          epoch: 0,
+          invalidated: false,
+          nextRefreshAt: options.now,
+          rateLimitFailures: 0,
+        };
+        this.states.set(key, state);
+      } else {
+        state.auth = auth;
+      }
+      if (options.force) {
+        state.invalidated = true;
+      }
+      orderedStates.push(state);
+
+      if (!policy.scheduled) {
+        if (!state.lastObserved) {
+          const pending = this.startRefresh(state, policy, options.now, options.read);
+          if (pending) firstLoads.push(pending);
+        }
+        continue;
+      }
+
+      const hadObservation = Boolean(state.lastObserved || state.lastSuccessful);
+      const pending = this.startRefresh(state, policy, options.now, options.read);
+      if (pending && (!hadObservation || options.force)) {
+        firstLoads.push(pending);
+      }
+    }
+
+    await Promise.all(firstLoads);
+    const providers = orderedStates.map((state) => projectState(state, options.now));
+    return {
+      updatedAt: summaryObservedAt(providers, options.now),
+      providers,
+    };
+  }
+
+  private startRefresh(
+    state: AccountState,
+    policy: ProviderUsagePolicy,
+    now: number,
+    read: (auth: ProviderAuth) => Promise<ProviderUsageSnapshot>,
+  ): Promise<void> | undefined {
+    if (state.inFlight || now < state.nextRefreshAt) {
+      return state.inFlight;
+    }
+
+    const epoch = state.epoch;
+    const auth = state.auth;
+    state.nextRefreshAt = Math.max(state.nextRefreshAt, now + policy.minimumIntervalMs);
+    let pending!: Promise<void>;
+    pending = this.gate
+      .run(auth.provider, async () => await read(auth))
+      .then(
+        (snapshot) => this.commitSnapshot(state, epoch, policy, now, snapshot),
+        (error: unknown) => this.commitThrownError(state, epoch, policy, now, error),
+      )
+      .finally(() => {
+        if (state.inFlight === pending) {
+          state.inFlight = undefined;
+        }
+      });
+    state.inFlight = pending;
+    return pending;
+  }
+
+  private commitSnapshot(
+    state: AccountState,
+    epoch: number,
+    policy: ProviderUsagePolicy,
+    now: number,
+    snapshot: ProviderUsageSnapshot,
+  ): void {
+    if (state.epoch !== epoch || this.states.get(state.key) !== state) {
+      return;
+    }
+    const value = stripCoordinatorMetadata(snapshot);
+    state.observedAt = now;
+    state.lastObserved = value;
+    state.invalidated = false;
+
+    if (!value.error) {
+      state.lastSuccessful = value;
+      state.lastSuccessAt = now;
+      state.refreshIssue = undefined;
+      state.rateLimitFailures = 0;
+      state.nextRefreshAt = now + policy.normalIntervalMs;
+      return;
+    }
+
+    const refreshIssue = issueFromSnapshot(snapshot, now);
+    state.refreshIssue = refreshIssue;
+    if (isRateLimit(snapshot)) {
+      state.rateLimitFailures += 1;
+      const adaptiveBackoff = Math.min(
+        MAX_BACKOFF_MS,
+        policy.rateLimitBackoffMs * 2 ** (state.rateLimitFailures - 1),
+      );
+      state.nextRefreshAt = Math.max(
+        now + policy.minimumIntervalMs,
+        now + adaptiveBackoff,
+        refreshIssue.retryAt ?? 0,
+      );
+    } else {
+      state.nextRefreshAt = Math.max(now + policy.minimumIntervalMs, refreshIssue.retryAt ?? 0);
+    }
+  }
+
+  private commitThrownError(
+    state: AccountState,
+    epoch: number,
+    policy: ProviderUsagePolicy,
+    now: number,
+    error: unknown,
+  ): void {
+    const message = error instanceof Error ? error.message : String(error);
+    const snapshot: ProviderUsageSnapshot = {
+      ...placeholderSnapshot(state),
+      error: message,
+    };
+    this.commitSnapshot(state, epoch, policy, now, snapshot);
+  }
+
+  private createGate(): ProviderConcurrencyGate {
+    return new ProviderConcurrencyGate(
+      (provider) =>
+        this.providerConcurrency ??
+        PROVIDER_USAGE_POLICIES[provider]?.concurrency ??
+        DEFAULT_PROVIDER_CONCURRENCY,
+    );
+  }
+}

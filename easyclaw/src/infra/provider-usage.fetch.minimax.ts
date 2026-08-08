@@ -319,6 +319,7 @@ export async function fetchMinimaxUsage(
     return buildUsageHttpErrorSnapshot({
       provider: "minimax",
       status: res.status,
+      response: res,
     });
   }
 

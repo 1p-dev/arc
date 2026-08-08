@@ -6,6 +6,16 @@ export type UsageWindow = {
   resetAt?: number;
 };
 
+export type ProviderUsageRefreshIssue = {
+  message: string;
+  /** Time the failed refresh completed. */
+  observedAt: number;
+  /** Earliest retry requested by the provider, when supplied. */
+  retryAt?: number;
+  /** Structured presentation of `message`, when the provider issue classifier ran. */
+  issue?: ProviderIssue;
+};
+
 export type ProviderUsageSnapshot = {
   provider: UsageProviderId;
   displayName: string;
@@ -26,6 +36,18 @@ export type ProviderUsageSnapshot = {
   accountLabel?: string;
   /** Provider account id (e.g. the ChatGPT account id), when known. */
   accountId?: string;
+  /** Time the latest upstream attempt completed, whether it succeeded or failed. */
+  observedAt?: number;
+  /** Time the currently displayed usage windows were last read successfully. */
+  lastSuccessAt?: number;
+  /** Earliest time another upstream refresh is permitted. */
+  nextRefreshAt?: number;
+  /** True while this account has an upstream refresh in progress. */
+  refreshing?: boolean;
+  /** True when the displayed value is invalidated, expired, or retained after an error. */
+  stale?: boolean;
+  /** Failure from the latest refresh while a last-good snapshot remains available. */
+  refreshIssue?: ProviderUsageRefreshIssue;
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
   // The chip joins cooldown to this snapshot by `profileId`.
