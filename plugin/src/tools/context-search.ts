@@ -33,6 +33,7 @@ import {
 } from "../events/search-indexer.js";
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { formatSearchableSkillLocation } from "../skill-output.js";
+import { toChatReference } from "../chat-reference.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { searchTools } from "../tool-registry.js";
@@ -1929,9 +1930,11 @@ export function buildFts5Path(hit: Record<string, unknown>, docType: string): st
       const agentId = (hit.agent_id as string) ?? "";
       const sessionKey = (hit.session_key as string) ?? "";
       const sessionTitle = (hit.session_title as string) ?? title;
-      const ref = sessionKey ? `session:${sessionKey}` : "session";
-      const label = agentId || sessionTitle.slice(0, 40);
-      return label ? `${ref} (${label})` : ref;
+      const ref = sessionKey ? toChatReference(sessionKey) : "chat";
+      const labels = [agentId, sessionTitle ? `"${sessionTitle.slice(0, 40)}"` : ""]
+        .filter(Boolean)
+        .join(", ");
+      return labels ? `${ref} (${labels})` : ref;
     }
     case "session_message": {
       const agentId = (hit.agent_id as string) ?? "";
@@ -1939,9 +1942,9 @@ export function buildFts5Path(hit: Record<string, unknown>, docType: string): st
       const entryId = (hit.entry_id as string) ?? "";
       const role = (hit.message_role as string) ?? "";
       const hasLocator = Boolean(sessionKey && entryId);
-      const ref = hasLocator
-        ? `session:${sessionKey}@${entryId}`
-        : `legacy-session-message:${sessionKey || "unknown-session"}`;
+      const ref = sessionKey
+        ? toChatReference(sessionKey, hasLocator ? entryId : undefined)
+        : "chat";
       const labels = [!hasLocator ? "no entry locator" : "", agentId, role]
         .filter(Boolean)
         .join("|");
@@ -1950,9 +1953,7 @@ export function buildFts5Path(hit: Record<string, unknown>, docType: string): st
     case "compaction_report": {
       const sessionKey = (hit.session_key as string) ?? "";
       const entryId = (hit.entry_id as string) ?? "";
-      const ref = sessionKey
-        ? `session:${sessionKey}${entryId ? `@${entryId}` : ""}`
-        : "session";
+      const ref = sessionKey ? toChatReference(sessionKey, entryId) : "chat";
       return `${ref} (compaction_report)`;
     }
     case "workspace_file": {
@@ -2089,7 +2090,7 @@ function appendSessionResultGroups(
     ];
     const sharedLineage = lineages.length === 1 ? lineages[0] : undefined;
     lines.push(`- ${title}${agentLabel}`);
-    lines.push(`  sessionKey: ${sessionKey}`);
+    lines.push(`  chat: ${toChatReference(sessionKey)}`);
     if (detail && sharedLineage) lines.push(`  lineage: ${sharedLineage}`);
     lines.push(`  matches (${matches.length}, maximum ${MAX_SESSION_RESULTS_PER_CHAT}):`);
     for (const match of matches) {

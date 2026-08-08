@@ -599,6 +599,37 @@ describe("sessions_history locator modes", () => {
     });
   });
 
+  it("accepts a chat reference and restores the canonical session key", async () => {
+    const { gatewayCall, tool } = locatorTool({ messages: [] });
+    await tool.execute("call-chat-ref", {
+      sessionKey: "chat:ops/subagent/target@entry-18",
+    });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: {
+        sessionKey: "agent:ops:subagent:target",
+        aroundEntryId: "entry-18",
+        maxBytes: 80 * 1024,
+      },
+    });
+  });
+
+  it("accepts a chat reference without an entry marker", async () => {
+    const { gatewayCall, tool } = locatorTool({ messages: [] });
+    await tool.execute("call-chat-ref-plain", {
+      sessionKey: "chat:main/aa/d49c66ea-1c3f-4925-bb43-4cd8520c48bb",
+      aroundEntry: { entryId: "entry-18" },
+    });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: {
+        sessionKey: "agent:main:aa:d49c66ea-1c3f-4925-bb43-4cd8520c48bb",
+        aroundEntryId: "entry-18",
+        maxBytes: 80 * 1024,
+      },
+    });
+  });
+
   it("rejects conflicting entry markers in a context_search reference", async () => {
     const { gatewayCall, tool } = locatorTool({ messages: [] });
     const result = await tool.execute("call-search-conflict", {

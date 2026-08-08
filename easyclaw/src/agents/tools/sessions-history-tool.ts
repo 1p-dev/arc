@@ -20,7 +20,7 @@ import {
 const SessionsHistoryToolSchema = Type.Object({
   sessionKey: Type.String({
     description:
-      "Canonical agent:... key or a context_search reference such as session:agent:...@entryId. A reference entry marker becomes aroundEntry when no other locator mode is supplied.",
+      "Canonical agent:... key or a context_search chat reference such as chat:main/aa/<uuid>@entryId (the legacy session:agent:...@entryId form is still accepted). A reference entry marker becomes aroundEntry when no other locator mode is supplied.",
   }),
   limit: Type.Optional(Type.Number({ minimum: 1 })),
   maxBytes: Type.Optional(
@@ -104,19 +104,31 @@ type NormalizedSearchSessionReference = {
   entryId?: string;
 };
 
+/**
+ * Accepts the `chat:main/aa/<uuid>[@<entryId>]` reference that context_search
+ * prints, and the legacy `session:agent:main:aa:<uuid>[@<entryId>]` form.
+ *
+ * Search output deliberately no longer prints canonical session keys: a key is
+ * a routing identity, and printing one into a worker's context hands it a
+ * string it can mistake for a reply route (see plugin/src/chat-reference.ts).
+ * Reading the legacy form stays supported because notes, memories and already
+ * indexed content still contain it -- we stopped emitting routable keys, not
+ * understanding them.
+ */
 function normalizeSearchSessionReference(value: string): NormalizedSearchSessionReference {
-  if (!value.startsWith("session:")) {
+  const isChatRef = value.startsWith("chat:");
+  if (!isChatRef && !value.startsWith("session:")) {
     return { sessionKey: value };
   }
-  const reference = value.slice("session:".length);
+  const reference = value.slice((isChatRef ? "chat:" : "session:").length);
   const markerOffset = reference.lastIndexOf("@");
-  if (markerOffset <= 0 || markerOffset === reference.length - 1) {
-    return { sessionKey: reference };
-  }
-  return {
-    sessionKey: reference.slice(0, markerOffset),
-    entryId: reference.slice(markerOffset + 1),
-  };
+  const hasMarker = markerOffset > 0 && markerOffset !== reference.length - 1;
+  const rawKey = hasMarker ? reference.slice(0, markerOffset) : reference;
+  // `chat:` refs replace the key's colons with slashes so the printed form is
+  // not usable as a sessionKey argument. Segments are validated ids and uuids,
+  // which never contain `/`, so this restores the canonical key exactly.
+  const sessionKey = isChatRef ? `agent:${rawKey.split("/").join(":")}` : rawKey;
+  return hasMarker ? { sessionKey, entryId: reference.slice(markerOffset + 1) } : { sessionKey };
 }
 // Per-turn agent run metadata carried on transcript messages (pi AssistantMessage
 // fields). Stripped by default to keep recall output lean; returned when the
@@ -905,7 +917,7 @@ export function createSessionsHistoryTool(opts?: {
     label: "Session History",
     name: "sessions_history",
     description:
-      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the session:...@entryId reference from context_search. Use format='summary' for bounded excerpts, typed system-event state, source omission metadata and ready-to-call expansion/continuation hints; use format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the returned message or summary-row budget. Every chat/json message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
+      "Read bounded session transcript data as a compact User/Agent chat by default. Accepts a canonical sessionKey or the chat:...@entryId reference from context_search. Use format='summary' for bounded excerpts, typed system-event state, source omission metadata and ready-to-call expansion/continuation hints; use format='json' for the structured diagnostic payload. Start with aroundEntry, then follow the returned older/newer cursor; use range for an inclusive sequence range, turnRange for durable numbered turns, or limit for a bounded tail. maxBytes controls the returned message or summary-row budget. Every chat/json message retains its __openclaw marker. Tool calls/results, assistant reasoning and per-turn metadata are omitted by default; opt in with includeTools, includeReasoning or includeTurnInfo.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
