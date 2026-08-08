@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = join(__dirname, "../..");
 
 function readSkill(name: string): string {
-  return readFileSync(join(root, "plugin/skills", name, "SKILL.md"), "utf8");
+  return readFileSync(join(root, "plugin/skill-data", name, "SKILL.md"), "utf8");
 }
 
 describe("timer callback skill guardrails", () => {

@@ -7,7 +7,7 @@ const root = join(__dirname, "../..");
 describe("search skill surface", () => {
   it("exposes one search router and keeps source management as its hidden child", () => {
     const router = readFileSync(join(root, "plugin/skills/search-router/SKILL.md"), "utf8");
-    const loop = readFileSync(join(root, "plugin/skills/nano-loop/SKILL.md"), "utf8");
+    const loop = readFileSync(join(root, "plugin/skill-data/nano-loop/SKILL.md"), "utf8");
 
     expect(existsSync(join(root, "plugin/skills/context-sources/SKILL.md"))).toBe(false);
     expect(existsSync(join(root, "plugin/skill-data/context-sources/SKILL.md"))).toBe(true);

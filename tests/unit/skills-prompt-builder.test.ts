@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildCacheOrderedSkillSections } from "../../plugin/src/skills-prompt-builder.js";
 
 describe("cache-ordered skill prompt sections", () => {
-  it("puts universal skills and memory hints before role and agent-specific skills", () => {
+  it("puts universal force-loaded skills before role and agent-specific skills", () => {
     const workspaceDir = nodePath.join(
       nodePath.parse(process.cwd()).root,
       "workspaces",
@@ -108,19 +108,25 @@ describe("cache-ordered skill prompt sections", () => {
 
     expect(result.shared).toContain("# Shared Worker Loop");
     expect(result.shared).toContain("# Shared Security");
-    expect(result.shared).toContain("## Available Skills");
-    expect(result.shared).toContain("| agent-memory | Memory routing guidance. |");
     expect(result.shared).not.toContain("# Main Identity");
     expect(result.shared).not.toContain("# Webchat Guidance");
+    // No hint row can reach the shared prefix today: the cache-shared hinted set
+    // is the intersection of every ordinary role's hinted defaults, and the
+    // worker roles hint nothing (ROLE_HINT_DEFAULTS.general is []), so the
+    // intersection is empty. A shared hint reappears the moment one is added to
+    // every role, at which point this expectation is the thing that should fail.
+    expect(result.shared).not.toContain("## Available Skills");
     expect(result.roleSpecific).toContain("# Main Identity");
     expect(result.roleSpecific).toContain("# Webchat Guidance");
     expect(result.roleSpecific).toContain("## Additional Skills");
     expect(result.roleSpecific).toContain("| create-agent | Creates an agent. |");
+    expect(result.roleSpecific).toContain("| agent-memory | Memory routing guidance. |");
     expect(result.agentSpecific).toContain("# Iris Core");
     expect(result.agentSpecific).toContain("## Agent Skills");
     expect(result.agentSpecific).toContain("| iris-reference | Iris-specific reference. |");
-    expect(result.shared.indexOf("# Shared Worker Loop")).toBeLessThan(
-      result.shared.indexOf("| agent-memory |"),
+    // Force-loaded bodies lead each section; the hint table trails them.
+    expect(result.roleSpecific.indexOf("# Main Identity")).toBeLessThan(
+      result.roleSpecific.indexOf("## Additional Skills"),
     );
   });
 

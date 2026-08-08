@@ -8,10 +8,10 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 describe("nano skill ownership", () => {
   it("separates active checkpoints from durable connection context", async () => {
     const [loop, todo, memory, saving, skillLearning, mainRouter, workerResponsibilities] = await Promise.all([
-      readFile(path.join(repoRoot, "plugin", "skills", "nano-loop", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "plugin", "skills", "nano-todo", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "plugin", "skill-data", "nano-loop", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "plugin", "skill-data", "nano-todo", "SKILL.md"), "utf8"),
       readFile(path.join(repoRoot, "plugin", "skills", "agent-memory", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "plugin", "skills", "nano-saving-memory", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "plugin", "skill-data", "nano-saving-memory", "SKILL.md"), "utf8"),
       readFile(path.join(repoRoot, "plugin", "skill-data", "skill-learning", "SKILL.md"), "utf8"),
       readFile(path.join(repoRoot, "plugin", "skills-agent", "main", "nano-main-router", "SKILL.md"), "utf8"),
       readFile(path.join(repoRoot, "plugin", "skills-agent", "worker", "nano-worker-responsibilities", "SKILL.md"), "utf8"),

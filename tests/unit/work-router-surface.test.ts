@@ -6,7 +6,7 @@ const root = join(__dirname, "../..");
 
 describe("work router surface", () => {
   it("keeps the detailed router hidden behind the force-loaded nano classifier", () => {
-    const nano = readFileSync(join(root, "plugin/skills/nano-common-router/SKILL.md"), "utf8");
+    const nano = readFileSync(join(root, "plugin/skill-data/nano-common-router/SKILL.md"), "utf8");
     const router = readFileSync(join(root, "plugin/skill-data/work-router/SKILL.md"), "utf8");
     const schedule = readFileSync(join(root, "plugin/skills/schedule-router/SKILL.md"), "utf8");
 

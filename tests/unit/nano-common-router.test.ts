@@ -6,7 +6,7 @@ const root = join(import.meta.dirname, "../..");
 
 describe("nano common router", () => {
   it("separates connecting credentials from using existing Vault items", () => {
-    const nano = readFileSync(join(root, "plugin/skills/nano-common-router/SKILL.md"), "utf8");
+    const nano = readFileSync(join(root, "plugin/skill-data/nano-common-router/SKILL.md"), "utf8");
     const vault = readFileSync(join(root, "plugin/skills/vault-router/SKILL.md"), "utf8");
 
     expect(nano).toContain(
