@@ -94,6 +94,9 @@ interface AgentEventPayload {
     selectedProvider?: string;
     selectedModel?: string;
     reasonSummary?: string;
+    /** Compaction `end` frames: whether the compaction actually reduced the
+     *  thread, as opposed to being skipped, cancelled or failed. */
+    completed?: boolean;
   };
 }
 
