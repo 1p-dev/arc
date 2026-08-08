@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { migrateEasyDb } from "../../easy-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
-import { createSessionInputQueueStore } from "./store.js";
+import { createSessionInputQueueStore, hasQueuedSessionInput } from "./store.js";
 
 function createStore() {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
@@ -16,6 +16,21 @@ afterEach(() => {
 });
 
 describe("session input queue store", () => {
+  it("reports pending work by exact session key for chat activity", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    const sessionKey = "agent:main:audio-processing";
+
+    expect(hasQueuedSessionInput(db, sessionKey)).toBe(false);
+    store.enqueue({
+      sessionKey,
+      idempotencyKey: "audio-processing-1",
+      input: { kind: "user", text: "Process the audio" },
+    });
+    expect(hasQueuedSessionInput(db, sessionKey)).toBe(true);
+    expect(hasQueuedSessionInput(db, "agent:main:another-chat")).toBe(false);
+  });
+
   it("cancels queued and claimed deliveries with a durable dropped receipt", () => {
     const { db, store } = createStore();
     openDatabases.push(db);

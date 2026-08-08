@@ -435,7 +435,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (recordedAttempts === null) return;
     if (terminal) {
       deps.logger.warn(
-        `session input dropped after ${recordedAttempts} attempts: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey}`,
+        `session input dropped after ${recordedAttempts} attempts: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} error=${failure}`,
       );
       await deadLetter(
         { ...item, attempts: recordedAttempts, lastError: failure },

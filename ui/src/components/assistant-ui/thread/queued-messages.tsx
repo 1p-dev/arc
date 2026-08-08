@@ -233,6 +233,8 @@ export const QueuedMessagesPanel = ({
             : "Attachment-only message";
         const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
         const cancellable = queued.kind === "message" && queued.cancellable === true;
+        const isProcessingAudio =
+          queued.kind === "message" && queued.processingKind === "audio";
         const isDragging = dragState?.id === queued.id;
 
         // Compute visual offset for non-dragged items that need to shift
@@ -304,7 +306,9 @@ export const QueuedMessagesPanel = ({
                 : deliveryIssue
                   ? deliveryIssue
                 : queued.status === "delivering"
-                  ? "Delivering into the current run"
+                  ? isProcessingAudio
+                    ? "Processing audio attachment"
+                    : "Delivering into the current run"
                   : "Drag to reorder"}
               onPointerDown={queued.status === "delivering" || isSettingsChange ? undefined : handleGripPointerDown}
               onPointerMove={queued.status === "delivering" || isSettingsChange ? undefined : handleGripPointerMove}
@@ -337,11 +341,15 @@ export const QueuedMessagesPanel = ({
                 deliveryIssue && "font-medium text-amber-700 dark:text-amber-300",
               )}
               title={deliveryIssue}
+              role={isProcessingAudio ? "status" : undefined}
+              aria-live={isProcessingAudio ? "polite" : undefined}
             >
               {deliveryIssue
                 ? queued.status === "delivering" ? "Next turn" : "Paused"
                 : queued.status === "delivering"
-                ? "Delivering…"
+                ? isProcessingAudio
+                  ? "Processing audio…"
+                  : "Delivering…"
                 : queued.status === "applying"
                   ? "Applying…"
                   : isSettingsChange && isRunning

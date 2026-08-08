@@ -1779,6 +1779,64 @@ describe("useChatSync", () => {
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
+  it("shows durable audio processing as running and cancels it from Stop", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:stop-audio-processing";
+    const clientId = "stop-audio-processing-row";
+    const audioRef = {
+      workspaceId: "workspace-test",
+      path: "attachments/interview.m4a",
+      fileName: "interview.m4a",
+      mimeType: "audio/mp4",
+      size: 140_000_000,
+    };
+    window.localStorage.setItem(
+      `agency-agent:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: true,
+        pending: [{
+          kind: "message",
+          id: clientId,
+          createdAt: Date.now(),
+          sessionKey,
+          text: appendAttachmentManifest("Summarise this", [audioRef]),
+          displayText: "Summarise this",
+          attachments: [audioRef],
+        }],
+      }),
+    );
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+
+    await act(async () => {
+      await result.current.sendNowFromQueue(clientId);
+    });
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(true);
+      expect(result.current.queuedMessages[0]).toMatchObject({
+        status: "delivering",
+        processingKind: "audio",
+        cancellable: true,
+      });
+    });
+
+    await act(async () => {
+      await result.current.cancelRun();
+    });
+
+    expect(gateway.request).toHaveBeenCalledWith("chat.deliveryCancel", {
+      sessionKey,
+      idempotencyKey: clientId,
+    });
+    expect(result.current.queuedCount).toBe(0);
+    expect(result.current.isRunning).toBe(false);
+    expect(result.current.isQueuePaused).toBe(false);
+  });
+
   it("keeps a server-receipted voice delivery owned across a gateway restart", async () => {
     const gateway = new MockGatewayClient();
     gateway.snapshot = { bootedAtMs: 10_000 };

@@ -300,23 +300,49 @@ const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
   const inflightAssistantReply = tailIsAssistantInflight || userTailWindowActive;
   const isRunning = threadIsRunning || inflightAssistantReply;
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
-  const { isQueuePaused } = useChatComposer();
+  const { isQueuePaused, queuedMessages } = useChatComposer();
+  const isProcessingAudio = queuedMessages.some(
+    (queued) =>
+      queued.kind === "message" &&
+      queued.status === "delivering" &&
+      queued.processingKind === "audio",
+  );
   const queueMode = isRunning || isQueuePaused;
   const showQueueButton = !composerIsEmpty;
+  const stopTitle = isProcessingAudio ? "Cancel audio processing" : "Stop reply";
+  const stopDescription = isProcessingAudio
+    ? "Stop processing the uploaded audio."
+    : "Stop the agent's current reply.";
 
   return (
     <div className="flex items-center gap-1.5">
       {isRunning && (
         <ComposerActionTooltip
-          icon={<Square className="h-3.5 w-3.5 fill-current" />}
-          title="Stop reply"
-          description="Stop the agent's current reply."
+          icon={
+            <span
+              className={cn(
+                isProcessingAudio &&
+                  "animate-spin motion-reduce:animate-none [animation-duration:1.6s]",
+              )}
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </span>
+          }
+          title={stopTitle}
+          description={stopDescription}
         >
           <ComposerPrimitive.Cancel
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-accent md:h-8 md:w-8"
-            aria-label="Stop reply"
+            aria-label={stopTitle}
           >
-            <Square className="h-[18px] w-[18px] fill-current md:h-3.5 md:w-3.5" />
+            <span
+              className={cn(
+                isProcessingAudio &&
+                  "animate-spin motion-reduce:animate-none [animation-duration:1.6s]",
+              )}
+            >
+              <Square className="h-[18px] w-[18px] fill-current md:h-3.5 md:w-3.5" />
+            </span>
           </ComposerPrimitive.Cancel>
         </ComposerActionTooltip>
       )}

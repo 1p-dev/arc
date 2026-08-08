@@ -248,6 +248,8 @@ export type QueuedChatMessagePreview = {
   deliveryIssue?: string;
   /** The server still owns a cancellable queued or preprocessing delivery. */
   cancellable?: boolean;
+  /** Specialised work that is happening before the agent turn can start. */
+  processingKind?: "audio";
 } | {
   kind: "session-settings";
   id: string;
@@ -1881,7 +1883,26 @@ function buildAttachmentContentBlock(
   } as ChatContentBlock;
 }
 
+/** Build an optimistic preview and stamp BOTH identities on it.
+ *
+ *  `messageId` gives the pre-persist row a stable identity of its own.
+ *  `clientId` is the correlation the DURABLE transcript echo carries as well,
+ *  so `stableMessageId` resolves both to one assistant-ui id and the bubble
+ *  settles in place instead of unmounting and rebuilding when the transcript
+ *  row lands. Without the clientId the card remounted and replayed its
+ *  entrance animations, popping the operator avatar a second time. */
 function buildOptimisticUserMessage(
+  pendingId: string,
+  text: string,
+  attachments?: RpcAttachment[],
+): RawChatMessage {
+  const message = buildOptimisticUserContent(text, attachments);
+  message.messageId = `client:${pendingId}`;
+  message.clientId = pendingId;
+  return message;
+}
+
+function buildOptimisticUserContent(
   text: string,
   attachments?: RpcAttachment[],
 ): RawChatMessage {
@@ -2123,10 +2144,7 @@ function deserializePendingQueueItem(
   }
   const preview = stored.suppressPreview
     ? undefined
-    : buildOptimisticUserMessage(stored.displayText ?? stored.text, stored.attachments);
-  if (preview) {
-    preview.messageId = `client:${stored.id}`;
-  }
+    : buildOptimisticUserMessage(stored.id, stored.displayText ?? stored.text, stored.attachments);
   return {
     kind: "message",
     id: stored.id,
@@ -2601,8 +2619,8 @@ export function useChatSync(
         steerTargetRunId: undefined,
         steerTargetGeneration: undefined,
         deliveryIssue: reason === "dropped"
-          ? "The chat service couldn’t finish delivering this voice note. It is still saved. Resume to try again, or remove it."
-          : "The chat service couldn’t confirm this delivery after reconnecting. The voice note is still saved. Resume to try again, or remove it.",
+          ? "The chat service couldn’t finish processing this attachment. It is still saved. Resume to try again, or remove it."
+          : "The chat service couldn’t confirm this delivery after reconnecting. The attachment is still saved. Resume to try again, or remove it.",
       };
     });
     if (!changed) return false;
@@ -2610,13 +2628,18 @@ export function useChatSync(
     if (key) persistQueueBeforeTransport(key, next, true, editingQueuedIdRef.current);
     syncPendingSends(next);
     setQueuePaused(true);
+    if (!activeRunIdRef.current) {
+      lastRunClearedAtRef.current = Date.now();
+      setIsRunning(false);
+      setStreamingMessage(null);
+    }
     toast.error(
       reason === "dropped"
-        ? "A voice note couldn’t be delivered. It is still in Delivery so you can try again or remove it."
-        : "A voice note’s delivery couldn’t be confirmed after reconnecting. It is still in Delivery so you can try again or remove it.",
+        ? "An attachment couldn’t be processed. It is still in Delivery so you can try again or remove it."
+        : "An attachment’s delivery couldn’t be confirmed after reconnecting. It is still in Delivery so you can try again or remove it.",
     );
     return true;
-  }, [setQueuePaused, syncPendingSends]);
+  }, [setIsRunning, setQueuePaused, syncPendingSends]);
 
   const bindUnnamedSteerTargetsToRun = useCallback((runId: string) => {
     if (!isRunningRef.current || activeRunIdRef.current) return;
@@ -5506,6 +5529,14 @@ export function useChatSync(
         )) {
           toast.error("The attachment was accepted, but this tab couldn’t save its delivery receipt. Keep this chat open while it appears.");
         }
+        if (!isRunningRef.current) streamGenRef.current += 1;
+        runAdoptedAtRef.current = Date.now();
+        setIsRunning(true);
+        setStreamingMessage((current) => current ?? {
+          role: "assistant",
+          content: [],
+          createdAt: new Date(),
+        });
         chatDebug.log(
           "ui",
           "reference-send-accepted",
@@ -5993,10 +6024,7 @@ export function useChatSync(
     const pendingId = crypto.randomUUID();
     const preview = options?.suppressPreview
       ? undefined
-      : buildOptimisticUserMessage(displayText ?? text, attachments);
-    if (preview) {
-      preview.messageId = `client:${pendingId}`;
-    }
+      : buildOptimisticUserMessage(pendingId, displayText ?? text, attachments);
     const showInTimeline =
       gateway.status === "connected" &&
       !isRunningRef.current &&
@@ -6149,8 +6177,7 @@ export function useChatSync(
     syncPendingSends(
       pendingSendsRef.current.map((pending) => {
         if (pending.id !== id || !isPendingSend(pending)) return pending;
-        const preview = buildOptimisticUserMessage(displayText ?? text, pending.attachments);
-        preview.messageId = `client:${pending.id}`;
+        const preview = buildOptimisticUserMessage(pending.id, displayText ?? text, pending.attachments);
         return { ...pending, text, displayText, preview };
       }),
     );
@@ -6492,6 +6519,11 @@ export function useChatSync(
           : undefined,
         deliveryIssue: pending.deliveryIssue,
         cancellable: Boolean(pending.serverDeliveryId),
+        processingKind:
+          (pending.status === "sending" || pending.status === "delivering") &&
+          pending.attachments?.some((attachment) => attachment.mimeType.startsWith("audio/"))
+            ? "audio"
+            : undefined,
       }];
     }),
     [pendingSends],
@@ -6763,6 +6795,39 @@ export function useChatSync(
 
   const cancelRun = useCallback(async () => {
     const key = sessionKeyRef.current;
+    const durableDelivery = pendingSendsRef.current.find(
+      (pending): pending is PendingSend =>
+        isPendingSend(pending) &&
+        pending.sessionKey === key &&
+        pending.status === "delivering" &&
+        Boolean(pending.serverDeliveryId),
+    );
+    if (key && durableDelivery && !activeRunIdRef.current) {
+      try {
+        const response = await gateway.request("chat.deliveryCancel", {
+          sessionKey: key,
+          idempotencyKey: durableDelivery.serverAttemptId ?? durableDelivery.id,
+        });
+        const cancelled =
+          response.ok &&
+          (response.payload as { cancelled?: boolean } | undefined)?.cancelled === true;
+        if (cancelled) {
+          const next = pendingSendsRef.current.filter(
+            (pending) => pending.id !== durableDelivery.id,
+          );
+          const paused = next.some((pending) => pending.sessionKey === key);
+          setQueuePaused(paused);
+          persistQueueBeforeTransport(key, next, paused, editingQueuedIdRef.current);
+          syncPendingSends(next);
+          deleteLocalVoiceJobs([durableDelivery]);
+          clearRuntimeState("durable-delivery-cancelled", key);
+          return;
+        }
+      } catch {
+        // The delivery may have crossed into an agent run. Fall through to the
+        // session abort path, which resolves that race safely.
+      }
+    }
     const hasQueued = pendingSendsRef.current.some((p) => p.sessionKey === key);
     // Stop must PAUSE the queue, not deliver or drop it. Do this SYNCHRONOUSLY
     // and BEFORE the abort: the server's "aborted" broadcast fires a queue pump,
@@ -6799,7 +6864,7 @@ export function useChatSync(
     if (!hasQueued) {
       void pumpSendQueue();
     }
-  }, [cancelRunCore, pumpSendQueue, syncPendingSends, setQueuePaused]);
+  }, [cancelRunCore, clearRuntimeState, gateway, pumpSendQueue, syncPendingSends, setQueuePaused]);
 
   return {
     messages,

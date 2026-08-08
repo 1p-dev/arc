@@ -44,6 +44,21 @@ type DeliveryStatusRow = {
 
 export type SessionInputQueueStore = ReturnType<typeof createSessionInputQueueStore>;
 
+const queuedSessionQueryByDatabase = new WeakMap<
+  DatabaseSync,
+  ReturnType<DatabaseSync["prepare"]>
+>();
+
+export function hasQueuedSessionInput(db: DatabaseSync, sessionKey: string): boolean {
+  let query = queuedSessionQueryByDatabase.get(db);
+  if (!query) {
+    query = db.prepare("SELECT 1 AS queued FROM session_input_queue WHERE session_key = ? LIMIT 1");
+    queuedSessionQueryByDatabase.set(db, query);
+  }
+  const row = query.get(sessionKey) as { queued: number } | undefined;
+  return row?.queued === 1;
+}
+
 function fromRow(row: QueueRow): QueuedSessionInput {
   const payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
   return {

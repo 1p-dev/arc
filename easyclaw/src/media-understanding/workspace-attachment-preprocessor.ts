@@ -5,6 +5,7 @@ import path from "node:path";
 import { resolveAgentDir } from "../agents/agent-scope.js";
 import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
 import type { OpenClawConfig } from "../config/config.js";
+import { writeTextAtomic } from "../infra/json-files.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import {
   getAudioTranscriptCheckpointStore,
@@ -26,8 +27,10 @@ import { transcribeAudioFileWithProvider } from "./runtime.js";
 export const WORKSPACE_ATTACHMENT_MAX_SOURCE_BYTES = 1_000_000_000;
 export const WORKSPACE_ATTACHMENT_MAX_AUDIO_DURATION_MS = 12 * 60 * 60_000;
 export const NATIVE_IMAGE_ATTACHMENT_MAX_BYTES = 5_000_000;
+export const AUDIO_TRANSCRIPT_INLINE_MAX_BYTES = 10 * 1024;
 
 const AUDIO_CHECKPOINT_FINGERPRINT_VERSION = "audio-reference-v1";
+const AUDIO_TRANSCRIPT_DIRECTORY = "attachments/transcripts";
 
 export type WorkspaceAttachmentReference = {
   workspaceId: string;
@@ -69,7 +72,8 @@ export type WorkspaceAttachmentPreparationErrorCode =
   | "image_too_large"
   | "malformed_audio"
   | "audio_too_long"
-  | "transcription_failed";
+  | "transcription_failed"
+  | "transcript_persist_failed";
 
 export class WorkspaceAttachmentPreparationError extends Error {
   constructor(
@@ -504,6 +508,51 @@ async function loadImageAttachment(
   };
 }
 
+function safeTranscriptDeliveryId(deliveryId: string): string {
+  const safe = deliveryId.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return safe.slice(0, 80) || createHash("sha256").update(deliveryId).digest("hex").slice(0, 24);
+}
+
+async function persistLargeAudioTranscript(params: {
+  workspaceRoot: string;
+  deliveryId: string;
+  transcript: string;
+}): Promise<{ relativePath: string; bytes: number }> {
+  const relativePath = `${AUDIO_TRANSCRIPT_DIRECTORY}/audio-transcript-${safeTranscriptDeliveryId(params.deliveryId)}.txt`;
+  const filePath = path.join(params.workspaceRoot, ...relativePath.split("/"));
+  try {
+    await writeTextAtomic(filePath, params.transcript, {
+      mode: 0o600,
+      ensureDirMode: 0o700,
+      appendTrailingNewline: true,
+    });
+  } catch (cause) {
+    throw new WorkspaceAttachmentPreparationError(
+      "transcript_persist_failed",
+      "Audio transcription completed, but its workspace file could not be saved",
+      { cause },
+    );
+  }
+  return {
+    relativePath,
+    bytes: Buffer.byteLength(params.transcript, "utf8"),
+  };
+}
+
+function buildLargeTranscriptReferenceMessage(params: {
+  userMessage: string;
+  relativePath: string;
+  transcriptBytes: number;
+}): string {
+  const fileReference =
+    `The attached audio transcript is saved at \`${params.relativePath}\` ` +
+    `(${params.transcriptBytes.toLocaleString("en-GB")} UTF-8 bytes).`;
+  const handling =
+    "Use that file as the source for this request. For a summary or analysis, use " +
+    "`summarise_file` with the path instead of loading the whole transcript into this chat.";
+  return [params.userMessage.trim(), fileReference, handling].filter(Boolean).join("\n\n");
+}
+
 export async function prepareWorkspaceAttachmentInput(params: {
   deliveryId: string;
   sessionKey: string;
@@ -597,7 +646,22 @@ export async function prepareWorkspaceAttachmentInput(params: {
       .map((entry) => entry.text.trim())
       .filter(Boolean)
       .join("\n\n");
-    const message = [transcriptText, params.message.trim()].filter(Boolean).join("\n\n");
+    let message = [transcriptText, params.message.trim()].filter(Boolean).join("\n\n");
+    if (
+      transcriptText &&
+      Buffer.byteLength(transcriptText, "utf8") > AUDIO_TRANSCRIPT_INLINE_MAX_BYTES
+    ) {
+      const persisted = await persistLargeAudioTranscript({
+        workspaceRoot: runWorkspace.workspaceDir,
+        deliveryId: params.deliveryId,
+        transcript: transcriptText,
+      });
+      message = buildLargeTranscriptReferenceMessage({
+        userMessage: params.message,
+        relativePath: persisted.relativePath,
+        transcriptBytes: persisted.bytes,
+      });
+    }
     return {
       agentId: runWorkspace.agentId,
       message,

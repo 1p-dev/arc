@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SqliteAudioTranscriptCheckpointStore } from "./audio-transcript-checkpoints.js";
 import {
+  AUDIO_TRANSCRIPT_INLINE_MAX_BYTES,
   completeWorkspaceAttachmentPreparation,
   failWorkspaceAttachmentPreparation,
   prepareWorkspaceAttachmentInput,
@@ -215,6 +216,34 @@ describe("prepareWorkspaceAttachmentInput", () => {
       ],
     });
     expect(transcribeAudio).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves transcripts over 10 KiB and gives the agent a bounded workspace reference", async () => {
+    const size = await writeWorkspaceFile("interview.m4a", "audio");
+    const transcript = "é".repeat(AUDIO_TRANSCRIPT_INLINE_MAX_BYTES / 2 + 1);
+
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-large-transcript",
+      sessionKey: "agent:test:main",
+      message: "Summarise the main claims.",
+      attachments: [reference("interview.m4a", size, "audio/mp4")],
+      cfg: { agents: { list: [{ id: "test", workspace: workspaceRoot }] } },
+      dependencies: dependencies({
+        transcribeAudio: async () => ({ text: transcript }),
+      }),
+    });
+
+    const relativePath = "attachments/transcripts/audio-transcript-delivery-large-transcript.txt";
+    expect(result.message).toContain("Summarise the main claims.");
+    expect(result.message).toContain(`\`${relativePath}\``);
+    expect(result.message).toContain("`summarise_file`");
+    expect(result.message).not.toContain(transcript.slice(0, 100));
+    expect(Buffer.byteLength(result.message, "utf8")).toBeLessThan(
+      AUDIO_TRANSCRIPT_INLINE_MAX_BYTES,
+    );
+    expect(
+      (await fs.readFile(path.join(workspaceRoot, ...relativePath.split("/")), "utf8")).trimEnd(),
+    ).toBe(transcript);
   });
 
   it("rejects malformed audio before provider work", async () => {
