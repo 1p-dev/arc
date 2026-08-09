@@ -8,6 +8,7 @@ import type { OpenClawConfig } from "../config/config.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import type { GatewayRequestHandler } from "../gateway/server-methods/types.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
+import { isGatewayProcess } from "../infra/gateway-process-context.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   clearMemoryPromptSection,
@@ -888,8 +889,22 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     resolvedRuntime ??= resolveCreatePluginRuntime()(options.runtimeOptions);
     return resolvedRuntime;
   };
+  const processRuntime = Object.freeze({
+    get isGateway() {
+      return isGatewayProcess();
+    },
+  }) satisfies PluginRuntime["process"];
   const lazyRuntimeReflectionKeySet = new Set<PropertyKey>(LAZY_RUNTIME_REFLECTION_KEYS);
   const resolveLazyRuntimeDescriptor = (prop: PropertyKey): PropertyDescriptor | undefined => {
+    if (prop === "process") {
+      return {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return processRuntime;
+        },
+      };
+    }
     if (!lazyRuntimeReflectionKeySet.has(prop)) {
       return Reflect.getOwnPropertyDescriptor(resolveRuntime() as object, prop);
     }
@@ -906,9 +921,15 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
   };
   const runtime = new Proxy({} as PluginRuntime, {
     get(_target, prop, receiver) {
+      if (prop === "process") {
+        return processRuntime;
+      }
       return Reflect.get(resolveRuntime(), prop, receiver);
     },
     set(_target, prop, value, receiver) {
+      if (prop === "process") {
+        return false;
+      }
       return Reflect.set(resolveRuntime(), prop, value, receiver);
     },
     has(_target, prop) {
@@ -921,9 +942,15 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       return resolveLazyRuntimeDescriptor(prop);
     },
     defineProperty(_target, prop, attributes) {
+      if (prop === "process") {
+        return false;
+      }
       return Reflect.defineProperty(resolveRuntime() as object, prop, attributes);
     },
     deleteProperty(_target, prop) {
+      if (prop === "process") {
+        return false;
+      }
       return Reflect.deleteProperty(resolveRuntime() as object, prop);
     },
     getPrototypeOf() {
