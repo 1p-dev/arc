@@ -183,6 +183,12 @@ const teamOrchestration = {
     // Until that deeper split happens at source, utility-process loads must
     // stop before any register-time work.
     if (api.runtime.process?.isGateway !== true) {
+      // Skip loudly, never silently. If gateway ownership ordering ever
+      // regresses, this line is the only evidence in a gateway that boots
+      // with zero team-orchestration RPCs (site up, protocol dead).
+      api.logger.info(
+        "team-orchestration: process owns no gateway lifecycle; skipping registration (expected for utility CLI runs)",
+      );
       return;
     }
 
