@@ -96,4 +96,17 @@ describe("ensurePluginRegistryLoaded", () => {
       }),
     );
   });
+
+  it("supports tolerant channel discovery for core CLI registration", async () => {
+    const { ensurePluginRegistryLoaded } = await import("./plugin-registry.js");
+
+    ensurePluginRegistryLoaded({ scope: "channels", throwOnLoadError: false });
+
+    expect(mocks.loadOpenClawPlugins).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onlyPluginIds: ["telegram", "slack"],
+        throwOnLoadError: false,
+      }),
+    );
+  });
 });

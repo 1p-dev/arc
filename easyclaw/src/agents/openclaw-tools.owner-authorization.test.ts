@@ -13,7 +13,42 @@ describe("createOpenClawTools owner authorization", () => {
     expect(tools.get("gateway")?.ownerOnly).toBe(true);
     expect(tools.get("oc_nodes")?.ownerOnly).toBe(true);
     expect(tools.get("connections")?.ownerOnly).toBe(true);
+    expect(tools.get("channel_pairing")?.ownerOnly).toBe(true);
     expect(tools.has("oc_connections")).toBe(false);
+  });
+
+  it("registers channel pairing only for the default agent", () => {
+    const mainTools = new Map(
+      createOpenClawTools({
+        agentSessionKey: "agent:main:main",
+        config: { agents: { list: [{ id: "main", default: true }] } },
+      }).map((tool) => [tool.name, tool]),
+    );
+    const workerTools = new Map(
+      createOpenClawTools({
+        agentSessionKey: "agent:worker:main",
+        config: {
+          agents: { list: [{ id: "main", default: true }, { id: "worker" }] },
+        },
+      }).map((tool) => [tool.name, tool]),
+    );
+
+    expect(mainTools.has("channel_pairing")).toBe(true);
+    expect(workerTools.has("channel_pairing")).toBe(false);
+  });
+
+  it("honours the trusted requester agent override when gating channel pairing", () => {
+    const tools = new Map(
+      createOpenClawTools({
+        agentSessionKey: "agent:main:main",
+        requesterAgentIdOverride: "worker",
+        config: {
+          agents: { list: [{ id: "main", default: true }, { id: "worker" }] },
+        },
+      }).map((tool) => [tool.name, tool]),
+    );
+
+    expect(tools.has("channel_pairing")).toBe(false);
   });
 
   it("keeps canvas non-owner-only in raw registration", () => {

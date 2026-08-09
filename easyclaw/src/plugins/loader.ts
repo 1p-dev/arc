@@ -122,6 +122,7 @@ const providerSnapshotCache = new Map<string, PluginRegistry>();
 const openAllowlistWarningCache = new Set<string>();
 const LAZY_RUNTIME_REFLECTION_KEYS = [
   "version",
+  "process",
   "config",
   "agent",
   "subagent",

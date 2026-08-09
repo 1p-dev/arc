@@ -48,6 +48,8 @@ describe("method scope resolution", () => {
     ["wizard.start", ["operator.admin"]],
     ["update.run", ["operator.admin"]],
     ["workspace.googleDrive.connect", ["operator.admin"]],
+    ["channel.pair.list", ["operator.pairing"]],
+    ["channel.pair.approve", ["operator.pairing"]],
   ])("resolves least-privilege scopes for %s", (method, expected) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
@@ -243,6 +245,16 @@ describe("operator scope authorization", () => {
     expect(authorizeOperatorScopesForMethod("exec.approval.resolve", ["operator.write"])).toEqual({
       allowed: false,
       missingScope: "operator.approvals",
+    });
+  });
+
+  it("requires pairing scope for channel pairing methods", () => {
+    expect(authorizeOperatorScopesForMethod("channel.pair.list", ["operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.pairing",
+    });
+    expect(authorizeOperatorScopesForMethod("channel.pair.approve", ["operator.pairing"])).toEqual({
+      allowed: true,
     });
   });
 

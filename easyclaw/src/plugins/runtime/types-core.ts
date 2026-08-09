@@ -11,6 +11,10 @@ export type RuntimeLogger = {
 /** Core runtime helpers exposed to trusted native plugins. */
 export type PluginRuntimeCore = {
   version: string;
+  readonly process: {
+    /** True only while this Node.js process owns an active gateway lifecycle. */
+    readonly isGateway: boolean;
+  };
   config: {
     loadConfig: typeof import("../../config/config.js").loadConfig;
     writeConfigFile: typeof import("../../config/config.js").writeConfigFile;

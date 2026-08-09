@@ -36,6 +36,7 @@ function mergeDeep<T>(base: T, overrides: DeepPartial<T>): T {
 export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = {}): PluginRuntime {
   const base: PluginRuntime = {
     version: "1.0.0-test",
+    process: { isGateway: false },
     engram: {
       getMemoryStates: vi.fn() as unknown as PluginRuntime["engram"]["getMemoryStates"],
       triggerSleep: vi.fn() as unknown as PluginRuntime["engram"]["triggerSleep"],

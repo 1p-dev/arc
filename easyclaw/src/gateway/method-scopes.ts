@@ -37,6 +37,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "exec.approval.resolve",
   ],
   [PAIRING_SCOPE]: [
+    "channel.pair.list",
+    "channel.pair.approve",
     "node.pair.request",
     "node.pair.list",
     "node.pair.approve",

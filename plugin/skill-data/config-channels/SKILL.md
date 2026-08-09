@@ -85,6 +85,33 @@ The allowlist field varies by provider. Slack uses top-level `allowFrom`; do not
 
 If `dmPolicy: "open"`, runtime allow rules are not enforced. Providers such as Slack still require `allowFrom: ["*"]` in config as an explicit acknowledgement.
 
+### Pairing-mode DMs
+
+With `dmPolicy: "pairing"`, an unknown sender's first DM stops before agent dispatch, creates a pending request, and returns a short pairing code. Approval consumes that request and adds the sender to the channel account's persistent pairing allow-list.
+
+`channel_pairing` is owner-only. Run it from the owner-facing main agent, list pending requests first, then confirm the code and sender details identify the person the operator expects:
+
+```
+channel_pairing({
+  "action": "list",
+  "channel": "<channel>",
+  "accountId": "<account-id>"
+})
+```
+
+```
+channel_pairing({
+  "action": "approve",
+  "channel": "<channel>",
+  "accountId": "<account-id>",
+  "code": "<pairing-code>"
+})
+```
+
+For a single default account, omit `accountId`. For a named or multi-account channel, pass the exact same `accountId` to both calls. If no current request matches, ask the sender to send another DM and use the new pending code.
+
+Approval updates the pairing allow-list without channel credentials or config edits. It does not replay the blocked DM or notify the sender, so ask them to send a new message after approval. Non-owner agents should hand the channel, account and code to the owner-facing main agent.
+
 ### Slack specifics
 
 ```

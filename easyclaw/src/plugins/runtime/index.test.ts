@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
+import { claimGatewayProcessOwnership } from "../../infra/gateway-process-context.js";
 import { requestSentryNow } from "../../infra/sentry-wake.js";
 import * as execModule from "../../process/exec.js";
 import { onSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
@@ -42,6 +43,20 @@ describe("plugin runtime command execution", () => {
       runtime.system.runCommandWithTimeout(["echo", "hello"], { timeoutMs: 1000 }),
     ).resolves.toEqual(commandResult);
     expect(runCommandWithTimeoutMock).toHaveBeenCalledWith(["echo", "hello"], { timeoutMs: 1000 });
+  });
+
+  it("exposes gateway ownership as a live read-only process flag", () => {
+    const runtime = createPluginRuntime();
+    expect(runtime.process.isGateway).toBe(false);
+    expect(Object.isFrozen(runtime.process)).toBe(true);
+
+    const ownership = claimGatewayProcessOwnership();
+    try {
+      expect(runtime.process.isGateway).toBe(true);
+    } finally {
+      ownership.release();
+    }
+    expect(runtime.process.isGateway).toBe(false);
   });
 
   it("forwards runtime.system.runCommandWithTimeout errors", async () => {

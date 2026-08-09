@@ -6,6 +6,7 @@ import {
   listRuntimeImageGenerationProviders,
   generateImage,
 } from "../../image-generation/runtime.js";
+import { isGatewayProcess } from "../../infra/gateway-process-context.js";
 import { createPluginScopedMemorySpacesRuntime } from "../../memory-spaces/provider.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
@@ -40,6 +41,14 @@ function defineCachedValue<T extends object, K extends PropertyKey>(
         ready = true;
       }
       return cached;
+    },
+  });
+}
+
+function createRuntimeProcess(): PluginRuntime["process"] {
+  return Object.freeze({
+    get isGateway() {
+      return isGatewayProcess();
     },
   });
 }
@@ -311,6 +320,7 @@ export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): 
   );
   const runtime = {
     version: resolveVersion(),
+    process: createRuntimeProcess(),
     engram: createPluginScopedEngramRuntime(undefined),
     memorySpaces: createPluginScopedMemorySpacesRuntime(undefined),
     config: createRuntimeConfig(),

@@ -218,7 +218,7 @@ The capability is satisfied iff the operator has at least one channel configured
 
 ## Connecting individual channels
 
-The operator-channel layer uses Easy's existing channel plugins. Each channel plugin has its own setup (auth tokens, QR codes, bot credentials) -- you do NOT set that up through `operator_channel_config`. You set it up via the channel's own skill or the gateway config first, and then you point `operator_channel_config` at the credentialled account.
+The operator-channel layer uses Easy's existing channel plugins. Load `config-channels` before setting up a channel or writing gateway `channels.*` config; it carries the shared credential and inbound-policy rules. Then load any specialist connect skill and follow it alongside those shared rules. Channel credentials do not go through `operator_channel_config`; once the account is credentialled, point `operator_channel_config` at it.
 
 Supported channels on the current Easy build (others exist in the codebase but the runtime doesn't expose a send function to plugins):
 
@@ -234,7 +234,7 @@ Supported channels on the current Easy build (others exist in the codebase but t
 | `line` | Configure LINE account in the gateway config | `{ user_id: "…", label?: "…" }` |
 | `email` | **Read the `email-connect` skill first** -- it walks through Gmail / Fastmail / iCloud / Outlook / Proton / custom IMAP+SMTP setup with app-password guidance and SecretRef-backed credentials | `{ to: "<address>", label?: "…", account?: "<accountId>" }` |
 
-If the operator says "set up X", first ask what they have ready (credentials, account, target id). If a per-channel skill exists for X, such as `slack-connect`, `whatsapp-connect` or `email-connect`, read it before touching the config.
+If the operator says "set up X", first ask what they have ready (credentials, account, target id), then load `config-channels`. If a per-channel skill exists for X, such as `slack-connect`, `whatsapp-connect` or `email-connect`, load it before touching the config.
 
 ---
 

@@ -213,14 +213,11 @@ const entries: SubCliEntry[] = [
     description: "Secure DM pairing (approve inbound requests)",
     hasSubcommands: true,
     register: async (program) => {
-      // Initialize plugins before registering pairing CLI.
-      // The pairing CLI calls listPairingChannels() at registration time,
-      // which requires the plugin registry to be populated with channel plugins.
-      const { registerPluginCliCommands } = await import("../../plugins/cli.js");
-      const config = await loadValidatedConfigForPluginRegistration();
-      if (config) {
-        registerPluginCliCommands(program, config);
-      }
+      // Pairing discovers extension channels while registering its commands.
+      // Load channel plugins only. Keep healthy pairing channels available if
+      // an unrelated channel plugin is broken; diagnostics still record it.
+      const { ensurePluginRegistryLoaded } = await import("../plugin-registry.js");
+      ensurePluginRegistryLoaded({ scope: "channels", throwOnLoadError: false });
       const mod = await import("../pairing-cli.js");
       mod.registerPairingCli(program);
     },

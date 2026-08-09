@@ -177,6 +177,15 @@ const teamOrchestration = {
   configSchema: emptyPluginConfigSchema(),
 
   register(api: OpenClawPluginApi) {
+    // Registration still combines declarations with activation. Moving
+    // runBootSequence behind a service start would register handlers, tool
+    // wrappers and services after the gateway's one-time registry snapshots.
+    // Until that deeper split happens at source, utility-process loads must
+    // stop before any register-time work.
+    if (api.runtime.process?.isGateway !== true) {
+      return;
+    }
+
     const { stateDir } = bootTimeSync("runBootSequence", () => runBootSequence(api));
     bootTimeSync("vault:reference-sources", () => registerEasyVaultReferenceSources(stateDir));
     // Wire the global tagged-logger sink so tools executed via the tool

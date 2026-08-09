@@ -56,6 +56,7 @@ import {
 import { isDiagnosticsEnabled } from "../infra/diagnostic-events.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
+import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
 import { ensureOpenClawCliOnPath } from "../infra/path-env.js";
 import {
@@ -451,6 +452,27 @@ export type GatewayServerOptions = {
 export async function startGatewayServer(
   port = 18789,
   opts: GatewayServerOptions = {},
+): Promise<GatewayServer> {
+  const ownership = claimGatewayProcessOwnership();
+  try {
+    const server = await startOwnedGatewayServer(port, opts);
+    return {
+      close: async (closeOpts) => {
+        await server.close(closeOpts);
+        ownership.release();
+      },
+    };
+  } catch (error) {
+    // Startup can fail after plugins, timers or listeners are live, and this
+    // path has no complete rollback handle. Retain ownership unless teardown
+    // has completed successfully; the gateway run loop will retry or exit.
+    throw error;
+  }
+}
+
+async function startOwnedGatewayServer(
+  port: number,
+  opts: GatewayServerOptions,
 ): Promise<GatewayServer> {
   const minimalTestGateway =
     process.env.VITEST === "1" && process.env.OPENCLAW_TEST_MINIMAL_GATEWAY === "1";

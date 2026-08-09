@@ -6,7 +6,7 @@ import { resolvePluginTools } from "../plugins/tools.js";
 import { getActiveRuntimeWebToolsMetadata } from "../secrets/runtime.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
-import { resolveSessionAgentId } from "./agent-scope.js";
+import { resolveSessionAgentId, resolveSessionAgentIds } from "./agent-scope.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import type { SpawnedToolContext } from "./spawned-context.js";
 import type { ToolFsPolicy } from "./tool-fs-policy.js";
@@ -14,6 +14,7 @@ import { createAgentChatTool } from "./tools/agent-chat-tool.js";
 import { createAgentsListTool } from "./tools/agents-list-tool.js";
 import { createBrowserTool } from "./tools/browser-tool.js";
 import { createCanvasTool } from "./tools/canvas-tool.js";
+import { createChannelPairingTool } from "./tools/channel-pairing-tool.js";
 import { createChatFoldersTool } from "./tools/chat-folders-tool.js";
 import type { AnyAgentTool } from "./tools/common.js";
 import { createConnectionsTool } from "./tools/connections-tool.js";
@@ -213,6 +214,15 @@ export function createOpenClawTools(
       : createChatFoldersTool({
           agentSessionKey: options?.agentSessionKey,
         });
+  const channelPairingAgentIds = resolveSessionAgentIds({
+    sessionKey: options?.agentSessionKey,
+    config: resolvedConfig,
+    agentId: options?.requesterAgentIdOverride,
+  });
+  const channelPairingTool =
+    channelPairingAgentIds.sessionAgentId === channelPairingAgentIds.defaultAgentId
+      ? createChannelPairingTool()
+      : null;
   const tools: AnyAgentTool[] = [
     ...(chatFoldersTool ? [chatFoldersTool] : []),
     createBrowserTool({
@@ -231,6 +241,7 @@ export function createOpenClawTools(
       modelHasVision: options?.modelHasVision,
       allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
     }),
+    ...(channelPairingTool ? [channelPairingTool] : []),
     createCronTool({
       agentSessionKey: options?.agentSessionKey,
     }),
@@ -397,6 +408,7 @@ export function createOpenClawTools(
     "image_generate",
     "webhook",
     "connections",
+    "channel_pairing",
     "summarise_file",
     "timer",
     "teammate",

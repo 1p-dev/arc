@@ -38,7 +38,13 @@ export function getGatewayWarmupState(): GatewayWarmupState {
   return initial;
 }
 
-export function persistGatewayWarmupState(state: GatewayWarmupState): void {
+export function persistGatewayWarmupState(state: GatewayWarmupState, api?: OpenClawPluginApi): void {
+  // Readiness belongs to the gateway process. Default to no ownership so an
+  // accidental utility-process call cannot alter either global or file state.
+  if (api?.runtime.process?.isGateway !== true) {
+    return;
+  }
+
   const g = globalThis as Record<string, unknown>;
   g.__gatewayWarmupState = state;
   try {
@@ -79,12 +85,17 @@ function recordWarmupSpan(
 }
 
 export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
+  const gatewayOwned = api.runtime.process?.isGateway === true;
+  if (!gatewayOwned) {
+    return Promise.resolve();
+  }
+
   const g = globalThis as Record<string, unknown>;
   const current = getGatewayWarmupState();
   if (current.status === "ready") {
     g.__gatewayReady = true;
     if (!fsSync.existsSync(GATEWAY_READY_MARKER_PATH)) {
-      persistGatewayWarmupState(current);
+      persistGatewayWarmupState(current, api);
     }
     return Promise.resolve();
   }
@@ -94,7 +105,7 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
   }
 
   const startedAt = new Date().toISOString();
-  persistGatewayWarmupState({ status: "starting", startedAt });
+  persistGatewayWarmupState({ status: "starting", startedAt }, api);
   g.__gatewayReady = false;
 
   const warmupPromise = (async () => {
@@ -124,7 +135,7 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
         startedAt,
         finishedAt: new Date().toISOString(),
         elapsedMs: elapsed,
-      });
+      }, api);
       api.logger.info("[warm-up] readiness marker written to /tmp/gateway-ready");
       // Gateway is now ready -- force the boot-timing report to emit so the
       // summary + JSON land by the time the gateway accepts traffic.
@@ -141,7 +152,7 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
         finishedAt: new Date().toISOString(),
         elapsedMs: elapsed,
         error,
-      });
+      }, api);
       bootEmitNow("ready");
     } finally {
       delete g.__gatewayWarmupPromise;

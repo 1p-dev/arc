@@ -18,6 +18,23 @@ const { nodesAction, registerNodesCli } = vi.hoisted(() => {
   return { nodesAction: action, registerNodesCli: register };
 });
 
+const { pairingAction, registerPairingCli } = vi.hoisted(() => {
+  const action = vi.fn();
+  const register = vi.fn((program: Command) => {
+    const pairing = program.command("pairing");
+    pairing.command("list").action(action);
+  });
+  return { pairingAction: action, registerPairingCli: register };
+});
+
+const pluginRegistryModule = vi.hoisted(() => ({
+  ensurePluginRegistryLoaded: vi.fn(),
+}));
+
+const pluginCliModule = vi.hoisted(() => ({
+  registerPluginCliCommands: vi.fn(),
+}));
+
 const configModule = vi.hoisted(() => ({
   loadConfig: vi.fn(),
   readConfigFileSnapshot: vi.fn(),
@@ -25,9 +42,19 @@ const configModule = vi.hoisted(() => ({
 
 vi.mock("../acp-cli.js", () => ({ registerAcpCli }));
 vi.mock("../nodes-cli.js", () => ({ registerNodesCli }));
+vi.mock("../pairing-cli.js", () => ({ registerPairingCli }));
+vi.mock("../plugin-registry.js", () => pluginRegistryModule);
+vi.mock("../../plugins/cli.js", () => pluginCliModule);
 vi.mock("../../config/config.js", () => configModule);
 
-const mockedModuleIds = ["../acp-cli.js", "../nodes-cli.js", "../../config/config.js"];
+const mockedModuleIds = [
+  "../acp-cli.js",
+  "../nodes-cli.js",
+  "../pairing-cli.js",
+  "../plugin-registry.js",
+  "../../plugins/cli.js",
+  "../../config/config.js",
+];
 
 const { loadValidatedConfigForPluginRegistration, registerSubCliByName, registerSubCliCommands } =
   await import("./register.subclis.js");
@@ -63,6 +90,10 @@ describe("registerSubCliCommands", () => {
     acpAction.mockClear();
     registerNodesCli.mockClear();
     nodesAction.mockClear();
+    registerPairingCli.mockClear();
+    pairingAction.mockClear();
+    pluginRegistryModule.ensurePluginRegistryLoaded.mockClear();
+    pluginCliModule.registerPluginCliCommands.mockClear();
     configModule.loadConfig.mockReset();
     configModule.readConfigFileSnapshot.mockReset();
   });
@@ -141,5 +172,26 @@ describe("registerSubCliCommands", () => {
     await program.parseAsync(["acp"], { from: "user" });
     expect(registerAcpCli).toHaveBeenCalledTimes(1);
     expect(acpAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads only channel plugins before registering pairing", async () => {
+    const program = new Command().name("openclaw");
+
+    await registerSubCliByName(program, "pairing");
+
+    expect(pluginRegistryModule.ensurePluginRegistryLoaded).toHaveBeenCalledOnce();
+    expect(pluginRegistryModule.ensurePluginRegistryLoaded).toHaveBeenCalledWith({
+      scope: "channels",
+      throwOnLoadError: false,
+    });
+    expect(pluginCliModule.registerPluginCliCommands).not.toHaveBeenCalled();
+    expect(registerPairingCli).toHaveBeenCalledOnce();
+    expect(
+      pluginRegistryModule.ensurePluginRegistryLoaded.mock.invocationCallOrder[0],
+    ).toBeLessThan(registerPairingCli.mock.invocationCallOrder[0]);
+    expect(program.commands.map((command) => command.name())).toContain("pairing");
+
+    await program.parseAsync(["pairing", "list"], { from: "user" });
+    expect(pairingAction).toHaveBeenCalledOnce();
   });
 });

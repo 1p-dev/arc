@@ -303,6 +303,26 @@ describe("pairing store", () => {
     });
   });
 
+  it("keeps the pairing code pending when the allowFrom write fails", async () => {
+    await withTempStateDir(async (stateDir) => {
+      const created = await createTelegramPairingRequest("yy");
+      await fs.mkdir(resolveAllowFromFilePath(stateDir, "telegram", "yy"), {
+        recursive: true,
+      });
+
+      await expect(
+        approveChannelPairingCode({
+          channel: "telegram",
+          code: created.code,
+        }),
+      ).rejects.toThrow();
+
+      const pending = await listChannelPairingRequests("telegram", process.env, "yy");
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toEqual(expect.objectContaining({ id: "12345", code: created.code }));
+    });
+  });
+
   it("filters approvals by account id and ignores blank approval codes", async () => {
     await withTempStateDir(async () => {
       const created = await createTelegramPairingRequest("yy");

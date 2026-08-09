@@ -234,6 +234,52 @@ export const ChannelsLogoutParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const ChannelPairListParamsSchema = Type.Object(
+  {
+    channel: NonEmptyString,
+    accountId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
+export const ChannelPairApproveParamsSchema = Type.Object(
+  {
+    channel: NonEmptyString,
+    code: NonEmptyString,
+    accountId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
+const ChannelPairingRequestSchema = Type.Object(
+  {
+    id: NonEmptyString,
+    code: NonEmptyString,
+    createdAt: NonEmptyString,
+    lastSeenAt: Type.Optional(NonEmptyString),
+    accountId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
+export const ChannelPairListResultSchema = Type.Object(
+  {
+    channel: NonEmptyString,
+    accountId: Type.Optional(NonEmptyString),
+    requests: Type.Array(ChannelPairingRequestSchema),
+  },
+  { additionalProperties: false },
+);
+
+export const ChannelPairApproveResultSchema = Type.Object(
+  {
+    channel: NonEmptyString,
+    accountId: Type.Optional(NonEmptyString),
+    id: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
 export const WebLoginStartParamsSchema = Type.Object(
   {
     force: Type.Optional(Type.Boolean()),

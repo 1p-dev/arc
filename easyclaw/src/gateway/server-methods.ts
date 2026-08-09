@@ -19,6 +19,7 @@ import { agentHandlers } from "./server-methods/agent.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { apiKeysHandlers } from "./server-methods/api-keys.js";
 import { browserHandlers } from "./server-methods/browser.js";
+import { channelPairingHandlers } from "./server-methods/channel-pairing.js";
 import { channelsHandlers } from "./server-methods/channels.js";
 import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
 import { chatMutationHandlers } from "./server-methods/chat-mutations.js";
@@ -117,6 +118,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...voicewakeHandlers,
   ...healthHandlers,
   ...channelsHandlers,
+  ...channelPairingHandlers,
   ...chatHandlers,
   ...chatHistoryPageHandlers,
   ...chatMutationHandlers,

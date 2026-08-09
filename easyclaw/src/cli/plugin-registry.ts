@@ -27,7 +27,10 @@ function scopeRank(scope: typeof pluginRegistryLoaded): number {
   }
 }
 
-export function ensurePluginRegistryLoaded(options?: { scope?: PluginRegistryScope }): void {
+export function ensurePluginRegistryLoaded(options?: {
+  scope?: PluginRegistryScope;
+  throwOnLoadError?: boolean;
+}): void {
   const scope = options?.scope ?? "all";
   if (scopeRank(pluginRegistryLoaded) >= scopeRank(scope)) {
     return;
@@ -55,7 +58,7 @@ export function ensurePluginRegistryLoaded(options?: { scope?: PluginRegistrySco
     config,
     workspaceDir,
     logger,
-    throwOnLoadError: true,
+    throwOnLoadError: options?.throwOnLoadError ?? true,
     ...(scope === "configured-channels"
       ? {
           onlyPluginIds: resolveConfiguredChannelPluginIds({
