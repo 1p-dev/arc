@@ -440,6 +440,34 @@ export async function closeChromeMcpSession(profileName: string): Promise<boolea
   return await closeChromeMcpSessionsForProfile(profileName);
 }
 
+/**
+ * The live sessions' footprint, for the boot-time orphan reaper. On an
+ * in-process gateway restart this module (and its running MCP servers) survives
+ * while the browser runtime state is rebuilt, so "running at boot" does not
+ * imply orphaned. The transport pid covers the MCP server itself; the
+ * user-data dir covers its Chromium children, which share that directory but
+ * not that pid.
+ */
+export function listLiveChromeMcpFootprint(): { pids: number[]; userDataDirs: string[] } {
+  const pids: number[] = [];
+  const userDataDirs: string[] = [];
+  for (const [key, session] of sessions) {
+    if (typeof session.transport.pid === "number" && session.transport.pid > 0) {
+      pids.push(session.transport.pid);
+    }
+    try {
+      const parsed = JSON.parse(key) as unknown;
+      const dir = Array.isArray(parsed) && typeof parsed[1] === "string" ? parsed[1] : "";
+      if (dir) {
+        userDataDirs.push(dir);
+      }
+    } catch {
+      // A malformed cache key has no directory to protect.
+    }
+  }
+  return { pids, userDataDirs };
+}
+
 export async function stopAllChromeMcpSessions(): Promise<void> {
   const names = [...new Set([...sessions.keys()].map((key) => JSON.parse(key)[0] as string))];
   for (const name of names) {

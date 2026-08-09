@@ -1,3 +1,7 @@
+import path from "node:path";
+import { CONFIG_DIR } from "../utils.js";
+import { reapOrphanedBrowserProcesses } from "./chrome-mcp-orphans.js";
+import { listLiveChromeMcpFootprint } from "./chrome-mcp.js";
 import { stopOpenClawChrome, stopUntrackedOpenClawChrome } from "./chrome.js";
 import { type ResolvedBrowserConfig, resolveProfile } from "./config.js";
 import {
@@ -29,6 +33,29 @@ export async function reapUntrackedBrowserProfiles(params: {
     } catch (err) {
       params.onWarn(`Easy browser recovery failed for profile "${name}": ${String(err)}`);
     }
+  }
+
+  // The loop above cannot reach chrome-mcp profiles: it delegates to
+  // stopUntrackedOpenClawChrome, which returns immediately unless the driver is
+  // "openclaw", and chrome-mcp profiles are exactly the "existing-session" ones.
+  // Their Chromium has therefore never been reaped (#273, #335). Anything of
+  // ours still running with no live session behind it is left over from a
+  // previous gateway. The live-session guard matters on an in-process gateway
+  // restart, where this runs again in a process whose chrome-mcp sessions
+  // survived and must not have their browsers shot.
+  try {
+    const live = listLiveChromeMcpFootprint();
+    const result = await reapOrphanedBrowserProcesses({
+      managedRoot: path.join(CONFIG_DIR, "browser"),
+      excludePids: live.pids,
+      excludeUserDataDirs: live.userDataDirs,
+      onWarn: params.onWarn,
+    });
+    for (const entry of result.declined) {
+      params.onWarn(`Easy browser recovery left pid ${entry.pid} alone: ${entry.reason}.`);
+    }
+  } catch (err) {
+    params.onWarn(`Easy browser orphan recovery failed: ${String(err)}`);
   }
 }
 
