@@ -20,6 +20,7 @@ const BROWSER_TOOL_ACTIONS = [
   "start",
   "stop",
   "profiles",
+  "sessions",
   "create_profile",
   "delete_profile",
   "link_profile",

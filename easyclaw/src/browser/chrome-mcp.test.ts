@@ -1,14 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CHROME_MCP_ATTACH_READY_WINDOW_MS } from "./cdp-timeouts.js";
 import {
   buildChromeMcpArgs,
   CHROME_MCP_FAILURE_RETRY_DELAY_MS,
+  closeChromeMcpSession,
+  closeChromeMcpSessionVerified,
   evaluateChromeMcpScript,
+  listChromeMcpSessions,
   listChromeMcpTabs,
   openChromeMcpTab,
   resetChromeMcpSessionsForTest,
+  resumeChromeMcpSessions,
   setChromeMcpSessionFactoryForTest,
+  stopAllChromeMcpSessions,
 } from "./chrome-mcp.js";
-import { CHROME_MCP_ATTACH_READY_WINDOW_MS } from "./cdp-timeouts.js";
 
 type ToolCall = {
   name: string;
@@ -104,6 +109,148 @@ describe("chrome MCP page parsing", () => {
         type: "page",
       },
     ]);
+  });
+
+  it("tracks session creation, activity, and idle time", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000);
+      setChromeMcpSessionFactoryForTest(async () => createFakeSession());
+
+      await listChromeMcpTabs("chrome-live", "/tmp/brave-profile");
+
+      expect(listChromeMcpSessions(5_000)).toEqual([
+        expect.objectContaining({
+          profile: "chrome-live",
+          userDataDir: "/tmp/brave-profile",
+          transportPid: 123,
+          createdAtMs: 1_000,
+          lastUsedAtMs: 1_001,
+          ageMs: 4_000,
+          idleMs: 3_999,
+          ready: true,
+          activeCalls: 0,
+        }),
+      ]);
+
+      vi.setSystemTime(2_000);
+      await listChromeMcpTabs("chrome-live", "/tmp/brave-profile");
+      expect(listChromeMcpSessions(2_500)[0]?.lastUsedAtMs).toBe(2_000);
+      expect(listChromeMcpSessions(2_500)[0]?.idleMs).toBe(500);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("marks a session active while an MCP tool call is in flight", async () => {
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const session = createFakeSession();
+    session.client.callTool = vi.fn(async () => {
+      started();
+      await gate;
+      return { content: [{ type: "text", text: "## Pages\n1: https://example.com" }] };
+    }) as typeof session.client.callTool;
+    setChromeMcpSessionFactoryForTest(async () => session);
+
+    const tabsPromise = listChromeMcpTabs("chrome-live");
+    await startedPromise;
+    expect(listChromeMcpSessions()[0]?.activeCalls).toBe(1);
+
+    release();
+    await tabsPromise;
+    expect(listChromeMcpSessions()[0]?.activeCalls).toBe(0);
+  });
+
+  it("refuses an automatic close after activity changed", async () => {
+    setChromeMcpSessionFactoryForTest(async () => createFakeSession());
+    await listChromeMcpTabs("chrome-live");
+    const first = listChromeMcpSessions()[0];
+    expect(first).toBeDefined();
+
+    await listChromeMcpTabs("chrome-live");
+    const result = await closeChromeMcpSessionVerified("chrome-live", undefined, {
+      expectedLastUsedAtMs: first?.lastUsedAtMs,
+      requireInactive: true,
+    });
+
+    expect(result).toMatchObject({ closed: false, skippedReason: "activity-changed" });
+    expect(listChromeMcpSessions()).toHaveLength(1);
+    await expect(closeChromeMcpSession("chrome-live")).resolves.toBe(true);
+  });
+
+  it("cancels and cleans up a session that is still attaching", async () => {
+    let release!: () => void;
+    let markStarted!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const factoryStarted = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const session = createFakeSession();
+    const close = vi.fn().mockResolvedValue(undefined);
+    session.client.close = close as typeof session.client.close;
+    setChromeMcpSessionFactoryForTest(async () => {
+      markStarted();
+      await gate;
+      return session;
+    });
+
+    const tabsPromise = listChromeMcpTabs("chrome-live");
+    await factoryStarted;
+    const closePromise = closeChromeMcpSession("chrome-live");
+    release();
+
+    await expect(closePromise).resolves.toBe(true);
+    await expect(tabsPromise).rejects.toThrow(/closed while attaching/);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(listChromeMcpSessions()).toHaveLength(0);
+  });
+
+  it("does not issue a tool call through a session closed before its activity lease", async () => {
+    let markReady!: () => void;
+    const first = createFakeSession();
+    first.ready = new Promise<void>((resolve) => {
+      markReady = resolve;
+    });
+    const second = createFakeSession();
+    let factoryCalls = 0;
+    setChromeMcpSessionFactoryForTest(async () => {
+      factoryCalls += 1;
+      return factoryCalls === 1 ? first : second;
+    });
+
+    const tabsPromise = listChromeMcpTabs("chrome-live");
+    while (listChromeMcpSessions().length === 0) {
+      await Promise.resolve();
+    }
+    await closeChromeMcpSession("chrome-live");
+    markReady();
+
+    await expect(tabsPromise).resolves.toHaveLength(2);
+    expect(first.client.callTool).not.toHaveBeenCalled();
+    expect(second.client.callTool).toHaveBeenCalledOnce();
+    expect(factoryCalls).toBe(2);
+  });
+
+  it("blocks replacement sessions while shutdown drains the cache", async () => {
+    setChromeMcpSessionFactoryForTest(async () => createFakeSession());
+    await listChromeMcpTabs("chrome-live");
+
+    await stopAllChromeMcpSessions({ preventNew: true });
+
+    await expect(listChromeMcpTabs("chrome-live")).rejects.toThrow(/runtime is stopping/);
+    expect(listChromeMcpSessions()).toHaveLength(0);
+
+    resumeChromeMcpSessions();
+    await expect(listChromeMcpTabs("chrome-live")).resolves.toHaveLength(2);
   });
 
   it("adds --userDataDir when an explicit Chromium profile path is configured", () => {

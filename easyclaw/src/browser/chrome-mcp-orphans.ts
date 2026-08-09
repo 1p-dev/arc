@@ -21,12 +21,14 @@ export interface BrowserProcessEntry {
   pid: number;
   /** argv as read from /proc/<pid>/cmdline, NUL-separated there, split here. */
   cmdline: string[];
+  /** Linux /proc start time, used to distinguish a reused pid. */
+  startTimeTicks?: string;
 }
 
 /** Chromium uses --user-data-dir; the MCP server takes --userDataDir. */
 const USER_DATA_FLAGS = ["--user-data-dir", "--userDataDir"] as const;
 
-function extractUserDataDir(cmdline: string[]): string | null {
+export function extractBrowserUserDataDir(cmdline: string[]): string | null {
   for (let index = 0; index < cmdline.length; index += 1) {
     const arg = cmdline[index] ?? "";
     for (const flag of USER_DATA_FLAGS) {
@@ -58,11 +60,24 @@ export function isInsideDirectory(root: string, candidate: string): boolean {
 }
 
 function looksLikeBrowserProcess(cmdline: string[]): boolean {
-  const joined = cmdline.join(" ").toLowerCase();
-  return (
-    joined.includes("chrome-devtools-mcp") ||
-    joined.includes("chrome") ||
-    joined.includes("chromium")
+  const executable = path
+    .basename(cmdline[0] ?? "")
+    .toLowerCase()
+    .replace(/\.exe$/, "");
+  if (
+    /^(?:chrome|chrome-wrapper|chromium|chromium-browser|google-chrome|google-chrome-stable|brave|brave-browser|msedge|microsoft-edge)$/.test(
+      executable,
+    )
+  ) {
+    return true;
+  }
+
+  return cmdline.some((arg) =>
+    arg
+      .replaceAll("\\", "/")
+      .toLowerCase()
+      .split("/")
+      .some((segment) => /^(?:chrome-devtools-mcp|chrome-devtools-mcp@[^/]+)$/.test(segment)),
   );
 }
 
@@ -73,6 +88,8 @@ function looksLikeBrowserProcess(cmdline: string[]): boolean {
 export function selectOwnedBrowserProcesses(params: {
   processes: BrowserProcessEntry[];
   managedRoot: string;
+  /** When set, select only processes using one of these exact directories. */
+  includeUserDataDirs?: Iterable<string>;
   /** Transports backing live sessions, which must survive. */
   excludePids?: Iterable<number>;
   /**
@@ -87,6 +104,9 @@ export function selectOwnedBrowserProcesses(params: {
   const excludeDirs = new Set(
     Array.from(params.excludeUserDataDirs ?? [], (dir) => path.resolve(dir)),
   );
+  const includeDirs = params.includeUserDataDirs
+    ? new Set(Array.from(params.includeUserDataDirs, (dir) => path.resolve(dir)))
+    : null;
   const selfPid = params.selfPid ?? process.pid;
   const reap: number[] = [];
   const declined: Array<{ pid: number; reason: string }> = [];
@@ -102,7 +122,7 @@ export function selectOwnedBrowserProcesses(params: {
       declined.push({ pid: entry.pid, reason: "backs a live session" });
       continue;
     }
-    const userDataDir = extractUserDataDir(entry.cmdline);
+    const userDataDir = extractBrowserUserDataDir(entry.cmdline);
     if (!userDataDir) {
       declined.push({ pid: entry.pid, reason: "no user-data directory to prove ownership" });
       continue;
@@ -112,6 +132,9 @@ export function selectOwnedBrowserProcesses(params: {
         pid: entry.pid,
         reason: "user-data directory is outside Easy's browser root",
       });
+      continue;
+    }
+    if (includeDirs && !includeDirs.has(path.resolve(userDataDir))) {
       continue;
     }
     if (excludeDirs.has(path.resolve(userDataDir))) {
@@ -124,14 +147,23 @@ export function selectOwnedBrowserProcesses(params: {
   return { reap, declined };
 }
 
-export function readBrowserProcessTable(procRoot = "/proc"): BrowserProcessEntry[] {
+function readBrowserProcessTableInternal(
+  procRoot: string,
+  options: { required: boolean },
+): BrowserProcessEntry[] {
   if (process.platform !== "linux") {
+    if (options.required) {
+      throw new Error("browser process inspection requires Linux /proc");
+    }
     return [];
   }
   let names: string[];
   try {
     names = fs.readdirSync(procRoot);
-  } catch {
+  } catch (err) {
+    if (options.required) {
+      throw new Error(`browser process inspection could not read ${procRoot}: ${String(err)}`);
+    }
     return [];
   }
   const out: BrowserProcessEntry[] = [];
@@ -144,7 +176,22 @@ export function readBrowserProcessTable(procRoot = "/proc"): BrowserProcessEntry
       const raw = fs.readFileSync(path.join(procRoot, name, "cmdline"), "utf8");
       const cmdline = raw.split("\0").filter(Boolean);
       if (cmdline.length > 0) {
-        out.push({ pid, cmdline });
+        let startTimeTicks: string | undefined;
+        try {
+          const stat = fs.readFileSync(path.join(procRoot, name, "stat"), "utf8");
+          const commandEnd = stat.lastIndexOf(")");
+          const fieldsAfterCommand =
+            commandEnd >= 0
+              ? stat
+                  .slice(commandEnd + 1)
+                  .trim()
+                  .split(/\s+/)
+              : [];
+          startTimeTicks = fieldsAfterCommand[19];
+        } catch {
+          // Command-line ownership is still useful when start-time metadata races away.
+        }
+        out.push({ pid, cmdline, ...(startTimeTicks ? { startTimeTicks } : {}) });
       }
     } catch {
       // The process exited between readdir and read, or is not ours to inspect.
@@ -153,9 +200,123 @@ export function readBrowserProcessTable(procRoot = "/proc"): BrowserProcessEntry
   return out;
 }
 
+export function readBrowserProcessTable(procRoot = "/proc"): BrowserProcessEntry[] {
+  return readBrowserProcessTableInternal(procRoot, { required: false });
+}
+
+function readBrowserProcessTableRequired(procRoot = "/proc"): BrowserProcessEntry[] {
+  return readBrowserProcessTableInternal(procRoot, { required: true });
+}
+
 export interface ReapOrphanedBrowsersResult {
   reaped: number[];
+  remaining: number[];
   declined: Array<{ pid: number; reason: string }>;
+}
+
+export interface TerminateOwnedBrowserProcessesResult {
+  matched: number[];
+  terminated: number[];
+  remaining: number[];
+  declined: Array<{ pid: number; reason: string }>;
+}
+
+/**
+ * Terminate an ownership-proved browser set and re-prove ownership before
+ * every escalation. A reused pid or a process that changed command line is
+ * never signalled merely because it appeared in the first scan.
+ */
+export async function terminateOwnedBrowserProcesses(params: {
+  managedRoot: string;
+  includeUserDataDirs?: Iterable<string>;
+  excludePids?: Iterable<number>;
+  excludeUserDataDirs?: Iterable<string>;
+  processes?: BrowserProcessEntry[];
+  readProcesses?: () => BrowserProcessEntry[];
+  killGraceMs?: number;
+  verifyGraceMs?: number;
+  signal?: (pid: number, sig: NodeJS.Signals) => void;
+  wait?: (ms: number) => Promise<void>;
+}): Promise<TerminateOwnedBrowserProcessesResult> {
+  const read =
+    params.readProcesses ?? (() => params.processes ?? readBrowserProcessTableRequired());
+  const scan = () => {
+    const processes = read();
+    return {
+      processes,
+      selection: selectOwnedBrowserProcesses({
+        processes,
+        managedRoot: params.managedRoot,
+        includeUserDataDirs: params.includeUserDataDirs,
+        excludePids: params.excludePids,
+        excludeUserDataDirs: params.excludeUserDataDirs,
+      }),
+    };
+  };
+  const initialScan = scan();
+  const initial = initialScan.selection;
+  if (initial.reap.length === 0) {
+    return { matched: [], terminated: [], remaining: [], declined: initial.declined };
+  }
+  const initialByPid = new Map(
+    initialScan.processes
+      .filter((entry) => initial.reap.includes(entry.pid))
+      .map((entry) => [entry.pid, entry]),
+  );
+  const isSameInitialProcess = (entry: BrowserProcessEntry): boolean => {
+    const original = initialByPid.get(entry.pid);
+    if (!original) {
+      return false;
+    }
+    if (original.startTimeTicks !== undefined && entry.startTimeTicks !== undefined) {
+      return original.startTimeTicks === entry.startTimeTicks;
+    }
+    if (original.startTimeTicks !== entry.startTimeTicks) {
+      return false;
+    }
+    return JSON.stringify(original.cmdline) === JSON.stringify(entry.cmdline);
+  };
+  const survivingInitialPids = (current: ReturnType<typeof scan>): number[] => {
+    const selected = new Set(current.selection.reap);
+    return current.processes
+      .filter((entry) => selected.has(entry.pid) && isSameInitialProcess(entry))
+      .map((entry) => entry.pid);
+  };
+
+  const send =
+    params.signal ??
+    ((pid: number, sig: NodeJS.Signals) => {
+      process.kill(pid, sig);
+    });
+  const wait =
+    params.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const signalAll = (pids: number[], sig: NodeJS.Signals) => {
+    for (const pid of pids) {
+      try {
+        send(pid, sig);
+      } catch {
+        // The process exited between the ownership scan and the signal.
+      }
+    }
+  };
+
+  signalAll(initial.reap, "SIGTERM");
+  await wait(Math.max(0, params.killGraceMs ?? 2000));
+
+  const afterTerm = survivingInitialPids(scan());
+  signalAll(afterTerm, "SIGKILL");
+  if (afterTerm.length > 0) {
+    await wait(Math.max(0, params.verifyGraceMs ?? 100));
+  }
+
+  const remaining = survivingInitialPids(scan());
+  const remainingSet = new Set(remaining);
+  return {
+    matched: initial.reap,
+    terminated: initial.reap.filter((pid) => !remainingSet.has(pid)),
+    remaining,
+    declined: initial.declined,
+  };
 }
 
 /**
@@ -168,48 +329,28 @@ export async function reapOrphanedBrowserProcesses(params: {
   excludePids?: Iterable<number>;
   excludeUserDataDirs?: Iterable<string>;
   processes?: BrowserProcessEntry[];
+  readProcesses?: () => BrowserProcessEntry[];
   killGraceMs?: number;
+  verifyGraceMs?: number;
   onWarn?: (message: string) => void;
   signal?: (pid: number, sig: NodeJS.Signals) => void;
   wait?: (ms: number) => Promise<void>;
 }): Promise<ReapOrphanedBrowsersResult> {
-  const processes = params.processes ?? readBrowserProcessTable();
-  const { reap, declined } = selectOwnedBrowserProcesses({
-    processes,
-    managedRoot: params.managedRoot,
-    excludePids: params.excludePids,
-    excludeUserDataDirs: params.excludeUserDataDirs,
-  });
-  if (reap.length === 0) {
-    return { reaped: [], declined };
-  }
+  const result = await terminateOwnedBrowserProcesses(params);
 
-  const send =
-    params.signal ??
-    ((pid: number, sig: NodeJS.Signals) => {
-      process.kill(pid, sig);
-    });
-  const wait =
-    params.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-
-  for (const pid of reap) {
-    try {
-      send(pid, "SIGTERM");
-    } catch {
-      // Already gone.
-    }
+  if (result.terminated.length > 0) {
+    params.onWarn?.(
+      `Easy browser recovery reaped ${result.terminated.length} orphaned browser process(es) left by a previous session.`,
+    );
   }
-  await wait(Math.max(0, params.killGraceMs ?? 2000));
-  for (const pid of reap) {
-    try {
-      send(pid, "SIGKILL");
-    } catch {
-      // Exited on SIGTERM, which is the expected path.
-    }
+  if (result.remaining.length > 0) {
+    params.onWarn?.(
+      `Easy browser recovery could not stop ${result.remaining.length} ownership-proved browser process(es).`,
+    );
   }
-
-  params.onWarn?.(
-    `Easy browser recovery reaped ${reap.length} orphaned browser process(es) left by a previous session.`,
-  );
-  return { reaped: reap, declined };
+  return {
+    reaped: result.terminated,
+    remaining: result.remaining,
+    declined: result.declined,
+  };
 }

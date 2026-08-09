@@ -8461,6 +8461,48 @@
       "hasChildren": false
     },
     {
+      "path": "browser.idleFailsafe",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Idle Failsafe",
+      "help": "Controls automatic release of inactive managed browser sessions. Released sessions close their pages but keep their profile data and logins.",
+      "hasChildren": true
+    },
+    {
+      "path": "browser.idleFailsafe.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Idle Failsafe Enabled",
+      "help": "Enables idle and memory-pressure release of managed browser sessions (default true). Ownership-proved browsers severed from their MCP server are still reaped as crash recovery.",
+      "hasChildren": false
+    },
+    {
+      "path": "browser.idleFailsafe.idleHours",
+      "kind": "core",
+      "type": "number",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Idle Failsafe Hours",
+      "help": "Hours of inactivity before a managed browser session is released (default 6). Positive fractional values are supported for shorter policies and controlled testing.",
+      "hasChildren": false
+    },
+    {
       "path": "browser.noSandbox",
       "kind": "core",
       "type": "boolean",

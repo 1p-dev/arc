@@ -14,6 +14,7 @@ export function makeState(
     port: 0,
     resolved: {
       enabled: true,
+      idleFailsafe: { enabled: true, idleMs: 6 * 60 * 60 * 1000 },
       controlPort: 18791,
       cdpPortRangeStart: 18800,
       cdpPortRangeEnd: 18899,

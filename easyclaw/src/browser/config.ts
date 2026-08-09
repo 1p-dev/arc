@@ -19,6 +19,8 @@ import {
 } from "./constants.js";
 import { CDP_PORT_RANGE_START } from "./profiles.js";
 
+export const DEFAULT_BROWSER_IDLE_FAILSAFE_HOURS = 6;
+
 export type ResolvedBrowserConfig = {
   enabled: boolean;
   evaluateEnabled: boolean;
@@ -38,6 +40,10 @@ export type ResolvedBrowserConfig = {
   defaultProfile: string;
   profiles: Record<string, BrowserProfileConfig>;
   ssrfPolicy?: SsrFPolicy;
+  idleFailsafe: {
+    enabled: boolean;
+    idleMs: number;
+  };
   extraArgs: string[];
 };
 
@@ -68,6 +74,21 @@ function normalizeHexColor(raw: string | undefined) {
 function normalizeTimeoutMs(raw: number | undefined, fallback: number) {
   const value = typeof raw === "number" && Number.isFinite(raw) ? Math.floor(raw) : fallback;
   return value < 0 ? fallback : value;
+}
+
+function resolveBrowserIdleFailsafe(cfg: BrowserConfig | undefined): {
+  enabled: boolean;
+  idleMs: number;
+} {
+  const rawHours = cfg?.idleFailsafe?.idleHours;
+  const idleHours =
+    typeof rawHours === "number" && Number.isFinite(rawHours) && rawHours > 0
+      ? rawHours
+      : DEFAULT_BROWSER_IDLE_FAILSAFE_HOURS;
+  return {
+    enabled: cfg?.idleFailsafe?.enabled !== false,
+    idleMs: idleHours * 60 * 60 * 1000,
+  };
 }
 
 function resolveCdpPortRangeStart(
@@ -295,6 +316,7 @@ export function resolveBrowserConfig(
     ? cfg.extraArgs.filter((a): a is string => typeof a === "string" && a.trim().length > 0)
     : [];
   const ssrfPolicy = resolveBrowserSsrFPolicy(cfg);
+  const idleFailsafe = resolveBrowserIdleFailsafe(cfg);
   return {
     enabled,
     evaluateEnabled,
@@ -314,6 +336,7 @@ export function resolveBrowserConfig(
     defaultProfile,
     profiles,
     ssrfPolicy,
+    idleFailsafe,
     extraArgs,
   };
 }

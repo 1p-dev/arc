@@ -32,6 +32,12 @@ export type BrowserSsrFPolicyConfig = {
    */
   hostnameAllowlist?: string[];
 };
+export type BrowserIdleFailsafeConfig = {
+  /** Enable automatic release of inactive managed browser sessions. Default: true. */
+  enabled?: boolean;
+  /** Hours before an inactive managed browser session is released. Default: 6. */
+  idleHours?: number;
+};
 export type BrowserConfig = {
   enabled?: boolean;
   /** If false, disable browser act:evaluate (arbitrary JS). Default: true */
@@ -62,6 +68,8 @@ export type BrowserConfig = {
   snapshotDefaults?: BrowserSnapshotDefaults;
   /** SSRF policy for browser navigation/open-tab operations. */
   ssrfPolicy?: BrowserSsrFPolicyConfig;
+  /** Automatic lifecycle failsafe for inactive managed browser sessions. */
+  idleFailsafe?: BrowserIdleFailsafeConfig;
   /**
    * Additional Chrome launch arguments.
    * Useful for stealth flags, window size overrides, or custom user-agent strings.

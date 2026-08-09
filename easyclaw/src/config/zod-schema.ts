@@ -375,6 +375,13 @@ export const OpenClawSchema = z
           })
           .strict()
           .optional(),
+        idleFailsafe: z
+          .object({
+            enabled: z.boolean().optional(),
+            idleHours: z.number().positive().optional(),
+          })
+          .strict()
+          .optional(),
         profiles: z
           .record(
             z

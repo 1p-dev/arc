@@ -449,6 +449,19 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          idleFailsafe: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              idleHours: {
+                type: "number",
+                exclusiveMinimum: 0,
+              },
+            },
+            additionalProperties: false,
+          },
           profiles: {
             type: "object",
             propertyNames: {
@@ -13467,6 +13480,21 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "browser.enabled": {
       label: "Browser Enabled",
       help: "Enables browser capability wiring in the gateway so browser tools and CDP-driven workflows can run. Disable when browser automation is not needed to reduce surface area and startup work.",
+      tags: ["advanced"],
+    },
+    "browser.idleFailsafe": {
+      label: "Browser Idle Failsafe",
+      help: "Controls automatic release of inactive managed browser sessions. Released sessions close their pages but keep their profile data and logins.",
+      tags: ["advanced"],
+    },
+    "browser.idleFailsafe.enabled": {
+      label: "Browser Idle Failsafe Enabled",
+      help: "Enables idle and memory-pressure release of managed browser sessions (default true). Ownership-proved browsers severed from their MCP server are still reaped as crash recovery.",
+      tags: ["advanced"],
+    },
+    "browser.idleFailsafe.idleHours": {
+      label: "Browser Idle Failsafe Hours",
+      help: "Hours of inactivity before a managed browser session is released (default 6). Positive fractional values are supported for shorter policies and controlled testing.",
       tags: ["advanced"],
     },
     "browser.cdpUrl": {

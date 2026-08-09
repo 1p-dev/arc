@@ -3,6 +3,7 @@ import {
   isInsideDirectory,
   reapOrphanedBrowserProcesses,
   selectOwnedBrowserProcesses,
+  terminateOwnedBrowserProcesses,
   type BrowserProcessEntry,
 } from "./chrome-mcp-orphans.js";
 
@@ -95,11 +96,25 @@ describe("browser orphan ownership", () => {
 
   it("ignores non-browser processes even inside the managed root", () => {
     const { reap } = selectOwnedBrowserProcesses({
-      processes: [proc(500, "rclone", "--user-data-dir", `${MANAGED}/default/user-data`)],
+      processes: [
+        proc(500, "rclone", "--user-data-dir", `${MANAGED}/default/user-data`),
+        proc(501, "node", "helper.js", "--user-data-dir", `${MANAGED}/chrome-live/user-data`),
+      ],
       managedRoot: MANAGED,
     });
 
     expect(reap).toEqual([]);
+  });
+
+  it("targets one exact managed user-data directory", () => {
+    const sibling = proc(903, "chrome", `--user-data-dir=${MANAGED}/another-profile/user-data`);
+    const { reap } = selectOwnedBrowserProcesses({
+      processes: [...ORPHANS, sibling],
+      managedRoot: MANAGED,
+      includeUserDataDirs: [`${MANAGED}/default/user-data`],
+    });
+
+    expect(reap).toEqual([900, 901, 902]);
   });
 });
 
@@ -117,13 +132,20 @@ describe("managed directory containment", () => {
 describe("reaping", () => {
   it("escalates from SIGTERM to SIGKILL", async () => {
     const sent: Array<[number, string]> = [];
+    const live = new Map(ORPHANS.map((entry) => [entry.pid, entry]));
 
     const result = await reapOrphanedBrowserProcesses({
       managedRoot: MANAGED,
-      processes: ORPHANS,
+      readProcesses: () => [...live.values()],
       killGraceMs: 0,
+      verifyGraceMs: 0,
       wait: async () => {},
-      signal: (pid, sig) => sent.push([pid, sig]),
+      signal: (pid, sig) => {
+        sent.push([pid, sig]);
+        if (sig === "SIGKILL") {
+          live.delete(pid);
+        }
+      },
     });
 
     expect(result.reaped).toEqual([900, 901, 902]);
@@ -136,9 +158,16 @@ describe("reaping", () => {
   });
 
   it("treats a process that exits mid-reap as success", async () => {
+    let firstScan = true;
     const result = await reapOrphanedBrowserProcesses({
       managedRoot: MANAGED,
-      processes: ORPHANS,
+      readProcesses: () => {
+        if (firstScan) {
+          firstScan = false;
+          return ORPHANS;
+        }
+        return [];
+      },
       killGraceMs: 0,
       wait: async () => {},
       signal: () => {
@@ -163,5 +192,112 @@ describe("reaping", () => {
 
     expect(result.reaped).toEqual([]);
     expect(calls).toBe(0);
+  });
+
+  it("rescans before escalation and kills only ownership-proved survivors", async () => {
+    const live = new Map(ORPHANS.map((entry) => [entry.pid, entry]));
+    const sent: Array<[number, string]> = [];
+    const result = await terminateOwnedBrowserProcesses({
+      managedRoot: MANAGED,
+      includeUserDataDirs: [`${MANAGED}/default/user-data`],
+      readProcesses: () => [...live.values()],
+      killGraceMs: 0,
+      verifyGraceMs: 0,
+      wait: async () => {},
+      signal: (pid, sig) => {
+        sent.push([pid, sig]);
+        if (sig === "SIGTERM" && pid === 900) {
+          live.delete(pid);
+        }
+        if (sig === "SIGKILL") {
+          live.delete(pid);
+        }
+      },
+    });
+
+    expect(sent.filter(([, sig]) => sig === "SIGTERM").map(([pid]) => pid)).toEqual([
+      900, 901, 902,
+    ]);
+    expect(sent.filter(([, sig]) => sig === "SIGKILL").map(([pid]) => pid)).toEqual([901, 902]);
+    expect(result.terminated).toEqual([900, 901, 902]);
+    expect(result.remaining).toEqual([]);
+  });
+
+  it("does not SIGKILL a pid reused by an unrelated process", async () => {
+    let scan = 0;
+    const sent: Array<[number, string]> = [];
+    const result = await terminateOwnedBrowserProcesses({
+      managedRoot: MANAGED,
+      includeUserDataDirs: [`${MANAGED}/default/user-data`],
+      readProcesses: () => {
+        scan += 1;
+        return scan === 1
+          ? [ORPHANS[0]!]
+          : [proc(900, "chrome", "--user-data-dir=/home/node/.config/google-chrome")];
+      },
+      killGraceMs: 0,
+      wait: async () => {},
+      signal: (pid, sig) => sent.push([pid, sig]),
+    });
+
+    expect(sent).toEqual([[900, "SIGTERM"]]);
+    expect(result.remaining).toEqual([]);
+  });
+
+  it("does not SIGKILL a replacement browser that starts in the same directory", async () => {
+    let scan = 0;
+    const sent: Array<[number, string]> = [];
+    const result = await terminateOwnedBrowserProcesses({
+      managedRoot: MANAGED,
+      includeUserDataDirs: [`${MANAGED}/default/user-data`],
+      readProcesses: () => {
+        scan += 1;
+        return scan === 1
+          ? [proc(900, "chrome", `--user-data-dir=${MANAGED}/default/user-data`)]
+          : [proc(999, "chrome", `--user-data-dir=${MANAGED}/default/user-data`)];
+      },
+      killGraceMs: 0,
+      wait: async () => {},
+      signal: (pid, sig) => sent.push([pid, sig]),
+    });
+
+    expect(sent).toEqual([[900, "SIGTERM"]]);
+    expect(result.terminated).toEqual([900]);
+    expect(result.remaining).toEqual([]);
+  });
+
+  it("does not SIGKILL a reused pid with a different Linux start time", async () => {
+    let scan = 0;
+    const sent: Array<[number, string]> = [];
+    const cmdline = ["chrome", `--user-data-dir=${MANAGED}/default/user-data`];
+    const result = await terminateOwnedBrowserProcesses({
+      managedRoot: MANAGED,
+      includeUserDataDirs: [`${MANAGED}/default/user-data`],
+      readProcesses: () => {
+        scan += 1;
+        return [{ pid: 900, cmdline, startTimeTicks: scan === 1 ? "100" : "200" }];
+      },
+      killGraceMs: 0,
+      wait: async () => {},
+      signal: (pid, sig) => sent.push([pid, sig]),
+    });
+
+    expect(sent).toEqual([[900, "SIGTERM"]]);
+    expect(result.terminated).toEqual([900]);
+    expect(result.remaining).toEqual([]);
+  });
+
+  it("reports ownership-proved processes that survive SIGKILL", async () => {
+    const result = await terminateOwnedBrowserProcesses({
+      managedRoot: MANAGED,
+      processes: ORPHANS,
+      killGraceMs: 0,
+      verifyGraceMs: 0,
+      wait: async () => {},
+      signal: () => {},
+    });
+
+    expect(result.remaining).toEqual([900, 901, 902]);
+    expect(result.terminated).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   resetExecMemoryReservationsForTests,
   reserveExecMemoryBudget,
@@ -8,7 +9,11 @@ import {
   setResourceMonitorSnapshotForTests,
   type ResourceSnapshot,
 } from "../../infra/resource-monitor.js";
-import { buildResourceStatusPayload } from "./resource-status-tool.js";
+import { CONFIG_DIR } from "../../utils.js";
+import {
+  __testing as resourceStatusTesting,
+  buildResourceStatusPayload,
+} from "./resource-status-tool.js";
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -33,9 +38,19 @@ function snapshot(): ResourceSnapshot {
   };
 }
 
+beforeEach(() => {
+  resourceStatusTesting.setBrowserDepsForTest({
+    listChromeMcpSessions: (() => []) as never,
+    listRecentBrowserSessionReleases: (() => []) as never,
+    loadConfig: (() => ({ browser: {} })) as never,
+    readBrowserProcessTable: (() => []) as never,
+  });
+});
+
 afterEach(() => {
   resetExecMemoryReservationsForTests();
   resetResourceMonitorForTests();
+  resourceStatusTesting.setBrowserDepsForTest(null);
 });
 
 describe("resource status protected exec diagnostics", () => {
@@ -168,5 +183,148 @@ describe("resource status gateway memory attribution", () => {
       .recommendation;
     expect(recommendation).toContain("chrome");
     expect(recommendation).not.toContain("Easy itself");
+  });
+});
+
+describe("resource status browser ownership", () => {
+  it("annotates proved live and orphan processes without labelling unsafe browsers", () => {
+    const nowMs = 1_800_000;
+    const managedRoot = path.join(CONFIG_DIR, "browser");
+    const liveDir = path.join(managedRoot, "client-one", "user-data");
+    const orphanDir = path.join(managedRoot, "orphaned", "user-data");
+    const openclawDir = path.join(managedRoot, "owned-openclaw", "user-data");
+    const unconfiguredDir = path.join(managedRoot, "unconfigured", "user-data");
+    const externalDir = path.resolve(CONFIG_DIR, "..", "external-browser", "user-data");
+    resourceStatusTesting.setBrowserDepsForTest({
+      listChromeMcpSessions: (() => [
+        {
+          profile: "client-one",
+          userDataDir: liveDir,
+          transportPid: 101,
+          createdAtMs: nowMs - 120_000,
+          lastUsedAtMs: nowMs - 61_000,
+          ageMs: 120_000,
+          idleMs: 61_000,
+          ready: true,
+          activeCalls: 0,
+        },
+        {
+          profile: "external",
+          userDataDir: externalDir,
+          transportPid: 107,
+          createdAtMs: nowMs - 180_000,
+          lastUsedAtMs: nowMs - 90_000,
+          ageMs: 180_000,
+          idleMs: 90_000,
+          ready: true,
+          activeCalls: 0,
+        },
+      ]) as never,
+      listRecentBrowserSessionReleases: (() => [
+        {
+          atMs: nowMs - 5_000,
+          profile: "released-one",
+          tier: 1,
+          note: "browser session for profile released-one released; pages closed, logins kept",
+        },
+      ]) as never,
+      loadConfig: (() => ({
+        browser: {
+          profiles: {
+            "client-one": {
+              driver: "existing-session",
+              userDataDir: liveDir,
+              color: "#123456",
+            },
+            orphaned: {
+              driver: "existing-session",
+              userDataDir: orphanDir,
+              color: "#654321",
+            },
+            "owned-openclaw": {
+              driver: "openclaw",
+              userDataDir: openclawDir,
+              cdpPort: 19999,
+              color: "#111111",
+            },
+            external: {
+              driver: "existing-session",
+              userDataDir: externalDir,
+              color: "#222222",
+            },
+          },
+        },
+      })) as never,
+      readBrowserProcessTable: (() => [
+        { pid: 102, cmdline: ["chromium", `--user-data-dir=${liveDir}`] },
+        { pid: 103, cmdline: ["chromium", `--user-data-dir=${orphanDir}`] },
+        { pid: 104, cmdline: ["chromium", `--user-data-dir=${openclawDir}`] },
+        { pid: 105, cmdline: ["chromium", `--user-data-dir=${externalDir}`] },
+        { pid: 106, cmdline: ["chromium", `--user-data-dir=${unconfiguredDir}`] },
+        { pid: 108, cmdline: ["node", "helper.js", `--user-data-dir=${orphanDir}`] },
+      ]) as never,
+    });
+    setResourceMonitorSnapshotForTests({
+      ...snapshot(),
+      atMs: nowMs,
+      state: "high",
+      topProcesses: [101, 102, 103, 104, 105, 106, 107, 108].map((pid) => ({
+        pid,
+        ppid: 1,
+        name: pid === 101 ? "node" : "chromium",
+        rssBytes: 100 * MIB,
+      })),
+    });
+
+    const payload = buildResourceStatusPayload(nowMs) as {
+      topProcesses: Array<{ pid: number; note?: string }>;
+      browser: {
+        sessions: Array<Record<string, unknown>>;
+        recentReleases: Array<Record<string, unknown>>;
+      };
+      recommendation: string;
+    };
+    const notes = new Map(payload.topProcesses.map((entry) => [entry.pid, entry.note]));
+
+    expect(notes.get(101)).toBe("browser session, profile client-one, idle 1m");
+    expect(notes.get(102)).toBe("browser session, profile client-one, idle 1m");
+    expect(notes.get(103)).toBe("orphan, will be reaped");
+    expect(notes.get(104)).toBeUndefined();
+    expect(notes.get(105)).toBeUndefined();
+    expect(notes.get(106)).toBeUndefined();
+    expect(notes.get(107)).toBeUndefined();
+    expect(notes.get(108)).toBeUndefined();
+    expect(payload.browser.sessions).toEqual([
+      {
+        profile: "client-one",
+        transportPid: 101,
+        ageMs: 120_000,
+        idleMs: 61_000,
+        ready: true,
+        activeCalls: 0,
+        owned: true,
+      },
+      {
+        profile: "external",
+        transportPid: 107,
+        ageMs: 180_000,
+        idleMs: 90_000,
+        ready: true,
+        activeCalls: 0,
+        owned: false,
+      },
+    ]);
+    for (const session of payload.browser.sessions) {
+      expect(session).not.toHaveProperty("userDataDir");
+    }
+    expect(payload.browser.recentReleases).toEqual([
+      expect.objectContaining({
+        profile: "released-one",
+        note: "browser session for profile released-one released; pages closed, logins kept",
+      }),
+    ]);
+    expect(JSON.stringify(payload.browser)).not.toContain(liveDir);
+    expect(JSON.stringify(payload.browser)).not.toContain(externalDir);
+    expect(payload.recommendation).toContain("inspect browser.sessions");
   });
 });

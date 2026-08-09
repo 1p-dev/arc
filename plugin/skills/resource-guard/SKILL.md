@@ -1,6 +1,6 @@
 ---
 name: resource-guard
-description: "Reduce memory pressure before the container is OOM-killed: read resource status, find the biggest reducible consumers, and shed background load while never touching interactive chats. For disk pressure or a low-disk safeguard, route immediately to heal-diskspace and follow its operator gate. Tools: oc_resource_status, job_list, job_status, job_cancel, worker_list, worker_cancel, oc_subagents, process, exec. Triggers: memory pressure, memory critically low, resource guard, running out of memory, reduce load, OOM, shed load, disk pressure, disk full, free disk space."
+description: "Reduce memory pressure before the container is OOM-killed: read resource status, find the biggest reducible consumers, and shed background load while never touching interactive chats. For disk pressure or a low-disk safeguard, route immediately to heal-diskspace and follow its operator gate. Tools: oc_resource_status, browser, job_list, job_status, job_cancel, worker_list, worker_cancel, oc_subagents, process, exec. Triggers: memory pressure, memory critically low, resource guard, running out of memory, reduce load, OOM, shed load, disk pressure, disk full, free disk space."
 tags: [resources, memory, disk, operations, safety]
 tier: deferred
 metadata:
@@ -16,8 +16,8 @@ Everything on this instance -- every chat, job, and background process -- shares
 
 - `oc_resource_status` -- the container's envelope: pressure state, used vs limit, top processes by memory, and disk usage per watched mount with a breakdown of what is taking the space. Your measurement and your verification. If it is missing on this build, read the cgroup directly with `exec` (`memory.current` vs `memory.max` under `/sys/fs/cgroup/...` from `/proc/self/cgroup`) and `df` for disk.
 - `gatewayMemory` inside that response -- Easy's own footprint, split into live JS heap versus off-heap, with `diagnosis` and its `shedableByAgent` flag. Read this before shedding anything; see the table below. On builds without it, `rssMiB` for the gateway in `topProcesses` is all you get, and you cannot tell retention from allocator growth: say so rather than guessing.
-- Ownership lookups: `process` (background exec sessions), `worker_list` + `job_list`/`job_status` (which job owns which worker), `oc_subagents` (live subagent runs). A process parented to the gateway that none of these claim is unowned.
-- Shedding levers: `job_cancel` (resumable later via `job_resume`), `worker_cancel` (cooperative), `oc_subagents` kill, `process` kill, or `exec` a targeted `kill <pid>` for an unowned process.
+- Ownership lookups: `browser({action:'sessions'})` (tracked browser sessions), `process` (background exec sessions), `worker_list` + `job_list`/`job_status` (which job owns which worker), and `oc_subagents` (live subagent runs). A process parented to the gateway that none of these claim is unowned.
+- Shedding levers: `browser({action:'stop', target:'host', profile:'X'})` releases one tracked browser session, `job_cancel` pauses resumable work for later `job_resume`, `worker_cancel` stops a worker cooperatively, `oc_subagents` kills a subagent, and `process` or a targeted `exec` kill stops an unowned non-browser process.
 
 ## First decide whether shedding can help at all
 
@@ -42,11 +42,11 @@ Two traps this table exists to prevent:
 
 - **Protected exec reservation without real memory pressure:** load `heal-exec-reservation`. It owns exact-session termination and accounting verification; do not shed unrelated jobs or processes to work around an admission block.
 - **Never stop interactive chats.** People come first; only background work is shed.
-- **Smallest loss first.** Pause/cancel resumable jobs before cancelling workers, workers before killing subagents, and kill a raw process last -- that one loses its work outright.
+- **Smallest loss first.** Release an inactive tracked browser session before pausing resumable jobs, pause/cancel jobs before cancelling workers, workers before killing subagents, and kill a raw non-browser process last -- that one loses its work outright.
 - **Re-measure after every action** and stop shedding as soon as the state drops below high. Do not start new work or spawn subagents while pressure is high or critical.
 - **Narrate as you act**: what you stopped, why it was chosen over the alternatives, what survives, and afterwards one summary with before/after numbers and what to restart later (staggered, not all at once).
 - **If nothing reducible is running** (the top consumer is the gateway itself), kill nothing: report the numbers, the largest consumers and the `gatewayMemory.diagnosis` verdict -- the restart decision belongs to the operator, and per the table above it has to be a full instance restart. If memory keeps climbing despite shedding, say a restart may be coming rather than letting it surprise anyone.
-- **Orphaned browser processes are shedable and easy to miss.** Chromium left behind by a finished or cancelled browser job is owned by nothing, survives a gateway restart, and can hold a large share of the instance. If `topProcesses` shows `chrome`/`chromium` that no job, worker or subagent claims, that is reducible: kill it by pid and re-measure.
+- **Release browser sessions through the browser tool only.** Call `browser({action:'sessions'})`, choose one inactive tracked session with `owned: true` and `activeCalls: 0`, then call `browser({action:'stop', target:'host', profile:'X'})` and immediately re-run `oc_resource_status`. Stop after one release if pressure has fallen below high. Never stop a session with active calls, a human-login session, or any browser whose ownership is unproved. Do not kill browser PIDs with `process` or `exec`; the browser tool owns the verified cleanup path.
 
 ## Disk pressure
 

@@ -1,4 +1,19 @@
+import path from "node:path";
 import { Type } from "@sinclair/typebox";
+import {
+  extractBrowserUserDataDir,
+  isInsideDirectory,
+  readBrowserProcessTable,
+  selectOwnedBrowserProcesses,
+  type BrowserProcessEntry,
+} from "../../browser/chrome-mcp-orphans.js";
+import {
+  listRecentBrowserSessionReleases,
+  type BrowserSessionRelease,
+} from "../../browser/chrome-mcp-sweeper.js";
+import { listChromeMcpSessions, type ChromeMcpSessionInfo } from "../../browser/chrome-mcp.js";
+import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
+import { loadConfig } from "../../config/config.js";
 import { getDiskTestOverrideStatus } from "../../infra/resource-disk-test-override.js";
 import { getExecMemoryReservationDiagnostics } from "../../infra/resource-exec-budget.js";
 import {
@@ -13,6 +28,7 @@ import {
   readNativeMemoryBreakdown,
   type NativeMemoryBreakdown,
 } from "../../infra/resource-native-memory.js";
+import { CONFIG_DIR } from "../../utils.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult } from "./common.js";
 
@@ -29,6 +45,149 @@ const ResourceStatusToolSchema = Type.Object({
     }),
   ),
 });
+
+const resourceStatusBrowserDeps = {
+  listChromeMcpSessions,
+  listRecentBrowserSessionReleases,
+  loadConfig,
+  readBrowserProcessTable,
+};
+
+export const __testing = {
+  setBrowserDepsForTest(
+    overrides: Partial<{
+      listChromeMcpSessions: typeof listChromeMcpSessions;
+      listRecentBrowserSessionReleases: typeof listRecentBrowserSessionReleases;
+      loadConfig: typeof loadConfig;
+      readBrowserProcessTable: typeof readBrowserProcessTable;
+    }> | null,
+  ) {
+    resourceStatusBrowserDeps.listChromeMcpSessions =
+      overrides?.listChromeMcpSessions ?? listChromeMcpSessions;
+    resourceStatusBrowserDeps.listRecentBrowserSessionReleases =
+      overrides?.listRecentBrowserSessionReleases ?? listRecentBrowserSessionReleases;
+    resourceStatusBrowserDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
+    resourceStatusBrowserDeps.readBrowserProcessTable =
+      overrides?.readBrowserProcessTable ?? readBrowserProcessTable;
+  },
+};
+
+type BrowserDiagnostics = {
+  processNotes: Map<number, string>;
+  payload: {
+    sessions: Array<{
+      profile: string;
+      transportPid: number | null;
+      ageMs: number;
+      idleMs: number;
+      ready: boolean;
+      activeCalls: number;
+      owned: boolean;
+    }>;
+    recentReleases: BrowserSessionRelease[];
+  };
+  hasInactiveOwnedSession: boolean;
+};
+
+function liveBrowserSessionNote(session: ChromeMcpSessionInfo): string {
+  return `browser session, profile ${session.profile}, idle ${Math.max(0, Math.floor(session.idleMs / 60_000))}m`;
+}
+
+function readBrowserDiagnostics(nowMs: number): BrowserDiagnostics {
+  const managedRoot = path.join(CONFIG_DIR, "browser");
+  let sessions: ChromeMcpSessionInfo[] = [];
+  let recentReleases: BrowserSessionRelease[] = [];
+  try {
+    sessions = resourceStatusBrowserDeps.listChromeMcpSessions(nowMs);
+  } catch {
+    // Resource status stays available even when browser inventory does not.
+  }
+  try {
+    recentReleases = resourceStatusBrowserDeps.listRecentBrowserSessionReleases(nowMs);
+  } catch {
+    // A missing release history must not hide the rest of the resource reading.
+  }
+
+  const safeSessions = sessions.map((session) => ({
+    profile: session.profile,
+    transportPid: session.transportPid,
+    ageMs: session.ageMs,
+    idleMs: session.idleMs,
+    ready: session.ready,
+    activeCalls: session.activeCalls,
+    owned:
+      typeof session.userDataDir === "string" &&
+      isInsideDirectory(managedRoot, session.userDataDir),
+  }));
+  const processNotes = new Map<number, string>();
+  const liveByTransportPid = new Map<number, ChromeMcpSessionInfo>();
+  const liveByUserDataDir = new Map<string, ChromeMcpSessionInfo>();
+  for (const session of sessions) {
+    const userDataDir = session.userDataDir;
+    if (!userDataDir || !isInsideDirectory(managedRoot, userDataDir)) {
+      continue;
+    }
+    if (typeof session.transportPid === "number" && session.transportPid > 0) {
+      liveByTransportPid.set(session.transportPid, session);
+    }
+    liveByUserDataDir.set(path.resolve(userDataDir), session);
+  }
+
+  let processes: BrowserProcessEntry[] = [];
+  const configuredExistingSessions = new Set<string>();
+  try {
+    processes = resourceStatusBrowserDeps.readBrowserProcessTable();
+    const cfg = resourceStatusBrowserDeps.loadConfig();
+    const resolved = resolveBrowserConfig(cfg.browser, cfg);
+    for (const profileName of Object.keys(resolved.profiles)) {
+      const profile = resolveProfile(resolved, profileName);
+      if (
+        profile?.driver === "existing-session" &&
+        profile.userDataDir &&
+        isInsideDirectory(managedRoot, profile.userDataDir)
+      ) {
+        configuredExistingSessions.add(path.resolve(profile.userDataDir));
+      }
+    }
+  } catch {
+    // Attribution is deliberately best-effort and never blocks resource status.
+  }
+
+  const processByPid = new Map(processes.map((entry) => [entry.pid, entry]));
+  const ownershipProvedPids = new Set(selectOwnedBrowserProcesses({ processes, managedRoot }).reap);
+  for (const [pid, session] of liveByTransportPid) {
+    processNotes.set(pid, liveBrowserSessionNote(session));
+  }
+  for (const processEntry of processByPid.values()) {
+    if (processNotes.has(processEntry.pid)) {
+      continue;
+    }
+    if (!ownershipProvedPids.has(processEntry.pid)) {
+      continue;
+    }
+    const userDataDir = extractBrowserUserDataDir(processEntry.cmdline);
+    if (!userDataDir || !isInsideDirectory(managedRoot, userDataDir)) {
+      continue;
+    }
+    const resolvedUserDataDir = path.resolve(userDataDir);
+    const liveSession = liveByUserDataDir.get(resolvedUserDataDir);
+    if (liveSession) {
+      processNotes.set(processEntry.pid, liveBrowserSessionNote(liveSession));
+      continue;
+    }
+    if (configuredExistingSessions.has(resolvedUserDataDir)) {
+      processNotes.set(processEntry.pid, "orphan, will be reaped");
+    }
+  }
+
+  return {
+    processNotes,
+    payload: { sessions: safeSessions, recentReleases },
+    hasInactiveOwnedSession: safeSessions.some(
+      (session) => session.owned && session.ready && session.activeCalls === 0,
+    ),
+  };
+}
 
 function mib(bytes: number | null | undefined): number | null {
   return typeof bytes === "number" && Number.isFinite(bytes)
@@ -121,7 +280,10 @@ function gatewayMemoryPayload(
   };
 }
 
-function recommendationFor(snapshot: ResourceSnapshot): string {
+function recommendationFor(
+  snapshot: ResourceSnapshot,
+  hasInactiveOwnedBrowserSession: boolean,
+): string {
   const top = snapshot.topProcesses[0];
   // When the gateway is itself the largest consumer, "stop the heaviest
   // process" is not an action any agent can take, and shedding agent work will
@@ -133,18 +295,23 @@ function recommendationFor(snapshot: ResourceSnapshot): string {
         " itself, so shedding agent work will not reclaim it. See gatewayMemory, and report it" +
         " rather than retrying."
       : ` Largest consumer: ${top.name} (pid ${top.pid}, ${mib(top.rssBytes)} MiB).`;
+  const browserNote = hasInactiveOwnedBrowserSession
+    ? " An inactive owned browser session may be the cheapest load to release; inspect browser.sessions."
+    : "";
   switch (snapshot.state) {
     case "critical":
       return (
         "Memory is critically low. Do not spawn subagents or start new background work; finish or " +
         "checkpoint what is running, and consider pausing jobs or stopping the heaviest background process." +
-        topNote
+        topNote +
+        browserNote
       );
     case "high":
       return (
         "Memory is high. Avoid spawning subagents or launching memory-heavy commands; prefer finishing " +
         "current work over starting more, and stagger anything that must run." +
-        topNote
+        topNote +
+        browserNote
       );
     case "elevated":
       return (
@@ -194,12 +361,14 @@ export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, u
   const diskSafeguard = getDiskSafeguardStatus();
   const diskTestOverride = getDiskTestOverrideStatus();
   const execReservations = execReservationPayload(nowMs);
+  const browser = readBrowserDiagnostics(nowMs);
   if (!snapshot) {
     return {
       available: false,
       diskSafeguard,
       diskTestOverride,
       execReservations,
+      browser: browser.payload,
       note:
         "Resource monitoring is not available (no snapshot). The monitor may be disabled. " +
         "Treat resources as unknown, not as healthy.",
@@ -229,7 +398,9 @@ export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, u
       pid: p.pid,
       name: p.name,
       rssMiB: mib(p.rssBytes),
+      note: browser.processNotes.get(p.pid),
     })),
+    browser: browser.payload,
     gatewayMemory: gatewayMemoryPayload(snapshot),
     disk: snapshot.disk
       ? {
@@ -256,7 +427,9 @@ export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, u
     diskSafeguard,
     diskTestOverride,
     execReservations,
-    recommendation: stale ? undefined : recommendationFor(snapshot),
+    recommendation: stale
+      ? undefined
+      : recommendationFor(snapshot, browser.hasInactiveOwnedSession),
     diskRecommendation: stale ? undefined : diskRecommendationFor(snapshot),
   };
 }
@@ -271,6 +444,8 @@ export function createResourceStatusTool(): AnyAgentTool {
       "counters, the largest processes by memory, and disk usage on the watched mounts (with a " +
       "breakdown of what is taking the space), plus Easy's own memory split into live JS heap versus " +
       "off-heap and reservation, so a large gateway footprint can be told apart from a heavy workload. " +
+      "Includes ownership-proved browser notes beside matching top processes, safe tracked-session " +
+      "summaries, and recent automatic browser releases. " +
       "Pass refresh=true to take a fresh disk reading after " +
       "cleanup; ordinary reads use the cached monitor value and are cheap. Check it before spawning " +
       "subagents, starting parallel jobs, or running memory-heavy commands (transcription, video, large " +

@@ -244,6 +244,12 @@ export const FIELD_HELP: Record<string, string> = {
     "Browser runtime controls for local or remote CDP attachment, profile routing, and screenshot/snapshot behavior. Keep defaults unless your automation workflow requires custom browser transport settings.",
   "browser.enabled":
     "Enables browser capability wiring in the gateway so browser tools and CDP-driven workflows can run. Disable when browser automation is not needed to reduce surface area and startup work.",
+  "browser.idleFailsafe":
+    "Controls automatic release of inactive managed browser sessions. Released sessions close their pages but keep their profile data and logins.",
+  "browser.idleFailsafe.enabled":
+    "Enables idle and memory-pressure release of managed browser sessions (default true). Ownership-proved browsers severed from their MCP server are still reaped as crash recovery.",
+  "browser.idleFailsafe.idleHours":
+    "Hours of inactivity before a managed browser session is released (default 6). Positive fractional values are supported for shorter policies and controlled testing.",
   "browser.cdpUrl":
     "Remote CDP websocket URL used to attach to an externally managed browser instance. Use this for centralized browser hosts and keep URL access restricted to trusted network paths.",
   "browser.color":

@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+import path from "node:path";
+import { isInsideDirectory } from "../../browser/chrome-mcp-orphans.js";
+import { listChromeMcpSessions, type ChromeMcpSessionInfo } from "../../browser/chrome-mcp.js";
 import {
   browserAct,
   browserArmDialog,
@@ -50,6 +53,7 @@ import {
   unlinkProjectBrowserProfile,
 } from "../../projects/browser-profiles.js";
 import { getSessionProjectId } from "../../projects/store.js";
+import { CONFIG_DIR } from "../../utils.js";
 import {
   executeActAction,
   executeConsoleAction,
@@ -88,6 +92,7 @@ const browserToolDeps = {
   getSessionProjectId,
   imageResultFromFile,
   loadConfig,
+  listChromeMcpSessions,
   listNodes,
   linkProjectBrowserProfile,
   listProjectBrowserProfiles,
@@ -102,6 +107,24 @@ const browserToolDeps = {
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
 };
+
+const MANAGED_BROWSER_ROOT = path.join(CONFIG_DIR, "browser");
+
+function toPublicBrowserSession(session: ChromeMcpSessionInfo) {
+  return {
+    profile: session.profile,
+    transportPid: session.transportPid,
+    createdAtMs: session.createdAtMs,
+    lastUsedAtMs: session.lastUsedAtMs,
+    ageMs: session.ageMs,
+    idleMs: session.idleMs,
+    ready: session.ready,
+    activeCalls: session.activeCalls,
+    owned:
+      typeof session.userDataDir === "string" &&
+      isInsideDirectory(MANAGED_BROWSER_ROOT, session.userDataDir),
+  };
+}
 
 export const __testing = {
   setDepsForTest(
@@ -128,6 +151,7 @@ export const __testing = {
       imageResultFromFile: typeof imageResultFromFile;
       loadConfig: typeof loadConfig;
       listNodes: typeof listNodes;
+      listChromeMcpSessions: typeof listChromeMcpSessions;
       linkProjectBrowserProfile: typeof linkProjectBrowserProfile;
       listProjectBrowserProfiles: typeof listProjectBrowserProfiles;
       removeBrowserProfileBindings: typeof removeBrowserProfileBindings;
@@ -168,6 +192,8 @@ export const __testing = {
     browserToolDeps.imageResultFromFile = overrides?.imageResultFromFile ?? imageResultFromFile;
     browserToolDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
     browserToolDeps.listNodes = overrides?.listNodes ?? listNodes;
+    browserToolDeps.listChromeMcpSessions =
+      overrides?.listChromeMcpSessions ?? listChromeMcpSessions;
     browserToolDeps.linkProjectBrowserProfile =
       overrides?.linkProjectBrowserProfile ?? linkProjectBrowserProfile;
     browserToolDeps.listProjectBrowserProfiles =
@@ -496,6 +522,7 @@ export function createBrowserTool(opts?: {
       "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots and actions.",
       "Omit profile to use this Project's default browser profile, falling back to `easy`.",
       "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser and tabs.",
+      "Use sessions to inspect cached host browser sessions without starting or attaching one. Release one with stop and its profile.",
       "Sandboxed agents may use `easy` and profiles linked to this Project without broad host-browser access.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
       "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. During human control, status, tabs, snapshots, screenshots and console inspection remain available, but actions that could change the page are blocked. Easy's Hand back signal says the person is finished, releases the interaction lock and wakes this session; use finish_login when the person confirms through chat instead.",
@@ -526,6 +553,25 @@ export function createBrowserTool(opts?: {
       ]);
       const isProjectProfile = (profileName: string | undefined) =>
         Boolean(profileName && projectProfileNames.has(profileName.toLowerCase()));
+
+      if (action === "sessions") {
+        if (requestedNode || target === "node" || target === "sandbox") {
+          throw new Error("sessions only supports the host browser.");
+        }
+        const sessions = browserToolDeps.listChromeMcpSessions();
+        const visibleSessions =
+          opts?.allowHostControl === false
+            ? sessions.filter((entry) => isProjectProfile(entry.profile))
+            : sessions;
+        return jsonResult({
+          sessions: visibleSessions.map(toPublicBrowserSession),
+          project: {
+            id: projectId,
+            defaultProfile: projectDefaultProfile ?? null,
+            profiles: projectProfileBindings,
+          },
+        });
+      }
       let profile = explicitProfile;
       if (!profile && !requestedNode && target !== "sandbox" && target !== "node") {
         profile = projectDefaultProfile;

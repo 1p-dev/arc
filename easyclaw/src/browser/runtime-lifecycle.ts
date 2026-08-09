@@ -1,4 +1,6 @@
 import type { Server } from "node:http";
+import { startChromeMcpSweeper, type ChromeMcpSweeper } from "./chrome-mcp-sweeper.js";
+import { resumeChromeMcpSessions, stopAllChromeMcpSessions } from "./chrome-mcp.js";
 import { isPwAiLoaded } from "./pw-ai-state.js";
 import type { BrowserServerState } from "./server-context.js";
 import {
@@ -6,6 +8,8 @@ import {
   reapUntrackedBrowserProfiles,
   stopKnownBrowserProfiles,
 } from "./server-lifecycle.js";
+
+let activeChromeMcpSweeper: ChromeMcpSweeper | null = null;
 
 export async function createBrowserRuntimeState(params: {
   resolved: BrowserServerState["resolved"];
@@ -20,6 +24,14 @@ export async function createBrowserRuntimeState(params: {
     profiles: new Map(),
   };
 
+  const previousSweeper = activeChromeMcpSweeper;
+  activeChromeMcpSweeper = null;
+  try {
+    await previousSweeper?.stop();
+  } catch (err) {
+    params.onWarn(`Easy browser process lifecycle sweep could not stop: ${String(err)}`);
+  }
+
   await ensureExtensionRelayForProfiles({
     resolved: params.resolved,
     onWarn: params.onWarn,
@@ -28,6 +40,17 @@ export async function createBrowserRuntimeState(params: {
     resolved: params.resolved,
     onWarn: params.onWarn,
   });
+  resumeChromeMcpSessions();
+
+  try {
+    activeChromeMcpSweeper = startChromeMcpSweeper({
+      resolved: params.resolved,
+      onWarn: params.onWarn,
+    });
+  } catch (err) {
+    activeChromeMcpSweeper = null;
+    params.onWarn(`Easy browser process lifecycle sweep could not start: ${String(err)}`);
+  }
 
   return state;
 }
@@ -39,6 +62,20 @@ export async function stopBrowserRuntime(params: {
   closeServer?: boolean;
   onWarn: (message: string) => void;
 }): Promise<void> {
+  const sweeper = activeChromeMcpSweeper;
+  activeChromeMcpSweeper = null;
+  try {
+    await sweeper?.stop();
+  } catch (err) {
+    params.onWarn(`Easy browser process lifecycle sweep could not stop: ${String(err)}`);
+  }
+
+  try {
+    await stopAllChromeMcpSessions({ preventNew: true });
+  } catch (err) {
+    params.onWarn(`Easy browser Chrome MCP stop failed: ${String(err)}`);
+  }
+
   if (!params.current) {
     return;
   }

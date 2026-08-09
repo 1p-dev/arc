@@ -71,6 +71,7 @@ function buildSandboxBrowserResolvedConfig(params: {
   const cdpPortRange = deriveDefaultBrowserCdpPortRange(params.controlPort);
   return {
     enabled: true,
+    idleFailsafe: { enabled: true, idleMs: 6 * 60 * 60 * 1000 },
     evaluateEnabled: params.evaluateEnabled,
     controlPort: params.controlPort,
     cdpProtocol: "http",

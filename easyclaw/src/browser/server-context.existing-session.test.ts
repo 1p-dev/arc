@@ -31,6 +31,7 @@ function makeState(): BrowserServerState {
     port: 0,
     resolved: {
       enabled: true,
+      idleFailsafe: { enabled: true, idleMs: 6 * 60 * 60 * 1000 },
       evaluateEnabled: true,
       controlPort: 18791,
       cdpPortRangeStart: 18800,
@@ -135,10 +136,7 @@ describe("browser server-context existing-session profile", () => {
       "chrome-live",
       expectedUserDataDir,
     );
-    expect(chromeMcp.listChromeMcpTabs).toHaveBeenCalledWith(
-      "chrome-live",
-      expectedUserDataDir,
-    );
+    expect(chromeMcp.listChromeMcpTabs).toHaveBeenCalledWith("chrome-live", expectedUserDataDir);
     expect(chromeMcp.openChromeMcpTab).toHaveBeenCalledWith(
       "chrome-live",
       "https://openclaw.ai",

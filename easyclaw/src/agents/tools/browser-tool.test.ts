@@ -1,3 +1,4 @@
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const browserClientMocks = vi.hoisted(() => ({
@@ -42,6 +43,11 @@ const browserClientMocks = vi.hoisted(() => ({
   browserTabs: vi.fn(async (..._args: unknown[]): Promise<Array<Record<string, unknown>>> => []),
 }));
 vi.mock("../../browser/client.js", () => browserClientMocks);
+
+const chromeMcpMocks = vi.hoisted(() => ({
+  listChromeMcpSessions: vi.fn((..._args: unknown[]): Array<Record<string, unknown>> => []),
+}));
+vi.mock("../../browser/chrome-mcp.js", () => chromeMcpMocks);
 
 const browserLoginMocks = vi.hoisted(() => ({
   finishBrowserLogin: vi.fn(async (..._args: unknown[]) => ({
@@ -208,6 +214,7 @@ vi.mock("./common.js", async () => {
 });
 
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
+import { CONFIG_DIR } from "../../utils.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
 
@@ -238,6 +245,7 @@ function resetBrowserToolMocks() {
     defaultProfile: "openclaw",
   });
   nodesUtilsMocks.listNodes.mockResolvedValue([]);
+  chromeMcpMocks.listChromeMcpSessions.mockReturnValue([]);
   browserToolTesting.setDepsForTest({
     browserAct: browserActionsMocks.browserAct as never,
     browserArmDialog: browserActionsMocks.browserArmDialog as never,
@@ -262,6 +270,7 @@ function resetBrowserToolMocks() {
     imageResultFromFile: toolCommonMocks.imageResultFromFile as never,
     loadConfig: configMocks.loadConfig as never,
     listNodes: nodesUtilsMocks.listNodes as never,
+    listChromeMcpSessions: chromeMcpMocks.listChromeMcpSessions as never,
     linkProjectBrowserProfile: projectBrowserProfileMocks.linkProjectBrowserProfile as never,
     listProjectBrowserProfiles: projectBrowserProfileMocks.listProjectBrowserProfiles as never,
     removeBrowserProfileBindings: projectBrowserProfileMocks.removeBrowserProfileBindings as never,
@@ -533,6 +542,87 @@ describe("browser tool snapshot maxChars", () => {
     expect(browserClientMocks.browserProfiles).toHaveBeenCalledWith(undefined);
     expect(result?.details).toMatchObject({
       profiles: [{ name: "easy", running: true }],
+    });
+  });
+
+  it("lists cached host browser sessions without starting or attaching one", async () => {
+    const userDataDir = path.join(CONFIG_DIR, "browser", "client-one", "user-data");
+    chromeMcpMocks.listChromeMcpSessions.mockReturnValueOnce([
+      {
+        profile: "client-one",
+        userDataDir,
+        transportPid: 551,
+        createdAtMs: 1_680_000,
+        lastUsedAtMs: 1_740_000,
+        ageMs: 120_000,
+        idleMs: 60_000,
+        ready: true,
+        activeCalls: 0,
+      },
+    ]);
+    const tool = createBrowserTool();
+
+    const result = await tool.execute?.("call-1", { action: "sessions", target: "host" });
+
+    expect(chromeMcpMocks.listChromeMcpSessions).toHaveBeenCalledOnce();
+    expect(browserClientMocks.browserStart).not.toHaveBeenCalled();
+    expect(browserClientMocks.browserStatus).not.toHaveBeenCalled();
+    expect(result?.details).toMatchObject({
+      sessions: [
+        {
+          profile: "client-one",
+          transportPid: 551,
+          ageMs: 120_000,
+          idleMs: 60_000,
+          ready: true,
+          activeCalls: 0,
+          owned: true,
+        },
+      ],
+    });
+    expect(result?.details).not.toHaveProperty("sessions.0.userDataDir");
+  });
+
+  it.each(["node", "sandbox"] as const)(
+    "rejects sessions inventory on the %s target",
+    async (target) => {
+      const tool = createBrowserTool();
+
+      await expect(tool.execute?.("call-1", { action: "sessions", target })).rejects.toThrow(
+        "sessions only supports the host browser",
+      );
+      expect(chromeMcpMocks.listChromeMcpSessions).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects sessions inventory when a node is requested", async () => {
+    const tool = createBrowserTool();
+
+    await expect(
+      tool.execute?.("call-1", { action: "sessions", node: "browser-node" }),
+    ).rejects.toThrow("sessions only supports the host browser");
+    expect(chromeMcpMocks.listChromeMcpSessions).not.toHaveBeenCalled();
+  });
+
+  it("filters host browser sessions to Project-linked profiles under restricted host control", async () => {
+    projectBrowserProfileMocks.listProjectBrowserProfiles.mockReturnValueOnce([
+      { profileName: "client-one" },
+    ] as never);
+    chromeMcpMocks.listChromeMcpSessions.mockReturnValueOnce([
+      { profile: "easy", transportPid: 551, ageMs: 120_000, idleMs: 60_000 },
+      { profile: "client-one", transportPid: 552, ageMs: 90_000, idleMs: 30_000 },
+      { profile: "private", transportPid: 553, ageMs: 60_000, idleMs: 10_000 },
+    ]);
+    const tool = createBrowserTool({
+      sandboxBridgeUrl: "http://127.0.0.1:9999",
+      allowHostControl: false,
+      agentSessionKey: "agent:bay:subagent:a2a-test",
+    });
+
+    const result = await tool.execute?.("call-1", { action: "sessions" });
+
+    expect(result?.details).toMatchObject({
+      sessions: [{ profile: "easy" }, { profile: "client-one" }],
     });
   });
 

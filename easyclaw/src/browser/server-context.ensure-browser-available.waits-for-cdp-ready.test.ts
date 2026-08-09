@@ -23,6 +23,7 @@ function makeBrowserState(): BrowserServerState {
     port: 0,
     resolved: {
       enabled: true,
+      idleFailsafe: { enabled: true, idleMs: 6 * 60 * 60 * 1000 },
       controlPort: 18791,
       cdpProtocol: "http",
       cdpHost: "127.0.0.1",

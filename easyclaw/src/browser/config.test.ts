@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OpenClawSchema } from "../config/zod-schema.js";
 import { withEnv } from "../test-utils/env.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveBrowserConfig, resolveProfile, shouldStartLocalBrowserServer } from "./config.js";
@@ -32,6 +33,49 @@ describe("browser config", () => {
     expect(resolveProfile(resolved, "chrome-relay")).toBe(null);
     expect(resolved.remoteCdpTimeoutMs).toBe(1500);
     expect(resolved.remoteCdpHandshakeTimeoutMs).toBe(3000);
+    expect(resolved.idleFailsafe).toEqual({
+      enabled: true,
+      idleMs: 6 * 60 * 60 * 1000,
+    });
+  });
+
+  it("allows the browser idle failsafe to be disabled", () => {
+    const resolved = resolveBrowserConfig({
+      idleFailsafe: { enabled: false },
+    });
+
+    expect(resolved.idleFailsafe).toEqual({
+      enabled: false,
+      idleMs: 6 * 60 * 60 * 1000,
+    });
+  });
+
+  it("accepts positive fractional idle hours", () => {
+    const resolved = resolveBrowserConfig({
+      idleFailsafe: { idleHours: 0.25 },
+    });
+
+    expect(resolved.idleFailsafe).toEqual({
+      enabled: true,
+      idleMs: 15 * 60 * 1000,
+    });
+  });
+
+  it("falls back to the idle failsafe default for invalid programmatic values", () => {
+    const resolved = resolveBrowserConfig({
+      idleFailsafe: { idleHours: 0 },
+    });
+
+    expect(resolved.idleFailsafe.idleMs).toBe(6 * 60 * 60 * 1000);
+  });
+
+  it("validates positive fractional idle hours and rejects zero", () => {
+    expect(
+      OpenClawSchema.safeParse({ browser: { idleFailsafe: { idleHours: 0.25 } } }).success,
+    ).toBe(true);
+    expect(OpenClawSchema.safeParse({ browser: { idleFailsafe: { idleHours: 0 } } }).success).toBe(
+      false,
+    );
   });
 
   it("presents the legacy OpenClaw profile as Easy without moving its user data", () => {
