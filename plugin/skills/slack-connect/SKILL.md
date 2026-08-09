@@ -9,7 +9,19 @@ disable-model-invocation: true
 
 # Connect Slack
 
-Easy's standard Slack connection uses Socket Mode and a workspace app created from Easy's generated manifest. Use the guided Slack connection on `/manage/messaging`; do not ask the operator to paste tokens into chat or hand-build the app.
+Easy's standard Slack connection uses Socket Mode and a workspace app created from Easy's generated manifest. Use the guided Slack connection on [Messaging](/manage/messaging); do not ask the operator to paste tokens into chat or hand-build the app.
+
+## Link every Slack step
+
+Every operator-facing setup, update, token rotation or repair instruction must put a labelled Markdown link beside the relevant Slack action. Use [Create a Slack app](https://api.slack.com/apps?new_app=1) for a new app and [Your Slack apps](https://api.slack.com/apps) when the app is not yet known. Link [Slack's app manifest guide](https://docs.slack.dev/app-manifests/configuring-apps-with-app-manifests/) when explaining manifest creation or replacement.
+
+Once the app's non-secret `A...` App ID is known, substitute it into these routes and give the operator the exact app-specific link. Slack shows the App ID on **Basic Information** and in the app-settings URL:
+
+- **Basic Information:** `https://api.slack.com/apps/{APP_ID}/general`
+- **App Manifest:** `https://api.slack.com/apps/{APP_ID}/manifest`
+- **OAuth & Permissions:** `https://api.slack.com/apps/{APP_ID}/oauth`
+
+Use the actual App ID in operator-facing links. If it is unavailable, link [Your Slack apps](https://api.slack.com/apps) and tell the operator which app page to select. Do not emit a placeholder as a clickable link, a bare URL or an unlinked Slack page name.
 
 ## Create the app
 
@@ -17,10 +29,15 @@ Slack may offer **AI agent**, **Starter app**, **From a manifest** and **Blank a
 
 Choose **From a manifest**. Easy supplies the complete JSON. The AI agent and Starter app templates create code Easy does not use; Blank app means recreating the manifest manually.
 
-1. In Slack's app creation screen, choose **From a manifest**, select the workspace, choose **JSON**, paste the exact manifest below, select **Next**, review it, then select **Create**.
-2. Open **Basic Information → App-Level Tokens → Generate Token and Scopes**. Name the token `Easy Socket Mode`, add `connections:write`, generate it, then copy the `xapp-` token.
-3. Open **OAuth & Permissions**, select **Install to Workspace**, then **Allow**. Copy the `xoxb-` Bot User OAuth Token.
-4. Leave Slack-issued token rotation off. Capture both tokens with the secure form below.
+1. Open [Create a Slack app](https://api.slack.com/apps?new_app=1), choose **From a manifest**, choose **JSON**, and paste the exact manifest below. At the bottom of the same modal, open **Workspace** and select the Slack workspace where the app will be created and installed. This is a workspace, not a channel or project, and Slack does not let you change it later. Check it carefully, then select **Next**.
+2. Review the configuration, select **Create and Install**, then complete Slack's workspace approval screen.
+3. After selecting **Allow**, wait for Slack to show **Easy is ready!** Expand the single **Your app credentials** section at the top of the modal, then reveal or copy both rows: **Bot token** begins `xoxb-`, and **App token** begins `xapp-`. The current flow creates the App token automatically with `connections:write`; do not create a duplicate.
+4. Capture both values with the secure form below. Never ask the operator to paste either token into chat.
+5. Pause and ask the operator to confirm only that the `xapp-` App token exists, has `connections:write`, and has been saved securely. Do not continue until they confirm this step is complete.
+6. Select **Go to App Settings** at the bottom of the ready modal; Slack opens the settings in a new tab. Read the non-secret `A...` App ID from the settings URL or **Basic Information**, then use it to provide the exact app-specific links above. If Slack returns to the app list instead, open [Your Slack apps](https://api.slack.com/apps) and select the new Easy app. Do not assume the operator is already on the settings page.
+7. Only if Slack did not create the `xapp-` token, or it lacks `connections:write`, give the app-specific **Basic Information** link. Tell the operator to open it, scroll to **App-Level Tokens**, and select **Generate Token and Scopes**. Enter `Easy Socket Mode` as the token name, select **Add Scope**, choose `connections:write`, select **Generate**, capture the new `xapp-` value securely, then select **Done**. Ask for the same non-secret confirmation before continuing.
+
+If the ready modal has been closed, use the regular App Settings routes. For `xapp-`, give the app-specific **Basic Information** link and tell the operator to scroll to **App-Level Tokens**; reuse the listed token when it has `connections:write`, otherwise generate one with the exact fallback above. For `xoxb-`, give the app-specific **OAuth & Permissions** link and tell the operator to copy **Bot User OAuth Token** from **OAuth Tokens for Your Workspace**. Leave Slack-issued token rotation off.
 
 ```json
 {
@@ -97,11 +114,11 @@ Choose **From a manifest**. Easy supplies the complete JSON. The AI agent and St
 }
 ```
 
-The `xoxb-` value is the workspace-installed **Bot User OAuth Token** used for Slack API calls. The `xapp-` value is the app-level **Socket Mode token** with `connections:write`, used to open the WebSocket. Create the `xapp-` token on the same Slack app whose `xoxb-` token is installed in the intended workspace. Easy does not use Agent View, the Slack AI-agent template, `assistant:write`, or a Slack CLI project.
+The `xoxb-` value is the workspace-installed **Bot User OAuth Token** used for Slack API calls. The `xapp-` value is the app-level **Socket Mode token** with `connections:write`, used to open the WebSocket. The current manifest flow creates this app-level token automatically; generate one manually only when the automatic credential is missing or has the wrong scope. Both tokens must belong to the same Slack app and intended workspace. Easy does not use Agent View, the Slack AI-agent template, `assistant:write`, or a Slack CLI project.
 
 ## Capture and save both tokens
 
-Never accept either token in plaintext chat. If the operator pastes one into chat, do not use or repeat it; ask them to revoke it in Slack and create a replacement, then present this two-field secure form. For a named Slack account, replace `default` in the persistence names with its stable account ID.
+Never accept either token in plaintext chat. If the operator pastes one into chat, do not use or repeat it. Give the app-specific **Basic Information** link to revoke and replace an exposed `xapp-` token, or the app-specific **OAuth & Permissions** link to reinstall or replace an exposed `xoxb-` token, then present this two-field secure form. For a named Slack account, replace `default` in the persistence names with its stable account ID.
 
 ```json
 {
@@ -128,7 +145,7 @@ Never accept either token in plaintext chat. If the operator pastes one into cha
       "type": "secret",
       "id": "app_token",
       "label": "Socket Mode app token (xapp-)",
-      "description": "From Basic Information → App-Level Tokens. It starts with xapp- and has connections:write.",
+      "description": "From the post-install credentials. If absent, use Basic Information → App-Level Tokens. It starts with xapp- and has connections:write.",
       "required": true,
       "persist": {
         "name": "easy-slack-default-app-token",
@@ -182,7 +199,7 @@ Do not write the placeholder. For a named account, place these fields under `cha
 
 ## Update an existing app
 
-Open **App Manifest**, replace the existing manifest with the current JSON above, then save it. Reinstall the app from **OAuth & Permissions** so Slack grants the new events and scopes. Capture the current `xoxb-` token again with the secure form if Slack presents a replacement.
+Open the app-specific **App Manifest** link, replace the existing manifest with the current JSON above, then save it. Reinstall the app from the app-specific **OAuth & Permissions** link so Slack grants the new events and scopes. Capture the current `xoxb-` token again with the secure form if Slack presents a replacement.
 
 Do this after Easy changes its generated manifest. Saving JSON alone does not grant new scopes to an existing installation.
 
@@ -204,11 +221,11 @@ Refresh Slack status, then ask the operator to send a normal inbound DM and veri
 
 | Symptom | Repair |
 | --- | --- |
-| `missing_scope` | Replace the app manifest with Easy's current JSON, save it, reinstall the app, then run Slack setup in Easy again so the stopped channel reconnects. Do not retry the same call in a loop. |
+| `missing_scope` | Open the app-specific **App Manifest** link, replace it with Easy's current JSON and save it. Use the app-specific **OAuth & Permissions** link to reinstall, then run Slack setup in Easy again so the stopped channel reconnects. Do not retry the same call in a loop. |
 | `not_in_channel` | Invite the Slack app to that channel. |
-| `invalid_auth`, `not_authed` or token mismatch | Confirm the `xapp-` and `xoxb-` tokens came from the same app and workspace, then replace them in Easy. |
-| App token rejected | Regenerate an app-level token with `connections:write`. |
-| New scopes do not work | Reinstall the app; changing the manifest does not update an existing installation by itself. |
+| `invalid_auth`, `not_authed` or token mismatch | Use the app-specific **Basic Information** and **OAuth & Permissions** links to confirm the `xapp-` and `xoxb-` tokens came from the same app and workspace, then replace them in Easy. |
+| App token rejected | Use the app-specific **Basic Information** link to regenerate an app-level token with `connections:write`. |
+| New scopes do not work | Use the app-specific **OAuth & Permissions** link to reinstall the app; changing the manifest does not update an existing installation by itself. |
 | Channel name does not resolve | Use the stable `C...` channel ID and confirm the app can see that channel. |
 | Outbound DM works but inbound DM gets no reply | Check `dmPolicy`. Complete the pending pairing, or use `allowlist` with the sender's stable `U...` ID. Do not change `groupPolicy`. |
 | Slack stays disabled after a token change | Refresh status and report the exact account error. Do not restart the gateway as a routine repair. |
