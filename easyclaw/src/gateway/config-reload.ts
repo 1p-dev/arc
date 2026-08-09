@@ -66,6 +66,10 @@ export function resolveGatewayReloadSettings(cfg: OpenClawConfig): GatewayReload
 }
 
 export type GatewayConfigReloader = {
+  applyChannelSourceConfig: (params: {
+    previousSourceConfig: OpenClawConfig;
+    sourceConfig: OpenClawConfig;
+  }) => Promise<boolean>;
   stop: () => Promise<void>;
 };
 
@@ -90,6 +94,7 @@ export function startGatewayConfigReloader(opts: {
   let stopped = false;
   let restartQueued = false;
   let missingConfigRetries = 0;
+  let applyQueue: Promise<void> = Promise.resolve();
 
   const scheduleAfter = (wait: number) => {
     if (stopped) {
@@ -105,21 +110,24 @@ export function startGatewayConfigReloader(opts: {
   const schedule = () => {
     scheduleAfter(settings.debounceMs);
   };
-  const queueRestart = (plan: GatewayReloadPlan, nextConfig: OpenClawConfig) => {
+  const queueRestart = async (
+    plan: GatewayReloadPlan,
+    nextConfig: OpenClawConfig,
+  ): Promise<boolean> => {
     if (restartQueued) {
-      return;
+      return true;
     }
     restartQueued = true;
-    void (async () => {
-      try {
-        await opts.onRestart(plan, nextConfig);
-      } catch (err) {
-        // Restart checks can fail (for example unresolved SecretRefs). Keep the
-        // reloader alive and allow a future change to retry restart scheduling.
-        restartQueued = false;
-        opts.log.error(`config restart failed: ${String(err)}`);
-      }
-    })();
+    try {
+      await opts.onRestart(plan, nextConfig);
+      return true;
+    } catch (err) {
+      // Restart checks can fail (for example unresolved SecretRefs). Keep the
+      // previous baseline so the same saved config can retry.
+      restartQueued = false;
+      opts.log.error(`config restart failed: ${String(err)}`);
+      return false;
+    }
   };
 
   const handleMissingSnapshot = (snapshot: ConfigFileSnapshot): boolean => {
@@ -148,39 +156,112 @@ export function startGatewayConfigReloader(opts: {
     return true;
   };
 
-  const applySnapshot = async (nextConfig: OpenClawConfig) => {
-    const changedPaths = diffConfigPaths(currentConfig, nextConfig);
-    currentConfig = nextConfig;
-    settings = resolveGatewayReloadSettings(nextConfig);
+  const serializeApply = <T>(apply: () => Promise<T>): Promise<T> => {
+    const result = applyQueue.then(apply, apply);
+    applyQueue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
+
+  const applyChangedSnapshot = async (
+    nextConfig: OpenClawConfig,
+    changedPaths: string[],
+    commit?: (nextSettings: GatewayReloadSettings) => void,
+  ): Promise<boolean> => {
+    const nextSettings = resolveGatewayReloadSettings(nextConfig);
+    const commitSnapshot = () => {
+      if (commit) {
+        commit(nextSettings);
+      } else {
+        currentConfig = nextConfig;
+        settings = nextSettings;
+      }
+    };
     if (changedPaths.length === 0) {
-      return;
+      commitSnapshot();
+      return true;
     }
 
     opts.log.info(`config change detected; evaluating reload (${changedPaths.join(", ")})`);
     const plan = buildGatewayReloadPlan(changedPaths);
-    if (settings.mode === "off") {
+    if (nextSettings.mode === "off") {
       opts.log.info("config reload disabled (gateway.reload.mode=off)");
-      return;
+      commitSnapshot();
+      return true;
     }
-    if (settings.mode === "restart") {
-      queueRestart(plan, nextConfig);
-      return;
+    if (nextSettings.mode === "restart") {
+      if (await queueRestart(plan, nextConfig)) {
+        commitSnapshot();
+        return true;
+      }
+      return false;
     }
     if (plan.restartGateway) {
-      if (settings.mode === "hot") {
+      if (nextSettings.mode === "hot") {
         opts.log.warn(
           `config reload requires gateway restart; hot mode ignoring (${plan.restartReasons.join(
             ", ",
           )})`,
         );
-        return;
+        commitSnapshot();
+        return true;
       }
-      queueRestart(plan, nextConfig);
-      return;
+      if (await queueRestart(plan, nextConfig)) {
+        commitSnapshot();
+        return true;
+      }
+      return false;
     }
 
     await opts.onHotReload(plan, nextConfig);
+    commitSnapshot();
+    return true;
   };
+
+  const applySnapshot = (nextConfig: OpenClawConfig) =>
+    serializeApply(async () => {
+      await applyChangedSnapshot(nextConfig, diffConfigPaths(currentConfig, nextConfig));
+    });
+
+  const applyChannelSourceConfig: GatewayConfigReloader["applyChannelSourceConfig"] = (params) =>
+    serializeApply(async () => {
+      const { previousSourceConfig, sourceConfig } = params;
+      const allChangedPaths = diffConfigPaths(previousSourceConfig, sourceConfig);
+      if (
+        allChangedPaths.length === 0 ||
+        allChangedPaths.some((path) => path !== "channels" && !path.startsWith("channels."))
+      ) {
+        return false;
+      }
+      if (resolveGatewayReloadSettings(sourceConfig).mode === "off") {
+        return false;
+      }
+
+      // Diff the channel maps as objects so adding the first configured channel
+      // produces `channels.<id>` rather than the unrouteable parent path
+      // `channels`. The planner can then select the owning channel plugin.
+      const changedPaths = diffConfigPaths(
+        currentConfig.channels ?? {},
+        sourceConfig.channels ?? {},
+        "channels",
+      );
+      if (changedPaths.length === 0) {
+        return true;
+      }
+      const applied = await applyChangedSnapshot(sourceConfig, changedPaths, (nextSettings) => {
+        // A prior non-channel SDK write may still be pending in the watcher.
+        // Absorb only the channel subtree so that change is not lost and the
+        // matching watcher event does not restart this channel a second time.
+        currentConfig = { ...currentConfig, channels: sourceConfig.channels };
+        settings = nextSettings;
+      });
+      if (!applied) {
+        throw new Error("channel config restart preflight failed");
+      }
+      return true;
+    });
 
   const runReload = async () => {
     if (stopped) {
@@ -235,6 +316,7 @@ export function startGatewayConfigReloader(opts: {
   });
 
   return {
+    applyChannelSourceConfig,
     stop: async () => {
       stopped = true;
       if (debounceTimer) {

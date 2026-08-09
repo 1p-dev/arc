@@ -41,6 +41,15 @@ export type PreparedSecretsRuntimeSnapshot = {
   webTools: RuntimeWebToolsMetadata;
 };
 
+export type SecretsRuntimeConfigRefreshParams = {
+  previousSourceConfig: OpenClawConfig;
+  sourceConfig: OpenClawConfig;
+};
+
+export type SecretsRuntimeConfigRefreshHandler = (
+  params: SecretsRuntimeConfigRefreshParams,
+) => boolean | Promise<boolean>;
+
 type SecretsRuntimeRefreshContext = {
   env: Record<string, string | undefined>;
   explicitAgentDirs: string[] | null;
@@ -62,6 +71,7 @@ const RUNTIME_PATH_ENV_KEYS = [
 
 let activeSnapshot: PreparedSecretsRuntimeSnapshot | null = null;
 let activeRefreshContext: SecretsRuntimeRefreshContext | null = null;
+let activeConfigRefreshHandler: SecretsRuntimeConfigRefreshHandler | null = null;
 const preparedSnapshotRefreshContext = new WeakMap<
   PreparedSecretsRuntimeSnapshot,
   SecretsRuntimeRefreshContext
@@ -91,6 +101,7 @@ function cloneRefreshContext(context: SecretsRuntimeRefreshContext): SecretsRunt
 function clearActiveSecretsRuntimeState(): void {
   activeSnapshot = null;
   activeRefreshContext = null;
+  activeConfigRefreshHandler = null;
   setRuntimeConfigSnapshotRefreshHandler(null);
   clearRuntimeConfigSnapshot();
   clearRuntimeAuthProfileStoreSnapshots();
@@ -254,6 +265,12 @@ export async function prepareSecretsRuntimeSnapshot(params: {
   return snapshot;
 }
 
+export function setSecretsRuntimeConfigRefreshHandler(
+  handler: SecretsRuntimeConfigRefreshHandler | null,
+): void {
+  activeConfigRefreshHandler = handler;
+}
+
 export function activateSecretsRuntimeSnapshot(snapshot: PreparedSecretsRuntimeSnapshot): void {
   const next = cloneSnapshot(snapshot);
   const refreshContext =
@@ -270,14 +287,26 @@ export function activateSecretsRuntimeSnapshot(snapshot: PreparedSecretsRuntimeS
   activeRefreshContext = cloneRefreshContext(refreshContext);
   setRuntimeConfigSnapshotRefreshHandler({
     refresh: async ({ sourceConfig }) => {
-      if (!activeSnapshot || !activeRefreshContext) {
+      const previousSnapshot = activeSnapshot;
+      const currentRefreshContext = activeRefreshContext;
+      if (!previousSnapshot || !currentRefreshContext) {
         return false;
+      }
+      const configRefreshHandler = activeConfigRefreshHandler;
+      if (configRefreshHandler) {
+        const handled = await configRefreshHandler({
+          previousSourceConfig: previousSnapshot.sourceConfig,
+          sourceConfig,
+        });
+        if (handled) {
+          return true;
+        }
       }
       const refreshed = await prepareSecretsRuntimeSnapshot({
         config: sourceConfig,
-        env: activeRefreshContext.env,
-        agentDirs: resolveRefreshAgentDirs(sourceConfig, activeRefreshContext),
-        loadAuthStore: activeRefreshContext.loadAuthStore,
+        env: currentRefreshContext.env,
+        agentDirs: resolveRefreshAgentDirs(sourceConfig, currentRefreshContext),
+        loadAuthStore: currentRefreshContext.loadAuthStore,
       });
       activateSecretsRuntimeSnapshot(refreshed);
       return true;

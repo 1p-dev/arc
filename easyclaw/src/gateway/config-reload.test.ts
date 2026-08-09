@@ -2,7 +2,7 @@ import chokidar from "chokidar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
-import type { ConfigFileSnapshot } from "../config/config.js";
+import type { ConfigFileSnapshot, OpenClawConfig } from "../config/config.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createTestRegistry } from "../test-utils/channel-plugins.js";
 import {
@@ -300,11 +300,13 @@ function makeSnapshot(partial: Partial<ConfigFileSnapshot> = {}): ConfigFileSnap
 
 function createReloaderHarness(
   readSnapshot: () => Promise<ConfigFileSnapshot>,
-  initialSourceConfig = { gateway: { reload: { debounceMs: 0 } } },
+  initialSourceConfig: OpenClawConfig = { gateway: { reload: { debounceMs: 0 } } },
 ) {
   const watcher = createWatcherMock();
   vi.spyOn(chokidar, "watch").mockReturnValue(watcher as unknown as never);
-  const onHotReload = vi.fn(async () => {});
+  const onHotReload = vi.fn(
+    async (_plan: ReturnType<typeof buildGatewayReloadPlan>, _nextConfig: OpenClawConfig) => {},
+  );
   const onRestart = vi.fn();
   const log = {
     info: vi.fn(),
@@ -320,6 +322,26 @@ function createReloaderHarness(
     watchPath: "/tmp/openclaw.json",
   });
   return { watcher, onHotReload, onRestart, log, reloader };
+}
+
+function createSlackReloadRegistry() {
+  const slackPlugin: ChannelPlugin = {
+    id: "slack",
+    meta: {
+      id: "slack",
+      label: "Slack",
+      selectionLabel: "Slack",
+      docsPath: "/channels/slack",
+      blurb: "test",
+    },
+    capabilities: { chatTypes: ["direct"] },
+    config: {
+      listAccountIds: () => [],
+      resolveAccount: () => ({}),
+    },
+    reload: { configPrefixes: ["channels.slack"] },
+  };
+  return createTestRegistry([{ pluginId: "slack", plugin: slackPlugin, source: "test" }]);
 }
 
 describe("startGatewayConfigReloader", () => {
@@ -413,22 +435,21 @@ describe("startGatewayConfigReloader", () => {
     await reloader.stop();
   });
 
-  it("contains restart callback failures and retries on subsequent changes", async () => {
+  it("retries the same snapshot after restart preflight fails", async () => {
+    const nextConfig = {
+      gateway: { reload: { debounceMs: 0 }, port: 18790 },
+    } satisfies OpenClawConfig;
     const readSnapshot = vi
       .fn<() => Promise<ConfigFileSnapshot>>()
       .mockResolvedValueOnce(
         makeSnapshot({
-          config: {
-            gateway: { reload: { debounceMs: 0 }, port: 18790 },
-          },
+          config: nextConfig,
           hash: "restart-1",
         }),
       )
       .mockResolvedValueOnce(
         makeSnapshot({
-          config: {
-            gateway: { reload: { debounceMs: 0 }, port: 18791 },
-          },
+          config: structuredClone(nextConfig),
           hash: "restart-2",
         }),
       );
@@ -461,5 +482,319 @@ describe("startGatewayConfigReloader", () => {
       process.off("unhandledRejection", onUnhandled);
       await reloader.stop();
     }
+  });
+
+  it("retries the same snapshot after hot reload fails", async () => {
+    const nextConfig = {
+      gateway: { reload: { debounceMs: 0 } },
+      hooks: { enabled: true },
+    } satisfies OpenClawConfig;
+    const readSnapshot = vi
+      .fn<() => Promise<ConfigFileSnapshot>>()
+      .mockResolvedValue(makeSnapshot({ config: nextConfig, hash: "hot-retry" }));
+    const { watcher, onHotReload, log, reloader } = createReloaderHarness(readSnapshot);
+    onHotReload.mockRejectedValueOnce(new Error("temporary apply failure"));
+
+    watcher.emit("change");
+    await vi.runOnlyPendingTimersAsync();
+    expect(onHotReload).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith("config reload failed: Error: temporary apply failure");
+
+    watcher.emit("change");
+    await vi.runOnlyPendingTimersAsync();
+    expect(onHotReload).toHaveBeenCalledTimes(2);
+
+    await reloader.stop();
+  });
+
+  describe("direct channel source writes", () => {
+    beforeEach(() => {
+      setActivePluginRegistry(createSlackReloadRegistry());
+    });
+
+    afterEach(() => {
+      setActivePluginRegistry(createTestRegistry([]));
+    });
+
+    it("hot-reloads Slack once and absorbs the matching watcher event", async () => {
+      const initialSourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: {},
+      };
+      const sourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: { slack: { enabled: true, botToken: "test-token" } },
+      };
+      const readSnapshot = vi
+        .fn<() => Promise<ConfigFileSnapshot>>()
+        .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
+      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(
+        readSnapshot,
+        initialSourceConfig,
+      );
+
+      await expect(
+        reloader.applyChannelSourceConfig({
+          previousSourceConfig: initialSourceConfig,
+          sourceConfig,
+        }),
+      ).resolves.toBe(true);
+
+      expect(onHotReload).toHaveBeenCalledTimes(1);
+      const [plan, appliedConfig] = onHotReload.mock.calls[0]!;
+      expect(plan.restartGateway).toBe(false);
+      expect(plan.restartChannels).toEqual(new Set(["slack"]));
+      expect(appliedConfig).toBe(sourceConfig);
+      expect(onRestart).not.toHaveBeenCalled();
+
+      watcher.emit("change");
+      await vi.runOnlyPendingTimersAsync();
+
+      expect(onHotReload).toHaveBeenCalledTimes(1);
+      expect(onRestart).not.toHaveBeenCalled();
+      await reloader.stop();
+    });
+
+    it.each([
+      {
+        name: "non-channel",
+        sourceConfig: {
+          gateway: { reload: { debounceMs: 0 } },
+          channels: {},
+          models: { mode: "merge" as const },
+        } satisfies OpenClawConfig,
+      },
+      {
+        name: "mixed channel and non-channel",
+        sourceConfig: {
+          gateway: { reload: { debounceMs: 0 } },
+          channels: { slack: { enabled: true } },
+          models: { mode: "merge" as const },
+        } satisfies OpenClawConfig,
+      },
+    ])("rejects a $name write without advancing the watcher baseline", async ({ sourceConfig }) => {
+      const initialSourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: {},
+      };
+      const readSnapshot = vi
+        .fn<() => Promise<ConfigFileSnapshot>>()
+        .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
+      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(
+        readSnapshot,
+        initialSourceConfig,
+      );
+
+      await expect(
+        reloader.applyChannelSourceConfig({
+          previousSourceConfig: initialSourceConfig,
+          sourceConfig,
+        }),
+      ).resolves.toBe(false);
+      expect(onHotReload).not.toHaveBeenCalled();
+      expect(onRestart).not.toHaveBeenCalled();
+
+      watcher.emit("change");
+      await vi.runOnlyPendingTimersAsync();
+
+      expect(onHotReload).toHaveBeenCalledTimes(1);
+      expect(onRestart).not.toHaveBeenCalled();
+      await reloader.stop();
+    });
+
+    it("applies a channel write while retaining an earlier non-channel watcher delta", async () => {
+      const initialSourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: {},
+        models: { mode: "merge" },
+      };
+      const previousSourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: {},
+        models: { mode: "replace" },
+      };
+      const sourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: { slack: { enabled: true } },
+        models: { mode: "replace" },
+      };
+      const readSnapshot = vi
+        .fn<() => Promise<ConfigFileSnapshot>>()
+        .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
+      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(
+        readSnapshot,
+        initialSourceConfig,
+      );
+
+      await expect(
+        reloader.applyChannelSourceConfig({ previousSourceConfig, sourceConfig }),
+      ).resolves.toBe(true);
+      expect(onHotReload).toHaveBeenCalledTimes(1);
+      expect(onHotReload.mock.calls[0]?.[0].changedPaths).toEqual(["channels.slack"]);
+
+      watcher.emit("change");
+      await vi.runOnlyPendingTimersAsync();
+
+      expect(onHotReload).toHaveBeenCalledTimes(2);
+      expect(onHotReload.mock.calls[1]?.[0].changedPaths).toEqual(["models.mode"]);
+      expect(onRestart).not.toHaveBeenCalled();
+      await reloader.stop();
+    });
+
+    it("leaves reload.mode=off channel writes to the generic runtime refresh", async () => {
+      const initialSourceConfig: OpenClawConfig = {
+        gateway: { reload: { mode: "off", debounceMs: 0 } },
+        channels: {},
+      };
+      const sourceConfig: OpenClawConfig = {
+        gateway: { reload: { mode: "off", debounceMs: 0 } },
+        channels: { slack: { enabled: true } },
+      };
+      const readSnapshot = vi
+        .fn<() => Promise<ConfigFileSnapshot>>()
+        .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
+      const { watcher, onHotReload, onRestart, log, reloader } = createReloaderHarness(
+        readSnapshot,
+        initialSourceConfig,
+      );
+
+      await expect(
+        reloader.applyChannelSourceConfig({
+          previousSourceConfig: initialSourceConfig,
+          sourceConfig,
+        }),
+      ).resolves.toBe(false);
+      expect(onHotReload).not.toHaveBeenCalled();
+      expect(log.info).not.toHaveBeenCalledWith(expect.stringContaining("config change detected"));
+
+      watcher.emit("change");
+      await vi.runOnlyPendingTimersAsync();
+
+      expect(log.info).toHaveBeenCalledWith(expect.stringContaining("config change detected"));
+      expect(log.info).toHaveBeenCalledWith("config reload disabled (gateway.reload.mode=off)");
+      expect(onHotReload).not.toHaveBeenCalled();
+      expect(onRestart).not.toHaveBeenCalled();
+      await reloader.stop();
+    });
+
+    it("serializes a direct channel write behind an in-flight watcher reload", async () => {
+      vi.useRealTimers();
+      const initialSourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: {},
+      };
+      const sourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: { slack: { enabled: true } },
+      };
+      const readSnapshot = vi
+        .fn<() => Promise<ConfigFileSnapshot>>()
+        .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
+      const { watcher, onHotReload, onRestart, reloader } = createReloaderHarness(
+        readSnapshot,
+        initialSourceConfig,
+      );
+      let releaseHotReload!: () => void;
+      let markHotReloadStarted!: () => void;
+      const hotReloadStarted = new Promise<void>((resolve) => {
+        markHotReloadStarted = resolve;
+      });
+      const holdHotReload = new Promise<void>((resolve) => {
+        releaseHotReload = resolve;
+      });
+      onHotReload.mockImplementationOnce(async () => {
+        markHotReloadStarted();
+        await holdHotReload;
+      });
+
+      watcher.emit("change");
+      await hotReloadStarted;
+
+      let directSettled = false;
+      const directWrite = reloader
+        .applyChannelSourceConfig({ previousSourceConfig: initialSourceConfig, sourceConfig })
+        .then((handled) => {
+          directSettled = true;
+          return handled;
+        });
+      await Promise.resolve();
+      expect(directSettled).toBe(false);
+
+      releaseHotReload();
+      await expect(directWrite).resolves.toBe(true);
+      expect(onHotReload).toHaveBeenCalledTimes(1);
+      expect(onRestart).not.toHaveBeenCalled();
+      await reloader.stop();
+    });
+
+    it("lets the watcher retry a direct channel write that failed to apply", async () => {
+      const initialSourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: {},
+      };
+      const sourceConfig: OpenClawConfig = {
+        gateway: { reload: { debounceMs: 0 } },
+        channels: { slack: { enabled: true } },
+      };
+      const readSnapshot = vi
+        .fn<() => Promise<ConfigFileSnapshot>>()
+        .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
+      const { watcher, onHotReload, reloader } = createReloaderHarness(
+        readSnapshot,
+        initialSourceConfig,
+      );
+      onHotReload.mockRejectedValueOnce(new Error("temporary channel apply failure"));
+
+      await expect(
+        reloader.applyChannelSourceConfig({
+          previousSourceConfig: initialSourceConfig,
+          sourceConfig,
+        }),
+      ).rejects.toThrow("temporary channel apply failure");
+
+      watcher.emit("change");
+      await vi.runOnlyPendingTimersAsync();
+      expect(onHotReload).toHaveBeenCalledTimes(2);
+
+      await reloader.stop();
+    });
+
+    it("reports a failed direct restart preflight and allows the same write to retry", async () => {
+      const initialSourceConfig: OpenClawConfig = {
+        gateway: { reload: { mode: "restart", debounceMs: 0 } },
+        channels: {},
+      };
+      const sourceConfig: OpenClawConfig = {
+        gateway: { reload: { mode: "restart", debounceMs: 0 } },
+        channels: { slack: { enabled: true } },
+      };
+      const readSnapshot = vi
+        .fn<() => Promise<ConfigFileSnapshot>>()
+        .mockResolvedValue(makeSnapshot({ config: sourceConfig }));
+      const { onHotReload, onRestart, reloader } = createReloaderHarness(
+        readSnapshot,
+        initialSourceConfig,
+      );
+      onRestart.mockRejectedValueOnce(new Error("temporary restart preflight failure"));
+
+      await expect(
+        reloader.applyChannelSourceConfig({
+          previousSourceConfig: initialSourceConfig,
+          sourceConfig,
+        }),
+      ).rejects.toThrow("channel config restart preflight failed");
+      expect(onRestart).toHaveBeenCalledTimes(1);
+
+      await expect(
+        reloader.applyChannelSourceConfig({
+          previousSourceConfig: initialSourceConfig,
+          sourceConfig,
+        }),
+      ).resolves.toBe(true);
+      expect(onRestart).toHaveBeenCalledTimes(2);
+      expect(onHotReload).not.toHaveBeenCalled();
+
+      await reloader.stop();
+    });
   });
 });

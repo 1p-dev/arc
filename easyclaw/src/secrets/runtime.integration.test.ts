@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureAuthProfileStore, type AuthProfileStore } from "../agents/auth-profiles.js";
 import {
   clearConfigCache,
@@ -16,6 +16,7 @@ import {
   getActiveRuntimeWebToolsMetadata,
   getActiveSecretsRuntimeSnapshot,
   prepareSecretsRuntimeSnapshot,
+  setSecretsRuntimeConfigRefreshHandler,
 } from "./runtime.js";
 
 // Disable the HOME-canonical single-store collapse so resolveAuthStorePath honours
@@ -158,6 +159,69 @@ describe("secrets runtime snapshot integration", () => {
         type: "api_key",
         key: "sk-file-runtime",
       });
+    });
+  });
+
+  it("delegates every runtime config refresh to the installed gateway handler", async () => {
+    await withTempHome("openclaw-secrets-runtime-channel-write-", async () => {
+      const initialConfig = asConfig({ channels: {} });
+      const activate = async () => {
+        activateSecretsRuntimeSnapshot(
+          await prepareSecretsRuntimeSnapshot({
+            config: initialConfig,
+            agentDirs: [],
+            loadAuthStore: () => ({ version: 1, profiles: {} }),
+          }),
+        );
+      };
+      const configRefresh = vi.fn(async () => true);
+
+      await activate();
+      setSecretsRuntimeConfigRefreshHandler(configRefresh);
+      const channelConfig = asConfig({ channels: { slack: { enabled: true } } });
+      await writeConfigFile(channelConfig);
+      expect(configRefresh).toHaveBeenCalledWith({
+        previousSourceConfig: initialConfig,
+        sourceConfig: channelConfig,
+      });
+
+      configRefresh.mockClear();
+      await activate();
+      const providerConfig = asConfig({
+        channels: {},
+        plugins: {
+          entries: {
+            tavily: {
+              config: {
+                webSearch: { apiKey: { source: "vault", provider: "easy", id: "item-tavily" } },
+              },
+            },
+          },
+        },
+      });
+      await writeConfigFile(providerConfig);
+      expect(configRefresh).toHaveBeenCalledWith({
+        previousSourceConfig: initialConfig,
+        sourceConfig: providerConfig,
+      });
+
+      configRefresh.mockClear();
+      await activate();
+      const mixedConfig = asConfig({
+        channels: { slack: { enabled: true } },
+        models: { mode: "merge" },
+      });
+      await writeConfigFile(mixedConfig);
+      expect(configRefresh).toHaveBeenCalledWith({
+        previousSourceConfig: initialConfig,
+        sourceConfig: mixedConfig,
+      });
+
+      configRefresh.mockClear();
+      clearSecretsRuntimeSnapshot();
+      await activate();
+      await writeConfigFile(asConfig({ channels: { slack: { enabled: true } } }));
+      expect(configRefresh).not.toHaveBeenCalled();
     });
   });
 

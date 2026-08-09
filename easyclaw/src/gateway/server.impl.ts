@@ -116,10 +116,12 @@ import {
   getActiveSecretsRuntimeSnapshot,
   prepareSecretsRuntimeSnapshot,
   resolveCommandSecretsFromActiveRuntimeSnapshot,
+  setSecretsRuntimeConfigRefreshHandler,
 } from "../secrets/runtime.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
+import { reconcileConfigVaultGrants } from "../vault/config-grants.js";
 import {
   getVaultInstallationProfile,
   initializeVaultInstallationProfile,
@@ -143,7 +145,7 @@ import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.j
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import { abortChatRunById } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
-import { startGatewayConfigReloader } from "./config-reload.js";
+import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark } from "./core-boot-trace.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
@@ -160,6 +162,7 @@ import {
   installResourcePressureNotices,
   writeSafeModeCommandNotices,
 } from "./resource-pressure-notices.js";
+import { createGatewaySecretsConfigRefreshCoordinator } from "./secrets-config-refresh.js";
 import type { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { createChannelManager } from "./server-channels.js";
 import {
@@ -664,6 +667,27 @@ export async function startGatewayServer(
   ) =>
     await runWithSecretsActivationLock(async () => {
       try {
+        // Reconcile before resolution, at the one boundary shared by initial
+        // startup, config refreshes and SIGUSR1 restart preflight. This must
+        // not be once-per-process: an in-process restart can load new refs.
+        try {
+          await reconcileConfigVaultGrants({
+            getService: getVaultService,
+            context: {
+              principalType: "operator",
+              principalId: "system:runtime-secrets",
+              operator: true,
+              consumer: "vault-config-grants",
+              purpose: "grant configured runtime consumers use of their own secrets",
+            },
+            config,
+            logger: logSecrets,
+          });
+        } catch (error) {
+          // Resolution below remains the authority for degrading individual
+          // consumers. A Vault outage must not turn this repair into a crash loop.
+          logSecrets.warn(`[VAULT_CONFIG_GRANTS_DEFERRED] ${String(error)}`);
+        }
         const prepared = await prepareSecretsRuntimeSnapshot({ config });
         if (params.activate) {
           activateSecretsRuntimeSnapshot(prepared);
@@ -762,6 +786,14 @@ export async function startGatewayServer(
       }
     });
 
+  const configRefreshCoordinator = createGatewaySecretsConfigRefreshCoordinator({
+    activateSourceConfig: async (sourceConfig) => {
+      await activateRuntimeSecrets(sourceConfig, { reason: "reload", activate: true });
+    },
+    getActiveSourceConfig: () => getActiveSecretsRuntimeSnapshot()?.sourceConfig,
+  });
+  setSecretsRuntimeConfigRefreshHandler(configRefreshCoordinator.handleConfigRefresh);
+
   let cfgAtStart: OpenClawConfig;
   const startupRuntimeConfig = applyConfigOverrides(configSnapshot.config);
   const authBootstrap = await prepareGatewayStartupConfig({
@@ -798,6 +830,11 @@ export async function startGatewayServer(
     writeConfig: writeConfigFile,
     log,
   });
+  // Keep the source snapshot that matches cfgAtStart. Later startup work can
+  // write channel config before the reloader exists; the coordinator flushes
+  // that delta after channels have started.
+  const channelStartupSourceConfig =
+    getActiveSecretsRuntimeSnapshot()?.sourceConfig ?? configSnapshot.config;
   await runStartupMatrixMigration({
     cfg: cfgAtStart,
     env: process.env,
@@ -1957,8 +1994,11 @@ export async function startGatewayServer(
     }
   }
 
-  const configReloader = minimalTestGateway
-    ? { stop: async () => {} }
+  const configReloader: GatewayConfigReloader = minimalTestGateway
+    ? {
+        applyChannelSourceConfig: async () => false,
+        stop: async () => {},
+      }
     : (() => {
         const { applyHotReload, requestGatewayRestart } = createGatewayReloadHandlers({
           deps,
@@ -2012,8 +2052,7 @@ export async function startGatewayServer(
           // as agents.list. Seed the diff from the matching source snapshot, not
           // the resolved runtime config, or every watcher event sees phantom
           // secret/default changes and can schedule a restart forever.
-          initialSourceConfig:
-            getActiveSecretsRuntimeSnapshot()?.sourceConfig ?? configSnapshot.config,
+          initialSourceConfig: channelStartupSourceConfig,
           readSnapshot: readConfigFileSnapshot,
           onHotReload: async (plan, nextConfig) => {
             const previousSnapshot = getActiveSecretsRuntimeSnapshot();
@@ -2044,6 +2083,13 @@ export async function startGatewayServer(
           watchPath: configSnapshot.path,
         });
       })();
+
+  if (!minimalTestGateway) {
+    await configRefreshCoordinator.attachChannelReloader({
+      applyChannelSourceConfig: configReloader.applyChannelSourceConfig,
+      channelStartupSourceConfig,
+    });
+  }
 
   const close = createGatewayCloseHandler({
     bonjourStop,
