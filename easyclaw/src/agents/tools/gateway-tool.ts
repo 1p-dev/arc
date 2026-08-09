@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { isRestartEnabled } from "../../config/commands.js";
+import { getConfigValueAtPath, parseConfigPath } from "../../config/config-paths.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveConfigSnapshotHash } from "../../config/io.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
@@ -10,8 +11,9 @@ import {
 } from "../../infra/restart-sentinel.js";
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isPlainObject } from "../../utils.js";
 import { stringEnum } from "../schema/typebox.js";
-import { type AnyAgentTool, jsonResult, readStringParam } from "./common.js";
+import { type AnyAgentTool, jsonResult, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
 
 const log = createSubsystemLogger("gateway-tool");
@@ -29,6 +31,29 @@ function resolveBaseHashFromSnapshot(snapshot: unknown): string | undefined {
     raw: typeof rawValue === "string" ? rawValue : undefined,
   });
   return hash ?? undefined;
+}
+
+function resolveConfigValueFromSnapshot(snapshot: unknown, requestedPath: string) {
+  const parsedPath = parseConfigPath(requestedPath);
+  if (!parsedPath.ok || !parsedPath.path) {
+    throw new ToolInputError(parsedPath.error ?? "Invalid config path.");
+  }
+  if (!isPlainObject(snapshot) || !isPlainObject(snapshot.config)) {
+    throw new Error("Invalid config snapshot.");
+  }
+
+  const value = getConfigValueAtPath(snapshot.config, parsedPath.path);
+  const path = parsedPath.path.join(".");
+  if (value === undefined) {
+    throw new ToolInputError(`Config path not found: ${path}`);
+  }
+
+  const hash = resolveBaseHashFromSnapshot(snapshot);
+  return {
+    path,
+    value,
+    ...(hash ? { hash } : {}),
+  };
 }
 
 const GATEWAY_ACTIONS = [
@@ -52,8 +77,8 @@ const GatewayToolSchema = Type.Object({
   gatewayUrl: Type.Optional(Type.String()),
   gatewayToken: Type.Optional(Type.String()),
   timeoutMs: Type.Optional(Type.Number()),
-  // config.schema.lookup
-  path: Type.Optional(Type.String()),
+  // config.get, config.schema.lookup
+  path: Type.Optional(Type.String({ description: "Target config path in dot notation." })),
   // config.apply, config.patch
   raw: Type.Optional(Type.String()),
   baseHash: Type.Optional(Type.String()),
@@ -81,7 +106,7 @@ export function createGatewayTool(opts?: {
     name: "gateway",
     ownerOnly: true,
     description:
-      "Restart, inspect a specific config schema path, apply config, or update the gateway in-place (SIGUSR1). Use config.schema.lookup with a targeted dot path before config edits. Use config.patch for safe partial config updates (merges with existing). Use config.apply only when replacing entire config. Both trigger restart after writing. Always pass a human-readable completion message via the `note` parameter so the system can deliver it to the user after restart. config.patch and config.apply require `acknowledged_skills_loaded: true`; the gateway refuses the call otherwise and the error names the config-safety skill family that must be loaded first.",
+      "Restart, inspect config, inspect a specific config schema path, apply config, or update the gateway in-place (SIGUSR1). Use config.get with a targeted dot path; omit path only when the entire config snapshot is explicitly needed. Use config.schema.lookup with a targeted dot path before config edits. Use config.patch for safe partial config updates (merges with existing). Use config.apply only when replacing entire config. Both trigger restart after writing. Always pass a human-readable completion message via the `note` parameter so the system can deliver it to the user after restart. config.patch and config.apply require `acknowledged_skills_loaded: true`; the gateway refuses the call otherwise and the error names the config-safety skill family that must be loaded first.",
     parameters: GatewayToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -187,8 +212,14 @@ export function createGatewayTool(opts?: {
       };
 
       if (action === "config.get") {
+        const requestedPath = Object.hasOwn(params, "path")
+          ? readStringParam(params, "path", { required: true, label: "path" })
+          : undefined;
         const result = await callGatewayTool("config.get", gatewayOpts, {});
-        return jsonResult({ ok: true, result });
+        return jsonResult({
+          ok: true,
+          result: requestedPath ? resolveConfigValueFromSnapshot(result, requestedPath) : result,
+        });
       }
       if (action === "config.schema.lookup") {
         const path = readStringParam(params, "path", {
