@@ -23,7 +23,10 @@ export function normalizeLogLevel(level?: string, fallback: LogLevel = "info") {
 }
 
 export function levelToMinLevel(level: LogLevel): number {
-  // tslog level ordering: fatal=0, error=1, warn=2, info=3, debug=4, trace=5
+  // Internal verbosity rank (higher = more verbose). Used only for relative
+  // comparisons such as "is debug enabled at the configured level". This is
+  // NOT the tslog logLevelId scale -- use levelToTslogMinLevel for anything
+  // handed to tslog's minLevel.
   const map: Record<LogLevel, number> = {
     fatal: 0,
     error: 1,
@@ -31,6 +34,23 @@ export function levelToMinLevel(level: LogLevel): number {
     info: 3,
     debug: 4,
     trace: 5,
+    silent: Number.POSITIVE_INFINITY,
+  };
+  return map[level];
+}
+
+export function levelToTslogMinLevel(level: LogLevel): number {
+  // tslog logLevelIds: silly=0, trace=1, debug=2, info=3, warn=4, error=5,
+  // fatal=6; minLevel keeps entries with id >= minLevel. Feeding the internal
+  // verbosity rank above into tslog inverted the scale for every level except
+  // info: "debug" became warn-and-above and "warn" became debug-and-above.
+  const map: Record<LogLevel, number> = {
+    trace: 1,
+    debug: 2,
+    info: 3,
+    warn: 4,
+    error: 5,
+    fatal: 6,
     silent: Number.POSITIVE_INFINITY,
   };
   return map[level];
