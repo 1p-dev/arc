@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
-import type { Job, MailboxMessage, Run, Task, WorkspaceRef } from "../types.js";
+import type { MailboxMessage, Run, WorkspaceRef } from "../types.js";
 import {
   appendActivity,
   appendJobRunId,
@@ -64,6 +64,7 @@ import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js"
 import { createTaskAddTool } from "../tools/task-add.js";
 import { projectMembershipSet } from "../projects.js";
 import { projectIdsForJobNotifications } from "../notification-projects.js";
+import { orderJobRuns } from "../job-runs.js";
 
 /**
  * Register every `job.*` gateway method plus the closely-related `agent.tasks`
@@ -89,35 +90,6 @@ import { projectIdsForJobNotifications } from "../notification-projects.js";
 const INBOX_BODY_PREVIEW_CHARS = 200;
 const INBOX_SESSION_KEY_RE = /\bagent:[^\s)\],;]+/;
 const INBOX_RUN_ID_RE = /\(([0-9a-fA-F-]{36})\)/g;
-
-/**
- * Build the ordered run list for a job's UI surfaces (the Team run dropdown and
- * job.runs). The denormalised `job.runs` array is the intended display order, but
- * it can DRIFT: a `saveJob` that writes a stale `job.runs` over a concurrent
- * `appendJobRunId` drops a run from the array (the same full-row lost-update shape
- * as the task-store clobber), leaving a real run stranded in the `runs` table but
- * invisible in the UI (observed: job ce85e594 run 13b308d1). To be robust against
- * that drift, source from `listRuns` (the runs table, which carries the jobId FK
- * and never drifts): keep the runs tracked in `job.runs` in their recorded order,
- * then append any orphaned runs by creation time so nothing is ever hidden.
- */
-function buildOrderedRuns(job: Job, runs: Run[], tasks: Task[]): Run[] {
-  const byId = new Map(runs.map((run) => [run.id, run]));
-  const seen = new Set<string>();
-  const ordered: Run[] = [];
-  for (const id of job.runs) {
-    const run = byId.get(id);
-    if (run) {
-      ordered.push(run);
-      seen.add(id);
-    }
-  }
-  const orphans = runs
-    .filter((run) => !seen.has(run.id))
-    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-  ordered.push(...orphans);
-  return ordered.map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
-}
 
 type MailboxAlert = {
   id: string;
@@ -389,7 +361,12 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     const messages = await listMessages(jobId);
     const runs = await listRuns(jobId);
     await backfillRunSessionKeys(job, runs);
-    const orderedRuns = buildOrderedRuns(job, runs, tasks);
+    const reconciledRuns = orderJobRuns(job, runs);
+    job.runs = reconciledRuns.map((run) => run.id);
+    const orderedRuns = reconciledRuns.map((run) => ({
+      ...run,
+      status: deriveRunStatus(run, tasks),
+    }));
 
     const SKIP_AGENTS = new Set(["coordinator", "unknown"]);
     job.agents = [...new Set(tasks.map((t) => t.assignedTo).filter((a): a is string => !!a && !SKIP_AGENTS.has(a)))];
@@ -408,7 +385,10 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     const tasks = await listTasks(jobId);
     const runs = await listRuns(jobId);
     await backfillRunSessionKeys(job, runs);
-    const orderedRuns = buildOrderedRuns(job, runs, tasks);
+    const orderedRuns = orderJobRuns(job, runs).map((run) => ({
+      ...run,
+      status: deriveRunStatus(run, tasks),
+    }));
 
     respond(true, orderedRuns);
   });

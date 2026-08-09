@@ -1,8 +1,9 @@
 import { JobIdInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
-import type { Job, Run } from "../types.js";
+import type { Job } from "../types.js";
 import { getAgentProfile } from "../agent-registry.js";
 import { deriveRunStatus } from "../job-safety.js";
+import { orderJobRuns } from "../job-runs.js";
 import {
   ENGAGEMENT_WINDOW_MS,
   lastOperatorMessageMs,
@@ -128,10 +129,7 @@ export function createJobStatusTool() {
         tasksByStatus[task.status] = (tasksByStatus[task.status] ?? 0) + 1;
       }
 
-      const runsById = new Map(runs.map((run) => [run.id, run]));
-      const orderedRuns = job.runs
-        .map((runId) => runsById.get(runId))
-        .filter((run): run is Run => Boolean(run))
+      const orderedRuns = orderJobRuns(job, runs)
         .map((run) => ({
           ...run,
           taskProgressStatus: deriveRunStatus(run, tasks),
@@ -165,6 +163,7 @@ export function createJobStatusTool() {
       });
       const enrichedJob = {
         ...job,
+        runs: orderedRuns.map((run) => run.id),
         team: { ...job.team, members: enrichedMembers },
       };
 

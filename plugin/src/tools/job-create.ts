@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import * as path from "path";
 import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import {
+  appendJobRunId,
   insertRun,
   listJobs,
   persistJobRecord,
@@ -585,11 +586,8 @@ export function createJobCreateTool(
       // adds an unhandled-failure alert vector for no benefit. The
       // coordinator's first turn calls job_status, classifies the job,
       // and creates the right tasks itself.
-      job.runs.push(run.id);
-      job.updatedAt = now;
-
       await insertRun(run);
-      await saveJob(job);
+      await appendJobRunId(job.id, run.id);
 
       // The full coordinator protocol is injected server-side via the
       // before_prompt_build hook (appendSystemContext), so we only pass

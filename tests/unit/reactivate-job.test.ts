@@ -9,9 +9,9 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
-import { saveJob, getJob } from "../../plugin/src/registry.js";
+import { appendJobRunId, getJob, insertRun, saveJob } from "../../plugin/src/registry.js";
 import { reactivateJobIfNeeded } from "../../plugin/src/tools/reactivate-job.js";
-import type { Job } from "../../plugin/src/types.js";
+import type { Job, Run } from "../../plugin/src/types.js";
 
 function mkJob(over: Partial<Job> = {}): Job {
   return {
@@ -78,5 +78,30 @@ describe("reactivateJobIfNeeded", () => {
     const after = (await getJob("job-react-test"))!;
     expect(after.status).toBe("active");
     expect(after.orchestrator?.needsOperatorAt).toBe("2026-06-23T13:32:00.000Z");
+  });
+
+  it("preserves a run appended after the completed job snapshot was read", async () => {
+    await saveJob(mkJob({ runs: ["run-original"] }));
+    const staleJob = (await getJob("job-react-test"))!;
+    const followUp: Run = {
+      id: "run-follow-up",
+      jobId: staleJob.id,
+      instruction: "Follow-up work",
+      createdAt: "2026-06-24T01:00:00.000Z",
+      status: "active",
+      tasks: [],
+      dependsOn: [],
+      order: 1,
+    };
+
+    await insertRun(followUp);
+    await appendJobRunId(staleJob.id, followUp.id);
+    expect((await getJob(staleJob.id))?.runs).toEqual(["run-original", followUp.id]);
+
+    await reactivateJobIfNeeded(staleJob, followUp.createdAt);
+
+    const after = await getJob(staleJob.id);
+    expect(after?.status).toBe("active");
+    expect(after?.runs).toEqual(["run-original", followUp.id]);
   });
 });

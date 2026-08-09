@@ -137,6 +137,38 @@ describe("job attention status", () => {
     expect(payload).not.toHaveProperty("availableAgents");
   });
 
+  it("reports authoritative runs missing from the denormalised job order", async () => {
+    const job = fixtureJob();
+    const followUpRun: Run = {
+      ...fixtureRun(job.id, "done"),
+      id: "run-follow-up-2",
+      instruction: "Completed follow-up",
+      createdAt: "2026-07-21T12:00:00.000Z",
+      tasks: [],
+      order: 1,
+    };
+    await saveJob(job);
+    await saveRuns(job.id, [
+      { ...fixtureRun(job.id, "done"), createdAt: "2026-07-21T11:00:00.000Z" },
+      followUpRun,
+    ]);
+
+    const result = await createJobStatusTool().execute("tool", { jobId: job.id });
+    const payload = JSON.parse(result.content[0].text);
+
+    expect(payload.runs.map((run: Run) => run.id)).toEqual([
+      "run-attention-1",
+      followUpRun.id,
+    ]);
+    expect(payload.job.runs).toEqual(["run-attention-1", followUpRun.id]);
+    expect(payload.runs[1]).toMatchObject({
+      id: followUpRun.id,
+      status: "done",
+      taskProgressStatus: "done",
+    });
+    expect(payload.runsByStatus).toMatchObject({ done: 2 });
+  });
+
   it("rejects run completion while a task is still active", async () => {
     const job = fixtureJob();
     await saveJob(job);

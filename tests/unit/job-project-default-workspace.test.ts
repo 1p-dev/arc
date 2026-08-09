@@ -101,6 +101,7 @@ describe("job Project default Workspace", () => {
       sessionKey: expect.stringMatching(/^agent:coordinator:subagent:job-/),
     });
     expect(result.content.map((item) => item.text).join("\n")).not.toContain("Next step");
+    expect((await listJobs())[0].runs).toEqual([(result as any).details.runId]);
   });
 
   it("reports coordinator launch failure and marks the persisted run failed", async () => {
