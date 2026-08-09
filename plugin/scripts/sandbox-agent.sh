@@ -51,7 +51,8 @@
 #                                 which k8s pods lack.
 #
 #   check  [<agent-id>] [--gateway-user <name>]
-#   repair [--prune]
+#   repair [<agent-id>] [--prune]   scoped repair fixes only that agent;
+#                                   tenant-wide findings are left as skipped
 #
 # ENVIRONMENT
 #   SANDBOX_UID_MIN     default 20000
@@ -80,7 +81,11 @@ SANDBOX_SHARES_ROOT="${SANDBOX_SHARES_ROOT:-/var/sandbox/shares}"
 # sudo it is /root, which the gateway user can neither write nor read.
 SANDBOX_KEY_DIR="${SANDBOX_KEY_DIR:-}"
 # Under sudo, $USER is root; the invoking user (SUDO_USER) is the gateway.
-GATEWAY_USER_DEFAULT="${GATEWAY_USER:-${SUDO_USER:-$USER}}"
+# `id -un` is the last resort, not $USER: a bare `kubectl exec` (and any other
+# non-login context) sets neither SUDO_USER nor USER, and under `set -u` a bare
+# $USER aborts the whole script with "USER: unbound variable" before it can
+# report anything useful.
+GATEWAY_USER_DEFAULT="${GATEWAY_USER:-${SUDO_USER:-${USER:-$(id -un)}}}"
 SSHD_DROPIN_DIR="/etc/ssh/sshd_config.d"
 AUTH_KEYS_DIR="/etc/ssh/authorized_keys"
 
@@ -98,10 +103,18 @@ ro_group_for()     { echo "oc-wsro-$1"; }
 sshd_dropin_for()  { echo "$SSHD_DROPIN_DIR/51-sandbox-oc-$1.conf"; }
 share_dir_for()    { echo "$SANDBOX_SHARES_ROOT/$1"; }
 
-require_sudo() {
+# Privilege alone, with no other prerequisite. `check` needs this on its own:
+# it probes agent artefacts through `sudo`, and an unprivileged `sudo test -d`
+# fails identically to a genuinely missing directory -- so without this gate it
+# reports healthy agents as broken (see cmd_check).
+require_privilege() {
   if [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then
-    die "needs root or passwordless sudo"
+    die "needs root or passwordless sudo (run via 'sudo $(basename "$0") ...')"
   fi
+}
+
+require_sudo() {
+  require_privilege
   command -v setfacl >/dev/null 2>&1 || die "acl not installed (apt install acl)"
 }
 
@@ -797,6 +810,13 @@ cmd_check() {
     esac
   done
 
+  # Every per-agent probe below runs through `sudo`, which exits non-zero when
+  # it is DENIED just as it does when the artefact is genuinely absent. Without
+  # privilege the check therefore invents "home dir missing" / "workspace
+  # missing" / "sshd -t failed" for a perfectly healthy tenant, and `repair`
+  # acts on that fiction. Refuse to guess: report nothing rather than garbage.
+  require_privilege
+
   local issues=()
 
   # Global prerequisites
@@ -883,11 +903,25 @@ cmd_check() {
 
 cmd_repair() {
   local prune=0
+  local agent_filter=""
   while [ $# -gt 0 ]; do
-    case "$1" in --prune) prune=1; shift ;; *) die "unknown flag: $1" ;; esac
+    case "$1" in
+      --prune) prune=1; shift ;;
+      -h|--help) usage; exit 0 ;;
+      --*) die "unknown flag: $1" ;;
+      *) agent_filter="$1"; shift ;;
+    esac
   done
+  [ -n "$agent_filter" ] && validate_id "$agent_filter"
 
-  local check_out; check_out=$(cmd_check)
+  require_privilege
+
+  local check_out
+  if [ -n "$agent_filter" ]; then
+    check_out=$(cmd_check "$agent_filter")
+  else
+    check_out=$(cmd_check)
+  fi
 
   local fixed=() skipped=()
   local actions
@@ -901,6 +935,15 @@ for issue in data["issues"]:
 
   while IFS=$'\t' read -r severity itype resource fixable problem; do
     [ -z "$severity" ] && continue
+    # A scoped repair touches ONLY the named agent. `check <agent-id>` still
+    # reports tenant-wide gateway/global/share/orphan findings, and acting on
+    # them would make `repair <agent-id>` change things the caller never named
+    # -- most sharply, chmod 700 on the gateway home. Skip, and say so.
+    if [ -n "$agent_filter" ] \
+       && { [ "$itype" != "agent" ] || [ "$resource" != "$agent_filter" ]; }; then
+      skipped+=("{\"resource\":\"$itype:$resource\",\"reason\":\"out of scope for agent '$agent_filter'\"}")
+      continue
+    fi
     if [ "$fixable" != "True" ] && [ "$fixable" != "true" ]; then
       skipped+=("{\"resource\":\"$resource\",\"reason\":\"not fixable: $problem\"}")
       continue
@@ -977,8 +1020,11 @@ Usage:
   $(basename "$0") admin enable <agent-id>
   $(basename "$0") admin disable <agent-id>
 
-  $(basename "$0") check [<agent-id>] [--gateway-user <name>]
-  $(basename "$0") repair [--prune]
+  $(basename "$0") check  [<agent-id>] [--gateway-user <name>]
+  $(basename "$0") repair [<agent-id>] [--prune]
+
+Both need root or passwordless sudo. A scoped repair fixes only that agent;
+tenant-wide findings (gateway, global, share, orphan) are reported as skipped.
 EOF
 }
 

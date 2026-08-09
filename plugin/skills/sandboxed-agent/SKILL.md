@@ -371,9 +371,11 @@ agent, prove it works -- pick the checks that fit THIS agent, but the
 bar is fixed: **ready to work, ready to go**. The toolkit (full detail
 in `create-agent` Step 5.7):
 
-1. **Infra** -- `sandbox-agent check <id>`: uid, keys, SSH path all
+1. **Infra** -- `sudo sandbox-agent check <id>`: uid, keys, SSH path all
    verified. Catches the known provisioning failure modes (missing
-   identity file, CLI recreate wiping metadata).
+   identity file, CLI recreate wiping metadata). The `sudo` is required:
+   unprivileged, the check cannot read agent homes and reports a healthy
+   agent as "home dir missing".
 2. **Toolset** -- `agent_inspect <agentId>`: the resolved tools are
    exactly the jail floor + your `sandbox_` tools, nothing broader.
    `tool_reachable` per dynamic tool.
