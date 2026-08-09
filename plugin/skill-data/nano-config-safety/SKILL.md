@@ -18,3 +18,5 @@ This is not negotiable. A wrong write here bricks the gateway. The platform shut
 The sanctioned writer is `site_admin` (actions `update_config`, `update_agent`, `batch`). The `write` / `edit` / `apply_patch` tools are blocked on `openclaw.json` since v0.2.29; `config.patch` / `config.apply` RPCs still exist for programmatic callers but require `acknowledged_skills_loaded: true`. The actual file path is shown in the "System paths" block of your prompt -- don't hardcode it (it differs between k8s tenants and bare-metal installs).
 
 If you find yourself about to call any of those surfaces, **stop, load `config-safety`, load the child skill for the section you're touching, then write via `site_admin`**. Every time. No exceptions.
+
+**Deleting is not the same as writing.** `site_admin` cannot remove a direct child of a section (a whole channel, say), and a `null` value never deletes anything -- it is ignored. `config-safety` has the rules: `replace: true` for a key inside a sub-map, gateway `config.patch` for anything else. Load it before you try to remove a key, not after the no-op.

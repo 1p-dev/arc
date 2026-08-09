@@ -101,7 +101,7 @@ const SiteAdminInput = {
       type: "string",
       enum: ["list_agents", "get_agent", "update_agent", "get_config", "update_config", "batch", "restart", "clear_update", "begin_update"],
       description:
-        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. begin_update: claim the update walkthrough for THIS conversation (call at the start of every walkthrough, before any change). Returns acquired:true, or acquired:false when another conversation is actively mid-walkthrough — then STOP and tell the operator it is already being handled there; pass force:true only after the operator explicitly says to take it over here. The claim self-expires after ~15 quiet minutes and is released by clear_update. clear_update: record the terminal walkthrough result, advance the non-decreasing version marker and release the reduced-site gate. Call it after complete, partial and bailed walkthroughs, and immediately when the operator asks to use the site. Set outcome to complete, partial or operator-deferred and put unresolved work in the report and main AGENTS.md follow-up. Optional 'reason' records the specific result.",
+        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing; it CANNOT delete a key -- a null value is ignored, not removed, and the result lists such keys under 'skipped'. To delete, use the gateway tool's config.patch root merge-patch, which removes on null). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. begin_update: claim the update walkthrough for THIS conversation (call at the start of every walkthrough, before any change). Returns acquired:true, or acquired:false when another conversation is actively mid-walkthrough — then STOP and tell the operator it is already being handled there; pass force:true only after the operator explicitly says to take it over here. The claim self-expires after ~15 quiet minutes and is released by clear_update. clear_update: record the terminal walkthrough result, advance the non-decreasing version marker and release the reduced-site gate. Call it after complete, partial and bailed walkthroughs, and immediately when the operator asks to use the site. Set outcome to complete, partial or operator-deferred and put unresolved work in the report and main AGENTS.md follow-up. Optional 'reason' records the specific result.",
     },
     agentId: {
       type: "string",
@@ -137,7 +137,7 @@ const SiteAdminInput = {
     replace: {
       type: "boolean",
       description:
-        "update_config only. Default false: an update to a nested map (e.g. env.vars, models.providers) is REFUSED if your value omits existing keys, so a partial value can't silently delete them -- pass the full map. Set true only to intentionally replace a whole sub-map (dropping the keys you omit).",
+        "update_config only. Applies per KEY of 'updates', never to the section as a whole. Default false: if a key's value is a nested map (e.g. env.vars, models.providers) and your value omits keys the existing map already has, the write is REFUSED so a partial value can't silently delete them -- pass the full map. Set true to deliberately overwrite that one named map wholesale, dropping the keys you omit FROM IT. This does NOT replace the section: keys of the section you leave out of 'updates' are always left alone, and no value of 'replace' can delete them.",
     },
     ops: {
       type: "array",
@@ -417,13 +417,22 @@ function applyAgentOp(
   return { ok: true, agentId, changed, rejected };
 }
 
-/** Apply an update_config operation to the in-memory config. Returns a result summary. */
-function applyConfigOp(
+/**
+ * Apply an update_config operation to the in-memory config. Returns a result summary.
+ *
+ * `updated` lists only the keys this call actually wrote, and `skipped` the ones it
+ * ignored. Reporting every supplied key as updated regardless of what happened let a
+ * failed removal read as a success: a `{slack: null}` teardown returned `updated:
+ * ["slack"]` with a zero-change diff while the key sat untouched on disk (2026-08-09).
+ */
+export function applyConfigOp(
   config: Record<string, any>,
   section: string,
   updates: Record<string, any>,
   replace = false,
-): { ok: true; section: string; updated: string[] } | { ok: false; error: string; message: string } {
+):
+  | { ok: true; section: string; updated: string[]; skipped: string[] }
+  | { ok: false; error: string; message: string } {
   if (!section) return { ok: false, error: "missing_param", message: "section is required" };
   if (!updates || Object.keys(updates).length === 0) {
     return { ok: false, error: "missing_param", message: "updates is required and must not be empty" };
@@ -432,10 +441,20 @@ function applyConfigOp(
     return { ok: false, error: "use_update_agent", message: "Use update_agent for agent changes, not update_config with section='agents'." };
   }
 
+  const updated: string[] = [];
+  const skipped: string[] = [];
+
   const existing = config[section];
   if (existing && typeof existing === "object" && !Array.isArray(existing)) {
     for (const [key, value] of Object.entries(updates)) {
-      if (value === undefined || value === null) continue;
+      // A null or absent value is IGNORED, never deleted: update_config has no
+      // removal path. The gateway's config.patch is RFC 7386 and DOES delete on
+      // null, so the two writers disagree -- record the skip rather than let the
+      // caller believe the key was written.
+      if (value === undefined || value === null) {
+        skipped.push(key);
+        continue;
+      }
       const prev = existing[key];
       // Guard the silent footgun: assigning a PARTIAL object to a nested map
       // (env.vars, models.providers, ...) replaces it wholesale and drops every
@@ -466,11 +485,42 @@ function applyConfigOp(
         }
       }
       existing[key] = value;
+      updated.push(key);
     }
   } else {
-    config[section] = updates;
+    const fresh: Record<string, any> = {};
+    for (const [key, value] of Object.entries(updates)) {
+      if (value === undefined || value === null) {
+        skipped.push(key);
+        continue;
+      }
+      fresh[key] = value;
+      updated.push(key);
+    }
+    if (updated.length > 0) config[section] = fresh;
   }
-  return { ok: true, section, updated: Object.keys(updates) };
+
+  // Every supplied value was null/absent, so the call asked for nothing this writer
+  // can do -- almost always an attempted deletion. Refuse loudly instead of taking a
+  // backup, writing an identical file and reporting success.
+  if (updated.length === 0) {
+    return {
+      ok: false,
+      error: "no_op_update",
+      message:
+        `Refusing update_config: nothing to write. Every value you passed for '${section}' ` +
+        `(${skipped.join(", ")}) was null or absent, and update_config IGNORES nulls -- they ` +
+        `never delete. To REMOVE a key: if it lives inside a named sub-map (e.g. ` +
+        `${section}.<map>.<key>), re-send that whole map with replace:true and the key omitted. ` +
+        `If it is a direct child of '${section}' (e.g. ${section}.${skipped[0]}), update_config ` +
+        `cannot do it at all -- there is no section-level replace; use the gateway tool's root ` +
+        `merge-patch, which deletes on null: gateway({action:"config.patch", ` +
+        `raw:"{\\"${section}\\":{\\"${skipped[0]}\\":null}}", acknowledged_skills_loaded:true, baseHash:"<from config.get>"}). ` +
+        `To CHANGE a key, pass its new value.`,
+    };
+  }
+
+  return { ok: true, section, updated, skipped };
 }
 
 /**
@@ -648,12 +698,16 @@ export function createSiteAdminTool(sessionKey?: string) {
           } catch (e: any) {
             return err("write_failed", e.message);
           }
+          const skippedNote = result.skipped.length
+            ? ` IGNORED ${result.skipped.length} null/absent value(s) (${result.skipped.join(", ")}) -- update_config cannot delete keys.`
+            : "";
           return ok({
             section,
             updated: result.updated,
+            skipped: result.skipped,
             diff: cw.diff,
             backup: cw.backup,
-            message: `Updated '${section}' config section. ${summariseConfigDiff(cw.diff)}. Gateway restart may be needed for changes to take effect.`,
+            message: `Updated '${section}' config section. ${summariseConfigDiff(cw.diff)}.${skippedNote} Gateway restart may be needed for changes to take effect.`,
           });
         }
 
@@ -677,7 +731,7 @@ export function createSiteAdminTool(sessionKey?: string) {
               if (!result.ok) {
                 return err(result.error, `ops[${i}]: ${result.message}`);
               }
-              results.push({ action: "update_config", section: op.section, updated: result.updated });
+              results.push({ action: "update_config", section: op.section, updated: result.updated, skipped: result.skipped });
             } else {
               return err("invalid_op", `ops[${i}]: action must be "update_agent" or "update_config", got "${(op as any).action}"`);
             }

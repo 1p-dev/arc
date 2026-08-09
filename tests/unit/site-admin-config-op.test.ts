@@ -1,0 +1,180 @@
+import { describe, expect, it } from "vitest";
+
+import { applyConfigOp } from "../../plugin/src/tools/site-admin.js";
+
+// `applyConfigOp` is the whole decision layer behind `site_admin update_config`
+// (and each `update_config` op inside a `batch`). It had no coverage at all until
+// a 2026-08-09 Slack teardown found it reporting success for writes it never made.
+
+function assertOk<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> {
+  expect(result.ok).toBe(true);
+  return result as Extract<T, { ok: true }>;
+}
+
+function assertErr<T extends { ok: boolean }>(result: T): Extract<T, { ok: false }> {
+  expect(result.ok).toBe(false);
+  return result as Extract<T, { ok: false }>;
+}
+
+describe("applyConfigOp parameter guards", () => {
+  it("refuses a missing section", () => {
+    const result = assertErr(applyConfigOp({}, "", { a: 1 }));
+    expect(result.error).toBe("missing_param");
+  });
+
+  it("refuses empty updates", () => {
+    const result = assertErr(applyConfigOp({}, "gateway", {}));
+    expect(result.error).toBe("missing_param");
+  });
+
+  it("routes agent changes to update_agent", () => {
+    const result = assertErr(applyConfigOp({ agents: { list: [] } }, "agents", { list: [] }));
+    expect(result.error).toBe("use_update_agent");
+  });
+});
+
+describe("applyConfigOp writes", () => {
+  it("adds a key to an existing section and reports only that key", () => {
+    const config: Record<string, any> = { channels: { whatsapp: { enabled: true } } };
+    const result = assertOk(applyConfigOp(config, "channels", { telegram: { enabled: true } }));
+    expect(result.updated).toEqual(["telegram"]);
+    expect(result.skipped).toEqual([]);
+    expect(config.channels).toEqual({ whatsapp: { enabled: true }, telegram: { enabled: true } });
+  });
+
+  it("overwrites an existing scalar", () => {
+    const config: Record<string, any> = { gateway: { port: 18789, bind: "lan" } };
+    const result = assertOk(applyConfigOp(config, "gateway", { port: 18790 }));
+    expect(result.updated).toEqual(["port"]);
+    expect(config.gateway).toEqual({ port: 18790, bind: "lan" });
+  });
+
+  it("creates a section that does not exist yet", () => {
+    const config: Record<string, any> = {};
+    const result = assertOk(applyConfigOp(config, "channels", { slack: { enabled: true } }));
+    expect(result.updated).toEqual(["slack"]);
+    expect(config.channels).toEqual({ slack: { enabled: true } });
+  });
+
+  it("does not persist null values into a freshly created section", () => {
+    const config: Record<string, any> = {};
+    const result = assertOk(applyConfigOp(config, "channels", { slack: { enabled: true }, telegram: null }));
+    expect(result.updated).toEqual(["slack"]);
+    expect(result.skipped).toEqual(["telegram"]);
+    expect(config.channels).toEqual({ slack: { enabled: true } });
+    expect("telegram" in config.channels).toBe(false);
+  });
+});
+
+// 2026-08-09: tearing down a Slack channel, `{slack: null}` returned
+// `updated: ["slack"]` with a zero-change diff and a fresh backup, while
+// `channels.slack` stayed on disk. The agent only caught it by reading the file
+// back by hand. update_config still cannot delete -- but it must never claim it did.
+describe("applyConfigOp does not pretend a null deleted anything", () => {
+  const slackConfig = () => ({
+    channels: {
+      whatsapp: { enabled: true },
+      slack: { enabled: true, mode: "socket" },
+    },
+  });
+
+  it("refuses an all-null update instead of reporting a phantom success", () => {
+    const config = slackConfig();
+    const result = assertErr(applyConfigOp(config, "channels", { slack: null }));
+    expect(result.error).toBe("no_op_update");
+  });
+
+  it("leaves the config untouched when it refuses", () => {
+    const config = slackConfig();
+    applyConfigOp(config, "channels", { slack: null });
+    expect(config).toEqual(slackConfig());
+  });
+
+  it("points the caller at both routes that can actually delete", () => {
+    const config = slackConfig();
+    const result = assertErr(applyConfigOp(config, "channels", { slack: null }));
+    // sub-map removals stay inside site_admin; section children need the gateway
+    expect(result.message).toContain("replace:true");
+    expect(result.message).toContain("config.patch");
+    // and it names the key the caller actually asked about, not a placeholder
+    expect(result.message).toContain("channels.slack");
+    expect(result.message).toMatch(/never delete|cannot do it/i);
+  });
+
+  it("treats undefined the same as null", () => {
+    const config = slackConfig();
+    const result = assertErr(applyConfigOp(config, "channels", { slack: undefined }));
+    expect(result.error).toBe("no_op_update");
+  });
+
+  it("writes the real values in a mixed update but still skips the null", () => {
+    const config = slackConfig();
+    const result = assertOk(
+      applyConfigOp(config, "channels", { whatsapp: { enabled: false }, slack: null }),
+    );
+    expect(result.updated).toEqual(["whatsapp"]);
+    expect(result.skipped).toEqual(["slack"]);
+    expect(config.channels.whatsapp).toEqual({ enabled: false });
+    // the null did NOT remove it -- the caller must be able to see that
+    expect(config.channels.slack).toEqual({ enabled: true, mode: "socket" });
+  });
+});
+
+describe("applyConfigOp would_drop_keys guard", () => {
+  const envConfig = () => ({ env: { vars: { A: "1", B: "2", C: "3" } } });
+
+  it("refuses a partial nested map that would silently drop existing keys", () => {
+    const config = envConfig();
+    const result = assertErr(applyConfigOp(config, "env", { vars: { A: "changed" } }));
+    expect(result.error).toBe("would_drop_keys");
+    expect(result.message).toContain("B");
+    expect(result.message).toContain("C");
+    expect(config).toEqual(envConfig());
+  });
+
+  it("accepts a nested map that carries every existing key", () => {
+    const config = envConfig();
+    const result = assertOk(
+      applyConfigOp(config, "env", { vars: { A: "changed", B: "2", C: "3", D: "4" } }),
+    );
+    expect(result.updated).toEqual(["vars"]);
+    expect(config.env.vars).toEqual({ A: "changed", B: "2", C: "3", D: "4" });
+  });
+
+  it("replace:true overwrites the named map wholesale", () => {
+    const config = envConfig();
+    const result = assertOk(applyConfigOp(config, "env", { vars: { A: "only" } }, true));
+    expect(result.updated).toEqual(["vars"]);
+    expect(config.env.vars).toEqual({ A: "only" });
+  });
+
+  // This IS a working deletion path, and the only one update_config has: a key one
+  // level down inside a named sub-map goes away when you re-send that map without it.
+  // It does not extend to a direct child of the section -- see the next case.
+  it("deletes a key inside a sub-map when replace:true omits it", () => {
+    const config = envConfig();
+    const result = assertOk(applyConfigOp(config, "env", { vars: { A: "1", C: "3" } }, true));
+    expect(result.updated).toEqual(["vars"]);
+    expect("B" in config.env.vars).toBe(false);
+    expect(config.env.vars).toEqual({ A: "1", C: "3" });
+  });
+
+  // The second half of the 2026-08-09 failure: after `{slack: null}` no-opped, the
+  // agent read `replace` as "replace the section" and passed every channel EXCEPT
+  // slack, expecting it to drop. `replace` is per-key, so slack survived and the
+  // call again reported success with a zero-change diff.
+  it("replace:true does not drop sibling keys omitted from updates", () => {
+    const config: Record<string, any> = {
+      channels: {
+        whatsapp: { enabled: true },
+        slack: { enabled: true, mode: "socket" },
+      },
+    };
+    const result = assertOk(
+      applyConfigOp(config, "channels", { whatsapp: { enabled: true } }, true),
+    );
+    expect(result.updated).toEqual(["whatsapp"]);
+    expect(config.channels.slack).toEqual({ enabled: true, mode: "socket" });
+    expect(Object.keys(config.channels).sort()).toEqual(["slack", "whatsapp"]);
+  });
+});

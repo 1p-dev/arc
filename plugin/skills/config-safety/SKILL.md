@@ -42,7 +42,7 @@ The actual config file path is shown in the System paths block of your system pr
 
 | Surface | When | Validation | Notes |
 |---|---|---|---|
-| `site_admin` action `update_config` | The default. Any agent-side config write. | Schema + lock + atomic + diff + auto-backup | Pass `section` (top-level key) + `updates` (merge-patched into that section). Returns the diff. |
+| `site_admin` action `update_config` | The default. Any agent-side config write. | Schema + lock + atomic + diff + auto-backup | Pass `section` (top-level key) + `updates` (shallow-merged, key by key, into that section). Returns the diff. **Cannot delete** -- see below. |
 | `site_admin` action `update_agent` | Editing one agent's fields | Same as above, scoped to the matching `agents.list[]` entry | `agentId` + `updates` (e.g. `{name, "identity.emoji"}`) |
 | `site_admin` action `batch` | Several updates atomically | Same | Array of `update_agent` / `update_config` operations; all-or-nothing. |
 | Gateway `config.patch` RPC | Programmatic via WS (rare from agents) | Server-side; rate-limited 3/req; `acknowledged_skills_loaded: true` required | Root merge-patch (RFC 7386). Path-less. See "raw is a root merge-patch" below. |
@@ -81,7 +81,7 @@ The flag is not a substitute for the rest of this skill -- dry-run, operator con
 `raw` is applied as a JSON merge-patch (RFC 7386) at the config **root**. There is **no** `path`/subtree parameter -- pass one and it is silently ignored, dropping your fields at root where `.strict()` rejects them (`<root>: Unrecognized keys: ...`). This is the trap behind the email-account-setup failure (#26).
 
 - To change a nested key, send the full object from the root down. Set `channels.email.accounts.gmail.address`: send `{"channels":{"email":{"accounts":{"gmail":{"address":"..."}}}}}` -- **not** a bare `{"address":"..."}` with `path:"channels.email.accounts.gmail"`.
-- To delete, merge-patch treats `null` as removal: `{"channels":{"email":{"accounts":{"gmail":null}}}}` drops that account and leaves its siblings intact.
+- To delete, merge-patch treats `null` as removal: `{"channels":{"email":{"accounts":{"gmail":null}}}}` drops that account and leaves its siblings intact. This is true of `config.patch` / `config.apply` ONLY -- `site_admin update_config` ignores nulls and cannot delete (see below).
 
 `openclaw config set <path> <value>` is the path-addressed surface; `config.patch` / `config.apply` are root-merge surfaces. Don't confuse the two.
 
@@ -95,6 +95,32 @@ The flag is not a substitute for the rest of this skill -- dry-run, operator con
 - returns the **diff** (the changed key-paths plus a size-drop alert) in its result -- there is no separate diff tool. If the result shows `suspiciousShrink` or a `<root>` change you didn't intend, stop and inspect the backup before restarting.
 
 Because this writer exists, direct `Write`/`Edit` -- and the workspace file tools (`workspace_write_file` / `workspace_edit_file`) -- are **blocked** on `openclaw.json` at the tool layer. Don't try to route around the block; use `site_admin`.
+
+### Deleting a config key -- which writer can, and at what depth
+
+`update_config` merges key by key, so what it can remove depends entirely on how deep the key sits. Get this wrong and the write silently achieves nothing.
+
+**`{"<key>": null}` never deletes, at any depth.** It is ignored, not removed. The call is refused with `no_op_update` when every value you passed is null, and ignored keys come back under `skipped` when only some are. (Before 2026-08-09 it reported success for a key it never wrote, which cost a Slack teardown its whole diagnosis.)
+
+**A key INSIDE a named sub-map -- `env.vars.FOO`, `models.providers.bar` -- can be deleted** by replacing that sub-map with `replace: true` and omitting the key. Read the current map, drop the one entry, send the rest:
+
+```
+site_admin({ action: "update_config", section: "env", replace: true,
+             updates: { vars: { ...everyOtherVar } } })   // FOO omitted -> gone
+```
+
+`replace: true` exists for exactly this and is why it is dangerous: it drops every key you omit from that map, so build the value from a fresh read, never from memory.
+
+**A direct child of the section -- `channels.slack`, `channels.email` -- cannot be deleted by `update_config` at all.** There is no section-level replace: keys of the section you leave out of `updates` are always left alone, whatever `replace` is set to. Removing a whole channel therefore needs the gateway's root merge-patch, which deletes on null:
+
+```
+gateway({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
+          acknowledged_skills_loaded: true, baseHash: "<from config.get>" })
+```
+
+That call is owner-only and needs BOTH the acknowledgement flag and a `baseHash` matching the current snapshot, so fetch the config first.
+
+Whichever writer you use, verify the removal in the returned diff: `changeCount: 0` with an unchanged byte count means nothing was written, no matter what the message says.
 
 ## Confirm with the operator before writing
 

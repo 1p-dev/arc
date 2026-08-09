@@ -198,6 +198,24 @@ site_admin({
 })
 ```
 
+### Remove a channel entirely -- `update_config` CANNOT do this
+
+Disconnecting a provider for good means removing `channels.<provider>`, which is a direct child of the section. `site_admin update_config` cannot delete one, and both obvious attempts silently achieve nothing:
+
+- `updates: { slack: null }` -- nulls are ignored, never deleted. Refused with `no_op_update`.
+- `replace: true` with the other channels listed -- `replace` is per key of `updates`, not per section, so an omitted `slack` is simply left alone.
+
+Use the gateway's root merge-patch, which deletes on null (owner-only; needs the ack flag and a `baseHash` from `config.get`):
+
+```
+gateway({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
+          acknowledged_skills_loaded: true, baseHash: "<from config.get>" })
+```
+
+Removing an ACCOUNT inside a multi-account channel is different and `site_admin` handles it: `channels.<provider>.accounts` is a sub-map, so re-send it with `replace: true` and the account omitted. Full rules in `config-safety`.
+
+To merely stop a channel without deleting it, set `enabled: false` (except email, which is account-presence based -- see Failure modes).
+
 ## Restart impact
 
 Token rotations restart the channel listener for that provider. Policy changes (`dmPolicy`, `groupPolicy`) apply on next inbound. Multi-account changes may require a restart.

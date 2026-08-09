@@ -19,6 +19,48 @@ describe("applyMergePatch", () => {
     return { base, patch };
   }
 
+  // RFC 7386 removal. This is the ONLY deletion path an agent has for a config
+  // key: `site_admin update_config` ignores nulls and cannot delete, so the
+  // config-safety skill sends removals here. It had no coverage until 2026-08-09.
+  describe("null removes a key (RFC 7386)", () => {
+    it("deletes a nested key and leaves its siblings intact", () => {
+      const base = {
+        channels: {
+          whatsapp: { enabled: true },
+          slack: { enabled: true, mode: "socket" },
+        },
+      };
+      const merged = applyMergePatch(base, { channels: { slack: null } }) as {
+        channels: Record<string, unknown>;
+      };
+      expect("slack" in merged.channels).toBe(false);
+      expect(merged.channels.whatsapp).toEqual({ enabled: true });
+    });
+
+    it("does not mutate the base object", () => {
+      const base = { channels: { slack: { enabled: true } } };
+      applyMergePatch(base, { channels: { slack: null } });
+      expect(base.channels.slack).toEqual({ enabled: true });
+    });
+
+    it("is a no-op for a key that is already absent", () => {
+      const merged = applyMergePatch({ channels: { whatsapp: {} } }, { channels: { slack: null } }) as {
+        channels: Record<string, unknown>;
+      };
+      expect(Object.keys(merged.channels)).toEqual(["whatsapp"]);
+    });
+
+    it("distinguishes null (delete) from false and empty string (keep)", () => {
+      const base = { flags: { a: true, b: true, c: true } };
+      const merged = applyMergePatch(base, { flags: { a: null, b: false, c: "" } }) as {
+        flags: Record<string, unknown>;
+      };
+      expect("a" in merged.flags).toBe(false);
+      expect(merged.flags.b).toBe(false);
+      expect(merged.flags.c).toBe("");
+    });
+  });
+
   it("replaces arrays by default", () => {
     const { base, patch } = makeAgentListBaseAndPatch();
 
