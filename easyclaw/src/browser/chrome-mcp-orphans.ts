@@ -19,7 +19,7 @@ import path from "node:path";
 
 export interface BrowserProcessEntry {
   pid: number;
-  /** argv as read from /proc/<pid>/cmdline, NUL-separated there, split here. */
+  /** argv from /proc/<pid>/cmdline. Some Snap launchers pack the command into one entry. */
   cmdline: string[];
   /** Linux /proc start time, used to distinguish a reused pid. */
   startTimeTicks?: string;
@@ -27,6 +27,19 @@ export interface BrowserProcessEntry {
 
 /** Chromium uses --user-data-dir; the MCP server takes --userDataDir. */
 const USER_DATA_FLAGS = ["--user-data-dir", "--userDataDir"] as const;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function extractPackedFlagValue(command: string, flag: string): string | null {
+  const match = command.match(
+    new RegExp(
+      `(?:^|\\s)${escapeRegExp(flag)}(?:\\s*=\\s*|\\s+)(?:"([^"]+)"|'([^']+)'|(\\S+))`,
+    ),
+  );
+  return match?.[1] ?? match?.[2] ?? match?.[3] ?? null;
+}
 
 export function extractBrowserUserDataDir(cmdline: string[]): string | null {
   for (let index = 0; index < cmdline.length; index += 1) {
@@ -38,6 +51,10 @@ export function extractBrowserUserDataDir(cmdline: string[]): string | null {
       }
       if (arg.startsWith(`${flag}=`)) {
         return arg.slice(flag.length + 1) || null;
+      }
+      const packed = extractPackedFlagValue(arg, flag);
+      if (packed) {
+        return packed;
       }
     }
   }
@@ -59,26 +76,39 @@ export function isInsideDirectory(root: string, candidate: string): boolean {
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
+const BROWSER_EXECUTABLE_PATTERN =
+  /^(?:chrome|chrome-wrapper|chromium|chromium-browser|google-chrome|google-chrome-stable|brave|brave-browser|msedge|microsoft-edge)$/;
+
+function extractPackedExecutable(command: string): string {
+  const trimmed = command.trimStart();
+  if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
+    const quote = trimmed[0];
+    const end = trimmed.indexOf(quote, 1);
+    return end > 1 ? trimmed.slice(1, end) : trimmed.slice(1);
+  }
+  return trimmed.match(/^\S+/)?.[0] ?? "";
+}
+
 function looksLikeBrowserProcess(cmdline: string[]): boolean {
   const executable = path
-    .basename(cmdline[0] ?? "")
+    .basename(extractPackedExecutable(cmdline[0] ?? ""))
     .toLowerCase()
     .replace(/\.exe$/, "");
-  if (
-    /^(?:chrome|chrome-wrapper|chromium|chromium-browser|google-chrome|google-chrome-stable|brave|brave-browser|msedge|microsoft-edge)$/.test(
-      executable,
-    )
-  ) {
+  if (BROWSER_EXECUTABLE_PATTERN.test(executable)) {
     return true;
   }
 
-  return cmdline.some((arg) =>
-    arg
-      .replaceAll("\\", "/")
-      .toLowerCase()
-      .split("/")
-      .some((segment) => /^(?:chrome-devtools-mcp|chrome-devtools-mcp@[^/]+)$/.test(segment)),
-  );
+  return cmdline.some((arg) => {
+    const normalized = arg.replaceAll("\\", "/").toLowerCase();
+    if (
+      normalized
+        .split("/")
+        .some((segment) => /^(?:chrome-devtools-mcp|chrome-devtools-mcp@[^/]+)$/.test(segment))
+    ) {
+      return true;
+    }
+    return /(?:^|\s)chrome-devtools-mcp(?:@\S+)?(?=$|\s)/.test(normalized);
+  });
 }
 
 /**

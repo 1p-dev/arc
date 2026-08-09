@@ -34,6 +34,32 @@ describe("browser orphan ownership", () => {
     expect(reap).toEqual([900, 901, 902]);
   });
 
+  it("reaps Snap Chromium and MCP processes whose proc argv is one packed string", () => {
+    const userDataDir = `${MANAGED}/snap-profile/user-data`;
+    const packed = [
+      proc(
+        910,
+        `/snap/chromium/current/usr/lib/chromium-browser/chrome --headless=new --user-data-dir=${userDataDir} about:blank`,
+      ),
+      proc(
+        911,
+        `/snap/chromium/current/usr/lib/chromium-browser/chrome --type=renderer --user-data-dir="${userDataDir}"`,
+      ),
+      proc(
+        912,
+        `npm exec chrome-devtools-mcp@latest --autoConnect --userDataDir ${userDataDir}`,
+      ),
+    ];
+
+    const { reap } = selectOwnedBrowserProcesses({
+      processes: packed,
+      managedRoot: MANAGED,
+      includeUserDataDirs: [userDataDir],
+    });
+
+    expect(reap).toEqual([910, 911, 912]);
+  });
+
   it("never touches a browser the user launched themselves", () => {
     const foreign = [
       proc(100, "chrome", "--user-data-dir=/home/node/.config/google-chrome"),
@@ -99,6 +125,7 @@ describe("browser orphan ownership", () => {
       processes: [
         proc(500, "rclone", "--user-data-dir", `${MANAGED}/default/user-data`),
         proc(501, "node", "helper.js", "--user-data-dir", `${MANAGED}/chrome-live/user-data`),
+        proc(502, `rclone --user-data-dir=${MANAGED}/default/user-data`),
       ],
       managedRoot: MANAGED,
     });
