@@ -109,13 +109,18 @@ export async function createWaSocket(
   // records (including the full <stream:error> node) when debugging a link
   // failure. Without this only the live monitor socket honoured the toggle.
   const effectiveVerbose = verbose || shouldLogVerbose();
+  // "debug", not "info": Baileys logs frame receipt, decryption and message
+  // processing at debug level. Capping at info hides whether an inbound
+  // message reached the socket at all, which is the first question in every
+  // delivery investigation.
+  const baileysLevel = effectiveVerbose ? "debug" : "silent";
   const baseLogger = getChildLogger(
     { module: "baileys" },
     {
-      level: effectiveVerbose ? "info" : "silent",
+      level: baileysLevel,
     },
   );
-  const logger = toPinoLikeLogger(baseLogger, effectiveVerbose ? "info" : "silent");
+  const logger = toPinoLikeLogger(baseLogger, baileysLevel);
   const authDir = resolveUserPath(opts.authDir ?? resolveDefaultWebAuthDir());
   await ensureDir(authDir);
   const sessionLogger = getChildLogger({ module: "web-session" });
