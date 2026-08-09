@@ -32,33 +32,108 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function extractPackedFlagValue(command: string, flag: string): string | null {
-  const match = command.match(
-    new RegExp(
-      `(?:^|\\s)${escapeRegExp(flag)}(?:\\s*=\\s*|\\s+)(?:"([^"]+)"|'([^']+)'|(\\S+))`,
-    ),
-  );
-  return match?.[1] ?? match?.[2] ?? match?.[3] ?? null;
+function uniqueFlagValue(values: string[]): string | null {
+  const first = values[0];
+  return first && values.every((value) => value === first) ? first : null;
 }
 
-export function extractBrowserUserDataDir(cmdline: string[]): string | null {
+function extractExactFlagValues(cmdline: string[]): string[] | null {
+  const values: string[] = [];
   for (let index = 0; index < cmdline.length; index += 1) {
     const arg = cmdline[index] ?? "";
     for (const flag of USER_DATA_FLAGS) {
       if (arg === flag) {
         const value = cmdline[index + 1];
-        return value && !value.startsWith("--") ? value : null;
+        if (!value || value.startsWith("--")) {
+          return null;
+        }
+        values.push(value);
+        index += 1;
+        break;
       }
       if (arg.startsWith(`${flag}=`)) {
-        return arg.slice(flag.length + 1) || null;
-      }
-      const packed = extractPackedFlagValue(arg, flag);
-      if (packed) {
-        return packed;
+        const value = arg.slice(flag.length + 1);
+        if (!value) {
+          return null;
+        }
+        values.push(value);
+        break;
       }
     }
   }
-  return null;
+  return values;
+}
+
+function isHorizontalWhitespace(value: string | undefined): boolean {
+  return value === " " || value === "\t";
+}
+
+function parsePackedFlagValue(
+  command: string,
+  flagEnd: number,
+): { value: string; end: number } | null {
+  let valueStart = flagEnd;
+  if (command[valueStart] === "=") {
+    valueStart += 1;
+    if (valueStart >= command.length || isHorizontalWhitespace(command[valueStart])) {
+      return null;
+    }
+  } else if (isHorizontalWhitespace(command[valueStart])) {
+    while (isHorizontalWhitespace(command[valueStart])) {
+      valueStart += 1;
+    }
+    if (valueStart >= command.length || command[valueStart] === "=") {
+      return null;
+    }
+  } else {
+    return null;
+  }
+
+  const quote = command[valueStart];
+  if (quote === '"' || quote === "'") {
+    const quoteEnd = command.indexOf(quote, valueStart + 1);
+    if (quoteEnd === -1 || quoteEnd === valueStart + 1) {
+      return null;
+    }
+    const end = quoteEnd + 1;
+    if (end < command.length && !isHorizontalWhitespace(command[end])) {
+      return null;
+    }
+    return { value: command.slice(valueStart + 1, quoteEnd), end };
+  }
+
+  let end = valueStart;
+  while (end < command.length && !isHorizontalWhitespace(command[end])) {
+    end += 1;
+  }
+  const value = command.slice(valueStart, end);
+  return value ? { value, end } : null;
+}
+
+function extractPackedFlagValues(command: string): string[] | null {
+  const flags = USER_DATA_FLAGS.map(escapeRegExp).join("|");
+  const pattern = new RegExp(`(^|[ \\t])(${flags})(?=$|[ =\\t])`, "g");
+  const values: string[] = [];
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(command)) !== null) {
+    const flagEnd = match.index + (match[1]?.length ?? 0) + (match[2]?.length ?? 0);
+    const parsed = parsePackedFlagValue(command, flagEnd);
+    if (!parsed) {
+      return null;
+    }
+    values.push(parsed.value);
+    pattern.lastIndex = parsed.end;
+  }
+  return values;
+}
+
+export function extractBrowserUserDataDir(cmdline: string[]): string | null {
+  const values =
+    cmdline.length === 1
+      ? extractPackedFlagValues(cmdline[0] ?? "")
+      : extractExactFlagValues(cmdline);
+  return values ? uniqueFlagValue(values) : null;
 }
 
 /**
@@ -90,25 +165,31 @@ function extractPackedExecutable(command: string): string {
 }
 
 function looksLikeBrowserProcess(cmdline: string[]): boolean {
+  const executableArg =
+    cmdline.length === 1 ? extractPackedExecutable(cmdline[0] ?? "") : (cmdline[0] ?? "");
   const executable = path
-    .basename(extractPackedExecutable(cmdline[0] ?? ""))
+    .basename(executableArg)
     .toLowerCase()
     .replace(/\.exe$/, "");
   if (BROWSER_EXECUTABLE_PATTERN.test(executable)) {
     return true;
   }
 
-  return cmdline.some((arg) => {
+  const hasExactMcpExecutable = cmdline.some((arg) => {
     const normalized = arg.replaceAll("\\", "/").toLowerCase();
-    if (
-      normalized
-        .split("/")
-        .some((segment) => /^(?:chrome-devtools-mcp|chrome-devtools-mcp@[^/]+)$/.test(segment))
-    ) {
-      return true;
-    }
-    return /(?:^|\s)chrome-devtools-mcp(?:@\S+)?(?=$|\s)/.test(normalized);
+    return normalized
+      .split("/")
+      .some((segment) => /^(?:chrome-devtools-mcp|chrome-devtools-mcp@[^/]+)$/.test(segment));
   });
+  if (hasExactMcpExecutable) {
+    return true;
+  }
+
+  if (cmdline.length !== 1) {
+    return false;
+  }
+  const packed = (cmdline[0] ?? "").replaceAll("\\", "/").toLowerCase();
+  return /(?:^|\s)chrome-devtools-mcp(?:@\S+)?(?=$|\s)/.test(packed);
 }
 
 /**

@@ -45,10 +45,7 @@ describe("browser orphan ownership", () => {
         911,
         `/snap/chromium/current/usr/lib/chromium-browser/chrome --type=renderer --user-data-dir="${userDataDir}"`,
       ),
-      proc(
-        912,
-        `npm exec chrome-devtools-mcp@latest --autoConnect --userDataDir ${userDataDir}`,
-      ),
+      proc(912, `npm exec chrome-devtools-mcp@latest --autoConnect --userDataDir ${userDataDir}`),
     ];
 
     const { reap } = selectOwnedBrowserProcesses({
@@ -58,6 +55,99 @@ describe("browser orphan ownership", () => {
     });
 
     expect(reap).toEqual([910, 911, 912]);
+  });
+
+  it("does not use packed fallbacks for ordinary multi-argument argv", () => {
+    const userDataDir = `${MANAGED}/bait-profile/user-data`;
+    const bait = [
+      proc(913, "chrome", `launcher --user-data-dir=${userDataDir}`),
+      proc(914, "node", `chrome-devtools-mcp --userDataDir ${userDataDir}`),
+      proc(915, "chrome --headless=new", `--user-data-dir=${userDataDir}`),
+    ];
+
+    const { reap } = selectOwnedBrowserProcesses({ processes: bait, managedRoot: MANAGED });
+
+    expect(reap).toEqual([]);
+  });
+
+  it("declines a packed browser whose data directory is outside the managed root", () => {
+    const { reap, declined } = selectOwnedBrowserProcesses({
+      processes: [proc(916, "/snap/chromium/current/chrome --user-data-dir=/tmp/foreign-profile")],
+      managedRoot: MANAGED,
+    });
+
+    expect(reap).toEqual([]);
+    expect(declined).toEqual([
+      { pid: 916, reason: "user-data directory is outside Easy's browser root" },
+    ]);
+  });
+
+  it("spares a packed browser backing a live data directory", () => {
+    const userDataDir = `${MANAGED}/live-packed/user-data`;
+    const { reap, declined } = selectOwnedBrowserProcesses({
+      processes: [proc(917, `chrome --headless=new --user-data-dir=${userDataDir}`)],
+      managedRoot: MANAGED,
+      excludeUserDataDirs: [userDataDir],
+    });
+
+    expect(reap).toEqual([]);
+    expect(declined).toEqual([{ pid: 917, reason: "backs a live session" }]);
+  });
+
+  it("declines conflicting duplicate flags in normal and packed argv", () => {
+    const first = `${MANAGED}/first/user-data`;
+    const second = `${MANAGED}/second/user-data`;
+    const { reap, declined } = selectOwnedBrowserProcesses({
+      processes: [
+        proc(918, "chrome", `--user-data-dir=${first}`, `--userDataDir=${second}`),
+        proc(919, `chrome --user-data-dir=${first} --userDataDir=${second}`),
+      ],
+      managedRoot: MANAGED,
+    });
+
+    expect(reap).toEqual([]);
+    expect(declined).toEqual([
+      { pid: 918, reason: "no user-data directory to prove ownership" },
+      { pid: 919, reason: "no user-data directory to prove ownership" },
+    ]);
+  });
+
+  it("accepts identical duplicate flags in normal and packed argv", () => {
+    const userDataDir = `${MANAGED}/duplicate/user-data`;
+    const { reap } = selectOwnedBrowserProcesses({
+      processes: [
+        proc(920, "chrome", `--user-data-dir=${userDataDir}`, `--userDataDir=${userDataDir}`),
+        proc(921, `chrome --user-data-dir=${userDataDir} --userDataDir='${userDataDir}'`),
+      ],
+      managedRoot: MANAGED,
+    });
+
+    expect(reap).toEqual([920, 921]);
+  });
+
+  it("declines a quoted packed value with a non-token suffix", () => {
+    const userDataDir = `${MANAGED}/quoted/user-data`;
+    const { reap, declined } = selectOwnedBrowserProcesses({
+      processes: [proc(922, `chrome --user-data-dir="${userDataDir}"suffix`)],
+      managedRoot: MANAGED,
+    });
+
+    expect(reap).toEqual([]);
+    expect(declined).toEqual([{ pid: 922, reason: "no user-data directory to prove ownership" }]);
+  });
+
+  it("declines packed flags with whitespace around the equals sign", () => {
+    const userDataDir = `${MANAGED}/spaced-equals/user-data`;
+    const { reap, declined } = selectOwnedBrowserProcesses({
+      processes: [
+        proc(923, `chrome --user-data-dir =${userDataDir}`),
+        proc(924, `chrome --userDataDir= ${userDataDir}`),
+      ],
+      managedRoot: MANAGED,
+    });
+
+    expect(reap).toEqual([]);
+    expect(declined.map(({ pid }) => pid)).toEqual([923, 924]);
   });
 
   it("never touches a browser the user launched themselves", () => {
