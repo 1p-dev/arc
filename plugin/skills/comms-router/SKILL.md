@@ -25,6 +25,7 @@ A thin map. When a request is about getting a message *to a human* -- the operat
 |---|---|
 | "Email me X", "send an email to Frank", "reply to that email" | `gmail-send` |
 | "Connect my email", "set up my Gmail", "add my inbox" | `email-connect` |
+| "Connect Slack", "create the Slack app", "update Slack permissions", "reconnect Slack" | `slack-connect` |
 | "Notify me", "alert me", "ask me when X", "which channels am I on?" (system → operator) | `communication` |
 | "Send my notifications to Telegram / Slack / WhatsApp", "ping me on Slack instead" | `communication` |
 | Gmail read/search/labels, Drive, Sheets, Docs, Calendar -- the Google APIs | `google-workspace` |

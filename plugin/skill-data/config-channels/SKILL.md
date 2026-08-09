@@ -64,7 +64,7 @@ The exact strict schemas live in the schema files; the common shape across provi
 channels.<provider>.enabled               -- bool only when that provider's strict schema defines it
 channels.<provider>.token / botToken
 channels.<provider>.baseUrl / apiUrl      -- e.g. self-hosted Mattermost
-channels.<provider>.accounts[]            -- multi-account setups
+channels.<provider>.accounts              -- provider-specific multi-account map or list; check its schema
 channels.<provider>.dmPolicy              -- "pairing" | "allowlist" | "open" | "disabled"
 channels.<provider>.dmAllowFrom[]
 channels.<provider>.groupPolicy           -- "open" | "disabled" | "allowlist"
@@ -88,11 +88,28 @@ If `dmPolicy: "open"`, allow rules are not enforced.
 ### Slack specifics
 
 ```
-channels.slack.allowBots (default: false)
-channels.slack.thread.historyScope    -- "thread" | "channel"
-channels.slack.thread.inheritParent   -- if true, thread session inherits parent transcript (default: false)
+channels.slack.mode                       -- "socket" (default) | "http"
+channels.slack.botToken                   -- xoxb SecretRef
+channels.slack.appToken                   -- xapp SecretRef, required for socket mode
+channels.slack.signingSecret              -- required for HTTP mode
+channels.slack.accounts.<accountId>        -- Slack accounts are a record keyed by account id, not an array
+channels.slack.dmPolicy                   -- "pairing" | "allowlist" | "open" | "disabled"
+channels.slack.allowFrom                  -- DM sender ids; preferred alias for dm.allowFrom
+channels.slack.groupPolicy                -- "open" | "disabled" | "allowlist"
+channels.slack.requireMention             -- default true for channels
+channels.slack.channels.<channelId>        -- per-channel enabled/mention/users/tools/skills/prompt overrides
+channels.slack.allowBots                  -- default false
+channels.slack.streaming                  -- "off" | "partial" | "block" | "progress"
+channels.slack.nativeStreaming            -- use Slack's native text stream in partial mode; default true
+channels.slack.replyToModeByChatType       -- per direct/group/channel threading override
+channels.slack.thread.historyScope         -- "thread" | "channel"
+channels.slack.thread.inheritParent        -- if true, thread session inherits parent transcript (default: false)
 channels.slack.thread.initialHistoryLimit (default: 20, 0 to disable)
+channels.slack.actions                     -- gate message, reaction, pin, member and emoji actions
+channels.slack.slashCommand.enabled        -- dedicated /openclaw handler; default false
 ```
+
+For Socket Mode setup, use the guided Slack connection in `/manage/messaging`. Choose Slack's **From a manifest** option and paste Easy's generated JSON. Do not choose the AI agent or Starter app templates. Keep Slack-issued token rotation off: Easy stores static `xapp-` and `xoxb-` credentials and does not exchange refresh tokens. After changing the manifest or scopes, reinstall the app in the workspace before copying the current bot token.
 
 ### Matrix specifics
 
@@ -175,7 +192,7 @@ site_admin({
   updates: {
     slack: {
       groupPolicy: "open",
-      groupChat: { mentionPatterns: ["<@U.+?>"] }
+      requireMention: true
     }
   }
 })
@@ -191,4 +208,4 @@ Token rotations restart the channel listener for that provider. Policy changes (
 - **`dmPolicy: "allowlist"` with empty `dmAllowFrom`.** Schema rejects. Fix: add IDs or change policy.
 - **Unknown extension channel name.** `channels.matrix` is fine because of passthrough, but a typo like `channels.matriix` silently does nothing -- check the actual channel id.
 - **Invented `enabled` field.** Provider schemas differ. Email is account-presence based and discards both `channels.email.enabled` and per-account `enabled`; remove an email account to disconnect it.
-- **Multi-account confusion.** When a channel has `accounts[]`, `bindings[].match.accountId` must reference the account `id` field, not the operator's name.
+- **Multi-account confusion.** Provider shapes differ. Slack uses an `accounts.<accountId>` record, and `bindings[].match.accountId` must reference that record key rather than the operator's display name.

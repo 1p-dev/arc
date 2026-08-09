@@ -175,6 +175,8 @@ For each capability: example operator phrasings, then a few keywords to drop int
   Keywords: *connect email, IMAP, SMTP*
 - **Connect WhatsApp** (QR-paired).
   Keywords: *whatsapp channel, QR pairing*
+- **Connect Slack** with Easy's generated app manifest and Socket Mode tokens.
+  Keywords: *connect Slack, Slack app, Socket Mode, Slack manifest*
 - **Send notifications across Telegram / Slack / Discord / Signal / iMessage / LINE / in-app.**
   Keywords: *operator notify, channel routing, async messaging*
 - **Trigger a flow when an email arrives** (or any inbound message).

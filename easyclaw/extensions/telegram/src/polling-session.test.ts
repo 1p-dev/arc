@@ -101,6 +101,68 @@ describe("TelegramPollingSession", () => {
     expect(sleepWithAbortMock).toHaveBeenCalledTimes(1);
   });
 
+  it("publishes transport activity after a successful getUpdates request", async () => {
+    type ApiTransformer = (
+      prev: (method: string, payload: unknown, signal?: AbortSignal) => Promise<unknown>,
+      method: string,
+      payload: unknown,
+      signal?: AbortSignal,
+    ) => Promise<unknown>;
+
+    const abort = new AbortController();
+    const setStatus = vi.fn();
+    let apiTransformer: ApiTransformer | undefined;
+    const bot = {
+      api: {
+        deleteWebhook: vi.fn(async () => true),
+        getUpdates: vi.fn(async () => []),
+        config: {
+          use: vi.fn((transformer: ApiTransformer) => {
+            apiTransformer = transformer;
+          }),
+        },
+      },
+      stop: vi.fn(async () => undefined),
+    };
+    createTelegramBotMock.mockReturnValue(bot);
+    runMock.mockImplementation(() => ({
+      task: async () => {
+        const transform = apiTransformer;
+        if (!transform) {
+          throw new Error("Telegram API transformer was not installed");
+        }
+        await transform(async () => [], "getUpdates", {});
+        abort.abort();
+      },
+      stop: vi.fn(async () => undefined),
+      isRunning: () => false,
+    }));
+
+    const session = new TelegramPollingSession({
+      token: "tok",
+      config: {},
+      accountId: "default",
+      runtime: undefined,
+      proxyFetch: undefined,
+      abortSignal: abort.signal,
+      runnerOptions: {},
+      getLastUpdateId: () => null,
+      persistUpdateId: async () => undefined,
+      log: () => undefined,
+      setStatus,
+      telegramTransport: undefined,
+    });
+
+    await session.runUntilAbort();
+
+    expect(setStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connected: true,
+        lastTransportActivityAt: expect.any(Number),
+      }),
+    );
+  });
+
   it("forces a restart when polling stalls without getUpdates activity", async () => {
     const abort = new AbortController();
     const botStop = vi.fn(async () => undefined);

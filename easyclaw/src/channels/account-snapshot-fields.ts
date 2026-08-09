@@ -198,6 +198,9 @@ export function projectSafeChannelAccountSnapshotFields(
     ...(readNumber(record, "lastInboundAt") !== undefined
       ? { lastInboundAt: readNumber(record, "lastInboundAt") }
       : {}),
+    ...(readNumber(record, "lastTransportActivityAt") !== undefined
+      ? { lastTransportActivityAt: readNumber(record, "lastTransportActivityAt") }
+      : {}),
     ...(readTrimmedString(record, "healthState")
       ? { healthState: readTrimmedString(record, "healthState") }
       : {}),

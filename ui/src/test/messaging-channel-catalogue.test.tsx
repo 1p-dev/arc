@@ -89,5 +89,40 @@ describe("Messaging channel catalogue", () => {
     expect(await screen.findByText("Error")).toBeInTheDocument();
     expect(screen.getByText("Channel plugin failed to load: missing module")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Set up Email" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Repair Email" })).not.toBeInTheDocument();
+  });
+
+  it("offers assistant repair for an available channel error", async () => {
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        channelOrder: ["slack"],
+        channelLabels: { slack: "Slack" },
+        channels: {
+          slack: {
+            configured: true,
+            available: true,
+            lastError: "missing_scope: channels:read",
+          },
+        },
+        channelAccounts: { slack: [] },
+        channelDefaultAccountId: { slack: "default" },
+      },
+    });
+
+    render(<Messaging />);
+
+    const repairButton = await screen.findByRole("button", { name: "Repair Slack" });
+    expect(screen.getByText("missing_scope: channels:read")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set up Slack" })).not.toBeInTheDocument();
+
+    fireEvent.click(repairButton);
+
+    expect(state.openWithPrompt).toHaveBeenCalledWith(
+      expect.stringContaining("Help me repair Slack"),
+      { mode: "send" },
+    );
+    expect(state.openWithPrompt.mock.calls[0]?.[0]).toContain("missing_scope: channels:read");
+    expect(state.openWithPrompt.mock.calls[0]?.[0]).toContain("SecretRefs");
   });
 });

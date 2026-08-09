@@ -6,6 +6,10 @@ import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { createTelegramBot } from "./bot.js";
 import { type TelegramTransport } from "./fetch.js";
 import { isRecoverableTelegramNetworkError } from "./network-errors.js";
+import {
+  createTelegramPollingStatusPublisher,
+  type TelegramPollingStatusSink,
+} from "./polling-status.js";
 
 const TELEGRAM_POLL_RESTART_POLICY = {
   initialMs: 2000,
@@ -48,6 +52,7 @@ type TelegramPollingSessionOpts = {
   getLastUpdateId: () => number | null;
   persistUpdateId: (updateId: number) => Promise<void>;
   log: (line: string) => void;
+  setStatus?: TelegramPollingStatusSink;
   /** Pre-resolved Telegram transport to reuse across bot instances */
   telegramTransport?: TelegramTransport;
 };
@@ -58,8 +63,11 @@ export class TelegramPollingSession {
   #forceRestarted = false;
   #activeRunner: ReturnType<typeof run> | undefined;
   #activeFetchAbort: AbortController | undefined;
+  #status: ReturnType<typeof createTelegramPollingStatusPublisher>;
 
-  constructor(private readonly opts: TelegramPollingSessionOpts) {}
+  constructor(private readonly opts: TelegramPollingSessionOpts) {
+    this.#status = createTelegramPollingStatusPublisher(opts.setStatus);
+  }
 
   get activeRunner() {
     return this.#activeRunner;
@@ -74,24 +82,29 @@ export class TelegramPollingSession {
   }
 
   async runUntilAbort(): Promise<void> {
-    while (!this.opts.abortSignal?.aborted) {
-      const bot = await this.#createPollingBot();
-      if (!bot) {
-        continue;
-      }
+    this.#status.notePollingStart();
+    try {
+      while (!this.opts.abortSignal?.aborted) {
+        const bot = await this.#createPollingBot();
+        if (!bot) {
+          continue;
+        }
 
-      const cleanupState = await this.#ensureWebhookCleanup(bot);
-      if (cleanupState === "retry") {
-        continue;
-      }
-      if (cleanupState === "exit") {
-        return;
-      }
+        const cleanupState = await this.#ensureWebhookCleanup(bot);
+        if (cleanupState === "retry") {
+          continue;
+        }
+        if (cleanupState === "exit") {
+          return;
+        }
 
-      const state = await this.#runPollingCycle(bot);
-      if (state === "exit") {
-        return;
+        const state = await this.#runPollingCycle(bot);
+        if (state === "exit") {
+          return;
+        }
       }
+    } finally {
+      this.#status.notePollingStop();
     }
   }
 
@@ -177,6 +190,7 @@ export class TelegramPollingSession {
     }
     try {
       await bot.api.getUpdates({ offset: lastUpdateId + 1, limit: 1, timeout: 0 });
+      this.#status.notePollSuccess();
     } catch {
       // Non-fatal: runner middleware still skips duplicates via shouldSkipUpdate.
     }
@@ -186,11 +200,15 @@ export class TelegramPollingSession {
     await this.#confirmPersistedOffset(bot);
 
     let lastGetUpdatesAt = Date.now();
-    bot.api.config.use((prev, method, payload, signal) => {
+    bot.api.config.use(async (prev, method, payload, signal) => {
       if (method === "getUpdates") {
         lastGetUpdatesAt = Date.now();
       }
-      return prev(method, payload, signal);
+      const result = await prev(method, payload, signal);
+      if (method === "getUpdates") {
+        this.#status.notePollSuccess();
+      }
+      return result;
     });
 
     const runner = run(bot, this.opts.runnerOptions);

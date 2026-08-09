@@ -302,6 +302,21 @@ describe("buildRuntimeAccountStatusSnapshot", () => {
       port: 3978,
     });
   });
+
+  it("preserves transport liveness from runtime snapshots", () => {
+    expect(
+      buildRuntimeAccountStatusSnapshot({
+        runtime: { lastTransportActivityAt: 1234 },
+      }),
+    ).toEqual({
+      running: false,
+      lastStartAt: null,
+      lastStopAt: null,
+      lastError: null,
+      probe: undefined,
+      lastTransportActivityAt: 1234,
+    });
+  });
 });
 
 describe("buildTokenChannelStatusSummary", () => {

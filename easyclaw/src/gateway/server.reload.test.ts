@@ -122,6 +122,34 @@ const hoisted = vi.hoisted(() => {
   let onHotReload: ((plan: unknown, nextConfig: unknown) => Promise<void>) | null = null;
   let onRestart: ((plan: unknown, nextConfig: unknown) => void) | null = null;
   let reloaderOptions: { initialSourceConfig: unknown } | null = null;
+  const applyChannelSourceConfig = vi.fn(
+    async (params: { previousSourceConfig: unknown; sourceConfig: unknown }) => {
+      if (!onHotReload) {
+        return false;
+      }
+      await onHotReload(
+        {
+          changedPaths: ["channels.slack"],
+          restartGateway: false,
+          restartReasons: [],
+          hotReasons: ["channels.slack"],
+          reloadHooks: false,
+          restartGmailWatcher: false,
+          restartBrowserControl: false,
+          restartCron: false,
+          restartSentry: false,
+          restartResourceMonitor: false,
+          restartHealthMonitor: false,
+          resetModelCatalog: false,
+          flushModelProviderCaches: false,
+          restartChannels: new Set(["slack"]),
+          noopPaths: [],
+        },
+        params.sourceConfig,
+      );
+      return true;
+    },
+  );
 
   const startGatewayConfigReloader = vi.fn(
     (opts: {
@@ -132,7 +160,7 @@ const hoisted = vi.hoisted(() => {
       reloaderOptions = opts;
       onHotReload = opts.onHotReload;
       onRestart = opts.onRestart;
-      return { stop: reloaderStop };
+      return { applyChannelSourceConfig, stop: reloaderStop };
     },
   );
 
@@ -149,6 +177,7 @@ const hoisted = vi.hoisted(() => {
     providerManager,
     createChannelManager,
     startGatewayConfigReloader,
+    applyChannelSourceConfig,
     reloaderStop,
     getOnHotReload: () => onHotReload,
     getOnRestart: () => onRestart,
@@ -491,6 +520,37 @@ describe("gateway hot reload", () => {
           }
         ).models?.providers?.openai?.apiKey,
       ).not.toBe("runtime-resolved-value");
+    });
+  });
+
+  it("routes a direct Slack config write through secret activation and channel restart", async () => {
+    await withGatewayServer(async () => {
+      const { writeConfigFile: writeRuntimeConfigFile } =
+        await vi.importActual<typeof import("../config/config.js")>("../config/config.js");
+      const { getActiveSecretsRuntimeSnapshot } = await import("../secrets/runtime.js");
+      hoisted.applyChannelSourceConfig.mockClear();
+      hoisted.providerManager.stopChannel.mockClear();
+      hoisted.providerManager.startChannel.mockClear();
+
+      const currentConfig = getActiveSecretsRuntimeSnapshot()?.sourceConfig;
+      if (!currentConfig) {
+        throw new Error("expected an active secrets runtime snapshot");
+      }
+      await writeRuntimeConfigFile({
+        ...currentConfig,
+        channels: {
+          ...currentConfig.channels,
+          slack: {
+            enabled: true,
+            botToken: "test-token",
+            appToken: "test-app-token",
+          },
+        },
+      });
+
+      expect(hoisted.applyChannelSourceConfig).toHaveBeenCalledTimes(1);
+      expect(hoisted.providerManager.stopChannel).toHaveBeenCalledWith("slack");
+      expect(hoisted.providerManager.startChannel).toHaveBeenCalledWith("slack");
     });
   });
 

@@ -15,6 +15,7 @@ import {
   isTelegramPollingNetworkError,
 } from "./network-errors.js";
 import { TelegramPollingSession } from "./polling-session.js";
+import type { TelegramPollingStatusSink } from "./polling-status.js";
 import { makeProxyFetch } from "./proxy.js";
 import { formatTelegramTokenMissingMessage } from "./token.js";
 import { readTelegramUpdateOffset, writeTelegramUpdateOffset } from "./update-offset-store.js";
@@ -34,6 +35,7 @@ export type MonitorTelegramOpts = {
   proxyFetch?: typeof fetch;
   webhookUrl?: string;
   webhookCertPath?: string;
+  setStatus?: TelegramPollingStatusSink;
 };
 
 export function createTelegramRunnerOptions(cfg: OpenClawConfig): RunOptions<unknown> {
@@ -194,6 +196,7 @@ export async function monitorTelegramProvider(opts: MonitorTelegramOpts = {}) {
       getLastUpdateId: () => lastUpdateId,
       persistUpdateId,
       log,
+      setStatus: opts.setStatus,
       telegramTransport,
     });
     await pollingSession.runUntilAbort();

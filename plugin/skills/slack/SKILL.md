@@ -1,146 +1,35 @@
 ---
 name: slack
-description: "Control Slack via the slack tool: send/edit/delete messages, react, pin/unpin, and fetch member info. Activate when the user says: send a Slack message, react in Slack, pin a message, post to a Slack channel, DM someone on Slack."
+description: "Operate Slack through the message tool: send, read, edit, delete and download messages; use threads, reactions and pins; and inspect members or emoji. Activate for Slack posts, DMs, replies, reactions, pins, message history or other Slack actions."
 tier: deferred
-tags: [slack, chat, message, channel, react, pin, team]
+tags: [slack, chat, message, channel, thread, react, pin, team]
 metadata: { "openclaw": { "emoji": "💬", "requires": { "config": ["channels.slack"] } } }
+allowed-tools: ["message"]
 ---
 
-# Slack Actions
+# Slack via `message`
 
-## Overview
+Use the unified `message` tool. Easy does not expose a separate `slack` tool.
 
-Use `slack` to react, manage pins, send/edit/delete messages, and fetch member info. The tool uses the bot token configured for Easy.
+## Rules
 
-## Inputs to collect
+- Always pass `channel: "slack"`.
+- Follow the live tool schema and action hints. Available actions depend on `channels.slack.actions.*`, so do not assume every action is enabled.
+- Prefer stable Slack IDs. Send targets are `channel:<id>` or `user:<id>`; message actions use `channelId` and `messageId`.
+- A Slack `messageId` or `threadId` is its timestamp, such as `1712023032.1234`. Reuse the exact IDs supplied in message context.
+- Keep a reply in the current thread unless the user asks for a top-level post. Pass another thread's timestamp as `threadId` when targeting it explicitly.
+- Pass `accountId` when more than one Slack workspace is connected.
+- Resolve ambiguous targets before editing, deleting, pinning or reacting. Confirm an unclear delete.
 
-- `channelId` and `messageId` (Slack message timestamp, e.g. `1712023032.1234`).
-- For reactions, an `emoji` (Unicode or `:name:`).
-- For message sends, a `to` target (`channel:<id>` or `user:<id>`) and `content`.
-
-Message context lines include `slack message id` and `channel` fields you can reuse directly.
-
-## Actions
-
-### Action groups
-
-| Action group | Default | Notes                  |
-| ------------ | ------- | ---------------------- |
-| reactions    | enabled | React + list reactions |
-| messages     | enabled | Read/send/edit/delete  |
-| pins         | enabled | Pin/unpin/list         |
-| memberInfo   | enabled | Member info            |
-| emojiList    | enabled | Custom emoji list      |
-
-### React to a message
+## Basic send
 
 ```json
 {
-  "action": "react",
-  "channelId": "C123",
-  "messageId": "1712023032.1234",
-  "emoji": "✅"
-}
-```
-
-### List reactions
-
-```json
-{
-  "action": "reactions",
-  "channelId": "C123",
-  "messageId": "1712023032.1234"
-}
-```
-
-### Send a message
-
-```json
-{
-  "action": "sendMessage",
+  "action": "send",
+  "channel": "slack",
   "to": "channel:C123",
-  "content": "Hello from Easy"
+  "message": "Hello from Easy"
 }
 ```
 
-### Edit a message
-
-```json
-{
-  "action": "editMessage",
-  "channelId": "C123",
-  "messageId": "1712023032.1234",
-  "content": "Updated text"
-}
-```
-
-### Delete a message
-
-```json
-{
-  "action": "deleteMessage",
-  "channelId": "C123",
-  "messageId": "1712023032.1234"
-}
-```
-
-### Read recent messages
-
-```json
-{
-  "action": "readMessages",
-  "channelId": "C123",
-  "limit": 20
-}
-```
-
-### Pin a message
-
-```json
-{
-  "action": "pinMessage",
-  "channelId": "C123",
-  "messageId": "1712023032.1234"
-}
-```
-
-### Unpin a message
-
-```json
-{
-  "action": "unpinMessage",
-  "channelId": "C123",
-  "messageId": "1712023032.1234"
-}
-```
-
-### List pinned items
-
-```json
-{
-  "action": "listPins",
-  "channelId": "C123"
-}
-```
-
-### Member info
-
-```json
-{
-  "action": "memberInfo",
-  "userId": "U123"
-}
-```
-
-### Emoji list
-
-```json
-{
-  "action": "emojiList"
-}
-```
-
-## Ideas to try
-
-- React with ✅ to mark completed tasks.
-- Pin key decisions or weekly status updates.
+If Slack reports `missing_scope`, do not retry in a loop. The app manifest or installation is stale; ask the operator to update the manifest, reinstall the app, then reconnect it through Easy's Slack setup. If Slack reports `not_in_channel`, ask them to invite the app to that channel.

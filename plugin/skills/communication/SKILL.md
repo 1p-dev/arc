@@ -48,7 +48,7 @@ This skill is that way. It owns three things:
 
 1. **Reaching the operator.** Agents call `operator_ask` to put a question and wait for a reply, or `operator_notify` to send a one-way alert. Flows use the `ASK OPERATOR` primitive (same plumbing underneath).
 2. **Configuring how the operator wants to be reached.** The LLM configures channels (Telegram chat id, Slack user id, etc.) and per-urgency routing via `operator_channel_config`. The operator can also do this themselves in the UI.
-3. **The UI at `/manage/messaging`.** A three-tab page under the Manage sidebar section: "What to send where" (routing), "Where to reach you" (channels + targets + test sends), "Recent messages" (history). Everything the tool does, the operator can do from there.
+3. **The UI at `/manage/messaging`.** One card per registered messaging or email connection, with live status, secure assistant-led setup and repair, refresh and disconnect controls. Routing remains managed through `operator_channel_config`.
 
 Outcome: whoever is using the system (agent, flow, cron, webhook) has one function call and gets a human answer back regardless of which device the operator is on. Replies on any channel -- Telegram, Slack, email, or the in-app bell -- route back to the original asker and unblock them.
 
@@ -190,17 +190,13 @@ config keys or IDs; see the operator-language preference.)
 
 ## The UI -- `/manage/messaging`
 
-There is a dedicated page under the Manage sidebar section. Everything `operator_channel_config` does, the operator can do from there:
-
-- **"What to send where"** tab -- three urgency cards (Urgent / Normal / Quiet) with channel chips per tier. Toggle on/off. `+` chip jumps to the channels tab to add another.
-- **"Where to reach you"** tab -- one card per supported channel. Per-channel: toggle on/off, add/remove target rows (with optional labels), click Test to send a real notification and see per-target ok/fail inline.
-- **"Recent messages"** tab -- the last 50 operator asks with status (replied / timed out / cancelled) and which channel carried the answer.
+There is a dedicated page under the Manage sidebar section. It shows one card per registered messaging or email connection, including account status and recent activity. The operator can refresh all statuses, start secure assistant-led setup for an unconfigured channel, expand account details, or disconnect an account.
 
 **When to send them to the UI** vs running the tool yourself:
 
 - The operator says "I'll set it up" -> point them at `/manage/messaging` and stop. They don't want an agent asking for their chat id one field at a time.
 - The operator says "configure it for me" / "set my Telegram chat to X" / "route critical alerts to Slack" -> use `operator_channel_config` directly.
-- Either way, a pending request shows up in the bell-icon popover too, not just the page.
+- Routing and urgency remain managed through `operator_channel_config`; the Messaging page is the connection surface.
 
 ---
 
@@ -230,7 +226,7 @@ Supported channels on the current Easy build (others exist in the codebase but t
 |---------|---------------------|-----------------------------------|
 | `in-app` | No setup -- always available | Nothing to configure; mirrored automatically on every send |
 | `telegram` | Configure a Telegram bot in the gateway config. Ask the operator for their Telegram chat id (DM `@userinfobot` on Telegram to find it). | `{ chat_id: "<numeric id>", label?: "…", account?: "<bot>" }` |
-| `slack` | Configure a Slack workspace account in the gateway config | `{ user_id: "U0…", label?: "…", account?: "<workspace>" }` |
+| `slack` | **Read `slack-connect` first** for the guided workspace app, manifest and token setup | `{ user_id: "U0…", label?: "…", account?: "<workspace>" }` |
 | `whatsapp` | **Read the `whatsapp-connect` skill first** -- it walks through QR setup and security policy | `{ jid: "<number>@c.us", label?: "…", account?: "…" }` |
 | `signal` | Configure Signal account in the gateway config | `{ to: "<phone or UUID>", label?: "…" }` |
 | `discord` | Configure Discord account in the gateway config | `{ user_id: "…", label?: "…", account?: "…" }` |
@@ -238,7 +234,7 @@ Supported channels on the current Easy build (others exist in the codebase but t
 | `line` | Configure LINE account in the gateway config | `{ user_id: "…", label?: "…" }` |
 | `email` | **Read the `email-connect` skill first** -- it walks through Gmail / Fastmail / iCloud / Outlook / Proton / custom IMAP+SMTP setup with app-password guidance and SecretRef-backed credentials | `{ to: "<address>", label?: "…", account?: "<accountId>" }` |
 
-If the operator says "set up X", first ask what they have ready (credentials, account, target id). If a per-channel skill exists for X (e.g. `whatsapp-connect`, `email-connect`), read it before touching the config.
+If the operator says "set up X", first ask what they have ready (credentials, account, target id). If a per-channel skill exists for X, such as `slack-connect`, `whatsapp-connect` or `email-connect`, read it before touching the config.
 
 ---
 

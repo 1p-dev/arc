@@ -18,6 +18,7 @@ type RuntimeLifecycleSnapshot = {
   lastError?: string | null;
   lastInboundAt?: number | null;
   lastOutboundAt?: number | null;
+  lastTransportActivityAt?: number | null;
 };
 
 type StatusSnapshotExtra = Record<string, unknown>;
@@ -256,6 +257,9 @@ export function buildRuntimeAccountStatusSnapshot<TExtra extends StatusSnapshotE
     lastStopAt: runtime?.lastStopAt ?? null,
     lastError: runtime?.lastError ?? null,
     probe,
+    ...(typeof runtime?.lastTransportActivityAt === "number"
+      ? { lastTransportActivityAt: runtime.lastTransportActivityAt }
+      : {}),
     ...(extra ?? ({} as TExtra)),
   };
 }

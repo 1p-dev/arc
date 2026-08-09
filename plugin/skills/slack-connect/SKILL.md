@@ -1,0 +1,199 @@
+---
+name: slack-connect
+description: "Guides Slack workspace connection, reconnection and repair in Easy. Use when the operator asks to connect or set up Slack, create the Slack app, update its manifest or scopes, rotate its tokens, fix missing_scope or not_in_channel, or asks whether Slack setup needs a gateway restart."
+tier: deferred
+tags: [slack, connect, setup, manifest, socket-mode, token, permissions, troubleshooting]
+metadata: { "openclaw": { "emoji": "🔌" } }
+disable-model-invocation: true
+---
+
+# Connect Slack
+
+Easy's standard Slack connection uses Socket Mode and a workspace app created from Easy's generated manifest. Use the guided Slack connection on `/manage/messaging`; do not ask the operator to paste tokens into chat or hand-build the app.
+
+## Create the app
+
+Slack may offer **AI agent**, **Starter app**, **From a manifest** and **Blank app**.
+
+Choose **From a manifest**. Easy supplies the complete JSON. The AI agent and Starter app templates create code Easy does not use; Blank app means recreating the manifest manually.
+
+1. In Slack's app creation screen, choose **From a manifest**, select the workspace, choose **JSON**, paste the exact manifest below, select **Next**, review it, then select **Create**.
+2. Open **Basic Information → App-Level Tokens → Generate Token and Scopes**. Name the token `Easy Socket Mode`, add `connections:write`, generate it, then copy the `xapp-` token.
+3. Open **OAuth & Permissions**, select **Install to Workspace**, then **Allow**. Copy the `xoxb-` Bot User OAuth Token.
+4. Leave Slack-issued token rotation off. Capture both tokens with the secure form below.
+
+```json
+{
+  "display_information": {
+    "name": "Easy",
+    "description": "Slack connector for Easy"
+  },
+  "features": {
+    "bot_user": {
+      "display_name": "Easy",
+      "always_online": false
+    },
+    "app_home": {
+      "messages_tab_enabled": true,
+      "messages_tab_read_only_enabled": false
+    },
+    "slash_commands": [
+      {
+        "command": "/openclaw",
+        "description": "Send a message to Easy",
+        "should_escape": false
+      }
+    ]
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": [
+        "chat:write",
+        "channels:history",
+        "channels:read",
+        "groups:history",
+        "groups:read",
+        "im:history",
+        "im:read",
+        "im:write",
+        "mpim:history",
+        "mpim:read",
+        "mpim:write",
+        "users:read",
+        "app_mentions:read",
+        "reactions:read",
+        "reactions:write",
+        "pins:read",
+        "pins:write",
+        "emoji:read",
+        "commands",
+        "files:read",
+        "files:write"
+      ]
+    }
+  },
+  "settings": {
+    "socket_mode_enabled": true,
+    "token_rotation_enabled": false,
+    "event_subscriptions": {
+      "bot_events": [
+        "app_mention",
+        "channel_created",
+        "channel_id_changed",
+        "channel_rename",
+        "message.channels",
+        "message.groups",
+        "message.im",
+        "message.mpim",
+        "reaction_added",
+        "reaction_removed",
+        "member_joined_channel",
+        "member_left_channel",
+        "pin_added",
+        "pin_removed"
+      ]
+    }
+  }
+}
+```
+
+The `xoxb-` value is the workspace-installed **Bot User OAuth Token** used for Slack API calls. The `xapp-` value is the app-level **Socket Mode token** with `connections:write`, used to open the WebSocket. Create the `xapp-` token on the same Slack app whose `xoxb-` token is installed in the intended workspace. Easy does not use Agent View, the Slack AI-agent template, `assistant:write`, or a Slack CLI project.
+
+## Capture and save both tokens
+
+Never accept either token in plaintext chat. If the operator pastes one into chat, do not use or repeat it; ask them to revoke it in Slack and create a replacement, then present this two-field secure form. For a named Slack account, replace `default` in the persistence names with its stable account ID.
+
+```json
+{
+  "title": "Connect Slack",
+  "description": "Paste both values from the same Slack app. They go directly from your browser to Easy's encrypted vault and are never shown to the assistant.",
+  "fields": [
+    {
+      "type": "secret",
+      "id": "bot_token",
+      "label": "Bot User OAuth Token (xoxb-)",
+      "description": "From OAuth & Permissions after installing the app to the intended workspace. It starts with xoxb-.",
+      "required": true,
+      "persist": {
+        "name": "easy-slack-default-bot-token",
+        "title": "Easy Slack bot token",
+        "description": "Workspace bot credential used by Easy's default Slack connection.",
+        "kind": "api-key",
+        "tags": ["easy", "slack", "channel", "bot"],
+        "aliases": ["Slack xoxb token", "Slack bot token"],
+        "default": true
+      }
+    },
+    {
+      "type": "secret",
+      "id": "app_token",
+      "label": "Socket Mode app token (xapp-)",
+      "description": "From Basic Information → App-Level Tokens. It starts with xapp- and has connections:write.",
+      "required": true,
+      "persist": {
+        "name": "easy-slack-default-app-token",
+        "title": "Easy Slack Socket Mode token",
+        "description": "App-level Socket Mode credential used by Easy's default Slack connection.",
+        "kind": "api-key",
+        "tags": ["easy", "slack", "channel", "socket-mode"],
+        "aliases": ["Slack xapp token", "Slack app token"],
+        "default": true
+      }
+    }
+  ],
+  "skippable": true,
+  "submitLabel": "Save Slack tokens"
+}
+```
+
+Call `user_prompt` with that form and stop the turn. On the operator's response, require both `persisted.bot_token.secretRef` and `persisted.app_token.secretRef`. If either persistent reference is absent, do not write a temporary credential into config; explain that Slack must survive restarts and present the secure form again with **Save permanently** selected.
+
+Read the current `channels` section with `site_admin(action="get_config", section="channels")`, then write the two returned native references with `site_admin(action="update_config", section="channels", updates={slack: ...})`. For a new default connection, the `slack` value is:
+
+```json
+{
+  "enabled": true,
+  "mode": "socket",
+  "botToken": { "source": "vault", "provider": "easy", "id": "<persisted bot item id>" },
+  "appToken": { "source": "vault", "provider": "easy", "id": "<persisted app item id>" }
+}
+```
+
+Substitute the returned structured references, never plaintext or invented IDs. When Slack config already exists, preserve the complete current `channels.slack` object and replace only `enabled`, `mode`, `botToken` and `appToken`; `site_admin` refuses an accidental partial nested-map replacement. For a named account, preserve the complete `accounts` record and put the two references under `channels.slack.accounts.<accountId>` instead of overwriting the default account.
+
+## Update an existing app
+
+Open **App Manifest**, replace the existing manifest with the current JSON above, then save it. Reinstall the app from **OAuth & Permissions** so Slack grants the new events and scopes. Capture the current `xoxb-` token again with the secure form if Slack presents a replacement.
+
+Do this after Easy changes its generated manifest. Saving JSON alone does not grant new scopes to an existing installation.
+
+## Access policy
+
+- Prefer Slack user and channel IDs. Easy can resolve names during setup, but durable allowlists should end with stable `U...` and `C...` IDs.
+- Keep DMs allowlisted unless the operator explicitly wants a wider policy.
+- Keep workspace channels allowlisted and mention-gated by default. Add the app to each private channel it must read.
+- Group DMs are disabled by default and should only be enabled deliberately.
+
+## Going live
+
+Saving Slack credentials or policy hot-reloads the Slack channel through the channel manager. It must not restart the whole gateway. Do not call `gateway restart` after a normal connect, reconnect or token change.
+
+Refresh Slack status, then test end to end with a DM or an `@mention` in an allowed channel. Once connected, load the `slack` skill for message actions.
+
+## Repair guide
+
+| Symptom | Repair |
+| --- | --- |
+| `missing_scope` | Replace the app manifest with Easy's current JSON, save it, reinstall the app, then run Slack setup in Easy again so the stopped channel reconnects. Do not retry the same call in a loop. |
+| `not_in_channel` | Invite the Slack app to that channel. |
+| `invalid_auth`, `not_authed` or token mismatch | Confirm the `xapp-` and `xoxb-` tokens came from the same app and workspace, then replace them in Easy. |
+| App token rejected | Regenerate an app-level token with `connections:write`. |
+| New scopes do not work | Reinstall the app; changing the manifest does not update an existing installation by itself. |
+| Channel name does not resolve | Use the stable `C...` channel ID and confirm the app can see that channel. |
+| Slack stays disabled after a token change | Refresh status and report the exact account error. Do not restart the gateway as a routine repair. |
+
+## Advanced HTTP mode
+
+Easy's runtime also supports manual HTTP Events API mode with a bot token, signing secret, unique webhook path and public HTTPS endpoint. The guided setup does not configure it. Treat HTTP mode as deployment-dependent advanced setup, not an alternative step in the normal Socket Mode wizard.
+
+The generated manifest reserves `/openclaw`, but Easy's dedicated Slack slash-command handler is off by default. Only promise that command after `channels.slack.slashCommand.enabled` has been deliberately enabled.

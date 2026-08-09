@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import type { ResolvedSlackAccount } from "./accounts.js";
+import {
+  buildSlackSetupLines,
+  isSlackPluginAccountConfigured,
+  isSlackSetupAccountConfigured,
+} from "./shared.js";
+
+type SlackManifest = {
+  display_information?: {
+    name?: string;
+    description?: string;
+  };
+  features?: {
+    bot_user?: {
+      display_name?: string;
+    };
+    slash_commands?: Array<{
+      command?: string;
+      description?: string;
+    }>;
+    [key: string]: unknown;
+  };
+  oauth_config?: {
+    scopes?: {
+      bot?: string[];
+    };
+  };
+  settings?: {
+    socket_mode_enabled?: boolean;
+    token_rotation_enabled?: boolean;
+    event_subscriptions?: {
+      bot_events?: string[];
+    };
+  };
+};
+
+function readGeneratedManifest(botName?: string): SlackManifest {
+  const manifestJson =
+    botName === undefined ? buildSlackSetupLines().at(-1) : buildSlackSetupLines(botName).at(-1);
+  if (!manifestJson) {
+    throw new Error("Slack setup did not include a manifest");
+  }
+  return JSON.parse(manifestJson) as SlackManifest;
+}
+
+function slackAccount(config: Record<string, unknown>): ResolvedSlackAccount {
+  return {
+    accountId: "default",
+    enabled: true,
+    botTokenSource: "config",
+    appTokenSource: "config",
+    userTokenSource: "none",
+    config,
+  } as ResolvedSlackAccount;
+}
+
+describe("buildSlackSetupLines", () => {
+  it("uses Easy for the default and fallback app display name", () => {
+    for (const manifest of [readGeneratedManifest(), readGeneratedManifest("   ")]) {
+      expect(manifest.display_information?.name).toBe("Easy");
+      expect(manifest.display_information?.description).toBe("Slack connector for Easy");
+      expect(manifest.features?.bot_user?.display_name).toBe("Easy");
+      expect(manifest.features?.slash_commands).toContainEqual({
+        command: "/openclaw",
+        description: "Send a message to Easy",
+        should_escape: false,
+      });
+    }
+  });
+
+  it("guides users through Slack's current app creation choices", () => {
+    const guidance = buildSlackSetupLines().join("\n");
+
+    expect(guidance).toContain("AI agent");
+    expect(guidance).toContain("Starter app");
+    expect(guidance).toContain("From a manifest");
+    expect(guidance).toContain("Blank app");
+    expect(guidance).toContain("Select your workspace, choose JSON");
+    expect(guidance).toContain("paste the generated manifest");
+    expect(guidance).toContain("review it");
+    expect(guidance).toContain("connections:write");
+    expect(guidance).toContain("Reinstall to Workspace");
+    expect(guidance).toContain("Leave token rotation off");
+    expect(guidance).toContain("same Slack app and workspace");
+    expect(guidance).toContain("App Manifest");
+    expect(guidance).toContain("xapp-");
+    expect(guidance).toContain("xoxb-");
+  });
+
+  it("subscribes to the channel lifecycle events Easy handles", () => {
+    const manifest = readGeneratedManifest();
+
+    expect(manifest.settings?.event_subscriptions?.bot_events).toEqual(
+      expect.arrayContaining(["channel_created", "channel_id_changed", "channel_rename"]),
+    );
+  });
+
+  it("keeps Slack token rotation off because Easy uses static tokens", () => {
+    const manifest = readGeneratedManifest();
+
+    expect(manifest.settings?.socket_mode_enabled).toBe(true);
+    expect(manifest.settings?.token_rotation_enabled).toBe(false);
+  });
+
+  it("includes the scopes used by channel and direct-message flows", () => {
+    const botScopes = readGeneratedManifest().oauth_config?.scopes?.bot;
+
+    expect(botScopes).toEqual(
+      expect.arrayContaining([
+        "channels:read",
+        "groups:read",
+        "im:history",
+        "im:read",
+        "im:write",
+        "mpim:history",
+        "mpim:read",
+        "mpim:write",
+      ]),
+    );
+  });
+
+  it("does not add Slack Agent View features", () => {
+    const manifest = readGeneratedManifest();
+    const botScopes = manifest.oauth_config?.scopes?.bot ?? [];
+
+    expect(botScopes).not.toContain("assistant:write");
+    expect(manifest.features).not.toHaveProperty("agent_view");
+  });
+
+  it("recognises configured Socket Mode SecretRefs", () => {
+    const account = slackAccount({
+      botToken: { source: "vault", provider: "easy", id: "slack-bot" },
+      appToken: { source: "vault", provider: "easy", id: "slack-app" },
+    });
+
+    expect(isSlackPluginAccountConfigured(account)).toBe(true);
+    expect(isSlackSetupAccountConfigured(account)).toBe(true);
+  });
+
+  it("recognises configured HTTP mode without an app token", () => {
+    const account = slackAccount({
+      mode: "http",
+      botToken: { source: "vault", provider: "easy", id: "slack-bot" },
+      signingSecret: { source: "vault", provider: "easy", id: "slack-signing" },
+    });
+
+    expect(isSlackPluginAccountConfigured(account)).toBe(true);
+    expect(isSlackSetupAccountConfigured(account)).toBe(true);
+  });
+});

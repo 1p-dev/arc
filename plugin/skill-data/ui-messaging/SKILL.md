@@ -1,6 +1,6 @@
 ---
 name: ui-messaging
-description: "The Messaging page (/manage/messaging): every registered messaging and email connection, its live status, and connect, disconnect and test controls. The config-channels skill covers shared setup; email-connect and the channel-specific skills carry each connection's details."
+description: "The Messaging page (/manage/messaging): every registered messaging and email connection, live status, secure assistant-led setup, refresh and disconnect controls. The config-channels skill covers shared setup; slack-connect, email-connect and channel-specific skills carry each connection's details."
 parent: ui-manage
 metadata:
   openclaw:
@@ -10,12 +10,12 @@ disable-model-invocation: true
 
 # Messaging (/manage/messaging)
 
-A card for every registered messaging or email connection the assistant can use, with its live status and connect, disconnect and test controls. The list comes from the installed channel catalogue, so extension channels appear without this skill needing a fixed list. Talk to the operator about "which apps your assistant is reachable on", not channels and accounts, unless they go technical.
+A card for every registered messaging or email connection the assistant can use, with live status, secure assistant-led setup, refresh and disconnect controls. The list comes from the installed channel catalogue, so extension channels appear without this skill needing a fixed list. Talk to the operator about "which apps your assistant is reachable on", not channels and accounts, unless they go technical.
 
 ## Acting on this page
 
 - **Read status.** The page shows each channel's live connection state; report which channels are live and which need attention. The operator already sees the cards, so lead with what is wrong or missing.
-- **Set one up.** The `config-channels` skill carries shared setup. The `email-connect` skill owns email, and each chat or voice channel's own skill carries its specifics, including the `channel-telegram`, `channel-whatsapp`, `channel-webchat` and `channel-voice` skills. Walk the operator through it.
+- **Set one up.** The `config-channels` skill carries shared setup. Load `slack-connect` for Slack and `email-connect` for email. Other chat or voice channels use their own skills, including `channel-telegram`, `channel-whatsapp`, `channel-webchat` and `channel-voice`. Walk the operator through it.
 - **Disconnect** is the page's logout control.
 
 ## The boundary (partial coverage)
@@ -35,5 +35,6 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 ## Deep material
 
 - The `config-channels` skill -- the channels setup surface.
+- The `slack-connect` skill -- Slack app creation, manifest updates, tokens and repair.
 - The `email-connect` skill -- personal inboxes and send-only email services.
 - The `channel-telegram`, `channel-whatsapp`, `channel-webchat`, and `channel-voice` skills -- per-channel specifics and behaviour.

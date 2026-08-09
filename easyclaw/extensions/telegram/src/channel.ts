@@ -604,6 +604,7 @@ export const telegramPlugin = createChatChannelPlugin({
           webhookHost: account.config.webhookHost,
           webhookPort: account.config.webhookPort,
           webhookCertPath: account.config.webhookCertPath,
+          setStatus: (patch) => ctx.setStatus({ accountId: account.accountId, ...patch }),
         });
       },
       logoutAccount: async ({ accountId, cfg }) => {

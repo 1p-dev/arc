@@ -81,7 +81,7 @@ function managedStoppedAccount(lastError: string): Partial<ChannelAccountSnapsho
   };
 }
 
-function runningConnectedSlackAccount(
+function runningConnectedAccount(
   overrides: Partial<ChannelAccountSnapshot>,
 ): Partial<ChannelAccountSnapshot> {
   return {
@@ -93,13 +93,14 @@ function runningConnectedSlackAccount(
   };
 }
 
-function createSlackSnapshotManager(
+function createConnectedSnapshotManager(
+  channelId: ChannelId,
   account: Partial<ChannelAccountSnapshot>,
   overrides?: Partial<ChannelManager>,
 ): ChannelManager {
   return createSnapshotManager(
     {
-      slack: {
+      [channelId]: {
         default: account,
       },
     },
@@ -586,23 +587,25 @@ describe("channel-health-monitor", () => {
   describe("stale socket detection", () => {
     const STALE_THRESHOLD = 30 * 60_000;
 
-    it("restarts a channel with no events past the stale threshold", async () => {
+    it("restarts a channel with no transport activity past the stale threshold", async () => {
       const now = Date.now();
-      const manager = createSlackSnapshotManager(
-        runningConnectedSlackAccount({
+      const manager = createConnectedSnapshotManager(
+        "discord",
+        runningConnectedAccount({
           lastStartAt: now - STALE_THRESHOLD - 60_000,
-          lastEventAt: now - STALE_THRESHOLD - 30_000,
+          lastTransportActivityAt: now - STALE_THRESHOLD - 30_000,
         }),
       );
-      await expectRestartedChannel(manager, "slack");
+      await expectRestartedChannel(manager, "discord");
     });
 
-    it("skips channels with recent events", async () => {
+    it("skips channels with recent transport activity", async () => {
       const now = Date.now();
-      const manager = createSlackSnapshotManager(
-        runningConnectedSlackAccount({
+      const manager = createConnectedSnapshotManager(
+        "discord",
+        runningConnectedAccount({
           lastStartAt: now - STALE_THRESHOLD - 60_000,
-          lastEventAt: now - 5_000,
+          lastTransportActivityAt: now - 5_000,
         }),
       );
       await expectNoRestart(manager);
@@ -610,27 +613,41 @@ describe("channel-health-monitor", () => {
 
     it("skips channels still within the startup grace window for stale detection", async () => {
       const now = Date.now();
-      const manager = createSlackSnapshotManager(
-        runningConnectedSlackAccount({
+      const manager = createConnectedSnapshotManager(
+        "discord",
+        runningConnectedAccount({
           lastStartAt: now - 5_000,
-          lastEventAt: null,
+          lastTransportActivityAt: null,
         }),
       );
       await expectNoRestart(manager);
     });
 
-    it("restarts a channel that has seen no events since connect past the stale threshold", async () => {
+    it("restarts a channel with no transport activity since connect past the stale threshold", async () => {
       const now = Date.now();
-      const manager = createSlackSnapshotManager(
-        runningConnectedSlackAccount({
+      const manager = createConnectedSnapshotManager(
+        "discord",
+        runningConnectedAccount({
           lastStartAt: now - STALE_THRESHOLD - 60_000,
-          lastEventAt: now - STALE_THRESHOLD - 60_000,
+          lastTransportActivityAt: now - STALE_THRESHOLD - 60_000,
         }),
       );
-      await expectRestartedChannel(manager, "slack");
+      await expectRestartedChannel(manager, "discord");
     });
 
-    it("skips connected channels that do not report event liveness", async () => {
+    it("does not restart an idle Slack socket when app events are stale", async () => {
+      const now = Date.now();
+      const manager = createConnectedSnapshotManager(
+        "slack",
+        runningConnectedAccount({
+          lastStartAt: now - STALE_THRESHOLD - 60_000,
+          lastEventAt: now - STALE_THRESHOLD - 30_000,
+        }),
+      );
+      await expectNoRestart(manager);
+    });
+
+    it("skips connected channels that do not report transport liveness", async () => {
       const now = Date.now();
       const manager = createSnapshotManager({
         telegram: {
@@ -640,7 +657,7 @@ describe("channel-health-monitor", () => {
             enabled: true,
             configured: true,
             lastStartAt: now - STALE_THRESHOLD - 60_000,
-            lastEventAt: null,
+            lastTransportActivityAt: null,
           },
         },
       });
@@ -650,17 +667,18 @@ describe("channel-health-monitor", () => {
     it("respects custom staleEventThresholdMs", async () => {
       const customThreshold = 10 * 60_000;
       const now = Date.now();
-      const manager = createSlackSnapshotManager(
-        runningConnectedSlackAccount({
+      const manager = createConnectedSnapshotManager(
+        "discord",
+        runningConnectedAccount({
           lastStartAt: now - customThreshold - 60_000,
-          lastEventAt: now - customThreshold - 30_000,
+          lastTransportActivityAt: now - customThreshold - 30_000,
         }),
       );
       const monitor = await startAndRunCheck(manager, {
         staleEventThresholdMs: customThreshold,
       });
-      expect(manager.stopChannel).toHaveBeenCalledWith("slack", "default");
-      expect(manager.startChannel).toHaveBeenCalledWith("slack", "default");
+      expect(manager.stopChannel).toHaveBeenCalledWith("discord", "default");
+      expect(manager.startChannel).toHaveBeenCalledWith("discord", "default");
       monitor.stop();
     });
   });

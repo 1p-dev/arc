@@ -5,11 +5,7 @@ import {
   createScopedChannelConfigAdapter,
 } from "openclaw/plugin-sdk/channel-config-helpers";
 import { createChannelPluginBase } from "openclaw/plugin-sdk/core";
-import {
-  formatDocsLink,
-  hasConfiguredSecretInput,
-  patchChannelConfigForAccount,
-} from "openclaw/plugin-sdk/setup";
+import { hasConfiguredSecretInput, patchChannelConfigForAccount } from "openclaw/plugin-sdk/setup";
 import { inspectSlackAccount } from "./account-inspect.js";
 import {
   listSlackAccountIds,
@@ -29,11 +25,11 @@ import {
 export const SLACK_CHANNEL = "slack" as const;
 
 function buildSlackManifest(botName: string) {
-  const safeName = botName.trim() || "OpenClaw";
+  const safeName = botName.trim() || "Easy";
   const manifest = {
     display_information: {
       name: safeName,
-      description: `${safeName} connector for OpenClaw`,
+      description: "Slack connector for Easy",
     },
     features: {
       bot_user: {
@@ -47,7 +43,7 @@ function buildSlackManifest(botName: string) {
       slash_commands: [
         {
           command: "/openclaw",
-          description: "Send a message to OpenClaw",
+          description: "Send a message to Easy",
           should_escape: false,
         },
       ],
@@ -59,8 +55,13 @@ function buildSlackManifest(botName: string) {
           "channels:history",
           "channels:read",
           "groups:history",
+          "groups:read",
           "im:history",
+          "im:read",
+          "im:write",
           "mpim:history",
+          "mpim:read",
+          "mpim:write",
           "users:read",
           "app_mentions:read",
           "reactions:read",
@@ -76,9 +77,13 @@ function buildSlackManifest(botName: string) {
     },
     settings: {
       socket_mode_enabled: true,
+      token_rotation_enabled: false,
       event_subscriptions: {
         bot_events: [
           "app_mention",
+          "channel_created",
+          "channel_id_changed",
+          "channel_rename",
           "message.channels",
           "message.groups",
           "message.im",
@@ -87,7 +92,6 @@ function buildSlackManifest(botName: string) {
           "reaction_removed",
           "member_joined_channel",
           "member_left_channel",
-          "channel_rename",
           "pin_added",
           "pin_removed",
         ],
@@ -97,15 +101,17 @@ function buildSlackManifest(botName: string) {
   return JSON.stringify(manifest, null, 2);
 }
 
-export function buildSlackSetupLines(botName = "OpenClaw"): string[] {
+export function buildSlackSetupLines(botName = "Easy"): string[] {
   return [
-    "1) Slack API -> Create App -> From scratch or From manifest (with the JSON below)",
-    "2) Add Socket Mode + enable it to get the app-level token (xapp-...)",
-    "3) Install App to workspace to get the xoxb- bot token",
-    "4) Enable Event Subscriptions (socket) for message events",
-    "5) App Home -> enable the Messages tab for DMs",
-    "Tip: set SLACK_BOT_TOKEN + SLACK_APP_TOKEN in your env.",
-    `Docs: ${formatDocsLink("/slack", "slack")}`,
+    "Slack may offer AI agent, Starter app, From a manifest, or Blank app.",
+    "Choose From a manifest. Easy supplies the complete JSON; the templates are not used, and Blank app means configuring the same settings manually.",
+    "1) Select your workspace, choose JSON, paste the generated manifest, select Next, review it, then select Create.",
+    "2) In Basic Information -> App-Level Tokens, select Generate Token and Scopes. Name it Easy Socket Mode, add connections:write, select Generate, then copy the xapp- token.",
+    "3) In OAuth & Permissions, select Install to Workspace (or Reinstall to Workspace after a scope change), then select Allow. Copy the xoxb- Bot User OAuth Token.",
+    "4) Leave token rotation off. Return to Easy and enter both tokens. Treat them as passwords.",
+    "The xapp- and xoxb- tokens must come from the same Slack app and workspace.",
+    "Existing app: open App Manifest, replace it with the generated JSON, save the changes, then reinstall the app so new events and scopes apply.",
+    "Slack manifest guide: https://docs.slack.dev/app-manifests/configuring-apps-with-app-manifests/",
     "",
     "Manifest (JSON):",
     buildSlackManifest(botName),
@@ -128,22 +134,19 @@ export function setSlackChannelAllowlist(
 
 export function isSlackPluginAccountConfigured(account: ResolvedSlackAccount): boolean {
   const mode = account.config.mode ?? "socket";
-  const hasBotToken = Boolean(account.botToken?.trim());
+  const hasBotToken =
+    Boolean(account.botToken?.trim()) || hasConfiguredSecretInput(account.config.botToken);
   if (!hasBotToken) {
     return false;
   }
   if (mode === "http") {
-    return Boolean(account.config.signingSecret?.trim());
+    return hasConfiguredSecretInput(account.config.signingSecret);
   }
-  return Boolean(account.appToken?.trim());
+  return Boolean(account.appToken?.trim()) || hasConfiguredSecretInput(account.config.appToken);
 }
 
 export function isSlackSetupAccountConfigured(account: ResolvedSlackAccount): boolean {
-  const hasConfiguredBotToken =
-    Boolean(account.botToken?.trim()) || hasConfiguredSecretInput(account.config.botToken);
-  const hasConfiguredAppToken =
-    Boolean(account.appToken?.trim()) || hasConfiguredSecretInput(account.config.appToken);
-  return hasConfiguredBotToken && hasConfiguredAppToken;
+  return isSlackPluginAccountConfigured(account);
 }
 
 export const slackConfigAdapter = createScopedChannelConfigAdapter<ResolvedSlackAccount>({
