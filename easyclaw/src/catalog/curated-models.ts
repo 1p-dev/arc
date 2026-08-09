@@ -572,34 +572,6 @@ const ANTHROPIC: CuratedModel[] = [
     },
   },
   {
-    id: "claude-sonnet-4-6",
-    name: "Claude Sonnet 4.6",
-    provider: "anthropic",
-    tokenizerFamily: ANTHROPIC_TOKENIZER_PRE_4_7,
-    api: "anthropic-messages",
-    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 },
-    contextWindow: 1_000_000,
-    maxTokens: 64_000,
-    releasedAt: "2026-02-17",
-    tokenUsage: "average",
-    tagline: "Flagship-class quality at mid-tier cost",
-    description:
-      "Sonnet 4.6 (17 Feb 2026): matches older Opus-class quality on long-horizon coding, with a big computer-use jump (72.5% OSWorld-Verified). 1M-token context, priced from $3/$15. Often preferred over the previous Opus.",
-    // Strong long-horizon coder and reasoner — graded for both capability
-    // routes (coder + researcher worker domains). Agentic, mid-tier cost.
-    capabilities: { coding: "native", reasoning: "native" },
-    // 4.6 generation: adaptive off-unless-set; effort tops at "max", no xhigh.
-    effort: {
-      levels: ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
-      native: "off",
-      default: "medium",
-      adaptive: true,
-    },
-  },
-  {
     id: "claude-haiku-4-5-20251001",
     name: "Claude Haiku 4.5",
     provider: "anthropic",
@@ -2290,6 +2262,38 @@ export function harnessModelIdFor(harness: string, modelRef: string): string {
 // To RE-ENABLE a model: move its row from here back into its provider array
 // above (anthropic/openai/...) -- that single move restores it everywhere.
 const DISABLED: CuratedModel[] = [
+  // PULLED 2026-08-09 (operator decision): Sonnet 4.6 is superseded by
+  // Sonnet 5 and is no longer suitable for complex work. Keep the full row
+  // here so it remains a reversible catalogue decision, not a provider
+  // withdrawal.
+  {
+    id: "claude-sonnet-4-6",
+    name: "Claude Sonnet 4.6",
+    provider: "anthropic",
+    tokenizerFamily: ANTHROPIC_TOKENIZER_PRE_4_7,
+    api: "anthropic-messages",
+    params: { cache_control: { type: "ephemeral", ttl: "1h" } },
+    reasoning: true,
+    input: ["text", "image", "document"],
+    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 },
+    contextWindow: 1_000_000,
+    maxTokens: 64_000,
+    releasedAt: "2026-02-17",
+    tokenUsage: "average",
+    tagline: "Flagship-class quality at mid-tier cost",
+    description:
+      "Sonnet 4.6 (17 Feb 2026): matches older Opus-class quality on long-horizon coding, with a big computer-use jump (72.5% OSWorld-Verified). 1M-token context, priced from $3/$15. Often preferred over the previous Opus.",
+    // Strong long-horizon coder and reasoner — graded for both capability
+    // routes (coder + researcher worker domains). Agentic, mid-tier cost.
+    capabilities: { coding: "native", reasoning: "native" },
+    // 4.6 generation: adaptive off-unless-set; effort tops at "max", no xhigh.
+    effort: {
+      levels: ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
+      native: "off",
+      default: "medium",
+      adaptive: true,
+    },
+  },
   // PULLED 2026-07-05 (effort-control research): "gpt-5.3" is not a real API
   // model id — the Responses API 404s it. GPT-5.3 shipped as gpt-5.3-chat-latest
   // (non-reasoning, deprecated, SHUTDOWN 2026-08-10, replacement gpt-5.5) and
@@ -2367,7 +2371,7 @@ function findCuratedRow(provider: string, id: string): CuratedModel | undefined 
 
 /**
  * Like findCuratedRow, but a dated snapshot id also resolves to its catalogue
- * row (`claude-sonnet-4-6-20260217` -> `claude-sonnet-4-6`). The longest
+ * row (`claude-sonnet-5-20260630` -> `claude-sonnet-5`). The longest
  * matching row id wins so a base row cannot shadow a suffixed variant.
  */
 function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undefined {

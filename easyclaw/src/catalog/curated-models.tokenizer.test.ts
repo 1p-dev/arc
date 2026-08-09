@@ -34,7 +34,6 @@ describe("tokenizer family catalogue invariants", () => {
     expect(familyOf("claude-fable-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
     expect(familyOf("claude-opus-4-8")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
     expect(familyOf("claude-sonnet-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
-    expect(familyOf("claude-sonnet-4-6")).toBe(ANTHROPIC_TOKENIZER_PRE_4_7);
     expect(familyOf("claude-haiku-4-5-20251001")).toBe(ANTHROPIC_TOKENIZER_PRE_4_7);
   });
 
@@ -44,12 +43,10 @@ describe("tokenizer family catalogue invariants", () => {
     const sonnet5 = { provider: "anthropic", id: "claude-sonnet-5" };
     const haiku45 = { provider: "anthropic", id: "claude-haiku-4-5-20251001" };
     const opus5 = { provider: "anthropic", id: "claude-opus-5" };
-    const sonnet46 = { provider: "anthropic", id: "claude-sonnet-4-6" };
 
     expect(sharesTokenizerFamily(sonnet5, haiku45)).toBe(false);
-    expect(sharesTokenizerFamily(opus5, sonnet46)).toBe(false);
+    expect(sharesTokenizerFamily(opus5, haiku45)).toBe(false);
     expect(sharesTokenizerFamily(sonnet5, opus5)).toBe(true);
-    expect(sharesTokenizerFamily(haiku45, sonnet46)).toBe(true);
   });
 
   it("falls back to the provider id, so unknown rows share with nothing foreign", () => {

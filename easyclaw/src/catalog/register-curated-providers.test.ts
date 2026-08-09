@@ -5,7 +5,12 @@ import type { Provider } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { upsertAuthProfile } from "../agents/auth-profiles.js";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
-import { CURATED, recommendedModelForProvider, toModelEntry } from "./curated-models.js";
+import {
+  CURATED,
+  DISABLED_MODEL_IDS,
+  recommendedModelForProvider,
+  toModelEntry,
+} from "./curated-models.js";
 import { registerCuratedProviders } from "./register-curated-providers.js";
 
 // Stage 2 acceptance: curated model ids resolve via the per-run ModelRegistry
@@ -61,14 +66,15 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     expect(terra?.reasoning).toBe(true);
   });
 
-  it("uses Claude Opus 5 as the Anthropic flagship and omits superseded Opus rows", () => {
+  it("uses Claude Opus 5 as the Anthropic flagship and omits deprecated Claude rows", () => {
     const anthropicIds = CURATED.anthropic.map((model) => model.id);
     const opus = CURATED.anthropic.find((model) => model.id === "claude-opus-5");
 
     expect(recommendedModelForProvider("anthropic")).toBe("claude-opus-5");
     expect(anthropicIds).not.toEqual(
-      expect.arrayContaining(["claude-opus-4-6", "claude-opus-4-7"]),
+      expect.arrayContaining(["claude-opus-4-6", "claude-opus-4-7", "claude-sonnet-4-6"]),
     );
+    expect(DISABLED_MODEL_IDS).toContain("anthropic/claude-sonnet-4-6");
     expect(opus).toMatchObject({
       contextWindow: 1_000_000,
       maxTokens: 128_000,

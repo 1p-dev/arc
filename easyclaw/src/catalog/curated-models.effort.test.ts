@@ -100,9 +100,9 @@ describe("EffortSpec catalogue invariants", () => {
 
 describe("effortSpecForModel lookup", () => {
   it("resolves dated snapshot ids to their catalogue row", () => {
-    const spec = effortSpecForModel({ provider: "anthropic", id: "claude-sonnet-4-6-20260217" });
+    const spec = effortSpecForModel({ provider: "anthropic", id: "claude-sonnet-5-20260630" });
     expect(spec.levels).toContain("max");
-    expect(spec.levels).not.toContain("xhigh"); // 4.6 generation has max, not xhigh
+    expect(spec.levels).toContain("xhigh");
   });
 
   it("resolves a dated suffix against the full variant id", () => {
