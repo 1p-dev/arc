@@ -126,6 +126,7 @@ const { App, HTTPReceiver } = resolveSlackBoltInterop({
 
 const SLACK_WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
 const SLACK_WEBHOOK_BODY_TIMEOUT_MS = 30_000;
+const DEFAULT_SLACK_TYPING_REACTION = "hourglass_flowing_sand";
 
 type SlackUnhandledAuthLog = (message: string) => void;
 
@@ -395,7 +396,7 @@ async function monitorSlackAccount(opts: MonitorSlackOpts, runtime: RuntimeEnv) 
     fallbackLimit: SLACK_TEXT_LIMIT,
   });
   const ackReactionScope = cfg.messages?.ackReactionScope ?? "group-mentions";
-  const typingReaction = slackCfg.typingReaction?.trim() ?? "";
+  const typingReaction = slackCfg.typingReaction?.trim() ?? DEFAULT_SLACK_TYPING_REACTION;
   const mediaMaxBytes = (opts.mediaMaxMb ?? slackCfg.mediaMaxMb ?? 20) * 1024 * 1024;
   const removeAckAfterReply = cfg.messages?.removeAckAfterReply ?? false;
 

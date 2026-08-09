@@ -17,6 +17,9 @@ export function registerSlackReactionEvents(params: {
       if (!item || item.type !== "message") {
         return;
       }
+      if (ctx.botUserId && event.user === ctx.botUserId) {
+        return;
+      }
       trackEvent?.();
 
       const ingressContext = await authorizeAndResolveSlackSystemEventContext({

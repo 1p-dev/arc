@@ -147,6 +147,24 @@ describe("registerSlackReactionEvents", () => {
     expect(trackEvent).not.toHaveBeenCalled();
   });
 
+  it.each(["added", "removed"] as const)(
+    "ignores the Slack bot's own reactions when %s",
+    async (handler) => {
+      const trackEvent = vi.fn();
+      await executeReactionCase({
+        handler,
+        trackEvent,
+        event: {
+          ...buildReactionEvent({ user: "UBOT" }),
+          type: handler === "added" ? "reaction_added" : "reaction_removed",
+        },
+      });
+
+      expect(trackEvent).not.toHaveBeenCalled();
+      expect(reactionQueueMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("tracks accepted message reactions", async () => {
     const trackEvent = vi.fn();
     await executeReactionCase({ trackEvent });

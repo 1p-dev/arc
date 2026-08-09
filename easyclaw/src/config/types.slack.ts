@@ -197,7 +197,10 @@ export type SlackAccountConfig = {
    * Slack uses shortcodes (e.g., "eyes") rather than unicode emoji.
    */
   ackReaction?: string;
-  /** Reaction emoji added while processing a reply (e.g. "hourglass_flowing_sand"). Removed when done. Useful as a typing indicator fallback when assistant mode is not enabled. */
+  /**
+   * Reaction emoji added while processing a reply and removed when done.
+   * Defaults to "hourglass_flowing_sand". Set to an empty string to disable.
+   */
   typingReaction?: string;
 };
 

@@ -129,3 +129,28 @@ describe("resolveSlackAccount allowFrom precedence", () => {
     expect(resolved.appTokenSource).toBe("none");
   });
 });
+
+describe("resolveSlackAccount typingReaction precedence", () => {
+  it("inherits the top-level reaction and preserves an account-level opt-out", () => {
+    const cfg = {
+      channels: {
+        slack: {
+          typingReaction: "hourglass_flowing_sand",
+          accounts: {
+            work: { botToken: "xoxb-work", appToken: "xapp-work" },
+            quiet: {
+              botToken: "xoxb-quiet",
+              appToken: "xapp-quiet",
+              typingReaction: "",
+            },
+          },
+        },
+      },
+    };
+
+    expect(resolveSlackAccount({ cfg, accountId: "work" }).config.typingReaction).toBe(
+      "hourglass_flowing_sand",
+    );
+    expect(resolveSlackAccount({ cfg, accountId: "quiet" }).config.typingReaction).toBe("");
+  });
+});

@@ -18,7 +18,8 @@ let CURRENT_MESSAGE_MARKER: typeof import("../../../src/auto-reply/reply/mention
 let monitorSlackProvider: typeof import("./monitor.js").monitorSlackProvider;
 
 const slackTestState = getSlackTestState();
-const { sendMock, replyMock, reactMock, upsertPairingRequestMock } = slackTestState;
+const { sendMock, replyMock, reactMock, removeReactionMock, upsertPairingRequestMock } =
+  slackTestState;
 
 beforeEach(() => {
   vi.resetModules();
@@ -58,7 +59,10 @@ describe("monitorSlackProvider tool results", () => {
     return { ...baseSlackMessageEvent, ...overrides };
   }
 
-  function setDirectMessageReplyMode(replyToMode: "off" | "all" | "first") {
+  function setDirectMessageReplyMode(
+    replyToMode: "off" | "all" | "first",
+    typingReaction?: string,
+  ) {
     slackTestState.config = {
       messages: {
         responsePrefix: "PFX",
@@ -69,6 +73,7 @@ describe("monitorSlackProvider tool results", () => {
         slack: {
           dm: { enabled: true, policy: "open", allowFrom: ["*"] },
           replyToMode,
+          ...(typingReaction === undefined ? {} : { typingReaction }),
         },
       },
     };
@@ -372,7 +377,7 @@ describe("monitorSlackProvider tool results", () => {
     expect(capturedCtx[1]?.Body).not.toContain("thread-a-two");
   });
 
-  it("updates assistant thread status when replies start", async () => {
+  it("updates assistant thread status and uses the default typing reaction", async () => {
     replyMock.mockImplementation(async (...args: unknown[]) => {
       const opts = (args[1] ?? {}) as { onReplyStart?: () => Promise<void> | void };
       await opts?.onReplyStart?.();
@@ -401,6 +406,32 @@ describe("monitorSlackProvider tool results", () => {
       thread_ts: "123",
       status: "",
     });
+    expect(reactMock).toHaveBeenCalledWith({
+      channel: "C1",
+      timestamp: "123",
+      name: "hourglass_flowing_sand",
+    });
+    expect(removeReactionMock).toHaveBeenCalledWith({
+      channel: "C1",
+      timestamp: "123",
+      name: "hourglass_flowing_sand",
+    });
+  });
+
+  it("allows the typing reaction to be disabled explicitly", async () => {
+    replyMock.mockImplementation(async (...args: unknown[]) => {
+      const opts = (args[1] ?? {}) as { onReplyStart?: () => Promise<void> | void };
+      await opts?.onReplyStart?.();
+      return { text: "final reply" };
+    });
+
+    setDirectMessageReplyMode("all", "");
+    await runSlackMessageOnce(monitorSlackProvider, {
+      event: makeSlackMessageEvent(),
+    });
+
+    expect(reactMock).not.toHaveBeenCalled();
+    expect(removeReactionMock).not.toHaveBeenCalled();
   });
 
   async function expectMentionPatternMessageAccepted(text: string): Promise<void> {
