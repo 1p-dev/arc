@@ -494,6 +494,7 @@ function ChatArtifactWorkspaceView({
 
   useEffect(() => {
     if (readOnly || !sessionKey) return;
+    const previewReopenToastId = `preview-reopen:${sessionKey}`;
     let cancelled = false;
     api.getSessionIndexEntry(sessionKey).then((entry) => {
       if (cancelled) return;
@@ -535,7 +536,7 @@ function ChatArtifactWorkspaceView({
       toast("This session had a preview open", {
         // Stable per-session id so a re-fire (effect re-run / remount) REPLACES
         // the toast instead of stacking duplicates.
-        id: `preview-reopen:${sessionKey}`,
+        id: previewReopenToastId,
         description: "Re-open it in the wide preview pane?",
         // Persist until the operator acts (Re-open / Dismiss); don't auto-close.
         duration: Infinity,
@@ -552,7 +553,10 @@ function ChatArtifactWorkspaceView({
         },
       });
     }).catch(() => {});
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      toast.dismiss(previewReopenToastId);
+    };
   }, [sessionKey, api, readOnly]);
 
   // Persist the wide preview the operator currently has open onto the session
