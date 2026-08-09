@@ -1,6 +1,6 @@
 ---
 name: easy-agents
-description: "The team: which agents ship out of the box, how to forge new ones, how tool profiles and sandboxing work, and how cron jobs keep agents on schedule."
+description: "Easy's agents: which trusted internal agents ship out of the box, how to forge new workers or standalone sandboxed agents, how tool profiles and sandboxing work, and how cron jobs keep agents on schedule."
 metadata:
   openclaw:
     emoji: "🤖"
@@ -9,11 +9,11 @@ disable-model-invocation: true
 
 # Agents
 
-Easy runs a team of named agents. The operator chats with any of them. Each agent has a role, a personality, a workspace, a set of strengths, and a tool profile that controls what they can and cannot do.
+Easy runs named agents. Trusted internal agents can form teams and work through the coordinator. Sandboxed customer-facing agents are standalone and receive users through their own chats or connected channels. Each agent has a role, a workspace and a deliberately bounded tool surface.
 
 ## The default team
 
-This table is the shipped default. Operators can define their own live team structure — an org chart with rosters, managers, and sub-teams — as a shared `team-skill` maintained via the `team-management` skill. When a `team-skill` exists, **it** is the authoritative roster; the table below is just what ships.
+This table is the shipped default for trusted internal agents. Operators can define their own live internal team structure, with an org chart, rosters, managers and sub-teams, as a shared `team-skill` maintained via the `team-management` skill. When a `team-skill` exists, **it** is the authoritative internal roster; sandboxed agents never join it.
 
 | Agent | Role | Good at |
 |-------|------|---------|
@@ -43,9 +43,9 @@ New agents can be created at runtime with the `agent_create` tool (the Agent For
 - A fresh workspace bootstrapped from a worker template
 - A tool profile + allow list + deny list
 - A security group for shared credentials
-- An entry in the agent list the coordinator can delegate to
+- For an internal worker, an entry in the agent list the coordinator can delegate to. A sandboxed agent stays outside delegation and team chat.
 
-Main and the coordinator can forge agents. Use this when the user asks for a focused assistant ("make me a customer-support agent that knows our refund policy", "spin up a daily briefing agent") rather than stretching an existing agent outside its strengths.
+Main and the coordinator can forge agents. Use this when the user asks for a focused assistant ("make me a customer-support agent that knows our refund policy", "spin up a daily briefing agent") rather than stretching an existing agent outside its strengths. Customer-facing agents follow the standalone sandbox path; internal specialists follow the worker path.
 
 The new agent and its workspace inherit the current chat's project. To place them elsewhere, call `project_list`, then pass that project's id or exact name as `project_id` to `agent_forge` or `agent_create`.
 
@@ -75,11 +75,11 @@ Tool access is enforced at the profile level, plus deny lists for sensitive tool
    binds automatically. Sandboxed and passthrough agents have no vault surface.
    Agents never share or read a legacy credential document.
 
-When forging a sandboxed agent (e.g. a customer-facing assistant that must not see billing secrets), put them in their own security group, deny the tools they shouldn't have, and keep their workspace isolated. Read `sandboxed-agent` and `nano-agent-security` skills for the full ruleset.
+When forging a sandboxed agent, its exclusive jail allow-list, isolated workspace and owner-authored `sandbox_*` tools define the boundary. Do not put it in a team, job or coordinator delegation path. Load `sandboxed-agent-explain` for the plain-language capability model and `sandboxed-agent` for the design and maintenance rules.
 
 ## Agent capability matching
 
-When the coordinator delegates a task, it matches the task to an agent based on the agent's **strengths** text (written in their profile). Positive matching only — there are no anti-patterns. If you want an agent to be chosen for a kind of work, say so in their strengths.
+When the coordinator delegates a task, it matches the task to a trusted internal agent based on the agent's **strengths** text (written in their profile). Positive matching only; there are no anti-patterns. Sandboxed agents are never candidates. If you want an internal agent to be chosen for a kind of work, say so in its strengths.
 
 ## Agent memory
 
@@ -136,7 +136,7 @@ Full cron rules, schedule syntax, and guardrails live in the `cron-scheduling` s
 
 - **Persona-driven workflows.** Route writing through Mia, review through Iris, visual polish through Zoe. Each agent builds memory about what the user tends to prefer.
 - **Focused sub-agents.** Forge a *GitHub triage* agent whose profile only includes `github` tools + a triage skill. Point the coordinator at it for the relevant work.
-- **Isolated customer assistants.** Put a customer-facing agent in its own security group with a tight deny list. Safe to hand a link to a user.
+- **Isolated customer assistants.** Forge a standalone sandboxed agent with owner-written knowledge, a customer channel and only the narrow `sandbox_*` actions it needs. Never route coordinator work to it.
 - **Scheduled nudges.** Use a cron job with main-session injection to have the main agent remind itself to check long-running jobs.
 - **Operator-only coordination.** Keep the coordinator scoped to messaging + orchestration so it can never accidentally run a file write itself.
 
@@ -148,5 +148,6 @@ Full cron rules, schedule syntax, and guardrails live in the `cron-scheduling` s
 - `easy-skills-prompts` — how to add new skills to an agent
 - `easy-memory-search` — the full memory model (memory systems, save_memory, context_search, engram, sleep)
 - `memory-system` — the create router for new memory systems (loaded after agent_create per create-agent Step 5.5)
+- `sandboxed-agent-explain`: plain-language sandbox capabilities and boundaries
 - `sandboxed-agent` / `nano-agent-security` — sandboxing ruleset
 - `cron-scheduling` — cron expression rules and delivery guardrails

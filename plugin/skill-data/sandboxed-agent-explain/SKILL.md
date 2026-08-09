@@ -1,0 +1,37 @@
+---
+name: sandboxed-agent-explain
+parent: sandboxed-agent
+description: "Plain-language explanation of what Easy sandboxed agents are, what information they can use, which actions they can take, and why they do not join teams or jobs. Load when an operator asks what a sandboxed, jailed, customer-facing or public agent can or cannot do, how it differs from a worker, or whether it can access data, tools, channels or other agents."
+tier: deferred
+tags: [sandbox, agents, customer-facing, capabilities, explanation]
+metadata:
+  openclaw:
+    emoji: "🔒"
+disable-model-invocation: true
+---
+
+# Sandboxed agents in plain language
+
+A sandboxed agent is a standalone customer-facing specialist with one narrow job. People normally reach it through web chat or a connected channel such as Telegram, WhatsApp or email. It is designed to handle untrusted customer messages without exposing the owner's wider system.
+
+## What it can know
+
+It can read its owner-written role, instructions and knowledge, search its own workspace, and read memory systems or workspaces that the owner explicitly grants. Those grants are deliberate and read-only. It does not have a general view of Easy or the owner's internal data.
+
+This means 'it has no data unless a tool is built' is not accurate. It can already use its own knowledge and explicitly granted reference material. A tool is needed when it must read from or act on an external system that has not been provided as safe reference material.
+
+## What it can do
+
+It can answer users from the information it is allowed to read, ask the user for missing details, notify the human operator, keep a conversation TODO and record write-only suggestions for its owner to review.
+
+Reads from or actions in external business systems require a narrow owner-authored `sandbox_*` tool built and assigned for that exact purpose. Credentials stay outside the sandbox, fixed inputs and destinations limit the action, and only approved response fields return to the agent.
+
+## What it cannot do
+
+It has no shell, Vault access, general web or internal search, global skill catalogue, arbitrary file-writing, self-editing or agent-spawning access. It cannot widen its own permissions or install a new capability.
+
+It is not a worker, coordinator or teammate. Never place it in a team roster, job, delegation chain or team-chat thread. Use a trusted internal worker or coordinator for administrative, open-ended or multi-agent work.
+
+## The useful mental model
+
+Treat it like a public-facing specialist with an owner-written handbook, explicitly shared reference shelves and a small set of pre-approved forms. It can serve customers within that boundary. Anything broader goes back to the owner.

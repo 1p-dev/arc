@@ -533,8 +533,9 @@ export function arePromptCataloguesHidden(): boolean {
  * their list is unreachable, not deferred.
  */
 export const TOOLS_DISCOVERY_KERNEL = [
-  // Every agent must be able to answer an incoming teammate message without
-  // loading another tool first.
+  // Every trusted team-chat participant must be able to answer an incoming
+  // teammate message without loading another tool first. Jailed agents use
+  // TOOLS_JAILED_KERNEL and never receive team chat.
   "teammate",
   // The one search primitive in the kernel: a unified Fold + FTS + skills +
   // flows + tools fan-out, so skill and tool discovery both start here.

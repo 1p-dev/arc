@@ -74,6 +74,7 @@ describe("job teammate delivery", () => {
       message: "Status\n\nPlease review",
       jobId: "job-1",
       taskId: "task-1",
+      idempotencyKey: "legacy-teammate-message:message-1",
     });
     expect(JSON.parse(result.content[0]?.text ?? "{}")).toMatchObject({
       status: "accepted",
@@ -126,7 +127,7 @@ describe("job teammate delivery", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("keeps broadcasts as non-waking next-turn posts", async () => {
+  it("wakes broadcast recipients through canonical team-chat sends", async () => {
     const post = vi
       .fn()
       .mockImplementation(async ({ targetSessionKey }) => ({
@@ -148,17 +149,17 @@ describe("job teammate delivery", () => {
     expect(post).toHaveBeenCalledWith(
       expect.objectContaining({
         targetSessionKey: "agent:worker:job-1",
-        idempotencyKey: "mailbox:broadcast-1:worker",
+        idempotencyKey: "legacy-teammate-broadcast:broadcast-1:worker",
       }),
     );
     expect(JSON.parse(result.content[0]?.text ?? "{}")).toMatchObject({
       recipients: 3,
       posted: 3,
-      deliveryMode: "next-turn",
+      deliveryMode: "wake",
     });
     expect(JSON.parse(result.content[0]?.text ?? "{}")).not.toHaveProperty("teamChatMessages");
     expect(result.details).toMatchObject({
-      deliveryMode: "next-turn",
+      deliveryMode: "wake",
       teamChatMessages: [
         { message: "Shared update" },
         { message: "Shared update" },

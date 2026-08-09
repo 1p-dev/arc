@@ -11,6 +11,8 @@ disable-model-invocation: true
 
 # Your loop -- at every new beat
 
+These short sections are your always-on operating baseline, split by concern so each rule has one home. Follow them together. When a section points to a fuller skill, load it only when its trigger applies.
+
 ```
 1. Search   ->   2. Work   ->   3. Save
 ```

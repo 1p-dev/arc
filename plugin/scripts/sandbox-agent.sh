@@ -764,37 +764,293 @@ cmd_admin_disable() {
 # ── check ────────────────────────────────────────────────────────────
 
 _issue() {
-  printf '{"severity":"%s","type":"%s","resource":"%s","problem":"%s","fixable":%s}' \
-    "$1" "$2" "$3" "$4" "$5"
+  python3 - "$1" "$2" "$3" "$4" "$5" <<'PY'
+import json
+import sys
+
+severity, issue_type, resource, problem, fixable = sys.argv[1:6]
+print(json.dumps({
+    "severity": severity,
+    "type": issue_type,
+    "resource": resource,
+    "problem": problem,
+    "fixable": fixable == "true",
+}, separators=(",", ":")))
+PY
 }
 
-# Effective sandbox backend for an agent: per-agent file first
-# (<cfg-dir>/agents/<id>/agent.json -> agent.sandbox.backend), then any inline
-# agents.list entry, then the global sandbox.backend default. Echoes the backend
-# string ("ssh" / "docker" / "local" / ...) or "" when none is configured. The
-# per-agent identity key is exclusively an ssh-backend artifact, so callers gate
-# the identity-file check on this returning "ssh".
-agent_sandbox_backend() {
-  local cfg="$1" agent_id="$2"
-  [ -n "$cfg" ] && [ -f "$cfg" ] || { echo ""; return; }
-  local agent_file; agent_file="$(dirname "$cfg")/agents/$agent_id/agent.json"
-  python3 - "$agent_file" "$cfg" "$agent_id" <<'PY' 2>/dev/null || echo ""
-import json,sys
-af,gf,aid=sys.argv[1],sys.argv[2],sys.argv[3]
-def load(p):
-    try: return json.load(open(p))
-    except Exception: return None
-d=load(af)
-if d:
-    a=d.get("agent") or d
-    b=(a.get("sandbox") or {}).get("backend")
-    if b: print(b); sys.exit()
-g=load(gf) or {}
-for a in ((g.get("agents") or {}).get("list") or []):
-    if a.get("id")==aid:
-        b=(a.get("sandbox") or {}).get("backend")
-        if b: print(b); sys.exit()
-print((g.get("sandbox") or {}).get("backend") or "")
+# Resolve one agent's effective SSH identity requirement as JSON. Agent files
+# live under the canonical state root, which may differ from dirname(cfg) when
+# the gateway-home config is a symlink into /data/state. Status is one of
+# required, skip, or config.
+agent_sandbox_identity_status() {
+  local cfg="$1" agent_id="$2" fallback_key_dir="$3" gateway_home="$4"
+  python3 - "$cfg" "$agent_id" "${OPENCLAW_STATE_DIR:-}" "$fallback_key_dir" "$gateway_home" 2>/dev/null <<'PY' \
+    || printf '%s\n' '{"status":"config","value":"unable to inspect sandbox configuration"}'
+import json
+import re
+import sys
+from pathlib import Path
+
+config_path, agent_id, state_override, fallback_key_dir, gateway_home = sys.argv[1:6]
+
+AGENT_KEYS = {
+    "id", "default", "name", "workspace", "agentDir", "model",
+    "thinkingDefault", "reasoningDefault", "fastModeDefault", "skills",
+    "memorySearch", "humanDelay", "sentry", "heartbeat", "identity",
+    "groupChat", "subagents", "sandbox", "params", "tools", "runtime",
+    "emoji",
+}
+SANDBOX_KEYS = {
+    "mode", "backend", "workspaceAccess", "sessionToolsVisibility", "scope",
+    "perSession", "workspaceRoot", "docker", "ssh", "browser", "prune",
+}
+SSH_KEYS = {
+    "target", "command", "workspaceRoot", "strictHostKeyChecking",
+    "updateHostKeys", "identityFile", "certificateFile", "knownHostsFile",
+    "identityData", "certificateData", "knownHostsData",
+}
+
+def emit(status, value=""):
+    print(json.dumps({"status": status, "value": value}, separators=(",", ":")))
+    raise SystemExit(0)
+
+def clean_issue(message):
+    return " ".join(str(message).split())
+
+def load_json(path):
+    try:
+        with path.open(encoding="utf-8") as handle:
+            return json.load(handle), None
+    except Exception as error:
+        return None, clean_issue(error)
+
+def normalize_agent_id(value):
+    trimmed = str(value or "").strip()
+    if not trimmed:
+        return "main"
+    if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", trimmed, re.IGNORECASE):
+        return trimmed.lower()
+    normalized = re.sub(r"[^a-z0-9_-]+", "-", trimmed.lower())
+    return normalized.lstrip("-").rstrip("-")[:64] or "main"
+
+def validate_secret_input(value, label):
+    if isinstance(value, str):
+        return
+    if not isinstance(value, dict):
+        emit("config", f"{label} must be a string or secret reference")
+    if set(value) != {"source", "provider", "id"}:
+        emit("config", f"{label} has an invalid secret reference")
+    if value.get("source") not in {"env", "file", "exec", "vault"}:
+        emit("config", f"{label} has an invalid secret source")
+    if not all(isinstance(value.get(key), str) and value.get(key) for key in ("provider", "id")):
+        emit("config", f"{label} has an invalid secret reference")
+    source, provider, ref_id = value["source"], value["provider"], value["id"]
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", provider):
+        emit("config", f"{label} has an invalid secret provider")
+    if source == "env" and not re.fullmatch(r"[A-Z][A-Z0-9_]{0,127}", ref_id):
+        emit("config", f"{label} has an invalid environment secret id")
+    if source == "file":
+        segments = ref_id[1:].split("/") if ref_id.startswith("/") else []
+        valid_file_id = ref_id == "value" or bool(segments) and all(
+            re.fullmatch(r"(?:[^~]|~0|~1)*", segment) for segment in segments
+        )
+        if not valid_file_id:
+            emit("config", f"{label} has an invalid file secret id")
+    if source == "exec":
+        valid_exec_id = bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}", ref_id))
+        if not valid_exec_id or any(segment in {".", ".."} for segment in ref_id.split("/")):
+            emit("config", f"{label} has an invalid exec secret id")
+    if source == "vault" and (provider != "easy" or not 1 <= len(ref_id.strip()) <= 128):
+        emit("config", f"{label} has an invalid Vault secret reference")
+
+def validate_ssh(value, label):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        emit("config", f"{label} must be an object")
+    unknown = sorted(set(value) - SSH_KEYS)
+    if unknown:
+        emit("config", f"{label} has unrecognised fields: {', '.join(unknown)}")
+    for key in ("target", "command", "workspaceRoot", "identityFile", "certificateFile", "knownHostsFile"):
+        if key in value and (not isinstance(value[key], str) or not value[key]):
+            emit("config", f"{label}.{key} must be a non-empty string")
+    for key in ("strictHostKeyChecking", "updateHostKeys"):
+        if key in value and not isinstance(value[key], bool):
+            emit("config", f"{label}.{key} must be a boolean")
+    for key in ("identityData", "certificateData", "knownHostsData"):
+        if key in value:
+            validate_secret_input(value[key], f"{label}.{key}")
+    return value
+
+def validate_sandbox(value, label):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        emit("config", f"{label} must be an object")
+    unknown = sorted(set(value) - SANDBOX_KEYS)
+    if unknown:
+        emit("config", f"{label} has unrecognised fields: {', '.join(unknown)}")
+    allowed = {
+        "mode": {"off", "non-main", "all"},
+        "workspaceAccess": {"none", "ro", "rw"},
+        "sessionToolsVisibility": {"spawned", "all"},
+        "scope": {"session", "agent", "shared"},
+    }
+    for key, values in allowed.items():
+        if key in value and (not isinstance(value[key], str) or value[key] not in values):
+            emit("config", f"{label}.{key} has an invalid value")
+    if "backend" in value and (not isinstance(value["backend"], str) or not value["backend"].strip()):
+        emit("config", f"{label}.backend must be a non-empty string")
+    if "perSession" in value and not isinstance(value["perSession"], bool):
+        emit("config", f"{label}.perSession must be a boolean")
+    if "workspaceRoot" in value and not isinstance(value["workspaceRoot"], str):
+        emit("config", f"{label}.workspaceRoot must be a string")
+    for key in ("docker", "browser", "prune"):
+        if key in value and value[key] is not None and not isinstance(value[key], dict):
+            emit("config", f"{label}.{key} must be an object")
+    validate_ssh(value.get("ssh"), f"{label}.ssh")
+    return value
+
+def validate_agent(value, label):
+    if not isinstance(value, dict):
+        emit("config", f"{label} must be an object")
+    unknown = sorted(set(value) - AGENT_KEYS)
+    if unknown:
+        emit("config", f"{label} has unrecognised fields: {', '.join(unknown)}")
+    if not isinstance(value.get("id"), str):
+        emit("config", f"{label}.id must be a string")
+    validate_sandbox(value.get("sandbox"), f"{label}.sandbox")
+    return value
+
+def expand_gateway_home(value, label):
+    if value == "~" or value.startswith("~/") or value.startswith("~\\"):
+        if not gateway_home:
+            emit("config", f"cannot resolve {label} {value} without the gateway user's home")
+        if value == "~":
+            return gateway_home
+        if value.startswith("~/"):
+            return f"{gateway_home.rstrip('/')}/{value[2:]}"
+        return f"{gateway_home}{value[1:]}"
+    return value
+
+cfg_path = Path(config_path)
+if not config_path or not cfg_path.is_file():
+    emit("config", f"openclaw config is missing at {config_path or '<unset>'}")
+cfg, cfg_error = load_json(cfg_path)
+if cfg_error:
+    emit("config", f"openclaw config is unreadable: {cfg_error}")
+if not isinstance(cfg, dict):
+    emit("config", "openclaw config is not an object")
+
+roots = []
+if state_override.strip():
+    state_root = expand_gateway_home(state_override.strip(), "OPENCLAW_STATE_DIR")
+    if not Path(state_root).is_absolute():
+        emit("config", "OPENCLAW_STATE_DIR is relative and cannot be checked reliably")
+    roots.append(Path(state_root))
+else:
+    try:
+        roots.append(cfg_path.resolve(strict=True).parent)
+    except Exception:
+        pass
+    roots.append(cfg_path.parent)
+
+agent_file = None
+seen = set()
+for root in roots:
+    candidate = root / "agents" / agent_id / "agent.json"
+    marker = str(candidate)
+    if marker in seen:
+        continue
+    seen.add(marker)
+    if candidate.is_file():
+        agent_file = candidate
+        break
+
+agent = None
+if agent_file is not None:
+    stored, stored_error = load_json(agent_file)
+    if stored_error:
+        emit("config", f"per-agent config is unreadable at {agent_file}: {stored_error}")
+    if not isinstance(stored, dict) or "agent" not in stored:
+        emit("config", f"per-agent config is missing the agent field at {agent_file}")
+    agent = validate_agent(stored["agent"], f"per-agent config at {agent_file}")
+    if normalize_agent_id(agent.get("id")) != normalize_agent_id(agent_id):
+        emit("config", f"per-agent config id does not match directory agent {agent_id} at {agent_file}")
+
+agents = cfg.get("agents", {})
+if not isinstance(agents, dict):
+    emit("config", "openclaw config agents field must be an object")
+if agent is None:
+    inline_list = agents.get("list", [])
+    if not isinstance(inline_list, list):
+        emit("config", "openclaw config agents.list must be an array")
+    for inline in inline_list:
+        if isinstance(inline, dict) and normalize_agent_id(inline.get("id")) == normalize_agent_id(agent_id):
+            agent = validate_agent(inline, f"inline agent {agent_id}")
+            break
+if agent is None:
+    emit("config", f"no file-backed or inline config record found for agent {agent_id}")
+
+defaults = agents.get("defaults", {})
+if not isinstance(defaults, dict):
+    emit("config", "openclaw config agents.defaults must be an object")
+global_sandbox = validate_sandbox(defaults.get("sandbox"), "agents.defaults.sandbox")
+agent_sandbox = validate_sandbox(agent.get("sandbox"), f"agent {agent_id}.sandbox")
+
+backend = str(agent_sandbox.get("backend") or global_sandbox.get("backend") or "docker").strip()
+scope = agent_sandbox.get("scope")
+if scope is None:
+    scope = global_sandbox.get("scope")
+if scope is None:
+    per_session = agent_sandbox.get("perSession")
+    if per_session is None:
+        per_session = global_sandbox.get("perSession")
+    scope = "session" if per_session is True else "shared" if per_session is False else "agent"
+
+global_ssh = global_sandbox.get("ssh") if isinstance(global_sandbox.get("ssh"), dict) else {}
+agent_ssh = {}
+if scope != "shared" and isinstance(agent_sandbox.get("ssh"), dict):
+    agent_ssh = agent_sandbox["ssh"]
+
+def nullish(agent_value, global_value):
+    return global_value if agent_value is None else agent_value
+
+identity_file = nullish(agent_ssh.get("identityFile"), global_ssh.get("identityFile"))
+identity_data = nullish(agent_ssh.get("identityData"), global_ssh.get("identityData"))
+identity_file = identity_file.strip() if isinstance(identity_file, str) else ""
+has_identity_data = bool(identity_data.strip()) if isinstance(identity_data, str) else isinstance(identity_data, dict)
+
+if backend != "ssh" or has_identity_data:
+    emit("skip")
+if not identity_file:
+    identity_file = str(Path(fallback_key_dir) / agent_id)
+else:
+    identity_file = expand_gateway_home(identity_file, "identityFile")
+if not Path(identity_file).is_absolute():
+    emit("config", "identityFile is relative and cannot be checked reliably")
+emit("required", identity_file)
+PY
+}
+
+json_field() {
+  python3 - "$1" "$2" <<'PY'
+import json
+import sys
+
+value = json.loads(sys.argv[1]).get(sys.argv[2], "")
+sys.stdout.buffer.write((value if isinstance(value, str) else str(value)).encode())
+PY
+}
+
+repair_entry() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import json
+import sys
+
+resource, field, value = sys.argv[1:4]
+print(json.dumps({"resource": resource, field: value}, separators=(",", ":")))
 PY
 }
 
@@ -856,12 +1112,19 @@ cmd_check() {
       [ -f "$AUTH_KEYS_DIR/$name" ] || issues+=("$(_issue error agent "$agent_id" "authorized_keys missing"    true)")
       sudo test -d "$home"          || issues+=("$(_issue error agent "$agent_id" "home dir missing"           true)")
       sudo test -d "$home/workspace" || issues+=("$(_issue warn agent "$agent_id" "workspace missing"          true)")
-      # The per-agent identity key is an ssh-backend artifact only. Warn about a
-      # missing key solely when the agent is actually on the ssh backend; a
-      # docker / local / sudo backend (the default) never consults it.
-      local _backend; _backend=$(agent_sandbox_backend "$_rc" "$agent_id")
-      if [ "$_backend" = "ssh" ] && ! [ -f "$check_key_dir/$agent_id" ]; then
-        issues+=("$(_issue warn agent "$agent_id" "gateway identity file missing ($check_key_dir/$agent_id)" false)")
+      # The per-agent identity key is an ssh-backend artifact only. Resolve the
+      # composed per-agent/default config and honour a custom identityFile or
+      # inline identityData instead of assuming <key-dir>/<agent-id>.
+      local _identity_json _identity_status _identity_value
+      _identity_json=$(agent_sandbox_identity_status "$_rc" "$agent_id" "$check_key_dir" "$gw_home")
+      _identity_status=$(json_field "$_identity_json" status)
+      _identity_value=$(json_field "$_identity_json" value)
+      if [ "$_identity_status" = "required" ] && ! sudo -u "$gateway_user" test -f "$_identity_value"; then
+        issues+=("$(_issue warn agent "$agent_id" "gateway identity file missing ($_identity_value)" false)")
+      elif [ "$_identity_status" = "required" ] && ! sudo -u "$gateway_user" test -r "$_identity_value"; then
+        issues+=("$(_issue warn agent "$agent_id" "gateway identity file unreadable by $gateway_user ($_identity_value)" false)")
+      elif [ "$_identity_status" = "config" ]; then
+        issues+=("$(_issue warn config "$agent_id" "$_identity_value" false)")
       fi
     fi
   done < <(getent passwd)
@@ -924,57 +1187,63 @@ cmd_repair() {
   fi
 
   local fixed=() skipped=()
-  local actions
-  actions=$(echo "$check_out" | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-for issue in data["issues"]:
-    parts = [issue["severity"], issue["type"], issue["resource"], str(issue["fixable"]), issue["problem"]]
-    print("\t".join(parts))
-')
+  while IFS= read -r encoded_issue; do
+    [ -z "$encoded_issue" ] && continue
+    local issue_json
+    issue_json=$(python3 - "$encoded_issue" <<'PY'
+import base64
+import sys
 
-  while IFS=$'\t' read -r severity itype resource fixable problem; do
-    [ -z "$severity" ] && continue
+sys.stdout.buffer.write(base64.b64decode(sys.argv[1]))
+PY
+)
+    local severity itype resource fixable problem
+    severity=$(json_field "$issue_json" severity)
+    itype=$(json_field "$issue_json" type)
+    resource=$(json_field "$issue_json" resource)
+    fixable=$(json_field "$issue_json" fixable)
+    problem=$(json_field "$issue_json" problem)
+
     # A scoped repair touches ONLY the named agent. `check <agent-id>` still
     # reports tenant-wide gateway/global/share/orphan findings, and acting on
     # them would make `repair <agent-id>` change things the caller never named
     # -- most sharply, chmod 700 on the gateway home. Skip, and say so.
     if [ -n "$agent_filter" ] \
        && { [ "$itype" != "agent" ] || [ "$resource" != "$agent_filter" ]; }; then
-      skipped+=("{\"resource\":\"$itype:$resource\",\"reason\":\"out of scope for agent '$agent_filter'\"}")
+      skipped+=("$(repair_entry "$itype:$resource" reason "out of scope for agent '$agent_filter'")")
       continue
     fi
     if [ "$fixable" != "True" ] && [ "$fixable" != "true" ]; then
-      skipped+=("{\"resource\":\"$resource\",\"reason\":\"not fixable: $problem\"}")
+      skipped+=("$(repair_entry "$resource" reason "not fixable: $problem")")
       continue
     fi
     case "$itype" in
       agent)
         if cmd_agent_create "$resource" >/dev/null 2>&1; then
-          fixed+=("{\"resource\":\"agent:$resource\",\"action\":\"recreate\"}")
+          fixed+=("$(repair_entry "agent:$resource" action recreate)")
         else
-          skipped+=("{\"resource\":\"agent:$resource\",\"reason\":\"recreate failed\"}")
+          skipped+=("$(repair_entry "agent:$resource" reason "recreate failed")")
         fi
         ;;
       share)
         if cmd_share_create "$resource" >/dev/null 2>&1; then
-          fixed+=("{\"resource\":\"share:$resource\",\"action\":\"recreate\"}")
+          fixed+=("$(repair_entry "share:$resource" action recreate)")
         else
-          skipped+=("{\"resource\":\"share:$resource\",\"reason\":\"recreate failed\"}")
+          skipped+=("$(repair_entry "share:$resource" reason "recreate failed")")
         fi
         ;;
       gateway)
         local gw_home; gw_home=$(getent passwd "$resource" 2>/dev/null | cut -d: -f6 || true)
         if [ -n "$gw_home" ] && [ -d "$gw_home" ]; then
           sudo chmod 700 "$gw_home"
-          fixed+=("{\"resource\":\"gateway:$resource\",\"action\":\"chmod 700 $gw_home\"}")
+          fixed+=("$(repair_entry "gateway:$resource" action "chmod 700 $gw_home")")
         else
-          skipped+=("{\"resource\":\"gateway:$resource\",\"reason\":\"gateway home not found\"}")
+          skipped+=("$(repair_entry "gateway:$resource" reason "gateway home not found")")
         fi
         ;;
       orphan)
         if [ "$prune" -ne 1 ]; then
-          skipped+=("{\"resource\":\"$resource\",\"reason\":\"orphan (pass --prune to remove)\"}")
+          skipped+=("$(repair_entry "$resource" reason "orphan (pass --prune to remove)")")
           continue
         fi
         local kind; kind="${resource%%:*}"
@@ -984,11 +1253,17 @@ for issue in data["issues"]:
           sshd-dropin)   sudo rm -f "$SSHD_DROPIN_DIR/51-sandbox-$name.conf"
                          sudo sshd -t && reload_sshd ;;
         esac
-        fixed+=("{\"resource\":\"$resource\",\"action\":\"pruned\"}")
+        fixed+=("$(repair_entry "$resource" action pruned)")
         ;;
-      global) skipped+=("{\"resource\":\"global:$resource\",\"reason\":\"global issue requires operator: $problem\"}") ;;
+      global) skipped+=("$(repair_entry "global:$resource" reason "global issue requires operator: $problem")") ;;
     esac
-  done <<< "$actions"
+  done < <(printf '%s' "$check_out" | python3 -c '
+import base64, json, sys
+data = json.load(sys.stdin)
+for issue in data["issues"]:
+    payload = json.dumps(issue, separators=(",", ":")).encode()
+    print(base64.b64encode(payload).decode())
+')
 
   local fixed_body; fixed_body=$(printf "%s," "${fixed[@]}"); fixed_body="${fixed_body%,}"
   local skip_body;  skip_body=$(printf  "%s," "${skipped[@]}"); skip_body="${skip_body%,}"
@@ -1088,4 +1363,6 @@ main() {
   esac
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

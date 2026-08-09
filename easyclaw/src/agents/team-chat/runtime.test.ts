@@ -46,6 +46,18 @@ function configWithAllow(allow: string[]): OpenClawConfig {
   } as OpenClawConfig;
 }
 
+function configWithSandbox(mode: "all" | "non-main", agentId = "researcher"): OpenClawConfig {
+  return {
+    ...config(),
+    agents: {
+      list: [
+        { id: "main", sandbox: { mode: "off" } },
+        { id: agentId, sandbox: { mode } },
+      ],
+    },
+  } as OpenClawConfig;
+}
+
 function openPair() {
   return openTeamChatThread({
     requesterAgentId: "main",
@@ -216,6 +228,127 @@ describe("agent chat runtime", () => {
     expect(gateway).toHaveBeenCalledTimes(3);
   });
 
+  it.each(["all", "non-main"] as const)(
+    "rejects first contact with a %s sandboxed target",
+    async (mode) => {
+      const gateway = vi.fn();
+      const deliverSessionInput = vi.fn();
+      const execute = createAgentChatRuntime(
+        {
+          agentSessionKey: "agent:main:main",
+          config: configWithSandbox(mode),
+          callGateway: gateway as never,
+        },
+        { deliverSessionInput },
+      );
+
+      const result = await execute({
+        action: "start",
+        agentId: "researcher",
+        message: "Work in the background",
+      });
+
+      expect(result.details).toMatchObject({
+        status: "forbidden",
+        error:
+          'Target agent "researcher" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.',
+      });
+      expect(
+        findPairTeamChatThread({
+          requesterSessionKey: "agent:main:main",
+          targetAgentId: "researcher",
+        }),
+      ).toBeUndefined();
+      expect(gateway).not.toHaveBeenCalled();
+      expect(deliverSessionInput).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { selector: "sessionKey", args: { sessionKey: "agent:researcher:main" } },
+    { selector: "label", args: { label: "research-customer" } },
+  ])("rejects a sandboxed target resolved by $selector", async ({ selector, args }) => {
+    const gateway = vi.fn(async (request: { method: string }) => {
+      if (selector === "label" && request.method === "sessions.resolve") {
+        return { key: "agent:researcher:main" };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const deliverSessionInput = vi.fn();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: configWithSandbox("all"),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput },
+    );
+
+    const result = await execute({
+      action: "send",
+      ...args,
+      message: "Work in the background",
+    });
+
+    expect(result.details).toMatchObject({
+      status: "forbidden",
+      error:
+        'Target agent "researcher" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.',
+    });
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+    expect(gateway).toHaveBeenCalledTimes(selector === "label" ? 1 : 0);
+  });
+
+  it("allows a non-main sandbox policy to target the agent's main session", async () => {
+    const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
+      deliveryId: "delivery-main",
+      status: "queued" as const,
+    }));
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: configWithSandbox("non-main", "sandbox-main-only"),
+        callGateway: vi.fn() as never,
+      },
+      { deliverSessionInput },
+    );
+
+    const result = await execute({
+      action: "send",
+      sessionKey: "agent:sandbox-main-only:main",
+      message: "Work in the main session",
+    });
+
+    expect(result.details).toMatchObject({ status: "accepted", deliveryId: "delivery-main" });
+    expect(deliverSessionInput).toHaveBeenCalledOnce();
+  });
+
+  it("rechecks an existing thread before delivering to a newly sandboxed target", async () => {
+    const thread = openPair();
+    const deliverSessionInput = vi.fn();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: configWithSandbox("all"),
+        callGateway: vi.fn() as never,
+      },
+      { deliverSessionInput },
+    );
+
+    const result = await execute({
+      action: "send",
+      threadId: thread.threadId,
+      message: "Do not deliver this",
+    });
+
+    expect(result.details).toMatchObject({
+      status: "forbidden",
+      error:
+        'Target agent "researcher" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.',
+    });
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
+
   it("rejects a requested start key that is not a canonical subagent key", async () => {
     const gateway = vi.fn();
     const execute = createAgentChatRuntime({
@@ -320,7 +453,7 @@ describe("agent chat runtime", () => {
     );
   });
 
-  it("attaches hidden reply guidance on the first and every fifth delivery per recipient", async () => {
+  it("attaches hidden reply guidance on the first and every third delivery per recipient", async () => {
     const thread = openTeamChatThread({
       kind: "explicit",
       requesterAgentId: "main",
@@ -369,7 +502,7 @@ describe("agent chat runtime", () => {
       deliverSessionInput.mock.calls.map(([delivery]) =>
         delivery.input.kind === "user" ? delivery.input.teamChat?.record.replyGuidance : undefined,
       ),
-    ).toEqual([true, false, false, false, true, true]);
+    ).toEqual([true, false, true, false, false, true]);
   });
 
   it("routes ACP and embedded targets through the identical durable dispatch (no ACP branch)", async () => {

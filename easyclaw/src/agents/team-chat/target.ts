@@ -7,6 +7,7 @@ import {
 } from "../../routing/session-key.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
+import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import {
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
@@ -74,6 +75,17 @@ export async function checkAgentChatTargetAccess(params: {
   context: AgentChatToolContext;
   targetSessionKey: string;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
+  const sandbox = resolveSandboxRuntimeStatus({
+    cfg: params.context.cfg,
+    sessionKey: params.targetSessionKey,
+  });
+  if (sandbox.sandboxed) {
+    return {
+      ok: false,
+      status: "forbidden",
+      error: `Target agent "${sandbox.agentId}" is sandboxed and cannot receive team chat. Choose a non-sandboxed agent or contact this agent through its assigned channel.`,
+    };
+  }
   const guard = await createSessionVisibilityGuard({
     action: "send",
     requesterSessionKey: params.context.requesterSessionKey,
@@ -116,7 +128,9 @@ export async function resolveAgentChatTarget(params: {
     const targetAgentId = normalizeAgentId(agentIdParam);
     const access = await checkAgentChatTargetAccess({
       context: params.context,
-      targetSessionKey: `agent:${targetAgentId}:main`,
+      // First contact always creates a target subagent session. Probe that
+      // prospective shape so mode=non-main is classified correctly.
+      targetSessionKey: `agent:${targetAgentId}:subagent:team-chat-target-check`,
     });
     if (!access.ok) {
       return access;

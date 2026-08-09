@@ -9,6 +9,8 @@ metadata:
 
 # Sandboxed agents
 
+For a plain-language explanation of what a sandboxed agent can know and do, load `sandboxed-agent-explain`. Use this skill for design, creation and maintenance.
+
 A **sandboxed agent** is a narrowly-scoped, customer-facing LLM agent that
 runs under Linux-level isolation, has no vault access, no shell, no
 internal search, and cannot spawn sub-agents or modify itself.
@@ -79,9 +81,9 @@ tool that permits exactly that action with no extra authority?"
 A jailed agent's tools are an exclusive allowlist enforced fail-closed at
 call time — the floor is fixed and narrow:
 
-- **`read`** — its OWN workspace only. Path-jailed through the sandbox
-  fs-bridge (absolute/`..`/symlink escapes all blocked). Shared workspaces are
-  NOT visible here — they're served by `sandbox_search_get_file` below.
+- **`read`**: its own workspace only. The sandbox fs-bridge blocks absolute, parent and symlink escapes. Shared workspaces are not visible here; `sandbox_search_get_file` serves them separately.
+- **`summarise_file`**: bounded summarisation of files the agent can already read.
+- **`timer`**, **`todo`** and **`oc_context_usage`**: caller-session-only support tools. They cannot inspect or alter another session.
 - **`sandbox_search`** — own-workspace filename + content search.
 - **`sandbox_memory_search`** — semantic search over the memory systems the
   agent is granted (its knowledge base). Runs host-side; Fold credentials
@@ -93,10 +95,8 @@ call time — the floor is fixed and narrow:
   catalogue.
 - **`suggestion_record`** — write-only channel to you (`SUGGESTIONS.md`); never
   re-enters its prompt.
-- **`save_memory`** — memory-system route only (`target_slug`, gated per-system by
-  `access.json`). The skill-notes route is refused for jailed agents (it could
-  write into global skills other agents load).
-- **`user_prompt`** (ask the customer), **`operator_notify`** (escalate to you),
+- **`save_memory`**: present for memory-system routing, but it does not give the jail a general file-write path. The skill-notes route is refused; use `suggestion_record` for observations the owner must review.
+- **`user_prompt`** (ask the customer), **`operator_notify`** (alert the human operator),
   **`onboarding_complete`**.
 - **Owner-authored `sandbox_`-prefixed dynamic tools** — the ONLY way it takes an
   external action, each a fixed verb with a fixed input shape (see
@@ -122,6 +122,10 @@ involves multiple internal systems behind the scenes. Those are
 workers, not sandboxed agents. Workers live inside the trust boundary;
 they have credentials, shells, and agent-spawning because their users
 are you.
+
+## Standalone boundary
+
+A sandboxed agent never joins a team roster, job, coordinator plan or team-chat thread. Never send it teammate traffic or ask it to delegate. Keep internal and multi-agent work with trusted workers and coordinators.
 
 ## Ownership
 
@@ -281,10 +285,7 @@ The full lifecycle — register secret → author → target + prefix → AGENTS
 → verify reachability → update → retire — lives in the **`manage-sandbox-tools`**
 skill; follow it rather than re-deriving here. Two hard rules it enforces:
 
-- **A dynamic tool targeting a jailed agent MUST be `sandbox_`-prefixed** (rejected
-  at author time otherwise) **and explicitly targeted at it** (`availableToAgents`
-  / `availableToGroups`). That prefix + targeting is exactly what the jail's
-  reachability boundary keys on.
+- **A dynamic tool targeting a jailed agent MUST be `sandbox_`-prefixed** (rejected at author time otherwise) **and explicitly targeted at it** (`availableToAgents` / `availableToGroups`). The authoring and catalogue gates enforce that shape; the separate invoke gate denies anything outside the jail's persisted allow-list.
 - **The URL origin is author-fixed** (http kind). A `{{…}}` placeholder in the
   scheme/host/port is refused, so a prompt-injected agent can't redirect a
   secret-bearing tool to an attacker host. Alias tools have the equivalent:
@@ -471,6 +472,7 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 
 # Related skills
 
+- `sandboxed-agent-explain`: the short, plain-language capability and boundary explanation.
 - `manage-sandbox-tools` -- the full loop for giving a jailed agent external-action
   tools (register → author + `sandbox_` prefix → cue → verify → update → retire).
 - `tool-author` -- how to design and red-team a dynamic tool before saving.
