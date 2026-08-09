@@ -77,9 +77,9 @@ const SLACK_CHANNEL_TYPE_CACHE = new Map<string, "channel" | "group" | "dm" | "u
 
 const resolveSlackDmPolicy = createScopedDmSecurityResolver<ResolvedSlackAccount>({
   channelKey: "slack",
-  resolvePolicy: (account) => account.dm?.policy,
-  resolveAllowFrom: (account) => account.dm?.allowFrom,
-  allowFromPathSuffix: "dm.",
+  resolvePolicy: (account) => account.config.dmPolicy ?? account.config.dm?.policy,
+  resolveAllowFrom: (account) => account.config.allowFrom ?? account.config.dm?.allowFrom,
+  policyPathSuffix: "dmPolicy",
   normalizeEntry: (raw) =>
     raw
       .trim()

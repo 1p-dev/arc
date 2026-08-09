@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ResolvedSlackAccount } from "./accounts.js";
+import type { OpenClawConfig } from "./runtime-api.js";
 import {
   buildSlackSetupLines,
   isSlackPluginAccountConfigured,
   isSlackSetupAccountConfigured,
+  slackConfigAdapter,
 } from "./shared.js";
 
 type SlackManifest = {
@@ -54,6 +56,28 @@ function slackAccount(config: Record<string, unknown>): ResolvedSlackAccount {
     config,
   } as ResolvedSlackAccount;
 }
+
+describe("slackConfigAdapter", () => {
+  it("prefers top-level allowFrom with legacy nested fallback", () => {
+    const resolveAllowFrom = slackConfigAdapter.resolveAllowFrom;
+    if (!resolveAllowFrom) {
+      throw new Error("slack resolveAllowFrom unavailable");
+    }
+    const resolve = (slack: NonNullable<OpenClawConfig["channels"]>["slack"]) =>
+      resolveAllowFrom({
+        cfg: { channels: { slack } } as OpenClawConfig,
+        accountId: "default",
+      });
+
+    expect(
+      resolve({
+        allowFrom: ["U_TOP"],
+        dm: { allowFrom: ["U_LEGACY"] },
+      }),
+    ).toEqual(["U_TOP"]);
+    expect(resolve({ dm: { allowFrom: ["U_LEGACY"] } })).toEqual(["U_LEGACY"]);
+  });
+});
 
 describe("buildSlackSetupLines", () => {
   it("uses Easy for the default and fallback app display name", () => {

@@ -66,7 +66,7 @@ channels.<provider>.token / botToken
 channels.<provider>.baseUrl / apiUrl      -- e.g. self-hosted Mattermost
 channels.<provider>.accounts              -- provider-specific multi-account map or list; check its schema
 channels.<provider>.dmPolicy              -- "pairing" | "allowlist" | "open" | "disabled"
-channels.<provider>.dmAllowFrom[]
+channels.<provider>.allowFrom[] / dmAllowFrom[] -- provider-specific; check its schema
 channels.<provider>.groupPolicy           -- "open" | "disabled" | "allowlist"
 channels.<provider>.groupAllowFrom[]
 channels.<provider>.groupChat.mentionPatterns[]
@@ -79,11 +79,11 @@ channels.<provider>.history.{limit,scope}
 channels.<provider>.heartbeat             -- visibility per channel
 ```
 
-### `dmPolicy` + `dmAllowFrom` validation
+### `dmPolicy` + DM allowlist validation
 
-If `dmPolicy: "allowlist"`, `dmAllowFrom[]` must be non-empty -- otherwise all DMs are silently dropped because nothing can match. The schema enforces this with `requireAllowlistAllowFrom`.
+The allowlist field varies by provider. Slack uses top-level `allowFrom`; do not invent `dmAllowFrom` under `channels.slack`. If `dmPolicy: "allowlist"`, the provider's matching allowlist must be non-empty. The schema rejects an empty list.
 
-If `dmPolicy: "open"`, allow rules are not enforced.
+If `dmPolicy: "open"`, runtime allow rules are not enforced. Providers such as Slack still require `allowFrom: ["*"]` in config as an explicit acknowledgement.
 
 ### Slack specifics
 
@@ -93,11 +93,13 @@ channels.slack.botToken                   -- xoxb SecretRef
 channels.slack.appToken                   -- xapp SecretRef, required for socket mode
 channels.slack.signingSecret              -- required for HTTP mode
 channels.slack.accounts.<accountId>        -- Slack accounts are a record keyed by account id, not an array
-channels.slack.dmPolicy                   -- "pairing" | "allowlist" | "open" | "disabled"
+channels.slack.dmPolicy                   -- inbound DM policy; default "pairing"
 channels.slack.allowFrom                  -- DM sender ids; preferred alias for dm.allowFrom
 channels.slack.groupPolicy                -- "open" | "disabled" | "allowlist"
 channels.slack.requireMention             -- default true for channels
 channels.slack.channels.<channelId>        -- per-channel enabled/mention/users/tools/skills/prompt overrides
+channels.slack.dm.groupEnabled            -- group DMs; default false
+channels.slack.dm.groupChannels           -- optional group-DM channel allowlist
 channels.slack.allowBots                  -- default false
 channels.slack.streaming                  -- "off" | "partial" | "block" | "progress"
 channels.slack.nativeStreaming            -- use Slack's native text stream in partial mode; default true
@@ -110,6 +112,8 @@ channels.slack.slashCommand.enabled        -- dedicated /openclaw handler; defau
 ```
 
 For Socket Mode setup, use the guided Slack connection in `/manage/messaging`. Choose Slack's **From a manifest** option and paste Easy's generated JSON. Do not choose the AI agent or Starter app templates. Keep Slack-issued token rotation off: Easy stores static `xapp-` and `xoxb-` credentials and does not exchange refresh tokens. After changing the manifest or scopes, reinstall the app in the workspace before copying the current bot token.
+
+Slack's `dmPolicy` and `allowFrom` govern inbound one-to-one DMs. `groupPolicy`, `requireMention` and `channels.slack.channels` govern public and private workspace channels instead. DMs do not require a mention. Group DMs use the separate `dm.groupEnabled` and `dm.groupChannels` controls. An outbound DM bypasses inbound policy, so it cannot validate that inbound access is ready.
 
 ### Matrix specifics
 
@@ -168,19 +172,15 @@ site_admin({
 })
 ```
 
-### Lock down DMs to a specific list
+### Lock down Slack DMs to a specific list
+
+Merge this fragment into the complete current `channels.slack` object. Do not replace an existing Slack object with only these two fields.
 
 ```
-site_admin({
-  action: "update_config",
-  section: "channels",
-  updates: {
-    telegram: {
-      dmPolicy: "allowlist",
-      dmAllowFrom: ["555000123", "123456789"]
-    }
-  }
-})
+{
+  dmPolicy: "allowlist",
+  allowFrom: ["U0123456789"]
+}
 ```
 
 ### Allow group replies only on mention
@@ -223,7 +223,7 @@ Token rotations restart the channel listener for that provider. Policy changes (
 ## Failure modes
 
 - **Wrong token shape.** `channels.discord.token: "abcd"` (raw string) works for the schema but exposes the secret. Always SecretRef.
-- **`dmPolicy: "allowlist"` with empty `dmAllowFrom`.** Schema rejects. Fix: add IDs or change policy.
+- **`dmPolicy: "allowlist"` with an empty provider allowlist.** Schema rejects. For Slack, add stable IDs to `allowFrom` or change policy.
 - **Unknown extension channel name.** `channels.matrix` is fine because of passthrough, but a typo like `channels.matriix` silently does nothing -- check the actual channel id.
 - **Invented `enabled` field.** Provider schemas differ. Email is account-presence based and discards both `channels.email.enabled` and per-account `enabled`; remove an email account to disconnect it.
 - **Multi-account confusion.** Provider shapes differ. Slack uses an `accounts.<accountId>` record, and `bindings[].match.accountId` must reference that record key rather than the operator's display name.

@@ -161,6 +161,25 @@ Read the current `channels` section with `site_admin(action="get_config", sectio
 
 Substitute the returned structured references, never plaintext or invented IDs. When Slack config already exists, preserve the complete current `channels.slack` object and replace only `enabled`, `mode`, `botToken` and `appToken`; `site_admin` refuses an accidental partial nested-map replacement. For a named account, preserve the complete `accounts` record and put the two references under `channels.slack.accounts.<accountId>` instead of overwriting the default account.
 
+## Choose inbound DM access
+
+A live socket and a successful outbound DM prove only the connection and send path. Outbound sends do not check the inbound DM policy. On a new connection, inbound DMs are enabled but `dmPolicy` defaults to `pairing`.
+
+Make the policy explicit before declaring DMs ready:
+
+- `pairing` is the safe default. The operator sends the app a normal DM, without an `@mention`, receives a pairing code, then approves the pending Slack pairing. From a terminal, the approval command is `openclaw pairing approve slack <code>`.
+- `allowlist` admits only configured senders. Ask for a stable Slack member ID or resolve an operator-confirmed name to its `U...` ID. Never guess from a display name. Merge the fields below into the complete account config. An empty list is invalid.
+- Use `open` or `disabled` only when the operator explicitly asks. `open` requires `allowFrom: ["*"]` as an acknowledgement of the wider policy.
+
+```json
+{
+  "dmPolicy": "allowlist",
+  "allowFrom": ["<stable Slack U... member ID>"]
+}
+```
+
+Do not write the placeholder. For a named account, place these fields under `channels.slack.accounts.<accountId>`. Pairing approvals do not widen an explicit allowlist.
+
 ## Update an existing app
 
 Open **App Manifest**, replace the existing manifest with the current JSON above, then save it. Reinstall the app from **OAuth & Permissions** so Slack grants the new events and scopes. Capture the current `xoxb-` token again with the secure form if Slack presents a replacement.
@@ -170,15 +189,16 @@ Do this after Easy changes its generated manifest. Saving JSON alone does not gr
 ## Access policy
 
 - Prefer Slack user and channel IDs. Easy can resolve names during setup, but durable allowlists should end with stable `U...` and `C...` IDs.
-- Keep DMs allowlisted unless the operator explicitly wants a wider policy.
+- Treat DM access as `dmPolicy` plus `allowFrom`. Do not use `groupPolicy` or the `channels` map to configure one-to-one DMs.
 - Keep workspace channels allowlisted and mention-gated by default. Add the app to each private channel it must read.
-- Group DMs are disabled by default and should only be enabled deliberately.
+- Group DMs are separate from workspace channels and one-to-one DMs. They are disabled by default and use `dm.groupEnabled` plus optional `dm.groupChannels`.
+- One-to-one and group DMs never require an `@mention`; `requireMention` applies only to workspace channels.
 
 ## Going live
 
 Saving Slack credentials or policy hot-reloads the Slack channel through the channel manager. It must not restart the whole gateway. Do not call `gateway restart` after a normal connect, reconnect or token change.
 
-Refresh Slack status, then test end to end with a DM or an `@mention` in an allowed channel. Once connected, load the `slack` skill for message actions.
+Refresh Slack status, then ask the operator to send a normal inbound DM and verify that Easy replies after pairing or allowlist admission. No mention is needed. Test workspace channels separately with an `@mention` in an allowed channel. Do not count an Easy-initiated outbound DM as an inbound-policy test. Once connected, load the `slack` skill for message actions.
 
 ## Repair guide
 
@@ -190,6 +210,7 @@ Refresh Slack status, then test end to end with a DM or an `@mention` in an allo
 | App token rejected | Regenerate an app-level token with `connections:write`. |
 | New scopes do not work | Reinstall the app; changing the manifest does not update an existing installation by itself. |
 | Channel name does not resolve | Use the stable `C...` channel ID and confirm the app can see that channel. |
+| Outbound DM works but inbound DM gets no reply | Check `dmPolicy`. Complete the pending pairing, or use `allowlist` with the sender's stable `U...` ID. Do not change `groupPolicy`. |
 | Slack stays disabled after a token change | Refresh status and report the exact account error. Do not restart the gateway as a routine repair. |
 
 ## Advanced HTTP mode

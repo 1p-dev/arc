@@ -19,6 +19,7 @@ Use the unified `message` tool. Easy does not expose a separate `slack` tool.
 - A Slack `messageId` or `threadId` is its timestamp, such as `1712023032.1234`. Reuse the exact IDs supplied in message context.
 - Keep a reply in the current thread unless the user asks for a top-level post. Pass another thread's timestamp as `threadId` when targeting it explicitly.
 - Pass `accountId` when more than one Slack workspace is connected.
+- An authorised outbound `user:<id>` send does not check inbound `dmPolicy` or `allowFrom`, so it does not prove inbound DMs work. Slack DMs never need an `@mention`.
 - Resolve ambiguous targets before editing, deleting, pinning or reacting. Confirm an unclear delete.
 
 ## Basic send

@@ -144,6 +144,37 @@ describe("slackPlugin actions", () => {
 });
 
 describe("slackPlugin security", () => {
+  it("prefers top-level dm aliases over legacy nested fields", () => {
+    const resolveDmPolicy = slackPlugin.security?.resolveDmPolicy;
+    if (!resolveDmPolicy) {
+      throw new Error("resolveDmPolicy unavailable");
+    }
+    const cfg = {
+      channels: {
+        slack: {
+          botToken: "xoxb-test",
+          appToken: "xapp-test",
+          dmPolicy: "allowlist",
+          allowFrom: ["user:U_TOP"],
+          dm: { policy: "disabled", allowFrom: ["U_LEGACY"] },
+        },
+      },
+    } as OpenClawConfig;
+
+    const result = resolveDmPolicy({
+      cfg,
+      account: slackPlugin.config.resolveAccount(cfg, "default"),
+    });
+    if (!result) {
+      throw new Error("slack resolveDmPolicy returned null");
+    }
+
+    expect(result.policy).toBe("allowlist");
+    expect(result.allowFrom).toEqual(["user:U_TOP"]);
+    expect(result.policyPath).toBe("channels.slack.dmPolicy");
+    expect(result.allowFromPath).toBe("channels.slack.");
+  });
+
   it("normalizes dm allowlist entries with trimmed prefixes", () => {
     const resolveDmPolicy = slackPlugin.security?.resolveDmPolicy;
     if (!resolveDmPolicy) {
