@@ -6,14 +6,23 @@ import { z } from "zod";
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const DEFAULT_GATEWAY_REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_SESSION_PACE_MS = 25;
+const DEFAULT_GATEWAY_URL = "http://127.0.0.1:18789";
+const HISTORY_READ_CREDENTIAL_RELATIVE_PATH = path.join(
+  "service-credentials",
+  "search-indexer-history-read.token",
+);
 
 const ConfigSchema = z.object({
   port: z.coerce.number().int().positive().default(4318),
   apiKey: z.string().default(""),
   dbPath: z.string().min(1),
-  gatewayUrl: z.string().url(),
+  gatewayUrl: z.string().url().default(DEFAULT_GATEWAY_URL),
   gatewayApiKeyFile: z.string().min(1),
-  gatewayRequestTimeoutMs: z.coerce.number().int().positive().default(DEFAULT_GATEWAY_REQUEST_TIMEOUT_MS),
+  gatewayRequestTimeoutMs: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DEFAULT_GATEWAY_REQUEST_TIMEOUT_MS),
   sessionPaceMs: z.coerce.number().int().nonnegative().default(DEFAULT_SESSION_PACE_MS),
   openclawConfigPath: z.string().min(1),
   openclawStateDir: z.string().min(1),
@@ -34,14 +43,15 @@ export type SearchIndexerConfig = z.infer<typeof ConfigSchema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerConfig {
   const openclawStateDir = path.resolve(env.SEARCH_INDEXER_OPENCLAW_STATE_DIR ?? "");
+  const gatewayApiKeyFile = env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE
+    ? path.resolve(env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE)
+    : path.join(openclawStateDir, HISTORY_READ_CREDENTIAL_RELATIVE_PATH);
   return ConfigSchema.parse({
     port: env.SEARCH_INDEXER_PORT,
     apiKey: env.SEARCH_INDEXER_API_KEY,
     dbPath: path.resolve(env.SEARCH_INDEXER_DB_PATH ?? ""),
     gatewayUrl: env.SEARCH_INDEXER_GATEWAY_URL,
-    gatewayApiKeyFile: env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE
-      ? path.resolve(env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE)
-      : undefined,
+    gatewayApiKeyFile,
     gatewayRequestTimeoutMs: env.SEARCH_INDEXER_GATEWAY_REQUEST_TIMEOUT_MS,
     sessionPaceMs: env.SEARCH_INDEXER_SESSION_PACE_MS,
     openclawConfigPath: path.resolve(env.SEARCH_INDEXER_OPENCLAW_CONFIG_PATH ?? ""),
