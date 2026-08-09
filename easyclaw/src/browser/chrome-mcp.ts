@@ -742,12 +742,14 @@ export async function stopAllChromeMcpSessions(options?: { preventNew?: boolean 
   }
   while (true) {
     const keys = new Set([...pendingSessions.keys(), ...sessions.keys()]);
-    if (keys.size === 0) {
+    const activeClosings = [...closingSessions.values()];
+    if (keys.size === 0 && activeClosings.length === 0) {
       break;
     }
     for (const key of keys) {
       await closeChromeMcpSessionByKey(key).catch(() => {});
     }
+    await Promise.allSettled(activeClosings);
   }
   failedSessions.clear();
 }
@@ -1011,8 +1013,8 @@ export function setChromeMcpSessionFactoryForTest(factory: ChromeMcpSessionFacto
 }
 
 export async function resetChromeMcpSessionsForTest(): Promise<void> {
+  await stopAllChromeMcpSessions({ preventNew: true });
   chromeMcpState.sessionFactory = null;
-  await stopAllChromeMcpSessions();
   chromeMcpState.sessionsAccepting = true;
   pendingSessions.clear();
   closingSessions.clear();

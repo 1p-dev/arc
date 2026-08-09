@@ -142,7 +142,7 @@ describe("chrome MCP page parsing", () => {
     }
   });
 
-  it("shares the session registry across duplicated runtime chunks", async () => {
+  it("shares the session registry and admission gate across duplicated runtime chunks", async () => {
     setChromeMcpSessionFactoryForTest(async () => createFakeSession());
     await listChromeMcpTabs("chunk-shared", "/tmp/chrome-mcp-chunk-shared");
 
@@ -156,11 +156,23 @@ describe("chrome MCP page parsing", () => {
       }),
     ]);
 
-    await duplicate.closeChromeMcpSessionVerified(
+    await duplicate.stopAllChromeMcpSessions({ preventNew: true });
+    await expect(
+      listChromeMcpTabs("chunk-shared", "/tmp/chrome-mcp-chunk-shared"),
+    ).rejects.toThrow(/runtime is stopping/);
+    expect(duplicate.listChromeMcpSessions()).toEqual([]);
+
+    resumeChromeMcpSessions();
+    await expect(
+      duplicate.listChromeMcpTabs("chunk-shared", "/tmp/chrome-mcp-chunk-shared"),
+    ).resolves.toHaveLength(2);
+    expect(listChromeMcpSessions()).toHaveLength(1);
+
+    await closeChromeMcpSessionVerified(
       "chunk-shared",
       "/tmp/chrome-mcp-chunk-shared",
     );
-    expect(listChromeMcpSessions()).toEqual([]);
+    expect(duplicate.listChromeMcpSessions()).toEqual([]);
   });
 
   it("marks a session active while an MCP tool call is in flight", async () => {
@@ -272,6 +284,43 @@ describe("chrome MCP page parsing", () => {
 
     resumeChromeMcpSessions();
     await expect(listChromeMcpTabs("chrome-live")).resolves.toHaveLength(2);
+  });
+
+  it("waits for an in-flight session close while shutdown drains the cache", async () => {
+    let releaseClose = () => {};
+    let markCloseStarted!: () => void;
+    const closeGate = new Promise<void>((resolve) => {
+      releaseClose = resolve;
+    });
+    const closeStarted = new Promise<void>((resolve) => {
+      markCloseStarted = resolve;
+    });
+    const session = createFakeSession();
+    session.client.close = vi.fn(async () => {
+      markCloseStarted();
+      await closeGate;
+    }) as typeof session.client.close;
+    setChromeMcpSessionFactoryForTest(async () => session);
+    await listChromeMcpTabs("chrome-live");
+
+    const closePromise = closeChromeMcpSessionVerified("chrome-live");
+    await closeStarted;
+    let shutdownFinished = false;
+    const shutdownPromise = stopAllChromeMcpSessions({ preventNew: true }).then(() => {
+      shutdownFinished = true;
+    });
+
+    try {
+      await Promise.resolve();
+      expect(shutdownFinished).toBe(false);
+      releaseClose();
+      await expect(closePromise).resolves.toMatchObject({ closed: true });
+      await expect(shutdownPromise).resolves.toBeUndefined();
+      expect(listChromeMcpSessions()).toEqual([]);
+    } finally {
+      releaseClose();
+      resumeChromeMcpSessions();
+    }
   });
 
   it("adds --userDataDir when an explicit Chromium profile path is configured", () => {
