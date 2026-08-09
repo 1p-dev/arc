@@ -1987,6 +1987,7 @@ async function agentCommandInternalAdmitted(
         fallbackModel,
         result,
         incrementMemoryReminderReply,
+        senderIsOwner: opts.senderIsOwner,
       });
     }
 

@@ -821,6 +821,16 @@ export const agentHandlers: GatewayRequestHandlers = {
       // and friends -- which `nano-follow-through` requires of every agent. An
       // external user reaching the same session never inherits: their run carries
       // external_user provenance and stays on the client's own authority.
+      //
+      // Do NOT move this inheritance into `agentCommandFromIngress` alongside the
+      // ownerAuthority stamp. It is safe HERE because this handler tags every
+      // human/external caller with external_user provenance, so absent provenance
+      // reliably means a platform-internal re-entry. The OpenAI-compatible routes
+      // set no provenance at all, so the same rule there would let a scoped
+      // external `ek_` API key run (senderIsOwner: false, scopedExternalRequest)
+      // inherit owner-only tooling from a session the operator had driven. The
+      // stamp is shared because recording authority a run already had cannot
+      // escalate; granting it is what needs the trustworthy boundary.
       if (
         !clientSenderIsOwner &&
         entry?.ownerAuthority === true &&

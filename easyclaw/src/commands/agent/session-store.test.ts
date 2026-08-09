@@ -62,6 +62,90 @@ describe("updateSessionStoreAfterAgentRun", () => {
     });
   });
 
+  it("records owner authority for an owner run so later platform turns inherit it", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-owner-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:main:aa:${randomUUID()}`;
+    const sessionId = randomUUID();
+    const entry: SessionEntry = { sessionId, updatedAt: Date.now() };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: entry }, null, 2), "utf8");
+    const sessionStore = { [sessionKey]: entry };
+
+    await updateSessionStoreAfterAgentRun({
+      cfg: {} as never,
+      sessionId,
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(entry),
+      defaultProvider: "openai",
+      defaultModel: "gpt-5.4",
+      result: { payloads: [{ text: "done" }], meta: { stopReason: "end_turn" } } as never,
+      senderIsOwner: true,
+    });
+
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+      ownerAuthority: true,
+    });
+  });
+
+  it("leaves an existing owner-authority stamp alone on a non-owner run", async () => {
+    // Scoped external `ek_` API-key runs come through the same post-run write with
+    // senderIsOwner false. They must neither set the stamp nor clear one the
+    // operator's own turns established.
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-owner-keep-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:main:aa:${randomUUID()}`;
+    const sessionId = randomUUID();
+    const entry: SessionEntry = { sessionId, updatedAt: Date.now(), ownerAuthority: true };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: entry }, null, 2), "utf8");
+    const sessionStore = { [sessionKey]: entry };
+
+    await updateSessionStoreAfterAgentRun({
+      cfg: {} as never,
+      sessionId,
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(entry),
+      defaultProvider: "openai",
+      defaultModel: "gpt-5.4",
+      result: { payloads: [{ text: "done" }], meta: { stopReason: "end_turn" } } as never,
+      senderIsOwner: false,
+    });
+
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+      ownerAuthority: true,
+    });
+  });
+
+  it("does not stamp owner authority for a run that never had it", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-owner-none-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:main:aa:${randomUUID()}`;
+    const sessionId = randomUUID();
+    const entry: SessionEntry = { sessionId, updatedAt: Date.now() };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: entry }, null, 2), "utf8");
+    const sessionStore = { [sessionKey]: entry };
+
+    await updateSessionStoreAfterAgentRun({
+      cfg: {} as never,
+      sessionId,
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(entry),
+      defaultProvider: "openai",
+      defaultModel: "gpt-5.4",
+      result: { payloads: [{ text: "done" }], meta: { stopReason: "end_turn" } } as never,
+      senderIsOwner: false,
+    });
+
+    expect(
+      loadSessionStore(storePath, { skipCache: true })[sessionKey]?.ownerAuthority,
+    ).toBeUndefined();
+  });
+
   it("increments the memory reminder reply count from the live session row", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-"));
     const storePath = path.join(dir, "sessions.json");

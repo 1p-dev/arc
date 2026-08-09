@@ -108,6 +108,16 @@ export async function updateSessionStoreAfterAgentRun(params: {
   fallbackModel?: string;
   result: RunResult;
   incrementMemoryReminderReply?: boolean;
+  /**
+   * Whether this run actually held owner authority. Recorded on the session so
+   * later platform-initiated turns into it (job callbacks, needs-input prompts)
+   * can inherit it instead of silently losing the owner-only tools. Stamped
+   * here because this is the one post-run write every ingress path shares:
+   * the agent RPC, the OpenAI-compatible HTTP routes, channel replies and the
+   * local CLI. Sticky-true and never cleared; a run without owner authority
+   * leaves an existing stamp alone rather than downgrading the session.
+   */
+  senderIsOwner?: boolean;
 }) {
   const {
     cfg,
@@ -209,6 +219,9 @@ export async function updateSessionStoreAfterAgentRun(params: {
       if (params.incrementMemoryReminderReply) {
         next.memoryReminderReplyCount =
           Math.floor(resolveNonNegativeNumber(base.memoryReminderReplyCount) ?? 0) + 1;
+      }
+      if (params.senderIsOwner === true) {
+        next.ownerAuthority = true;
       }
       return next;
     },
