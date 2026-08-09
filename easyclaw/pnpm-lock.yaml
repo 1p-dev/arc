@@ -31,9 +31,9 @@ patchedDependencies:
   '@earendil-works/pi-coding-agent@0.82.0':
     hash: 6cc6b130a7eaf17f45280f851fb5a9f765e24e45080c03cc1082c87ad448a038
     path: patches/@earendil-works__pi-coding-agent@0.82.0.patch
-  '@whiskeysockets/baileys@7.0.0-rc13':
+  '@whiskeysockets/baileys@7.0.0-rc14':
     hash: 506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa
-    path: patches/@whiskeysockets__baileys@7.0.0-rc13.patch
+    path: patches/@whiskeysockets__baileys@7.0.0-rc14.patch
 
 importers:
 
@@ -660,8 +660,8 @@ importers:
   extensions/whatsapp:
     dependencies:
       '@whiskeysockets/baileys':
-        specifier: 7.0.0-rc13
-        version: 7.0.0-rc13(patch_hash=506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa)(audio-decode@2.2.3)(jimp@1.6.1)(sharp@0.34.5)
+        specifier: 7.0.0-rc14
+        version: 7.0.0-rc14(patch_hash=506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa)(audio-decode@2.2.3)(jimp@1.6.1)(sharp@0.34.5)
       jimp:
         specifier: ^1.6.1
         version: 1.6.1
@@ -3711,8 +3711,8 @@ packages:
   '@wasm-audio-decoders/opus-ml@0.0.2':
     resolution: {integrity: sha512-58rWEqDGg+CKCyEeKm2KoxxSwTWtHh/NLTW9ObR4K8CGF6VwuuGudEI1CtniS/oSRmL1nJq/eh8MKARiluw4DQ==}
 
-  '@whiskeysockets/baileys@7.0.0-rc13':
-    resolution: {integrity: sha512-8JPc8gaaCRykkjW2jxLGQ7/RZGrc7awO7WU+QJocf58eSUI9jAdcuYLynzhAbyU4UWvJJsHImZ+5E/JaZj5ypA==}
+  '@whiskeysockets/baileys@7.0.0-rc14':
+    resolution: {integrity: sha512-WK+X8ju8TPGxvWIsP8hrY6JB6FltYuFe+vsqKfjOYX25JObij9qLf2c3ZGdl1Q+vhFwbnT+AZmWAB5pTvzmSiQ==}
     engines: {node: '>=20.0.0'}
     peerDependencies:
       audio-decode: ^2.1.3
@@ -9999,7 +9999,7 @@ snapshots:
       '@wasm-audio-decoders/common': 9.0.7
     optional: true
 
-  '@whiskeysockets/baileys@7.0.0-rc13(patch_hash=506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa)(audio-decode@2.2.3)(jimp@1.6.1)(sharp@0.34.5)':
+  '@whiskeysockets/baileys@7.0.0-rc14(patch_hash=506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa)(audio-decode@2.2.3)(jimp@1.6.1)(sharp@0.34.5)':
     dependencies:
       '@cacheable/node-cache': 1.7.6
       '@hapi/boom': 9.1.4
