@@ -13,6 +13,16 @@ disable-model-invocation: true
 
 Use the `oc_browser` tool to let a person interact with the exact visible managed browser that automation uses. The agent can still inspect that browser while the person has input control. Cookies, tabs and site state stay in the same browser, browser build and persistent profile.
 
+## Session lifetime
+
+The named profile is the durable browser identity: its cookies and site state survive browser runtime and viewer expiry. The visible browser session and its link are temporary capabilities. `expiresAt` is the deadline for the current view-only or input-control capability, not for the profile or its login state.
+
+`observe` starts the visible session in view-only mode. `start_login` upgrades that same session to human input. **Hand back** or `finish_login` demotes it to view-only and resumes automation without replacing the browser. If input control expires, Easy performs that hand-back automatically and gives the observer a fresh lease. When the observer expires, Easy stops the visible runtime; the persistent profile remains available for the next browser session.
+
+Use `login_status` as the authority for `active`, `viewOnly` and `expiresAt`. The `headless` field from `status` describes the configured automation default, so it can remain `true` while a headed browser is visibly running in the Easy preview.
+
+Mention the expiry once when it helps the person plan. Do not send repeated countdown updates while more than five minutes remain. Check `login_status` again before giving an exact remaining time, and remind the person only when five minutes or less remain, they ask, or expiry requires an action.
+
 ## Start the handoff
 
 Before involving the user, prepare the intended profile and exact page so the person is not waiting while the agent sets up. Do as much non-sensitive navigation as possible through ordinary automation, then call `start_login`. Open the preview only after it returns a working link. If the tool says host browser control is disabled, follow the parent browser skill's sandbox policy setup first; the user cannot fix that from the noVNC page.
@@ -52,7 +62,7 @@ If the user replies **done** instead:
 
 - `start_login` is idempotent while a handoff is active: calling it again for the same profile returns the same live link.
 - If the user says the browser, viewer or control session is unavailable, call `login_status` for the named profile. Re-establish the same profile with `start_login` when they need input, or `observe` when they only need to watch. If no usable preview is open, open the returned link with `preview_url({url:"<url>", mode:"wide", cacheBust:true})`; otherwise let the existing preview update in place. Do not search for recovery instructions, create another profile or start a second browser against the same profile directory.
-- A handoff normally expires after 30 minutes. `login_status` with `active:false, viewOnly:true` means the browser is still available as an observer and can be upgraded with `start_login`. A null status means a new observer or handoff must be started.
+- A new handoff normally has a 30-minute input-control lease. `login_status` with `active:false, viewOnly:true` means the same browser is available as an observer and can be upgraded with `start_login`. `active:false` without `viewOnly:true` means there is no visible session, so start a new observer or handoff.
 - If the embedded page is blank, disconnected or stopped on **Connect**, call `preview_url` again with `mode:"wide"` and `cacheBust:true`. If the fresh viewer remains unavailable, ask the user to refresh the ordinary link once. If it still fails, call `finish_login` with `resumeAutomation:false`, then start a fresh handoff.
 - During a human login session, read-only inspection remains available. If an interaction is blocked, wait for hand-back or call `finish_login` after the person confirms they are done. Never start a second browser process against the same profile directory.
 - If the user clicked **Hand back**, do not wait for a separate chat reply. The typed system update is the confirmation and instruction to continue.

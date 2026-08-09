@@ -13,6 +13,8 @@ disable-model-invocation: true
 
 An Easy noVNC link is a temporary, clickable web link to the visible Chromium window running on the user's Easy machine. The agent can open it beside the chat in Easy's wide preview, or the person can open it in their usual browser. A view-only observer link lets them watch the agent safely. A control link lets them click, type or sign in, then use **Hand back** to say they are finished. Both use the same managed browser and persistent profile.
 
+The link's expiry ends the current viewing or control capability; it does not discard the profile, cookies or login. State the expiry once if useful, then avoid unsolicited countdowns until five minutes or less remain. Recheck `login_status` before giving an exact remaining time.
+
 This link opens in Chrome, Edge, Firefox or Safari and needs no installed VNC application. Easy sets it to connect and reconnect automatically.
 
 If the link is view-only, tell the user that watching is expected and their clicks and typing are intentionally ignored while the agent works. Easy's wide-preview controls show **View only** and **Take control**. Clicking inside the remote browser briefly highlights that panel; clicking **Take control** asks the agent to enable mouse and keyboard input in the same preview. Do not troubleshoot the lack of input as a broken connection.
