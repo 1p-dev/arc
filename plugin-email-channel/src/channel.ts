@@ -189,9 +189,13 @@ export function getEmailChannelRuntime(): EmailChannelRuntime | null {
 
 export async function shutdownEmailChannel(): Promise<void> {
   const g = emailGlobals();
-  if (g.runtimeSingleton) {
-    await g.runtimeSingleton.stop();
+  try {
+    if (g.runtimeSingleton) {
+      await g.runtimeSingleton.stop();
+    }
+  } finally {
     g.runtimeSingleton = null;
+    g.bootstrapDone = false;
   }
 }
 
@@ -220,26 +224,25 @@ function ensureRuntime(parsed: EmailChannelConfig): EmailChannelRuntime {
 }
 
 /**
- * Initial bootstrap from the plugin's `registerFull` callback. The framework
- * doesn't auto-start monitors for external (non-bundled) channel plugins,
- * so we read the current config here and bring up every configured account.
+ * Initial bootstrap from the plugin's gateway-managed service. The framework
+ * doesn't auto-start monitors for external (non-bundled) channel plugins, so
+ * the service reads the current config and starts every configured account.
  * Lifecycle hooks handle subsequent reloads.
  */
-export async function bootstrapEmailChannelFromApi(api: {
+export async function bootstrapEmailChannel(context: {
   config: unknown;
   logger?: { info?: (m: string) => void; warn?: (m: string) => void };
 }): Promise<void> {
-  // The plugin's register/registerFull callbacks fire once per registration
-  // mode (snapshot, full, etc.), and the plugin default export is evaluated
-  // multiple times per gateway start (hooks ctx + gateway ctx + per-agent
-  // ctxs). Bootstrap only once per process — `bootstrapDone` lives on
+  // The plugin default export is evaluated multiple times per gateway start
+  // (hooks ctx + gateway ctx + per-agent ctxs). Bootstrap only once per
+  // process — `bootstrapDone` lives on
   // `globalThis` (via `emailGlobals()`) so subsequent evaluations see the
   // existing flag and skip. Without this, we spin up a duplicate IMAP
   // monitor per evaluation.
   //
   // Bootstrap waits until setRuntime has fired so the inbound dispatch path
   // (host-wiring.ts → dispatch.ts → runtime.channel.reply) has a real
-  // PluginRuntime to dispatch through. registerFull's `api` arg is NOT a
+  // PluginRuntime to dispatch through. The plugin service context is NOT a
   // PluginRuntime — only `setRuntime` receives the runtime. Without this
   // wait, the first email accepted after boot logs "runtime dispatch failed"
   // because the runtime container is still null.
@@ -251,7 +254,7 @@ export async function bootstrapEmailChannelFromApi(api: {
   console.log("[email-channel] bootstrap: starting");
   await waitForRuntime(5_000);
   try {
-    const parsed = readEmailConfig(api.config);
+    const parsed = readEmailConfig(context.config);
     const accountIds = Object.keys(parsed.accounts);
     console.log(
       `[email-channel] bootstrap: found ${accountIds.length} account(s): ${accountIds.join(",")}`,
