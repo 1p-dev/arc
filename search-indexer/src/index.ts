@@ -4,8 +4,11 @@ import { loadConfig } from "./config.js";
 import { openDatabase, ensureSchema, readIndexVersion, CURRENT_INDEX_VERSION } from "./db.js";
 import { createServer } from "./server.js";
 
-// Fallback startup delay used only when no gateway health URL is configured.
-const FIRST_SWEEP_DELAY_MS = 10 * 60 * 1000;
+// Nothing reconciles until the process has been up this long, health gate or not. A healthy
+// gateway answers within seconds of boot, but the rest of the tenant -- plugins, channels,
+// workspace sync -- is still settling then, and a full reindex landing on top of that
+// competes for the same CPU the gateway needs to finish starting.
+const SETTLE_DELAY_MS = 4 * 60 * 1000;
 // Health-gate polling: probe this often, and proceed anyway after this long so a missing
 // or misconfigured gateway can never block indexing forever.
 const GATEWAY_PROBE_INTERVAL_MS = 10_000;
@@ -26,12 +29,23 @@ async function main(): Promise<void> {
   // Reconciliation (bootstrap + periodic delta sweep) is gated on gateway readiness so the
   // indexer never piles work onto a still-booting gateway. The HTTP server above is already
   // serving, so search/admin keep working while we wait.
+  const bootedAt = Date.now();
+  const afterSettle = () => {
+    const remaining = SETTLE_DELAY_MS - (Date.now() - bootedAt);
+    if (remaining <= 0) {
+      void startReconciliation(server, config, db);
+      return;
+    }
+    console.log(`[startup] settling for a further ${Math.round(remaining / 1000)}s before first reconcile`);
+    setTimeout(() => void startReconciliation(server, config, db), remaining);
+  };
+
   if (config.gatewayHealthUrl) {
     console.log(`[startup] waiting for gateway health at ${config.gatewayHealthUrl} before first reconcile`);
-    void waitForGatewayHealthy(config.gatewayHealthUrl).then(() => startReconciliation(server, config, db));
+    void waitForGatewayHealthy(config.gatewayHealthUrl).then(afterSettle);
   } else {
-    console.log(`[startup] no gateway health url configured; first reconcile in ${FIRST_SWEEP_DELAY_MS / 60_000}m`);
-    setTimeout(() => void startReconciliation(server, config, db), FIRST_SWEEP_DELAY_MS);
+    console.log(`[startup] no gateway health url configured; first reconcile in ${SETTLE_DELAY_MS / 60_000}m`);
+    afterSettle();
   }
 }
 
