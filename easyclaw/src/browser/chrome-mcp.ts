@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { CONFIG_DIR } from "../utils.js";
 import { CHROME_MCP_ATTACH_READY_WINDOW_MS } from "./cdp-timeouts.js";
 import { isInsideDirectory, terminateOwnedBrowserProcesses } from "./chrome-mcp-orphans.js";
@@ -86,13 +87,26 @@ const DEFAULT_CHROME_MCP_ARGS = [
 ];
 const MANAGED_BROWSER_ROOT = path.join(CONFIG_DIR, "browser");
 
-const sessions = new Map<string, ChromeMcpSession>();
-const pendingSessions = new Map<string, PendingChromeMcpSession>();
-const closingSessions = new Map<string, Promise<CloseChromeMcpSessionResult>>();
-const readySessions = new Set<string>();
-const failedSessions = new Map<string, { error: Error; retryAfterMs: number }>();
-let sessionFactory: ChromeMcpSessionFactory | null = null;
-let sessionsAccepting = true;
+/**
+ * Browser actions and agent tools can be emitted into separate runtime chunks.
+ * Keep their MCP registry process-wide so actions, inventory, the sweeper and
+ * shutdown all operate on the same sessions whichever chunk called them.
+ */
+const CHROME_MCP_SESSION_STATE_KEY = Symbol.for("openclaw.chromeMcpSessionState");
+const chromeMcpState = resolveGlobalSingleton(CHROME_MCP_SESSION_STATE_KEY, () => ({
+  sessions: new Map<string, ChromeMcpSession>(),
+  pendingSessions: new Map<string, PendingChromeMcpSession>(),
+  closingSessions: new Map<string, Promise<CloseChromeMcpSessionResult>>(),
+  readySessions: new Set<string>(),
+  failedSessions: new Map<string, { error: Error; retryAfterMs: number }>(),
+  sessionFactory: null as ChromeMcpSessionFactory | null,
+  sessionsAccepting: true,
+}));
+const sessions = chromeMcpState.sessions;
+const pendingSessions = chromeMcpState.pendingSessions;
+const closingSessions = chromeMcpState.closingSessions;
+const readySessions = chromeMcpState.readySessions;
+const failedSessions = chromeMcpState.failedSessions;
 const log = createSubsystemLogger("browser").child("chrome-mcp");
 
 export const CHROME_MCP_FAILURE_RETRY_DELAY_MS = 2000;
@@ -254,7 +268,7 @@ function emptyCloseResult(
 }
 
 function assertChromeMcpSessionsAccepting(): void {
-  if (!sessionsAccepting) {
+  if (!chromeMcpState.sessionsAccepting) {
     throw new BrowserProfileUnavailableError(
       "Chrome MCP browser sessions are unavailable while the browser runtime is stopping.",
     );
@@ -488,7 +502,7 @@ async function getSession(profileName: string, userDataDir?: string): Promise<Ch
         userDataDir: normalizedUserDataDir,
         cancelled: false,
         promise: (async () => {
-          const handle = await (sessionFactory ?? createRealSession)(
+          const handle = await (chromeMcpState.sessionFactory ?? createRealSession)(
             profileName,
             normalizedUserDataDir,
           );
@@ -571,7 +585,11 @@ async function acquireChromeMcpSession(
   while (true) {
     const session = await getSession(profileName, userDataDir);
     session.activeCalls += 1;
-    if (sessionsAccepting && sessions.get(cacheKey) === session && !closingSessions.has(cacheKey)) {
+    if (
+      chromeMcpState.sessionsAccepting &&
+      sessions.get(cacheKey) === session &&
+      !closingSessions.has(cacheKey)
+    ) {
       return session;
     }
     session.activeCalls = Math.max(0, session.activeCalls - 1);
@@ -715,12 +733,12 @@ export function listLiveChromeMcpFootprint(): { pids: number[]; userDataDirs: st
 }
 
 export function resumeChromeMcpSessions(): void {
-  sessionsAccepting = true;
+  chromeMcpState.sessionsAccepting = true;
 }
 
 export async function stopAllChromeMcpSessions(options?: { preventNew?: boolean }): Promise<void> {
   if (options?.preventNew) {
-    sessionsAccepting = false;
+    chromeMcpState.sessionsAccepting = false;
   }
   while (true) {
     const keys = new Set([...pendingSessions.keys(), ...sessions.keys()]);
@@ -989,13 +1007,13 @@ export async function waitForChromeMcpText(params: {
 }
 
 export function setChromeMcpSessionFactoryForTest(factory: ChromeMcpSessionFactory | null): void {
-  sessionFactory = factory;
+  chromeMcpState.sessionFactory = factory;
 }
 
 export async function resetChromeMcpSessionsForTest(): Promise<void> {
-  sessionFactory = null;
+  chromeMcpState.sessionFactory = null;
   await stopAllChromeMcpSessions();
-  sessionsAccepting = true;
+  chromeMcpState.sessionsAccepting = true;
   pendingSessions.clear();
   closingSessions.clear();
   readySessions.clear();

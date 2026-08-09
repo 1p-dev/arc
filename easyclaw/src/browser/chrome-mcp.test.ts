@@ -142,6 +142,27 @@ describe("chrome MCP page parsing", () => {
     }
   });
 
+  it("shares the session registry across duplicated runtime chunks", async () => {
+    setChromeMcpSessionFactoryForTest(async () => createFakeSession());
+    await listChromeMcpTabs("chunk-shared", "/tmp/chrome-mcp-chunk-shared");
+
+    vi.resetModules();
+    const duplicate = await import("./chrome-mcp.js");
+    expect(duplicate.listChromeMcpSessions()).toEqual([
+      expect.objectContaining({
+        profile: "chunk-shared",
+        userDataDir: "/tmp/chrome-mcp-chunk-shared",
+        ready: true,
+      }),
+    ]);
+
+    await duplicate.closeChromeMcpSessionVerified(
+      "chunk-shared",
+      "/tmp/chrome-mcp-chunk-shared",
+    );
+    expect(listChromeMcpSessions()).toEqual([]);
+  });
+
   it("marks a session active while an MCP tool call is in flight", async () => {
     let release!: () => void;
     let started!: () => void;
