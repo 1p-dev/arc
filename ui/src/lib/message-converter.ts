@@ -1167,10 +1167,16 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       // placeholder adds noise without value.
     } else if (block.type === "audio") {
       const url = extractAudioUrl(block);
-      if (url) {
+      // A recording still uploading has no URL yet, so keep its part and let
+      // the player render in a pending state. Dropping it is what left the
+      // bubble empty until the upload finished and a player popped in.
+      // Recorder origin only: a server audio block with no URL really is
+      // unavailable, and silently dropping that stays correct.
+      const pendingRecording = !url && block.origin === "voice-recorder";
+      if (url || pendingRecording) {
         parts.push({
           type: "audio",
-          url,
+          url: url ?? "",
           filename: typeof block.fileName === "string" ? block.fileName : undefined,
           mimeType: typeof block.mimeType === "string" ? block.mimeType : undefined,
           workspaceId: typeof block.workspaceId === "string" ? block.workspaceId : undefined,
