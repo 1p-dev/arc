@@ -93,7 +93,6 @@ func runAssistedCommand(ctx context.Context, arguments []string, stdout, stderr 
 	if err != nil {
 		return err
 	}
-	arguments = stripEnvCommandSeparator(arguments)
 	references := commandVaultRefs(arguments[1:])
 	if len(references) == 0 {
 		return runtimehelper.Run(arguments)
@@ -117,24 +116,6 @@ func runAssistedCommand(ctx context.Context, arguments []string, stdout, stderr 
 		resolved[index] = replaceCommandRefs(resolved[index], materials)
 	}
 	return runMaterialisedCommand(ctx, resolved, os.Environ(), stdout, stderr, commandMaterialPatterns(materials))
-}
-
-func stripEnvCommandSeparator(arguments []string) []string {
-	if len(arguments) < 4 || arguments[0] != "env" {
-		return arguments
-	}
-	separator := 1
-	for separator < len(arguments) {
-		name, _, assignment := strings.Cut(arguments[separator], "=")
-		if !assignment || !vaultFileEnvironmentPattern.MatchString(name) {
-			break
-		}
-		separator++
-	}
-	if separator == 1 || separator >= len(arguments)-1 || arguments[separator] != "--" {
-		return arguments
-	}
-	return append(arguments[:separator], arguments[separator+1:]...)
 }
 
 func runAssistedFileCommand(ctx context.Context, arguments []string, stdout, stderr io.Writer) error {
