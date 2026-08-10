@@ -518,7 +518,10 @@ export const UserMessage = memo(function UserMessage() {
         <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
         </div>
-        <div className="group/message-copy relative mt-2 text-foreground text-base max-w-full">
+        {/* w-fit so the bubble hugs the images. Each image sizes to its own
+            aspect ratio, so a full-width header would overhang the row and
+            leave dead space on the right. */}
+        <div className="group/message-copy relative mt-2 w-fit text-foreground text-base max-w-full">
           <MessageCopyButton
             text={textContent}
             className="absolute right-1.5 top-1.5 z-10"
