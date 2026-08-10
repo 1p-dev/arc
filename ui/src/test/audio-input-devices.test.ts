@@ -75,6 +75,12 @@ describe("audioInputConstraints", () => {
     });
   });
 
+  it("makes an explicit choice binding, so the browser cannot hand back the open device", () => {
+    expect(audioInputConstraints("usb-mic", {}, "exact")).toEqual({
+      deviceId: { exact: "usb-mic" },
+    });
+  });
+
   it("omits the constraint entirely when following the default", () => {
     expect(audioInputConstraints("", { echoCancellation: true })).toEqual({
       echoCancellation: true,

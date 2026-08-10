@@ -9,12 +9,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  acquireAudioInput,
   activeInputIdOf,
   audioInputConstraints,
   listAudioInputDevices,
   resolveEffectiveInputId,
   watchAudioInputDevices,
 } from "@/lib/audio-input-devices";
+
+/** Why a capture is moving to another microphone. */
+type SwapReason = "device-list" | "track-ended" | "explicit";
 import {
   AudioGapDetector,
   DEFAULT_MINIMUM_SPEECH_MS,
@@ -221,7 +225,7 @@ export function useAudioRecorder(
   const activeInputIdRef = useRef<string | null>(null);
   const stopInputDeviceWatchRef = useRef<(() => void) | null>(null);
   const inputSwapInFlightRef = useRef(false);
-  const swapInputDeviceRef = useRef<((reason: "device-list" | "track-ended") => void) | null>(null);
+  const swapInputDeviceRef = useRef<((reason: SwapReason) => void) | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const rafRef = useRef<number>(0);
   const timerRef = useRef<ReturnType<typeof setInterval>>(undefined);
@@ -671,7 +675,7 @@ export function useAudioRecorder(
    * is replaced -- the MediaRecorder keeps consuming the destination stream, so
    * the take survives as one continuous recording.
    */
-  const swapInputDevice = useCallback(async (reason: "device-list" | "track-ended") => {
+  const swapInputDevice = useCallback(async (reason: SwapReason) => {
     const audioCtx = audioCtxRef.current;
     const entry = captureEntryNodeRef.current;
     const analyser = analyserRef.current;
@@ -690,8 +694,12 @@ export function useAudioRecorder(
     inputSwapInFlightRef.current = true;
     const generation = startGenerationRef.current;
     try {
-      const next = await navigator.mediaDevices.getUserMedia({
-        audio: audioInputConstraints(preferredDeviceIdRef.current),
+      // An explicit choice is binding. A device-list swap is not: it lets the
+      // browser pick the nearest thing rather than failing over a device that
+      // has just vanished.
+      const next = await acquireAudioInput({
+        preferredId: preferredDeviceIdRef.current,
+        binding: reason === "explicit",
       });
       if (generation !== startGenerationRef.current || !audioCtxRef.current) {
         next.getTracks().forEach((track) => track.stop());
@@ -710,9 +718,14 @@ export function useAudioRecorder(
         track.onended = null;
         track.stop();
       });
-    } catch {
+    } catch (error) {
       // Stay on the current microphone: a failed switch must never cost the
-      // operator the recording they are part-way through.
+      // operator the recording they are part-way through. Log it, though --
+      // swallowing this silently makes "the picker did nothing" undiagnosable.
+      console.error(
+        `[recorder] microphone switch to ${preferredDeviceIdRef.current || "system default"} failed:`,
+        error,
+      );
     } finally {
       inputSwapInFlightRef.current = false;
     }
@@ -1343,12 +1356,14 @@ export function useAudioRecorder(
     }
   }, [reportDurabilityError, showRecoveredRecording, trackDurableTask]);
 
-  /** Change microphone. Applies to the capture in progress, if there is one. */
+  /**
+   * Change microphone. Applies to the capture in progress, if there is one.
+   * Deliberately unconditional: an operator picking a device again after a
+   * failed switch must get a fresh attempt, not a silent no-op.
+   */
   const setInputDevice = useCallback((deviceId: string) => {
-    const next = deviceId.trim();
-    if (next === preferredDeviceIdRef.current) return;
-    preferredDeviceIdRef.current = next;
-    if (audioCtxRef.current) void swapInputDevice("device-list");
+    preferredDeviceIdRef.current = deviceId.trim();
+    if (audioCtxRef.current) void swapInputDevice("explicit");
   }, [swapInputDevice]);
 
   const setSending = useCallback(() => setPhase("sending"), []);

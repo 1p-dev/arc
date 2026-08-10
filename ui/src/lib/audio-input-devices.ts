@@ -78,15 +78,53 @@ export function resolveEffectiveInputId(
 }
 
 /**
- * `ideal` rather than `exact`: a preference that names a device which has since
- * been unplugged should quietly fall back to the default, not fail the call.
+ * `ideal` is a preference, not a requirement: asked for another device while a
+ * capture is already open, the browser is free to hand back the device it has
+ * open rather than the one named, and it reports success either way. That is
+ * fine when starting a capture (a preference naming a since-unplugged device
+ * should quietly fall back to the default), but it silently defeats a switch.
+ *
+ * So an explicit choice asks with `exact` and accepts an OverconstrainedError
+ * as the honest answer that the device cannot be had.
  */
 export function audioInputConstraints(
   preferredId: string | undefined,
   base: MediaTrackConstraints = {},
+  match: "ideal" | "exact" = "ideal",
 ): MediaTrackConstraints {
   const preferred = preferredId?.trim() ?? "";
-  return preferred ? { ...base, deviceId: { ideal: preferred } } : { ...base };
+  if (!preferred) return { ...base };
+  return { ...base, deviceId: match === "exact" ? { exact: preferred } : { ideal: preferred } };
+}
+
+/**
+ * Open a capture on the chosen microphone.
+ *
+ * `binding` is for an explicit choice: it asks with `exact`, and an
+ * OverconstrainedError is the browser answering honestly that the device cannot
+ * be had, at which point we take the default rather than leave the caller with
+ * nothing. Without it the request is a preference the browser may ignore.
+ */
+export async function acquireAudioInput(params: {
+  preferredId: string | undefined;
+  base?: MediaTrackConstraints;
+  binding?: boolean;
+}): Promise<MediaStream> {
+  const { preferredId, base = {}, binding = false } = params;
+  if (!binding || !preferredId?.trim()) {
+    return navigator.mediaDevices.getUserMedia({
+      audio: audioInputConstraints(preferredId, base),
+    });
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: audioInputConstraints(preferredId, base, "exact"),
+    });
+  } catch (error) {
+    if ((error as DOMException | undefined)?.name !== "OverconstrainedError") throw error;
+    console.warn(`[audio] microphone ${preferredId} is unavailable; using the default instead`);
+    return navigator.mediaDevices.getUserMedia({ audio: { ...base } });
+  }
 }
 
 /** The device a live capture is actually on, per the track itself. */

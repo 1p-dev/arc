@@ -17,8 +17,8 @@
  */
 
 import {
+  acquireAudioInput,
   activeInputIdOf,
-  audioInputConstraints,
   listAudioInputDevices,
   resolveEffectiveInputId,
   watchAudioInputDevices,
@@ -497,9 +497,12 @@ export class WebSocketVoiceClient {
 
   // ── Mic capture ─────────────────────────────────────────────────
 
-  private async acquireMicStream(): Promise<MediaStream> {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: audioInputConstraints(this.preferredInputId, {
+  private async acquireMicStream(binding = false): Promise<MediaStream> {
+    const stream = await acquireAudioInput({
+      preferredId: this.preferredInputId,
+      // An explicit choice is binding; a device-list swap is a preference.
+      binding,
+      base: {
         echoCancellation: true,
         noiseSuppression: true,
         // Auto-gain OFF: AGC boosts the mic toward a target level whenever
@@ -508,7 +511,7 @@ export class WebSocketVoiceClient {
         // the mic stays at natural gain, so distant/quiet sound stays quiet
         // (and below the noise gate below).
         autoGainControl: false,
-      }),
+      },
     });
 
     // A mic rebuilt on reconnect or a device switch must inherit the current
@@ -579,12 +582,14 @@ export class WebSocketVoiceClient {
     }
   }
 
-  /** Choose a microphone mid-call. Empty follows the OS default again. */
+  /**
+   * Choose a microphone mid-call. Empty follows the OS default again.
+   * Unconditional, so picking again after a failed switch retries rather than
+   * silently doing nothing.
+   */
   setInputDevice(deviceId: string): void {
-    const next = deviceId.trim();
-    if (next === this.preferredInputId) return;
-    this.preferredInputId = next;
-    void this.syncInputDevice("device-list");
+    this.preferredInputId = deviceId.trim();
+    void this.syncInputDevice("explicit");
   }
 
   /**
@@ -593,7 +598,9 @@ export class WebSocketVoiceClient {
    * different one mid-call. The AudioContext, worklet and socket all stay up,
    * so only the source node is replaced and the call never breaks.
    */
-  private async syncInputDevice(reason: "device-list" | "track-ended"): Promise<void> {
+  private async syncInputDevice(
+    reason: "device-list" | "track-ended" | "explicit",
+  ): Promise<void> {
     if (this._disconnecting || this.inputSwapInFlight) return;
     if (!this.micCtx || !this.micWorklet) return;
 
@@ -610,7 +617,7 @@ export class WebSocketVoiceClient {
 
     this.inputSwapInFlight = true;
     try {
-      const next = await this.acquireMicStream();
+      const next = await this.acquireMicStream(reason === "explicit");
       const previous = this.micStream;
       this.micStream = next;
       this.activeInputId = activeInputIdOf(next);
