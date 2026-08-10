@@ -35,7 +35,7 @@ describe("browser config", () => {
     expect(resolved.remoteCdpHandshakeTimeoutMs).toBe(3000);
     expect(resolved.idleFailsafe).toEqual({
       enabled: true,
-      idleMs: 6 * 60 * 60 * 1000,
+      idleMs: 1 * 60 * 60 * 1000,
     });
   });
 
@@ -46,7 +46,7 @@ describe("browser config", () => {
 
     expect(resolved.idleFailsafe).toEqual({
       enabled: false,
-      idleMs: 6 * 60 * 60 * 1000,
+      idleMs: 1 * 60 * 60 * 1000,
     });
   });
 
@@ -66,7 +66,7 @@ describe("browser config", () => {
       idleFailsafe: { idleHours: 0 },
     });
 
-    expect(resolved.idleFailsafe.idleMs).toBe(6 * 60 * 60 * 1000);
+    expect(resolved.idleFailsafe.idleMs).toBe(1 * 60 * 60 * 1000);
   });
 
   it("validates positive fractional idle hours and rejects zero", () => {

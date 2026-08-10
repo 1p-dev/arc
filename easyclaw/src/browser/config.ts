@@ -19,7 +19,7 @@ import {
 } from "./constants.js";
 import { CDP_PORT_RANGE_START } from "./profiles.js";
 
-export const DEFAULT_BROWSER_IDLE_FAILSAFE_HOURS = 6;
+export const DEFAULT_BROWSER_IDLE_FAILSAFE_HOURS = 1;
 
 export type ResolvedBrowserConfig = {
   enabled: boolean;
