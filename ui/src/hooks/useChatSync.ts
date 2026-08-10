@@ -5699,10 +5699,17 @@ export function useChatSync(
   const steerSendMidRun = useCallback(async () => {
     if (steerSendBusyRef.current || isQueuePausedRef.current) return;
     const activeKey = sessionKeyRef.current;
-    // Snapshot every currently deliverable text item and submit the snapshot
+    // Snapshot every currently deliverable item and submit the snapshot
     // together. This gives pi one steering window instead of letting a seam land
-    // between item-by-item acknowledgements. Settings, commands and attachments
-    // remain hard batch boundaries because they need a fresh turn.
+    // between item-by-item acknowledgements. Settings and commands remain hard
+    // batch boundaries because they need a fresh turn.
+    //
+    // Ordinary attachments do not. They used to, when a photo travelled as
+    // base64 and the gateway had to build a native multimodal turn around it,
+    // which cannot be injected at a tool-call seam. Now an attachment message is
+    // just text carrying a workspace path, so it steers like any other message.
+    // Only media the gateway must open before the turn starts -- a voice note,
+    // whose transcript IS the message -- still needs a fresh turn.
     const batch: PendingSend[] = [];
     for (const pending of pendingSendsRef.current) {
       if (pending.sessionKey !== activeKey || isPendingSendInFlight(pending)) {
@@ -5715,7 +5722,12 @@ export function useChatSync(
       const eligible =
         text.length > 0 &&
         !text.startsWith("/") &&
-        !pending.attachments?.length;
+        // Reference-only attachments steer: the manifest rides inside the text.
+        // Anything carrying inline bytes must not, because this path sends no
+        // attachments field and those bytes would be dropped in silence.
+        !pending.attachments?.some(
+          (attachment) => needsGatewayPreparation(attachment) || attachment.content,
+        );
       if (!eligible) {
         break;
       }

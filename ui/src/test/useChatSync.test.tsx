@@ -6260,6 +6260,57 @@ describe("useChatSync", () => {
     expect(gateway.request).not.toHaveBeenCalledWith("chat.send", expect.anything());
   });
 
+  it("steers a reference-only attachment into the running turn instead of waiting", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:attachment-steers-mid-run";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "active-run-for-attachment-steer",
+      });
+    });
+
+    // A photo is now just a manifest path, so it interrupts like any text
+    // message. It used to be held back for a fresh turn, which was correct only
+    // while an attachment meant inline bytes the gateway had to build a turn
+    // around.
+    await act(async () => {
+      await result.current.sendMessage(
+        appendAttachmentManifest("look at this now", [{
+          workspaceId: "workspace-test",
+          path: "attachments/urgent.png",
+          fileName: "urgent.png",
+          mimeType: "image/png",
+          size: 512,
+        }]),
+        undefined,
+        [{
+          mimeType: "image/png",
+          fileName: "urgent.png",
+          workspaceId: "workspace-test",
+          path: "attachments/urgent.png",
+          size: 512,
+        }],
+      );
+    });
+
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.send",
+        expect.objectContaining({
+          sessionKey,
+          message: expect.stringContaining("attachments/urgent.png"),
+        }),
+      );
+    });
+  });
+
   it("keeps one idle settings boundary and updates it until the next message", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:idle-session-settings-boundary";
