@@ -35,7 +35,9 @@ import {
   updateSessionStore,
 } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
+import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import { transcribeAudioAttachments } from "./agent-audio-transcription.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
@@ -1443,8 +1445,37 @@ export const chatHandlers: GatewayRequestHandlers = {
       ({ kind: "external_user" as const, sourceChannel: "webchat" } satisfies InputProvenance);
     const systemProvenanceReceipt = systemReceiptResult.receipt;
     const stopCommand = isChatStopCommandText(inboundMessage);
-    const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
-    const rawMessage = inboundMessage.trim();
+    let normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
+    // A steered voice note arrives as a workspace reference carrying no bytes.
+    // Decode it here so everything downstream sees an ordinary text message,
+    // which is what lets a recording steer a running turn on the same terms as
+    // typing: by the time it lands, nothing about it is still audio.
+    let transcribedMessage = inboundMessage;
+    if (normalizedAttachments.some((att) => att.mimeType?.startsWith("audio/"))) {
+      let voiceWorkspaceRoot: string | undefined;
+      try {
+        voiceWorkspaceRoot = resolveRunWorkspaceDir({
+          workspaceDir: undefined,
+          sessionKey,
+          config: cfg,
+        }).workspaceDir;
+      } catch {
+        // No resolvable workspace: reference audio passes through untouched.
+      }
+      const audioResult = await transcribeAudioAttachments({
+        message: transcribedMessage,
+        attachments: normalizedAttachments,
+        cfg,
+        agentId: sessionAgentId,
+        workspaceRoot: voiceWorkspaceRoot,
+        log: context.logGateway,
+      });
+      if (!audioResult.voiceTranscriptionFailed) {
+        transcribedMessage = audioResult.message;
+        normalizedAttachments = audioResult.nonAudioAttachments as typeof normalizedAttachments;
+      }
+    }
+    const rawMessage = transcribedMessage.trim();
     if (!rawMessage && normalizedAttachments.length === 0) {
       respond(
         false,
@@ -1457,7 +1488,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     let parsedImages: ChatImageContent[] = [];
     if (normalizedAttachments.length > 0) {
       try {
-        const parsed = await parseMessageWithAttachments(inboundMessage, normalizedAttachments, {
+        const parsed = await parseMessageWithAttachments(transcribedMessage, normalizedAttachments, {
           maxBytes: 5_000_000,
           log: context.logGateway,
         });

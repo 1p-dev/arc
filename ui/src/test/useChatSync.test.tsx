@@ -11,6 +11,14 @@ import { withHiddenKickoff } from "@/lib/hiddenKickoff";
 import { appendAttachmentManifest } from "@/lib/chat-attachment-store";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
+
+/**
+ * A recording long enough to need the gateway's segmented pipeline, and so the
+ * durable queue. Short voice notes deliberately take the ordinary path instead,
+ * where they are decoded on arrival and steer like any other message, so the
+ * durable-delivery behaviours below only apply above this line.
+ */
+const LONG_VOICE_NOTE_BYTES = 24_000_000;
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 
 class MockGatewayClient {
@@ -1869,7 +1877,7 @@ describe("useChatSync", () => {
       path: "attachments/voice.webm",
       fileName: "voice.webm",
       mimeType: "audio/webm",
-      size: 128,
+      size: LONG_VOICE_NOTE_BYTES,
       origin: "voice-recorder" as const,
     };
     window.localStorage.setItem(
@@ -1972,7 +1980,7 @@ describe("useChatSync", () => {
             path: "attachments/dropped.webm",
             fileName: "dropped.webm",
             mimeType: "audio/webm",
-            size: 128,
+            size: LONG_VOICE_NOTE_BYTES,
             origin: "voice-recorder",
           }],
           serverDeliveryId: `delivery:${clientId}`,
@@ -2010,7 +2018,7 @@ describe("useChatSync", () => {
       path: "attachments/dropped-lost-receipt.webm",
       fileName: "dropped-lost-receipt.webm",
       mimeType: "audio/webm",
-      size: 128,
+      size: LONG_VOICE_NOTE_BYTES,
       origin: "voice-recorder" as const,
     };
     gateway.appendMessagePayloads.set(clientId, {
@@ -2088,7 +2096,7 @@ describe("useChatSync", () => {
             path: "attachments/missing.webm",
             fileName: "missing.webm",
             mimeType: "audio/webm",
-            size: 128,
+            size: LONG_VOICE_NOTE_BYTES,
             origin: "voice-recorder",
           }],
           serverDeliveryId: `delivery:${clientId}`,
@@ -2158,7 +2166,7 @@ describe("useChatSync", () => {
             path: "attachments/found.webm",
             fileName: "found.webm",
             mimeType: "audio/webm",
-            size: 128,
+            size: LONG_VOICE_NOTE_BYTES,
             origin: "voice-recorder",
           }],
           serverDeliveryId: `delivery:${clientId}`,
@@ -2187,7 +2195,7 @@ describe("useChatSync", () => {
       path: "attachments/failed.webm",
       fileName: "failed.webm",
       mimeType: "audio/webm",
-      size: 256,
+      size: LONG_VOICE_NOTE_BYTES,
       origin: "voice-recorder" as const,
     };
     window.localStorage.setItem(
@@ -6309,6 +6317,51 @@ describe("useChatSync", () => {
         }),
       );
     });
+  });
+
+  it("steers a short voice note into the running turn, carrying its reference", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:short-voice-note-steers";
+    const voiceRef = {
+      mimeType: "audio/webm",
+      fileName: "recording.webm",
+      workspaceId: "workspace-test",
+      path: "attachments/recording.webm",
+      size: 64_000,
+      origin: "voice-recorder" as const,
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "active-run-for-voice-steer",
+      });
+    });
+
+    await act(async () => {
+      await result.current.sendMessage(
+        appendAttachmentManifest("", [voiceRef]),
+        undefined,
+        [voiceRef],
+      );
+    });
+
+    // Short enough to skip the segmented pipeline, so it takes the ordinary
+    // path and steers. The reference travels with it -- no bytes -- because the
+    // gateway decodes it into text on arrival.
+    await waitFor(() => {
+      const steer = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+      expect(steer).toBeDefined();
+      const params = steer![1] as { attachments?: Array<{ path?: string; content?: unknown }> };
+      expect(params.attachments?.[0]?.path).toBe("attachments/recording.webm");
+      expect(params.attachments?.[0]?.content).toBeUndefined();
+    });
+    expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
   });
 
   it("keeps one idle settings boundary and updates it until the next message", async () => {

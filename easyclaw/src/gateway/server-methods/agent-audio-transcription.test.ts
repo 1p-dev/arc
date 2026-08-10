@@ -1,4 +1,6 @@
 import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 import { transcribeAudioAttachments } from "./agent-audio-transcription.js";
@@ -118,5 +120,66 @@ describe("transcribeAudioAttachments", () => {
       nonAudioAttachments: [],
       voiceTranscriptionFailed: true,
     });
+  });
+});
+
+describe("transcribeAudioAttachments workspace references", () => {
+  it("decodes a recording from its workspace path without copying it", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "voice-ref-"));
+    try {
+      const relative = "attachments/2026/aug/10/recording.webm";
+      const filePath = path.join(root, ...relative.split("/"));
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      await fs.writeFile(filePath, "spoken words");
+      const size = (await fs.stat(filePath)).size;
+
+      let transcribedFrom: string | undefined;
+      const result = await transcribeAudioAttachments({
+        message: "",
+        attachments: [{
+          mimeType: "audio/webm",
+          fileName: "recording.webm",
+          workspaceId: "workspace-test",
+          path: relative,
+          size,
+        }],
+        cfg: {} as OpenClawConfig,
+        workspaceRoot: root,
+        transcribeFile: async ({ filePath: seen }) => {
+          transcribedFrom = seen;
+          return { text: "Steer the run." };
+        },
+      });
+
+      // Read in place: the transcriber sees the workspace file itself, not a
+      // temp copy, because the bytes never travelled through the request.
+      expect(transcribedFrom).toBe(await fs.realpath(filePath));
+      expect(result.message).toBe("Steer the run.");
+      expect(result.voiceTranscriptionFailed).toBeUndefined();
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("passes a reference through untouched when no workspace root is known", async () => {
+    const transcribeFile = vi.fn(async () => ({ text: "should not run" }));
+    const attachment = {
+      mimeType: "audio/webm",
+      fileName: "recording.webm",
+      workspaceId: "workspace-test",
+      path: "attachments/recording.webm",
+      size: 12,
+    };
+
+    const result = await transcribeAudioAttachments({
+      message: "keep me",
+      attachments: [attachment],
+      cfg: {} as OpenClawConfig,
+      transcribeFile,
+    });
+
+    expect(transcribeFile).not.toHaveBeenCalled();
+    expect(result.message).toBe("keep me");
+    expect(result.nonAudioAttachments).toEqual([attachment]);
   });
 });

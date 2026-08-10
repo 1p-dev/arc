@@ -2013,20 +2013,32 @@ function isPendingSendInFlight(pending: PendingQueueItem): boolean {
 }
 
 /**
- * The only attachment the gateway must open before the turn can start: a
- * microphone recording, whose transcript IS the user's message.
+ * Above this a recording goes through the gateway's long-audio pipeline, which
+ * segments it, checkpoints the segments and survives a restart. Matches the
+ * gateway's own direct-versus-segmented split (`DEFAULT_MAX_BYTES.audio`).
+ */
+const VOICE_NOTE_INLINE_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Work the gateway must do before a turn can start, which forces the durable
+ * queue and therefore a fresh turn. Only a long recording qualifies: it needs
+ * segmented transcription that no single request should hold open.
+ *
+ * A short voice note deliberately does not. It rides the ordinary path, gets
+ * decoded on arrival, and reaches the queue as plain text -- so whether it
+ * opens a new turn or steers the running one is decided by the same rules as
+ * typing, and nothing about the message has to declare which.
  *
  * Nothing else belongs here, and images least of all. Inlining a photo puts its
  * bytes in the request and then in the cached prefix, where every later turn
  * pays for it again, to show the model something it may never need to look at.
- * An image travels as a workspace path like any other file; if the agent wants
- * to see it, its file tool loads it on demand and downscales for that one
- * result. Paperclip audio is the same: an ordinary file the operator may want
- * converted or stored, so transcribing it uninvited guesses wrong and bills for
- * the guess.
+ * Paperclip audio is an ordinary file too: the operator may want it converted
+ * or stored, so transcribing it uninvited guesses wrong and bills for the guess.
  */
 function needsGatewayPreparation(attachment: RpcAttachment): boolean {
-  return attachment.mimeType.startsWith("audio/") && attachment.origin === "voice-recorder";
+  return attachment.mimeType.startsWith("audio/") &&
+    attachment.origin === "voice-recorder" &&
+    (attachment.size ?? 0) > VOICE_NOTE_INLINE_MAX_BYTES;
 }
 
 function isDurableAttachmentReferenceSend(pending: PendingSend): boolean {
@@ -5807,6 +5819,10 @@ export function useChatSync(
             // gateway steers this message, or falls back to a queued follow-up,
             // the eventual transcript row acknowledges this exact client item.
             message: pending.text,
+            // References only, never bytes: steer eligibility already excludes
+            // anything carrying inline content. The gateway needs these to
+            // decode a steered voice note into text on arrival.
+            ...(pending.attachments?.length ? { attachments: pending.attachments } : {}),
             idempotencyKey: pending.id,
           });
           return { pending, response };

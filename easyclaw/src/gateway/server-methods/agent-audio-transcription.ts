@@ -7,12 +7,19 @@
  *
  * The shared runner owns provider selection, stored credential resolution,
  * model configuration, limits, proxy support, and API-key rotation. This
- * wrapper only adapts base64 gateway attachments to its file-based contract.
+ * wrapper only adapts gateway attachments to its file-based contract, whether
+ * they arrive as base64 or as a workspace reference.
+ *
+ * Decoding here, on the ordinary agent path, is what lets a voice note behave
+ * like any other message: by the time it reaches the queue it is plain text, so
+ * the existing rules decide whether it opens a new turn or steers the running
+ * one. Nothing about the message has to declare which.
  */
 
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import type { OpenClawConfig } from "../../config/config.js";
+import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
 
@@ -23,13 +30,26 @@ interface ChatAttachmentLike {
   content?: unknown;
   mimeType?: string;
   fileName?: string;
+  workspaceId?: unknown;
+  path?: unknown;
+  size?: unknown;
 }
 
-interface NormalizedAttachment {
-  content: string;
-  mimeType?: string;
-  fileName?: string;
-}
+/**
+ * Either the bytes inline, or a reference to a file already sitting in the
+ * agent's workspace. A reference needs no temp copy: the file is already on
+ * disk where the transcriber can read it.
+ */
+type NormalizedAttachment =
+  | { kind: "inline"; content: string; mimeType?: string; fileName?: string }
+  | {
+    kind: "workspace";
+    workspaceId: string;
+    path: string;
+    size: number;
+    mimeType?: string;
+    fileName?: string;
+  };
 
 interface TranscribeResult {
   message: string;
@@ -40,10 +60,25 @@ interface TranscribeResult {
 type AudioFileTranscriber = typeof transcribeAudioFileWithProvider;
 
 function asNormalized(att: ChatAttachmentLike): NormalizedAttachment | null {
-  if (typeof att.content !== "string") {
-    return null;
+  if (typeof att.content === "string") {
+    return { kind: "inline", content: att.content, mimeType: att.mimeType, fileName: att.fileName };
   }
-  return { content: att.content, mimeType: att.mimeType, fileName: att.fileName };
+  if (
+    typeof att.workspaceId === "string" &&
+    att.workspaceId.trim() &&
+    typeof att.path === "string" &&
+    att.path.trim()
+  ) {
+    return {
+      kind: "workspace",
+      workspaceId: att.workspaceId,
+      path: att.path,
+      size: typeof att.size === "number" ? att.size : 0,
+      mimeType: att.mimeType,
+      fileName: att.fileName,
+    };
+  }
+  return null;
 }
 
 export async function transcribeAudioAttachments(params: {
@@ -52,6 +87,9 @@ export async function transcribeAudioAttachments(params: {
   cfg: OpenClawConfig;
   agentId?: string;
   agentDir?: string;
+  /** Root for resolving workspace-reference audio. Without it, references are
+   *  passed through untouched rather than guessed at. */
+  workspaceRoot?: string;
   log?: { info?: (msg: string) => void; warn?: (msg: string) => void };
   transcribeFile?: AudioFileTranscriber;
 }): Promise<TranscribeResult> {
@@ -61,7 +99,9 @@ export async function transcribeAudioAttachments(params: {
   for (const att of params.attachments) {
     if (att.mimeType && att.mimeType.startsWith("audio/")) {
       const normalized = asNormalized(att);
-      if (normalized) {
+      // A workspace reference is only usable when we know which root to resolve
+      // it against. Without one, pass it through rather than guess at a path.
+      if (normalized && (normalized.kind === "inline" || params.workspaceRoot)) {
         audioAttachments.push(normalized);
       } else {
         // Audio without a base64 string content -- pass through unchanged
@@ -84,28 +124,55 @@ export async function transcribeAudioAttachments(params: {
 
   for (const att of audioAttachments) {
     try {
-      const buf = Buffer.from(att.content, "base64");
-      const result = await withTempDownloadPath(
-        {
-          prefix: "webchat-voice",
-          fileName: att.fileName || "recording.webm",
-        },
-        async (filePath) => {
-          await fs.writeFile(filePath, buf);
-          return await transcribeFile({
-            filePath,
-            cfg: params.cfg,
-            agentDir,
-            mime: att.mimeType || "audio/webm",
-            provider: "groq",
-            model: "whisper-large-v3-turbo",
-          });
-        },
-      );
+      const mime = att.mimeType || "audio/webm";
+      const transcribeAt = (filePath: string) => transcribeFile({
+        filePath,
+        cfg: params.cfg,
+        agentDir,
+        mime,
+        provider: "groq",
+        model: "whisper-large-v3-turbo",
+      });
+
+      let result: Awaited<ReturnType<AudioFileTranscriber>>;
+      let sourceBytes: number;
+      if (att.kind === "workspace") {
+        // Already on disk in the agent's own workspace. Resolve it through the
+        // shared safety check -- traversal, symlinks and identity -- rather
+        // than joining paths here, then read it in place.
+        const resolved = await resolveWorkspaceAttachmentReference({
+          reference: {
+            workspaceId: att.workspaceId,
+            path: att.path,
+            fileName: att.fileName || "recording.webm",
+            mimeType: mime,
+            size: att.size,
+          },
+          workspaceRoot: params.workspaceRoot!,
+        });
+        sourceBytes = resolved.size;
+        result = await transcribeAt(resolved.filePath);
+      } else {
+        const buf = Buffer.from(att.content, "base64");
+        sourceBytes = buf.length;
+        result = await withTempDownloadPath(
+          {
+            prefix: "webchat-voice",
+            fileName: att.fileName || "recording.webm",
+          },
+          async (filePath) => {
+            await fs.writeFile(filePath, buf);
+            return await transcribeAt(filePath);
+          },
+        );
+      }
+
       const transcript = result.text?.trim();
       if (transcript) {
         transcripts.push(transcript);
-        params.log?.info?.(`audio: transcribed ${buf.length} bytes -> ${transcript.length} chars`);
+        params.log?.info?.(
+          `audio: transcribed ${sourceBytes} bytes -> ${transcript.length} chars`,
+        );
       }
     } catch (err) {
       params.log?.warn?.(

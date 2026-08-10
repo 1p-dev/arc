@@ -91,6 +91,7 @@ import {
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
+import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { transcribeAudioAttachments } from "./agent-audio-transcription.js";
 import { waitForAgentJob } from "./agent-job.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
@@ -700,11 +701,24 @@ export const agentHandlers: GatewayRequestHandlers = {
     // extensions, then let the ordinary attachment parser handle images.
     if (!inlineUserTurnRejection) {
       const transcriptionAgentId = agentId ?? resolveAgentIdFromSessionKey(requestedSessionKey);
+      // A recording uploaded to the workspace arrives as a reference, so give
+      // the transcriber the root it should resolve that against.
+      let transcriptionWorkspaceRoot: string | undefined;
+      try {
+        transcriptionWorkspaceRoot = resolveRunWorkspaceDir({
+          workspaceDir: undefined,
+          sessionKey: requestedSessionKey,
+          config: cfg,
+        }).workspaceDir;
+      } catch {
+        // No resolvable workspace: reference audio passes through untouched.
+      }
       const audioResult = await transcribeAudioAttachments({
         message,
         attachments: rawAttachments,
         cfg,
         agentId: transcriptionAgentId,
+        workspaceRoot: transcriptionWorkspaceRoot,
         log: context.logGateway,
       });
       if (audioResult.voiceTranscriptionFailed) {
