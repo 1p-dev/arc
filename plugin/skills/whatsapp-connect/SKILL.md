@@ -253,5 +253,5 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 - Do not use `whatsapp_login` -- it returns raw base64 you cannot display
 - Do not try to embed QR images in artifacts or inline markdown
 - Do not spin up HTTP servers manually for QR display
-- Do not set `groupPolicy: "open"` without explicit user consent
+- Do not set `groupPolicy: "open"` with an empty `groups` map, and not without explicit user consent -- that combination reaches every group the account is in. `groupPolicy: "open"` alongside a populated `groups` map is the normal, safe setup: the map is what restricts which groups get replies (see Group setup)
 - Do not silently refresh or restart QR linking. Before scanning, a normal repeated `action: "start"` reuses the fresh active login and serves its latest rotating QR. A fresh or restarted link attempt consumes one of WhatsApp's 3 external attempts per hour. Tell the user what you are doing and confirm before the third fresh attempt. Once scanning starts, wait for linking to finish and do not disconnect or force a relink
