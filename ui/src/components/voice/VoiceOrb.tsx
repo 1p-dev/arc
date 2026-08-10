@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Mic, MicOff, PhoneOff } from "lucide-react";
+import { ChevronDown, Mic, MicOff, PhoneOff } from "lucide-react";
 import { WebSocketVoiceClient, type VoiceErrorDetails } from "./wsClient";
+import { MicrophoneSelect } from "./MicrophoneSelect";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { useAudioInputDevices } from "@/hooks/useAudioInputDevices";
 import {
   useChatModelOptional,
   type SessionOverridesDraft,
@@ -509,7 +516,12 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     onResponseActivityChangeRef.current?.(active);
   }, []);
 
-  const { settings: form } = useVoiceSettings();
+  const { settings: form, update: updateVoiceSettings } = useVoiceSettings();
+  // Read through a ref inside the client factory: the client is built once per
+  // call, and must not be rebuilt just because the mic preference changed
+  // (`setInputDevice` applies that to the live call instead).
+  const inputDeviceIdRef = useRef(form.recordingInputDeviceId);
+  inputDeviceIdRef.current = form.recordingInputDeviceId;
   const gateway = useGateway();
   const chatModel = useChatModelOptional();
   const applyPendingSessionSettings = chatModel?.applyPendingSessionSettings;
@@ -920,7 +932,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         if (!isCurrentClient()) return;
         hangupHandlerRef.current?.();
       },
-    });
+    }, { inputDeviceId: inputDeviceIdRef.current });
 
     clientRef.current = client;
     clientGenerationRef.current = generation;
@@ -1448,6 +1460,16 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     client.enableMic(!next);  // true = mic on, false = mic off
   }, [muted]);
 
+  // Only enumerate while a call is up: labels need microphone permission, and
+  // an idle orb should hold no device subscription.
+  const inputDevices = useAudioInputDevices(phase === "connected");
+
+  /** Persist the choice for every voice surface AND move the live call onto it. */
+  const handleInputDeviceChange = useCallback((deviceId: string) => {
+    updateVoiceSettings({ recordingInputDeviceId: deviceId });
+    clientRef.current?.setInputDevice(deviceId);
+  }, [updateVoiceSettings]);
+
   // Auto-start call when autoStart transitions to true
   const autoStartedRef = useRef(false);
   useEffect(() => {
@@ -1875,28 +1897,75 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             }}
           >
             {phase === "connected" ? (
-              <button
-                type="button"
-                onClick={toggleMute}
-                aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-                title={muted ? "Unmute" : "Mute"}
-                className="pointer-events-auto flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95"
-                style={{
-                  width: ctrl,
-                  height: ctrl,
-                  borderRadius: radius,
-                  background: muted ? "rgba(214,45,40,0.16)" : "rgba(255,255,255,0.10)",
-                  border: muted ? "1px solid rgba(220,80,75,0.40)" : "1px solid rgba(255,255,255,0.16)",
-                  backdropFilter: "blur(10px)",
-                  WebkitBackdropFilter: "blur(10px)",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.22), inset 0 1px 1px rgba(255,255,255,0.10)",
-                  color: muted ? "rgba(235,120,115,0.95)" : "hsl(var(--foreground) / 0.80)",
-                }}
-              >
-                {muted
-                  ? <MicOff strokeWidth={2} style={{ width: icon, height: icon }} />
-                  : <Mic strokeWidth={2} style={{ width: icon, height: icon }} />}
-              </button>
+              // The caret hangs off the mute button rather than adding a third
+              // control, so the beside layout keeps its two-child spacing.
+              <div className="pointer-events-auto relative" style={{ width: ctrl, height: ctrl }}>
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                  title={muted ? "Unmute" : "Mute"}
+                  className="flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95"
+                  style={{
+                    width: ctrl,
+                    height: ctrl,
+                    borderRadius: radius,
+                    background: muted ? "rgba(214,45,40,0.16)" : "rgba(255,255,255,0.10)",
+                    border: muted ? "1px solid rgba(220,80,75,0.40)" : "1px solid rgba(255,255,255,0.16)",
+                    backdropFilter: "blur(10px)",
+                    WebkitBackdropFilter: "blur(10px)",
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.22), inset 0 1px 1px rgba(255,255,255,0.10)",
+                    color: muted ? "rgba(235,120,115,0.95)" : "hsl(var(--foreground) / 0.80)",
+                  }}
+                >
+                  {muted
+                    ? <MicOff strokeWidth={2} style={{ width: icon, height: icon }} />
+                    : <Mic strokeWidth={2} style={{ width: icon, height: icon }} />}
+                </button>
+                {inputDevices.length > 1 ? (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label="Choose microphone"
+                        title="Choose microphone"
+                        className="absolute flex items-center justify-center text-white transition-transform duration-150 hover:scale-110 active:scale-95"
+                        style={{
+                          right: -2,
+                          bottom: -2,
+                          width: Math.max(18, ctrl * 0.34),
+                          height: Math.max(18, ctrl * 0.34),
+                          borderRadius: 999,
+                          background: "rgba(28,28,30,0.86)",
+                          border: "1px solid rgba(255,255,255,0.22)",
+                          backdropFilter: "blur(10px)",
+                          WebkitBackdropFilter: "blur(10px)",
+                        }}
+                      >
+                        <ChevronDown strokeWidth={2.5} style={{ width: icon * 0.5, height: icon * 0.5 }} />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      side="top"
+                      align="start"
+                      collisionPadding={8}
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-64 p-3"
+                    >
+                      <p className="text-sm font-medium text-foreground">Microphone</p>
+                      <p className="mb-2 text-xs leading-4 text-muted-foreground">
+                        Switches the live call straight away.
+                      </p>
+                      <MicrophoneSelect
+                        devices={inputDevices}
+                        value={form.recordingInputDeviceId}
+                        onChange={handleInputDeviceChange}
+                      />
+                    </PopoverContent>
+                  </Popover>
+                ) : null}
+              </div>
             ) : controlsBeside ? (
               <span aria-hidden style={{ width: ctrl, height: ctrl }} />
             ) : null}

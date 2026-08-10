@@ -1087,7 +1087,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
 
   const handleRecordingInputDeviceChange = useCallback((deviceId: string) => {
     updateVoiceSettings({ recordingInputDeviceId: deviceId });
-  }, [updateVoiceSettings]);
+    // The panel is reachable while recording, so the choice has to reach the
+    // capture in progress -- not just the next one.
+    recorderControls.setInputDevice(deviceId);
+  }, [recorderControls, updateVoiceSettings]);
 
   const handleContinueListeningChange = useCallback((enabled: boolean) => {
     continueListeningEnabledRef.current = enabled;

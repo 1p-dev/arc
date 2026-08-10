@@ -28,6 +28,7 @@ describe("useAudioRecorder warm-up cancellation", () => {
     const stopTrack = vi.fn();
     const stream = {
       getTracks: () => [{ stop: stopTrack }],
+      getAudioTracks: () => [{ stop: stopTrack, onended: null }],
     } as unknown as MediaStream;
     let resolveStream: ((stream: MediaStream) => void) | undefined;
     const getUserMedia = vi.fn(() => new Promise<MediaStream>((resolve) => {
@@ -73,6 +74,7 @@ describe("useAudioRecorder warm-up cancellation", () => {
     const stopTrack = vi.fn();
     const stream = {
       getTracks: () => [{ stop: stopTrack }],
+      getAudioTracks: () => [{ stop: stopTrack, onended: null }],
     } as unknown as MediaStream;
     const getUserMedia = vi.fn(async () => stream);
     const resumeAudioContext = vi.fn(async () => {});
@@ -112,7 +114,13 @@ describe("useAudioRecorder warm-up cancellation", () => {
       state: AudioContextState = "suspended";
 
       createMediaStreamSource() {
-        return { connect: vi.fn() };
+        return { connect: vi.fn(), disconnect: vi.fn() };
+      }
+
+      // Capture always runs through a destination node so a mid-recording
+      // device switch can replace the source without restarting the recorder.
+      createMediaStreamDestination() {
+        return { stream: { getTracks: () => [] }, channelCount: 2, channelCountMode: "max" };
       }
 
       createAnalyser() {
@@ -166,6 +174,7 @@ describe("useAudioRecorder warm-up cancellation", () => {
     const stopTrack = vi.fn();
     const stream = {
       getTracks: () => [{ stop: stopTrack }],
+      getAudioTracks: () => [{ stop: stopTrack, onended: null }],
     } as unknown as MediaStream;
     const getUserMedia = vi.fn(async () => stream);
 
@@ -213,7 +222,13 @@ describe("useAudioRecorder warm-up cancellation", () => {
     } as unknown as AnalyserNode;
     class FakeAudioContext {
       createMediaStreamSource() {
-        return { connect: vi.fn() };
+        return { connect: vi.fn(), disconnect: vi.fn() };
+      }
+
+      // Capture always runs through a destination node so a mid-recording
+      // device switch can replace the source without restarting the recorder.
+      createMediaStreamDestination() {
+        return { stream: { getTracks: () => [] }, channelCount: 2, channelCountMode: "max" };
       }
 
       createAnalyser() {
@@ -273,6 +288,7 @@ describe("useAudioRecorder warm-up cancellation", () => {
     const stopTrack = vi.fn();
     const stream = {
       getTracks: () => [{ stop: stopTrack }],
+      getAudioTracks: () => [{ stop: stopTrack, onended: null }],
     } as unknown as MediaStream;
     const getUserMedia = vi.fn(async () => stream);
 
@@ -314,7 +330,13 @@ describe("useAudioRecorder warm-up cancellation", () => {
     } as unknown as AnalyserNode;
     class FakeAudioContext {
       createMediaStreamSource() {
-        return { connect: vi.fn() };
+        return { connect: vi.fn(), disconnect: vi.fn() };
+      }
+
+      // Capture always runs through a destination node so a mid-recording
+      // device switch can replace the source without restarting the recorder.
+      createMediaStreamDestination() {
+        return { stream: { getTracks: () => [] }, channelCount: 2, channelCountMode: "max" };
       }
 
       createAnalyser() {
@@ -375,6 +397,7 @@ describe("useAudioRecorder warm-up cancellation", () => {
     const stopTrack = vi.fn();
     const inputStream = {
       getTracks: () => [{ stop: stopTrack }],
+      getAudioTracks: () => [{ stop: stopTrack, onended: null }],
     } as unknown as MediaStream;
     const delayedStream = {
       getTracks: () => [],

@@ -9,6 +9,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  activeInputIdOf,
+  audioInputConstraints,
+  listAudioInputDevices,
+  resolveEffectiveInputId,
+  watchAudioInputDevices,
+} from "@/lib/audio-input-devices";
+import {
   AudioGapDetector,
   DEFAULT_MINIMUM_SPEECH_MS,
 } from "@/lib/audio-gap-detector";
@@ -114,6 +121,8 @@ export interface AudioRecorderControls {
   cancel: () => Promise<void>;
   /** Restore a stopped durable result after a later queue/upload hand-off fails. */
   restore: (recording: AudioRecordingResult) => void;
+  /** Switch microphone. Takes effect immediately, including mid-recording. */
+  setInputDevice: (deviceId: string) => void;
   /** Transition to the "sending" phase (shown while transcribing). */
   setSending: () => void;
   /** Stay open without capturing while the assistant turn is in progress. */
@@ -206,6 +215,13 @@ export function useAudioRecorder(
   const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const delayNodeRef = useRef<DelayNode | null>(null);
   const destinationNodeRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  /** Node the mic feeds: the pre-roll delay when armed, else the destination. */
+  const captureEntryNodeRef = useRef<AudioNode | null>(null);
+  const preferredDeviceIdRef = useRef("");
+  const activeInputIdRef = useRef<string | null>(null);
+  const stopInputDeviceWatchRef = useRef<(() => void) | null>(null);
+  const inputSwapInFlightRef = useRef(false);
+  const swapInputDeviceRef = useRef<((reason: "device-list" | "track-ended") => void) | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const rafRef = useRef<number>(0);
   const timerRef = useRef<ReturnType<typeof setInterval>>(undefined);
@@ -643,6 +659,77 @@ export function useAudioRecorder(
     return recorder;
   }, [enqueueDurableChunk, scheduleNextCycle]);
 
+  /** A yanked device ends its track; nothing else reports a dead microphone. */
+  const attachInputTrackWatch = useCallback((stream: MediaStream) => {
+    stream.getAudioTracks().forEach((track) => {
+      track.onended = () => { void swapInputDeviceRef.current?.("track-ended"); };
+    });
+  }, []);
+
+  /**
+   * Move an in-progress capture onto another microphone. Only the source node
+   * is replaced -- the MediaRecorder keeps consuming the destination stream, so
+   * the take survives as one continuous recording.
+   */
+  const swapInputDevice = useCallback(async (reason: "device-list" | "track-ended") => {
+    const audioCtx = audioCtxRef.current;
+    const entry = captureEntryNodeRef.current;
+    const analyser = analyserRef.current;
+    if (!audioCtx || !entry || !analyser || inputSwapInFlightRef.current) return;
+
+    if (reason === "device-list") {
+      const target = resolveEffectiveInputId(
+        await listAudioInputDevices(),
+        preferredDeviceIdRef.current,
+      );
+      // null means the browser will not say which device is default (Firefox,
+      // Safari). Guessing would move a good recording onto the wrong mic.
+      if (!target || target === activeInputIdRef.current) return;
+    }
+
+    inputSwapInFlightRef.current = true;
+    const generation = startGenerationRef.current;
+    try {
+      const next = await navigator.mediaDevices.getUserMedia({
+        audio: audioInputConstraints(preferredDeviceIdRef.current),
+      });
+      if (generation !== startGenerationRef.current || !audioCtxRef.current) {
+        next.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const previous = streamRef.current;
+      disconnectAudioNode(sourceNodeRef.current);
+      const source = audioCtx.createMediaStreamSource(next);
+      source.connect(analyser);
+      source.connect(entry);
+      sourceNodeRef.current = source;
+      streamRef.current = next;
+      activeInputIdRef.current = activeInputIdOf(next);
+      attachInputTrackWatch(next);
+      previous?.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
+    } catch {
+      // Stay on the current microphone: a failed switch must never cost the
+      // operator the recording they are part-way through.
+    } finally {
+      inputSwapInFlightRef.current = false;
+    }
+  }, [attachInputTrackWatch]);
+  // Broken out through a ref: the track watcher arms the swap, and the swap
+  // re-arms the watcher on the replacement track.
+  swapInputDeviceRef.current = swapInputDevice;
+
+  const startInputDeviceWatch = useCallback(() => {
+    stopInputDeviceWatchRef.current?.();
+    const stream = streamRef.current;
+    if (stream) attachInputTrackWatch(stream);
+    stopInputDeviceWatchRef.current = watchAudioInputDevices(() => {
+      void swapInputDevice("device-list");
+    });
+  }, [attachInputTrackWatch, swapInputDevice]);
+
   const start = useCallback(async (options?: StartOptions) => {
     const startGeneration = ++startGenerationRef.current;
     recoveryGenerationRef.current++;
@@ -733,11 +820,10 @@ export function useAudioRecorder(
     }
 
     let stream: MediaStream;
+    preferredDeviceIdRef.current = options?.deviceId ?? "";
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: options?.deviceId
-          ? { deviceId: { ideal: options.deviceId } }
-          : true,
+        audio: audioInputConstraints(preferredDeviceIdRef.current),
       });
     } catch (error) {
       const jobId = durableJobIdRef.current;
@@ -752,6 +838,7 @@ export function useAudioRecorder(
       return;
     }
     streamRef.current = stream;
+    activeInputIdRef.current = activeInputIdOf(stream);
 
     // Set up analyser for live waveform
     const audioCtx = new AudioContext();
@@ -764,6 +851,16 @@ export function useAudioRecorder(
     analyser.fftSize = 2048;
     source.connect(analyser);
     analyserRef.current = analyser;
+
+    // MediaRecorder always captures from a Web Audio destination, never the raw
+    // mic stream. That indirection is what lets a mid-recording device switch
+    // replace the source node without the recorder noticing: recording the raw
+    // stream would force a stop/restart, splitting one take into two files.
+    const destination = audioCtx.createMediaStreamDestination();
+    destination.channelCount = 1;
+    destination.channelCountMode = "explicit";
+    destinationNodeRef.current = destination;
+    recordingStreamRef.current = destination.stream;
 
     // Brave can leave a Web Audio context suspended even after microphone
     // access succeeds. Resume every recorder mode so waveform and speech
@@ -788,12 +885,10 @@ export function useAudioRecorder(
       const captureDelayMs = preRollMs + minimumSpeechMs;
       const delay = audioCtx.createDelay(Math.max(1, captureDelayMs / 1000 + 0.25));
       delay.delayTime.value = captureDelayMs / 1000;
-      const destination = audioCtx.createMediaStreamDestination();
       source.connect(delay);
       delay.connect(destination);
       delayNodeRef.current = delay;
-      destinationNodeRef.current = destination;
-      recordingStreamRef.current = destination.stream;
+      captureEntryNodeRef.current = delay;
       captureDelayMsRef.current = captureDelayMs;
       speechGatePendingRef.current = true;
 
@@ -854,10 +949,12 @@ export function useAudioRecorder(
       setPhase("listening");
       setElapsed(0);
       startVisualTracking();
+      startInputDeviceWatch();
       return;
     }
 
-    recordingStreamRef.current = stream;
+    source.connect(destination);
+    captureEntryNodeRef.current = destination;
     const recorder = buildRecorder(mimeType);
     mediaRecorderRef.current = recorder;
 
@@ -879,7 +976,9 @@ export function useAudioRecorder(
     setPhase("recording");
     setElapsed(0);
     startVisualTracking();
+    startInputDeviceWatch();
   }, [
+    startInputDeviceWatch,
     buildRecorder,
     durableOwnerId,
     durableSessionKey,
@@ -892,6 +991,9 @@ export function useAudioRecorder(
 
   const cleanup = useCallback((preserveUi = false) => {
     stopVisualTracking();
+    stopInputDeviceWatchRef.current?.();
+    stopInputDeviceWatchRef.current = null;
+    activeInputIdRef.current = null;
     if (cycleTimerRef.current) {
       clearTimeout(cycleTimerRef.current);
       cycleTimerRef.current = undefined;
@@ -900,7 +1002,10 @@ export function useAudioRecorder(
     if (recordingStream && recordingStream !== streamRef.current) {
       recordingStream.getTracks().forEach((t) => t.stop());
     }
-    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current?.getTracks().forEach((t) => {
+      t.onended = null;
+      t.stop();
+    });
     streamRef.current = null;
     recordingStreamRef.current = null;
     mediaRecorderRef.current = null;
@@ -909,6 +1014,7 @@ export function useAudioRecorder(
     sourceNodeRef.current = null;
     delayNodeRef.current = null;
     destinationNodeRef.current = null;
+    captureEntryNodeRef.current = null;
     audioCtxRef.current?.close();
     audioCtxRef.current = null;
     analyserRef.current = null;
@@ -1237,6 +1343,14 @@ export function useAudioRecorder(
     }
   }, [reportDurabilityError, showRecoveredRecording, trackDurableTask]);
 
+  /** Change microphone. Applies to the capture in progress, if there is one. */
+  const setInputDevice = useCallback((deviceId: string) => {
+    const next = deviceId.trim();
+    if (next === preferredDeviceIdRef.current) return;
+    preferredDeviceIdRef.current = next;
+    if (audioCtxRef.current) void swapInputDevice("device-list");
+  }, [swapInputDevice]);
+
   const setSending = useCallback(() => setPhase("sending"), []);
   const setWaiting = useCallback(() => {
     setPhase("waiting");
@@ -1266,6 +1380,7 @@ export function useAudioRecorder(
     resume,
     cancel,
     restore,
+    setInputDevice,
     setSending,
     setWaiting,
     setIdle,

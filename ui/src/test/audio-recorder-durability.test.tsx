@@ -130,8 +130,10 @@ class FakeMediaRecorder extends EventTarget {
 
 function installMediaHarness(getUserMedia?: (stream: MediaStream) => Promise<MediaStream>) {
   const stopTrack = vi.fn();
+  const track = { stop: stopTrack, onended: null };
   const stream = {
-    getTracks: () => [{ stop: stopTrack }],
+    getTracks: () => [track],
+    getAudioTracks: () => [track],
   } as unknown as MediaStream;
   const media = getUserMedia
     ? vi.fn(() => getUserMedia(stream))
@@ -146,6 +148,12 @@ function installMediaHarness(getUserMedia?: (stream: MediaStream) => Promise<Med
 
     createMediaStreamSource() {
       return { connect: vi.fn(), disconnect: vi.fn() };
+    }
+
+    // Capture always runs through a destination node so a mid-recording device
+    // switch can replace the source without restarting the recorder.
+    createMediaStreamDestination() {
+      return { stream: { getTracks: () => [] }, channelCount: 2, channelCountMode: "max" };
     }
 
     createAnalyser() {

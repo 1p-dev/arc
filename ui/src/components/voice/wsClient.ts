@@ -16,6 +16,13 @@
  * Portions based on @pipecat-ai/websocket-transport v1.6.1 (BSD-2-Clause).
  */
 
+import {
+  activeInputIdOf,
+  audioInputConstraints,
+  listAudioInputDevices,
+  resolveEffectiveInputId,
+  watchAudioInputDevices,
+} from "@/lib/audio-input-devices";
 import { Frame, AudioRawFrame, MessageFrame } from "@/lib/pipecat-ws/frames";
 
 // ── RTVI message shape ──────────────────────────────────────────────
@@ -327,6 +334,12 @@ export class WebSocketVoiceClient {
   private micWorklet: AudioWorkletNode | null = null;
   private micAnalyser: AnalyserNode | null = null;
   private localLevelRaf = 0;
+  /** Operator's chosen microphone. Empty follows the OS default. */
+  private preferredInputId = "";
+  /** The device the live track is actually on, so a change is detectable. */
+  private activeInputId: string | null = null;
+  private stopInputDeviceWatch: (() => void) | null = null;
+  private inputSwapInFlight = false;
 
   // Audio playback
   private playCtx: AudioContext | null = null;
@@ -341,8 +354,9 @@ export class WebSocketVoiceClient {
   private _botIsSpeaking = false;
   private static TTS_WORD_BUFFER = 10;
 
-  constructor(callbacks: VoiceCallbacks) {
+  constructor(callbacks: VoiceCallbacks, options?: { inputDeviceId?: string }) {
     this.callbacks = callbacks;
+    this.preferredInputId = options?.inputDeviceId?.trim() ?? "";
   }
 
   async connect(wsUrl: string): Promise<void> {
@@ -483,33 +497,55 @@ export class WebSocketVoiceClient {
 
   // ── Mic capture ─────────────────────────────────────────────────
 
+  private async acquireMicStream(): Promise<MediaStream> {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: audioInputConstraints(this.preferredInputId, {
+        echoCancellation: true,
+        noiseSuppression: true,
+        // Auto-gain OFF: AGC boosts the mic toward a target level whenever
+        // input is quiet, which AMPLIFIES ambient/background up to where the
+        // STT transcribes it -- the opposite of "less sensitive". With it off
+        // the mic stays at natural gain, so distant/quiet sound stays quiet
+        // (and below the noise gate below).
+        autoGainControl: false,
+      }),
+    });
+
+    // A mic rebuilt on reconnect or a device switch must inherit the current
+    // mute, or a gateway restart silently un-mutes (the icon stays on but
+    // audio flows). The send-gate below already blocks frames; this also stops
+    // the track at the source so no silence/noise reaches the STT to flap the
+    // VAD.
+    stream.getAudioTracks().forEach((track) => {
+      track.enabled = !this._muted;
+      // A yanked device ends its track. Nothing else tells us the call has
+      // gone deaf, so treat it as a switch and re-acquire whatever is left.
+      track.onended = () => { void this.syncInputDevice("track-ended"); };
+    });
+    return stream;
+  }
+
+  /** Point the live capture graph at a stream, replacing any previous source. */
+  private attachMicSource(stream: MediaStream): void {
+    if (!this.micCtx || !this.micWorklet || !this.micAnalyser) return;
+    if (this.micSource) {
+      this.micSource.disconnect();
+    }
+    this.micSource = this.micCtx.createMediaStreamSource(stream);
+    this.micSource.connect(this.micWorklet);
+    this.micSource.connect(this.micAnalyser);
+  }
+
   private async startMic(): Promise<void> {
     try {
-      this.micStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          // Auto-gain OFF: AGC boosts the mic toward a target level whenever
-          // input is quiet, which AMPLIFIES ambient/background up to where the
-          // STT transcribes it -- the opposite of "less sensitive". With it off
-          // the mic stays at natural gain, so distant/quiet sound stays quiet
-          // (and below the noise gate below).
-          autoGainControl: false,
-        },
-      });
-
-      // A mic rebuilt on reconnect must inherit the current mute, or a gateway
-      // restart silently un-mutes (the icon stays on but audio flows). The
-      // send-gate above already blocks frames; this also stops the track at the
-      // source so no silence/noise reaches the STT to flap the VAD.
-      this.micStream.getAudioTracks().forEach((t) => { t.enabled = !this._muted; });
+      this.micStream = await this.acquireMicStream();
+      this.activeInputId = activeInputIdOf(this.micStream);
 
       // Create AudioContext at the target sample rate; the browser
       // resamples the mic input to 16kHz automatically.
       this.micCtx = new AudioContext({ sampleRate: MIC_SAMPLE_RATE });
       await this.micCtx.audioWorklet.addModule(workletUrl(MIC_PROCESSOR_SRC));
 
-      this.micSource = this.micCtx.createMediaStreamSource(this.micStream);
       this.micWorklet = new AudioWorkletNode(this.micCtx, "mic-processor");
 
       // Receive PCM16 chunks from the worklet and send over WS.
@@ -526,17 +562,69 @@ export class WebSocketVoiceClient {
         }
       };
 
-      this.micSource.connect(this.micWorklet);
       this.micWorklet.connect(this.micCtx.destination); // needed for worklet to process
 
       // Local audio level metering
       this.micAnalyser = this.micCtx.createAnalyser();
       this.micAnalyser.fftSize = 256;
-      this.micSource.connect(this.micAnalyser);
+
+      this.attachMicSource(this.micStream);
       this.startLocalLevelMetering();
+      this.stopInputDeviceWatch = watchAudioInputDevices(() => {
+        void this.syncInputDevice("device-list");
+      });
     } catch (err) {
       console.error("[WS] mic setup failed:", err);
       this.callbacks.onError?.("Microphone access failed");
+    }
+  }
+
+  /** Choose a microphone mid-call. Empty follows the OS default again. */
+  setInputDevice(deviceId: string): void {
+    const next = deviceId.trim();
+    if (next === this.preferredInputId) return;
+    this.preferredInputId = next;
+    void this.syncInputDevice("device-list");
+  }
+
+  /**
+   * Re-acquire when the device we SHOULD be on is no longer the device we are
+   * on -- the operator switched mic in the OS, unplugged a headset, or picked a
+   * different one mid-call. The AudioContext, worklet and socket all stay up,
+   * so only the source node is replaced and the call never breaks.
+   */
+  private async syncInputDevice(reason: "device-list" | "track-ended"): Promise<void> {
+    if (this._disconnecting || this.inputSwapInFlight) return;
+    if (!this.micCtx || !this.micWorklet) return;
+
+    if (reason === "device-list") {
+      const target = resolveEffectiveInputId(
+        await listAudioInputDevices(),
+        this.preferredInputId,
+      );
+      // null means this browser will not tell us which device is default
+      // (Firefox, Safari). Guessing would swap a working call onto the wrong
+      // mic, so leave it alone.
+      if (!target || target === this.activeInputId) return;
+    }
+
+    this.inputSwapInFlight = true;
+    try {
+      const next = await this.acquireMicStream();
+      const previous = this.micStream;
+      this.micStream = next;
+      this.activeInputId = activeInputIdOf(next);
+      this.attachMicSource(next);
+      previous?.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
+    } catch (err) {
+      // Keep the existing capture rather than dropping the call: a failed
+      // switch leaves the operator on the old mic, which still works.
+      console.error("[WS] mic device switch failed:", err);
+    } finally {
+      this.inputSwapInFlight = false;
     }
   }
 
@@ -785,6 +873,9 @@ export class WebSocketVoiceClient {
     }
 
     // Mic cleanup
+    this.stopInputDeviceWatch?.();
+    this.stopInputDeviceWatch = null;
+    this.activeInputId = null;
     if (this.micWorklet) {
       this.micWorklet.disconnect();
       this.micWorklet = null;
@@ -798,7 +889,10 @@ export class WebSocketVoiceClient {
       this.micAnalyser = null;
     }
     if (this.micStream) {
-      this.micStream.getTracks().forEach((t) => t.stop());
+      this.micStream.getTracks().forEach((t) => {
+        t.onended = null;
+        t.stop();
+      });
       this.micStream = null;
     }
     if (this.micCtx) {

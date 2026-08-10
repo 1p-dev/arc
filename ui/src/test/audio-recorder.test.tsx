@@ -17,6 +17,7 @@ function controls(): AudioRecorderControls {
     resume: vi.fn(),
     cancel: vi.fn(),
     restore: vi.fn(),
+    setInputDevice: vi.fn(),
     setSending: vi.fn(),
     setWaiting: vi.fn(),
     setIdle: vi.fn(),
@@ -253,7 +254,7 @@ describe("AudioRecorder mode controls", () => {
       fireEvent.click(screen.getByRole("button", { name: "Voice options" }));
       const selector = await screen.findByRole("combobox", { name: "Microphone" });
       expect(selector).toHaveTextContent("Desk microphone");
-      expect(screen.getByText("Used the next time you start recording.")).toBeInTheDocument();
+      expect(screen.getByText("Applies straight away, even mid-recording.")).toBeInTheDocument();
       expect(screen.getByRole("region", { name: "Microphone" })).toHaveClass(
         "animate-in",
         "slide-in-from-bottom-2",
