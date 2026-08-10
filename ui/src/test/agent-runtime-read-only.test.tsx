@@ -217,7 +217,12 @@ describe("AgentRuntimeProvider audio attachment transport", () => {
         path: "attachments/interview.m4a",
       })],
       "Transcribe this",
-      { requireDurableOutbox: true },
+      // No durable outbox: audio attached with the paperclip is an ordinary
+      // file the operator may want converted, analysed or merely stored, so it
+      // takes the fast inline route and is transcribed only on request. Only a
+      // microphone recording, whose transcript IS the message, needs the
+      // gateway to open it before the turn starts.
+      undefined,
     );
     const submittedAttachment = state.sendMessage.mock.calls[0]?.[2]?.[0];
     expect(submittedAttachment).not.toHaveProperty("content");
