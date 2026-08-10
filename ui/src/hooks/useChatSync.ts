@@ -1891,7 +1891,7 @@ function buildAttachmentContentBlock(
  *  settles in place instead of unmounting and rebuilding when the transcript
  *  row lands. Without the clientId the card remounted and replayed its
  *  entrance animations, popping the operator avatar a second time. */
-function buildOptimisticUserMessage(
+export function buildOptimisticUserMessage(
   pendingId: string,
   text: string,
   attachments?: RpcAttachment[],
@@ -1968,6 +1968,25 @@ function buildOptimisticUserContent(
           type: "audio",
           source: { type: "url", url: blobUrl },
           url: blobUrl,
+          fileName: att.fileName,
+          mimeType: att.mimeType,
+          size: att.size,
+          workspaceId: att.workspaceId,
+          path: att.path,
+          origin: att.origin,
+        } as ChatContentBlock);
+      } else {
+        // A recording still being uploaded has neither a signed URL nor inline
+        // bytes -- its blob is in IndexedDB until the send prepares it. Reserve
+        // the player frame with an empty URL, the same way a persisted manifest
+        // does, so the bubble shows a busy control instead of appearing empty
+        // and then popping a player in once the URL lands. The empty string
+        // matters: `extractAudioParts` keeps a part only when its url is a
+        // string, and the renderer turns "" back into a pending player.
+        blocks.push({
+          type: "audio",
+          source: { type: "url", url: "" },
+          url: "",
           fileName: att.fileName,
           mimeType: att.mimeType,
           size: att.size,
