@@ -1323,8 +1323,10 @@ describe("useChatSync", () => {
   it("keeps attachments recoverable when an oversized turn is rejected", async () => {
     const gateway = new MockGatewayClient();
     const originalRequest = gateway.request.getMockImplementation()!;
+    // The rejection must be survivable on either transport: an image message
+    // now travels as a reference through chat.appendMessage.
     gateway.request.mockImplementation(async (method, params) => {
-      if (method === "agent") {
+      if (method === "agent" || method === "chat.appendMessage") {
         return {
           ok: false,
           error: {
@@ -1644,7 +1646,7 @@ describe("useChatSync", () => {
     expect(gateway.request).not.toHaveBeenCalledWith("agent", expect.anything());
   });
 
-  it("routes generic and mixed audio references through durable session input", async () => {
+  it("keeps paperclip audio and images as plain files, with no bytes in the agent frame", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:generic-audio-reference";
     const audioRef = {
@@ -1673,36 +1675,29 @@ describe("useChatSync", () => {
         message,
         "Keep the answer concise.",
         [
-          {
-            ...audioRef,
-            content: "YXVkaW8tbXVzdC1ub3QtZW50ZXItdGhlLWFnZW50LWZyYW1l",
-            url: "https://example.test/signed/interview.m4a",
-          },
-          { ...imageRef, content: "image-bytes" },
+          { ...audioRef, url: "https://example.test/signed/interview.m4a" },
+          imageRef,
         ],
         "Analyse both files",
         { sessionOverrides: { model: "test/model" } },
       );
     });
 
-    expect(gateway.request).toHaveBeenCalledWith(
-      "chat.appendMessage",
-      expect.objectContaining({
-        sessionKey,
-        message,
-        displayText: "Analyse both files",
-        extraSystemPrompt: "Keep the answer concise.",
-        sessionOverrides: { model: "test/model" },
-        idempotencyKey: expect.any(String),
-        startTurn: true,
-      }),
-    );
-    expect(gateway.request).not.toHaveBeenCalledWith("agent", expect.anything());
+    // Both are ordinary files. They ride the fast inline route, the agent frame
+    // carries no attachment bytes, and neither is handed to gateway
+    // preprocessing -- so the audio is not transcribed uninvited and the image
+    // never enters the request. The manifest in the message text is how the
+    // agent finds both, and it opens them only if it decides to.
+    const agentCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    expect(agentCall).toBeDefined();
+    expect((agentCall![1] as { attachments?: unknown }).attachments).toBeUndefined();
+    expect((agentCall![1] as { message?: string }).message).toBe(message);
+    expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
   });
 
-  it("keeps image-only attachments on the inline agent transport", async () => {
+  it("sends image attachments as workspace references, never as inline bytes", async () => {
     const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:image-only-inline";
+    const sessionKey = "agent:test:aa:image-reference-transport";
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
       { wrapper: createWrapper(gateway) },
@@ -1713,35 +1708,61 @@ describe("useChatSync", () => {
       await result.current.sendMessage("Describe this image", undefined, [{
         mimeType: "image/png",
         fileName: "diagram.png",
-        content: "image-base64",
         workspaceId: "workspace-test",
         path: "attachments/diagram.png",
+        size: 2048,
       }]);
     });
 
-    expect(gateway.request).toHaveBeenCalledWith(
-      "agent",
-      expect.objectContaining({
-        attachments: [{
-          mimeType: "image/png",
-          fileName: "diagram.png",
-          content: "image-base64",
-        }],
-      }),
+    // An image is an ordinary file. It stays on the fast inline route and the
+    // request carries NO attachment bytes at all -- the agent learns about it
+    // from the manifest path and opens it only if it decides to look. Putting
+    // the photo in the request would bloat this turn and every cached turn
+    // after it.
+    const agentCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    expect(agentCall).toBeDefined();
+    expect((agentCall![1] as { attachments?: unknown }).attachments).toBeUndefined();
+    expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
+    const stored = window.localStorage.getItem(`agency-agent:chat-queue:${sessionKey}`) ?? "";
+    expect(stored).not.toContain("content");
+  });
+
+  it("keeps paperclip audio on the fast inline route without transcribing it", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:paperclip-audio-inline";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
     );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("Keep this for later", undefined, [{
+        mimeType: "audio/mp4",
+        fileName: "interview.m4a",
+        workspaceId: "workspace-test",
+        path: "attachments/interview.m4a",
+        size: 4096,
+      }]);
+    });
+
+    // An attached audio file is an ordinary file: the agent decides whether to
+    // transcribe it, so it must not be routed into gateway preprocessing.
+    expect(gateway.request).toHaveBeenCalledWith("agent", expect.anything());
     expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
   });
 
-  it("cancels a generic audio delivery through the durable delivery method", async () => {
+  it("cancels a long voice-note delivery through the durable delivery method", async () => {
     const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:cancel-generic-audio";
-    const clientId = "generic-audio-browser-row";
+    const sessionKey = "agent:test:aa:cancel-long-voice-note";
+    const clientId = "long-voice-note-browser-row";
     const audioRef = {
       workspaceId: "workspace-test",
       path: "attachments/long-recording.m4a",
       fileName: "long-recording.m4a",
       mimeType: "audio/mp4",
       size: 140_000_000,
+      origin: "voice-recorder" as const,
     };
     window.localStorage.setItem(
       `agency-agent:chat-queue:${sessionKey}`,
@@ -1779,7 +1800,7 @@ describe("useChatSync", () => {
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
-  it("shows durable audio processing as running and cancels it from Stop", async () => {
+  it("shows durable voice-note processing as running and cancels it from Stop", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:stop-audio-processing";
     const clientId = "stop-audio-processing-row";
@@ -1789,6 +1810,7 @@ describe("useChatSync", () => {
       fileName: "interview.m4a",
       mimeType: "audio/mp4",
       size: 140_000_000,
+      origin: "voice-recorder" as const,
     };
     window.localStorage.setItem(
       `agency-agent:chat-queue:${sessionKey}`,

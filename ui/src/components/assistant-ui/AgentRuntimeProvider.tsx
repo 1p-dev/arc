@@ -42,6 +42,11 @@ import {
   uploadChatAttachment,
 } from "@/lib/chat-attachment-store";
 import { ChatAttachmentAdapter } from "@/lib/chat-attachment-adapter";
+import {
+  clearUploadCheckpoint,
+  readUploadCheckpoint,
+  saveUploadCheckpoint,
+} from "@/lib/chat-upload-checkpoints";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
 import type { AudioRecordingResult } from "@/hooks/useAudioRecorder";
 import {
@@ -980,13 +985,21 @@ export function AgentRuntimeProvider({
 
             const fileName = att.name || file.name || `attachment-${Date.now()}`;
             const mimeType = file.type || att.contentType || "application/octet-stream";
+            // Resume an upload this file already started, so a reload part-way
+            // through a large attachment costs the operator a re-pick rather
+            // than the whole transfer.
             const ref = await uploadChatAttachment(gateway, agentName, {
               fileName,
               mimeType,
               file,
+              checkpoint: readUploadCheckpoint(agentName, file, fileName),
+              onCheckpoint: (checkpoint) => {
+                saveUploadCheckpoint(agentName, file, fileName, checkpoint);
+              },
               onProgress: ({ loaded }) => updateProgress(uploadedBytes + loaded),
               signal: uploadAbort.signal,
             });
+            clearUploadCheckpoint(agentName, file, fileName);
             uploadedBytes += file.size;
             updateProgress(uploadedBytes);
             const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
@@ -1005,33 +1018,25 @@ export function AgentRuntimeProvider({
               url,
             };
 
-            if (mimeType.startsWith("image/")) {
-              const imagePart = att.content?.find(
-                (part): part is { type: "image"; image: string } =>
-                  part.type === "image" && typeof (part as { image?: string }).image === "string",
-              );
-              if (imagePart?.image) {
-                const commaIdx = imagePart.image.indexOf(",");
-                rpcAttachment.content = commaIdx >= 0 ? imagePart.image.slice(commaIdx + 1) : imagePart.image;
-              }
-            }
-
+            // Deliberately no inline base64 here, for any type. The bytes are
+            // already uploaded and the reference identifies them; duplicating a
+            // photo into the message put it into the browser outbox too, where
+            // a handful of them exhausted localStorage and stalled the send.
+            // The gateway loads images from the reference when it builds the
+            // native block.
             attachments.push(rpcAttachment);
           }
 
           updateProgress(totalBytes, false);
         }
 
-        const requiresDurableOutbox = attachments.some((attachment) =>
-          attachment.mimeType.startsWith("audio/") &&
-          attachment.origin !== "voice-recorder" &&
-          Boolean(attachment.workspaceId && attachment.path)
-        );
-        const sendOptions = firstTurnOverrides || requiresDurableOutbox
-          ? {
-              ...(firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : {}),
-              ...(requiresDurableOutbox ? { requireDurableOutbox: true } : {}),
-            }
+        // Nothing attached through the paperclip needs gateway preprocessing.
+        // Every file, images included, reaches the agent as a workspace path it
+        // can open on demand, so none of it belongs in the LLM request. Only
+        // the microphone recorder asks for the durable route, and it sets
+        // `requireDurableOutbox` itself on its own send.
+        const sendOptions = firstTurnOverrides
+          ? { sessionOverrides: firstTurnOverrides }
           : undefined;
 
         if (transformUserMessage) {

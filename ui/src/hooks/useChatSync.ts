@@ -2012,21 +2012,28 @@ function isPendingSendInFlight(pending: PendingQueueItem): boolean {
     (pending.status === "sending" || pending.status === "delivering");
 }
 
-function isDurableAttachmentReferenceSend(pending: PendingSend): boolean {
-  const audioAttachments = pending.attachments?.filter(
-    (attachment) => attachment.mimeType.startsWith("audio/"),
-  ) ?? [];
-  return audioAttachments.length > 0 && audioAttachments.every(
-    (attachment) => Boolean(attachment.workspaceId && attachment.path),
-  );
+/**
+ * The only attachment the gateway must open before the turn can start: a
+ * microphone recording, whose transcript IS the user's message.
+ *
+ * Nothing else belongs here, and images least of all. Inlining a photo puts its
+ * bytes in the request and then in the cached prefix, where every later turn
+ * pays for it again, to show the model something it may never need to look at.
+ * An image travels as a workspace path like any other file; if the agent wants
+ * to see it, its file tool loads it on demand and downscales for that one
+ * result. Paperclip audio is the same: an ordinary file the operator may want
+ * converted or stored, so transcribing it uninvited guesses wrong and bills for
+ * the guess.
+ */
+function needsGatewayPreparation(attachment: RpcAttachment): boolean {
+  return attachment.mimeType.startsWith("audio/") && attachment.origin === "voice-recorder";
 }
 
-function hasGenericAudioReference(attachments: RpcAttachment[] | undefined): boolean {
-  return attachments?.some((attachment) =>
-    attachment.origin !== "voice-recorder" &&
-    attachment.mimeType.startsWith("audio/") &&
-    Boolean(attachment.workspaceId && attachment.path)
-  ) ?? false;
+function isDurableAttachmentReferenceSend(pending: PendingSend): boolean {
+  const prepared = pending.attachments?.filter(needsGatewayPreparation) ?? [];
+  return prepared.length > 0 && prepared.every(
+    (attachment) => Boolean(attachment.workspaceId && attachment.path),
+  );
 }
 
 function deleteLocalVoiceJobs(items: PendingQueueItem[]): void {
@@ -5474,16 +5481,23 @@ export function useChatSync(
 
     if (durableReferenceSend) {
       const attemptId = pending.serverAttemptId ?? pending.id;
-      const voiceRecorderOnly = pending.attachments?.every(
-        (attachment) =>
-          !attachment.mimeType.startsWith("audio/") || attachment.origin === "voice-recorder",
-      ) ?? false;
+      // Label the row for what it actually carries. Testing "every attachment
+      // is not audio, or is a recording" is vacuously true for an image-only
+      // message, which would file a photo under "Voice note".
+      const audioAttachments = pending.attachments?.filter(
+        (attachment) => attachment.mimeType.startsWith("audio/"),
+      ) ?? [];
+      const fallbackDisplayText = audioAttachments.length === 0
+        ? "Attachment"
+        : audioAttachments.every((attachment) => attachment.origin === "voice-recorder")
+          ? "Voice note"
+          : "Audio attachment";
       try {
         const response = await gateway.request("chat.appendMessage", {
           sessionKey: key,
           role: "user",
           message: pending.text,
-          displayText: pending.displayText?.trim() || (voiceRecorderOnly ? "Voice note" : "Audio attachment"),
+          displayText: pending.displayText?.trim() || fallbackDisplayText,
           idempotencyKey: attemptId,
           startTurn: true,
           ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
@@ -6066,9 +6080,8 @@ export function useChatSync(
       ...pendingSendsRef.current,
       pending,
     ];
-    const genericAudioReference = hasGenericAudioReference(attachments);
     if (
-      (options?.requireDurableOutbox || genericAudioReference) &&
+      options?.requireDurableOutbox &&
       !persistQueueBeforeTransport(
         key,
         nextPending,
@@ -6077,9 +6090,7 @@ export function useChatSync(
       )
     ) {
       throw new Error(
-        genericAudioReference
-          ? "This browser couldn’t save the attachment in Delivery, so it was not sent."
-          : "This browser couldn’t save the voice note in Delivery. It is still available in the recorder.",
+        "This browser couldn’t save the voice note in Delivery. It is still available in the recorder.",
       );
     }
     syncPendingSends(nextPending);

@@ -25,8 +25,13 @@ import {
 } from "./long-audio.js";
 import { transcribeAudioFileWithProvider } from "./runtime.js";
 
-export const WORKSPACE_ATTACHMENT_MAX_SOURCE_BYTES = 1_000_000_000;
+export const WORKSPACE_ATTACHMENT_MAX_SOURCE_BYTES = 4_000_000_000;
 export const WORKSPACE_ATTACHMENT_MAX_AUDIO_DURATION_MS = 12 * 60 * 60_000;
+/**
+ * Largest image inlined as a native block, and therefore also the most we ever
+ * read into memory here: an image bigger than this is handed over as a
+ * workspace path instead, never held in the heap.
+ */
 export const NATIVE_IMAGE_ATTACHMENT_MAX_BYTES = 5_000_000;
 export const AUDIO_TRANSCRIPT_INLINE_MAX_BYTES = 10 * 1024;
 
@@ -71,7 +76,6 @@ export type WorkspaceAttachmentPreparationErrorCode =
   | "workspace_escape"
   | "source_changed"
   | "source_too_large"
-  | "image_too_large"
   | "malformed_audio"
   | "audio_too_long"
   | "transcription_failed"
@@ -485,14 +489,23 @@ async function prepareLongAudio(params: {
   return mergeOverlappingTranscripts(transcripts);
 }
 
+/**
+ * Builds a native image block when the image is small enough to be worth
+ * inlining, and returns null when it is not. Send what can be sent: size is
+ * never a reason to fail the delivery, because the file is already in the
+ * agent's workspace and the manifest carries its path. Declining to inline it
+ * costs the agent nothing but a deliberate read, which downscales for that one
+ * tool result anyway (`agents/tool-images.ts`).
+ *
+ * Only reachable for a turn that also carries audio needing transcription.
+ * Ordinary attachments never come through here: they reach the agent as paths
+ * and no image bytes enter the request at all.
+ */
 async function loadImageAttachment(
   source: ResolvedWorkspaceAttachment,
-): Promise<PreparedWorkspaceImageAttachment> {
+): Promise<PreparedWorkspaceImageAttachment | null> {
   if (source.size > NATIVE_IMAGE_ATTACHMENT_MAX_BYTES) {
-    throw new WorkspaceAttachmentPreparationError(
-      "image_too_large",
-      `Image attachment exceeds ${NATIVE_IMAGE_ATTACHMENT_MAX_BYTES} bytes`,
-    );
+    return null;
   }
   const buffer = await fs.readFile(source.filePath);
   await assertSourceUnchanged(source);
@@ -626,7 +639,8 @@ export async function prepareWorkspaceAttachmentInput(params: {
       const source = await resolveWorkspaceAttachmentReference({ reference, workspaceRoot });
       const mime = normalizeMime(reference.mimeType);
       if (mime.startsWith("image/")) {
-        imageAttachments.push(await loadImageAttachment(source));
+        const prepared = await loadImageAttachment(source);
+        if (prepared) imageAttachments.push(prepared);
         continue;
       }
       if (!mime.startsWith("audio/")) {

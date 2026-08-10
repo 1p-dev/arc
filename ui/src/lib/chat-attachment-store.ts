@@ -5,7 +5,7 @@ import mime from "mime";
 const MANIFEST_START = "<chat-attachments>";
 const MANIFEST_END = "</chat-attachments>";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
-export const MAX_CHAT_ATTACHMENT_BYTES = 1_000_000_000;
+export const MAX_CHAT_ATTACHMENT_BYTES = 4_000_000_000;
 
 const agentWorkspaceIdCache = new Map<string, string>();
 

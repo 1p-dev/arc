@@ -8,6 +8,7 @@ import {
   AUDIO_TRANSCRIPT_INLINE_MAX_BYTES,
   completeWorkspaceAttachmentPreparation,
   failWorkspaceAttachmentPreparation,
+  NATIVE_IMAGE_ATTACHMENT_MAX_BYTES,
   prepareWorkspaceAttachmentInput,
   resolveWorkspaceAttachmentReference,
   WorkspaceAttachmentPreparationError,
@@ -315,14 +316,36 @@ describe("prepareWorkspaceAttachmentInput", () => {
     expect(transcribeAudio).not.toHaveBeenCalled();
   });
 
-  it("enforces the one-gigabyte and twelve-hour source limits before transcription", async () => {
+  it("delivers an image too large to inline as a workspace path instead of failing", async () => {
+    // Over the inline limit: the agent still gets the message and the manifest
+    // path, it just gets no native block for this one, and nothing is read into
+    // memory. Send what can be sent.
+    const hugeSize = NATIVE_IMAGE_ATTACHMENT_MAX_BYTES + 1;
+    await createSparseWorkspaceFile("huge.png", hugeSize);
+    const transcribeAudio = vi.fn(async () => ({ text: "should not run" }));
+
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-huge-image",
+      sessionKey: "agent:test:main",
+      message: "have a look at this",
+      attachments: [reference("huge.png", hugeSize, "image/png")],
+      cfg: {},
+      dependencies: dependencies({ transcribeAudio }),
+    });
+
+    expect(result.message).toBe("have a look at this");
+    expect(result.attachments).toEqual([]);
+    expect(transcribeAudio).not.toHaveBeenCalled();
+  });
+
+  it("enforces the four-gigabyte and twelve-hour source limits before transcription", async () => {
     const transcribeAudio = vi.fn(async () => ({ text: "should not run" }));
     await expect(
       prepareWorkspaceAttachmentInput({
         deliveryId: "delivery-oversize",
         sessionKey: "agent:test:main",
         message: "",
-        attachments: [reference("too-large.m4a", 1_000_000_001, "audio/mp4")],
+        attachments: [reference("too-large.m4a", 4_000_000_001, "audio/mp4")],
         cfg: {},
         dependencies: dependencies({ transcribeAudio }),
       }),
