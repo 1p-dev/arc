@@ -27,6 +27,8 @@ import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
 // each attachment for a string content before attempting transcription.
 // This matches the actual upstream type at the agent RPC call site.
 interface ChatAttachmentLike {
+  /** Raw RPC attachments carry this; the chat attachment shape does not. */
+  type?: string;
   content?: unknown;
   mimeType?: string;
   fileName?: string;
