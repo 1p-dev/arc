@@ -524,6 +524,23 @@ ENV NODE_ENV=production
 # that per-arena spread; it is reversible and has negligible impact on this
 # I/O-bound gateway. Pair with the boot heapUsed-vs-RSS trace to confirm.
 ENV MALLOC_ARENA_MAX=2
+# Stop glibc holding freed memory hostage in the brk main arena. By default
+# MMAP_THRESHOLD starts at 128KB but grows dynamically (to 32MB) when large
+# buffers are freed, which retains exactly those buffers in the one region
+# glibc can only return by trimming from the top; TRIM_THRESHOLD likewise
+# grows and delays that trim. On a memory-capped tenant this produced a
+# permanent RSS ratchet: a confirmed 941MB resident [heap] arena beside a
+# 223MB live JS heap, OOM-killing a 4GiB instance daily (#269). Pinning both
+# at 128KB keeps large allocations in mmap (truly returned on free) and trims
+# the arena promptly. Trialled 24h on a production tenant and a dev host:
+# idle ratchet eliminated (+8MiB/h -> ~0 overnight), no CPU/boot/latency
+# regression. Cost: repeated >=128KB native alloc/free cycles pay mmap+fault
+# instead of arena reuse -- negligible for this I/O-bound gateway, same
+# rationale as the arena cap above. Container-wide like MALLOC_ARENA_MAX, so
+# child processes inherit it. Watch cpu_pct/throttle on early tenants after
+# rollout; revert = delete these two lines.
+ENV MALLOC_TRIM_THRESHOLD_=131072
+ENV MALLOC_MMAP_THRESHOLD_=131072
 # OPENCLAW_PUBLIC_URL is intentionally NOT set image-side. It must be
 # supplied at runtime (compose env, systemd drop-in, or `docker run -e`)
 # pointing at this gateway's public base URL (no trailing slash). Required

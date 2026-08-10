@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -108,6 +109,42 @@ func TestCommandReferenceDiscoveryAndReplacement(t *testing.T) {
 	}
 	if got := commandVaultRefs([]string{"vault:" + bareItemID + "-suffix"}); len(got) != 0 {
 		t.Fatalf("accepted a partial bare reference: %#v", got)
+	}
+}
+
+func TestStripEnvCommandSeparatorAfterAssignments(t *testing.T) {
+	arguments := stripEnvCommandSeparator([]string{
+		"env",
+		"CLIENT_KEY=vault:{item-1}",
+		"CLIENT_SECRET=vault:{item-2}",
+		"--",
+		"client",
+		"--",
+		"--verbose",
+	})
+	expected := []string{
+		"env",
+		"CLIENT_KEY=vault:{item-1}",
+		"CLIENT_SECRET=vault:{item-2}",
+		"client",
+		"--",
+		"--verbose",
+	}
+	if !slices.Equal(arguments, expected) {
+		t.Fatalf("env command = %#v", arguments)
+	}
+
+	for _, unchanged := range [][]string{
+		{"env", "--", "CLIENT_KEY=vault:{item-1}", "client"},
+		{"env", "CLIENT_KEY=vault:{item-1}", "--"},
+		{"env", "CLIENT_KEY=vault:{item-1}", "client", "--verbose"},
+		{"env", "INVALID-NAME=vault:{item-1}", "--", "client"},
+		{"client", "CLIENT_KEY=vault:{item-1}", "--", "child"},
+	} {
+		got := stripEnvCommandSeparator(append([]string(nil), unchanged...))
+		if !slices.Equal(got, unchanged) {
+			t.Fatalf("changed command %#v to %#v", unchanged, got)
+		}
 	}
 }
 
