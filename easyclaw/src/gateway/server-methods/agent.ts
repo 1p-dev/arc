@@ -713,9 +713,14 @@ export const agentHandlers: GatewayRequestHandlers = {
       } catch {
         // No resolvable workspace: reference audio passes through untouched.
       }
+      // Read the request's own attachments, not `rawAttachments`: despite the
+      // name, that has already been through chat-attachment normalisation,
+      // which keeps only `content` and discards every workspace reference. A
+      // voice note carries a reference and no bytes, so normalising first threw
+      // it away and the recording arrived as a silent file.
       const audioResult = await transcribeAudioAttachments({
         message,
-        attachments: rawAttachments,
+        attachments: request.attachments ?? [],
         cfg,
         agentId: transcriptionAgentId,
         workspaceRoot: transcriptionWorkspaceRoot,
@@ -733,7 +738,13 @@ export const agentHandlers: GatewayRequestHandlers = {
         return;
       }
       message = audioResult.message;
-      normalizedAttachments = audioResult.nonAudioAttachments;
+      // Drop audio from the parser's list rather than taking the transcriber's
+      // return value, which is now raw-shaped. Inline audio must not also be
+      // attached as a file once transcribed; reference audio was never in this
+      // list to begin with.
+      normalizedAttachments = rawAttachments.filter(
+        (attachment) => !attachment.mimeType?.startsWith("audio/"),
+      );
 
       if (normalizedAttachments.length > 0) {
         try {
