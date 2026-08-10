@@ -16,10 +16,12 @@ export {
   type ChannelGroupPolicy,
 } from "../config/group-policy.js";
 export {
+  findGroupLikeAllowFromEntries,
   GROUP_POLICY_BLOCKED_LABEL,
   resolveAllowlistProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   resolveOpenProviderRuntimeGroupPolicy,
+  warnGroupLikeAllowFromEntriesOnce,
   warnMissingProviderGroupPolicyFallbackOnce,
 } from "../config/runtime-group-policy.js";
 export {

@@ -144,14 +144,13 @@ Ask the user:
 ### If yes:
 
 1. Ask them to add the connected WhatsApp number to their group
-2. Ask them to send a test message in the group
+2. Ask them to send a test message in the group -- it must **@mention the agent**, or be a reply to one of the agent's own messages. A plain group message is dropped by the default mention gate before it reaches you, and you will see nothing.
 3. The agent will receive the message on the WhatsApp channel -- check the incoming session for the group JID (format: `120363XXXXXXXXXX@g.us`)
 4. Configure the group:
 
 ```
 gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify({
-  groupPolicy: "allowlist",
-  groupAllowFrom: ["120363XXXXXXXXXX@g.us"],
+  groupPolicy: "open",
   groups: {
     "120363XXXXXXXXXX@g.us": { requireMention: true }
   }
@@ -160,7 +159,11 @@ gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify
 
 Setting `requireMention: true` means the agent only responds when @mentioned in the group (recommended). Set to `false` for the agent to respond to every message.
 
-To add multiple groups, include all JIDs in `groupAllowFrom` and add entries to `groups`.
+To add multiple groups, add an entry per JID to `groups`.
+
+> **⛔ Never put a group JID in `groupAllowFrom`.** It filters **senders** (phone numbers), not groups. A `@g.us` JID there can never match a sender, so with `groupPolicy: "allowlist"` it silently blocks **every** group message, with no error and no visible log line. Group access is restricted by the `groups` map, which is why `groupPolicy` stays `"open"` above: a non-empty `groups` map already limits replies to the listed groups and excludes all others.
+>
+> `groupAllowFrom` is only for restricting **which people** may trigger the agent in groups. To use it, set `groupPolicy: "allowlist"` and list **phone numbers**, keeping the `groups` map as-is.
 
 ### If no:
 
@@ -217,9 +220,9 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 |---|---|---|
 | `dmPolicy` | `"allowlist"` / `"pairing"` / `"open"` | Who can DM the agent. `"allowlist"` permits configured senders; `"pairing"` blocks unknown senders until an owner approves their code; `"open"` permits everyone. Use `"allowlist"` for ordinary single-owner setup |
 | `allowFrom` | `string[]` | Phone numbers allowed to DM (e.g. `["+447700900123"]`) |
-| `groupPolicy` | `"allowlist"` / `"open"` / `"disabled"` | Which groups the agent participates in. Note: `"off"` is rejected with `INVALID_CONFIG` -- use `"disabled"` |
-| `groupAllowFrom` | `string[]` | Group JIDs allowed (e.g. `["120363XXX@g.us"]`) |
-| `groups` | `Record<JID, { requireMention?: boolean }>` | Per-group config |
+| `groupPolicy` | `"allowlist"` / `"open"` / `"disabled"` | Sender-level gate for group messages: `"open"` lets any group member through, `"allowlist"` requires the sender in `groupAllowFrom`, `"disabled"` blocks all groups. It does NOT select which groups -- `groups` does that. Note: `"off"` is rejected with `INVALID_CONFIG` -- use `"disabled"` |
+| `groupAllowFrom` | `string[]` | **Phone numbers** allowed to trigger the agent in groups (e.g. `["+447700900123"]`), used only when `groupPolicy: "allowlist"`. Never put a group JID here -- see the warning in Group setup |
+| `groups` | `Record<JID, { requireMention?: boolean }>` | Per-group config, keyed by group JID. **This is the group allowlist**: once non-empty, only the listed groups get replies (`"*"` matches all) |
 | `selfChatMode` | `boolean` | Allow the user to chat with themselves via the agent |
 | `debounceMs` | `number` | Debounce inbound messages (default 0) |
 
@@ -231,8 +234,9 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 |---|---|---|
 | Unknown sender receives a code and the agent stays silent | `dmPolicy` is `"pairing"` | This is expected. Use `channel_pairing` to list and approve the exact code only when the user wants that sender admitted |
 | Agent responds to unexpected DMs | `dmPolicy` is `"open"`, `allowFrom` is too broad, or the sender was explicitly approved while using `"pairing"` | Inspect the policy and approved sender, then use `"allowlist"` with the intended `allowFrom` for a single-owner setup |
-| Agent responds in random groups | `groupPolicy` not set or `"open"` | Set to `"allowlist"` with `groupAllowFrom` |
+| Agent responds in random groups | No `groups` map, so no group is being selected | Add a `groups` entry per group the agent should answer in; every other group is then excluded. Do NOT reach for `groupAllowFrom` -- that filters senders |
 | Agent responds to every group message | `requireMention` is false or missing | Set `groups: { "<JID>": { requireMention: true } }` |
+| Group messages produce no reply and nothing in the logs | Most likely the default mention gate (a plain group message is stored as context and dropped), or a group JID wrongly placed in `groupAllowFrom` with `groupPolicy: "allowlist"`, which blocks every group message | Check the config against Group setup above. Ask for a test message that @mentions the agent. The gateway logs the first drop per group at info level saying the message arrived but was dropped by policy -- read that before concluding messages are not being delivered |
 | QR code expires before scan | QR values rotate while the active login remains available for about 3 minutes | Call `action: "start"` again to render the latest QR. The current active login is reused, so this refresh is not a fresh link attempt |
 | QR not visible in chat | `qrMarkdown` not in response | Copy the `qrMarkdown` field verbatim into your message |
 | Phone shows "Can't link new devices" | WhatsApp may have refused the link because 3 fresh attempts were made within an hour, or because the account's Linked Devices list is full or contains stale entries | If 3 fresh attempts were used, wait for the external hourly window to clear. Otherwise open WhatsApp → Settings → Linked Devices, remove unused entries, then make one clean `action: "start"` attempt |

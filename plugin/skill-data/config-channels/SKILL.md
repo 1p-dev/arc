@@ -68,7 +68,7 @@ channels.<provider>.accounts              -- provider-specific multi-account map
 channels.<provider>.dmPolicy              -- "pairing" | "allowlist" | "open" | "disabled"
 channels.<provider>.allowFrom[] / dmAllowFrom[] -- provider-specific; check its schema
 channels.<provider>.groupPolicy           -- "open" | "disabled" | "allowlist"
-channels.<provider>.groupAllowFrom[]
+channels.<provider>.groupAllowFrom[]      -- SENDERS allowed in groups, not groups. See below
 channels.<provider>.groupChat.mentionPatterns[]
 channels.<provider>.groupChat.historyLimit
 channels.<provider>.allowBots             -- false by default (slack, matrix etc.)
@@ -84,6 +84,35 @@ channels.<provider>.heartbeat             -- visibility per channel
 The allowlist field varies by provider. Slack uses top-level `allowFrom`; do not invent `dmAllowFrom` under `channels.slack`. If `dmPolicy: "allowlist"`, the provider's matching allowlist must be non-empty. The schema rejects an empty list.
 
 If `dmPolicy: "open"`, runtime allow rules are not enforced. Providers such as Slack still require `allowFrom: ["*"]` in config as an explicit acknowledgement.
+
+### Group access is TWO independent gates -- do not confuse them
+
+Group traffic passes two separate checks, in this order. Getting the wrong value into the wrong one fails silently, with no error and no visible log line.
+
+**Gate 1, sender-level: `groupPolicy` + `groupAllowFrom`.** `"open"` lets any group member through, `"allowlist"` requires the SENDER to be in `groupAllowFrom`, `"disabled"` blocks all groups. `groupAllowFrom` holds **senders** (phone numbers, user ids), exactly like `allowFrom` but for group traffic. It does not select groups.
+
+**Gate 2, group-level: the `groups` / `channels` map**, keyed by group or channel id. This is the group allowlist. Once the map is non-empty, only the listed groups get replies and every other group is dropped; a `"*"` key matches all. Per-group settings such as `requireMention` live here too.
+
+> **⛔ Never put a group/channel id in `groupAllowFrom`.** It is matched against the sender, so a group id can never match. With `groupPolicy: "allowlist"` this blocks **every** group message while looking perfectly reasonable in the config. Group ids belong in the `groups` map.
+
+To let an agent reply in specific groups, leave gate 1 open and let gate 2 do the selecting:
+
+```
+site_admin({
+  action: "update_config",
+  section: "channels",
+  updates: {
+    whatsapp: {
+      groupPolicy: "open",
+      groups: { "120363XXXXXXXXXX@g.us": { requireMention: true } }
+    }
+  }
+})
+```
+
+Add `groupPolicy: "allowlist"` with **phone numbers** in `groupAllowFrom` only when you also want to restrict which people may trigger the agent inside those groups.
+
+Note that most channels require a mention in groups by default. A plain group message with no mention is stored as context and dropped, and at default log verbosity that is indistinguishable from the message never arriving. Set `requireMention: false` for a group if the agent should answer everything in it.
 
 ### Pairing-mode DMs
 

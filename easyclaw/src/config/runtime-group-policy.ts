@@ -116,3 +116,81 @@ export function warnMissingProviderGroupPolicyFallbackOnce(params: {
 export function resetMissingProviderGroupPolicyFallbackWarningsForTesting(): void {
   warnedMissingProviderGroupPolicy.clear();
 }
+
+/**
+ * Channels carry two separate group controls that are easy to confuse:
+ * `groupAllowFrom` filters SENDERS, while the `groups` map is keyed by GROUP.
+ * Putting a group identifier in the sender list is silently fatal -- the entry
+ * can never match a sender, so under `groupPolicy: "allowlist"` every group
+ * message is blocked with no visible log line. Detect that mistake so callers
+ * can say so out loud.
+ */
+export function findGroupLikeAllowFromEntries(params: {
+  groupAllowFrom?: Array<string | number> | null;
+  /** Configured group identifiers, e.g. the keys of `channels.<provider>.groups`. */
+  groupIds?: Iterable<string> | null;
+  /** Channel-specific shape test, e.g. a WhatsApp JID ending in `@g.us`. */
+  looksLikeGroupId?: (entry: string) => boolean;
+}): string[] {
+  const entries = params.groupAllowFrom ?? [];
+  if (entries.length === 0) {
+    return [];
+  }
+  const configuredGroupIds = new Set<string>();
+  for (const id of params.groupIds ?? []) {
+    const trimmed = String(id).trim();
+    // "*" is a legitimate wildcard in the groups map, never a misplaced entry.
+    if (trimmed && trimmed !== "*") {
+      configuredGroupIds.add(trimmed.toLowerCase());
+    }
+  }
+  const offenders = new Set<string>();
+  for (const raw of entries) {
+    const entry = String(raw).trim();
+    if (!entry || entry === "*") {
+      continue;
+    }
+    if (configuredGroupIds.has(entry.toLowerCase()) || params.looksLikeGroupId?.(entry)) {
+      offenders.add(entry);
+    }
+  }
+  return [...offenders];
+}
+
+const warnedGroupLikeAllowFromEntries = new Set<string>();
+
+/**
+ * Emit the misconfiguration above once per provider/account. Log at a level the
+ * operator actually sees: the whole failure mode is that it is invisible.
+ */
+export function warnGroupLikeAllowFromEntriesOnce(params: {
+  providerKey: string;
+  accountId?: string;
+  entries: string[];
+  senderListKey?: string;
+  groupMapKey?: string;
+  log: (message: string) => void;
+}): boolean {
+  if (params.entries.length === 0) {
+    return false;
+  }
+  const key = `${params.providerKey}:${params.accountId ?? "*"}`;
+  if (warnedGroupLikeAllowFromEntries.has(key)) {
+    return false;
+  }
+  warnedGroupLikeAllowFromEntries.add(key);
+  const senderListKey = params.senderListKey ?? "groupAllowFrom";
+  const groupMapKey = params.groupMapKey ?? "groups";
+  const base = `channels.${params.providerKey}.${senderListKey}`;
+  params.log(
+    `${base} contains group identifier(s): ${params.entries.join(", ")}. ${senderListKey} filters SENDERS, so these entries can never match and are ignored; under groupPolicy "allowlist" this blocks every group message. Put group identifiers in channels.${params.providerKey}.${groupMapKey} instead.`,
+  );
+  return true;
+}
+
+/**
+ * Test helper. Keeps warning-cache state deterministic across test files.
+ */
+export function resetGroupLikeAllowFromEntryWarningsForTesting(): void {
+  warnedGroupLikeAllowFromEntries.clear();
+}

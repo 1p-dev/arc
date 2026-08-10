@@ -1,16 +1,87 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  findGroupLikeAllowFromEntries,
   GROUP_POLICY_BLOCKED_LABEL,
+  resetGroupLikeAllowFromEntryWarningsForTesting,
   resetMissingProviderGroupPolicyFallbackWarningsForTesting,
   resolveAllowlistProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   resolveOpenProviderRuntimeGroupPolicy,
   resolveRuntimeGroupPolicy,
+  warnGroupLikeAllowFromEntriesOnce,
   warnMissingProviderGroupPolicyFallbackOnce,
 } from "./runtime-group-policy.js";
 
 beforeEach(() => {
   resetMissingProviderGroupPolicyFallbackWarningsForTesting();
+  resetGroupLikeAllowFromEntryWarningsForTesting();
+});
+
+describe("findGroupLikeAllowFromEntries", () => {
+  it("flags an entry matching a configured group id", () => {
+    expect(
+      findGroupLikeAllowFromEntries({
+        groupAllowFrom: ["+442079460123", "120363400000000001@g.us"],
+        groupIds: ["120363400000000001@g.us"],
+      }),
+    ).toEqual(["120363400000000001@g.us"]);
+  });
+
+  it("flags an entry matching the channel shape test even with no groups map", () => {
+    expect(
+      findGroupLikeAllowFromEntries({
+        groupAllowFrom: ["120363400000000001@g.us"],
+        looksLikeGroupId: (entry) => entry.endsWith("@g.us"),
+      }),
+    ).toEqual(["120363400000000001@g.us"]);
+  });
+
+  it("leaves plain senders and the wildcard alone", () => {
+    expect(
+      findGroupLikeAllowFromEntries({
+        groupAllowFrom: ["+442079460123", "*"],
+        groupIds: ["120363400000000001@g.us", "*"],
+        looksLikeGroupId: (entry) => entry.endsWith("@g.us"),
+      }),
+    ).toEqual([]);
+  });
+
+  it("returns nothing for an empty or absent list", () => {
+    expect(findGroupLikeAllowFromEntries({ groupAllowFrom: [] })).toEqual([]);
+    expect(findGroupLikeAllowFromEntries({})).toEqual([]);
+  });
+});
+
+describe("warnGroupLikeAllowFromEntriesOnce", () => {
+  it("warns once per provider/account and names the correct destination", () => {
+    const messages: string[] = [];
+    const warn = () =>
+      warnGroupLikeAllowFromEntriesOnce({
+        providerKey: "whatsapp",
+        accountId: "default",
+        entries: ["120363400000000001@g.us"],
+        log: (message) => messages.push(message),
+      });
+
+    expect(warn()).toBe(true);
+    expect(warn()).toBe(false);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("channels.whatsapp.groupAllowFrom");
+    expect(messages[0]).toContain("120363400000000001@g.us");
+    expect(messages[0]).toContain("channels.whatsapp.groups");
+  });
+
+  it("stays silent when there is nothing to report", () => {
+    const messages: string[] = [];
+    expect(
+      warnGroupLikeAllowFromEntriesOnce({
+        providerKey: "whatsapp",
+        entries: [],
+        log: (message) => messages.push(message),
+      }),
+    ).toBe(false);
+    expect(messages).toEqual([]);
+  });
 });
 
 describe("resolveRuntimeGroupPolicy", () => {
