@@ -1735,6 +1735,38 @@ describe("useChatSync", () => {
     expect(stored).not.toContain("content");
   });
 
+  it("forwards a voice-note reference to the agent so it can be decoded", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:voice-reference-forwarded";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("", undefined, [{
+        mimeType: "audio/webm",
+        fileName: "recording.webm",
+        workspaceId: "workspace-test",
+        path: "attachments/recording.webm",
+        size: 29_000,
+        origin: "voice-recorder",
+      }], "Voice note");
+    });
+
+    // The reference must reach the gateway or the recording arrives as a file
+    // with no transcript. It carries no bytes -- decoding happens gateway-side
+    // from the workspace path.
+    const agentCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    expect(agentCall).toBeDefined();
+    const sent = (agentCall![1] as {
+      attachments?: Array<{ path?: string; content?: unknown; origin?: string }>;
+    }).attachments;
+    expect(sent?.[0]?.path).toBe("attachments/recording.webm");
+    expect(sent?.[0]?.content).toBeUndefined();
+  });
+
   it("keeps paperclip audio on the fast inline route without transcribing it", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:paperclip-audio-inline";

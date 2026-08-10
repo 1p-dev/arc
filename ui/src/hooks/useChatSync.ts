@@ -5600,13 +5600,28 @@ export function useChatSync(
     };
 
     try {
+      // A recording travels as a workspace reference, which the gateway decodes
+      // into text on arrival. Forward those: they carry no bytes, and without
+      // them a voice note lands as a file with no transcript. Recorder origin
+      // only -- forwarding paperclip audio here would have the gateway
+      // transcribe an ordinary file nobody asked it to. Images stay paths.
       const gatewayAttachments = pending.attachments
-        ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
-        .map((att) => ({
-          mimeType: att.mimeType,
-          content: att.content!,
-          fileName: att.fileName,
-        }));
+        ?.filter((att) =>
+          (att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/"))) ||
+          (att.mimeType.startsWith("audio/") &&
+            att.origin === "voice-recorder" &&
+            att.workspaceId &&
+            att.path),
+        )
+        .map((att) => (att.content
+          ? { mimeType: att.mimeType, content: att.content, fileName: att.fileName }
+          : {
+            mimeType: att.mimeType,
+            fileName: att.fileName,
+            workspaceId: att.workspaceId,
+            path: att.path,
+            size: att.size,
+          }));
 
       try {
         (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
@@ -5711,6 +5726,27 @@ export function useChatSync(
   const steerSendMidRun = useCallback(async () => {
     if (steerSendBusyRef.current || isQueuePausedRef.current) return;
     const activeKey = sessionKeyRef.current;
+
+    // A recording is still sitting in local storage at this point. Upload it and
+    // take its workspace reference first -- the same preparation an idle send
+    // does -- so chat.send receives something the gateway can decode. This also
+    // puts the manifest into the item's text, which is what makes it eligible
+    // for the batch below at all.
+    const localVoicePending = pendingSendsRef.current.filter(
+      (candidate): candidate is PendingSend =>
+        isPendingSend(candidate) &&
+        candidate.sessionKey === activeKey &&
+        !isPendingSendInFlight(candidate) &&
+        Boolean(candidate.attachments?.some((attachment) => attachment.localVoiceJobId)),
+    );
+    for (const pending of localVoicePending) {
+      try {
+        if (!await prepareVoiceMediaPending(pending)) return;
+      } catch (error) {
+        restoreUnpersistedSend(pending, error);
+        return;
+      }
+    }
     // Snapshot every currently deliverable item and submit the snapshot
     // together. This gives pi one steering window instead of letting a seam land
     // between item-by-item acknowledgements. Settings and commands remain hard
@@ -5898,6 +5934,7 @@ export function useChatSync(
   }, [
     gateway,
     handleInlineUserTurnRejection,
+    prepareVoiceMediaPending,
     restoreUnpersistedSend,
     setQueuePaused,
     syncPendingSends,
