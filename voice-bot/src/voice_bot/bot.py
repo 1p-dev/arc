@@ -584,10 +584,13 @@ class TranscriptFlushProcessor(FrameProcessor):
             )
 
             await client.chat.completions.create(
+                # Same rule as the spoken turn (see chat/openclaw.py): the agent
+                # form leaves the model to the router, a provider-qualified id
+                # would override it.
                 model=(
                     self._session.voice_model
                     or self._session.llm_model
-                    or self._config.chat.default_model
+                    or f"agent:{self._session.agent_id}"
                 ),
                 messages=[
                     {
@@ -607,6 +610,7 @@ class TranscriptFlushProcessor(FrameProcessor):
                     "x-openclaw-session-key": self._session.session_key,
                     "x-openclaw-agent-id": self._session.agent_id,
                     "x-openclaw-transport": "voice",
+                    "x-easy-routing-surface": "voice",
                 },
             )
 

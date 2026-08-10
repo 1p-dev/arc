@@ -38,6 +38,11 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
             "x-openclaw-session-key": session.session_key,
             "x-openclaw-agent-id": session.agent_id,
             "x-openclaw-transport": "voice",
+            # Model Router surface. The gateway reads this header and nothing
+            # else to mark a request as a live call, so without it every spoken
+            # turn resolves as `surface=api` and a `surface=voice` rule only
+            # ever reaches the gateway-side prime turn.
+            "x-easy-routing-surface": "voice",
         }
 
         if session.voice_model:
@@ -45,9 +50,14 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
             if session.voice_model_provider:
                 headers["x-openclaw-voice-model-provider"] = session.voice_model_provider
 
-        # Voice always uses passthrough (direct model), not the agent pipeline.
-        # Model priority: session voice_model > config default_model > haiku fallback.
-        model = session.voice_model or session.llm_model or config.chat.default_model
+        # The Model Router owns the model for a spoken turn, so send the agent
+        # form and let routing decide. A provider-qualified id
+        # ("anthropic/claude-...") counts as an explicit override on the
+        # gateway's OpenAI-compatible endpoint and silently wins over every
+        # routing rule -- a stale VOICE_CHAT_DEFAULT_MODEL pinned voice calls to
+        # Haiku while the operator's voice route said otherwise. Only a model
+        # pinned on the call itself still overrides.
+        model = session.voice_model or session.llm_model or f"agent:{session.agent_id}"
 
         return TunnelLLMService(
             gateway_id=session.gateway_id,
@@ -60,6 +70,10 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
         )
 
     model = session.llm_model or config.chat.default_model
+    if not model:
+        raise ValueError(
+            "VOICE_CHAT_DEFAULT_MODEL is required when VOICE_CHAT_TARGET is not 'openclaw'"
+        )
     return OpenAILLMService(
         api_key=config.chat.api_key or "openai-compatible",
         base_url=config.chat.api_base_url,

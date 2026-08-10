@@ -56,7 +56,10 @@ class ChatConfig:
     target: str
     api_base_url: str
     api_key: str | None
-    default_model: str
+    # Only used when `target` is a plain OpenAI-compatible endpoint. Against a
+    # gateway the Model Router picks the model per turn, so a value here would
+    # override the operator's voice route instead of complementing it.
+    default_model: str | None
 
 
 @dataclass(frozen=True)
@@ -105,7 +108,7 @@ def load_config() -> AppConfig:
         target=os.getenv("VOICE_CHAT_TARGET", "openclaw").strip().lower(),
         api_base_url=os.getenv("VOICE_CHAT_API_BASE_URL", "http://gateway:18789/v1").rstrip("/"),
         api_key=(os.getenv("VOICE_CHAT_API_KEY") or openclaw_gateway_token or "").strip() or None,
-        default_model=os.getenv("VOICE_CHAT_DEFAULT_MODEL", "anthropic/claude-haiku-4-5-20251001"),
+        default_model=(os.getenv("VOICE_CHAT_DEFAULT_MODEL") or "").strip() or None,
     )
 
     defaults = VoiceDefaults(
