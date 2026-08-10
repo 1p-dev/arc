@@ -1331,6 +1331,13 @@ export const chatHandlers: GatewayRequestHandlers = {
         mimeType?: string;
         fileName?: string;
         content?: unknown;
+        // A recording steered mid-turn carries a workspace reference and no
+        // bytes. The params schema passes attachments through untouched, so
+        // these survive the wire even though the chat attachment shape drops
+        // them.
+        workspaceId?: unknown;
+        path?: unknown;
+        size?: unknown;
       }>;
       timeoutMs?: number;
       systemInputProvenance?: InputProvenance;
@@ -1445,13 +1452,21 @@ export const chatHandlers: GatewayRequestHandlers = {
       ({ kind: "external_user" as const, sourceChannel: "webchat" } satisfies InputProvenance);
     const systemProvenanceReceipt = systemReceiptResult.receipt;
     const stopCommand = isChatStopCommandText(inboundMessage);
-    let normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
+    const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
     // A steered voice note arrives as a workspace reference carrying no bytes.
     // Decode it here so everything downstream sees an ordinary text message,
     // which is what lets a recording steer a running turn on the same terms as
     // typing: by the time it lands, nothing about it is still audio.
+    //
+    // Read the RAW attachments, not the normalised ones: normalisation keeps
+    // only `content` and drops every reference field, then filters out whatever
+    // has no content -- so a reference recording disappears there entirely and
+    // arrives as a silent file.
     let transcribedMessage = inboundMessage;
-    if (normalizedAttachments.some((att) => att.mimeType?.startsWith("audio/"))) {
+    const hasAudioAttachment = (p.attachments ?? []).some(
+      (att) => typeof att?.mimeType === "string" && att.mimeType.startsWith("audio/"),
+    );
+    if (hasAudioAttachment) {
       let voiceWorkspaceRoot: string | undefined;
       try {
         voiceWorkspaceRoot = resolveRunWorkspaceDir({
@@ -1464,15 +1479,17 @@ export const chatHandlers: GatewayRequestHandlers = {
       }
       const audioResult = await transcribeAudioAttachments({
         message: transcribedMessage,
-        attachments: normalizedAttachments,
+        attachments: p.attachments ?? [],
         cfg,
         agentId: sessionAgentId,
         workspaceRoot: voiceWorkspaceRoot,
         log: context.logGateway,
       });
+      // Only the message is taken back. Reference audio never reached
+      // `normalizedAttachments` in the first place, so there is nothing there
+      // to replace, and inline audio is already handled by the same call.
       if (!audioResult.voiceTranscriptionFailed) {
         transcribedMessage = audioResult.message;
-        normalizedAttachments = audioResult.nonAudioAttachments as typeof normalizedAttachments;
       }
     }
     const rawMessage = transcribedMessage.trim();

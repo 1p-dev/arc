@@ -183,3 +183,39 @@ describe("transcribeAudioAttachments workspace references", () => {
     expect(result.nonAudioAttachments).toEqual([attachment]);
   });
 });
+
+describe("transcribeAudioAttachments raw RPC shape", () => {
+  it("decodes a reference recording that chat attachment normalisation would drop", async () => {
+    // Regression: the normaliser keeps only `content` and filters out anything
+    // without it, so a steered voice note reached the agent as a silent file.
+    // The transcriber must be fed the raw attachments, which keep the
+    // reference fields.
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "voice-raw-"));
+    try {
+      const relative = "attachments/steered.webm";
+      const filePath = path.join(root, ...relative.split("/"));
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      await fs.writeFile(filePath, "mid turn words");
+
+      const result = await transcribeAudioAttachments({
+        message: "<chat-attachments>[]</chat-attachments>",
+        attachments: [{
+          type: "audio",
+          mimeType: "audio/webm",
+          fileName: "steered.webm",
+          workspaceId: "workspace-test",
+          path: relative,
+          size: (await fs.stat(filePath)).size,
+        }],
+        cfg: {} as OpenClawConfig,
+        workspaceRoot: root,
+        transcribeFile: async () => ({ text: "Stop and look at this." }),
+      });
+
+      expect(result.message).toContain("Stop and look at this.");
+      expect(result.voiceTranscriptionFailed).toBeUndefined();
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});
