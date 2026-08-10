@@ -150,8 +150,10 @@ describe("useAudioRecorder warm-up cancellation", () => {
         await result.current[1].start({ deviceId: "desk-mic" });
       });
 
+      // `exact`: a stored preference is an explicit choice, and `ideal` would
+      // let the browser open the default while the panel showed the chosen mic.
       expect(getUserMedia).toHaveBeenCalledWith({
-        audio: { deviceId: { ideal: "desk-mic" } },
+        audio: { deviceId: { exact: "desk-mic" } },
       });
       expect(resumeAudioContext).toHaveBeenCalledOnce();
       expect(result.current[0].phase).toBe("recording");

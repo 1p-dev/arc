@@ -11,7 +11,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   acquireAudioInput,
   activeInputIdOf,
-  audioInputConstraints,
   listAudioInputDevices,
   resolveEffectiveInputId,
   watchAudioInputDevices,
@@ -835,8 +834,13 @@ export function useAudioRecorder(
     let stream: MediaStream;
     preferredDeviceIdRef.current = options?.deviceId ?? "";
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: audioInputConstraints(preferredDeviceIdRef.current),
+      // Binding here too: a stored preference is an explicit choice made
+      // earlier, and `ideal` would let the browser open the default instead
+      // while the panel still showed the chosen device. An unplugged device
+      // still falls back rather than failing the recording.
+      stream = await acquireAudioInput({
+        preferredId: preferredDeviceIdRef.current,
+        binding: true,
       });
     } catch (error) {
       const jobId = durableJobIdRef.current;

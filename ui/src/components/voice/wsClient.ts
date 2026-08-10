@@ -541,7 +541,9 @@ export class WebSocketVoiceClient {
 
   private async startMic(): Promise<void> {
     try {
-      this.micStream = await this.acquireMicStream();
+      // Binding: the stored preference is an explicit choice, so a call must
+      // open on that microphone rather than on whatever the browser prefers.
+      this.micStream = await this.acquireMicStream(true);
       this.activeInputId = activeInputIdOf(this.micStream);
 
       // Create AudioContext at the target sample rate; the browser

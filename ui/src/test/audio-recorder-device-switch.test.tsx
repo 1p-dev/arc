@@ -162,6 +162,23 @@ describe("useAudioRecorder microphone switching", () => {
     }
   });
 
+  it("opens a new recording on the stored choice rather than the default", async () => {
+    const harness = installHarness();
+    try {
+      const { result } = renderHook(() => useAudioRecorder());
+
+      await act(async () => {
+        await result.current[1].start({ deviceId: "desk-mic" });
+      });
+
+      expect(harness.getUserMedia).toHaveBeenCalledWith({
+        audio: { deviceId: { exact: "desk-mic" } },
+      });
+    } finally {
+      harness.restore();
+    }
+  });
+
   it("retries an explicit pick rather than treating a repeat as a no-op", async () => {
     const harness = installHarness();
     try {
