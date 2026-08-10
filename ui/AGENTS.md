@@ -123,7 +123,7 @@ src/
 ## Scripts
 
 ```bash
-npm run dev      # Dev server on port 8080
+npm run dev      # Dev server on port 3248
 npm run build    # Production build
 npm run lint     # ESLint
 npm run test     # Vitest

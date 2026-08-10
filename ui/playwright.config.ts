@@ -1,12 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.PORT ?? 3248);
-// Vite's dev server is HTTPS by default (self-signed cert under
-// `~/.vite-plugin-mkcert/` or similar). Default to https so the
-// webServer health check + the test `page.goto` both hit the right
-// scheme. The PLAYWRIGHT_BASE_URL env var still lets CI point at a
-// staging deploy, prod, or an http preview build.
-const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? `https://localhost:${PORT}`;
+// Keep the managed local server independent of machine-specific certificates.
+// PLAYWRIGHT_BASE_URL can still target an HTTPS deployment or an existing server.
+const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${PORT}`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -21,9 +18,8 @@ export default defineConfig({
     screenshot: "only-on-failure",
     actionTimeout: 10_000,
     navigationTimeout: 30_000,
-    // Accept self-signed Vite dev certs. Production runs against a
-    // real cert anyway, and CI staging deploys do too — this only
-    // matters for the local-dev path.
+    // An external deployment or an already-running server may still use
+    // a self-signed development certificate.
     ignoreHTTPSErrors: true,
   },
   projects: [
@@ -58,7 +54,8 @@ export default defineConfig({
   webServer: process.env.PLAYWRIGHT_NO_WEB_SERVER
     ? undefined
     : {
-        command: "npm run dev",
+        command: `npm run dev -- --port ${PORT} --strictPort`,
+        env: { VITE_NO_HTTPS: "1" },
         url: BASE_URL,
         reuseExistingServer: !process.env.CI,
         timeout: 60_000,

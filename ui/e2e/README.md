@@ -1,14 +1,23 @@
 # E2E tests
 
-Playwright runs against the Vite dev server. By default it starts its own
-dev server; pass `PLAYWRIGHT_NO_WEB_SERVER=1` if you already have one
-running on `PORT` (default 3248) and want to reuse it.
+Playwright runs against the Vite dev server. By default it starts its own HTTP server on `PORT` (3248 by default); pass `PLAYWRIGHT_NO_WEB_SERVER=1` if you already have one running.
 
 ## First-time setup
 
 ```sh
-npm install                # installs @playwright/test as devDep
-npm run e2e:install        # downloads chromium binary (~90 MiB)
+npm ci --legacy-peer-deps  # installs the locked UI and Playwright dependencies
+```
+
+On macOS, download the pinned Chromium build:
+
+```sh
+npm run e2e:install
+```
+
+On WSL or Linux, install Chromium and its required operating-system packages. This may ask for `sudo`:
+
+```sh
+npx playwright install --with-deps chromium
 ```
 
 ## Run
