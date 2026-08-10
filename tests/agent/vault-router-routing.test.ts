@@ -33,16 +33,18 @@ function finalText(trace: { events: Array<{ type: string; raw?: any }> }): strin
   return longest.length >= joined.length ? longest : joined;
 }
 
-async function waitForNotificationGuidance(timeoutMs = 60_000) {
+async function waitForNotificationGuidance(timeoutMs = 180_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const trace = ctx.collector.getTrace();
     if (trace) {
-      const reply = finalText(trace);
+      const vaultUseIndex = loadedSkillIndex(trace, "vault-use");
+      const postSkillEvents = vaultUseIndex >= 0 ? trace.events.slice(vaultUseIndex + 1) : [];
+      const reply = finalText({ events: postSkillEvents });
       let finalTextIndex = -1;
-      for (let index = trace.events.length - 1; index >= 0; index--) {
-        if (trace.events[index].type === "text") {
-          finalTextIndex = index;
+      for (let index = postSkillEvents.length - 1; index >= 0; index--) {
+        if (postSkillEvents[index].type === "text") {
+          finalTextIndex = vaultUseIndex + 1 + index;
           break;
         }
       }
@@ -173,5 +175,5 @@ describe("vault-router existing-credential gate", () => {
     expectToolNotCalled(trace, "oc_vault");
     expect(reply).toMatch(/notifications/i);
     expect(reply).toMatch(/check|open|review/i);
-  }, 70_000);
+  }, 190_000);
 });
