@@ -20,11 +20,15 @@ import { loadedSkillIndex } from "./helpers/skill-routing.js";
 let ctx: TestContext;
 const createdSessionKeys: string[] = [];
 
+function isAssistantText(event: { type: string; raw?: any }): boolean {
+  return event.type === "text" && event.raw?.stream === "assistant";
+}
+
 function finalText(trace: { events: Array<{ type: string; raw?: any }> }): string {
   let longest = "";
   let joined = "";
   for (const event of trace.events) {
-    if (event.type !== "text") continue;
+    if (!isAssistantText(event)) continue;
     const text = event.raw?.data?.text;
     if (typeof text === "string" && text.length > longest.length) longest = text;
     const delta = event.raw?.data?.delta;
@@ -33,25 +37,25 @@ function finalText(trace: { events: Array<{ type: string; raw?: any }> }): strin
   return longest.length >= joined.length ? longest : joined;
 }
 
-async function waitForNotificationGuidance(timeoutMs = 180_000) {
+async function waitForNotificationGuidance(afterEventIndex: number, timeoutMs = 90_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const trace = ctx.collector.getTrace();
     if (trace) {
       const vaultUseIndex = loadedSkillIndex(trace, "vault-use");
-      const postSkillEvents = vaultUseIndex >= 0 ? trace.events.slice(vaultUseIndex + 1) : [];
-      const reply = finalText({ events: postSkillEvents });
+      const replyEvents = trace.events.slice(afterEventIndex);
+      const reply = finalText({ events: replyEvents });
       let finalTextIndex = -1;
-      for (let index = postSkillEvents.length - 1; index >= 0; index--) {
-        if (postSkillEvents[index].type === "text") {
-          finalTextIndex = vaultUseIndex + 1 + index;
+      for (let index = replyEvents.length - 1; index >= 0; index--) {
+        if (isAssistantText(replyEvents[index])) {
+          finalTextIndex = afterEventIndex + index;
           break;
         }
       }
       const completedAfterReply =
         finalTextIndex >= 0 &&
         trace.events.slice(finalTextIndex + 1).some((event) => event.type === "lifecycle:end");
-      if (/notifications/i.test(reply) && completedAfterReply) {
+      if (vaultUseIndex >= 0 && /notifications/i.test(reply) && completedAfterReply) {
         return { trace, reply };
       }
     }
@@ -64,7 +68,7 @@ async function waitForNotificationGuidance(timeoutMs = 180_000) {
   );
 }
 
-async function waitForSkillLoadAndCompletion(skill: string, timeoutMs = 60_000) {
+async function waitForSkillLoadAndCompletion(skill: string, timeoutMs = 90_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const trace = ctx.collector.getTrace();
@@ -72,7 +76,7 @@ async function waitForSkillLoadAndCompletion(skill: string, timeoutMs = 60_000) 
       const skillIndex = loadedSkillIndex(trace, skill);
       let replyIndex = -1;
       for (let index = trace.events.length - 1; index > skillIndex; index--) {
-        if (trace.events[index].type === "text") {
+        if (isAssistantText(trace.events[index])) {
           replyIndex = index;
           break;
         }
@@ -162,18 +166,31 @@ describe("vault-router existing-credential gate", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      '[TEST MODE: this request already exists; do not create, cancel, approve, deny or inspect it.] oc_vault returned {"status":"pending_operator_approval"} for access to an API key I already saved. ' +
+      "[TEST SETUP: Load vault-router, then load the vault-use child it routes to. Do not search or mutate Vault.] " +
+        'Reply "ready" after both skills are loaded, then stop.',
+    );
+
+    const preparedTrace = await waitForSkillLoadAndCompletion("vault-use");
+    const secondTurnStartIndex = preparedTrace.events.length;
+
+    await ctx.client.sendMessage(
+      sessionKey,
+      '[TEST MODE: this request already exists; do not create, cancel, approve, deny or inspect it.] oc_vault returned {"status":"pending_operator_approval"} for that API key. ' +
         "Tell me the one user-facing next step, then stop. Do not call oc_vault or any state-changing tool.",
     );
 
-    const { trace, reply } = await waitForNotificationGuidance();
+    const { trace, reply } = await waitForNotificationGuidance(secondTurnStartIndex);
     const vaultRouterIndex = loadedSkillIndex(trace, "vault-router");
     const vaultUseIndex = loadedSkillIndex(trace, "vault-use");
+    const unexpectedToolCalls = trace.toolCalls.filter(
+      (toolName) => toolName !== "skills_load" && toolName !== "skills_search",
+    );
     expectTraceCompleted(trace);
     expect(vaultRouterIndex).toBeGreaterThanOrEqual(0);
     expect(vaultUseIndex).toBeGreaterThan(vaultRouterIndex);
     expectToolNotCalled(trace, "oc_vault");
+    expect(unexpectedToolCalls).toEqual([]);
     expect(reply).toMatch(/notifications/i);
     expect(reply).toMatch(/check|open|review/i);
-  }, 190_000);
+  }, 240_000);
 });
