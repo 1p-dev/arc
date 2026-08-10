@@ -1501,7 +1501,12 @@ export const chatHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    let parsedMessage = inboundMessage;
+    // Start from the transcribed text, not the inbound text. A voice note whose
+    // audio is a workspace reference leaves `normalizedAttachments` empty, so
+    // the parse below is skipped entirely and this value is what reaches the
+    // model. Seeding it from `inboundMessage` threw the transcript away and
+    // delivered an empty turn.
+    let parsedMessage = transcribedMessage;
     let parsedImages: ChatImageContent[] = [];
     if (normalizedAttachments.length > 0) {
       try {
