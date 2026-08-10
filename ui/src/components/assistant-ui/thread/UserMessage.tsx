@@ -438,14 +438,14 @@ export const UserMessage = memo(function UserMessage() {
         <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
         </div>
-        <div className="group/message-copy relative text-foreground text-base max-w-full">
+        <div className="group/message-copy relative mt-2 text-foreground text-base max-w-full">
           <MessageCopyButton
             text={textContent}
             className="absolute right-1.5 top-1.5 z-10"
           />
           {replyToMessage ? <ReplyIndicator /> : null}
           {hasText && (
-            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
+            <div className="bg-card text-foreground rounded-t-xl px-3.5 py-2 leading-relaxed border border-b-0 border-border/70">
               <OperatorText text={textContent} />
             </div>
           )}
@@ -518,14 +518,14 @@ export const UserMessage = memo(function UserMessage() {
         <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
         </div>
-        <div className="group/message-copy relative text-foreground text-base max-w-full">
+        <div className="group/message-copy relative mt-2 text-foreground text-base max-w-full">
           <MessageCopyButton
             text={textContent}
             className="absolute right-1.5 top-1.5 z-10"
           />
           {replyToMessage ? <ReplyIndicator /> : null}
           {hasText && (
-            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
+            <div className="bg-card text-foreground rounded-t-xl px-3.5 py-2 leading-relaxed border border-b-0 border-border/70">
               <OperatorText text={textContent} />
             </div>
           )}
