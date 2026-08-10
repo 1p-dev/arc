@@ -15,6 +15,13 @@
 export const SYSTEM_DEFAULT_INPUT_ID = "";
 
 /**
+ * The same choice as a menu value. Radix items need a non-empty string, so the
+ * stored empty preference travels as this sentinel and is mapped back at the
+ * edge. Shared so a picker and a menu cannot drift apart on the spelling.
+ */
+export const SYSTEM_DEFAULT_INPUT_VALUE = "system-default";
+
+/**
  * Chrome lists synthetic "default"/"communications" rows that mirror a real
  * device. They are noise in a picker (the same mic appears twice) but they are
  * also the only way to learn WHICH device the OS currently prefers: the

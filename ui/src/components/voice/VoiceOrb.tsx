@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Mic, MicOff, PhoneOff } from "lucide-react";
 import { WebSocketVoiceClient, type VoiceErrorDetails } from "./wsClient";
-import { MicrophoneSelect } from "./MicrophoneSelect";
 import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useAudioInputDevices } from "@/hooks/useAudioInputDevices";
+import {
+  SYSTEM_DEFAULT_INPUT_ID,
+  SYSTEM_DEFAULT_INPUT_VALUE,
+} from "@/lib/audio-input-devices";
 import {
   useChatModelOptional,
   type SessionOverridesDraft,
@@ -1464,6 +1469,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   // Only enumerate while a call is up: labels need microphone permission, and
   // an idle orb should hold no device subscription.
   const inputDevices = useAudioInputDevices(phase === "connected");
+  // A stored device that has since been unplugged reads as the default, which
+  // is also what capture falls back to.
+  const selectedInputValue = inputDevices.some(
+    (device) => device.deviceId === form.recordingInputDeviceId,
+  )
+    ? form.recordingInputDeviceId
+    : SYSTEM_DEFAULT_INPUT_VALUE;
 
   /** Persist the choice for every voice surface AND move the live call onto it. */
   const handleInputDeviceChange = useCallback((deviceId: string) => {
@@ -1899,85 +1911,93 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           >
             {phase === "connected" ? (
               // The caret hangs off the mute button rather than adding a third
-              // control, so the beside layout keeps its two-child spacing.
-              // The popover anchors to this wrapper, not to the caret: the
-              // caret is a hover target, and anchoring to something that reacts
-              // to the pointer makes the panel drift as you move onto it.
-              <Popover>
-                <PopoverAnchor asChild>
-                  <div className="pointer-events-auto relative" style={{ width: ctrl, height: ctrl }}>
-                    <button
-                      type="button"
-                      onClick={toggleMute}
-                      aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-                      title={muted ? "Unmute" : "Mute"}
-                      className="flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95"
-                      style={{
-                        width: ctrl,
-                        height: ctrl,
-                        borderRadius: radius,
-                        background: muted ? "rgba(214,45,40,0.16)" : "rgba(255,255,255,0.10)",
-                        border: muted ? "1px solid rgba(220,80,75,0.40)" : "1px solid rgba(255,255,255,0.16)",
-                        backdropFilter: "blur(10px)",
-                        WebkitBackdropFilter: "blur(10px)",
-                        boxShadow: "0 2px 8px rgba(0,0,0,0.22), inset 0 1px 1px rgba(255,255,255,0.10)",
-                        color: muted ? "rgba(235,120,115,0.95)" : "hsl(var(--foreground) / 0.80)",
-                      }}
-                    >
-                      {muted
-                        ? <MicOff strokeWidth={2} style={{ width: icon, height: icon }} />
-                        : <Mic strokeWidth={2} style={{ width: icon, height: icon }} />}
-                    </button>
-                    {inputDevices.length > 1 ? (
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          onClick={(e) => e.stopPropagation()}
-                          aria-label="Choose microphone"
-                          title="Choose microphone"
-                          // Brightness rather than scale: a transform on the
-                          // trigger shifts the popover's reference box, which
-                          // Floating UI answers by nudging the panel.
-                          className="absolute flex items-center justify-center text-white transition-[filter] duration-150 hover:brightness-150 active:brightness-90"
-                          style={{
-                            right: -2,
-                            bottom: -2,
-                            width: Math.max(18, ctrl * 0.34),
-                            height: Math.max(18, ctrl * 0.34),
-                            borderRadius: 999,
-                            background: "rgba(28,28,30,0.86)",
-                            border: "1px solid rgba(255,255,255,0.22)",
-                            backdropFilter: "blur(10px)",
-                            WebkitBackdropFilter: "blur(10px)",
-                          }}
-                        >
-                          <ChevronDown strokeWidth={2.5} style={{ width: icon * 0.5, height: icon * 0.5 }} />
-                        </button>
-                      </PopoverTrigger>
-                    ) : null}
-                  </div>
-                </PopoverAnchor>
+              // control, so the beside layout keeps its two-child spacing. One
+              // click goes straight to the device list: mid-call is no place
+              // for a panel that only holds another control.
+              <DropdownMenu>
+                <div className="pointer-events-auto relative" style={{ width: ctrl, height: ctrl }}>
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                    title={muted ? "Unmute" : "Mute"}
+                    className="flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95"
+                    style={{
+                      width: ctrl,
+                      height: ctrl,
+                      borderRadius: radius,
+                      background: muted ? "rgba(214,45,40,0.16)" : "rgba(255,255,255,0.10)",
+                      border: muted ? "1px solid rgba(220,80,75,0.40)" : "1px solid rgba(255,255,255,0.16)",
+                      backdropFilter: "blur(10px)",
+                      WebkitBackdropFilter: "blur(10px)",
+                      boxShadow: "0 2px 8px rgba(0,0,0,0.22), inset 0 1px 1px rgba(255,255,255,0.10)",
+                      color: muted ? "rgba(235,120,115,0.95)" : "hsl(var(--foreground) / 0.80)",
+                    }}
+                  >
+                    {muted
+                      ? <MicOff strokeWidth={2} style={{ width: icon, height: icon }} />
+                      : <Mic strokeWidth={2} style={{ width: icon, height: icon }} />}
+                  </button>
+                  {inputDevices.length > 1 ? (
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label="Choose microphone"
+                        title="Choose microphone"
+                        // Brightness rather than scale: a transform on the
+                        // trigger shifts the reference box the menu is
+                        // measured against, which shows up as drift.
+                        className="absolute flex items-center justify-center text-white transition-[filter] duration-150 hover:brightness-150 active:brightness-90"
+                        style={{
+                          right: -2,
+                          bottom: -2,
+                          width: Math.max(18, ctrl * 0.34),
+                          height: Math.max(18, ctrl * 0.34),
+                          borderRadius: 999,
+                          background: "rgba(28,28,30,0.86)",
+                          border: "1px solid rgba(255,255,255,0.22)",
+                          backdropFilter: "blur(10px)",
+                          WebkitBackdropFilter: "blur(10px)",
+                        }}
+                      >
+                        <ChevronDown strokeWidth={2.5} style={{ width: icon * 0.5, height: icon * 0.5 }} />
+                      </button>
+                    </DropdownMenuTrigger>
+                  ) : null}
+                </div>
                 {inputDevices.length > 1 ? (
-                  <PopoverContent
+                  <DropdownMenuContent
                     side="top"
                     align="start"
                     sideOffset={8}
                     collisionPadding={8}
                     onClick={(e) => e.stopPropagation()}
-                    className="w-64 p-3"
+                    className="w-64"
                   >
-                    <p className="text-sm font-medium text-foreground">Microphone</p>
-                    <p className="mb-2 text-xs leading-4 text-muted-foreground">
-                      Switches the live call straight away.
-                    </p>
-                    <MicrophoneSelect
-                      devices={inputDevices}
-                      value={form.recordingInputDeviceId}
-                      onChange={handleInputDeviceChange}
-                    />
-                  </PopoverContent>
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                      Microphone, switches the call straight away
+                    </DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={selectedInputValue}
+                      onValueChange={(value) => {
+                        handleInputDeviceChange(
+                          value === SYSTEM_DEFAULT_INPUT_VALUE ? SYSTEM_DEFAULT_INPUT_ID : value,
+                        );
+                      }}
+                    >
+                      <DropdownMenuRadioItem value={SYSTEM_DEFAULT_INPUT_VALUE}>
+                        System default
+                      </DropdownMenuRadioItem>
+                      {inputDevices.map((device, index) => (
+                        <DropdownMenuRadioItem key={device.deviceId} value={device.deviceId}>
+                          {device.label.trim() || `Microphone ${index + 1}`}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
                 ) : null}
-              </Popover>
+              </DropdownMenu>
             ) : controlsBeside ? (
               <span aria-hidden style={{ width: ctrl, height: ctrl }} />
             ) : null}

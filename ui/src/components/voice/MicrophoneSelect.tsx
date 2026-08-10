@@ -5,14 +5,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { SYSTEM_DEFAULT_INPUT_ID } from "@/lib/audio-input-devices";
+import {
+  SYSTEM_DEFAULT_INPUT_ID,
+  SYSTEM_DEFAULT_INPUT_VALUE as SYSTEM_DEFAULT_VALUE,
+} from "@/lib/audio-input-devices";
 import { cn } from "@/lib/utils";
-
-/**
- * Radix needs a non-empty value per item, so the "follow the OS" choice carries
- * this sentinel on the wire and is translated back to the stored empty string.
- */
-const SYSTEM_DEFAULT_VALUE = "system-default";
 
 interface MicrophoneSelectProps {
   devices: MediaDeviceInfo[];
