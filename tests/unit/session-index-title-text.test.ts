@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { titleTextFromMessage } from "../../plugin/src/session-index.js";
+import { deriveTitleFromText, titleTextFromMessage } from "../../plugin/src/session-index.js";
 
 const MANIFEST = '<chat-attachments>[{"workspaceId":"e8151e04","path":"attachments/2026/aug/11/image.png","fileName":"image.png","mimeType":"image/png","size":24848}]</chat-attachments>';
 
@@ -29,5 +29,33 @@ describe("titleTextFromMessage", () => {
 
   it("returns empty for text that has nothing to title from", () => {
     expect(titleTextFromMessage("   ")).toBe("");
+  });
+});
+
+describe("deriveTitleFromText", () => {
+  // The stored title and the stored preview are written from the same message
+  // by two different helpers. Only the preview stripped the manifest, so a
+  // sidebar row read "Attached file" under a title of raw JSON.
+  it("titles from the words, not the manifest that follows them", () => {
+    expect(deriveTitleFromText(`look at this\n\n${MANIFEST}`)).toBe("look at this");
+  });
+
+  it("declines to title an attachment-only message, leaving the preview to name it", () => {
+    expect(deriveTitleFromText(MANIFEST)).toBeNull();
+  });
+
+  it("declines when the manifest is the first line and the words follow it", () => {
+    expect(deriveTitleFromText(`${MANIFEST}\nlook at this`)).toBe("look at this");
+  });
+
+  it("never emits a severed opening tag", () => {
+    // The 200-char cap cut the closing tag off, which is what stopped every
+    // downstream strip from matching and put the JSON in the sidebar.
+    const title = deriveTitleFromText(MANIFEST.slice(0, 60));
+    expect(title).toBeNull();
+  });
+
+  it("leaves an ordinary message untouched", () => {
+    expect(deriveTitleFromText("just a normal message")).toBe("just a normal message");
   });
 });

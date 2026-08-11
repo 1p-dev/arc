@@ -284,10 +284,16 @@ function extractTitleFromMetadata(text: string): string | null {
 const LEADING_TIMESTAMP_RE = /^\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\]\s*/;
 
 /** Derive a short display title from raw text (first meaningful line, capped). */
-function deriveTitleFromText(text: string): string | null {
+export function deriveTitleFromText(text: string): string | null {
   // Runtime directives are never title material, however they are phrased.
   if (isSyntheticRuntimeText(text)) return null;
-  const line = text
+  // The manifest is transport. It is also the FIRST line of an attachment-only
+  // message, so without this it becomes the title, and the 200-char cap below
+  // then severs its closing tag -- which is why every reader's own strip
+  // stopped matching it and the raw JSON reached the sidebar. An
+  // attachment-only message yields nothing here on purpose: the caller falls
+  // back to the preview, which names the attachment.
+  const line = stripAttachmentManifest(text)
     .split("\n")
     .map((l) => l.trim())
     .find((l) => l.length > 0);
@@ -330,6 +336,19 @@ const ATTACHMENT_MANIFEST_RE = /<chat-attachments>[\s\S]*?<\/chat-attachments>/g
 const ATTACHMENT_MANIFEST_OPENER_RE = /<chat-attachments>[\s\S]*$/;
 
 /**
+ * Remove every attachment manifest from message text, whole or truncated.
+ *
+ * Shared by the title and the preview so the two cannot drift apart again:
+ * they did, and the result was a sidebar row reading "Attached file" under a
+ * title of raw JSON.
+ */
+function stripAttachmentManifest(text: string): string {
+  return text
+    .replace(ATTACHMENT_MANIFEST_RE, " ")
+    .replace(ATTACHMENT_MANIFEST_OPENER_RE, " ");
+}
+
+/**
  * Strip the `<chat-attachments>` manifest before a title is derived from
  * message text.
  *
@@ -343,14 +362,9 @@ const ATTACHMENT_MANIFEST_OPENER_RE = /<chat-attachments>[\s\S]*$/;
  * rather than an empty one.
  */
 export function titleTextFromMessage(text: string): string {
-  const stripped = text
-    .replace(ATTACHMENT_MANIFEST_RE, " ")
-    .replace(ATTACHMENT_MANIFEST_OPENER_RE, " ")
-    .trim();
+  const stripped = stripAttachmentManifest(text).trim();
   if (stripped) return stripped;
-  return ATTACHMENT_MANIFEST_RE.test(text) || text.includes("<chat-attachments>")
-    ? ATTACHMENT_ONLY_TITLE
-    : "";
+  return text.includes("<chat-attachments>") ? ATTACHMENT_ONLY_TITLE : "";
 }
 
 function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
