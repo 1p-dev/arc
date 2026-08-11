@@ -1488,12 +1488,27 @@ export const chatHandlers: GatewayRequestHandlers = {
         workspaceRoot: voiceWorkspaceRoot,
         log: context.logGateway,
       });
+      // A recording's transcript IS the message, so there is nothing useful to
+      // deliver without it. Keeping the untranscribed text delivered a silent
+      // .webm and reported success, which is indistinguishable from a working
+      // send: the agent answers the wrong thing, or spends a turn working out
+      // that it cannot hear. Say so instead, on the same terms as the idle
+      // send path, and let the operator retry.
+      if (audioResult.voiceTranscriptionFailed) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.UNAVAILABLE,
+            "Voice transcription failed. Record the message again, then check the Groq speech-to-text connection if it continues.",
+          ),
+        );
+        return;
+      }
       // Only the message is taken back. Reference audio never reached
       // `normalizedAttachments` in the first place, so there is nothing there
       // to replace, and inline audio is already handled by the same call.
-      if (!audioResult.voiceTranscriptionFailed) {
-        transcribedMessage = audioResult.message;
-      }
+      transcribedMessage = audioResult.message;
     }
     const rawMessage = transcribedMessage.trim();
     if (!rawMessage && normalizedAttachments.length === 0) {
