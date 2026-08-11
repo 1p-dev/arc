@@ -1,6 +1,6 @@
 ---
 name: resource-guard
-description: "Reduce memory pressure before the container is OOM-killed: read resource status, find the biggest reducible consumers, and shed background load while never touching interactive chats. For disk pressure or a low-disk safeguard, route immediately to heal-diskspace and follow its operator gate. Tools: oc_resource_status, browser, job_list, job_status, job_cancel, worker_list, worker_cancel, oc_subagents, process, exec. Triggers: memory pressure, memory critically low, resource guard, running out of memory, reduce load, OOM, shed load, disk pressure, disk full, free disk space."
+description: "Reduce memory pressure before the container is OOM-killed: read resource status, find the biggest reducible consumers, and shed background load while never touching interactive chats. For disk pressure or a low-disk safeguard, route immediately to heal-diskspace and follow its operator gate. Tools: oc_resource_status, browser, job_list, job_status, job_cancel, worker_list, worker_cancel, oc_subagents, process, exec. Triggers: memory pressure, memory critically low, resource guard, running out of memory, reduce load, OOM, shed load, safe mode, safe mode locked, background work held after a restart, clear safe mode, disk pressure, disk full, free disk space."
 tags: [resources, memory, disk, operations, safety]
 tier: deferred
 metadata:
@@ -14,7 +14,7 @@ Everything on this instance -- every chat, job, and background process -- shares
 
 ## What's available
 
-- `oc_resource_status` -- the container's envelope: pressure state, used vs limit, top processes by memory, and disk usage per watched mount with a breakdown of what is taking the space. Your measurement and your verification. If it is missing on this build, read the cgroup directly with `exec` (`memory.current` vs `memory.max` under `/sys/fs/cgroup/...` from `/proc/self/cgroup`) and `df` for disk.
+- `oc_resource_status` -- the container's envelope: pressure state, used vs limit, top processes by memory, and disk usage per watched mount with a breakdown of what is taking the space. Your measurement and your verification. If it is missing on this build, read the cgroup directly with `exec` (`memory.current` vs `memory.max` under `/sys/fs/cgroup/...` from `/proc/self/cgroup`) and `df` for disk. Safe mode is startup state, not part of this reading: if your instructions say the instance is in safe mode, its absence from the tool response never means it is over.
 - `gatewayMemory` inside that response -- Easy's own footprint, split into live JS heap versus off-heap, with `diagnosis` and its `shedableByAgent` flag. Read this before shedding anything; see the table below. On builds without it, `rssMiB` for the gateway in `topProcesses` is all you get, and you cannot tell retention from allocator growth: say so rather than guessing.
 - Ownership lookups: `browser({action:'sessions'})` (tracked browser sessions), `process` (background exec sessions), `worker_list` + `job_list`/`job_status` (which job owns which worker), and `oc_subagents` (live subagent runs). A process parented to the gateway that none of these claim is unowned.
 - Shedding levers: `browser({action:'stop', target:'host', profile:'X'})` releases one tracked browser session, `job_cancel` pauses resumable work for later `job_resume`, `worker_cancel` stops a worker cooperatively, `oc_subagents` kills a subagent, and `process` or a targeted `exec` kill stops an unowned non-browser process.
@@ -36,10 +36,11 @@ Before you cancel anything, read `gatewayMemory.diagnosis` in `oc_resource_statu
 Two traps this table exists to prevent:
 
 - **A heap snapshot is not a default move.** When `heapUsedMiB` is small next to `rssMiB`, a snapshot shows a small tidy heap and reads as "no leak" while the instance is dying. Check the verdict first. Snapshots are also expensive: on an instance near its limit, writing one can trigger the very kill you are diagnosing.
-- **A gateway restart does not reclaim memory on a hosted instance.** It restarts in place, keeping the same process and the same allocated memory. Only a full instance stop/start replaces the process. Never tell a user a gateway restart will fix a memory problem.
+- **A gateway restart does not reclaim memory on a hosted instance.** It restarts in place, keeping the same process and the same allocated memory. Only a full instance stop/start replaces the process. Never tell a user a gateway restart will fix a memory problem. Worse, repeated restarts into the same workload are exactly what arms the safe-mode breaker and locks the instance out of background work.
 
 ## The way we do it
 
+- **If safe mode is on, the hold is deliberate.** The instance probably ran out of memory on its last run, so background starts, job resumes and scheduled runs are being held on purpose. Diagnose and report; leave the held work held. A single bad restart releases itself in minutes. Repeated ones lock it until either the instance has run healthily for about an hour with a calm memory reading, or an admin presses **Clear safe mode** in the red band at the top of the web UI. Clearing is the admin's button, never yours -- if the operator wants it gone now, tell them where the button is and that admin rights are needed, and say plainly that clearing while memory is still tight invites the next kill.
 - **Protected exec reservation without real memory pressure:** load `heal-exec-reservation`. It owns exact-session termination and accounting verification; do not shed unrelated jobs or processes to work around an admission block.
 - **Never stop interactive chats.** People come first; only background work is shed.
 - **Smallest loss first.** Release an inactive tracked browser session before pausing resumable jobs, pause/cancel jobs before cancelling workers, workers before killing subagents, and kill a raw non-browser process last -- that one loses its work outright.
