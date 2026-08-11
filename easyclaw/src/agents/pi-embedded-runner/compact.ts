@@ -1575,7 +1575,23 @@ export async function compactEmbeddedPiSessionDirect(
               `compactablePrefix=${policy.compactablePrefixTokens} clamps=${JSON.stringify(policy.clamps)}` +
               refusalDiagnostics,
           );
-          if (!policy.ok) {
+          // A newest turn that will not fit is not the end of the road: it means
+          // EASY has no cut to offer, because its cuts land on turn boundaries
+          // and this turn has none that help. Pi does have one -- findCutPoint
+          // splits a turn, returning turnStartIndex + isSplitTurn, and cuts only
+          // at user or assistant messages so a toolCall never parts from its
+          // result. Hand the decision back to it by leaving
+          // forcedFirstKeptEntryId unset; the safeguard then uses pi's
+          // preparation verbatim, turnPrefixMessages and all.
+          //
+          // This is the only mechanism a single-turn thread has. A background
+          // run -- one kickoff message, then hundreds of tool calls with no
+          // further external input -- is exactly one turn, so complete-turn
+          // cutting can never help it and it would otherwise grow until it
+          // overflowed and died.
+          const canSplitNewestTurn =
+            !policy.ok && policy.reason === "newest_turn_exceeds_model_window";
+          if (!policy.ok && !canSplitNewestTurn) {
             if (durableCompactionStarted) {
               durableCompactionClosed = true;
               writeDurableCompactionStatus("skipped", undefined, policy.reason);
@@ -1586,45 +1602,65 @@ export async function compactEmbeddedPiSessionDirect(
               reason: policy.reason,
             };
           }
-          effectiveImmutablePromptTokens = policy.immutablePromptTokens;
-          const firstRetainedTurn = compactableTurns[policy.cut.compactedTurns];
-          if (!firstRetainedTurn) {
-            if (durableCompactionStarted) {
-              durableCompactionClosed = true;
-              writeDurableCompactionStatus("skipped", undefined, "keep_recent_consumed_history");
-            }
-            return {
-              ok: true,
-              compacted: false,
-              reason: "keep_recent_consumed_history",
-            };
+          if (!policy.ok) {
+            // Intra-turn cut. Give pi the CONFIGURED budgets rather than the
+            // effective ones: the effective values are what collapsed while the
+            // policy tried to make a whole-turn suffix fit (reserve fell to the
+            // reply-headroom floor, keepRecent swelled to the whole turn), and
+            // feeding those back would just reproduce the refusal.
+            log.info(
+              `[compaction-policy] intraTurnCut mechanism=${mechanism} ` +
+                `reason=${policy.reason} keepRecent=${policy.configuredKeepRecentTokens} ` +
+                `reserve=${policy.configuredReserveTokens}`,
+            );
+            settingsManager.applyOverrides({
+              compaction: {
+                reserveTokens: policy.configuredReserveTokens,
+                keepRecentTokens: policy.configuredKeepRecentTokens,
+              },
+            });
           }
-          const exactKeepRecentTokens = estimateCompactionBranchSuffixTokens({
-            entries: compactionBranchEntries,
-            firstKeptEntryIndex: firstRetainedTurn.startEntryIndex,
-          });
-          if (exactKeepRecentTokens <= 0) {
-            if (durableCompactionStarted) {
-              durableCompactionClosed = true;
-              writeDurableCompactionStatus("skipped", undefined, "keep_recent_consumed_history");
+          if (policy.ok) {
+            effectiveImmutablePromptTokens = policy.immutablePromptTokens;
+            const firstRetainedTurn = compactableTurns[policy.cut.compactedTurns];
+            if (!firstRetainedTurn) {
+              if (durableCompactionStarted) {
+                durableCompactionClosed = true;
+                writeDurableCompactionStatus("skipped", undefined, "keep_recent_consumed_history");
+              }
+              return {
+                ok: true,
+                compacted: false,
+                reason: "keep_recent_consumed_history",
+              };
             }
-            return {
-              ok: true,
-              compacted: false,
-              reason: "keep_recent_consumed_history",
-            };
+            const exactKeepRecentTokens = estimateCompactionBranchSuffixTokens({
+              entries: compactionBranchEntries,
+              firstKeptEntryIndex: firstRetainedTurn.startEntryIndex,
+            });
+            if (exactKeepRecentTokens <= 0) {
+              if (durableCompactionStarted) {
+                durableCompactionClosed = true;
+                writeDurableCompactionStatus("skipped", undefined, "keep_recent_consumed_history");
+              }
+              return {
+                ok: true,
+                compacted: false,
+                reason: "keep_recent_consumed_history",
+              };
+            }
+            forcedFirstKeptEntryId = firstRetainedTurn.startEntryId;
+            log.info(
+              `[compaction-policy] exactTurnCut throughTurn=${policy.cut.throughTurnId} ` +
+                `firstKeptEntry=${forcedFirstKeptEntryId} piKeepRecent=${exactKeepRecentTokens}`,
+            );
+            settingsManager.applyOverrides({
+              compaction: {
+                reserveTokens: policy.effectiveReserveTokens,
+                keepRecentTokens: exactKeepRecentTokens,
+              },
+            });
           }
-          forcedFirstKeptEntryId = firstRetainedTurn.startEntryId;
-          log.info(
-            `[compaction-policy] exactTurnCut throughTurn=${policy.cut.throughTurnId} ` +
-              `firstKeptEntry=${forcedFirstKeptEntryId} piKeepRecent=${exactKeepRecentTokens}`,
-          );
-          settingsManager.applyOverrides({
-            compaction: {
-              reserveTokens: policy.effectiveReserveTokens,
-              keepRecentTokens: exactKeepRecentTokens,
-            },
-          });
         }
 
         const compactStartedAt = Date.now();

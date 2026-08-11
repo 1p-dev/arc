@@ -794,6 +794,96 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(createTestHarnessContextWrapperMock).toHaveBeenCalledOnce();
   });
 
+  it("hands a single-turn thread to pi's intra-turn cut instead of refusing", async () => {
+    // A background run is one kickoff message followed by tool calls with no
+    // further external input, so it is exactly ONE turn. Easy's cuts land on
+    // turn boundaries, so it has none to offer and used to refuse with
+    // newest_turn_exceeds_model_window -- permanently, since the condition can
+    // never improve. Pi's findCutPoint can split the turn, so the fix is to
+    // bind NO forced cut and let it decide.
+    const bigText = "x".repeat(400_000);
+    const branch = [
+      {
+        type: "message",
+        id: "job-kickoff",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "run the long job", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "call-1",
+        parentId: "job-kickoff",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "c1", name: "exec", arguments: {} }],
+          stopReason: "toolUse",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "result-1",
+        parentId: "call-1",
+        timestamp: 3,
+        message: {
+          role: "toolResult",
+          toolCallId: "c1",
+          toolName: "exec",
+          content: [{ type: "text", text: bigText }],
+          timestamp: 3,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, {
+        getBranch: vi.fn(() => branch),
+      });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "call-1",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+    const clearOperationId = vi.fn();
+    const bindOperationId = vi.fn(
+      (
+        _sessionManager: unknown,
+        _operationId: string,
+        _opts?: { forcedFirstKeptEntryId?: string },
+      ) => clearOperationId,
+    );
+    compactTesting.setActiveCompactionOperationIdForTest(bindOperationId);
+
+    try {
+      const result = await compactEmbeddedPiSessionDirect({
+        sessionId: "session-1",
+        runId: "run-1",
+        diagId: "single-turn",
+        sessionKey: "agent:main:session-1",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        trigger: "manual",
+        force: true,
+        tokenBudget: 32_000,
+      });
+
+      // It compacts rather than skipping.
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(result.compacted).toBe(true);
+      // No forced cut: pi owns the cut point, which is what lets it split.
+      const bindArgs = bindOperationId.mock.calls[0]?.[2] as
+        | { forcedFirstKeptEntryId?: string }
+        | undefined;
+      expect(bindArgs?.forcedFirstKeptEntryId).toBeUndefined();
+    } finally {
+      compactTesting.setActiveCompactionOperationIdForTest();
+    }
+  });
+
   it("applies the Easy turn cut to forced manual compaction", async () => {
     const branch = [
       {
