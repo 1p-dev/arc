@@ -71,5 +71,11 @@ describe("browser chrome launch args", () => {
     expect(entrypoint.slice(headedArgsStart, headedArgsEnd)).not.toContain(
       '"--keep-alive-for-test"',
     );
+    expect(entrypoint).toContain(
+      'if [[ "${HEADLESS}" == "1" ]]; then\n  "${BROWSER_EXECUTABLE}" "${CHROME_ARGS[@]}" -- "${START_URL}" &',
+    );
+    expect(entrypoint).toContain(
+      'else\n  "${BROWSER_EXECUTABLE}" "${CHROME_ARGS[@]}" &\nfi\nCHROME_PID="$!"',
+    );
   });
 });

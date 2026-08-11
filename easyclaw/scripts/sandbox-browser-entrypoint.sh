@@ -196,7 +196,11 @@ if [[ "${ALLOW_NO_SANDBOX}" == "1" ]]; then
 fi
 
 dedupe_chrome_args
-"${BROWSER_EXECUTABLE}" "${CHROME_ARGS[@]}" -- "${START_URL}" &
+if [[ "${HEADLESS}" == "1" ]]; then
+  "${BROWSER_EXECUTABLE}" "${CHROME_ARGS[@]}" -- "${START_URL}" &
+else
+  "${BROWSER_EXECUTABLE}" "${CHROME_ARGS[@]}" &
+fi
 CHROME_PID="$!"
 remember_child "${CHROME_PID}"
 

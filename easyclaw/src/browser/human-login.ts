@@ -1329,7 +1329,6 @@ async function startLocalBrowserLoginBackend(params: {
       params.profile,
       {
         env: { DISPLAY: tigerVnc.display },
-        initialUrl: params.startUrl,
       },
     );
     const windows = await runCommand(
