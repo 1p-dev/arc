@@ -15,7 +15,7 @@ A very common intent: they want to turn these files into a **memory space / know
 
 ## Opening an attachment
 
-Open a `<chat-attachments>` entry with `workspace_read_file({ workspaceId, path })`, passing both fields exactly as the manifest gives them. The general rule for every workspace reference is in `nano-misc`.
+Open a `<chat-attachments>` entry with `read({ file_path: path })`, using the `path` exactly as the manifest gives it — an image comes back as something you can see. Use `workspace_read_file({ workspaceId, path })` for a document's text, or when the file belongs to another workspace. The general rule for every workspace reference is in `nano-misc`.
 
 ## Voice recordings are already handled
 
