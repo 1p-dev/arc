@@ -323,6 +323,36 @@ function takeLines(text: string, n: number): string {
     .join("\n");
 }
 
+/** Title shown for a message that is nothing but its attachments. */
+const ATTACHMENT_ONLY_TITLE = "Attached file";
+const ATTACHMENT_MANIFEST_RE = /<chat-attachments>[\s\S]*?<\/chat-attachments>/g;
+/** An opener with no closing tag, which is what truncation leaves behind. */
+const ATTACHMENT_MANIFEST_OPENER_RE = /<chat-attachments>[\s\S]*$/;
+
+/**
+ * Strip the `<chat-attachments>` manifest before a title is derived from
+ * message text.
+ *
+ * The manifest is transport, not something anybody wants to read in a sidebar.
+ * Left in, it became the title itself, and because the title is truncated the
+ * closing tag was cut off too, so the reader's own strip could no longer match
+ * it: a chat listed as `<chat-attachments>[{"workspaceId":"8b3...`.
+ *
+ * Sending an image with no words is now the ordinary case, since attachments
+ * travel as references, so an attachment-only message needs a name of its own
+ * rather than an empty one.
+ */
+export function titleTextFromMessage(text: string): string {
+  const stripped = text
+    .replace(ATTACHMENT_MANIFEST_RE, " ")
+    .replace(ATTACHMENT_MANIFEST_OPENER_RE, " ")
+    .trim();
+  if (stripped) return stripped;
+  return ATTACHMENT_MANIFEST_RE.test(text) || text.includes("<chat-attachments>")
+    ? ATTACHMENT_ONLY_TITLE
+    : "";
+}
+
 function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
   const unreadAgentCount = Math.max(0, Number(row.unreadAgentCount ?? 0));
   return {
@@ -467,7 +497,9 @@ export function sessionIndexOnMessage(params: {
     return null;
   }
 
-  const snippet = takeLines(text, 4);
+  // Derive from the readable part only. The attachment manifest is transport
+  // and must never surface as a chat's name.
+  const snippet = takeLines(titleTextFromMessage(text), 4);
 
   const existing = db.prepare(
     "SELECT firstText, title, titleSource FROM session_index WHERE sessionKey = ?",
