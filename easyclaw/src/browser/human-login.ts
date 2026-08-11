@@ -21,7 +21,13 @@ import {
 } from "./chrome.js";
 import { purgeStaleChromiumProcessSingleton } from "./chrome.process-singleton.js";
 import { browserNavigate } from "./client-actions-core.js";
-import { browserOpenTab, browserStart, browserStop, browserTabs } from "./client.js";
+import {
+  browserCloseTab,
+  browserOpenTab,
+  browserStart,
+  browserStop,
+  browserTabs,
+} from "./client.js";
 import {
   resolveBrowserConfig,
   resolveProfile,
@@ -33,6 +39,10 @@ import {
   NOVNC_CLIPBOARD_BRIDGE_SUFFIX,
   renderNoVncClipboardBridge,
 } from "./novnc-clipboard-bridge.js";
+import {
+  startVisualBrowserPageWatcher,
+  type VisualBrowserPageWatcher,
+} from "./visual-browser-page-watcher.js";
 import {
   getVisualBrowserBackend,
   registerVisualBrowserBackend,
@@ -95,6 +105,9 @@ const tokenByProfile = new Map<string, string>();
 const observerTokenByProfile = new Map<string, string>();
 const backendStartingByProfile = new Map<string, Promise<BrowserLoginBackend>>();
 const pageEnsuringByProfile = new Map<string, Promise<void>>();
+const pageWatcherByBackend = new WeakMap<BrowserLoginBackend, VisualBrowserPageWatcher>();
+const pageWatcherStartingByBackend = new WeakMap<BrowserLoginBackend, Promise<void>>();
+const pageWatcherStarts = new Set<Promise<void>>();
 
 export function humanLoginSessionRecoveryHint(profileName: string): string {
   return `Call start_login for profile "${profileName}" to get the existing session link. If the operator needs control and no preview is open, open that link with preview_url. Otherwise wait for Hand back, or call finish_login after the operator is done.`;
@@ -105,11 +118,13 @@ const browserLoginDeps = {
   browserStop,
   browserTabs,
   browserOpenTab,
+  browserCloseTab,
   browserNavigate,
   loadConfig,
   notifyHandBack: notifyBrowserLoginHandBack,
   notifyControlRequest: notifyBrowserLoginControlRequest,
   startBackend: startBrowserLoginBackend,
+  startPageWatcher: startVisualBrowserPageWatcher,
 };
 
 function normalizeProfileName(value: string): string {
@@ -381,7 +396,10 @@ export function touchBrowserObserve(profileName: string): void {
   }
 }
 
-async function ensureVisualBrowserPage(profileName: string): Promise<void> {
+async function ensureVisualBrowserPage(
+  profileName: string,
+  options: { closeRestoredPages?: boolean } = {},
+): Promise<void> {
   const pending = pageEnsuringByProfile.get(profileName);
   if (pending) return await pending;
 
@@ -393,7 +411,19 @@ async function ensureVisualBrowserPage(profileName: string): Promise<void> {
     const tabs = await browserLoginDeps.browserTabs(undefined, { profile: profileName });
     if (tabs.some((tab) => (tab.type ?? "page") === "page")) return;
     if (!expectedBackend || getVisualBrowserBackend(profileName) !== expectedBackend) return;
-    await browserLoginDeps.browserOpenTab(undefined, "about:blank", { profile: profileName });
+    const opened = await browserLoginDeps.browserOpenTab(undefined, "about:blank", {
+      profile: profileName,
+    });
+    if (options.closeRestoredPages !== false) {
+      const restoredPages = (
+        await browserLoginDeps.browserTabs(undefined, { profile: profileName })
+      ).filter((tab) => (tab.type ?? "page") === "page" && tab.targetId !== opened.targetId);
+      for (const restored of restoredPages) {
+        await browserLoginDeps.browserCloseTab(undefined, restored.targetId, {
+          profile: profileName,
+        });
+      }
+    }
   })();
   pageEnsuringByProfile.set(profileName, promise);
   try {
@@ -405,6 +435,66 @@ async function ensureVisualBrowserPage(profileName: string): Promise<void> {
   }
 }
 
+async function ensureVisualBrowserPageWatcher(params: {
+  resolved: ResolvedBrowserConfig;
+  profile: ResolvedBrowserProfile;
+  backend: BrowserLoginBackend;
+}): Promise<void> {
+  if (pageWatcherByBackend.has(params.backend)) {
+    return;
+  }
+  const pending = pageWatcherStartingByBackend.get(params.backend);
+  if (pending) {
+    return await pending;
+  }
+
+  const promise = (async () => {
+    const watcher = await browserLoginDeps.startPageWatcher({
+      cdpUrl: params.backend.cdpUrl,
+      ssrfPolicy: params.resolved.ssrfPolicy,
+      onLastPageClosed: async () => {
+        const session = findSessionByProfile(params.profile.name);
+        if (
+          params.backend.stopping ||
+          getVisualBrowserBackend(params.profile.name) !== params.backend ||
+          !session ||
+          session.viewOnly
+        ) {
+          return;
+        }
+        await handBackBrowserLogin(session);
+      },
+    });
+    if (
+      params.backend.stopping ||
+      getVisualBrowserBackend(params.profile.name) !== params.backend
+    ) {
+      watcher.dispose();
+      return;
+    }
+
+    const stopBackend = params.backend.stop;
+    params.backend.stop = async () => {
+      await stopBackend();
+      if (pageWatcherByBackend.get(params.backend) === watcher) {
+        pageWatcherByBackend.delete(params.backend);
+        watcher.dispose();
+      }
+    };
+    pageWatcherByBackend.set(params.backend, watcher);
+  })();
+  pageWatcherStartingByBackend.set(params.backend, promise);
+  pageWatcherStarts.add(promise);
+  try {
+    await promise;
+  } finally {
+    if (pageWatcherStartingByBackend.get(params.backend) === promise) {
+      pageWatcherStartingByBackend.delete(params.backend);
+    }
+    pageWatcherStarts.delete(promise);
+  }
+}
+
 async function ensureVisualBackend(params: {
   resolved: ResolvedBrowserConfig;
   profile: ResolvedBrowserProfile;
@@ -412,6 +502,7 @@ async function ensureVisualBackend(params: {
 }): Promise<BrowserLoginBackend> {
   const existing = getVisualBrowserBackend(params.profile.name);
   if (existing) {
+    await ensureVisualBrowserPageWatcher({ ...params, backend: existing });
     await ensureVisualBrowserPage(params.profile.name);
     if (getVisualBrowserBackend(params.profile.name) !== existing) {
       return await ensureVisualBackend(params);
@@ -466,7 +557,8 @@ async function ensureVisualBackend(params: {
     try {
       backend = await browserLoginDeps.startBackend({ ...params, startUrl });
       registerVisualBrowserBackend(params.profile.name, backend);
-      await ensureVisualBrowserPage(params.profile.name);
+      await ensureVisualBrowserPageWatcher({ ...params, backend });
+      await ensureVisualBrowserPage(params.profile.name, { closeRestoredPages: false });
       if (startUrl) {
         await browserLoginDeps.browserNavigate(undefined, {
           profile: params.profile.name,
@@ -701,6 +793,7 @@ export async function finishBrowserLogin(params: {
 export async function stopAllBrowserLoginSessions(): Promise<void> {
   const startingBackends = [...backendStartingByProfile.values()];
   const ensuringPages = [...pageEnsuringByProfile.values()];
+  const startingPageWatchers = [...pageWatcherStarts];
   const sessions = [...sessionsByToken.values()];
   sessionsByToken.clear();
   tokenByProfile.clear();
@@ -708,7 +801,7 @@ export async function stopAllBrowserLoginSessions(): Promise<void> {
   for (const session of sessions) {
     clearTimeout(session.timer);
   }
-  await Promise.allSettled([...startingBackends, ...ensuringPages]);
+  await Promise.allSettled([...startingBackends, ...ensuringPages, ...startingPageWatchers]);
   await stopAllVisualBrowserBackends();
 }
 
@@ -798,7 +891,13 @@ async function handBackBrowserLogin(session: BrowserLoginSession): Promise<{
   resumed: boolean;
   notified: boolean;
 }> {
-  if (session.viewOnly) {
+  const backend = getVisualBrowserBackend(session.profile);
+  if (
+    session.viewOnly ||
+    findSessionByProfile(session.profile) !== session ||
+    !backend ||
+    backend.stopping
+  ) {
     return { ok: true, profile: session.profile, resumed: false, notified: false };
   }
   session.handBackSequence += 1;
@@ -1707,23 +1806,28 @@ export const __testing = {
       browserStop: typeof browserStop;
       browserTabs: typeof browserTabs;
       browserOpenTab: typeof browserOpenTab;
+      browserCloseTab: typeof browserCloseTab;
       browserNavigate: typeof browserNavigate;
       loadConfig: typeof loadConfig;
       notifyHandBack: typeof notifyBrowserLoginHandBack;
       notifyControlRequest: typeof notifyBrowserLoginControlRequest;
       startBackend: typeof startBrowserLoginBackend;
+      startPageWatcher: typeof startVisualBrowserPageWatcher;
     }> | null,
   ) {
     browserLoginDeps.browserStart = overrides?.browserStart ?? browserStart;
     browserLoginDeps.browserStop = overrides?.browserStop ?? browserStop;
     browserLoginDeps.browserTabs = overrides?.browserTabs ?? browserTabs;
     browserLoginDeps.browserOpenTab = overrides?.browserOpenTab ?? browserOpenTab;
+    browserLoginDeps.browserCloseTab = overrides?.browserCloseTab ?? browserCloseTab;
     browserLoginDeps.browserNavigate = overrides?.browserNavigate ?? browserNavigate;
     browserLoginDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
     browserLoginDeps.notifyHandBack = overrides?.notifyHandBack ?? notifyBrowserLoginHandBack;
     browserLoginDeps.notifyControlRequest =
       overrides?.notifyControlRequest ?? notifyBrowserLoginControlRequest;
     browserLoginDeps.startBackend = overrides?.startBackend ?? startBrowserLoginBackend;
+    browserLoginDeps.startPageWatcher =
+      overrides?.startPageWatcher ?? startVisualBrowserPageWatcher;
   },
   reset: stopAllBrowserLoginSessions,
 };

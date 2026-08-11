@@ -28,11 +28,18 @@ const browserOpenTab = vi.fn(
     url,
   }),
 );
+const browserCloseTab = vi.fn(async () => {});
 const browserNavigate = vi.fn(async () => ({ ok: true }));
 const backendStop = vi.fn(async () => {});
 const notifyHandBack = vi.fn(async () => {});
 const notifyControlRequest = vi.fn(async () => {});
 const onAutomationAttached = vi.fn(async () => {});
+const pageWatcherDispose = vi.fn();
+const pageWatcherCallbacks: Array<() => void | Promise<void>> = [];
+const startPageWatcher = vi.fn(async (params: { onLastPageClosed: () => void | Promise<void> }) => {
+  pageWatcherCallbacks.push(params.onLastPageClosed);
+  return { dispose: pageWatcherDispose };
+});
 let downloadDir = "";
 const startBackend = vi.fn(
   async (): Promise<{
@@ -64,17 +71,20 @@ const loadConfig = vi.fn(() => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  pageWatcherCallbacks.length = 0;
   downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-downloads-"));
   __testing.setDepsForTest({
     browserStart: browserStart as never,
     browserStop: browserStop as never,
     browserTabs: browserTabs as never,
     browserOpenTab: browserOpenTab as never,
+    browserCloseTab: browserCloseTab as never,
     browserNavigate: browserNavigate as never,
     loadConfig: loadConfig as never,
     notifyHandBack: notifyHandBack as never,
     notifyControlRequest: notifyControlRequest as never,
     startBackend: startBackend as never,
+    startPageWatcher: startPageWatcher as never,
   });
 });
 
@@ -384,6 +394,42 @@ describe("human browser login", () => {
     expect(startBackend).toHaveBeenCalledOnce();
   });
 
+  it("closes pages Chromium restores while recovering from zero windows", async () => {
+    browserTabs.mockResolvedValueOnce([
+      {
+        targetId: "initial-tab",
+        title: "Initial page",
+        type: "page",
+        url: "https://example.test/initial",
+      },
+    ]);
+    await startBrowserLogin({ profile: "client-one" });
+    browserTabs.mockReset();
+    browserNavigate.mockClear();
+    browserTabs.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        targetId: "recovered-tab",
+        title: "",
+        type: "page",
+        url: "about:blank",
+      },
+      {
+        targetId: "restored-tab",
+        title: "Previous page",
+        type: "page",
+        url: "https://example.test/previous",
+      },
+    ]);
+
+    await startBrowserLogin({ profile: "client-one" });
+
+    expect(browserCloseTab).toHaveBeenCalledOnce();
+    expect(browserCloseTab).toHaveBeenCalledWith(undefined, "restored-tab", {
+      profile: "client-one",
+    });
+    expect(browserNavigate).not.toHaveBeenCalled();
+  });
+
   it("reopens a visible page when hand-back finds the last window closed", async () => {
     browserTabs.mockResolvedValueOnce([
       {
@@ -409,6 +455,121 @@ describe("human browser login", () => {
     expect(getBrowserLoginStatus("client-one")).toMatchObject({
       active: false,
       viewOnly: true,
+    });
+  });
+
+  it("hands control back automatically when the final page closes", async () => {
+    browserTabs.mockResolvedValueOnce([
+      {
+        targetId: "login-tab",
+        title: "Login",
+        type: "page",
+        url: "https://accounts.example.test",
+      },
+    ]);
+    await startBrowserLogin({
+      profile: "client-one",
+      agentSessionKey: "agent:main:aa:test-project",
+    });
+    browserTabs.mockReset().mockResolvedValue([]);
+    browserOpenTab.mockClear();
+
+    await pageWatcherCallbacks[0]?.();
+
+    expect(browserOpenTab).toHaveBeenCalledOnce();
+    expect(browserOpenTab).toHaveBeenCalledWith(undefined, "about:blank", {
+      profile: "client-one",
+    });
+    expect(notifyHandBack).toHaveBeenCalledOnce();
+    expect(notifyHandBack).toHaveBeenCalledWith({
+      sessionKey: "agent:main:aa:test-project",
+      profile: "client-one",
+      idempotencyKey: expect.stringMatching(/^browser-handback:client-one:\d+:1$/),
+    });
+    expect(getBrowserLoginStatus("client-one")).toMatchObject({
+      active: false,
+      viewOnly: true,
+    });
+  });
+
+  it("does not duplicate hand-back when the final-page event races the button", async () => {
+    const info = await startBrowserLogin({
+      profile: "client-one",
+      agentSessionKey: "agent:main:aa:test-project",
+    });
+    const gateway = createServer((req, res) => {
+      if (!handleBrowserLoginHttpRequest(req, res)) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const gatewayPort = (gateway.address() as AddressInfo).port;
+    try {
+      const automatic = pageWatcherCallbacks[0]?.();
+      const manual = fetch(`http://127.0.0.1:${gatewayPort}${info.path}hand-back`, {
+        method: "POST",
+      });
+      const [, response] = await Promise.all([automatic, manual]);
+
+      expect(response.status).toBe(200);
+      expect(notifyHandBack).toHaveBeenCalledOnce();
+      expect(getBrowserLoginStatus("client-one")).toMatchObject({
+        active: false,
+        viewOnly: true,
+      });
+    } finally {
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+    }
+  });
+
+  it("does not hand back while the visible backend is explicitly stopping", async () => {
+    let releaseStop: (() => void) | undefined;
+    backendStop.mockImplementationOnce(
+      async () =>
+        await new Promise<void>((resolve) => {
+          releaseStop = resolve;
+        }),
+    );
+    await startBrowserLogin({
+      profile: "client-one",
+      agentSessionKey: "agent:main:aa:test-project",
+    });
+    browserOpenTab.mockClear();
+
+    const stopping = finishBrowserLogin({
+      profile: "client-one",
+      resumeAutomation: false,
+    });
+    await pageWatcherCallbacks[0]?.();
+
+    expect(browserOpenTab).not.toHaveBeenCalled();
+    expect(notifyHandBack).not.toHaveBeenCalled();
+    releaseStop?.();
+    await stopping;
+    expect(pageWatcherDispose).toHaveBeenCalledOnce();
+    expect(getBrowserLoginStatus("client-one")).toBeNull();
+  });
+
+  it("ignores final-page events from a replaced visual backend", async () => {
+    await startBrowserLogin({
+      profile: "client-one",
+      agentSessionKey: "agent:main:aa:test-project",
+    });
+    const oldBackendCallback = pageWatcherCallbacks[0];
+    await stopVisualBrowserBackend("client-one");
+    await startBrowserLogin({
+      profile: "client-one",
+      agentSessionKey: "agent:main:aa:test-project",
+    });
+    notifyHandBack.mockClear();
+
+    await oldBackendCallback?.();
+
+    expect(notifyHandBack).not.toHaveBeenCalled();
+    expect(getBrowserLoginStatus("client-one")).toMatchObject({
+      active: true,
+      viewOnly: false,
     });
   });
 

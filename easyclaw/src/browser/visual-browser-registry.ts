@@ -6,6 +6,7 @@ export type VisualBrowserBackend = {
   noVncPassword?: string;
   cdpUrl: string;
   downloadDir: string;
+  stopping?: boolean;
   onAutomationAttached: (send: CdpSendFn) => Promise<void>;
   stop: () => Promise<void>;
 };
@@ -35,6 +36,7 @@ export function hasVisualBrowserBackend(profile: string): boolean {
 }
 
 export function registerVisualBrowserBackend(profile: string, backend: VisualBrowserBackend): void {
+  delete backend.stopping;
   backendsByProfile.set(profile, backend);
 }
 
@@ -43,7 +45,13 @@ export async function stopVisualBrowserBackend(profile: string): Promise<boolean
   if (!backend) {
     return false;
   }
-  await backend.stop();
+  backend.stopping = true;
+  try {
+    await backend.stop();
+  } catch (error) {
+    delete backend.stopping;
+    throw error;
+  }
   if (backendsByProfile.get(profile) === backend) {
     backendsByProfile.delete(profile);
   }
@@ -53,6 +61,9 @@ export async function stopVisualBrowserBackend(profile: string): Promise<boolean
 export async function stopAllVisualBrowserBackends(): Promise<void> {
   const entries = [...backendsByProfile.entries()];
   backendsByProfile.clear();
+  for (const [, backend] of entries) {
+    backend.stopping = true;
+  }
   for (const [, backend] of entries) {
     await backend.stop().catch(() => {});
   }

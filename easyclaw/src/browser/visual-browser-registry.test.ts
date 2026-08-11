@@ -30,6 +30,7 @@ describe("visual browser registry", () => {
     );
 
     expect(getVisualBrowserBackend("client-one")).toBe(backend);
+    expect(backend.stopping).toBeUndefined();
   });
 
   it("finds a backend by its normalized CDP endpoint", () => {
@@ -72,6 +73,7 @@ describe("visual browser registry", () => {
     registerVisualBrowserBackend("client-one", first);
 
     const stopping = stopVisualBrowserBackend("client-one");
+    expect(first.stopping).toBe(true);
     registerVisualBrowserBackend("client-one", replacement);
     releaseStop?.();
     await stopping;
