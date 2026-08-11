@@ -1,5 +1,7 @@
-import type { VaultAuthorizationContext } from "openclaw/plugin-sdk/vault";
+import type { VaultAccessRequest, VaultAuthorizationContext } from "openclaw/plugin-sdk/vault";
 import { isAgentSandboxed } from "./agent-sandbox.js";
+import { composeAgentsIntoConfig } from "./config-write.js";
+import { resolveProjectIdByIdOrName } from "./projects.js";
 import { resolveActiveProjectId } from "./skill-resolution.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
@@ -9,6 +11,22 @@ type AgentConfig = {
     list?: Array<{ id?: string; name?: string; default?: boolean }>;
   };
 };
+
+export type VaultProjectIdResolver = (value: string) => string | undefined;
+
+export type VaultAccessRequestIdentityValidation =
+  | { ok: true }
+  | {
+      ok: false;
+      reason:
+        | "requester_invalid"
+        | "requester_agent_not_found"
+        | "requester_project_not_found"
+        | "target_invalid"
+        | "target_agent_not_found"
+        | "target_project_not_found"
+        | "target_project_mismatch";
+    };
 
 export interface VaultToolContext {
   agentId?: unknown;
@@ -25,6 +43,113 @@ function nonEmptyString(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const normalized = value.trim();
   return normalized || undefined;
+}
+
+function composedAgentConfig(config?: AgentConfig): AgentConfig {
+  return composeAgentsIntoConfig((config ?? {}) as Record<string, any>) as AgentConfig;
+}
+
+function configuredAgents(config?: AgentConfig): Array<{ id: string; name?: string }> {
+  const list = composedAgentConfig(config).agents?.list;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((entry) => {
+    const id = nonEmptyString(entry?.id);
+    if (!id) return [];
+    return [{ id, name: nonEmptyString(entry.name) }];
+  });
+}
+
+function defaultProjectIdResolver(value: string): string | undefined {
+  try {
+    return resolveProjectIdByIdOrName(value);
+  } catch {
+    return undefined;
+  }
+}
+
+export function resolveVaultProjectId(
+  value: string,
+  resolver: VaultProjectIdResolver = defaultProjectIdResolver,
+): string | undefined {
+  const normalized = nonEmptyString(value);
+  return normalized ? resolver(normalized) : undefined;
+}
+
+/** Resolve an exact configured agent ID or one unambiguous exact display name. */
+export function resolveConfiguredVaultAgentId(
+  config: AgentConfig | undefined,
+  value: string,
+): string | undefined {
+  const normalized = nonEmptyString(value);
+  if (!normalized) return undefined;
+  const agents = configuredAgents(config);
+  const byId = agents.find((entry) => entry.id === normalized);
+  if (byId) return byId.id;
+  const defaultAgentId = resolveDefaultAgentId(composedAgentConfig(config));
+  if (normalized === defaultAgentId) return defaultAgentId;
+  const foldedName = normalized.toLocaleLowerCase();
+  const byName = agents.filter((entry) => entry.name?.toLocaleLowerCase() === foldedName);
+  return byName.length === 1 ? byName[0]!.id : undefined;
+}
+
+function isConfiguredVaultAgentId(config: AgentConfig | undefined, value: string): boolean {
+  const normalized = nonEmptyString(value);
+  if (!normalized) return false;
+  return (
+    configuredAgents(config).some((entry) => entry.id === normalized) ||
+    resolveDefaultAgentId(composedAgentConfig(config)) === normalized
+  );
+}
+
+function isCurrentVaultProjectId(
+  value: string | undefined,
+  resolver: VaultProjectIdResolver,
+): boolean {
+  const normalized = nonEmptyString(value);
+  return Boolean(normalized && resolveVaultProjectId(normalized, resolver) === normalized);
+}
+
+/** Revalidate the immutable IDs stored in a pending approval against the current catalogues. */
+export function validateVaultAccessRequestIdentities(
+  config: AgentConfig | undefined,
+  request: VaultAccessRequest,
+  resolver: VaultProjectIdResolver = defaultProjectIdResolver,
+): VaultAccessRequestIdentityValidation {
+  if (
+    request.requester.principalType !== "agent" ||
+    !request.requester.principalId ||
+    !request.requester.projectId
+  ) {
+    return { ok: false, reason: "requester_invalid" };
+  }
+  if (!isConfiguredVaultAgentId(config, request.requester.principalId)) {
+    return { ok: false, reason: "requester_agent_not_found" };
+  }
+  if (!isCurrentVaultProjectId(request.requester.projectId, resolver)) {
+    return { ok: false, reason: "requester_project_not_found" };
+  }
+
+  const target = request.target;
+  if (!target.projectId || !isCurrentVaultProjectId(target.projectId, resolver)) {
+    return { ok: false, reason: "target_project_not_found" };
+  }
+  if (target.principalType === "agent") {
+    if (!target.principalId) return { ok: false, reason: "target_invalid" };
+    return isConfiguredVaultAgentId(config, target.principalId)
+      ? { ok: true }
+      : { ok: false, reason: "target_agent_not_found" };
+  }
+  if (target.principalType === "project") {
+    if (!target.principalId) return { ok: false, reason: "target_invalid" };
+    if (target.principalId !== target.projectId) {
+      return { ok: false, reason: "target_project_mismatch" };
+    }
+    return resolveVaultProjectId(target.principalId, resolver) === target.principalId
+      ? { ok: true }
+      : { ok: false, reason: "target_project_not_found" };
+  }
+  if (target.principalType === "trusted-agents") return { ok: true };
+  return { ok: false, reason: "target_invalid" };
 }
 
 export function resolveDefaultAgentId(config?: AgentConfig): string {

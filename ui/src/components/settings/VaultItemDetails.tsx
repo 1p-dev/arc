@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -17,6 +17,16 @@ import { toast } from "sonner";
 import { AgentPicker, AGENT_PICKER_ALL_TRUSTED } from "@/components/AgentPicker";
 import { ProjectPicker } from "@/components/ProjectPicker";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,8 +36,12 @@ import {
   AccessRequestsPanel,
   GrantHistoryPanel,
   PendingBadge,
+  VaultPrincipalIdentity,
+  resolveVaultPrincipal,
   useAccessRequests,
   useTabNavigate,
+  vaultActionList,
+  type VaultPrincipalDirectory,
 } from "@/components/settings/VaultAccessPanels";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
@@ -56,9 +70,8 @@ const VAULT_ITEM_ASSIST_DEFS = [
         "The assistant can explain safe metadata and grants. Sharing changes, value replacement and deletion require deliberate operator action, and the stored value is never revealed.",
     },
     summary:
-      "Overview shows one secure item's safe metadata, project ownership, sharing and approved access. Sharing lets " +
-      "a project or trusted agent find the item; using or reading its value still needs the matching grant. Stored " +
-      "values are never shown.",
+      "Overview shows one secure item's safe metadata, project ownership, current grants and connected uses. A share " +
+      "grant lets its recipient find and use the item; secure-note read access is separate. Stored values are never shown.",
     skills: ["ui-vault"],
     panel: {
       title: "Vault item access",
@@ -86,8 +99,8 @@ const VAULT_ITEM_ASSIST_DEFS = [
       notes: "The assistant can explain each request; approving or denying it is an operator decision on the page.",
     },
     summary:
-      "Requests shows pending sharing decisions for this secure item. A highlighted request can be opened directly " +
-      "from a notification, then approved or denied in place.",
+      "Requests shows pending sharing decisions for this secure item. Review the exact item, authenticated requester, " +
+      "recipient, scope and rights before approving, or deny the request.",
     skills: ["ui-vault"],
     prompts: [
       {
@@ -103,8 +116,8 @@ const VAULT_ITEM_ASSIST_DEFS = [
     title: "Vault item: Activity",
     coverage: { level: "info" },
     summary:
-      "Activity shows this secure item's append-only sharing history and redacted audit records. It records access " +
-      "and decisions without storing secret values in the log.",
+      "Activity shows this secure item's append-only sharing history, including exact principals, scopes, rights and " +
+      "whether a recorded grant is still active. Secret values are never stored in the log.",
     skills: ["ui-vault"],
   }),
 ] as const;
@@ -120,13 +133,6 @@ function formatDate(value?: number): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function accessSummary(grant: VaultGrant): string {
-  if (grant.effect === "deny") return "Blocked";
-  if (grant.actions.includes("read")) return "Can find and read the value";
-  if (grant.actions.includes("use")) return "Can use the value";
-  return "Can find this item";
 }
 
 function policySummary(policy: VaultUsePolicy): string {
@@ -177,7 +183,7 @@ function AccessChip({
   children?: ReactNode;
 }) {
   return (
-    <span className="inline-flex h-9 animate-in fade-in-0 zoom-in-95 items-center gap-2 rounded-full border border-border bg-card pl-2 pr-1.5 text-sm transition-all duration-200 hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)] motion-reduce:animate-none">
+    <span className="inline-flex min-h-11 animate-in fade-in-0 zoom-in-95 items-center gap-2 rounded-full border border-border bg-card pl-2 pr-1.5 text-sm transition-all duration-200 hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)] motion-reduce:animate-none sm:min-h-9">
       {children}
       <span className="max-w-48 truncate">{label}</span>
       <button
@@ -185,9 +191,9 @@ function AccessChip({
         aria-label={`Remove ${label}`}
         disabled={busy}
         onClick={onRemove}
-        className="flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+        className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 sm:h-6 sm:w-6"
       >
-        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <X className="h-3.5 w-3.5" aria-hidden="true" />}
       </button>
     </span>
   );
@@ -198,9 +204,9 @@ function addChipTrigger(label: string) {
     <button
       type="button"
       aria-label={label}
-      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed border-border px-3 text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-dashed border-border px-3 text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground sm:min-h-9"
     >
-      <Plus className="h-3.5 w-3.5" /> {label}
+      <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {label}
     </button>
   );
 }
@@ -209,6 +215,12 @@ type ShareChip = {
   type: "project" | "agent" | "trusted-agents";
   id?: string;
   projectId?: string;
+};
+
+type GrantRevokeTarget = {
+  grants: VaultGrant[];
+  label: string;
+  kind: "access" | "block";
 };
 
 export function VaultItemDetails({
@@ -221,7 +233,7 @@ export function VaultItemDetails({
   useAssistDefinitions(VAULT_ITEM_ASSIST_DEFS, `manage-vault-item-${tab}`, "tab");
   const navigate = useNavigate();
   const gateway = useGateway();
-  const { projects, selectedProjectId } = useProject();
+  const { projects, loading: projectsLoading, selectedProjectId } = useProject();
   const api = useMemo(
     () => createVaultApi(gateway, { projectId: selectedProjectId }),
     [gateway, selectedProjectId],
@@ -235,13 +247,25 @@ export function VaultItemDetails({
   const [principalRead, setPrincipalRead] = useState(false);
   const [agentScope, setAgentScope] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState<string | null>(null);
-  const { data: agentsData } = useAgentsMonitor();
+  const [revokeTarget, setRevokeTarget] = useState<GrantRevokeTarget | null>(null);
+  const currentAccessRef = useRef<HTMLDivElement>(null);
+  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
   const grantableAgents = useMemo(
     () => (agentsData?.agents ?? []).filter((agent) => !agent.sandbox),
     [agentsData],
   );
   const [searchParams] = useSearchParams();
   const highlightRequestId = searchParams.get("request");
+  const highlightGrantId = searchParams.get("grant");
+  const principalDirectory = useMemo<VaultPrincipalDirectory>(
+    () => ({
+      agents: agentsData?.agents ?? [],
+      projects,
+      agentsReady: agentsData !== null && !agentsLoading,
+      projectsReady: !projectsLoading,
+    }),
+    [agentsData, agentsLoading, projects, projectsLoading],
+  );
   const setTab = useTabNavigate(`/manage/vault/${itemId}`, "overview");
   const access = useAccessRequests({ ref, highlightId: highlightRequestId });
 
@@ -272,6 +296,16 @@ export function VaultItemDetails({
     if (itemTitle) setPageSubtitle(itemTitle);
   }, [itemTitle, setPageSubtitle]);
 
+  useEffect(() => {
+    if (!highlightGrantId || !details.data) return;
+    const frame = window.requestAnimationFrame(() => {
+      const row = document.getElementById(`vault-grant-${highlightGrantId}`);
+      row?.scrollIntoView?.({ block: "center" });
+      row?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [details.data, highlightGrantId]);
+
   async function grant(type: VaultPrincipalType, id: string | undefined, allowRead: boolean, scopeProjectId?: string) {
     const actions: VaultAction[] = allowRead ? ["discover", "read"] : ["discover"];
     setBusy(`grant:${type}:${id ?? "all"}`);
@@ -294,12 +328,14 @@ export function VaultItemDetails({
     }
   }
 
-  async function revoke(grantId: string) {
-    setBusy(`revoke:${grantId}`);
+  async function revokeGrants(target: GrantRevokeTarget) {
+    setBusy(`revoke:${target.grants.map((grantRecord) => grantRecord.id).join(",")}`);
     try {
-      await api.revoke(grantId);
+      await Promise.all(target.grants.map((grantRecord) => api.revoke(grantRecord.id)));
       await details.refetch();
-      toast.success("Access removed");
+      setRevokeTarget(null);
+      toast.success(target.kind === "block" ? "Block removed" : "Access removed");
+      window.requestAnimationFrame(() => currentAccessRef.current?.focus());
     } catch (error) {
       toast.error(`Couldn't remove access: ${errorMessage(error)}`);
     } finally {
@@ -312,7 +348,7 @@ export function VaultItemDetails({
     try {
       await api.revokeBinding(bindingId);
       await details.refetch();
-      toast.success("Access removed");
+      toast.success("Connected use removed");
     } catch (error) {
       toast.error(`Couldn't remove access: ${errorMessage(error)}`);
     } finally {
@@ -384,9 +420,8 @@ export function VaultItemDetails({
     : "No project";
   const canReadValue = item.metadata.kind === "secure-note";
 
-  // The share chips are derived straight from allow-grants, so they always
-  // reflect the real server state — including on first page load. Deny grants
-  // (blocked principals) show in Other access instead.
+  // The share chips are quick controls derived from allow-grants. The Current
+  // access rows below remain the authoritative, exact grant view.
   const chips: ShareChip[] = [];
   for (const grantRecord of grants) {
     if (grantRecord.effect !== "allow") continue;
@@ -428,17 +463,7 @@ export function VaultItemDetails({
     const bName = projectNames.get(b.projectId) ?? b.projectId;
     return aName.localeCompare(bName);
   });
-  // Grants not represented by a chip: blocked principals and system actors
-  // (main agent, integrations, operator).
-  const otherGrants = grants.filter(
-    (grantRecord) =>
-      grantRecord.effect === "deny" ||
-      (!(grantRecord.principalType === "project" && grantRecord.principalId) &&
-        !(grantRecord.principalType === "agent" && grantRecord.principalId) &&
-        grantRecord.principalType !== "trusted-agents"),
-  );
-
-  async function removePrincipal(chip: ShareChip) {
+  function requestRemovePrincipal(chip: ShareChip) {
     const matching = grants.filter(
       (grantRecord) =>
         grantRecord.effect === "allow" &&
@@ -447,16 +472,16 @@ export function VaultItemDetails({
         (chip.type !== "agent" || grantRecord.projectId === chip.projectId),
     );
     if (matching.length === 0) return;
-    setBusy(`chip:${chip.type}:${chip.id ?? "all"}:${chip.projectId ?? ""}`);
-    try {
-      await Promise.all(matching.map((grantRecord) => api.revoke(grantRecord.id)));
-      await details.refetch();
-      toast.success("Access removed");
-    } catch (error) {
-      toast.error(`Couldn't remove access: ${errorMessage(error)}`);
-    } finally {
-      setBusy(null);
-    }
+    const agent = (agentsData?.agents ?? []).find((candidate) => candidate.id === chip.id);
+    const project = projects.find((candidate) => candidate.id === chip.id);
+    setRevokeTarget({
+      grants: matching,
+      label:
+        chip.type === "trusted-agents"
+          ? "All trusted agents"
+          : agent?.name || project?.name || chip.id || chip.type,
+      kind: "access",
+    });
   }
 
   function renderAgentChip(chip: ShareChip) {
@@ -467,8 +492,8 @@ export function VaultItemDetails({
       <AccessChip
         key={`${chip.id}:${chip.projectId ?? ""}`}
         label={name}
-        busy={busy === `chip:agent:${chip.id}:${chip.projectId ?? ""}`}
-        onRemove={() => void removePrincipal(chip)}
+        busy={busy?.startsWith("revoke:") === true && revokeTarget?.grants.some((grantRecord) => grantRecord.principalId === chip.id) === true}
+        onRemove={() => requestRemovePrincipal(chip)}
       >
         <img
           src={getAgentAvatarUrl(avatarSource)}
@@ -478,18 +503,6 @@ export function VaultItemDetails({
         />
       </AccessChip>
     );
-  }
-
-  function grantLabel(grantRecord: VaultGrant): string {
-    if (grantRecord.principalType === "project" && grantRecord.principalId) {
-      return `Project · ${projectNames.get(grantRecord.principalId) ?? grantRecord.principalId}`;
-    }
-    if (grantRecord.principalType === "trusted-agents") return "All trusted agents";
-    if (grantRecord.principalType === "main-agent") return "Main agent";
-    const base = `${grantRecord.principalType}${grantRecord.principalId ? ` · ${grantRecord.principalId}` : ""}`;
-    return grantRecord.projectId
-      ? `${base} in ${projectNames.get(grantRecord.projectId) ?? grantRecord.projectId}`
-      : base;
   }
 
   return (
@@ -594,7 +607,7 @@ export function VaultItemDetails({
         <TabsContent value="overview" className="space-y-5">
           <Section
             title="Share"
-            hint="Projects and agents that can find this item. Using the value still needs an approved access entry below."
+            hint="Projects and agents shared here can find and use this item. Secure notes can optionally also be read."
             className="border-t-0 pt-0"
             action={
               <label className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
@@ -619,8 +632,8 @@ export function VaultItemDetails({
                       <AccessChip
                         key={chip.id}
                         label={name}
-                        busy={busy === `chip:project:${chip.id}:`}
-                        onRemove={() => void removePrincipal(chip)}
+                        busy={busy?.startsWith("revoke:") === true && revokeTarget?.grants.some((grantRecord) => grantRecord.principalId === chip.id) === true}
+                        onRemove={() => requestRemovePrincipal(chip)}
                       >
                         <ProjectAvatar
                           project={project ?? { id: chip.id ?? "", name, avatar: { kind: "default" } }}
@@ -666,8 +679,8 @@ export function VaultItemDetails({
                       {hasTrustedChip ? (
                         <AccessChip
                           label="All trusted agents"
-                          busy={busy === "chip:trusted-agents:all:"}
-                          onRemove={() => void removePrincipal({ type: "trusted-agents" })}
+                          busy={busy?.startsWith("revoke:") === true && revokeTarget?.grants.some((grantRecord) => grantRecord.principalType === "trusted-agents") === true}
+                          onRemove={() => requestRemovePrincipal({ type: "trusted-agents" })}
                         >
                           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-muted-foreground">
                             <Users className="h-3 w-3" aria-hidden="true" />
@@ -759,104 +772,156 @@ export function VaultItemDetails({
             </div>
           </Section>
 
-          <div className={otherGrants.length > 0 ? "grid gap-5 lg:grid-cols-2" : undefined}>
+          <div ref={currentAccessRef} tabIndex={-1} className="outline-none">
             <Section
-              title="Approved access"
-              hint="These can use the item without asking again, until removed or they expire."
+              title="Current access"
+              hint="Every active grant, with its exact principal, scope and rights. Remove access here."
               className="min-w-0"
             >
-              {bindings.length === 0 ? (
-                <p className="py-1 text-sm text-muted-foreground">Nothing approved yet.</p>
+              {highlightGrantId && !grants.some((grantRecord) => grantRecord.id === highlightGrantId) ? (
+                <p className="mb-2 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" role="status">
+                  Grant <code className="break-all font-mono" translate="no">{highlightGrantId}</code> is no longer
+                  active. Its removal remains in Activity.
+                </p>
+              ) : null}
+              {grants.length === 0 ? (
+                <p className="py-1 text-sm text-muted-foreground">No current grants.</p>
               ) : (
                 <div className="divide-y divide-border/40">
-                  {bindings.map((binding) => {
-                    const inactive =
-                      binding.revokedAt !== undefined ||
-                      (binding.expiresAt !== undefined && binding.expiresAt <= Date.now());
+                  {grants.map((grantRecord) => {
+                    const principal = resolveVaultPrincipal(
+                      {
+                        principalType: grantRecord.principalType,
+                        principalId: grantRecord.principalId,
+                        projectId: grantRecord.projectId,
+                      },
+                      principalDirectory,
+                    );
+                    const creator = resolveVaultPrincipal(grantRecord.createdBy, principalDirectory);
+                    const expired = grantRecord.expiresAt !== undefined && grantRecord.expiresAt <= Date.now();
+                    const highlighted = grantRecord.id === highlightGrantId;
                     return (
-                      <div key={binding.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="break-words text-sm font-medium">
-                              {binding.principalId ?? binding.principalType}
-                            </span>
-                            <Badge variant={inactive ? "idle" : "done"}>
-                              {inactive ? "inactive" : "active"}
+                      <div
+                        id={`vault-grant-${grantRecord.id}`}
+                        key={grantRecord.id}
+                        tabIndex={highlighted ? -1 : undefined}
+                        aria-current={highlighted ? "true" : undefined}
+                        data-highlighted={highlighted ? "true" : undefined}
+                        className={cn(
+                          "flex flex-col gap-3 py-3 sm:flex-row sm:items-start sm:justify-between",
+                          highlighted && "rounded-md bg-amber-500/10 px-3",
+                        )}
+                      >
+                        <div className="min-w-0 space-y-2">
+                          <div className="flex flex-wrap items-start gap-2">
+                            <VaultPrincipalIdentity resolution={principal} />
+                            <Badge variant={expired ? "idle" : grantRecord.effect === "deny" ? "warn" : "done"}>
+                              {expired ? "Expired" : grantRecord.effect === "deny" ? "Blocked" : "Active"}
                             </Badge>
                           </div>
-                          <p className="mt-0.5 break-words text-xs text-muted-foreground">{binding.purpose}</p>
-                          <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
-                            {policySummary(binding.policy)}
+                          <p className="text-xs text-muted-foreground">
+                            <span className="font-medium text-foreground">
+                              {grantRecord.effect === "deny" ? "Blocked rights:" : "Rights:"}
+                            </span>{" "}
+                            {vaultActionList(grantRecord.actions)}
+                          </p>
+                          <div className="text-xs text-muted-foreground">
+                            <span className="font-medium text-foreground">Granted by:</span>{" "}
+                            {creator.displayName}{" "}
+                            <code className="break-all font-mono" translate="no">{creator.exactId}</code>
+                            <span> · {formatDate(grantRecord.createdAt)}</span>
+                            {grantRecord.expiresAt ? <span> · expires {formatDate(grantRecord.expiresAt)}</span> : null}
                           </div>
-                          <div className="mt-0.5 text-xs text-muted-foreground">
-                            via {binding.consumer} ·{" "}
-                            {binding.projectId
-                              ? (projectNames.get(binding.projectId) ?? binding.projectId)
-                              : "all projects"}{" "}
-                            · approved {formatDate(binding.createdAt)}
-                          </div>
+                          <code className="block break-all font-mono text-xs text-muted-foreground" translate="no">
+                            grant:{grantRecord.id}
+                          </code>
                         </div>
-                        {!inactive && (
+                        {!expired ? (
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            className="min-h-11 shrink-0 px-3 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9"
                             disabled={busy !== null}
-                            onClick={() => void revokeBinding(binding.id)}
+                            onClick={() =>
+                              setRevokeTarget({
+                                grants: [grantRecord],
+                                label: principal.displayName,
+                                kind: grantRecord.effect === "deny" ? "block" : "access",
+                              })
+                            }
                           >
-                            {busy === `binding:${binding.id}` ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-3.5 w-3.5" />
-                            )}
-                            Remove
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            {grantRecord.effect === "deny" ? "Remove block" : "Remove access"}
                           </Button>
-                        )}
+                        ) : null}
                       </div>
                     );
                   })}
                 </div>
               )}
             </Section>
+          </div>
 
-            {otherGrants.length > 0 && (
-              <Section
-                title="Other access"
-                hint="Blocked principals and access granted outside project and agent sharing."
-                className="min-w-0"
-              >
-                <div className="divide-y divide-border/40">
-                  {otherGrants.map((grantRecord) => (
-                    <div key={grantRecord.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <Section
+            title="Connected uses"
+            hint="Automatic ways this item is being used. Disconnecting one does not remove its underlying grant."
+            className="min-w-0"
+          >
+            {bindings.length === 0 ? (
+              <p className="py-1 text-sm text-muted-foreground">No connected uses.</p>
+            ) : (
+              <div className="divide-y divide-border/40">
+                {bindings.map((binding) => {
+                  const inactive =
+                    binding.revokedAt !== undefined ||
+                    (binding.expiresAt !== undefined && binding.expiresAt <= Date.now());
+                  return (
+                    <div key={binding.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0">
-                        <div className="break-words text-sm font-medium">{grantLabel(grantRecord)}</div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <code className="break-all font-mono text-sm font-medium" translate="no">
+                            {binding.principalType}:{binding.principalId ?? binding.principalType}
+                          </code>
+                          <Badge variant={inactive ? "idle" : "done"}>
+                            {inactive ? "Inactive" : "Active"}
+                          </Badge>
+                        </div>
+                        <p className="mt-0.5 break-words text-xs text-muted-foreground">{binding.purpose}</p>
+                        <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
+                          {policySummary(binding.policy)}
+                        </div>
                         <div className="mt-0.5 text-xs text-muted-foreground">
-                          {accessSummary(grantRecord)} · added {formatDate(grantRecord.createdAt)}
-                          {grantRecord.expiresAt ? ` · expires ${formatDate(grantRecord.expiresAt)}` : ""}
+                          via {binding.consumer} ·{" "}
+                          {binding.projectId
+                            ? (projectNames.get(binding.projectId) ?? binding.projectId)
+                            : "all projects"}{" "}
+                          · connected {formatDate(binding.createdAt)}
                         </div>
                       </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        disabled={busy !== null}
-                        onClick={() => void revoke(grantRecord.id)}
-                      >
-                        {busy === `revoke:${grantRecord.id}` ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3.5 w-3.5" />
-                        )}
-                        Remove
-                      </Button>
+                      {!inactive ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="min-h-11 shrink-0 px-3 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9"
+                          disabled={busy !== null}
+                          onClick={() => void revokeBinding(binding.id)}
+                        >
+                          {busy === `binding:${binding.id}` ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          Disconnect
+                        </Button>
+                      ) : null}
                     </div>
-                  ))}
-                </div>
-              </Section>
+                  );
+                })}
+              </div>
             )}
-          </div>
+          </Section>
 
           {sessions.length > 0 && (
             <Section title="Active sessions">
@@ -875,14 +940,14 @@ export function VaultItemDetails({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-9 shrink-0 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      className="min-h-11 shrink-0 px-3 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:min-h-9"
                       disabled={busy !== null}
                       onClick={() => void revokeSession(session.id)}
                     >
                       {busy === `session:${session.id}` ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                       ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
                       End session
                     </Button>
@@ -899,7 +964,7 @@ export function VaultItemDetails({
             requests={access.requests}
             isPending={access.isPending}
             busyId={access.busyId}
-            onDecide={(requestId, decision) => void access.decide(requestId, decision)}
+            onDecide={(requestId, decision) => access.decide(requestId, decision)}
             highlightId={highlightRequestId}
           />
         </TabsContent>
@@ -908,6 +973,71 @@ export function VaultItemDetails({
           <GrantHistoryPanel ref={ref} limit={100} />
         </TabsContent>
       </Tabs>
+
+      <AlertDialog
+        open={revokeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy?.startsWith("revoke:")) setRevokeTarget(null);
+        }}
+      >
+        <AlertDialogContent data-assist-surface="Vault item > Remove access">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {revokeTarget?.kind === "block" ? "Remove block" : "Remove access"}
+              {revokeTarget ? ` for ${revokeTarget.label}?` : "?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {revokeTarget?.kind === "block"
+                ? "Removing this block may allow the principal through another broader grant."
+                : "Future use will be denied and active Vault sessions for this item will end. Material already handed to a process cannot be recalled."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {revokeTarget ? (
+            <div className="space-y-2 text-sm">
+              {revokeTarget.grants.map((grantRecord) => {
+                const principal = resolveVaultPrincipal(
+                  {
+                    principalType: grantRecord.principalType,
+                    principalId: grantRecord.principalId,
+                    projectId: grantRecord.projectId,
+                  },
+                  principalDirectory,
+                );
+                return (
+                  <div key={grantRecord.id} className="rounded-md border border-border p-3">
+                    <VaultPrincipalIdentity resolution={principal} />
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">Rights:</span>{" "}
+                      {vaultActionList(grantRecord.actions)}
+                    </p>
+                    <code className="mt-1 block break-all font-mono text-xs text-muted-foreground" translate="no">
+                      grant:{grantRecord.id}
+                    </code>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy?.startsWith("revoke:") === true}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={!revokeTarget || busy?.startsWith("revoke:") === true}
+              onClick={(event) => {
+                event.preventDefault();
+                if (revokeTarget) void revokeGrants(revokeTarget);
+              }}
+            >
+              {busy?.startsWith("revoke:") ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              )}
+              {revokeTarget?.kind === "block" ? "Remove block" : "Remove access"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -119,7 +119,8 @@ const VAULT_ASSIST_DEFS = [
     },
     summary:
       "Requests holds secure-item sharing changes waiting for an operator, including cross-project shares, blocks " +
-      "and changes to operator-controlled items. Each decision applies in place and remains in the audit history.",
+      "and changes to operator-controlled items. Review the exact item, authenticated requester, recipient, scope " +
+      "and rights before approval. Unknown or inconsistent identities cannot be approved.",
     skills: ["ui-vault"],
     prompts: [
       {
@@ -135,8 +136,8 @@ const VAULT_ASSIST_DEFS = [
     title: "Vault: Activity",
     coverage: { level: "info" },
     summary:
-      "Activity shows append-only sharing history and the redacted vault audit log. It records decisions and use " +
-      "without recording secret values.",
+      "Activity shows append-only sharing history with exact principals, scopes, rights and active or revoked state, " +
+      "plus the redacted use audit. Secret values are never recorded.",
     skills: ["ui-vault"],
     prompts: [
       {
@@ -610,11 +611,30 @@ function AuditPanel({ records }: { records: VaultAuditRecord[] }) {
       ) : (
         <div className="mt-1 divide-y divide-border/40">
           {visible.map((record) => (
-            <div key={record.id} className="grid gap-x-3 gap-y-0.5 py-1.5 text-xs sm:grid-cols-[150px_1fr_auto] sm:items-center">
+            <div key={record.id} className="grid gap-x-3 gap-y-1 py-2.5 text-xs sm:grid-cols-[150px_minmax(0,1fr)_auto] sm:items-start">
               <span className="text-muted-foreground">{formatDate(record.timestamp)}</span>
-              <span className="truncate text-muted-foreground">
-                <span className="font-medium text-foreground">{record.action}</span> · {record.principalId} · {record.consumer}
-              </span>
+              <div className="min-w-0 break-words text-muted-foreground">
+                <span className="font-medium text-foreground">{record.action}</span>
+                <span> · </span>
+                <code className="break-all font-mono" translate="no">
+                  {record.principalType}:{record.principalId}
+                </code>
+                <span> · via {record.consumer}</span>
+                {record.detailCode ? <span> · {record.detailCode}</span> : null}
+                {record.itemId ? (
+                  <span>
+                    {" · "}
+                    <Link
+                      to={`/manage/vault/${encodeURIComponent(record.itemId)}`}
+                      className="text-brand-icon underline-offset-2 hover:underline"
+                    >
+                      Open item
+                    </Link>
+                    {" · "}
+                    <code className="break-all font-mono" translate="no">vault:{record.itemId}</code>
+                  </span>
+                ) : null}
+              </div>
               <Badge variant={record.outcome === "allowed" ? "done" : record.outcome === "denied" ? "warn" : "destructive"}>{record.outcome}</Badge>
             </div>
           ))}
@@ -999,7 +1019,7 @@ export function VaultSection({
             requests={access.requests}
             isPending={access.isPending}
             busyId={access.busyId}
-            onDecide={(requestId, decision) => void access.decide(requestId, decision)}
+            onDecide={(requestId, decision) => access.decide(requestId, decision)}
             showItemLink
             highlightId={highlightRequestId}
           />

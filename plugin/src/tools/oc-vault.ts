@@ -18,6 +18,9 @@ import {
 import {
   createVaultAgentContext,
   isVaultAgentSurfaceAllowed,
+  resolveConfiguredVaultAgentId,
+  resolveVaultProjectId,
+  type VaultProjectIdResolver,
   type VaultToolContext,
 } from "../vault-access.js";
 import { getAgentProfile } from "../agent-registry.js";
@@ -291,6 +294,7 @@ type OcVaultDependencies = {
   ) => Promise<{ requestId: string; deduplicated: boolean }>;
   ensureRuntimePrincipal?: typeof ensureAgentRuntimePrincipal;
   broker?: Pick<VaultBrokerControlClient, "revoke">;
+  resolveProjectId?: VaultProjectIdResolver;
 };
 
 export function createOcVaultTool(
@@ -579,13 +583,47 @@ export function createOcVaultTool(
           if (principalType !== "agent" && principalType !== "project") {
             return errorResult("invalid_request");
           }
-          const projectId = text(raw.projectId) ?? authorization.projectId;
-          const principalId =
+          const requestedProject = text(raw.projectId) ?? authorization.projectId;
+          const projectId = requestedProject
+            ? resolveVaultProjectId(requestedProject, dependencies.resolveProjectId)
+            : undefined;
+          if (!projectId) {
+            return errorResult("invalid_request", {
+              reason: "recipient_project_not_found",
+              message: "Choose an existing project by its exact name or ID.",
+            });
+          }
+          const requestedPrincipal =
             text(raw.principalId) ??
             (principalType === "project"
-              ? projectId
+              ? requestedProject
               : (text(context.agentId) ?? authorization.principalId));
-          if (!principalId || !projectId) return errorResult("invalid_request");
+          const principalId =
+            principalType === "project"
+              ? requestedPrincipal
+                ? resolveVaultProjectId(requestedPrincipal, dependencies.resolveProjectId)
+                : undefined
+              : requestedPrincipal
+                ? resolveConfiguredVaultAgentId(context.config, requestedPrincipal)
+                : undefined;
+          if (!principalId) {
+            return errorResult("invalid_request", {
+              reason:
+                principalType === "project"
+                  ? "recipient_project_not_found"
+                  : "recipient_agent_not_found",
+              message:
+                principalType === "project"
+                  ? "Choose an existing project by its exact name or ID."
+                  : "Choose an existing agent by its exact name or ID.",
+            });
+          }
+          if (principalType === "project" && principalId !== projectId) {
+            return errorResult("invalid_request", {
+              reason: "recipient_project_mismatch",
+              message: "A project recipient and its project scope must identify the same project.",
+            });
+          }
           const service = await getVaultService();
           if (raw.action === "share") {
             const grant = await service.grantItem(authorization, {

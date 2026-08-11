@@ -177,6 +177,30 @@ function actorFromContext(context: VaultAuthorizationContext): VaultActorRef {
   };
 }
 
+function concreteAccessRequestActor(
+  actor: VaultActorRef,
+  role: "requester" | "target",
+): VaultActorRef {
+  const principalId = actor.principalId?.trim() || undefined;
+  const projectId = actor.projectId?.trim() || undefined;
+  if (!projectId) throw new Error("vault_access_request_project_required");
+  if (role === "requester") {
+    if (actor.principalType !== "agent" || !principalId) {
+      throw new Error("vault_access_request_requester_invalid");
+    }
+  } else if (actor.principalType === "agent") {
+    if (!principalId) throw new Error("vault_access_request_target_invalid");
+  } else if (actor.principalType === "project") {
+    if (!principalId) throw new Error("vault_access_request_target_invalid");
+    if (principalId !== projectId) {
+      throw new Error("vault_access_request_project_mismatch");
+    }
+  } else if (actor.principalType !== "trusted-agents") {
+    throw new Error("vault_access_request_target_invalid");
+  }
+  return { principalType: actor.principalType, principalId, projectId };
+}
+
 function isOperatorContext(context: VaultAuthorizationContext): boolean {
   return context.principalType === "operator" || context.operator === true;
 }
@@ -682,17 +706,20 @@ export class VaultService {
     if (!context.projectId) {
       this.#deny(context, "access_request", item.id, "project_required");
     }
-    const requester = actorFromContext(context);
-    const target: VaultActorRef = input.target
-      ? {
-          ...input.target,
-          projectId: input.target.projectId ?? context.projectId,
-        }
-      : {
-          principalType: "agent",
-          principalId: context.agentId ?? context.principalId,
-          projectId: context.projectId,
-        };
+    const requester = concreteAccessRequestActor(actorFromContext(context), "requester");
+    const target = concreteAccessRequestActor(
+      input.target
+        ? {
+            ...input.target,
+            projectId: input.target.projectId ?? context.projectId,
+          }
+        : {
+            principalType: "agent",
+            principalId: context.agentId ?? context.principalId,
+            projectId: context.projectId,
+          },
+      "target",
+    );
     if (
       !(["agent", "project", "trusted-agents"] as VaultPrincipalType[]).includes(
         target.principalType,
@@ -815,11 +842,13 @@ export class VaultService {
       this.#audit(context, "access_request_deny", "allowed", item.id, request.id);
       return denied;
     }
+    concreteAccessRequestActor(request.requester, "requester");
+    const target = concreteAccessRequestActor(request.target, "target");
     const grant = await this.grantItem(context, {
       itemId: item.id,
-      principalType: request.target.principalType,
-      principalId: request.target.principalId,
-      projectId: request.target.projectId,
+      principalType: target.principalType,
+      principalId: target.principalId,
+      projectId: target.projectId,
       effect: request.effect,
       actions: request.actions,
     });

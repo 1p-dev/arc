@@ -1,9 +1,19 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2, X } from "lucide-react";
+import { AlertTriangle, Check, Loader2, ShieldAlert, X } from "lucide-react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useProject } from "@/contexts/ProjectContext";
@@ -16,6 +26,7 @@ import {
   type VaultRef,
 } from "@/gateway/vaultApi";
 import { cn } from "@/lib/utils";
+import { useAgentsMonitor } from "@/monitors/hooks";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -25,12 +36,160 @@ function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleString();
 }
 
-function actorLabel(actor: VaultActorRef, projectNames: Map<string, string>): string {
-  const id = actor.principalId ?? actor.principalType;
-  const project = actor.projectId
-    ? (projectNames.get(actor.projectId) ?? actor.projectId)
+type DirectoryAgent = { id: string; name?: string; identity?: { name?: string } };
+type DirectoryProject = { id: string; name: string };
+
+export type VaultPrincipalDirectory = {
+  agents: readonly DirectoryAgent[];
+  projects: readonly DirectoryProject[];
+  agentsReady: boolean;
+  projectsReady: boolean;
+};
+
+export type VaultPrincipalResolution = {
+  typeLabel: string;
+  displayName: string;
+  exactId: string;
+  scopeLabel: string;
+  status: "known" | "unknown" | "checking";
+  warnings: string[];
+};
+
+const PRINCIPAL_TYPE_LABELS: Record<VaultActorRef["principalType"], string> = {
+  operator: "Operator",
+  "main-agent": "Main agent",
+  agent: "Agent",
+  project: "Project",
+  "trusted-agents": "Trusted agents",
+  integration: "Integration",
+};
+
+/** Resolve a Vault actor without replacing its authoritative type and ID. */
+export function resolveVaultPrincipal(
+  actor: VaultActorRef,
+  directory: VaultPrincipalDirectory,
+): VaultPrincipalResolution {
+  const warnings: string[] = [];
+  const typeLabel = PRINCIPAL_TYPE_LABELS[actor.principalType];
+  const exactId = actor.principalId
+    ? `${actor.principalType}:${actor.principalId}`
+    : actor.principalType;
+  const scopeProject = actor.projectId
+    ? directory.projects.find((project) => project.id === actor.projectId)
     : undefined;
-  return project ? `${id} in ${project}` : id;
+  let scopeStatus: VaultPrincipalResolution["status"] = "known";
+  if (actor.projectId && !scopeProject) {
+    scopeStatus = directory.projectsReady ? "unknown" : "checking";
+    if (directory.projectsReady) warnings.push("No current project matches this scope ID.");
+  }
+  const scopeLabel = actor.projectId
+    ? `Project ${scopeProject?.name ?? actor.projectId}`
+    : "All projects";
+
+  if (actor.principalType === "agent") {
+    if (!actor.principalId) {
+      return {
+        typeLabel,
+        displayName: "Missing agent ID",
+        exactId,
+        scopeLabel,
+        status: "unknown",
+        warnings: ["This record does not contain an agent ID.", ...warnings],
+      };
+    }
+    const agent = directory.agents.find((candidate) => candidate.id === actor.principalId);
+    const identityStatus = agent ? "known" : directory.agentsReady ? "unknown" : "checking";
+    if (!agent && directory.agentsReady) warnings.unshift("No current agent matches this ID.");
+    return {
+      typeLabel,
+      displayName: agent?.name || agent?.identity?.name || actor.principalId,
+      exactId,
+      scopeLabel,
+      status:
+        identityStatus === "unknown" || scopeStatus === "unknown"
+          ? "unknown"
+          : identityStatus === "checking" || scopeStatus === "checking"
+            ? "checking"
+            : "known",
+      warnings,
+    };
+  }
+
+  if (actor.principalType === "project") {
+    if (!actor.principalId) {
+      return {
+        typeLabel,
+        displayName: "Missing project ID",
+        exactId,
+        scopeLabel,
+        status: "unknown",
+        warnings: ["This record does not contain a project ID.", ...warnings],
+      };
+    }
+    const project = directory.projects.find((candidate) => candidate.id === actor.principalId);
+    const identityStatus = project ? "known" : directory.projectsReady ? "unknown" : "checking";
+    if (!project && directory.projectsReady) warnings.unshift("No current project matches this ID.");
+    if (actor.projectId && actor.projectId !== actor.principalId) {
+      warnings.unshift("The project recipient and project scope do not match.");
+    }
+    return {
+      typeLabel,
+      displayName: project?.name ?? actor.principalId,
+      exactId,
+      scopeLabel,
+      status:
+        actor.projectId && actor.projectId !== actor.principalId
+          ? "unknown"
+          : identityStatus === "unknown" || scopeStatus === "unknown"
+            ? "unknown"
+            : identityStatus === "checking" || scopeStatus === "checking"
+              ? "checking"
+              : "known",
+      warnings,
+    };
+  }
+
+  const displayName =
+    actor.principalType === "trusted-agents"
+      ? "All trusted agents"
+      : actor.principalType === "main-agent"
+        ? "Main agent"
+        : actor.principalType === "operator"
+          ? "Easy operator"
+          : (actor.principalId ?? "Integration");
+  return { typeLabel, displayName, exactId, scopeLabel, status: scopeStatus, warnings };
+}
+
+export function VaultPrincipalIdentity({
+  resolution,
+  compact = false,
+  showScope = true,
+}: {
+  resolution: VaultPrincipalResolution;
+  compact?: boolean;
+  showScope?: boolean;
+}) {
+  return (
+    <div className={cn("min-w-0", compact ? "text-xs" : "text-sm")}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-medium text-foreground">
+          {resolution.typeLabel} · {resolution.displayName}
+        </span>
+        {resolution.status === "unknown" ? <Badge variant="warn">Unverified</Badge> : null}
+        {resolution.status === "checking" ? <Badge variant="idle">Checking identity</Badge> : null}
+      </div>
+      <div className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-muted-foreground">
+        <code className="break-all font-mono" translate="no">{resolution.exactId}</code>
+        {showScope ? <span>· {resolution.scopeLabel}</span> : null}
+      </div>
+      {resolution.warnings.map((warning) => (
+        <p key={warning} className="mt-1 flex items-start gap-1.5 text-amber-700 dark:text-amber-300">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{warning}</span>
+        </p>
+      ))}
+    </div>
+  );
 }
 
 function eventLabel(event: VaultAccessEvent): string {
@@ -59,8 +218,33 @@ const ACTION_LABELS: Record<string, string> = {
   delete: "delete",
 };
 
-function actionList(actions: string[]): string {
+export function vaultActionList(actions: readonly string[]): string {
   return actions.map((action) => ACTION_LABELS[action] ?? action).join(", ");
+}
+
+const ACTION_DESCRIPTIONS: Record<string, string> = {
+  discover: "Find this item",
+  use: "Use this item through approved tools",
+  read: "Read the stored value (secure notes only)",
+  manage: "Change this item",
+  share: "Share it and remove access",
+  delete: "Delete this item",
+};
+
+function approvalProblems(
+  request: VaultAccessRequest,
+  requester: VaultPrincipalResolution,
+  target: VaultPrincipalResolution,
+): string[] {
+  const problems = [...requester.warnings, ...target.warnings];
+  if (request.requester.principalType !== "agent") {
+    problems.push("The requester is not an authenticated agent identity.");
+  }
+  if (!request.requester.projectId) problems.push("The requester has no recorded project scope.");
+  if (!request.target.projectId) problems.push("The recipient has no recorded project scope.");
+  if (request.actions.length === 0) problems.push("The request contains no access rights.");
+  if (!request.itemId.trim()) problems.push("The request contains no item ID.");
+  return [...new Set(problems)];
 }
 
 /**
@@ -113,8 +297,10 @@ export function useAccessRequests({
           queryClient.invalidateQueries({ queryKey: ["vault", "item"] }),
         ]);
         toast.success(decision === "approve" ? "Access granted" : "Request denied");
+        return true;
       } catch (error) {
         toast.error(`Couldn't ${decision} the request: ${errorMessage(error)}`);
+        return false;
       } finally {
         setBusyId(null);
       }
@@ -152,15 +338,50 @@ export function AccessRequestsPanel({
   requests: VaultAccessRequest[];
   isPending: boolean;
   busyId: string | null;
-  onDecide: (requestId: string, decision: "approve" | "deny") => void;
+  onDecide: (requestId: string, decision: "approve" | "deny") => void | boolean | Promise<void | boolean>;
   showItemLink?: boolean;
   highlightId?: string | null;
 }) {
-  const { projects } = useProject();
-  const projectNames = useMemo(
-    () => new Map(projects.map((project) => [project.id, project.name])),
-    [projects],
+  const gateway = useGateway();
+  const { projects, loading: projectsLoading, selectedProjectId } = useProject();
+  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
+  const directory = useMemo<VaultPrincipalDirectory>(
+    () => ({
+      agents: agentsData?.agents ?? [],
+      projects,
+      agentsReady: agentsData !== null && !agentsLoading,
+      projectsReady: !projectsLoading,
+    }),
+    [agentsData, agentsLoading, projects, projectsLoading],
   );
+  const api = useMemo(
+    () => createVaultApi(gateway, { projectId: selectedProjectId }),
+    [gateway, selectedProjectId],
+  );
+  const [reviewRequestId, setReviewRequestId] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const reviewRequest = requests.find((request) => request.id === reviewRequestId) ?? null;
+  const itemQuery = useQuery({
+    queryKey: ["vault", "approval-item", reviewRequest?.itemId ?? "none", selectedProjectId],
+    queryFn: () => {
+      if (!reviewRequest) throw new Error("No access request selected");
+      return api.item({ source: "vault", provider: "easy", id: reviewRequest.itemId });
+    },
+    enabled: reviewRequest !== null,
+    staleTime: 5_000,
+    retry: 1,
+  });
+
+  const restorePanelFocus = () => {
+    window.requestAnimationFrame(() => panelRef.current?.focus());
+  };
+
+  async function decideRequest(request: VaultAccessRequest, decision: "approve" | "deny") {
+    const decided = await onDecide(request.id, decision);
+    if (decided === false) return;
+    setReviewRequestId(null);
+    restorePanelFocus();
+  }
 
   if (isPending) {
     return (
@@ -173,74 +394,209 @@ export function AccessRequestsPanel({
     return <p className="py-1 text-sm text-muted-foreground">No pending requests.</p>;
   }
   return (
-    <div className="divide-y divide-border/40">
-      {requests.map((request) => (
-        <div
-          key={request.id}
-          className={cn(
-            "flex flex-col gap-2 rounded-r-md border-l-4 py-2.5 pl-3 sm:flex-row sm:items-center sm:justify-between",
-            request.effect === "deny"
-              ? "border-l-destructive"
-              : "border-l-amber-400 dark:border-l-amber-500",
-            request.id === highlightId && "rounded-md bg-amber-500/10 px-3",
-          )}
-        >
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-medium">
-                {request.effect === "deny" ? "Block" : "Share with"} {actorLabel(request.target, projectNames)}
-              </p>
-              {showItemLink ? (
-                <Link
-                  to={`/manage/vault/${encodeURIComponent(request.itemId)}`}
-                  className="text-xs text-brand-icon underline-offset-2 hover:underline"
+    <>
+      <div ref={panelRef} tabIndex={-1} className="divide-y divide-border/40 outline-none">
+        {requests.map((request, index) => {
+          const target = resolveVaultPrincipal(request.target, directory);
+          const requester = resolveVaultPrincipal(request.requester, directory);
+          const contextId = `vault-request-context-${index}`;
+          return (
+            <div
+              key={request.id}
+              className={cn(
+                "flex flex-col gap-3 rounded-r-md border-l-4 py-3 pl-3 sm:flex-row sm:items-center sm:justify-between",
+                request.effect === "deny"
+                  ? "border-l-destructive"
+                  : "border-l-amber-400 dark:border-l-amber-500",
+                request.id === highlightId && "rounded-md bg-amber-500/10 px-3",
+              )}
+            >
+              <div id={contextId} className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-start gap-2">
+                  <VaultPrincipalIdentity resolution={target} compact />
+                  {showItemLink ? (
+                    <Link
+                      to={`/manage/vault/${encodeURIComponent(request.itemId)}`}
+                      className="min-h-11 py-2 text-xs text-brand-icon underline-offset-2 hover:underline sm:min-h-0 sm:py-0"
+                    >
+                      Open item
+                    </Link>
+                  ) : null}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  <span>Requested by </span>
+                  <span className="font-medium text-foreground">{requester.displayName}</span>
+                  <span> · </span>
+                  <code className="break-all font-mono" translate="no">{requester.exactId}</code>
+                  <span> · {formatDate(request.createdAt)}</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Asks to {vaultActionList(request.actions)}
+                  {request.reason ? ` · ${request.reason}` : ""}
+                </p>
+              </div>
+              <div className="flex shrink-0 gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="min-h-11 px-3 text-xs sm:min-h-9"
+                  aria-describedby={contextId}
+                  disabled={busyId !== null}
+                  onClick={() => void decideRequest(request, "deny")}
                 >
-                  Open item
-                </Link>
-              ) : null}
+                  {busyId === `${request.id}:deny` ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  Deny
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="min-h-11 px-3 text-xs sm:min-h-9"
+                  aria-describedby={contextId}
+                  disabled={busyId !== null}
+                  onClick={() => setReviewRequestId(request.id)}
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                  Review approval
+                </Button>
+              </div>
             </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Requested by {actorLabel(request.requester, projectNames)} · {formatDate(request.createdAt)}
-            </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Asks to {actionList(request.actions)}
-              {request.reason ? ` · ${request.reason}` : ""}
-            </p>
-          </div>
-          <div className="flex shrink-0 gap-1">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-9 px-3 text-xs"
-              disabled={busyId !== null}
-              onClick={() => void onDecide(request.id, "deny")}
-            >
-              {busyId === `${request.id}:deny` ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <X className="h-3.5 w-3.5" />
-              )}
-              Deny
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="h-9 px-3 text-xs"
-              disabled={busyId !== null}
-              onClick={() => void onDecide(request.id, "approve")}
-            >
-              {busyId === `${request.id}:approve` ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Check className="h-3.5 w-3.5" />
-              )}
-              Approve
-            </Button>
-          </div>
-        </div>
-      ))}
-    </div>
+          );
+        })}
+      </div>
+
+      <AlertDialog
+        open={reviewRequest !== null}
+        onOpenChange={(open) => {
+          if (!open && busyId === null) setReviewRequestId(null);
+        }}
+      >
+        <AlertDialogContent data-assist-surface="Vault > Review access request">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Review Vault access</AlertDialogTitle>
+            <AlertDialogDescription>
+              Confirm the exact item, authenticated requester, recipient, scope and rights before granting access.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {reviewRequest ? (() => {
+            const requester = resolveVaultPrincipal(reviewRequest.requester, directory);
+            const target = resolveVaultPrincipal(reviewRequest.target, directory);
+            const problems = approvalProblems(reviewRequest, requester, target);
+            const directoriesReady = requester.status !== "checking" && target.status !== "checking";
+            const itemReady = itemQuery.data?.ref.id === reviewRequest.itemId;
+            const canApprove = directoriesReady && problems.length === 0 && itemReady;
+            const highRisk =
+              reviewRequest.target.principalType === "project" ||
+              reviewRequest.target.principalType === "trusted-agents" ||
+              !reviewRequest.target.projectId ||
+              reviewRequest.actions.some((action) => ["manage", "share", "delete", "read"].includes(action));
+            return (
+              <div className="space-y-4 text-sm">
+                <section aria-label="Vault item">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Item</h3>
+                  <p className="mt-1 font-medium">
+                    {itemQuery.isPending ? "Loading item…" : (itemQuery.data?.metadata.title ?? "Item unavailable")}
+                  </p>
+                  <code className="mt-0.5 block break-all font-mono text-xs text-muted-foreground" translate="no">
+                    vault:{reviewRequest.itemId}
+                  </code>
+                  {itemQuery.error ? (
+                    <p className="mt-1 text-destructive">The item could not be verified. Approval is disabled.</p>
+                  ) : null}
+                </section>
+                <section aria-label="Authenticated requester">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Requested by</h3>
+                  <div className="mt-1">
+                    <VaultPrincipalIdentity resolution={requester} />
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    This identity comes from the authenticated agent runtime, not from the request text.
+                  </p>
+                </section>
+                <section aria-label="Access recipient">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grants access to</h3>
+                  <div className="mt-1">
+                    <VaultPrincipalIdentity resolution={target} />
+                  </div>
+                </section>
+                <section aria-label="Requested rights">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rights</h3>
+                  <ul className="mt-1 list-disc space-y-1 pl-5">
+                    {reviewRequest.actions.map((action) => (
+                      <li key={action}>{ACTION_DESCRIPTIONS[action] ?? action}</li>
+                    ))}
+                  </ul>
+                </section>
+                {reviewRequest.reason ? (
+                  <section aria-label="Request reason">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reason supplied</h3>
+                    <p className="mt-1 break-words text-muted-foreground">{reviewRequest.reason}</p>
+                  </section>
+                ) : null}
+                {highRisk ? (
+                  <p className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-amber-800 dark:text-amber-200">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>This request has broad or sensitive rights. Check the recipient and scope carefully.</span>
+                  </p>
+                ) : null}
+                {problems.length > 0 ? (
+                  <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-destructive" role="status">
+                    <p className="font-medium">Approval is unavailable</p>
+                    <ul className="mt-1 list-disc space-y-1 pl-5">
+                      {problems.map((problem) => <li key={problem}>{problem}</li>)}
+                    </ul>
+                  </div>
+                ) : !directoriesReady ? (
+                  <p className="flex items-center gap-2 text-muted-foreground" role="status">
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Checking identities…
+                  </p>
+                ) : null}
+                <p className="rounded-md bg-muted/50 p-3 text-muted-foreground">
+                  If approved, this access stays active until an operator removes it. The stated reason is context,
+                  not proof of identity.
+                </p>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={busyId !== null}>Keep reviewing</AlertDialogCancel>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    disabled={busyId !== null}
+                    onClick={() => void decideRequest(reviewRequest, "deny")}
+                  >
+                    {busyId === `${reviewRequest.id}:deny` ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    Deny request
+                  </Button>
+                  <AlertDialogAction
+                    className="min-h-11"
+                    disabled={!canApprove || busyId !== null}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void decideRequest(reviewRequest, "approve");
+                    }}
+                  >
+                    {busyId === `${reviewRequest.id}:approve` ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    Approve access
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </div>
+            );
+          })() : null}
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -255,14 +611,20 @@ export function GrantHistoryPanel({
   title?: string;
 }) {
   const gateway = useGateway();
-  const { projects, selectedProjectId } = useProject();
+  const { projects, loading: projectsLoading, selectedProjectId } = useProject();
+  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
   const api = useMemo(
     () => createVaultApi(gateway, { projectId: selectedProjectId }),
     [gateway, selectedProjectId],
   );
-  const projectNames = useMemo(
-    () => new Map(projects.map((project) => [project.id, project.name])),
-    [projects],
+  const directory = useMemo<VaultPrincipalDirectory>(
+    () => ({
+      agents: agentsData?.agents ?? [],
+      projects,
+      agentsReady: agentsData !== null && !agentsLoading,
+      projectsReady: !projectsLoading,
+    }),
+    [agentsData, agentsLoading, projects, projectsLoading],
   );
   const history = useQuery({
     queryKey: ["vault", "access-history", ref?.id ?? "all", selectedProjectId],
@@ -282,19 +644,94 @@ export function GrantHistoryPanel({
         <p className="mt-2 text-sm text-muted-foreground">No sharing changes recorded yet.</p>
       ) : (
         <div className="mt-1 divide-y divide-border/40">
-          {events.map((event) => (
-            <div
-              key={event.id}
-              className="grid gap-x-3 gap-y-0.5 py-1.5 text-xs sm:grid-cols-[150px_minmax(0,1fr)]"
-            >
-              <span className="text-muted-foreground">{formatDate(event.timestamp)}</span>
-              <span className="min-w-0 break-words text-muted-foreground">
-                <span className="font-medium text-foreground">{eventLabel(event)}</span>
-                {event.target ? ` · ${actorLabel(event.target, projectNames)}` : ""}
-                {` · by ${actorLabel(event.actor, projectNames)}`}
-              </span>
-            </div>
-          ))}
+          {events.map((event) => {
+            const revoked = event.grantId
+              ? events.some((candidate) => candidate.type === "grant-revoked" && candidate.grantId === event.grantId)
+              : false;
+            const requestOutcome = event.requestId
+              ? events.find(
+                  (candidate) =>
+                    candidate.requestId === event.requestId &&
+                    (candidate.type === "request-approved" || candidate.type === "request-denied"),
+                )
+              : undefined;
+            const approval = event.grantId
+              ? events.find(
+                  (candidate) => candidate.type === "request-approved" && candidate.grantId === event.grantId,
+                )
+              : undefined;
+            const requestOrigin = approval?.requestId
+              ? events.find(
+                  (candidate) => candidate.type === "request-created" && candidate.requestId === approval.requestId,
+                )
+              : event.type === "request-created"
+                ? event
+                : undefined;
+            const actor = resolveVaultPrincipal(event.actor, directory);
+            const target = event.target ? resolveVaultPrincipal(event.target, directory) : undefined;
+            const status =
+              event.type === "grant-revoked" || revoked
+                ? "Revoked"
+                : event.type === "grant-created" || event.type === "request-approved"
+                  ? "Active"
+                  : event.type === "request-denied"
+                    ? "Denied"
+                    : event.type === "request-created"
+                      ? requestOutcome?.type === "request-approved"
+                        ? "Approved"
+                        : requestOutcome?.type === "request-denied"
+                          ? "Denied"
+                          : "Pending"
+                      : undefined;
+            return (
+              <div
+                key={event.id}
+                className="grid gap-x-3 gap-y-2 py-3 text-xs sm:grid-cols-[150px_minmax(0,1fr)_auto] sm:items-start"
+              >
+                <span className="text-muted-foreground">{formatDate(event.timestamp)}</span>
+                <div className="min-w-0 space-y-2 text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-medium text-foreground">{eventLabel(event)}</span>
+                    <Link
+                      to={`/manage/vault/${encodeURIComponent(event.itemId)}${event.grantId ? `?grant=${encodeURIComponent(event.grantId)}` : ""}`}
+                      className="text-brand-icon underline-offset-2 hover:underline"
+                    >
+                      {event.grantId ? "Review access" : "Open item"}
+                    </Link>
+                    <code className="break-all font-mono" translate="no">vault:{event.itemId}</code>
+                  </div>
+                  {target ? (
+                    <div>
+                      <span className="mb-0.5 block font-medium text-foreground">Target</span>
+                      <VaultPrincipalIdentity resolution={target} compact />
+                    </div>
+                  ) : null}
+                  {event.actions?.length ? (
+                    <p><span className="font-medium text-foreground">Rights:</span> {vaultActionList(event.actions)}</p>
+                  ) : null}
+                  <div>
+                    <span className="mb-0.5 block font-medium text-foreground">Changed by</span>
+                    <VaultPrincipalIdentity resolution={actor} compact />
+                  </div>
+                  {requestOrigin && requestOrigin.id !== event.id ? (
+                    <p>
+                      <span className="font-medium text-foreground">Requested by:</span>{" "}
+                      {resolveVaultPrincipal(requestOrigin.actor, directory).displayName}{" "}
+                      <code className="break-all font-mono" translate="no">
+                        {resolveVaultPrincipal(requestOrigin.actor, directory).exactId}
+                      </code>
+                    </p>
+                  ) : null}
+                  {event.detail ? <p><span className="font-medium text-foreground">Reason:</span> {event.detail}</p> : null}
+                </div>
+                {status ? (
+                  <Badge variant={status === "Active" || status === "Approved" ? "done" : status === "Pending" ? "warn" : "idle"}>
+                    {status}
+                  </Badge>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       )}
     </section>

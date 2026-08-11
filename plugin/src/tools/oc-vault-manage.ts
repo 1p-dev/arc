@@ -31,6 +31,8 @@ import {
 import {
   createVaultOperatorContext,
   isVaultManagementSurfaceAllowed,
+  validateVaultAccessRequestIdentities,
+  type VaultProjectIdResolver,
   type VaultToolContext,
 } from "../vault-access.js";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
@@ -195,6 +197,7 @@ function errorResult(error: ManagementError, details: Record<string, unknown> = 
 
 type OcVaultManageDependencies = {
   broker?: Pick<VaultBrokerControlClient, "revoke">;
+  resolveProjectId?: VaultProjectIdResolver;
 };
 
 export function createOcVaultManageTool(
@@ -550,6 +553,25 @@ export function createOcVaultManageTool(
           const decision =
             raw.decision === "approve" || raw.decision === "deny" ? raw.decision : undefined;
           if (!requestId || !decision) return errorResult("invalid_request");
+          if (decision === "approve") {
+            const pending = (
+              await service.listAccessRequests(authorization, { status: "pending" })
+            ).find((request) => request.id === requestId);
+            if (pending) {
+              const validation = validateVaultAccessRequestIdentities(
+                context.config,
+                pending,
+                dependencies.resolveProjectId,
+              );
+              if (!validation.ok) {
+                return errorResult("invalid_request", {
+                  reason: validation.reason,
+                  message:
+                    "This access request is stale or has an invalid recipient. Deny it or ask the agent to create a new request.",
+                });
+              }
+            }
+          }
           const request = await service.decideAccessRequest(authorization, requestId, {
             decision,
             reason: nonEmptyString(raw.reason),
@@ -611,6 +633,13 @@ export function createOcVaultManageTool(
         return errorResult("invalid_request");
       } catch (error) {
         if (error instanceof VaultAccessDeniedError) return errorResult("access_denied");
+        if (error instanceof Error && error.message.startsWith("vault_access_request_")) {
+          return errorResult("invalid_request", {
+            reason: error.message,
+            message:
+              "This access request is stale or has an invalid recipient. Deny it or ask the agent to create a new request.",
+          });
+        }
         if (error instanceof VaultItemInUseError) {
           return errorResult("item_in_use", {
             references: error.references as VaultItemReference[],

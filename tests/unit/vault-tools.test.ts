@@ -41,6 +41,7 @@ describe("secure vault agent tools", () => {
   let root: string;
   let previousConfigPath: string | undefined;
   let config: Record<string, unknown>;
+  let projectIdsByNameOrId: Map<string, string>;
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-tools-"));
@@ -57,6 +58,7 @@ describe("secure vault agent tools", () => {
           },
           { id: "worker-a", name: "Ada", tools: { alsoAllow: ["oc_vault"] } },
           { id: "worker-b", name: "Bob", tools: { alsoAllow: ["oc_vault"] } },
+          { id: "jamal", name: "Jamal", tools: { alsoAllow: ["oc_vault"] } },
           {
             id: "jailed",
             sandbox: { mode: "all" },
@@ -66,6 +68,12 @@ describe("secure vault agent tools", () => {
         ],
       },
     };
+    projectIdsByNameOrId = new Map([
+      ["project-a", "project-a"],
+      ["Project A", "project-a"],
+      ["project-b", "project-b"],
+      ["Project B", "project-b"],
+    ]);
     fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH, JSON.stringify(config));
     invalidateSandboxCache();
     setVaultRuntimeOptionsForTests({
@@ -98,6 +106,7 @@ describe("secure vault agent tools", () => {
   });
 
   const operatorContext = () => context("main", true, true);
+  const resolveProjectId = (value: string) => projectIdsByNameOrId.get(value);
 
   it("hard-excludes sandbox, passthrough and every non-operator management caller", () => {
     expect(createOcVaultTool(context("worker-a"))).not.toBeNull();
@@ -118,7 +127,7 @@ describe("secure vault agent tools", () => {
   });
 
   it("preflights bindings and requires explicit force deletion", async () => {
-    const manage = requireTool(createOcVaultManageTool(operatorContext()));
+    const manage = requireTool(createOcVaultManageTool(operatorContext(), { resolveProjectId }));
     const service = await getVaultService();
     const authorization = createVaultAgentContext(context("main", true), {
       consumer: "test-seed",
@@ -211,7 +220,7 @@ describe("secure vault agent tools", () => {
       maxResponseBytes: 4_194_304,
       responseMode: "full" as const,
     };
-    const manage = requireTool(createOcVaultManageTool(operatorContext()));
+    const manage = requireTool(createOcVaultManageTool(operatorContext(), { resolveProjectId }));
     const status = payload((await manage.execute("status", { action: "status" })) as ToolResult);
     expect(status.status).toMatchObject({ state: "unlocked", itemCount: 0 });
 
@@ -282,7 +291,9 @@ describe("secure vault agent tools", () => {
       deduplicated: false,
     }));
     const broker = { revoke: vi.fn(async () => 1) };
-    const operatorManage = requireTool(createOcVaultManageTool(operatorContext(), { broker }));
+    const operatorManage = requireTool(
+      createOcVaultManageTool(operatorContext(), { broker, resolveProjectId }),
+    );
     const ensureRuntimePrincipal = vi.fn(async () => ({
       status: "isolated" as const,
       principal: {
@@ -302,6 +313,7 @@ describe("secure vault agent tools", () => {
         notifyOperator,
         broker,
         ensureRuntimePrincipal,
+        resolveProjectId,
       }),
     );
     const privateSearch = payload(
@@ -523,6 +535,7 @@ describe("secure vault agent tools", () => {
         notifyOperator,
         broker,
         ensureRuntimePrincipal,
+        resolveProjectId,
       }),
     );
     const sharingRequested = payload(
@@ -673,6 +686,162 @@ describe("secure vault agent tools", () => {
       ]),
     );
     expect(JSON.stringify(audit)).not.toContain(secret);
+  });
+
+  it("rejects unknown or divergent recipients and revalidates identities before approval", async () => {
+    const service = await getVaultService();
+    const item = await service.createItem(
+      createVaultAgentContext(context("main"), {
+        consumer: "test-seed",
+        purpose: "seed recipient validation fixture",
+      }),
+      {
+        metadata: {
+          kind: "api-key",
+          title: "Recipient validation key",
+          tags: [],
+          aliases: [],
+        },
+        material: Buffer.from("recipient-validation-secret"),
+      },
+    );
+    const ref = { source: "vault", provider: "easy", id: item.id } as const;
+    const notifyOperator = vi.fn(async () => ({
+      requestId: "recipient-validation-notification",
+      deduplicated: false,
+    }));
+    const main = requireTool(
+      createOcVaultTool(context("main"), { notifyOperator, resolveProjectId }),
+    );
+    const manage = requireTool(createOcVaultManageTool(operatorContext(), { resolveProjectId }));
+
+    const unknownAgent = payload(
+      (await main.execute("unknown-agent", {
+        action: "access_request",
+        ref,
+        access: "use",
+        principalType: "agent",
+        principalId: "jamall",
+        projectId: "project-a",
+      })) as ToolResult,
+    );
+    expect(unknownAgent).toMatchObject({
+      ok: false,
+      error: "invalid_request",
+      reason: "recipient_agent_not_found",
+    });
+
+    const unknownProject = payload(
+      (await main.execute("unknown-project", {
+        action: "access_request",
+        ref,
+        access: "use",
+        principalType: "project",
+        principalId: "missing-project",
+        projectId: "missing-project",
+      })) as ToolResult,
+    );
+    expect(unknownProject).toMatchObject({
+      ok: false,
+      error: "invalid_request",
+      reason: "recipient_project_not_found",
+    });
+
+    const divergentProject = payload(
+      (await main.execute("divergent-project", {
+        action: "access_request",
+        ref,
+        access: "use",
+        principalType: "project",
+        principalId: "project-b",
+        projectId: "project-a",
+      })) as ToolResult,
+    );
+    expect(divergentProject).toMatchObject({
+      ok: false,
+      error: "invalid_request",
+      reason: "recipient_project_mismatch",
+    });
+
+    const requested = payload(
+      (await main.execute("known-agent-name", {
+        action: "access_request",
+        ref,
+        access: "use",
+        principalType: "agent",
+        principalId: "Jamal",
+        projectId: "Project A",
+      })) as ToolResult,
+    );
+    expect(requested).toMatchObject({
+      ok: true,
+      status: "pending_operator_approval",
+      request: {
+        target: {
+          principalType: "agent",
+          principalId: "jamal",
+          projectId: "project-a",
+        },
+      },
+    });
+
+    const agents = (config as { agents: { list: Array<Record<string, unknown>> } }).agents.list;
+    const jamalIndex = agents.findIndex((entry) => entry.id === "jamal");
+    const [jamal] = agents.splice(jamalIndex, 1);
+    const staleApproval = payload(
+      (await manage.execute("stale-agent-approval", {
+        action: "access_request_decide",
+        requestId: requested.request.id,
+        decision: "approve",
+      })) as ToolResult,
+    );
+    expect(staleApproval).toMatchObject({
+      ok: false,
+      error: "invalid_request",
+      reason: "target_agent_not_found",
+    });
+    expect(
+      (
+        await service.listAccessRequests(
+          createVaultOperatorContext(operatorContext(), {
+            consumer: "test-operator",
+            purpose: "inspect pending validation request",
+          }),
+          { status: "pending" },
+        )
+      ).find((request) => request.id === requested.request.id),
+    ).toBeDefined();
+
+    if (!jamal) throw new Error("Expected Jamal fixture");
+    agents.splice(jamalIndex, 0, jamal);
+    const approved = payload(
+      (await manage.execute("current-agent-approval", {
+        action: "access_request_decide",
+        requestId: requested.request.id,
+        decision: "approve",
+      })) as ToolResult,
+    );
+    expect(approved.request).toMatchObject({
+      status: "approved",
+      grantId: expect.any(String),
+    });
+    expect(
+      await service.listItemGrants(
+        createVaultOperatorContext(operatorContext(), {
+          consumer: "test-operator",
+          purpose: "inspect validated grant",
+        }),
+        item.id,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          principalType: "agent",
+          principalId: "jamal",
+          projectId: "project-a",
+        }),
+      ]),
+    );
   });
 
   it("force-loads only the ordinary-agent surface, including over stale custom config", () => {

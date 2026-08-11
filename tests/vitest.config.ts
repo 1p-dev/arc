@@ -37,7 +37,7 @@ export default defineConfig({
       },
       {
         find: /^openclaw\/plugin-sdk\/config-runtime$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/config-runtime.js"),
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/config-runtime.ts"),
       },
       {
         find: /^openclaw\/plugin-sdk\/resource-monitor$/,

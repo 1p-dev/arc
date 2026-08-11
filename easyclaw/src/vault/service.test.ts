@@ -623,12 +623,16 @@ describe("vault service", () => {
     await expect(
       service.listAccessRequests(operatorContext(), { status: "pending" }),
     ).resolves.toEqual([expect.objectContaining({ id: requested.request.id })]);
-    await expect(
-      service.decideAccessRequest(operatorContext(), requested.request.id, {
-        decision: "approve",
-        reason: "Approved in the Vault UI",
-      }),
-    ).resolves.toMatchObject({ status: "approved", grantId: expect.any(String) });
+    const approved = await service.decideAccessRequest(operatorContext(), requested.request.id, {
+      decision: "approve",
+      reason: "Approved in the Vault UI",
+    });
+    expect(approved).toMatchObject({ status: "approved", grantId: expect.any(String) });
+    expect(store.getGrant(approved.grantId!)).toMatchObject({
+      principalType: "agent",
+      principalId: "worker-a",
+      projectId: "project-a",
+    });
     await expect(
       service.checkItemAccess(context, { itemId: item.id, mode: "use" }),
     ).resolves.toMatchObject({
@@ -641,6 +645,65 @@ describe("vault service", () => {
         expect.objectContaining({ type: "grant-created" }),
       ]),
     );
+  });
+
+  it("rejects divergent or unscoped access-request targets before they can grant authority", async () => {
+    const item = await service.createItem(mainContext(), {
+      metadata: metadata("Scoped approval provider key"),
+      material: Buffer.from("scoped-approval-secret"),
+    });
+
+    await expect(
+      service.requestAccess(mainContext(), {
+        itemId: item.id,
+        target: {
+          principalType: "project",
+          principalId: "project-b",
+          projectId: "project-a",
+        },
+        actions: ["discover", "use"],
+      }),
+    ).rejects.toThrow("vault_access_request_project_mismatch");
+    expect(store.listAccessRequests({ itemId: item.id })).toEqual([]);
+
+    const unscoped = store.addAccessRequest({
+      itemId: item.id,
+      requester: { principalType: "agent", principalId: "worker-a", projectId: "project-a" },
+      target: { principalType: "agent", principalId: "worker-a" },
+      actions: ["discover", "use"],
+      expiresAt: Date.now() + 60_000,
+    });
+    await expect(
+      service.decideAccessRequest(operatorContext(), unscoped.id, { decision: "approve" }),
+    ).rejects.toThrow("vault_access_request_project_required");
+    expect(
+      store
+        .listGrants(item.id)
+        .filter((grant) => grant.principalId === "worker-a" && grant.principalType === "agent"),
+    ).toEqual([]);
+    await expect(
+      service.decideAccessRequest(operatorContext(), unscoped.id, { decision: "deny" }),
+    ).resolves.toMatchObject({ status: "denied", grantId: undefined });
+
+    const divergent = store.addAccessRequest({
+      itemId: item.id,
+      requester: { principalType: "agent", principalId: "worker-a", projectId: "project-a" },
+      target: {
+        principalType: "project",
+        principalId: "project-b",
+        projectId: "project-a",
+      },
+      actions: ["discover", "use"],
+      expiresAt: Date.now() + 60_000,
+    });
+    await expect(
+      service.decideAccessRequest(operatorContext(), divergent.id, { decision: "approve" }),
+    ).rejects.toThrow("vault_access_request_project_mismatch");
+    expect(
+      store
+        .listGrants(item.id)
+        .filter((grant) => grant.principalType === "project" && grant.principalId === "project-b"),
+    ).toEqual([]);
   });
 
   it("lets owners propose cross-project sharing while non-owners remain self-scoped", async () => {
