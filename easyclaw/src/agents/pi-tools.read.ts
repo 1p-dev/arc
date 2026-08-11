@@ -547,6 +547,49 @@ export function createHostWorkspaceEditTool(root: string, options?: HostPathPoli
   return wrapToolParamNormalization(withRecovery, CLAUDE_PARAM_GROUPS.edit);
 }
 
+/**
+ * A workspace id is not a directory name, and models keep assuming it is.
+ *
+ * Given a reference carrying both a `workspaceId` and a workspace-relative
+ * `path`, the recurring mistake is to join them -- either as
+ * `/workspaces/<id>/<path>` or onto the real workspaces directory -- and read
+ * that. Where the joined path escapes the sandbox root, the boundary check
+ * names the mistake. Where the root is wide enough to contain it, nothing
+ * escapes: the file simply is not there, and "file not found" reads as "the
+ * file is unreachable" rather than "you built the wrong path". The next move
+ * is another guess.
+ *
+ * Only an id-shaped segment counts. A workspace directory named for its agent
+ * (`workspaces/main/...`) is a legitimate path that happens to be missing, and
+ * must not collect this advice.
+ */
+const WORKSPACE_ID_PATH_RE =
+  /(^|\/)workspaces\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{8,})(?:\/|$)/i;
+
+const WORKSPACE_ID_PATH_ADVICE =
+  "A workspace id is not a directory name, so a path cannot be built from one. " +
+  "Pass the reference's `path` exactly as it was given, or read a file belonging to " +
+  "another workspace with workspace_read_file({ workspaceId, path }).";
+
+/** The advice for a path built from a workspace id, or nothing. */
+export function workspaceIdPathHint(filePath: string): string | undefined {
+  return WORKSPACE_ID_PATH_RE.test(filePath.replace(/\\/g, "/"))
+    ? WORKSPACE_ID_PATH_ADVICE
+    : undefined;
+}
+
+/** Add the advice to a failed read, leaving a successful one untouched. */
+function addWorkspaceIdPathHint<T extends { isError?: boolean; content?: unknown }>(
+  result: T,
+  filePath: string,
+): T {
+  if (!result?.isError) return result;
+  const hint = workspaceIdPathHint(filePath);
+  if (!hint) return result;
+  const content = Array.isArray(result.content) ? result.content : [];
+  return { ...result, content: [...content, { type: "text" as const, text: hint }] };
+}
+
 export function createOpenClawReadTool(
   base: AnyAgentTool,
   options?: OpenClawReadToolOptions,
@@ -562,21 +605,33 @@ export function createOpenClawReadTool(
           ? (normalized as Record<string, unknown>)
           : undefined;
       assertRequiredParams(record, CLAUDE_PARAM_GROUPS.read, base.name);
-      const result = await executeReadWithAdaptivePaging({
-        base,
-        toolCallId,
-        args: (normalized ?? {}) as Record<string, unknown>,
-        signal,
-        maxBytes: resolveAdaptiveReadMaxBytes(options),
-      });
       const filePath = typeof record?.path === "string" ? String(record.path) : "<unknown>";
+      let result;
+      try {
+        result = await executeReadWithAdaptivePaging({
+          base,
+          toolCallId,
+          args: (normalized ?? {}) as Record<string, unknown>,
+          signal,
+          maxBytes: resolveAdaptiveReadMaxBytes(options),
+        });
+      } catch (error) {
+        // A missing file throws rather than returning an error result, so the
+        // advice has to be attached on both routes out.
+        const hint = workspaceIdPathHint(filePath);
+        if (!hint) throw error;
+        throw new Error(`${error instanceof Error ? error.message : String(error)} -- ${hint}`, {
+          cause: error,
+        });
+      }
       const strippedDetailsResult = stripReadTruncationContentDetails(result);
       const normalizedResult = await normalizeReadImageResult(strippedDetailsResult, filePath);
-      return sanitizeToolResultImages(
+      const sanitized = await sanitizeToolResultImages(
         normalizedResult,
         `read:${filePath}`,
         options?.imageSanitization,
       );
+      return addWorkspaceIdPathHint(sanitized, filePath);
     },
   };
 }
