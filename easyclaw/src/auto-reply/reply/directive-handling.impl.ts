@@ -3,7 +3,7 @@ import {
   resolveAgentDir,
   resolveSessionAgentId,
 } from "../../agents/agent-scope.js";
-import { lookupCachedContextTokens } from "../../agents/context-cache.js";
+import { resolveContextTokensForModel } from "../../agents/context.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
 import type { OpenClawConfig } from "../../config/config.js";
@@ -146,8 +146,18 @@ export async function handleDirectiveOnly(
       entry: sessionEntry,
       candidateProvider: modelSelection.provider,
       candidateModel: modelSelection.model,
-      candidateContextWindow: lookupCachedContextTokens(modelSelection.model),
-      currentContextWindow: lookupCachedContextTokens(model),
+      candidateContextWindow: resolveContextTokensForModel({
+        cfg: params.cfg,
+        provider: modelSelection.provider,
+        model: modelSelection.model,
+        allowAsyncLoad: false,
+      }),
+      currentContextWindow: resolveContextTokensForModel({
+        cfg: params.cfg,
+        provider,
+        model,
+        allowAsyncLoad: false,
+      }),
     });
     if (!fitCheck.ok) {
       const appended = await appendModelFitRefusalSystemEntry({
