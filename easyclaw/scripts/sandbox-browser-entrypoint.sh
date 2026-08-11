@@ -97,6 +97,7 @@ if [[ "${HEADLESS}" == "1" ]]; then
   )
 else
   CHROME_ARGS=(
+    "--keep-alive-for-test"
     "--start-maximized"
     "--window-position=0,0"
     "--window-size=${SCREEN_WIDTH},${SCREEN_HEIGHT}"

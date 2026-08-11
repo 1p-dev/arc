@@ -15,6 +15,19 @@ import * as chromeModule from "./chrome.js";
 import type { RunningChrome } from "./chrome.js";
 import type { BrowserServerState } from "./server-context.js";
 import { createBrowserRouteContext } from "./server-context.js";
+import {
+  registerVisualBrowserBackend,
+  resetVisualBrowserBackendsForTest,
+} from "./visual-browser-registry.js";
+
+const visualBackend = {
+  mode: "local" as const,
+  noVncPort: 6080,
+  cdpUrl: "http://127.0.0.1:18800",
+  downloadDir: "/tmp/easy-visual-downloads",
+  onAutomationAttached: async () => {},
+  stop: async () => {},
+};
 
 function makeBrowserState(): BrowserServerState {
   return {
@@ -91,6 +104,7 @@ function setupEnsureBrowserAvailableHarness() {
 }
 
 afterEach(() => {
+  resetVisualBrowserBackendsForTest();
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.restoreAllMocks();
@@ -153,6 +167,52 @@ describe("browser server-context ensureBrowserAvailable", () => {
 
     expect(stopOpenClawChrome).toHaveBeenCalledWith(first);
     expect(launchOpenClawChrome).toHaveBeenCalledTimes(2);
+  });
+
+  it("never replaces an unreachable visible browser with the configured headless browser", async () => {
+    const { launchOpenClawChrome, profile } = setupEnsureBrowserAvailableHarness();
+    registerVisualBrowserBackend("openclaw", visualBackend);
+
+    const rejected = expect(profile.ensureBrowserAvailable()).rejects.toThrow(
+      'Visible browser for profile "openclaw" is not reachable',
+    );
+    await vi.advanceTimersByTimeAsync(PROFILE_ATTACH_RETRY_TIMEOUT_MS);
+
+    await rejected;
+    expect(launchOpenClawChrome).not.toHaveBeenCalled();
+  });
+
+  it("reaps a retained automation browser before refusing a headless visual fallback", async () => {
+    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile } =
+      setupEnsureBrowserAvailableHarness();
+    isChromeCdpReady.mockResolvedValue(true);
+    mockLaunchedChrome(launchOpenClawChrome, 123);
+    await profile.ensureBrowserAvailable();
+    registerVisualBrowserBackend("openclaw", visualBackend);
+    vi.mocked(chromeModule.isChromeReachable).mockResolvedValue(true);
+    isChromeCdpReady.mockResolvedValue(false);
+
+    const rejected = expect(profile.ensureBrowserAvailable()).rejects.toThrow(
+      'Visible browser for profile "openclaw" is not reachable',
+    );
+    await vi.advanceTimersByTimeAsync(PROFILE_ATTACH_RETRY_TIMEOUT_MS);
+
+    await rejected;
+    expect(stopOpenClawChrome).toHaveBeenCalledWith(expect.objectContaining({ pid: 123 }));
+    expect(launchOpenClawChrome).toHaveBeenCalledOnce();
+  });
+
+  it("stops a coexisting automation browser when the visual backend is stopped", async () => {
+    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile } =
+      setupEnsureBrowserAvailableHarness();
+    isChromeCdpReady.mockResolvedValue(true);
+    mockLaunchedChrome(launchOpenClawChrome, 123);
+    await profile.ensureBrowserAvailable();
+    registerVisualBrowserBackend("openclaw", visualBackend);
+
+    await expect(profile.stopRunningBrowser()).resolves.toEqual({ stopped: true });
+
+    expect(stopOpenClawChrome).toHaveBeenCalledWith(expect.objectContaining({ pid: 123 }));
   });
 
   it("retains browser ownership and reconciliation state when cleanup fails", async () => {

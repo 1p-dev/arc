@@ -265,6 +265,11 @@ export function createProfileAvailability({
           setProfileRunning(null);
         }
       }
+      if (hasVisualBrowserBackend(profile.name)) {
+        throw new BrowserProfileUnavailableError(
+          `Visible browser for profile "${profile.name}" is not reachable. Stop and restart the visible browser session instead of launching a separate automation browser.`,
+        );
+      }
       const launched = await launchOpenClawChrome(current.resolved, profile);
       attachRunning(launched);
       try {
@@ -335,6 +340,12 @@ export function createProfileAvailability({
       setProfileRunning(null);
     }
 
+    if (hasVisualBrowserBackend(profile.name)) {
+      throw new BrowserProfileUnavailableError(
+        `Visible browser for profile "${profile.name}" is not reachable. Stop and restart the visible browser session instead of launching a separate automation browser.`,
+      );
+    }
+
     const relaunched = await launchOpenClawChrome(current.resolved, profile);
     attachRunning(relaunched);
 
@@ -348,7 +359,14 @@ export function createProfileAvailability({
   const stopRunningBrowser = async (): Promise<{ stopped: boolean }> => {
     await reconcileProfileRuntime();
     if (await stopVisualBrowserBackend(profile.name)) {
-      setProfileRunning(null);
+      const profileState = getProfileState();
+      if (profileState.running) {
+        const previousRunning = profileState.running;
+        await stopOwnedRunning(previousRunning);
+        if (getProfileState().running === previousRunning) {
+          setProfileRunning(null);
+        }
+      }
       await closePlaywrightBrowserConnectionForProfile(profile.cdpUrl);
       return { stopped: true };
     }

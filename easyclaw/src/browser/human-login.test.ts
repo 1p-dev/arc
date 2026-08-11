@@ -20,6 +20,14 @@ import { stopVisualBrowserBackend } from "./visual-browser-registry.js";
 const browserStart = vi.fn(async () => {});
 const browserStop = vi.fn(async () => {});
 const browserTabs = vi.fn(async (): Promise<BrowserTab[]> => []);
+const browserOpenTab = vi.fn(
+  async (_baseUrl: string | undefined, url: string): Promise<BrowserTab> => ({
+    targetId: "recovered-tab",
+    title: "",
+    type: "page",
+    url,
+  }),
+);
 const browserNavigate = vi.fn(async () => ({ ok: true }));
 const backendStop = vi.fn(async () => {});
 const notifyHandBack = vi.fn(async () => {});
@@ -61,6 +69,7 @@ beforeEach(() => {
     browserStart: browserStart as never,
     browserStop: browserStop as never,
     browserTabs: browserTabs as never,
+    browserOpenTab: browserOpenTab as never,
     browserNavigate: browserNavigate as never,
     loadConfig: loadConfig as never,
     notifyHandBack: notifyHandBack as never,
@@ -157,6 +166,7 @@ describe("human browser login", () => {
     const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-runtime-"));
     const executablePath = path.join(runtimeRoot, "chrome");
     fs.writeFileSync(executablePath, "browser");
+    fs.chmodSync(executablePath, 0o755);
     try {
       const runtime = __testing.resolveDockerBrowserRuntime({ executablePath } as never, "linux");
       const args = __testing.buildDockerBrowserLoginArgs({
@@ -179,6 +189,17 @@ describe("human browser login", () => {
     } finally {
       fs.rmSync(runtimeRoot, { recursive: true, force: true });
     }
+  });
+
+  it("keeps only the headed local handoff browser alive after its final window closes", () => {
+    const args = __testing.buildVisualBrowserExtraArgs([
+      "--disable-background-networking",
+      "--keep-alive-for-test",
+    ]);
+
+    expect(args).toContain("--keep-alive-for-test");
+    expect(args.filter((arg) => arg === "--keep-alive-for-test")).toHaveLength(1);
+    expect(args).toContain("--start-maximized");
   });
 
   it("stops the Docker handoff gracefully so Chromium can flush its profile", async () => {
@@ -323,6 +344,91 @@ describe("human browser login", () => {
     expect(startBackend).toHaveBeenCalledOnce();
   });
 
+  it("reopens one visible page when concurrent repeated handoffs find zero pages", async () => {
+    browserTabs.mockResolvedValueOnce([
+      {
+        targetId: "initial-tab",
+        title: "Initial page",
+        type: "page",
+        url: "https://example.test",
+      },
+    ]);
+    const first = await startBrowserLogin({
+      profile: "client-one",
+      startUrl: "https://example.test",
+    });
+    browserTabs.mockReset().mockResolvedValue([]);
+    browserOpenTab.mockClear();
+
+    const [second, third] = await Promise.all([
+      startBrowserLogin({ profile: "client-one" }),
+      startBrowserLogin({ profile: "client-one" }),
+    ]);
+
+    expect(second.path).toBe(first.path);
+    expect(third.path).toBe(first.path);
+    expect(browserOpenTab).toHaveBeenCalledOnce();
+    expect(browserOpenTab).toHaveBeenCalledWith(undefined, "about:blank", {
+      profile: "client-one",
+    });
+    expect(startBackend).toHaveBeenCalledOnce();
+  });
+
+  it("reopens a visible page when hand-back finds the last window closed", async () => {
+    browserTabs.mockResolvedValueOnce([
+      {
+        targetId: "login-tab",
+        title: "Login",
+        type: "page",
+        url: "https://accounts.example.test",
+      },
+    ]);
+    await startBrowserLogin({
+      profile: "client-one",
+      startUrl: "https://accounts.example.test",
+    });
+    browserTabs.mockReset().mockResolvedValue([]);
+    browserOpenTab.mockClear();
+
+    await finishBrowserLogin({ profile: "client-one", resumeAutomation: true });
+
+    expect(browserOpenTab).toHaveBeenCalledOnce();
+    expect(browserOpenTab).toHaveBeenCalledWith(undefined, "about:blank", {
+      profile: "client-one",
+    });
+    expect(getBrowserLoginStatus("client-one")).toMatchObject({
+      active: false,
+      viewOnly: true,
+    });
+  });
+
+  it("reopens one visible page when concurrent observers find zero pages", async () => {
+    browserTabs.mockResolvedValueOnce([
+      {
+        targetId: "initial-tab",
+        title: "Initial page",
+        type: "page",
+        url: "https://example.test",
+      },
+    ]);
+    const first = await startBrowserObserve({
+      profile: "client-one",
+      startUrl: "https://example.test",
+    });
+    browserTabs.mockReset().mockResolvedValue([]);
+    browserOpenTab.mockClear();
+
+    const [second, third] = await Promise.all([
+      startBrowserObserve({ profile: "client-one" }),
+      startBrowserObserve({ profile: "client-one" }),
+    ]);
+
+    expect(second.path).toBe(first.path);
+    expect(third.path).toBe(first.path);
+    expect(browserOpenTab).toHaveBeenCalledOnce();
+    expect(startBackend).toHaveBeenCalledOnce();
+  });
+
   it("does not create an observer token while a person owns browser input", async () => {
     await startBrowserLogin({ profile: "client-one" });
 
@@ -385,6 +491,96 @@ describe("human browser login", () => {
     ).resolves.toEqual({ ok: true, profile: "client-one", resumed: false });
     expect(backendStop).toHaveBeenCalledOnce();
     expect(getBrowserLoginStatus("client-one")).toBeNull();
+  });
+
+  it("refreshes a retained observer capability when its visual backend is restarted", async () => {
+    const firstUpstream = createServer((_req, res) => res.end("first-backend"));
+    const secondUpstream = createServer((_req, res) => res.end("second-backend"));
+    await new Promise<void>((resolve) => firstUpstream.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => secondUpstream.listen(0, "127.0.0.1", resolve));
+    const firstPort = (firstUpstream.address() as AddressInfo).port;
+    const secondPort = (secondUpstream.address() as AddressInfo).port;
+    const replacementDownloadDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "easy-browser-replacement-downloads-"),
+    );
+    startBackend
+      .mockResolvedValueOnce({
+        mode: "local",
+        noVncPort: firstPort,
+        noVncPassword: "old-pass",
+        cdpUrl: "http://127.0.0.1:18801",
+        downloadDir,
+        onAutomationAttached,
+        stop: backendStop,
+      })
+      .mockResolvedValueOnce({
+        mode: "docker",
+        noVncPort: secondPort,
+        noVncPassword: "old-pass",
+        cdpUrl: "http://127.0.0.1:18801",
+        downloadDir: replacementDownloadDir,
+        onAutomationAttached,
+        stop: backendStop,
+      });
+    const gateway = createServer((req, res) => {
+      if (!handleBrowserLoginHttpRequest(req, res)) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+    try {
+      const observer = await startBrowserObserve({ profile: "client-one" });
+      await stopVisualBrowserBackend("client-one");
+      const control = await startBrowserLogin({ profile: "client-one" });
+      await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+      const gatewayPort = (gateway.address() as AddressInfo).port;
+
+      expect(control.path.split("?")[0]).toBe(observer.path.split("?")[0]);
+      expect(control).toMatchObject({ mode: "docker", downloadDir: replacementDownloadDir });
+      const redirect = await fetch(`http://127.0.0.1:${gatewayPort}${control.path}`, {
+        redirect: "manual",
+      });
+      expect(redirect.headers.get("location")).toContain("old-pass");
+      const viewer = await fetch(`http://127.0.0.1:${gatewayPort}${control.path}vnc.html`);
+      await expect(viewer.text()).resolves.toBe("second-backend");
+    } finally {
+      await new Promise<void>((resolve) => gateway.close(() => resolve()));
+      await new Promise<void>((resolve) => firstUpstream.close(() => resolve()));
+      await new Promise<void>((resolve) => secondUpstream.close(() => resolve()));
+      fs.rmSync(replacementDownloadDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rotates the capability when a restarted backend has a new noVNC password", async () => {
+    startBackend
+      .mockResolvedValueOnce({
+        mode: "local",
+        noVncPort: 6080,
+        noVncPassword: "first-pass",
+        cdpUrl: "http://127.0.0.1:18801",
+        downloadDir,
+        onAutomationAttached,
+        stop: backendStop,
+      })
+      .mockResolvedValueOnce({
+        mode: "local",
+        noVncPort: 6081,
+        noVncPassword: "second-pass",
+        cdpUrl: "http://127.0.0.1:18801",
+        downloadDir,
+        onAutomationAttached,
+        stop: backendStop,
+      });
+
+    const observer = await startBrowserObserve({ profile: "client-one" });
+    await stopVisualBrowserBackend("client-one");
+    const control = await startBrowserLogin({ profile: "client-one" });
+
+    expect(control.path.split("?")[0]).not.toBe(observer.path.split("?")[0]);
+    expect(getBrowserLoginStatus("client-one")).toMatchObject({
+      active: true,
+      viewOnly: false,
+    });
   });
 
   it("keeps a view-only session retryable when its browser tree does not stop", async () => {
@@ -684,9 +880,7 @@ describe("human browser login", () => {
       expect(bridgeSource).toContain('sendRemoteControlShortcut(rfb, 0x0063, "KeyC")');
       expect(bridgeSource).toContain('sendRemoteControlShortcut(rfb, 0x0076, "KeyV")');
       expect(bridgeSource).toContain("copyRequestedRemoteText(event.detail.text)");
-      expect(bridgeSource).not.toContain(
-        "void copyRemoteTextToSystemClipboard(event.detail.text)",
-      );
+      expect(bridgeSource).not.toContain("void copyRemoteTextToSystemClipboard(event.detail.text)");
       expect(bridgeSource).toContain("rfb.viewOnly = !allowInput");
       expect(bridgeSource).toContain('message.action === "refresh-control"');
       expect(bridgeSource).toContain("applyStatusControlState(payload)");

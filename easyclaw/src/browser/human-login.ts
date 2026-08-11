@@ -21,7 +21,7 @@ import {
 } from "./chrome.js";
 import { purgeStaleChromiumProcessSingleton } from "./chrome.process-singleton.js";
 import { browserNavigate } from "./client-actions-core.js";
-import { browserStart, browserStop, browserTabs } from "./client.js";
+import { browserOpenTab, browserStart, browserStop, browserTabs } from "./client.js";
 import {
   resolveBrowserConfig,
   resolveProfile,
@@ -49,6 +49,7 @@ const DOCKER_BROWSER_RUNTIME_DIR = "/opt/easy-browser-runtime";
 const DOCKER_BROWSER_USER_DATA_DIR = "/home/sandbox/.chrome";
 const DOCKER_BROWSER_CLOSE_TIMEOUT_MS = 5_000;
 const BROWSER_DOWNLOADS_DIRECTORY = "Easy Downloads";
+const VISUAL_BROWSER_KEEP_ALIVE_ARG = "--keep-alive-for-test";
 const RESERVED_DISPLAY_NUMBERS = new Set<number>();
 
 type BrowserLoginBackend = VisualBrowserBackend;
@@ -92,6 +93,7 @@ const sessionsByToken = new Map<string, BrowserLoginSession>();
 const tokenByProfile = new Map<string, string>();
 const observerTokenByProfile = new Map<string, string>();
 const backendStartingByProfile = new Map<string, Promise<BrowserLoginBackend>>();
+const pageEnsuringByProfile = new Map<string, Promise<void>>();
 
 export function humanLoginSessionRecoveryHint(profileName: string): string {
   return `Call start_login for profile "${profileName}" to get the existing session link. If the operator needs control and no preview is open, open that link with preview_url. Otherwise wait for Hand back, or call finish_login after the operator is done.`;
@@ -101,6 +103,7 @@ const browserLoginDeps = {
   browserStart,
   browserStop,
   browserTabs,
+  browserOpenTab,
   browserNavigate,
   loadConfig,
   notifyHandBack: notifyBrowserLoginHandBack,
@@ -112,6 +115,16 @@ function normalizeProfileName(value: string): string {
   const profile = value.trim().toLowerCase();
   if (!profile) throw new Error("browser profile is required");
   return profile;
+}
+
+function buildVisualBrowserExtraArgs(extraArgs: string[]): string[] {
+  return [
+    ...extraArgs.filter((arg) => arg !== VISUAL_BROWSER_KEEP_ALIVE_ARG),
+    VISUAL_BROWSER_KEEP_ALIVE_ARG,
+    "--start-maximized",
+    "--window-position=0,0",
+    `--window-size=${LOGIN_SCREEN_WIDTH},${LOGIN_SCREEN_HEIGHT}`,
+  ];
 }
 
 function loginPath(token: string): string {
@@ -363,6 +376,30 @@ export function touchBrowserObserve(profileName: string): void {
   }
 }
 
+async function ensureVisualBrowserPage(profileName: string): Promise<void> {
+  const pending = pageEnsuringByProfile.get(profileName);
+  if (pending) return await pending;
+
+  const expectedBackend = getVisualBrowserBackend(profileName);
+  const promise = (async () => {
+    if (!expectedBackend || getVisualBrowserBackend(profileName) !== expectedBackend) return;
+    await browserLoginDeps.browserStart(undefined, { profile: profileName });
+    if (getVisualBrowserBackend(profileName) !== expectedBackend) return;
+    const tabs = await browserLoginDeps.browserTabs(undefined, { profile: profileName });
+    if (tabs.some((tab) => (tab.type ?? "page") === "page")) return;
+    if (!expectedBackend || getVisualBrowserBackend(profileName) !== expectedBackend) return;
+    await browserLoginDeps.browserOpenTab(undefined, "about:blank", { profile: profileName });
+  })();
+  pageEnsuringByProfile.set(profileName, promise);
+  try {
+    await promise;
+  } finally {
+    if (pageEnsuringByProfile.get(profileName) === promise) {
+      pageEnsuringByProfile.delete(profileName);
+    }
+  }
+}
+
 async function ensureVisualBackend(params: {
   resolved: ResolvedBrowserConfig;
   profile: ResolvedBrowserProfile;
@@ -370,13 +407,18 @@ async function ensureVisualBackend(params: {
 }): Promise<BrowserLoginBackend> {
   const existing = getVisualBrowserBackend(params.profile.name);
   if (existing) {
+    await ensureVisualBrowserPage(params.profile.name);
+    if (getVisualBrowserBackend(params.profile.name) !== existing) {
+      return await ensureVisualBackend(params);
+    }
     if (params.startUrl) {
-      await browserLoginDeps.browserStart(undefined, { profile: params.profile.name });
-      await browserLoginDeps.browserTabs(undefined, { profile: params.profile.name });
       await browserLoginDeps.browserNavigate(undefined, {
         profile: params.profile.name,
         url: params.startUrl,
       });
+      if (getVisualBrowserBackend(params.profile.name) !== existing) {
+        return await ensureVisualBackend(params);
+      }
     }
     return existing;
   }
@@ -384,11 +426,21 @@ async function ensureVisualBackend(params: {
   const starting = backendStartingByProfile.get(params.profile.name);
   if (starting) {
     const backend = await starting;
+    if (getVisualBrowserBackend(params.profile.name) !== backend) {
+      return await ensureVisualBackend(params);
+    }
+    await ensureVisualBrowserPage(params.profile.name);
+    if (getVisualBrowserBackend(params.profile.name) !== backend) {
+      return await ensureVisualBackend(params);
+    }
     if (params.startUrl) {
       await browserLoginDeps.browserNavigate(undefined, {
         profile: params.profile.name,
         url: params.startUrl,
       });
+      if (getVisualBrowserBackend(params.profile.name) !== backend) {
+        return await ensureVisualBackend(params);
+      }
     }
     return backend;
   }
@@ -409,8 +461,7 @@ async function ensureVisualBackend(params: {
     try {
       backend = await browserLoginDeps.startBackend({ ...params, startUrl });
       registerVisualBrowserBackend(params.profile.name, backend);
-      await browserLoginDeps.browserStart(undefined, { profile: params.profile.name });
-      await browserLoginDeps.browserTabs(undefined, { profile: params.profile.name });
+      await ensureVisualBrowserPage(params.profile.name);
       return backend;
     } catch (error) {
       if (backend) await stopVisualBrowserBackend(params.profile.name).catch(() => {});
@@ -428,6 +479,14 @@ async function ensureVisualBackend(params: {
       backendStartingByProfile.delete(params.profile.name);
     }
   }
+}
+
+function syncBrowserLoginSessionBackend(
+  session: BrowserLoginSession,
+  backend: BrowserLoginBackend,
+): void {
+  delete session.noVncPassword;
+  Object.assign(session, backend);
 }
 
 function createBrowserLoginSession(params: {
@@ -470,11 +529,19 @@ export async function startBrowserObserve(params: {
   let existing = findObserverSessionByProfile(profileName);
   if (existing && getVisualBrowserBackend(profileName)) {
     const { resolved, profile } = resolveManagedProfile(profileName);
-    await ensureVisualBackend({
+    const backend = await ensureVisualBackend({
       resolved,
       profile,
       startUrl: params.startUrl?.trim() || undefined,
     });
+    if (findObserverSessionByProfile(profileName) !== existing) {
+      return await startBrowserObserve(params);
+    }
+    if (existing.noVncPassword !== backend.noVncPassword) {
+      forgetSession(existing);
+      return await startBrowserObserve(params);
+    }
+    syncBrowserLoginSessionBackend(existing, backend);
     if (params.agentSessionKey?.trim()) {
       existing.agentSessionKey = params.agentSessionKey.trim();
     }
@@ -498,6 +565,11 @@ export async function startBrowserObserve(params: {
   }
   existing = findObserverSessionByProfile(profileName);
   if (existing) {
+    if (existing.noVncPassword !== backend.noVncPassword) {
+      forgetSession(existing);
+      return await startBrowserObserve(params);
+    }
+    syncBrowserLoginSessionBackend(existing, backend);
     if (params.agentSessionKey?.trim()) {
       existing.agentSessionKey = params.agentSessionKey.trim();
     }
@@ -523,7 +595,22 @@ export async function startBrowserLogin(params: {
 }): Promise<BrowserLoginInfo> {
   const profileName = normalizeProfileName(params.profile);
   const active = findSessionByProfile(profileName);
-  if (active && getVisualBrowserBackend(profileName)) return toInfo(active);
+  if (active && getVisualBrowserBackend(profileName)) {
+    const { resolved, profile } = resolveManagedProfile(profileName);
+    const backend = await ensureVisualBackend({
+      resolved,
+      profile,
+    });
+    if (findSessionByProfile(profileName) !== active) {
+      return await startBrowserLogin(params);
+    }
+    if (active.noVncPassword !== backend.noVncPassword) {
+      forgetSession(active);
+      return await startBrowserLogin(params);
+    }
+    syncBrowserLoginSessionBackend(active, backend);
+    return toInfo(active);
+  }
   if (active) forgetSession(active);
   const { resolved, profile } = resolveManagedProfile(profileName);
   const backend = await ensureVisualBackend({
@@ -532,9 +619,20 @@ export async function startBrowserLogin(params: {
     startUrl: params.startUrl?.trim() || undefined,
   });
   const concurrent = findSessionByProfile(profileName);
-  if (concurrent) return toInfo(concurrent);
+  if (concurrent) {
+    if (concurrent.noVncPassword !== backend.noVncPassword) {
+      forgetSession(concurrent);
+      return await startBrowserLogin(params);
+    }
+    syncBrowserLoginSessionBackend(concurrent, backend);
+    return toInfo(concurrent);
+  }
   const ttlMs = Math.max(60_000, Math.min(params.ttlMs ?? DEFAULT_LOGIN_TTL_MS, 2 * 60 * 60_000));
-  const observer = findObserverSessionByProfile(profileName);
+  let observer = findObserverSessionByProfile(profileName);
+  if (observer && observer.noVncPassword !== backend.noVncPassword) {
+    forgetSession(observer);
+    observer = null;
+  }
   const session =
     observer ??
     createBrowserLoginSession({
@@ -545,6 +643,7 @@ export async function startBrowserLogin(params: {
       agentSessionKey: params.agentSessionKey,
     });
   if (observer) {
+    syncBrowserLoginSessionBackend(session, backend);
     observerTokenByProfile.delete(profileName);
     session.viewOnly = false;
     delete session.controlRequestedAt;
@@ -580,7 +679,7 @@ export async function finishBrowserLogin(params: {
     delete session.controlRequestedAt;
     observerTokenByProfile.set(profile, session.token);
     scheduleSessionExpiry(session, DEFAULT_LOGIN_TTL_MS);
-    await browserLoginDeps.browserStart(undefined, { profile });
+    await ensureVisualBrowserPage(profile);
   } else {
     await stopVisualBrowserBackend(profile);
     forgetSession(session);
@@ -590,6 +689,7 @@ export async function finishBrowserLogin(params: {
 
 export async function stopAllBrowserLoginSessions(): Promise<void> {
   const startingBackends = [...backendStartingByProfile.values()];
+  const ensuringPages = [...pageEnsuringByProfile.values()];
   const sessions = [...sessionsByToken.values()];
   sessionsByToken.clear();
   tokenByProfile.clear();
@@ -597,7 +697,7 @@ export async function stopAllBrowserLoginSessions(): Promise<void> {
   for (const session of sessions) {
     clearTimeout(session.timer);
   }
-  await Promise.allSettled(startingBackends);
+  await Promise.allSettled([...startingBackends, ...ensuringPages]);
   await stopAllVisualBrowserBackends();
 }
 
@@ -1213,12 +1313,7 @@ async function startLocalBrowserLoginBackend(params: {
       {
         ...params.resolved,
         headless: false,
-        extraArgs: [
-          ...params.resolved.extraArgs,
-          "--start-maximized",
-          "--window-position=0,0",
-          `--window-size=${LOGIN_SCREEN_WIDTH},${LOGIN_SCREEN_HEIGHT}`,
-        ],
+        extraArgs: buildVisualBrowserExtraArgs(params.resolved.extraArgs),
       },
       params.profile,
       {
@@ -1588,6 +1683,7 @@ async function startBrowserLoginBackend(params: {
 
 export const __testing = {
   applyVisualBrowserDownloadBehavior,
+  buildVisualBrowserExtraArgs,
   buildDockerBrowserLoginArgs,
   configureDockerBrowserDownloadFallback,
   prepareVisualBrowserDownloadPreferences,
@@ -1600,6 +1696,7 @@ export const __testing = {
       browserStart: typeof browserStart;
       browserStop: typeof browserStop;
       browserTabs: typeof browserTabs;
+      browserOpenTab: typeof browserOpenTab;
       browserNavigate: typeof browserNavigate;
       loadConfig: typeof loadConfig;
       notifyHandBack: typeof notifyBrowserLoginHandBack;
@@ -1610,6 +1707,7 @@ export const __testing = {
     browserLoginDeps.browserStart = overrides?.browserStart ?? browserStart;
     browserLoginDeps.browserStop = overrides?.browserStop ?? browserStop;
     browserLoginDeps.browserTabs = overrides?.browserTabs ?? browserTabs;
+    browserLoginDeps.browserOpenTab = overrides?.browserOpenTab ?? browserOpenTab;
     browserLoginDeps.browserNavigate = overrides?.browserNavigate ?? browserNavigate;
     browserLoginDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
     browserLoginDeps.notifyHandBack = overrides?.notifyHandBack ?? notifyBrowserLoginHandBack;

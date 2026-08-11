@@ -1,6 +1,6 @@
 ---
 name: browser-login
-description: "Human-assisted login for a persistent managed browser profile through noVNC. Load when a website requires a user to sign in, complete 2FA, approve a prompt, use a passkey alternative, solve a challenge, or otherwise interact with the visible browser before the agent continues authenticated automation."
+description: "Human-assisted login and visible-browser recovery for a persistent managed browser profile through noVNC. Load when a website requires user input, 2FA or approval, or when the managed browser preview is blank, black, disconnected or unavailable."
 parent: playwright
 tier: deferred
 tags: [browser, login, authentication, 2fa, vnc, novnc, profile, handoff]
@@ -63,11 +63,13 @@ If the user replies **done** instead:
 - `start_login` is idempotent while a handoff is active: calling it again for the same profile returns the same live link.
 - If the user says the browser, viewer or control session is unavailable, call `login_status` for the named profile. Re-establish the same profile with `start_login` when they need input, or `observe` when they only need to watch. If no usable preview is open, open the returned link with `preview_url({url:"<url>", mode:"wide", cacheBust:true})`; otherwise let the existing preview update in place. Do not search for recovery instructions, create another profile or start a second browser against the same profile directory.
 - A new handoff normally has a 30-minute input-control lease. `login_status` with `active:false, viewOnly:true` means the same browser is available as an observer and can be upgraded with `start_login`. `active:false` without `viewOnly:true` means there is no visible session, so start a new observer or handoff.
-- If the embedded page is blank, disconnected or stopped on **Connect**, call `preview_url` again with `mode:"wide"` and `cacheBust:true`. If the fresh viewer remains unavailable, ask the user to refresh the ordinary link once. If it still fails, call `finish_login` with `resumeAutomation:false`, then start a fresh handoff.
+- Closing the final visible tab closes the Chromium window. Easy keeps that headed browser alive and opens a blank visible page on hand-back or the next `observe` or `start_login`, so navigate that page normally. Do not create a second profile or browser to compensate.
+- If noVNC is connected but remains black while `tabs` or `screenshot` shows pages, the visible viewer and automation browser have diverged. Opening or focusing more tabs will not repair it. Call `finish_login` with `resumeAutomation:false`, then call `observe` or `start_login` for the same profile and open the newly returned cache-busted link.
+- If the embedded page is blank, disconnected or stopped on **Connect**, call `preview_url` again with `mode:"wide"` and `cacheBust:true`. If the fresh viewer remains unavailable, ask the user to refresh the ordinary link once. If it still fails, use the same full reset: `finish_login` with `resumeAutomation:false`, then a fresh `observe` or `start_login` for that profile.
 - During a human login session, read-only inspection remains available. If an interaction is blocked, wait for hand-back or call `finish_login` after the person confirms they are done. Never start a second browser process against the same profile directory.
 - If the user clicked **Hand back**, do not wait for a separate chat reply. The typed system update is the confirmation and instruction to continue.
 - If a `browser-control-request` system update arrives, call `start_login` for its named profile. This upgrades the existing observer in place; opening another preview creates needless confusion.
-- After a gateway or Easy restart, restart the whole managed browser process for the same profile before reopening observation or control: call `stop`, then `observe` or `start_login`, and open the newly returned cache-busted preview. Reusing a surviving Chromium or noVNC process can leave the preview unable to reconnect. The profile's cleanly written cookies and site state remain persistent.
+- After a gateway or Easy restart, call `login_status`. If a retained handoff exists, end it with `finish_login` and `resumeAutomation:false`; otherwise start a fresh `observe` or `start_login` directly. Do not use plain `stop` solely as viewer recovery. Open the newly returned cache-busted preview. The profile's cleanly written cookies and site state remain persistent.
 
 ## Network shape
 

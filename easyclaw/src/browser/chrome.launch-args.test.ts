@@ -46,6 +46,7 @@ describe("browser chrome launch args", () => {
     expect(args).toContain("--remote-debugging-port=18800");
     expect(args).toContain("--user-data-dir=/tmp/openclaw-test-user-data");
     expect(args).toContain("--disable-infobars");
+    expect(args).not.toContain("--keep-alive-for-test");
   });
 
   it("suppresses the Chrome for Testing info bar in the Docker launch path", () => {
@@ -55,5 +56,16 @@ describe("browser chrome launch args", () => {
     );
 
     expect(entrypoint).toContain('"--disable-infobars"');
+  });
+
+  it("keeps headed Docker Chromium alive after the final window closes", () => {
+    const entrypoint = fs.readFileSync(
+      fileURLToPath(new URL("../../scripts/sandbox-browser-entrypoint.sh", import.meta.url)),
+      "utf8",
+    );
+    const headedArgsStart = entrypoint.indexOf("else\n  CHROME_ARGS=(");
+    const headedArgsEnd = entrypoint.indexOf("\n  )", headedArgsStart);
+
+    expect(entrypoint.slice(headedArgsStart, headedArgsEnd)).toContain('"--keep-alive-for-test"');
   });
 });
