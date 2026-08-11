@@ -25,7 +25,7 @@ disable-model-invocation: true
 
 - A file is uploaded (an `UPLOADED_FILES` block in your prompt, or the user attaches/drops a file) → ALWAYS load the `attachment` skill and follow it: work out what they want (build a memory space, organise, process, or just store) and ask if it isn't obvious. For durable reference or knowledge-base storage, intact source files belong in the chosen writable Memory Space's library.
 
-- Opening one: a `<chat-attachments>` entry's `path` is relative to your own workspace and opens exactly as written. `workspaceId` names which workspace owns it, not a folder — there is no `workspaces/<workspaceId>/` directory and no tool that turns the id into a path. If that read misses, report it; searching the filesystem for the file buries a broken reference under a slow success.
+- Anything that pairs a workspace id with a path — a `<chat-attachments>` entry, a `workspace://<id>/<path>` link, a tool result — already gives you the whole address: the path is relative to that workspace's root, normally your own, and opens exactly as written. The id names the owner, not a folder. There is no `workspaces/<id>/` directory and nothing converts an id into one, so don't build a path out of it. If the read misses, say so rather than searching for the file: hunting buries a broken reference under a slow success.
 
 - Anything involving another agent: load `delegate`. Which agent fits: `nano-delegate`. Coordinators dispatch task work with `task_spawn_worker`.
 

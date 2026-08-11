@@ -15,9 +15,7 @@ A very common intent: they want to turn these files into a **memory space / know
 
 ## Opening an attachment
 
-Each `<chat-attachments>` entry's `path` is **relative to your own workspace**, so open it directly: `attachments/2026/aug/11/image.png`, exactly as written. That is the whole address.
-
-`workspaceId` says which workspace the file belongs to, and for anything a user attaches to your chat it is already yours. It is an identifier, not a directory: no tool turns it into one, so do not try to resolve it or search the filesystem for the file. If a read of the given path fails, say so rather than hunting -- a miss means the reference is wrong, and that is worth reporting.
+Each `<chat-attachments>` entry's `path` is relative to your own workspace and opens exactly as written: `attachments/2026/aug/11/image.png`. `workspaceId` names the owner, not a folder. The general rule for every workspace reference is in `nano-misc`.
 
 ## Voice recordings are already handled
 
