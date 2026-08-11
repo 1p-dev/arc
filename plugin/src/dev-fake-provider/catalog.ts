@@ -32,6 +32,18 @@ export const DEV_FAKE_DEFAULT_PORT = 19790;
 export const DEV_FAKE_API_KEY = "sk-easy-dev-fake-local";
 export const DEV_FAKE_TOOL_MODEL_ID = "tool-128k";
 
+/**
+ * Any tool-emitting fake model. Tool capability used to be pinned to the single
+ * 128k id, which left no way to overflow a window from inside ONE turn: the
+ * base prompt of a dev-fake agent is ~24k tokens, so 128k cannot be crossed by
+ * a tool loop that fits in a 30KB message. Compaction bugs that only bite
+ * mid-turn -- a single-turn background thread, an oversized unit -- were
+ * therefore unreproducible.
+ */
+export function isDevFakeToolModel(modelId: string): boolean {
+  return modelId.trim().startsWith("tool-");
+}
+
 export interface DevFakeModel {
   id: string;
   contextWindow: number;
@@ -52,6 +64,12 @@ export const DEV_FAKE_MODELS: readonly DevFakeModel[] = [
   { id: "echo-128k", contextWindow: 128_000, maxTokens: 8_192 },
   { id: "echo-error", contextWindow: 200_000, maxTokens: 8_192 },
   { id: DEV_FAKE_TOOL_MODEL_ID, contextWindow: 128_000, maxTokens: 8_192 },
+  // Tool models small enough to overflow from inside one turn. A dev-fake
+  // agent's base prompt is ~24k tokens, so anything below ~32k refuses with
+  // base_prompt_exceeds_model_window before the turn matters: 32k is the tight
+  // case (~8k of headroom), 64k the comfortable one.
+  { id: "tool-32k", contextWindow: 32_000, maxTokens: 4_096 },
+  { id: "tool-64k", contextWindow: 64_000, maxTokens: 8_192 },
 ] as const;
 
 // One dedicated agent is provisioned per fake model when the flag is on. A
@@ -77,7 +95,7 @@ export function devFakeAgentName(model: DevFakeModel): string {
 
 /** Keep positive-path echo agents small; preserve the deliberate 16k and tool fixtures. */
 export function devFakeAgentToolProfile(model: DevFakeModel): "minimal" | "coding" {
-  return model.id === "echo-16k" || model.id === DEV_FAKE_TOOL_MODEL_ID ? "coding" : "minimal";
+  return model.id === "echo-16k" || isDevFakeToolModel(model.id) ? "coding" : "minimal";
 }
 
 /** Full model ref for a fake model, e.g. "easy-dev-fake/echo-16k". */

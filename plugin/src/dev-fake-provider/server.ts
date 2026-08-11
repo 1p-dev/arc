@@ -20,7 +20,7 @@
 
 import * as http from "node:http";
 
-import { contextWindowFor, DEV_FAKE_TOOL_MODEL_ID } from "./catalog.js";
+import { contextWindowFor, isDevFakeToolModel } from "./catalog.js";
 import { decideFailure, failureResponseFor, parseFailDirective } from "./failure-modes.js";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
@@ -533,7 +533,50 @@ export function parseToolChainCommand(text: string): ParsedToolChainCommand | un
   }
 }
 
+const MAX_TOOL_LOOP_CALLS = 64;
+const MAX_TOOL_LOOP_PAD_CHARS = 20_000;
+const DEFAULT_TOOL_LOOP_PAD_CHARS = 4_000;
+
+/**
+ * `toolloop <count> [padChars]` -- N sequential padded exec calls in ONE turn.
+ *
+ * `toolchain` takes exactly two calls, which cannot grow a context far enough
+ * to overflow a window from inside a single turn. That left the compaction
+ * paths that only trigger mid-turn untestable: a background run is one kickoff
+ * message followed by tool calls with no further external input, so it is
+ * exactly one turn, and the bugs that strand it never appear in a fixture.
+ *
+ * The padding is PRINTED, not commented out, so it lands in the tool RESULT as
+ * well as the call arguments -- a real background job's context is dominated by
+ * large tool output, and the oversized-unit path keys off exactly that.
+ *
+ * The existing chain machinery does the rest: resolveToolSimulation already
+ * emits `calls[toolResults.length]` and stops when the results run out, so an
+ * N-call loop needs no new dispatch logic, only this parser.
+ */
+export function parseToolLoopCommand(text: string): ParsedToolChainCommand | undefined {
+  const command = cleanUserText(text);
+  const match = command.trim().match(/^toolloop\s+(\d+)(?:\s+(\d+))?$/i);
+  if (!match) {
+    return undefined;
+  }
+  const count = Math.min(Math.max(Number.parseInt(match[1] as string, 10), 1), MAX_TOOL_LOOP_CALLS);
+  const padChars = Math.min(
+    Math.max(match[2] ? Number.parseInt(match[2], 10) : DEFAULT_TOOL_LOOP_PAD_CHARS, 0),
+    MAX_TOOL_LOOP_PAD_CHARS,
+  );
+  const calls = Array.from({ length: count }, (_, index) => ({
+    name: "exec",
+    argumentsJson: JSON.stringify({
+      command: `printf 'toolloop step ${index}: %s' '${"P".repeat(padChars)}'`,
+    }),
+  }));
+  return { ok: true, calls };
+}
+
 function parseToolSequenceCommand(text: string): ParsedToolSequenceCommand | undefined {
+  const loop = parseToolLoopCommand(text);
+  if (loop) return loop.ok ? { ...loop, chained: true } : loop;
   const chain = parseToolChainCommand(text);
   if (chain) return chain.ok ? { ...chain, chained: true } : chain;
   const single = parseToolCallCommand(text);
@@ -940,7 +983,7 @@ function handleChatCompletions(
     return;
   }
 
-  if (modelId === DEV_FAKE_TOOL_MODEL_ID) {
+  if (isDevFakeToolModel(modelId)) {
     const decision = resolveToolSimulation(req.messages, req.tools);
     if (decision?.kind === "tool_call") {
       logger?.info(`[dev-fake] simulating tool call: ${decision.call.function.name}`);

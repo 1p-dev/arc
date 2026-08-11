@@ -39,6 +39,7 @@ import {
   overflowErrorBody,
   parseToolCallCommand,
   parseToolChainCommand,
+  parseToolLoopCommand,
   validateV2CompactionTransport,
 } from "../../plugin/src/dev-fake-provider/server.js";
 
@@ -194,6 +195,42 @@ describe("dev-fake-provider command parsing", () => {
       ok: false,
       error: "A fake tool chain must contain exactly two calls.",
     });
+
+  it("expands toolloop into N padded calls so one turn can overflow a window", () => {
+    // toolchain is fixed at two calls, which cannot grow a context far enough
+    // to overflow from inside a single turn -- the shape of a background run.
+    const parsed = parseToolLoopCommand("toolloop 5 100");
+    expect(parsed?.ok).toBe(true);
+    if (!parsed?.ok) return;
+    expect(parsed.calls).toHaveLength(5);
+    expect(parsed.calls[0]?.name).toBe("exec");
+    // The padding is printed, so it lands in the tool RESULT as well as the
+    // call arguments -- real background context is dominated by tool output.
+    expect(parsed.calls[0]?.argumentsJson).toContain("printf");
+    expect(parsed.calls[0]?.argumentsJson).toContain("P".repeat(100));
+    expect(parsed.calls[4]?.argumentsJson).toContain("step 4");
+  });
+
+  it("clamps toolloop count and padding", () => {
+    const parsed = parseToolLoopCommand("toolloop 999 999999");
+    expect(parsed?.ok).toBe(true);
+    if (!parsed?.ok) return;
+    expect(parsed.calls).toHaveLength(64);
+    expect(parsed.calls[0]?.argumentsJson.length).toBeLessThan(21_000);
+  });
+
+  it("defaults toolloop padding when omitted", () => {
+    const parsed = parseToolLoopCommand("toolloop 3");
+    expect(parsed?.ok).toBe(true);
+    if (!parsed?.ok) return;
+    expect(parsed.calls).toHaveLength(3);
+    expect(parsed.calls[0]?.argumentsJson.length).toBeGreaterThan(4_000);
+  });
+
+  it("leaves non-loop commands to the other parsers", () => {
+    expect(parseToolLoopCommand("lorem 5")).toBeUndefined();
+    expect(parseToolLoopCommand('toolchain [{"name":"exec","arguments":{}}]')).toBeUndefined();
+  });
   });
 });
 
