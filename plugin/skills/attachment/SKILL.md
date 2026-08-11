@@ -13,6 +13,12 @@ Files have landed in the workspace, often a zip or other bundle. Don't just unpa
 
 A very common intent: they want to turn these files into a **memory space / knowledge base** they (and their agents) can search later. Offer that explicitly -- it's usually the highest-value path and the platform is built for it.
 
+## Opening an attachment
+
+Each `<chat-attachments>` entry's `path` is **relative to your own workspace**, so open it directly: `attachments/2026/aug/11/image.png`, exactly as written. That is the whole address.
+
+`workspaceId` says which workspace the file belongs to, and for anything a user attaches to your chat it is already yours. It is an identifier, not a directory: no tool turns it into one, so do not try to resolve it or search the filesystem for the file. If a read of the given path fails, say so rather than hunting -- a miss means the reference is wrong, and that is worth reporting.
+
 ## Voice recordings are already handled
 
 An item in `<chat-attachments>` with `"origin":"voice-recorder"` is the transport copy of a recorded user message. The platform transcribes it before the turn reaches you.
