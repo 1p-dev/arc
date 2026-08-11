@@ -620,6 +620,10 @@
       "types": "./dist/plugin-sdk/tool-payload-bounds.d.ts",
       "default": "./dist/plugin-sdk/tool-payload-bounds.js"
     },
+    "./plugin-sdk/tool-file-content": {
+      "types": "./dist/plugin-sdk/tool-file-content.d.ts",
+      "default": "./dist/plugin-sdk/tool-file-content.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

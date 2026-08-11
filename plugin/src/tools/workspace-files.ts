@@ -25,6 +25,7 @@ import {
   formatPayloadBytes as formatBytes,
   recordFullRewrite,
 } from "openclaw/plugin-sdk/tool-payload-bounds";
+import { buildFileToolContent, isTextMime } from "openclaw/plugin-sdk/tool-file-content";
 import {
   PanelCommandInput,
   PreviewUrlInput,
@@ -51,7 +52,11 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../workspace-access.js";
-import { jsonToolResult as ok, toolErrorResult as err } from "./tool-result.js";
+import {
+  jsonToolResult as ok,
+  jsonToolResultWithBlocks as okWithBlocks,
+  toolErrorResult as err,
+} from "./tool-result.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -203,14 +208,6 @@ async function flowdownCompilePlanLockMessage(
     return null;
   }
   return "The Flowdown plan.md is locked because it is the compiler's bound context. Record completion and test evidence in the typed task result; a changed decision requires a fresh compile stage.";
-}
-
-// Text MIME prefixes that should be decoded to UTF-8 rather than returned as base64
-const TEXT_MIME_PREFIXES = ["text/", "application/json", "application/xml", "application/javascript", "application/typescript", "application/yaml", "application/toml", "application/x-sh"];
-
-function isTextMime(mimeType: string): boolean {
-  const lower = mimeType.toLowerCase();
-  return TEXT_MIME_PREFIXES.some((p) => lower.startsWith(p));
 }
 
 // ---------------------------------------------------------------------------
@@ -444,7 +441,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
     name: "workspace_read_file",
     label: "Read Workspace File",
     description:
-      "Read a file from a workspace. Returns text content for text files, base64 for binary files.",
+      "Read a file from a workspace. Text comes back as text, an image comes back as an image you can see, and any other binary as base64.",
     parameters: WorkspaceReadFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path: string };
@@ -491,30 +488,47 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
           });
         }
 
-        const content = isText
-          ? result.bytes.toString("utf-8")
-          : result.bytes.toString("base64");
-
-        const readWarning = buildToolPayloadWarning({
-          bytes: result.size,
-          kind: isText ? "text" : "base64",
-          situation: "read",
-          path: linkPath,
+        // Shared with the coding `read` tool, so the two cannot disagree about
+        // what a file is. An image comes back as an image block rather than
+        // base64 text: the bytes travel once, and the model can see them.
+        const fileContent = await buildFileToolContent({
+          bytes: result.bytes,
+          mimeType: result.mimeType,
+          fileName: result.fileName,
+          label: linkPath,
         });
+
+        // An image is not warned about by size: the sanitiser caps what
+        // actually reaches the model, and the advice to search for "the
+        // section you need" makes no sense for a picture.
+        const readWarning =
+          fileContent.kind === "image"
+            ? undefined
+            : buildToolPayloadWarning({
+                bytes: result.size,
+                kind: isText ? "text" : "base64",
+                situation: "read",
+                path: linkPath,
+              });
 
         const response: Record<string, unknown> = {
           fileName: result.fileName,
-          mimeType: result.mimeType,
+          mimeType: fileContent.mimeType,
           size: result.size,
-          encoding: isText ? "utf-8" : "base64",
+          encoding: fileContent.encoding,
           workspaceLink,
           ...(readWarning ? { payloadNote: readWarning } : {}),
-          content,
+          content: fileContent.payloadText,
         };
-        if (isTextMime(result.mimeType) && detectLlmSteppedFlowMd(linkPath, content)) {
+        if (
+          fileContent.kind === "text" &&
+          detectLlmSteppedFlowMd(linkPath, fileContent.payloadText)
+        ) {
           response.harnessReminder = buildHarnessReminder(flowNameFromPath(linkPath));
         }
-        return ok(response);
+        return fileContent.blocks.length > 0
+          ? okWithBlocks(response, fileContent.blocks)
+          : ok(response);
       } catch (error) {
         return err("workspace_read_file_failed", (error as Error).message);
       }
