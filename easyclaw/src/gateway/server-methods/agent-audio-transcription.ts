@@ -35,6 +35,36 @@ interface ChatAttachmentLike {
   workspaceId?: unknown;
   path?: unknown;
   size?: unknown;
+  origin?: unknown;
+}
+
+/**
+ * Narrow browser attachments to what this surface is willing to transcribe.
+ *
+ * A microphone recording IS the message, so it must be decoded. Audio attached
+ * with the paperclip is an ordinary file the operator may want converted,
+ * analysed or merely stored, so transcribing it uninvited both guesses wrong
+ * and bills for the guess.
+ *
+ * That policy previously lived only in the browser, which made it a convention
+ * rather than a rule: any other caller forwarding a paperclip reference got it
+ * transcribed regardless of intent. Enforcing it here makes it structural.
+ *
+ * Scoped deliberately to workspace references, which only the browser sends.
+ * Inline base64 audio belongs to channels and extensions whose own surfaces
+ * decide what to transcribe, and must keep working untouched.
+ */
+export function webchatTranscribableAttachments<T extends ChatAttachmentLike>(
+  attachments: readonly T[],
+): T[] {
+  return attachments.filter((attachment) => {
+    if (typeof attachment?.mimeType !== "string") return true;
+    if (!attachment.mimeType.startsWith("audio/")) return true;
+    const isReference =
+      typeof attachment.workspaceId === "string" && typeof attachment.path === "string";
+    if (!isReference) return true;
+    return attachment.origin === "voice-recorder";
+  });
 }
 
 /**

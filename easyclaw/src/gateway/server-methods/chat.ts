@@ -37,7 +37,10 @@ import {
 import { getEasyDb } from "../../easy-db/database.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
-import { transcribeAudioAttachments } from "./agent-audio-transcription.js";
+import {
+  transcribeAudioAttachments,
+  webchatTranscribableAttachments,
+} from "./agent-audio-transcription.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
@@ -1479,7 +1482,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       }
       const audioResult = await transcribeAudioAttachments({
         message: transcribedMessage,
-        attachments: p.attachments ?? [],
+        attachments: webchatTranscribableAttachments(p.attachments ?? []),
         cfg,
         agentId: sessionAgentId,
         workspaceRoot: voiceWorkspaceRoot,

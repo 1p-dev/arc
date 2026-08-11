@@ -92,7 +92,10 @@ import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
-import { transcribeAudioAttachments } from "./agent-audio-transcription.js";
+import {
+  transcribeAudioAttachments,
+  webchatTranscribableAttachments,
+} from "./agent-audio-transcription.js";
 import { waitForAgentJob } from "./agent-job.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import {
@@ -720,7 +723,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       // it away and the recording arrived as a silent file.
       const audioResult = await transcribeAudioAttachments({
         message,
-        attachments: request.attachments ?? [],
+        attachments: webchatTranscribableAttachments(request.attachments ?? []),
         cfg,
         agentId: transcriptionAgentId,
         workspaceRoot: transcriptionWorkspaceRoot,

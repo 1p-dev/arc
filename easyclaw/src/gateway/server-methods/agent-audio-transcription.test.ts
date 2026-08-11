@@ -3,7 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
-import { transcribeAudioAttachments } from "./agent-audio-transcription.js";
+import {
+  transcribeAudioAttachments,
+  webchatTranscribableAttachments,
+} from "./agent-audio-transcription.js";
 
 describe("transcribeAudioAttachments", () => {
   it("uses the shared media transcriber, preserves order, and removes temp files", async () => {
@@ -217,5 +220,44 @@ describe("transcribeAudioAttachments raw RPC shape", () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("webchatTranscribableAttachments", () => {
+  const recording = {
+    mimeType: "audio/webm;codecs=opus",
+    fileName: "recording.webm",
+    workspaceId: "workspace-test",
+    path: "attachments/recording.webm",
+    origin: "voice-recorder",
+  };
+  const paperclipAudio = {
+    mimeType: "audio/mp4",
+    fileName: "interview.m4a",
+    workspaceId: "workspace-test",
+    path: "attachments/interview.m4a",
+  };
+
+  it("keeps a microphone recording, whose transcript is the message", () => {
+    expect(webchatTranscribableAttachments([recording])).toEqual([recording]);
+  });
+
+  it("refuses paperclip audio, so the gateway cannot transcribe it uninvited", () => {
+    // The policy used to live only in the browser. Enforcing it here means a
+    // caller that forwards a paperclip reference cannot bill the operator for
+    // a transcription nobody asked for.
+    expect(webchatTranscribableAttachments([paperclipAudio])).toEqual([]);
+  });
+
+  it("leaves inline audio and non-audio alone", () => {
+    // Inline base64 audio belongs to channels and extensions, whose own
+    // surfaces decide what to send for transcription.
+    const inline = { mimeType: "audio/ogg", content: "YmFzZTY0" };
+    const image = { mimeType: "image/png", workspaceId: "w", path: "a.png" };
+    expect(webchatTranscribableAttachments([inline, image])).toEqual([inline, image]);
+  });
+
+  it("keeps the recording out of a mixed batch's rejection", () => {
+    expect(webchatTranscribableAttachments([recording, paperclipAudio])).toEqual([recording]);
   });
 });
