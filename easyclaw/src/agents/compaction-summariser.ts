@@ -97,6 +97,38 @@ export type SummariseParams = {
   call: SummariseCall;
 };
 
+/**
+ * How much of a single oversized unit to keep when nothing else can be done.
+ *
+ * Head and tail, because a turn's beginning says what was asked and its end
+ * says how it resolved; the bulk in the middle is usually one enormous tool
+ * result. Deliberately a fraction rather than a token count: this runs only
+ * after the provider has refused the unit alone, so the budget we thought we
+ * had is exactly the thing that turned out to be wrong.
+ */
+const OVERSIZED_UNIT_KEEP_RATIO = 0.35;
+const OVERSIZED_UNIT_MIN_KEEP_CHARS = 2_000;
+
+/**
+ * Shrink one unit the provider refused on its own.
+ *
+ * Returns `undefined` when there is nothing worth cutting, so the caller
+ * rethrows rather than looping on a unit it cannot shrink.
+ */
+export function truncateOversizedUnit(unit: string): string | undefined {
+  const keep = Math.max(
+    OVERSIZED_UNIT_MIN_KEEP_CHARS,
+    Math.floor(unit.length * OVERSIZED_UNIT_KEEP_RATIO),
+  );
+  if (keep >= unit.length) return undefined;
+  const half = Math.floor(keep / 2);
+  const head = unit.slice(0, half);
+  const tail = unit.slice(unit.length - half);
+  const omitted = unit.length - head.length - tail.length;
+  if (omitted <= 0) return undefined;
+  return `${head}\n\n[... ${omitted} characters omitted: this turn was too large for one compaction request ...]\n\n${tail}`;
+}
+
 /** Pack units into groups no larger than `chunkChars`, never splitting one. */
 function packUnits(units: readonly string[], chunkChars: number): string[][] {
   const limit = Math.max(1, Math.floor(chunkChars));
@@ -146,6 +178,9 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
   }
 
   let passes = 0;
+  // Products of an oversized-unit truncation. Bounds the retry to exactly one
+  // attempt per unit: if the shrunk text is refused too, the refusal stands.
+  const alreadyTruncated = new Set<string>();
 
   /**
    * Summarise these units, halving them if the request is refused.
@@ -168,7 +203,27 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
       });
       return [text.trim()];
     } catch (error) {
-      if (!params.isOverflow?.(error) || chunkUnits.length < 2) throw error;
+      if (!params.isOverflow?.(error)) throw error;
+      // One unit left and it still will not fit. Halving cannot help -- units
+      // are whole turns and are never split -- so this used to be the end of
+      // the road: a single oversized turn threw away the ENTIRE compaction,
+      // every other turn included. Cut the turn down and try once more. Losing
+      // part of one turn beats losing all of them, and the omission is marked
+      // in the text so the checkpoint says so rather than reading as complete.
+      if (chunkUnits.length < 2) {
+        const only = chunkUnits[0];
+        const shrunk = only === undefined ? undefined : truncateOversizedUnit(only);
+        if (shrunk === undefined || alreadyTruncated.has(only as string)) throw error;
+        alreadyTruncated.add(shrunk);
+        params.onOverflow?.({
+          units: 1,
+          unitChars: (only as string).length,
+          reason: `single oversized unit truncated to ${shrunk.length} chars: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        });
+        return summarise([shrunk], pieceTarget);
+      }
       params.onOverflow?.({
         units: chunkUnits.length,
         unitChars: chunkUnits.reduce((sum, unit) => sum + unit.length, 0),

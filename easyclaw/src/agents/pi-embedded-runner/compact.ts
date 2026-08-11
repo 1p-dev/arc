@@ -1556,6 +1556,15 @@ export async function compactEmbeddedPiSessionDirect(
             compactableTurns,
             force: mechanism === "overflow_recovery" || params.force === true,
           });
+          // On a refusal, name the turn that caused it. Diagnosing the
+          // 2026-08-11 permanently-stuck thread took ~40 minutes largely
+          // because the line said which budget was exceeded but never which
+          // turn exceeded it.
+          const newestTurn = compactableTurns.at(-1);
+          const refusalDiagnostics = policy.ok
+            ? ""
+            : ` turns=${compactableTurns.length} newestTurnId=${newestTurn?.turnId ?? "none"}` +
+              ` newestTurnTokens=${newestTurn?.tokens ?? 0}`;
           log.info(
             `[compaction-policy] mechanism=${mechanism} outcome=${policy.ok ? "compact" : policy.reason} ` +
               `contextWindow=${policy.contextWindowTokens} observedContext=${policy.observedContextTokens ?? "unknown"} ` +
@@ -1563,7 +1572,8 @@ export async function compactEmbeddedPiSessionDirect(
               `compactableTranscript=${policy.compactableTranscriptTokens} ` +
               `reserveConfigured=${policy.configuredReserveTokens} reserveEffective=${policy.effectiveReserveTokens} ` +
               `keepConfigured=${policy.configuredKeepRecentTokens} keepEffective=${policy.effectiveKeepRecentTokens} ` +
-              `compactablePrefix=${policy.compactablePrefixTokens} clamps=${JSON.stringify(policy.clamps)}`,
+              `compactablePrefix=${policy.compactablePrefixTokens} clamps=${JSON.stringify(policy.clamps)}` +
+              refusalDiagnostics,
           );
           if (!policy.ok) {
             if (durableCompactionStarted) {

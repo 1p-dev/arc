@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { summariseSource, type SummariseCall } from "./compaction-summariser.js";
+import {
+  summariseSource,
+  truncateOversizedUnit,
+  type SummariseCall,
+} from "./compaction-summariser.js";
 
 const signal = new AbortController().signal;
 
@@ -177,5 +181,73 @@ describe("summariseSource", () => {
     // Over target is returned, never rejected.
     expect(result.summary).toBe("a very long summary indeed");
     expect(result.summaryChars).toBe("a very long summary indeed".length);
+  });
+});
+
+describe("oversized single unit", () => {
+  const huge = "x".repeat(200_000);
+
+  it("truncates a lone unit the provider refuses and keeps the compaction", async () => {
+    // Units are whole turns and are never split, so before this a single
+    // oversized turn threw away the entire compaction -- every other turn
+    // included.
+    let attempt = 0;
+    const call = vi.fn<SummariseCall>(async () => {
+      attempt += 1;
+      if (attempt === 1) throw new Refused("prompt is too long");
+      return "summary of the truncated turn";
+    });
+
+    const result = await summariseSource({ ...base(call, [huge]), isOverflow });
+
+    expect(result.summary).toBe("summary of the truncated turn");
+    expect(call).toHaveBeenCalledTimes(2);
+    const retried = call.mock.calls[1]?.[0].text ?? "";
+    expect(retried.length).toBeLessThan(huge.length);
+    expect(retried).toContain("characters omitted");
+  });
+
+  it("retries a truncated unit exactly once, then lets the refusal stand", async () => {
+    const call = vi.fn<SummariseCall>(async () => {
+      throw new Refused("still will not fit");
+    });
+
+    await expect(summariseSource({ ...base(call, [huge]), isOverflow })).rejects.toBeInstanceOf(
+      Refused,
+    );
+    // Original attempt plus one truncated retry. No unbounded shrink loop.
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports the truncation through onOverflow", async () => {
+    let attempt = 0;
+    const call = vi.fn<SummariseCall>(async () => {
+      attempt += 1;
+      if (attempt === 1) throw new Refused("prompt is too long");
+      return "ok";
+    });
+    const onOverflow = vi.fn();
+
+    await summariseSource({ ...base(call, [huge]), isOverflow, onOverflow });
+
+    expect(onOverflow).toHaveBeenCalledTimes(1);
+    expect(onOverflow.mock.calls[0]?.[0]).toMatchObject({ units: 1, unitChars: huge.length });
+    expect(String(onOverflow.mock.calls[0]?.[0]?.reason)).toContain("truncated");
+  });
+});
+
+describe("truncateOversizedUnit", () => {
+  it("keeps the head and tail and marks what went", () => {
+    const unit = `${"A".repeat(50_000)}${"B".repeat(50_000)}`;
+    const out = truncateOversizedUnit(unit);
+    expect(out).toBeDefined();
+    expect(out?.length).toBeLessThan(unit.length);
+    expect(out?.startsWith("A")).toBe(true);
+    expect(out?.endsWith("B")).toBe(true);
+    expect(out).toContain("characters omitted");
+  });
+
+  it("returns undefined when there is nothing worth cutting", () => {
+    expect(truncateOversizedUnit("short")).toBeUndefined();
   });
 });

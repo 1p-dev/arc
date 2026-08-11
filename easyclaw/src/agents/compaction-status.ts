@@ -182,7 +182,10 @@ function skippedCompactionStatusText(reason?: string): string {
     case "base_prompt_exceeds_model_window":
       return "Conversation cannot be compacted enough for this model because the required prompt is too large.";
     case "newest_turn_exceeds_model_window":
-      return "Conversation cannot be compacted enough for this model because the newest turn must remain intact.";
+      // Says what to DO. The previous wording ("the newest turn must remain
+      // intact") described an internal rule and left the operator with no move,
+      // which is how a stuck thread stayed stuck.
+      return "Conversation compaction could not run: the most recent message and its replies are too large to keep whole for this model. Start a new chat, or remove the large attachment or pasted text from the last message.";
     case "keep_recent_consumed_history":
       return "Conversation compaction could not reduce the thread any further.";
     case "no real conversation messages":
