@@ -113,7 +113,7 @@ describe("complete-turn compaction branch cut", () => {
     expect(turns[0]?.tokens).toBeGreaterThan(0);
   });
 
-  it("keeps an active tool loop and later pending users in the incomplete suffix", () => {
+  it("compacts an abandoned tool loop and keeps only the newest pending user", () => {
     const entries: SessionEntry[] = [
       messageEntry("u-0", null, { role: "user", content: "completed ask", timestamp: 1 }),
       messageEntry(
@@ -165,7 +165,12 @@ describe("complete-turn compaction branch cut", () => {
       }),
     ).toMatchObject({
       ok: true,
-      cut: { throughTurnId: "u-0", compactedTurns: 1, retainedTurns: 2 },
+      // u-1 is an interrupted tool loop -- the operator steered before the
+      // assistant closed it. It is history, so it compacts. Safe because the
+      // toolCall and its toolResult both live inside u-1: the pair is
+      // summarised together and the retained trail starts at a user message,
+      // so no orphaned call survives the cut.
+      cut: { throughTurnId: "u-1", compactedTurns: 2, retainedTurns: 1 },
     });
   });
 

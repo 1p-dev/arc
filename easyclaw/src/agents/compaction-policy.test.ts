@@ -112,7 +112,11 @@ describe("resolveCompactionPolicy", () => {
     });
   });
 
-  it("protects consecutive incomplete turns as one verbatim suffix", () => {
+  it("protects only the newest turn when earlier turns were also interrupted", () => {
+    // An abandoned interrupted turn is history: the operator started another
+    // one. Only `pending-2` is actually being served, so only it is verbatim.
+    // The cut still lands on a turn start, so no orphaned toolUse survives into
+    // the retained trail.
     const result = resolveCompactionPolicy({
       contextWindowTokens: 32_000,
       configuredReserveTokens: 4_000,
@@ -128,14 +132,66 @@ describe("resolveCompactionPolicy", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      compactablePrefixTokens: 4_000,
-      effectiveKeepRecentTokens: 700,
+      compactablePrefixTokens: 4_400,
+      effectiveKeepRecentTokens: 300,
       cut: {
-        throughTurnId: "complete",
-        compactedTurns: 1,
-        retainedTurns: 2,
+        throughTurnId: "pending-1",
+        compactedTurns: 2,
+        retainedTurns: 1,
       },
     });
+  });
+
+  it("does not let one early interruption make a long thread uncompactable", () => {
+    // The live customer failure (tenant.example.com, 2026-08-11). Turn 1 of 84 ended on a
+    // toolUse because the operator sent their next message mid-tool-loop. The
+    // old policy protected every turn from there to the end -- keepRecent
+    // resolved to 1,126,211 tokens against a configured 5,000, the compactable
+    // prefix was 0, and the thread was permanently stuck at 94% of its window.
+    const turns = [
+      { turnId: "t0", tokens: 5_000, complete: true },
+      { turnId: "t1-interrupted", tokens: 5_000, complete: false },
+      ...Array.from({ length: 20 }, (_, i) => ({
+        turnId: `t${i + 2}`,
+        tokens: 5_000,
+        complete: true,
+      })),
+      { turnId: "newest", tokens: 600, complete: true },
+    ];
+
+    const result = resolveCompactionPolicy({
+      contextWindowTokens: 372_000,
+      configuredReserveTokens: 20_000,
+      configuredKeepRecentTokens: 5_000,
+      immutablePromptTokens: 20_000,
+      compactableTurns: turns,
+      force: false,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.reason).toBeUndefined();
+    // Verbatim suffix is the newest turn, not the 21 turns after the interruption.
+    expect(result.effectiveKeepRecentTokens).toBe(600);
+    expect(result.compactablePrefixTokens).toBe(110_000);
+  });
+
+  it("still protects the newest turn while it is mid-tool-loop", () => {
+    const result = resolveCompactionPolicy({
+      contextWindowTokens: 32_000,
+      configuredReserveTokens: 4_000,
+      configuredKeepRecentTokens: 1_000,
+      immutablePromptTokens: 4_000,
+      compactableTurns: [
+        { turnId: "old", tokens: 6_000, complete: true },
+        { turnId: "in-flight", tokens: 2_500, complete: false },
+      ],
+      force: false,
+    });
+
+    expect(result).toMatchObject({ ok: true, effectiveKeepRecentTokens: 2_500 });
+    expect(result.clamps.some((clamp) => clamp.reason === "protected_incomplete_turn_suffix")).toBe(
+      true,
+    );
   });
 
   it("returns base_prompt_exceeds_model_window before inspecting history", () => {

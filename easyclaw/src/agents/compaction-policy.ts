@@ -258,12 +258,34 @@ export function resolveCompactionPolicy(params: {
     };
   }
 
-  const firstIncompleteTurnIndex = turns.findIndex((turn) => !turn.complete);
-  const protectedSuffixStartIndex =
-    firstIncompleteTurnIndex >= 0 ? firstIncompleteTurnIndex : Math.max(0, turns.length - 1);
+  // The mandatory verbatim suffix is THE NEWEST TURN, and only that.
+  //
+  // This used to be `turns.findIndex((turn) => !turn.complete)` -- the FIRST
+  // incomplete turn anywhere in the branch -- on the assumption that only the
+  // in-flight turn at the end can be incomplete. Real transcripts break that
+  // assumption constantly: a turn is "incomplete" whenever its last assistant
+  // message stopped on `toolUse`, which is exactly what happens when the
+  // operator sends their next message while a tool call is still outstanding.
+  // Ordinary steering, in other words.
+  //
+  // The cost was total. On a live customer session an interruption in turn 1 of
+  // 84 protected all 83 turns after it: keepRecent resolved to 1,126,211 tokens
+  // against a configured 5,000, the compactable prefix was 0, and every
+  // compaction that session would ever attempt returned
+  // `newest_turn_exceeds_model_window` in about 50ms. The condition could never
+  // improve, so the thread was permanently stuck at 94% of its window.
+  //
+  // An interrupted turn in the middle of history is settled history: the
+  // operator moved on, and its dangling toolUse is handled by
+  // `repairToolUseResultPairing` like any other orphan. Only the turn currently
+  // being served is un-summarisable, and that is always the last one.
+  const protectedSuffixStartIndex = Math.max(0, turns.length - 1);
   const protectedSuffixTokens = turns
     .slice(protectedSuffixStartIndex)
     .reduce((sum, turn) => sum + turn.tokens, 0);
+  // Whether the turn being served right now is still mid-tool-loop. Only used
+  // to label the clamp; the protected suffix is the newest turn either way.
+  const newestTurnInFlight = turns.length > 0 && turns[turns.length - 1]?.complete !== true;
   const maximumRetainedTokens = availableAfterBasePrompt - minimumReplyHeadroomTokens; // secret-scan-ok
 
   // Check the mandatory verbatim suffix before history shape. A first turn that
@@ -355,12 +377,11 @@ export function resolveCompactionPolicy(params: {
     field: "keepRecentTokens",
     configured: configuredKeepRecentTokens,
     effective: effectiveKeepRecentTokens,
-    reason:
-      firstIncompleteTurnIndex >= 0
-        ? "protected_incomplete_turn_suffix"
-        : params.force
-          ? "forced_safe_complete_turn_prefix"
-          : "complete_turn_boundary",
+    reason: newestTurnInFlight
+      ? "protected_incomplete_turn_suffix"
+      : params.force
+        ? "forced_safe_complete_turn_prefix"
+        : "complete_turn_boundary",
   });
 
   const compactedTurns = turns.length - selectedSuffix.retainedTurns;
