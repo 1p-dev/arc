@@ -254,6 +254,121 @@ describe("resolveApiKeyForProvider unresolved refs", () => {
   });
 });
 
+describe("resolveApiKeyForProvider API-key-only boundary", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("skips OAuth and token profiles in favor of an actual API-key profile", async () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "raw-provider:oauth": {
+          type: "oauth",
+          provider: "raw-provider",
+          access: "oauth-access",
+          refresh: "oauth-refresh",
+          expires: Date.now() + 60_000,
+        },
+        "raw-provider:token": {
+          type: "token",
+          provider: "raw-provider",
+          token: "static-token",
+        },
+        "raw-provider:key": {
+          type: "api_key",
+          provider: "raw-provider",
+          key: "raw-api-key",
+        },
+      },
+      order: {
+        "raw-provider": ["raw-provider:oauth", "raw-provider:token", "raw-provider:key"],
+      },
+    };
+
+    await expect(
+      resolveApiKeyForProvider({
+        provider: "raw-provider",
+        store,
+        apiKeyOnly: true,
+        allowProviderPlugins: false,
+      }),
+    ).resolves.toMatchObject({
+      apiKey: "raw-api-key",
+      profileId: "raw-provider:key",
+      mode: "api-key",
+    });
+  });
+
+  it("rejects keyless local markers instead of treating them as credentials", async () => {
+    await expect(
+      resolveApiKeyForProvider({
+        provider: "local-raw",
+        store: { version: 1, profiles: {} },
+        apiKeyOnly: true,
+        allowProviderPlugins: false,
+        cfg: {
+          models: {
+            providers: {
+              "local-raw": {
+                baseUrl: "http://127.0.0.1:9999/v1",
+                api: "openai-completions",
+                models: [],
+              },
+            },
+          },
+        },
+      }),
+    ).rejects.toThrow('No API key found for provider "local-raw"');
+  });
+
+  it("rejects token-named environment credentials", async () => {
+    vi.stubEnv("HUGGINGFACE_HUB_TOKEN", "");
+    vi.stubEnv("HF_TOKEN", "hf-runtime-token");
+    const store: AuthProfileStore = { version: 1, profiles: {} };
+
+    expect(resolveModelAuthMode("huggingface", undefined, store)).toBe("token");
+    await expect(
+      resolveApiKeyForProvider({
+        provider: "huggingface",
+        store,
+        apiKeyOnly: true,
+        allowProviderPlugins: false,
+      }),
+    ).rejects.toThrow('No API key found for provider "huggingface"');
+  });
+
+  it.each(["oauth", "token"] as const)(
+    "rejects an inline credential explicitly configured as %s",
+    async (auth) => {
+      const cfg = {
+        models: {
+          providers: {
+            custom: {
+              baseUrl: "https://provider.example/v1",
+              api: "openai-completions" as const,
+              auth,
+              apiKey: "inline-bearer-credential",
+              models: [],
+            },
+          },
+        },
+      };
+
+      expect(resolveModelAuthMode("custom", cfg, { version: 1, profiles: {} })).toBe(auth);
+      await expect(
+        resolveApiKeyForProvider({
+          provider: "custom",
+          cfg,
+          store: { version: 1, profiles: {} },
+          apiKeyOnly: true,
+          allowProviderPlugins: false,
+        }),
+      ).rejects.toThrow('Provider "custom" does not use an API-key credential.');
+    },
+  );
+});
+
 describe("resolveUsableCustomProviderApiKey", () => {
   it("returns literal custom provider keys", () => {
     const resolved = resolveUsableCustomProviderApiKey({

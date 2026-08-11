@@ -136,6 +136,22 @@ const BUILTIN_APIS: ReadonlyArray<readonly [Api, ProviderStreams]> = [
   ["pi-messages", piMessagesStreams],
 ];
 
+const BUILTIN_API_MAP = new Map<Api, ProviderStreams>(BUILTIN_APIS);
+
+/**
+ * Resolve only Easy's fixed Pi API adapters.
+ *
+ * The compatibility registry below is intentionally mutable so installed
+ * extensions can replace or add APIs for agent runs. Public raw inference must
+ * not inherit that authority, so it uses these original function references.
+ */
+export function getBuiltInApiProvider(
+  api: Api,
+): Pick<ProviderStreams, "stream" | "streamSimple"> | undefined {
+  const streams = BUILTIN_API_MAP.get(api);
+  return streams ? { stream: streams.stream, streamSimple: streams.streamSimple } : undefined;
+}
+
 export function registerBuiltInApiProviders(): void {
   for (const [api, streams] of BUILTIN_APIS) {
     if (!getApiProvider(api)) {

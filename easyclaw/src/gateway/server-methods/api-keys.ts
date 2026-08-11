@@ -1,9 +1,7 @@
-import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
-import { loadModelCatalog } from "../../agents/model-catalog.js";
-import { hasAuthForProvider } from "../../agents/tools/model-config.helpers.js";
 import { loadConfig } from "../../config/config.js";
 import { createApiKey, listApiKeys, revokeApiKey, type ApiKeyScope } from "../api-keys-store.js";
 import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyId } from "../protocol-proxy-endpoints.js";
+import { listProtocolProxyModels } from "../protocol-proxy-inference.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -21,6 +19,7 @@ export type EndpointDescriptor = {
   label: string;
   basePath: string;
   completionsPath: string;
+  responsesPath: string;
   modelsPath: string;
   scope: ApiKeyScope;
   enabled: boolean;
@@ -100,17 +99,7 @@ function parseCreateParams(
 async function countEndpointModels(): Promise<number> {
   try {
     const config = loadConfig();
-    const catalogue = await loadModelCatalog({ config });
-    const agentDir = resolveOpenClawAgentDir();
-    const authByProvider = new Map<string, boolean>();
-    return catalogue.filter((model) => {
-      let hasAuth = authByProvider.get(model.provider);
-      if (hasAuth === undefined) {
-        hasAuth = hasAuthForProvider({ provider: model.provider, agentDir });
-        authByProvider.set(model.provider, hasAuth);
-      }
-      return hasAuth;
-    }).length;
+    return (await listProtocolProxyModels(config)).length;
   } catch {
     return 0;
   }
@@ -180,6 +169,7 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
         label: endpoint.label,
         basePath: endpoint.basePath,
         completionsPath: endpoint.completionsPath,
+        responsesPath: endpoint.responsesPath,
         modelsPath: endpoint.modelsPath,
         scope: endpoint.scope,
         enabled,

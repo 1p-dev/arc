@@ -39,7 +39,12 @@ export async function authorizeGatewayBearerRequestOrReply(params: {
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
+  allowAuthModeNone?: boolean;
 }): Promise<boolean> {
+  if (params.auth.mode === "none" && params.allowAuthModeNone === false) {
+    sendGatewayAuthFailure(params.res, { ok: false, reason: "unauthorized" });
+    return false;
+  }
   const token = getBearerToken(params.req);
   const authResult = await authorizeHttpGatewayConnect({
     auth: params.auth,
@@ -64,6 +69,7 @@ export async function authorizeGatewayRouteBearerRequestOrReply(params: {
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
+  allowAuthModeNone?: boolean;
 }): Promise<GatewayRouteBearerAuthorization | undefined> {
   const token = getBearerToken(params.req);
   const localRuntimeAuthorization = authorizeLocalRuntimeGatewayHttpOperation({

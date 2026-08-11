@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
+import { createApiKey } from "./api-keys-store.js";
 import { buildAssistantDeltaResult } from "./test-helpers.agent-results.js";
 import { agentCommand, getFreePort, installGatewayTestHooks } from "./test-helpers.js";
 
@@ -200,6 +201,52 @@ describe("OpenResponses HTTP API (e2e)", () => {
     } finally {
       await disabledServer.close({ reason: "test done" });
     }
+  });
+
+  it("rejects direct inference when gateway auth mode is none", async () => {
+    const port = await getFreePort();
+    const { startGatewayServer } = await import("./server.js");
+    const server = await startGatewayServer(port, {
+      host: "127.0.0.1",
+      auth: { mode: "none" },
+      controlUiEnabled: false,
+      openResponsesEnabled: true,
+    });
+    try {
+      agentCommand.mockClear();
+      const headerCases: Array<Record<string, string>> = [
+        { "content-type": "application/json" },
+        { "content-type": "application/json", authorization: "Bearer arbitrary" },
+      ];
+      for (const headers of headerCases) {
+        const res = await fetch(`http://127.0.0.1:${port}/v1/responses`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ model: "openclaw", input: "hi" }),
+        });
+        expect(res.status).toBe(401);
+        await ensureResponseConsumed(res);
+      }
+      expect(agentCommand).not.toHaveBeenCalled();
+    } finally {
+      await server.close({ reason: "auth none inference test done" });
+    }
+  });
+
+  it("rejects scoped API keys on the direct owner-authority endpoint", async () => {
+    const { token } = createApiKey({ name: "direct-responses-boundary" });
+    agentCommand.mockClear();
+    const res = await fetch(`http://127.0.0.1:${enabledPort}/v1/responses`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ model: "openclaw", input: "hi" }),
+    });
+    expect(res.status).toBe(401);
+    await ensureResponseConsumed(res);
+    expect(agentCommand).not.toHaveBeenCalled();
   });
 
   it("handles OpenResponses request parsing and validation", async () => {

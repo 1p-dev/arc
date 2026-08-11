@@ -15,6 +15,8 @@ export type ProtocolProxyEndpoint = {
   basePath: string;
   /** Full path of the chat/messages completion route. */
   completionsPath: string;
+  /** Full path of the Responses route. */
+  responsesPath: string;
   /** Full path of the model-listing route. */
   modelsPath: string;
   /** API key scope (api-keys-store.ts) required to call this endpoint. */
@@ -27,6 +29,7 @@ export const PROTOCOL_PROXY_ENDPOINTS: readonly ProtocolProxyEndpoint[] = [
     label: "OpenAI-compatible",
     basePath: "/proxy/openai/v1",
     completionsPath: "/proxy/openai/v1/chat/completions",
+    responsesPath: "/proxy/openai/v1/responses",
     modelsPath: "/proxy/openai/v1/models",
     scope: "completions",
   },
@@ -38,4 +41,23 @@ export function protocolProxyEndpointById(id: ProtocolProxyId): ProtocolProxyEnd
     throw new Error(`unknown protocol proxy endpoint: ${id}`);
   }
   return found;
+}
+
+export function parseProtocolProxyModel(
+  value: string | undefined,
+): { provider: string; model: string } | undefined {
+  const requested = value?.trim();
+  if (!requested) {
+    return undefined;
+  }
+  const slash = requested.indexOf("/");
+  if (slash <= 0) {
+    return undefined;
+  }
+  const provider = requested.slice(0, slash).trim();
+  const model = requested.slice(slash + 1).trim();
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(provider) || !model || /\s/.test(model)) {
+    return undefined;
+  }
+  return { provider, model };
 }

@@ -9,35 +9,25 @@ import { Writable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedGatewayAuth } from "./auth.js";
 
-vi.mock("../agents/model-auth.js", () => ({
-  resolveApiKeyForProvider: vi.fn(),
+const rawHandlers = vi.hoisted(() => ({
+  chat: vi.fn(),
+  models: vi.fn(),
+  responses: vi.fn(),
 }));
 
-vi.mock("../agents/model-catalog.js", () => ({
-  loadModelCatalog: vi.fn(),
-}));
-
-vi.mock("../agents/tools/model-config.helpers.js", () => ({
-  hasAuthForProvider: vi.fn(),
-}));
-
-vi.mock("../commands/agent.js", () => ({
-  agentCommandFromIngress: vi.fn(),
+vi.mock("./protocol-proxy-openai.js", () => ({
+  handleProtocolProxyChatRequest: rawHandlers.chat,
+  handleProtocolProxyModelsRequest: rawHandlers.models,
+  handleProtocolProxyResponsesRequest: rawHandlers.responses,
 }));
 
 type ProxyModule = typeof import("./protocol-proxy-http.js");
 type ApiKeysStoreModule = typeof import("./api-keys-store.js");
 type EasyDbModule = typeof import("../easy-db/database.js");
-type AgentCommandModule = typeof import("../commands/agent.js");
-type ModelCatalogModule = typeof import("../agents/model-catalog.js");
-type ModelConfigHelpersModule = typeof import("../agents/tools/model-config.helpers.js");
 
 let proxy: ProxyModule;
 let apiKeys: ApiKeysStoreModule; // secret-scan-ok
 let easyDb: EasyDbModule;
-let agentCommand: AgentCommandModule;
-let modelCatalog: ModelCatalogModule;
-let modelConfigHelpers: ModelConfigHelpersModule;
 let directory = "";
 
 const gatewayAuth: ResolvedGatewayAuth = {
@@ -52,26 +42,23 @@ beforeAll(async () => {
   easyDb = await import("../easy-db/database.js");
   easyDb.setEasyDbPathForTests(join(directory, "easy.db"));
   apiKeys = await import("./api-keys-store.js");
-  agentCommand = await import("../commands/agent.js");
-  modelCatalog = await import("../agents/model-catalog.js");
-  modelConfigHelpers = await import("../agents/tools/model-config.helpers.js");
   proxy = await import("./protocol-proxy-http.js");
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(agentCommand.agentCommandFromIngress).mockResolvedValue({
-    payloads: [{ text: "ok" }],
-    meta: { agentMeta: { usage: { input: 1, output: 1, total: 2 } } },
-  } as never);
-  vi.mocked(modelCatalog.loadModelCatalog).mockResolvedValue([
-    { provider: "openai-codex", id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
-    { provider: "anthropic", id: "claude-opus-4-8", name: "Claude Opus 4.8" },
-    { provider: "custom", id: "team/model", name: "Team Model" },
-  ]);
-  vi.mocked(modelConfigHelpers.hasAuthForProvider).mockImplementation(
-    ({ provider }) => provider !== "custom",
-  );
+  for (const handler of [rawHandlers.chat, rawHandlers.models, rawHandlers.responses]) {
+    handler.mockImplementation((_req: unknown, res: ServerResponse) => {
+      res.statusCode = 200;
+      res.end();
+      return Promise.resolve();
+    });
+  }
+  rawHandlers.models.mockImplementation((res: ServerResponse) => {
+    res.statusCode = 200;
+    res.end();
+    return Promise.resolve();
+  });
 });
 
 afterAll(() => {
@@ -139,76 +126,159 @@ async function runRequest(params: {
   url: string;
   headers?: Record<string, string>;
   body?: unknown;
+  auth?: ResolvedGatewayAuth;
+  maxBodyBytes?: number;
 }) {
   const req = makeReq(params);
   const res = makeRes();
-  const claimed = await proxy.handleProtocolProxyHttpRequest(req, res, { auth: gatewayAuth });
+  const claimed = await proxy.handleProtocolProxyHttpRequest(req, res, {
+    auth: params.auth ?? gatewayAuth,
+    config: params.maxBodyBytes === undefined ? undefined : { maxBodyBytes: params.maxBodyBytes },
+  });
   if (res.writableEnded) {
     await res.settled;
   }
-  return { claimed, res };
+  return { claimed, req, res };
 }
 
-describe("generic scoped completion endpoint", () => {
-  it("does not claim the removed Anthropic-native route", async () => {
-    const { claimed } = await runRequest({ method: "GET", url: "/proxy/anthropic/v1/models" });
-    expect(claimed).toBe(false);
-  });
-
-  it("rejects an invalid scoped key with an OpenAI-shaped error", async () => {
-    const { res } = await runRequest({
-      url: "/proxy/openai/v1/chat/completions",
-      headers: { authorization: "Bearer ek_invalid" },
-      body: { model: "openai-codex/gpt-5.6-sol", messages: [] },
-    });
-    expect(res.statusCode).toBe(401);
-    expect(JSON.parse(res.bodyText())).toMatchObject({
-      error: { type: "invalid_request_error" },
-    });
-  });
-
-  it("decodes provider/model and delegates execution to Pi", async () => {
-    const { record, token } = apiKeys.createApiKey({ name: "test" });
-    const { res } = await runRequest({
-      url: "/proxy/openai/v1/chat/completions",
-      headers: { authorization: `Bearer ${token}` },
-      body: {
-        model: "openai-codex/gpt-5.6-sol",
-        messages: [{ role: "user", content: "hi" }],
-        tools: [{ type: "function", function: { name: "read", parameters: {} } }],
-      },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(agentCommand.agentCommandFromIngress).toHaveBeenCalledWith(
-      expect.objectContaining({
-        provider: "openai-codex",
-        model: "gpt-5.6-sol",
-        senderIsOwner: false,
-        allowCatalogModelOverride: true,
-        clientTools: [
-          expect.objectContaining({ function: expect.objectContaining({ name: "read" }) }),
-        ],
-      }),
-      expect.anything(),
-      expect.anything(),
+describe("scoped raw inference endpoint", () => {
+  it("claims only the OpenAI proxy namespace", async () => {
+    expect((await runRequest({ method: "GET", url: "/proxy/anthropic/v1/models" })).claimed).toBe(
+      false,
     );
-    expect(JSON.parse(res.bodyText())).toMatchObject({ model: "openai-codex/gpt-5.6-sol" });
-    expect(apiKeys.listApiKeys().find((entry) => entry.id === record.id)?.useCount).toBe(1);
+    expect((await runRequest({ method: "GET", url: "/v1/models" })).claimed).toBe(false);
   });
 
-  it("lists qualified models from the shared runtime catalogue", async () => {
-    const { token } = apiKeys.createApiKey({ name: "models" });
-    const { res } = await runRequest({
+  it("requires a scoped key independently of gateway auth mode", async () => {
+    for (const auth of [gatewayAuth, { mode: "none", allowTailscale: false } as const]) {
+      for (const headers of [
+        undefined,
+        { authorization: "Bearer gw-secret" },
+        { authorization: "Bearer arbitrary" },
+      ]) {
+        const { res } = await runRequest({
+          method: "GET",
+          url: "/proxy/openai/v1/models",
+          headers,
+          auth,
+        });
+        expect(res.statusCode).toBe(401);
+      }
+    }
+    expect(rawHandlers.models).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid, revoked, expired, and wrong-scope scoped keys", async () => {
+    const revoked = apiKeys.createApiKey({ name: "revoked" });
+    apiKeys.revokeApiKey(revoked.record.id);
+    const expired = apiKeys.createApiKey({ name: "expired", expiresAt: Date.now() - 1 });
+    const wrongScope = apiKeys.createApiKey({ name: "history", scopes: ["history.read"] });
+
+    for (const token of ["ek_invalid", revoked.token, expired.token, wrongScope.token]) {
+      const { res } = await runRequest({
+        method: "GET",
+        url: "/proxy/openai/v1/models",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(res.statusCode).toBe(401);
+      expect(JSON.parse(res.bodyText())).toMatchObject({
+        error: { type: "invalid_request_error" },
+      });
+    }
+    expect(rawHandlers.models).not.toHaveBeenCalled();
+  });
+
+  it("accepts scoped keys through bearer and x-api-key and meters once", async () => {
+    for (const headerName of ["authorization", "x-api-key"] as const) {
+      const { record, token } = apiKeys.createApiKey({ name: headerName });
+      const value = headerName === "authorization" ? `Bearer ${token}` : token;
+      const { res } = await runRequest({
+        method: "GET",
+        url: "/proxy/openai/v1/models",
+        headers: { [headerName]: value },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(apiKeys.listApiKeys().find((entry) => entry.id === record.id)?.useCount).toBe(1);
+    }
+    expect(rawHandlers.models).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects all internal routing headers before raw dispatch", async () => {
+    const { token } = apiKeys.createApiKey({ name: "routing" });
+    for (const header of [
+      "x-easy-agent-id",
+      "x-easy-session-key",
+      "x-easy-routing-surface",
+      "x-openclaw-agent-id",
+      "x-openclaw-session-key",
+      "x-openclaw-transport",
+    ]) {
+      const { res } = await runRequest({
+        url: "/proxy/openai/v1/chat/completions",
+        headers: { authorization: `Bearer ${token}`, [header]: "main" },
+        body: { model: "provider/model", messages: [{ role: "user", content: "hi" }] },
+      });
+      expect(res.statusCode).toBe(400);
+    }
+    expect(rawHandlers.chat).not.toHaveBeenCalled();
+  });
+
+  it("dispatches Chat, Responses, and models only to raw handlers", async () => {
+    const { token } = apiKeys.createApiKey({ name: "routes" });
+    const headers = { authorization: `Bearer ${token}` };
+    const chat = await runRequest({
+      url: "/proxy/openai/v1/chat/completions",
+      headers,
+      body: { model: "provider/model", messages: [{ role: "user", content: "hi" }] },
+      maxBodyBytes: 321,
+    });
+    const responses = await runRequest({
+      url: "/proxy/openai/v1/responses",
+      headers,
+      body: { model: "provider/model", input: "hi" },
+      maxBodyBytes: 654,
+    });
+    const models = await runRequest({
       method: "GET",
       url: "/proxy/openai/v1/models",
-      headers: { authorization: `Bearer ${token}` },
+      headers,
     });
-    expect(res.statusCode).toBe(200);
-    const body = JSON.parse(res.bodyText()) as { data: Array<{ id: string }> };
-    expect(body.data.map((entry) => entry.id)).toEqual([
-      "openai-codex/gpt-5.6-sol",
-      "anthropic/claude-opus-4-8",
-    ]);
-    expect(modelCatalog.loadModelCatalog).toHaveBeenCalledTimes(1);
+
+    expect(chat.res.statusCode).toBe(200);
+    expect(responses.res.statusCode).toBe(200);
+    expect(models.res.statusCode).toBe(200);
+    expect(rawHandlers.chat).toHaveBeenCalledWith(
+      chat.req,
+      chat.res,
+      expect.objectContaining({ maxBodyBytes: 321 }),
+    );
+    expect(rawHandlers.responses).toHaveBeenCalledWith(
+      responses.req,
+      responses.res,
+      expect.objectContaining({ maxBodyBytes: 654 }),
+    );
+    expect(rawHandlers.models).toHaveBeenCalledWith(models.res, { cfg: undefined });
+  });
+
+  it("returns route-local 404 and 405 errors without dispatch", async () => {
+    const { token } = apiKeys.createApiKey({ name: "methods" });
+    const headers = { authorization: `Bearer ${token}` };
+    const unknown = await runRequest({
+      method: "GET",
+      url: "/proxy/openai/v1/unknown",
+      headers,
+    });
+    const wrongMethod = await runRequest({
+      method: "GET",
+      url: "/proxy/openai/v1/responses",
+      headers,
+    });
+
+    expect(unknown.res.statusCode).toBe(404);
+    expect(wrongMethod.res.statusCode).toBe(405);
+    expect(wrongMethod.res.getHeader("allow")).toBe("POST");
+    expect(rawHandlers.chat).not.toHaveBeenCalled();
+    expect(rawHandlers.responses).not.toHaveBeenCalled();
+    expect(rawHandlers.models).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,720 @@
+import { IncomingMessage, type ServerResponse } from "node:http";
+import { Socket } from "node:net";
+import { Writable } from "node:stream";
+import type {
+  AssistantMessage,
+  AssistantMessageEvent,
+  AssistantMessageEventStream,
+  Context,
+  Model,
+} from "@earendil-works/pi-ai";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const inference = vi.hoisted(() => ({
+  list: vi.fn(),
+  resolve: vi.fn(),
+  run: vi.fn(),
+}));
+const logger = vi.hoisted(() => ({
+  debug: vi.fn(),
+  warn: vi.fn(),
+}));
+
+vi.mock("./protocol-proxy-inference.js", () => ({
+  listProtocolProxyModels: inference.list,
+  resolveProtocolProxyModel: inference.resolve,
+  runProtocolProxyModel: inference.run,
+}));
+
+vi.mock("../logging/subsystem.js", () => ({
+  createSubsystemLogger: () => logger,
+}));
+
+const rawModel: Model<"openai-completions"> = {
+  provider: "test-provider",
+  id: "test-model",
+  name: "Test Model",
+  api: "openai-completions",
+  baseUrl: "https://provider.example/v1",
+  reasoning: false,
+  input: ["text", "image"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 128_000,
+  maxTokens: 8_192,
+};
+
+const resolved = {
+  id: "test-provider/test-model",
+  model: rawModel,
+  apiKey: "provider-secret", // secret-scan-ok: test fixture
+  stream: vi.fn(),
+};
+
+function assistant(
+  content: AssistantMessage["content"] = [{ type: "text", text: "raw answer" }],
+): AssistantMessage {
+  return {
+    role: "assistant",
+    content,
+    api: rawModel.api,
+    provider: rawModel.provider,
+    model: rawModel.id,
+    stopReason: content.some((part) => part.type === "toolCall") ? "toolUse" : "stop",
+    timestamp: 2,
+    usage: {
+      input: 4,
+      output: 3,
+      cacheRead: 1,
+      cacheWrite: 2,
+      totalTokens: 10,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  };
+}
+
+function eventStream(params: {
+  result?: AssistantMessage;
+  events?: AssistantMessageEvent[];
+  error?: Error;
+}): AssistantMessageEventStream {
+  return {
+    result: async () => {
+      if (params.error) {
+        throw params.error;
+      }
+      return params.result ?? assistant();
+    },
+    async *[Symbol.asyncIterator]() {
+      for (const event of params.events ?? []) {
+        yield event;
+      }
+    },
+  } as unknown as AssistantMessageEventStream;
+}
+
+function makeReq(body: unknown): IncomingMessage {
+  const req = new IncomingMessage(new Socket());
+  req.method = "POST";
+  req.headers = { "content-type": "application/json" };
+  req.push(JSON.stringify(body));
+  // A real HTTP parser marks a fully received request complete before the
+  // endpoint starts model resolution. The synthetic IncomingMessage does not.
+  req.complete = true;
+  req.push(null);
+  return req;
+}
+
+type FakeServerResponse = ServerResponse & {
+  headerMap: Map<string, string | number | string[]>;
+  bodyText: () => string;
+  settled: Promise<void>;
+};
+
+function makeRes(): FakeServerResponse {
+  const chunks: Buffer[] = [];
+  const headerMap = new Map<string, string | number | string[]>();
+  let headersSent = false;
+  let resolveFinished!: () => void;
+  const settled = new Promise<void>((resolve) => {
+    resolveFinished = resolve;
+  });
+  const writable = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      callback();
+    },
+  });
+  writable.once("finish", resolveFinished);
+  const res = writable as unknown as FakeServerResponse;
+  res.statusCode = 200;
+  res.headerMap = headerMap;
+  res.settled = settled;
+  res.setHeader = ((name: string, value: number | string | readonly string[]) => {
+    headerMap.set(name.toLowerCase(), value as string | number | string[]);
+    return res;
+  }) as unknown as FakeServerResponse["setHeader"];
+  res.getHeader = (name: string) => headerMap.get(name.toLowerCase());
+  Object.defineProperty(res, "headersSent", { get: () => headersSent });
+  res.flushHeaders = () => {
+    headersSent = true;
+  };
+  res.bodyText = () => Buffer.concat(chunks).toString("utf8");
+  return res;
+}
+
+async function runChat(body: unknown, maxBodyBytes?: number) {
+  const { handleProtocolProxyChatRequest } = await import("./protocol-proxy-openai.js");
+  const req = makeReq(body);
+  const res = makeRes();
+  await handleProtocolProxyChatRequest(req, res, { maxBodyBytes });
+  if (res.writableEnded) {
+    await res.settled;
+  }
+  return { req, res };
+}
+
+async function runResponses(body: unknown) {
+  const { handleProtocolProxyResponsesRequest } = await import("./protocol-proxy-openai.js");
+  const req = makeReq(body);
+  const res = makeRes();
+  await handleProtocolProxyResponsesRequest(req, res, {});
+  if (res.writableEnded) {
+    await res.settled;
+  }
+  return { req, res };
+}
+
+function parseSseData(body: string): Array<Record<string, unknown>> {
+  return body
+    .split("\n")
+    .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+    .map((line) => JSON.parse(line.slice("data: ".length)) as Record<string, unknown>);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  inference.resolve.mockResolvedValue(resolved);
+  inference.list.mockResolvedValue([resolved]);
+  inference.run.mockReturnValue(eventStream({ result: assistant() }));
+});
+
+describe("raw OpenAI protocol translation", () => {
+  it("serves Fold's non-streaming Chat shape without any Easy context", async () => {
+    const { res } = await runChat({
+      model: resolved.id,
+      messages: [{ role: "user", content: "fold-marker" }],
+      max_tokens: 120,
+      temperature: 0.3,
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.bodyText())).toMatchObject({
+      model: resolved.id,
+      choices: [{ message: { role: "assistant", content: "raw answer" } }],
+      usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+    });
+    const call = inference.run.mock.calls[0]?.[0] as {
+      context: Context;
+      options: Record<string, unknown>;
+    };
+    expect(call.context).toEqual({
+      messages: [{ role: "user", content: "fold-marker", timestamp: expect.any(Number) }],
+    });
+    expect(call.options).toMatchObject({ maxTokens: 120, temperature: 0.3, maxRetries: 0 });
+    expect(JSON.stringify(call.context)).not.toMatch(
+      /workspace|AGENTS\.md|EasyClaw|owner|session|plugin/i,
+    );
+  });
+
+  it("passes caller tool schemas only and returns every tool call unexecuted", async () => {
+    inference.run.mockReturnValue(
+      eventStream({
+        result: assistant([
+          { type: "text", text: "calling" },
+          { type: "toolCall", id: "call_1", name: "lookup", arguments: { q: "a" } },
+          { type: "toolCall", id: "call_2", name: "lookup", arguments: { q: "b" } },
+        ]),
+      }),
+    );
+    const { res } = await runChat({
+      model: resolved.id,
+      messages: [
+        { role: "system", content: "caller-system-only" },
+        { role: "user", content: "search twice" },
+      ],
+      tools: [
+        {
+          type: "function",
+          function: { name: "lookup", description: "Lookup", parameters: {} },
+        },
+      ],
+      tool_choice: "required",
+    });
+
+    const call = inference.run.mock.calls[0]?.[0] as {
+      context: Context;
+      options: Record<string, unknown>;
+    };
+    expect(call.context.systemPrompt).toBe("caller-system-only");
+    expect(call.context.tools).toEqual([
+      {
+        name: "lookup",
+        description: "Lookup",
+        parameters: { type: "object", properties: {} },
+      },
+    ]);
+    expect(call.context.tools?.[0]).not.toHaveProperty("execute");
+    expect(call.options.toolChoice).toBe("required");
+    const body = JSON.parse(res.bodyText()) as {
+      choices: Array<{ message: { tool_calls: unknown[] }; finish_reason: string }>;
+    };
+    expect(body.choices[0]?.message.tool_calls).toHaveLength(2);
+    expect(body.choices[0]?.finish_reason).toBe("tool_calls");
+  });
+
+  it("rejects remote Chat images before provider dispatch", async () => {
+    const { res } = await runChat({
+      model: resolved.id,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "inspect" },
+            { type: "image_url", image_url: { url: "https://internal.example/secret.png" } },
+          ],
+        },
+      ],
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.bodyText())).toMatchObject({
+      error: { message: "Remote image URLs are not accepted." },
+    });
+    expect(inference.run).not.toHaveBeenCalled();
+  });
+
+  it("accepts a bounded inline image and preserves it as caller input", async () => {
+    const data = Buffer.from("image bytes").toString("base64");
+    const { res } = await runChat({
+      model: resolved.id,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "inspect" },
+            { type: "image_url", image_url: { url: `data:image/png;base64,${data}` } },
+          ],
+        },
+      ],
+    });
+
+    expect(res.statusCode).toBe(200);
+    const call = inference.run.mock.calls[0]?.[0] as { context: Context };
+    expect(call.context.messages[0]).toMatchObject({
+      role: "user",
+      content: [
+        { type: "text", text: "inspect" },
+        { type: "image", data, mimeType: "image/png" },
+      ],
+    });
+  });
+
+  it("keeps Responses stateless and rejects URL/file references", async () => {
+    for (const body of [
+      { model: resolved.id, input: "next", previous_response_id: "resp_previous" },
+      { model: resolved.id, input: "store", store: true },
+      {
+        model: resolved.id,
+        input: [{ type: "item_reference", id: "item_previous" }],
+      },
+      {
+        model: resolved.id,
+        input: [
+          {
+            type: "message",
+            role: "user",
+            content: [
+              {
+                type: "input_image",
+                source: { type: "url", url: "https://internal.example/image.png" },
+              },
+            ],
+          },
+        ],
+      },
+      {
+        model: resolved.id,
+        input: [
+          {
+            type: "message",
+            role: "user",
+            content: [
+              {
+                type: "input_file",
+                source: { type: "url", url: "https://internal.example/file.txt" },
+              },
+            ],
+          },
+        ],
+      },
+    ]) {
+      inference.run.mockClear();
+      const { res } = await runResponses(body);
+      expect(res.statusCode).toBe(400);
+      expect(inference.run).not.toHaveBeenCalled();
+    }
+  });
+
+  it("serves a stateless non-streaming Responses result", async () => {
+    const { res } = await runResponses({
+      model: resolved.id,
+      instructions: "caller instruction",
+      input: "response-marker",
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.bodyText())).toMatchObject({
+      object: "response",
+      status: "completed",
+      model: resolved.id,
+      output: [
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "raw answer" }],
+        },
+      ],
+      usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 },
+    });
+    const call = inference.run.mock.calls[0]?.[0] as { context: Context };
+    expect(call.context).toEqual({
+      systemPrompt: "caller instruction",
+      messages: [{ role: "user", content: "response-marker", timestamp: expect.any(Number) }],
+    });
+  });
+
+  it("marks a truncated non-streaming Responses result incomplete", async () => {
+    const final = {
+      ...assistant([{ type: "text", text: "partial" }]),
+      stopReason: "length",
+    } satisfies AssistantMessage;
+    inference.run.mockReturnValue(eventStream({ result: final }));
+
+    const { res } = await runResponses({ model: resolved.id, input: "short limit" });
+
+    expect(JSON.parse(res.bodyText())).toMatchObject({
+      status: "incomplete",
+      incomplete_details: { reason: "max_output_tokens" },
+      output: [{ type: "message", status: "incomplete" }],
+    });
+  });
+
+  it("preserves function names across a Responses tool continuation", async () => {
+    const { res } = await runResponses({
+      model: resolved.id,
+      input: [
+        {
+          type: "function_call",
+          call_id: "call_lookup",
+          name: "lookup",
+          arguments: '{"q":"easy"}',
+        },
+        {
+          type: "function_call_output",
+          call_id: "call_lookup",
+          output: '{"result":"found"}',
+        },
+      ],
+    });
+
+    expect(res.statusCode).toBe(200);
+    const call = inference.run.mock.calls[0]?.[0] as { context: Context };
+    expect(call.context.messages).toEqual([
+      expect.objectContaining({
+        role: "assistant",
+        content: [
+          expect.objectContaining({
+            type: "toolCall",
+            id: "call_lookup",
+            name: "lookup",
+          }),
+        ],
+      }),
+      expect.objectContaining({
+        role: "toolResult",
+        toolCallId: "call_lookup",
+        toolName: "lookup",
+      }),
+    ]);
+  });
+
+  it("maps raw streaming text, tool calls, usage, and completion", async () => {
+    const final = assistant([
+      { type: "text", text: "hello" },
+      { type: "toolCall", id: "call_stream_1", name: "lookup", arguments: { q: "x" } },
+      { type: "toolCall", id: "call_stream_2", name: "lookup", arguments: { q: "y" } },
+    ]);
+    inference.run.mockReturnValue(
+      eventStream({
+        result: final,
+        events: [
+          { type: "text_delta", contentIndex: 0, delta: "hello", partial: final },
+          {
+            type: "toolcall_end",
+            contentIndex: 1,
+            toolCall: final.content[1] as Extract<
+              AssistantMessage["content"][number],
+              { type: "toolCall" }
+            >,
+            partial: final,
+          },
+          {
+            type: "toolcall_end",
+            contentIndex: 2,
+            toolCall: final.content[2] as Extract<
+              AssistantMessage["content"][number],
+              { type: "toolCall" }
+            >,
+            partial: final,
+          },
+          { type: "done", reason: "toolUse", message: final },
+        ],
+      }),
+    );
+    const { res } = await runChat({
+      model: resolved.id,
+      stream: true,
+      messages: [{ role: "user", content: "stream" }],
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.getHeader("content-type")).toContain("text/event-stream");
+    expect(res.bodyText()).toContain('"content":"hello"');
+    expect(res.bodyText()).toContain('"name":"lookup"');
+    expect(res.bodyText()).toContain('"finish_reason":"tool_calls"');
+    expect(res.bodyText()).toContain('"prompt_tokens":7');
+    expect(res.bodyText()).toContain("data: [DONE]");
+    const toolIndexes = parseSseData(res.bodyText()).flatMap((event) => {
+      const choices = event.choices as
+        | Array<{ delta?: { tool_calls?: Array<{ index: number }> } }>
+        | undefined;
+      return (
+        choices?.flatMap((choice) => choice.delta?.tool_calls?.map((call) => call.index) ?? []) ??
+        []
+      );
+    });
+    expect(toolIndexes).toEqual([0, 1]);
+  });
+
+  it("emits ordered Responses events when a tool call arrives before text", async () => {
+    const final = assistant([
+      { type: "toolCall", id: "call_first", name: "lookup", arguments: { q: "x" } },
+      { type: "text", text: "after tool" },
+    ]);
+    inference.run.mockReturnValue(
+      eventStream({
+        result: final,
+        events: [
+          {
+            type: "toolcall_end",
+            contentIndex: 0,
+            toolCall: final.content[0] as Extract<
+              AssistantMessage["content"][number],
+              { type: "toolCall" }
+            >,
+            partial: final,
+          },
+          { type: "text_delta", contentIndex: 1, delta: "after tool", partial: final },
+          { type: "done", reason: "toolUse", message: final },
+        ],
+      }),
+    );
+
+    const { res } = await runResponses({
+      model: resolved.id,
+      stream: true,
+      input: "stream response",
+    });
+
+    const events = parseSseData(res.bodyText());
+    expect(events.map((event) => event.sequence_number)).toEqual(
+      events.map((_event, index) => index + 1),
+    );
+    expect(
+      events
+        .filter((event) => event.type === "response.output_item.added")
+        .map((event) => event.output_index),
+    ).toEqual([0, 1]);
+    expect(
+      events.find(
+        (event) => event.type === "response.output_item.added" && event.output_index === 0,
+      ),
+    ).toMatchObject({ item: { type: "function_call", arguments: "" } });
+    expect(
+      events.find((event) => event.type === "response.function_call_arguments.done"),
+    ).toMatchObject({ output_index: 0, name: "lookup" });
+    const completed = events.find((event) => event.type === "response.completed") as {
+      response?: { output?: Array<{ type: string }> };
+    };
+    expect(completed.response?.output?.map((item) => item.type)).toEqual([
+      "function_call",
+      "message",
+    ]);
+  });
+
+  it("keeps one timestamp and emits response.incomplete at a streamed length limit", async () => {
+    const final = {
+      ...assistant([{ type: "text", text: "partial" }]),
+      stopReason: "length",
+    } satisfies AssistantMessage;
+    inference.run.mockReturnValue(
+      eventStream({
+        events: [
+          { type: "text_delta", contentIndex: 0, delta: "partial", partial: final },
+          { type: "done", reason: "length", message: final },
+        ],
+      }),
+    );
+    let now = 1_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => (now += 1_000));
+
+    const { res } = await runResponses({
+      model: resolved.id,
+      stream: true,
+      input: "short stream limit",
+    }).finally(() => nowSpy.mockRestore());
+
+    const events = parseSseData(res.bodyText());
+    const created = events.find((event) => event.type === "response.created") as {
+      response?: { created_at?: number };
+    };
+    const incomplete = events.find((event) => event.type === "response.incomplete") as {
+      response?: {
+        created_at?: number;
+        status?: string;
+        incomplete_details?: { reason?: string };
+        output?: Array<{ status?: string }>;
+      };
+    };
+    expect(events.some((event) => event.type === "response.completed")).toBe(false);
+    expect(incomplete.response).toMatchObject({
+      created_at: created.response?.created_at,
+      status: "incomplete",
+      incomplete_details: { reason: "max_output_tokens" },
+      output: [{ status: "incomplete" }],
+    });
+  });
+
+  it("keeps one response identity across a streamed failure", async () => {
+    const failedMessage = {
+      ...assistant(),
+      stopReason: "error",
+      errorMessage: "private upstream detail",
+    } satisfies AssistantMessage;
+    inference.run.mockReturnValue(
+      eventStream({
+        events: [{ type: "error", reason: "error", error: failedMessage }],
+      }),
+    );
+
+    const { res } = await runResponses({
+      model: resolved.id,
+      stream: true,
+      input: "fail",
+    });
+    const events = parseSseData(res.bodyText());
+    const created = events.find((event) => event.type === "response.created") as {
+      response?: { id?: string };
+    };
+    const failed = events.find((event) => event.type === "response.failed") as {
+      response?: { id?: string; error?: { message?: string } };
+    };
+    expect(failed.response?.id).toBe(created.response?.id);
+    expect(failed.response?.error?.message).toBe("Upstream inference failed.");
+    expect(res.bodyText()).not.toContain("private upstream detail");
+  });
+
+  it("rejects Azure Responses tool choice instead of silently ignoring it", async () => {
+    const azureResolved = {
+      ...resolved,
+      id: "azure/test-model",
+      model: {
+        ...rawModel,
+        provider: "azure",
+        api: "azure-openai-responses",
+      } as Model<"azure-openai-responses">,
+    };
+    inference.resolve.mockResolvedValueOnce(azureResolved);
+
+    const { res } = await runChat({
+      model: azureResolved.id,
+      messages: [{ role: "user", content: "do not call" }],
+      tools: [{ type: "function", function: { name: "lookup", parameters: {} } }],
+      tool_choice: "none",
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.bodyText()).toContain("tool_choice");
+    expect(inference.run).not.toHaveBeenCalled();
+  });
+
+  it("does not start inference after the client aborts during model resolution", async () => {
+    let release!: (value: typeof resolved) => void;
+    inference.resolve.mockReturnValueOnce(
+      new Promise<typeof resolved>((resolvePromise) => {
+        release = resolvePromise;
+      }),
+    );
+    const { handleProtocolProxyChatRequest } = await import("./protocol-proxy-openai.js");
+    const req = makeReq({
+      model: resolved.id,
+      messages: [{ role: "user", content: "abort" }],
+    });
+    const res = makeRes();
+    const pending = handleProtocolProxyChatRequest(req, res, {});
+    await vi.waitFor(() => expect(inference.resolve).toHaveBeenCalled());
+
+    req.emit("aborted");
+    release(resolved);
+    await pending;
+
+    expect(inference.run).not.toHaveBeenCalled();
+  });
+
+  it("sanitizes model and provider failures", async () => {
+    inference.resolve.mockResolvedValueOnce(undefined);
+    const unavailable = await runChat({
+      model: "private/missing",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(unavailable.res.statusCode).toBe(404);
+    expect(unavailable.res.bodyText()).not.toContain("/test/agent");
+
+    inference.resolve.mockResolvedValue(resolved);
+    inference.run.mockReturnValue(
+      eventStream({ error: new Error("secret provider detail /data/auth-profiles.json") }),
+    );
+    const failed = await runChat({
+      model: resolved.id,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(failed.res.statusCode).toBe(502);
+    expect(failed.res.bodyText()).toContain("Upstream inference failed.");
+    expect(failed.res.bodyText()).not.toContain("auth-profiles");
+    expect(failed.res.bodyText()).not.toContain("provider-secret");
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("auth-profiles");
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("provider-secret");
+  });
+
+  it("enforces the configured body limit before model resolution", async () => {
+    const { res } = await runChat(
+      {
+        model: resolved.id,
+        messages: [{ role: "user", content: "larger than limit" }],
+      },
+      8,
+    );
+    expect(res.statusCode).toBe(413);
+    expect(inference.resolve).not.toHaveBeenCalled();
+    expect(inference.run).not.toHaveBeenCalled();
+  });
+
+  it("lists exactly the raw callable model ids", async () => {
+    const { handleProtocolProxyModelsRequest } = await import("./protocol-proxy-openai.js");
+    const res = makeRes();
+    await handleProtocolProxyModelsRequest(res, {});
+    await res.settled;
+
+    expect(JSON.parse(res.bodyText())).toEqual({
+      object: "list",
+      data: [
+        {
+          id: resolved.id,
+          object: "model",
+          created: 0,
+          owned_by: rawModel.provider,
+        },
+      ],
+    });
+  });
+});

@@ -45,6 +45,15 @@ const AWS_BEARER_ENV = "AWS_BEARER_TOKEN_BEDROCK";
 const AWS_ACCESS_KEY_ENV = "AWS_ACCESS_KEY_ID";
 const AWS_SECRET_KEY_ENV = "AWS_SECRET_ACCESS_KEY";
 const AWS_PROFILE_ENV = "AWS_PROFILE";
+
+function resolveEnvCredentialMode(source: string): "api-key" | "oauth" | "token" {
+  const upper = source.toUpperCase();
+  if (upper.includes("OAUTH_TOKEN")) {
+    return "oauth";
+  }
+  return upper.includes("TOKEN") ? "token" : "api-key";
+}
+
 function resolveProviderConfig(
   cfg: OpenClawConfig | undefined,
   provider: string,
@@ -377,6 +386,10 @@ export async function resolveApiKeyForProvider(params: {
   preferredProfile?: string;
   store?: AuthProfileStore;
   agentDir?: string;
+  /** Skip extension-owned diagnostics for hard runtime trust boundaries. */
+  allowProviderPlugins?: boolean;
+  /** Resolve only actual API-key credentials; never OAuth, tokens, ambient auth, or markers. */
+  apiKeyOnly?: boolean;
 }): Promise<ResolvedProviderAuth> {
   const { provider, cfg, profileId, preferredProfile } = params;
   if (provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
@@ -388,8 +401,15 @@ export async function resolveApiKeyForProvider(params: {
   }
   const store = params.store ?? ensureAuthProfileStore(params.agentDir);
   const vaultCutover = hasVaultCutoverForProvider(store, provider);
+  const authOverride = resolveProviderAuthOverride(cfg, provider);
+  if (params.apiKeyOnly && authOverride !== undefined && authOverride !== "api-key") {
+    throw new Error(`Provider "${provider}" does not use an API-key credential.`);
+  }
 
   if (profileId) {
+    if (params.apiKeyOnly && store.profiles[profileId]?.type !== "api_key") {
+      throw new Error(`Profile "${profileId}" is not an API-key credential.`);
+    }
     const resolved = await resolveApiKeyForProfile({
       cfg,
       store,
@@ -409,7 +429,6 @@ export async function resolveApiKeyForProvider(params: {
     };
   }
 
-  const authOverride = resolveProviderAuthOverride(cfg, provider);
   if (authOverride === "aws-sdk") {
     return resolveAwsSdkAuthInfo();
   }
@@ -421,6 +440,9 @@ export async function resolveApiKeyForProvider(params: {
     preferredProfile,
   });
   for (const candidate of order) {
+    if (params.apiKeyOnly && store.profiles[candidate]?.type !== "api_key") {
+      continue;
+    }
     try {
       const resolved = await resolveApiKeyForProfile({
         cfg,
@@ -445,26 +467,35 @@ export async function resolveApiKeyForProvider(params: {
 
   if (!vaultCutover) {
     const envResolved = resolveEnvApiKey(provider);
-    if (envResolved) {
+    if (
+      envResolved &&
+      (!params.apiKeyOnly || resolveEnvCredentialMode(envResolved.source) === "api-key") &&
+      (!params.apiKeyOnly || !isNonSecretApiKeyMarker(envResolved.apiKey))
+    ) {
       return {
         apiKey: envResolved.apiKey, // secret-scan-ok
         source: envResolved.source,
-        mode: envResolved.source.includes("OAUTH_TOKEN") ? "oauth" : "api-key",
+        mode: resolveEnvCredentialMode(envResolved.source),
       };
     }
 
     const customKey = resolveUsableCustomProviderApiKey({ cfg, provider });
-    if (customKey) {
+    if (
+      customKey &&
+      (!params.apiKeyOnly || resolveEnvCredentialMode(customKey.source) === "api-key")
+    ) {
       return { apiKey: customKey.apiKey, source: customKey.source, mode: "api-key" }; // secret-scan-ok
     }
 
-    const syntheticLocalAuth = resolveSyntheticLocalProviderAuth({ cfg, provider });
+    const syntheticLocalAuth = params.apiKeyOnly
+      ? null
+      : resolveSyntheticLocalProviderAuth({ cfg, provider });
     if (syntheticLocalAuth) {
       return syntheticLocalAuth;
     }
 
     const normalized = normalizeProviderId(provider);
-    if (authOverride === undefined && normalized === "amazon-bedrock") {
+    if (!params.apiKeyOnly && authOverride === undefined && normalized === "amazon-bedrock") {
       return resolveAwsSdkAuthInfo();
     }
   }
@@ -494,29 +525,31 @@ export async function resolveApiKeyForProvider(params: {
     );
   }
 
-  const providerConfig = resolveProviderConfig(cfg, provider);
-  const hasInlineConfiguredModels =
-    Array.isArray(providerConfig?.models) && providerConfig.models.length > 0;
-  const owningPluginIds = !hasInlineConfiguredModels
-    ? resolveOwningPluginIdsForProvider({
+  if (params.allowProviderPlugins !== false) {
+    const providerConfig = resolveProviderConfig(cfg, provider);
+    const hasInlineConfiguredModels =
+      Array.isArray(providerConfig?.models) && providerConfig.models.length > 0;
+    const owningPluginIds = !hasInlineConfiguredModels
+      ? resolveOwningPluginIdsForProvider({
+          provider,
+          config: cfg,
+        })
+      : undefined;
+    if (owningPluginIds?.length) {
+      const pluginMissingAuthMessage = buildProviderMissingAuthMessageWithPlugin({
         provider,
         config: cfg,
-      })
-    : undefined;
-  if (owningPluginIds?.length) {
-    const pluginMissingAuthMessage = buildProviderMissingAuthMessageWithPlugin({
-      provider,
-      config: cfg,
-      context: {
-        config: cfg,
-        agentDir: params.agentDir,
-        env: process.env,
-        provider,
-        listProfileIds: (providerId) => listProfilesForProvider(store, providerId),
-      },
-    });
-    if (pluginMissingAuthMessage) {
-      throw new Error(pluginMissingAuthMessage);
+        context: {
+          config: cfg,
+          agentDir: params.agentDir,
+          env: process.env,
+          provider,
+          listProfileIds: (providerId) => listProfilesForProvider(store, providerId),
+        },
+      });
+      if (pluginMissingAuthMessage) {
+        throw new Error(pluginMissingAuthMessage);
+      }
     }
   }
 
@@ -553,8 +586,8 @@ export function resolveModelAuthMode(
   }
 
   const authOverride = resolveProviderAuthOverride(cfg, resolved);
-  if (authOverride === "aws-sdk") {
-    return "aws-sdk";
+  if (authOverride !== undefined) {
+    return authOverride;
   }
 
   const authStore = store ?? ensureAuthProfileStore();
@@ -588,7 +621,7 @@ export function resolveModelAuthMode(
 
   const envKey = resolveEnvApiKey(resolved);
   if (envKey?.apiKey) {
-    return envKey.source.includes("OAUTH_TOKEN") ? "oauth" : "api-key";
+    return resolveEnvCredentialMode(envKey.source);
   }
 
   if (hasUsableCustomProviderApiKey(cfg, resolved)) {
@@ -660,6 +693,8 @@ export async function getApiKeyForModel(params: {
   preferredProfile?: string;
   store?: AuthProfileStore;
   agentDir?: string;
+  allowProviderPlugins?: boolean;
+  apiKeyOnly?: boolean;
 }): Promise<ResolvedProviderAuth> {
   return resolveApiKeyForProvider({
     provider: params.model.provider,
@@ -668,6 +703,8 @@ export async function getApiKeyForModel(params: {
     preferredProfile: params.preferredProfile,
     store: params.store,
     agentDir: params.agentDir,
+    allowProviderPlugins: params.allowProviderPlugins,
+    apiKeyOnly: params.apiKeyOnly,
   });
 }
 

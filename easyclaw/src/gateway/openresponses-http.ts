@@ -432,6 +432,7 @@ export async function handleOpenResponsesHttpRequest(
     allowRealIpFallback: opts.allowRealIpFallback,
     rateLimiter: opts.rateLimiter,
     maxBodyBytes,
+    allowAuthModeNone: false,
   });
   if (handled === false) {
     return false;

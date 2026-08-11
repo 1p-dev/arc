@@ -7,6 +7,7 @@ import {
   resetGlobalHookRunner,
 } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
+import { createApiKey } from "./api-keys-store.js";
 import {
   clearLocalRuntimeGatewayCapabilitiesForTest,
   issueLocalRuntimeGatewayCapability,
@@ -101,6 +102,58 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
         openAiChatCompletionsEnabled: false,
       }),
     );
+  });
+
+  it("rejects direct inference when gateway auth mode is none", async () => {
+    const port = await getFreePort();
+    const server = await startGatewayServer(port, {
+      host: "127.0.0.1",
+      auth: { mode: "none" },
+      controlUiEnabled: false,
+      openAiChatCompletionsEnabled: true,
+    });
+    try {
+      agentCommand.mockClear();
+      const headerCases: Array<Record<string, string>> = [
+        { "content-type": "application/json" },
+        { "content-type": "application/json", authorization: "Bearer arbitrary" },
+      ];
+      for (const headers of headerCases) {
+        const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model: "openclaw",
+            messages: [{ role: "user", content: "hi" }],
+          }),
+        });
+        expect(res.status).toBe(401);
+        await res.text();
+      }
+      expect(agentCommand).not.toHaveBeenCalled();
+    } finally {
+      await server.close({ reason: "auth none inference test done" });
+    }
+  });
+
+  it("rejects scoped API keys on the direct owner-authority endpoint", async () => {
+    const { token } = createApiKey({ name: "direct-chat-boundary" });
+    agentCommand.mockClear();
+    const res = await fetch(`http://127.0.0.1:${enabledPort}/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        "x-easy-agent-id": "main",
+      },
+      body: JSON.stringify({
+        model: "openclaw",
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    });
+    expect(res.status).toBe(401);
+    await res.text();
+    expect(agentCommand).not.toHaveBeenCalled();
   });
 
   it("handles request validation and routing", async () => {

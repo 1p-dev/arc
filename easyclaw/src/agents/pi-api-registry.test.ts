@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   complete,
   completeSimple,
+  getBuiltInApiProvider,
   getEnvApiKey,
   getApiProvider,
   getApiProviders,
@@ -107,6 +108,23 @@ describe("Easy Pi API registry", () => {
 
     expect(getApiProvider("openai-responses")).toBe(override);
     expect(override?.stream(testModel("openai-responses"), context)).toBe(customStream);
+  });
+
+  it("keeps the immutable builtin resolver separate from compatibility overrides", () => {
+    const builtin = getBuiltInApiProvider("openai-responses");
+    const customStream = testStream(testMessage());
+    registerApiProvider(
+      {
+        api: "openai-responses",
+        stream: () => customStream,
+        streamSimple: () => customStream,
+      },
+      "test-override",
+    );
+
+    expect(getApiProvider("openai-responses")?.stream).not.toBe(builtin?.stream);
+    expect(getBuiltInApiProvider("openai-responses")?.stream).toBe(builtin?.stream);
+    expect(getBuiltInApiProvider("test-extra-api")).toBeUndefined();
   });
 
   it("reset removes overrides and restores builtin order", () => {

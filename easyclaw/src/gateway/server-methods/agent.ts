@@ -6,6 +6,7 @@ import {
   resolveIngressWorkspaceOverrideForSpawnedRun,
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
+import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { buildBareSessionResetPrompt } from "../../auto-reply/reply/session-reset-prompt.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
@@ -91,7 +92,6 @@ import {
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
-import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import {
   transcribeAudioAttachments,
   webchatTranscribableAttachments,
@@ -853,12 +853,11 @@ export const agentHandlers: GatewayRequestHandlers = {
       // Do NOT move this inheritance into `agentCommandFromIngress` alongside the
       // ownerAuthority stamp. It is safe HERE because this handler tags every
       // human/external caller with external_user provenance, so absent provenance
-      // reliably means a platform-internal re-entry. The OpenAI-compatible routes
-      // set no provenance at all, so the same rule there would let a scoped
-      // external `ek_` API key run (senderIsOwner: false, scopedExternalRequest)
-      // inherit owner-only tooling from a session the operator had driven. The
-      // stamp is shared because recording authority a run already had cannot
-      // escalate; granting it is what needs the trustworthy boundary.
+      // reliably means a platform-internal re-entry. Public scoped OpenAI routes
+      // bypass agents and sessions entirely; any future external ingress added
+      // here must carry explicit external_user provenance rather than inheriting
+      // this platform authority. The stamp is shared because recording authority
+      // a run already had cannot escalate; granting it needs the trustworthy boundary.
       if (
         !clientSenderIsOwner &&
         entry?.ownerAuthority === true &&

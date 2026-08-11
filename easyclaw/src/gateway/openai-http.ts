@@ -47,12 +47,6 @@ type OpenAiHttpOptions = {
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
-  /** Request authentication was completed by the scoped protocol proxy. */
-  preauthorized?: boolean;
-  /** Treat this as a raw client-tool proxy even without the legacy `proxy` model id. */
-  forceProxyMode?: boolean;
-  /** Apply the external scoped-endpoint authority boundary. */
-  scopedExternalRequest?: boolean;
 };
 
 // Map an HTTP status to the OpenAI-compatible error `type` string that
@@ -341,8 +335,6 @@ export function resolveOpenAiRequestExecutionContext(params: {
   user: string | undefined;
   clientTag: string;
   localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
-  forceProxyMode?: boolean;
-  scopedExternalRequest?: boolean;
 }): {
   model: string;
   proxyMode: boolean;
@@ -364,7 +356,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
   const qualifiedModel =
     qualifiedSlash > 0 ? params.requestedModel?.slice(qualifiedSlash + 1).trim() : undefined;
   const qualifiedOverride = Boolean(!legacyProxyModel && qualifiedProvider && qualifiedModel);
-  const requestedProxyMode = params.forceProxyMode === true || legacyProxyModel;
+  const requestedProxyMode = legacyProxyModel;
   const model =
     capability && !requestedProxyMode
       ? `agent:${capability.agentId}`
@@ -412,7 +404,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
     sessionKey: proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey,
     messageChannel: context.messageChannel,
     routingSurface: resolveRoutingSurface(params.req, params.clientTag),
-    senderIsOwner: params.scopedExternalRequest !== true,
+    senderIsOwner: true,
     allowModelOverride: true,
     provider: qualifiedOverride ? qualifiedProvider : undefined,
     modelOverride: qualifiedOverride ? qualifiedModel : undefined,
@@ -778,7 +770,7 @@ export async function handleOpenAiHttpRequest(
     allowRealIpFallback: opts.allowRealIpFallback,
     rateLimiter: opts.rateLimiter,
     maxBodyBytes: opts.maxBodyBytes ?? limits.maxBodyBytes,
-    preauthorized: opts.preauthorized,
+    allowAuthModeNone: false,
   });
   if (handled === false) {
     return false;
@@ -815,8 +807,6 @@ export async function handleOpenAiHttpRequest(
     user,
     clientTag,
     localRuntimeCapability: handled.localRuntimeCapability,
-    forceProxyMode: opts.forceProxyMode,
-    scopedExternalRequest: opts.scopedExternalRequest,
   });
 
   // Proxy mode: forward client tools, return raw tool_calls. Route through the

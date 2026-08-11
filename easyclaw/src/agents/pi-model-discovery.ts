@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+import type {
+  Api,
+  Credential,
+  CredentialInfo,
+  CredentialStore,
+  Provider,
+} from "@earendil-works/pi-ai";
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
@@ -105,6 +111,10 @@ export class DiscoveredModelRegistry extends ModelRegistry {
 
 export type DiscoverModelsOptions = {
   deferInitialRefresh?: boolean;
+  /** Override API lookup for callers that need an immutable transport surface. */
+  apiProviderResolver?: (api: Api) => Pick<Provider<Api>, "stream" | "streamSimple"> | undefined;
+  /** Disable extension/custom-provider background refresh at hard trust boundaries. */
+  refreshProviderDiscovery?: boolean;
 };
 
 const DEFER_MODEL_RUNTIME_BOOTSTRAP_ENV = "EASY_PI_DEFER_MODEL_RUNTIME_BOOTSTRAP";
@@ -372,7 +382,7 @@ export async function discoverModels(
     modelsPath: path.join(agentDir, "models.json"),
     allowModelNetwork: false,
     nativeProviders,
-    apiProviderResolver: getApiProvider,
+    apiProviderResolver: options.apiProviderResolver ?? getApiProvider,
     ...(deferInitialRefresh ? { deferInitialRefresh: true } : {}),
   });
   const registry = new DiscoveredModelRegistry(runtime, credentials);
@@ -406,7 +416,9 @@ export async function discoverModels(
     await runtime.finishBootstrap({ allowNetwork: false });
   }
   // Top up the discovery cache in the background when stale -- never blocks here.
-  maybeRefreshProviderDiscovery();
+  if (options.refreshProviderDiscovery !== false) {
+    maybeRefreshProviderDiscovery();
+  }
   return registry;
 }
 

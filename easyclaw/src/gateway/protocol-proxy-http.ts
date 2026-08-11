@@ -1,30 +1,23 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
-import { loadModelCatalog } from "../agents/model-catalog.js";
-import { hasAuthForProvider } from "../agents/tools/model-config.helpers.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { GatewayHttpProxyConfig } from "../config/types.gateway.js";
-import {
-  API_KEY_TOKEN_PREFIX,
-  resolveApiKeyByToken,
-  touchApiKeyUsage,
-  type ApiKeyRecord,
-} from "./api-keys-store.js";
-import { AUTH_RATE_LIMIT_SCOPE_API_KEY, type AuthRateLimiter } from "./auth-rate-limit.js";
+import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { sendJson } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
-import { resolveRequestClientIp } from "./net.js";
-import { handleOpenAiHttpRequest } from "./openai-http.js";
 import {
   PROTOCOL_PROXY_ENDPOINTS,
   type ProtocolProxyEndpoint,
 } from "./protocol-proxy-endpoints.js";
+import {
+  handleProtocolProxyChatRequest,
+  handleProtocolProxyModelsRequest,
+  handleProtocolProxyResponsesRequest,
+} from "./protocol-proxy-openai.js";
 
-// Scoped authentication and discovery wrapper around the shared Pi-backed
-// OpenAI-compatible completion engine. The public wire format is always
-// OpenAI-compatible; a qualified provider/model selects the runtime model and
-// Pi owns the provider's native transport behind that boundary.
+// Public raw-inference boundary. Scoped authentication stays here; model
+// transport is handled directly by immutable Pi adapters, never by an Easy
+// agent, session, workspace, plugin, router, or server-side tool loop.
 
 type ProtocolProxyHttpOptions = {
   auth: ResolvedGatewayAuth;
@@ -75,9 +68,7 @@ function sendProtocolError(
   });
 }
 
-type ProtocolProxyAuthorization =
-  | Readonly<{ kind: "api-key"; record: ApiKeyRecord }>
-  | Readonly<{ kind: "gateway" }>;
+type ProtocolProxyAuthorization = Readonly<{ apiKeyId: string }>;
 
 async function authorizeProtocolProxyRequestOrReply(params: {
   req: IncomingMessage;
@@ -91,28 +82,6 @@ async function authorizeProtocolProxyRequestOrReply(params: {
   const bearer = getBearerToken(req);
   const headerKey = getHeader(req, "x-api-key")?.trim();
   const presented = bearer ?? (headerKey || undefined);
-  const clientIp =
-    resolveRequestClientIp(req, params.trustedProxies, params.allowRealIpFallback === true) ??
-    req.socket?.remoteAddress;
-
-  if (presented?.startsWith(API_KEY_TOKEN_PREFIX)) {
-    const rlCheck = rateLimiter?.check(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
-    if (rlCheck && !rlCheck.allowed) {
-      sendProtocolError(res, 429, "Too many failed authentication attempts.", {
-        retryAfterMs: rlCheck.retryAfterMs,
-      });
-      return undefined;
-    }
-    const record = resolveApiKeyByToken(presented);
-    if (record && record.scopes.includes("completions")) {
-      rateLimiter?.reset(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
-      return { kind: "api-key", record };
-    }
-    rateLimiter?.recordFailure(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
-    sendProtocolError(res, 401, "Invalid or expired API key.");
-    return undefined;
-  }
-
   const authResult = await authorizeHttpGatewayConnect({
     auth: params.auth,
     connectAuth: presented ? { token: presented, password: presented } : null,
@@ -120,6 +89,8 @@ async function authorizeProtocolProxyRequestOrReply(params: {
     trustedProxies: params.trustedProxies,
     allowRealIpFallback: params.allowRealIpFallback,
     rateLimiter,
+    requiredApiKeyScope: "completions",
+    allowGatewayAuth: false,
   });
   if (!authResult.ok) {
     if (authResult.rateLimited) {
@@ -131,41 +102,11 @@ async function authorizeProtocolProxyRequestOrReply(params: {
     sendProtocolError(res, 401, "Unauthorized.");
     return undefined;
   }
-  return { kind: "gateway" };
-}
-
-function touchApiKeyUsageBestEffort(record: ApiKeyRecord): void {
-  try {
-    touchApiKeyUsage(record.id);
-  } catch {
-    // Metering must not fail a completion request.
+  if (authResult.method !== "api-key" || !authResult.apiKeyId) {
+    sendProtocolError(res, 401, "Unauthorized.");
+    return undefined;
   }
-}
-
-async function handleModelsRequest(params: {
-  res: ServerResponse;
-  cfg?: OpenClawConfig;
-}): Promise<void> {
-  const catalogue = await loadModelCatalog({ config: params.cfg });
-  const agentDir = resolveOpenClawAgentDir();
-  const authByProvider = new Map<string, boolean>();
-  const eligible = catalogue.filter((model) => {
-    let hasAuth = authByProvider.get(model.provider);
-    if (hasAuth === undefined) {
-      hasAuth = hasAuthForProvider({ provider: model.provider, agentDir });
-      authByProvider.set(model.provider, hasAuth);
-    }
-    return hasAuth;
-  });
-  sendJson(params.res, 200, {
-    object: "list",
-    data: eligible.map((model) => ({
-      id: `${model.provider}/${model.id}`,
-      object: "model",
-      created: model.releasedAt ? Math.max(0, Math.floor(Date.parse(model.releasedAt) / 1000)) : 0,
-      owned_by: model.provider,
-    })),
-  });
+  return { apiKeyId: authResult.apiKeyId };
 }
 
 export async function handleProtocolProxyHttpRequest(
@@ -182,13 +123,14 @@ export async function handleProtocolProxyHttpRequest(
   }
 
   const isCompletions = pathname === endpoint.completionsPath;
+  const isResponses = pathname === endpoint.responsesPath;
   const isModels = pathname === endpoint.modelsPath;
-  if (!isCompletions && !isModels) {
+  if (!isCompletions && !isResponses && !isModels) {
     sendProtocolError(res, 404, `Unknown ${endpoint.label} endpoint path "${pathname}".`);
     return true;
   }
 
-  const expectedMethod = isCompletions ? "POST" : "GET";
+  const expectedMethod = isCompletions || isResponses ? "POST" : "GET";
   if (req.method !== expectedMethod) {
     res.setHeader("Allow", expectedMethod);
     sendProtocolError(res, 405, "Method Not Allowed");
@@ -206,27 +148,31 @@ export async function handleProtocolProxyHttpRequest(
   if (!authorization) {
     return true;
   }
-  if (authorization.kind === "api-key") {
-    touchApiKeyUsageBestEffort(authorization.record);
-  }
-
-  if (isModels) {
-    await handleModelsRequest({ res, cfg: opts.cfg });
+  const internalHeader = Object.keys(req.headers).find(
+    (name) => name.startsWith("x-easy-") || name.startsWith("x-openclaw-"),
+  );
+  if (internalHeader) {
+    sendProtocolError(res, 400, "Internal Easy routing headers are not accepted.");
     return true;
   }
 
-  const originalUrl = req.url;
-  req.url = "/v1/chat/completions";
-  try {
-    await handleOpenAiHttpRequest(req, res, {
-      auth: opts.auth,
-      maxBodyBytes: opts.config?.maxBodyBytes ?? DEFAULT_PROXY_MAX_BODY_BYTES,
-      preauthorized: true,
-      forceProxyMode: true,
-      scopedExternalRequest: true,
-    });
-  } finally {
-    req.url = originalUrl;
+  if (isModels) {
+    try {
+      await handleProtocolProxyModelsRequest(res, { cfg: opts.cfg });
+    } catch {
+      sendProtocolError(res, 503, "Model catalogue is temporarily unavailable.");
+    }
+    return true;
+  }
+
+  const rawOptions = {
+    cfg: opts.cfg,
+    maxBodyBytes: opts.config?.maxBodyBytes ?? DEFAULT_PROXY_MAX_BODY_BYTES,
+  };
+  if (isResponses) {
+    await handleProtocolProxyResponsesRequest(req, res, rawOptions);
+  } else {
+    await handleProtocolProxyChatRequest(req, res, rawOptions);
   }
   return true;
 }
