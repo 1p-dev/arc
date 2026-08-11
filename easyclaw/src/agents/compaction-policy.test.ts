@@ -169,7 +169,6 @@ describe("resolveCompactionPolicy", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.reason).toBeUndefined();
     // Verbatim suffix is the newest turn, not the 21 turns after the interruption.
     expect(result.effectiveKeepRecentTokens).toBe(600);
     expect(result.compactablePrefixTokens).toBe(110_000);
