@@ -32,6 +32,7 @@ import {
   truncateToolResultMessage,
 } from "./pi-embedded-runner/tool-result-truncation.js";
 import { redactSensitiveToolResult } from "./sensitive-tool-result.js";
+import { capToolCallInputSize } from "./tool-call-input-bounds.js";
 import { createPendingToolCallState } from "./session-tool-result-state.js";
 import { makeMissingToolResult, sanitizeToolCallInputs } from "./session-transcript-repair.js";
 import { extractToolCallsFromAssistant, extractToolResultId } from "./tool-call-id.js";
@@ -236,7 +237,10 @@ export function installSessionToolResultGuard(
         }
         return undefined;
       }
-      nextMessage = sanitized[0];
+      // Store oversized tool call arguments by reference. The tool has already
+      // run against the full value; without this the payload is written to the
+      // JSONL and replayed on every later turn of the session.
+      nextMessage = capToolCallInputSize(sanitized[0]);
     }
     const nextRole = (nextMessage as { role?: unknown }).role;
 

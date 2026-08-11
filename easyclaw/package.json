@@ -616,6 +616,10 @@
       "types": "./dist/plugin-sdk/zalouser.d.ts",
       "default": "./dist/plugin-sdk/zalouser.js"
     },
+    "./plugin-sdk/tool-payload-bounds": {
+      "types": "./dist/plugin-sdk/tool-payload-bounds.d.ts",
+      "default": "./dist/plugin-sdk/tool-payload-bounds.js"
+    },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
   },

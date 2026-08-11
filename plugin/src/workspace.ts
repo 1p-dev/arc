@@ -15,6 +15,41 @@ const MAX_SEARCH_FILE_SIZE = 1_000_000; // 1MB
 const MAX_DOWNLOAD_FILE_SIZE = 1_000_000_000; // 1GB
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000; // 1GB
 
+/**
+ * Ceiling on how many bytes of file content a tool may materialise in gateway
+ * memory for a single call.
+ *
+ * The whole-file paths cost far more than the file itself. Measured on a 64 MB
+ * text file: readFile -> base64 -> Buffer -> utf-8 peaks at ~386 MB RSS (6x),
+ * and a read/write round trip peaks at ~472 MB (7.4x). Almost all of it is
+ * off-heap (Buffers and external strings), so `--max-old-space-size` does not
+ * govern it and the process is OOM-killed by the container instead of throwing.
+ * At the 1 GB MAX_DOWNLOAD_FILE_SIZE ceiling a single call could ask for ~6 GB.
+ *
+ * Tool results are truncated to HARD_MAX_TOOL_RESULT_CHARS (~400 KB) before
+ * they reach the model anyway, so this limit is already an order of magnitude
+ * more than survives the trip. It bounds the allocation, not the answer.
+ */
+export const WORKSPACE_TOOL_INLINE_BYTE_LIMIT = readByteLimitEnv(
+  "WORKSPACE_TOOL_INLINE_BYTE_LIMIT",
+  4 * 1024 * 1024,
+);
+
+/** Bytes of a too-large file returned as a preview alongside its reference. */
+const OVERSIZE_PREVIEW_BYTES = 4_096;
+
+/** Chunk size for streamed hashing and copying. Bounds peak memory per call. */
+const STREAM_CHUNK_BYTES = 64 * 1024;
+
+function readByteLimitEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  // Fail open: a malformed override must not tighten or remove the bound.
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.floor(parsed);
+}
+
 const MIME_BY_EXT: Record<string, string> = {
   ".txt": "text/plain",
   ".md": "text/markdown",
@@ -859,6 +894,131 @@ export async function readWorkspaceFileForDownload(
   };
 }
 
+export type BoundedWorkspaceRead = {
+  root: string;
+  path: string;
+  fileName: string;
+  mimeType: string;
+  /** Size of the whole file on disk, not of `bytes`. */
+  size: number;
+  sha256: string;
+  /**
+   * True when the file exceeded `maxBytes`. `bytes` then holds only a leading
+   * preview and the caller must present a reference rather than content.
+   */
+  truncated: boolean;
+  bytes: Buffer;
+};
+
+/**
+ * Hash a file without holding it in memory. Reads in STREAM_CHUNK_BYTES chunks.
+ */
+async function hashFileStreaming(abs: string): Promise<string> {
+  const hash = createHash("sha256");
+  const stream = fsSync.createReadStream(abs, { highWaterMark: STREAM_CHUNK_BYTES });
+  for await (const chunk of stream) {
+    hash.update(chunk as Buffer);
+  }
+  return hash.digest("hex");
+}
+
+/** Read at most `limit` bytes from the head of a file. */
+async function readFilePrefix(abs: string, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let taken = 0;
+  const stream = fsSync.createReadStream(abs, {
+    highWaterMark: Math.min(STREAM_CHUNK_BYTES, limit),
+    start: 0,
+    end: limit - 1,
+  });
+  for await (const chunk of stream) {
+    const buf = chunk as Buffer;
+    chunks.push(buf);
+    taken += buf.length;
+    if (taken >= limit) break;
+  }
+  return Buffer.concat(chunks, Math.min(taken, limit));
+}
+
+/**
+ * Read a workspace file with a hard ceiling on what is materialised in memory.
+ *
+ * Below `maxBytes` this is the same single whole-file read the unbounded path
+ * did, so behaviour is byte-identical. Above it, the file is never held whole:
+ * the caller gets a leading preview plus the size and sha256 needed to describe
+ * the file as a reference, at O(chunk) memory regardless of file size.
+ */
+export async function readWorkspaceFileBounded(
+  ref: WorkspaceRef,
+  relativePath: string,
+  options: { maxBytes?: number; previewBytes?: number } = {},
+): Promise<BoundedWorkspaceRead> {
+  const maxBytes = options.maxBytes ?? WORKSPACE_TOOL_INLINE_BYTE_LIMIT;
+  const previewBytes = options.previewBytes ?? OVERSIZE_PREVIEW_BYTES;
+  const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
+
+  const stat = await fs.stat(abs);
+  if (!stat.isFile()) {
+    throw new Error("workspace_path_not_file");
+  }
+  if (stat.size > MAX_DOWNLOAD_FILE_SIZE) {
+    throw new Error("workspace_file_too_large");
+  }
+
+  const common = {
+    root,
+    path: relative,
+    fileName: path.basename(abs),
+    mimeType: extensionMime(abs),
+    size: stat.size,
+  };
+
+  if (stat.size <= maxBytes) {
+    const raw = await fs.readFile(abs);
+    return {
+      ...common,
+      sha256: createHash("sha256").update(raw).digest("hex"),
+      truncated: false,
+      bytes: raw,
+    };
+  }
+
+  const [preview, sha256] = await Promise.all([
+    readFilePrefix(abs, Math.min(previewBytes, maxBytes)),
+    hashFileStreaming(abs),
+  ]);
+  return { ...common, sha256, truncated: true, bytes: preview };
+}
+
+/**
+ * Resolve a workspace file to its validated absolute path, without reading it.
+ *
+ * Same containment and symlink guarantees as the guarded read path -- this is
+ * that path with the `readFileSync` removed. Callers that only need to hand the
+ * file to something else (stage it, copy it, stream it) should use this rather
+ * than materialising the bytes just to write them out again.
+ */
+export async function resolveWorkspaceFileForTransfer(
+  ref: WorkspaceRef,
+  relativePath: string,
+): Promise<{ root: string; path: string; absolutePath: string; fileName: string; mimeType: string; size: number }> {
+  const { root } = resolveWorkspacePath(ref, relativePath);
+  const expectedRoot = workspacePhysicalRootIdentity(root);
+  const safe = resolveSafeExistingWorkspaceFileSync(ref, relativePath, expectedRoot);
+  const stat = await fs.stat(safe.abs);
+  if (!stat.isFile()) {
+    throw new Error("workspace_path_not_file");
+  }
+  return {
+    root: safe.root,
+    path: safe.relative,
+    absolutePath: safe.abs,
+    fileName: path.basename(safe.abs),
+    mimeType: extensionMime(safe.abs),
+    size: stat.size,
+  };
+}
+
 export type WorkspaceMutationBeforeCommit = () => void | Promise<void>;
 
 type WorkspaceFileWriteResult = {
@@ -869,16 +1029,67 @@ type WorkspaceFileWriteResult = {
   modifiedAt: string;
 };
 
+/**
+ * What a write should put on disk.
+ *
+ * `text` and `file` exist so callers can avoid the buffer -> base64 -> buffer
+ * round trip that the `buffer` form forces on them. `file` never holds the
+ * payload in this process at all: the copy happens kernel-side.
+ */
+export type WorkspaceWriteSource =
+  | { kind: "buffer"; buffer: Buffer }
+  | { kind: "text"; text: string }
+  | { kind: "file"; sourcePath: string };
+
+function writeSourceByteLength(source: WorkspaceWriteSource): number {
+  switch (source.kind) {
+    case "buffer":
+      return source.buffer.length;
+    case "text":
+      return Buffer.byteLength(source.text, "utf-8");
+    case "file":
+      return fsSync.statSync(source.sourcePath).size;
+  }
+}
+
+/**
+ * Commit a write source to `abs`. Kept synchronous so it can sit inside the
+ * assert-then-write window the beforeCommit path relies on.
+ */
+function commitWriteSourceSync(
+  abs: string,
+  source: WorkspaceWriteSource,
+  overwrite: boolean,
+): void {
+  if (source.kind === "file") {
+    // copyFileSync streams kernel-side: O(1) memory in this process regardless
+    // of file size. The excl mode maps onto the same EEXIST contract below.
+    fsSync.copyFileSync(
+      source.sourcePath,
+      abs,
+      overwrite ? 0 : fsSync.constants.COPYFILE_EXCL,
+    );
+    return;
+  }
+  const payload = source.kind === "text" ? source.text : source.buffer;
+  const options = source.kind === "text" ? { encoding: "utf-8" as const } : undefined;
+  if (overwrite) {
+    fsSync.writeFileSync(abs, payload, options);
+  } else {
+    fsSync.writeFileSync(abs, payload, { ...(options ?? {}), flag: "wx" });
+  }
+}
+
 async function writeWorkspaceFileFromRaw(
   ref: WorkspaceRef,
   relativePath: string,
-  raw: Buffer,
+  source: WorkspaceWriteSource,
   overwrite: boolean,
   beforeCommit?: WorkspaceMutationBeforeCommit,
 ): Promise<WorkspaceFileWriteResult> {
   const { root, abs, relative } = resolveWorkspacePath(ref, relativePath);
 
-  if (raw.length > MAX_UPLOAD_FILE_SIZE) {
+  if (writeSourceByteLength(source) > MAX_UPLOAD_FILE_SIZE) {
     throw new Error("workspace_upload_too_large");
   }
 
@@ -912,11 +1123,7 @@ async function writeWorkspaceFileFromRaw(
       expectedRoot,
     });
     try {
-      if (overwrite) {
-        fsSync.writeFileSync(abs, raw);
-      } else {
-        fsSync.writeFileSync(abs, raw, { flag: "wx" });
-      }
+      commitWriteSourceSync(abs, source, overwrite);
     } catch (error) {
       if (!overwrite && (error as NodeJS.ErrnoException).code === "EEXIST") {
         throw new Error("workspace_file_exists");
@@ -933,7 +1140,13 @@ async function writeWorkspaceFileFromRaw(
     };
   }
 
-  await fs.writeFile(abs, raw);
+  if (source.kind === "file") {
+    await fs.copyFile(source.sourcePath, abs);
+  } else if (source.kind === "text") {
+    await fs.writeFile(abs, source.text, "utf-8");
+  } else {
+    await fs.writeFile(abs, source.buffer);
+  }
   const stat = await fs.stat(abs);
   return {
     root,
@@ -954,7 +1167,7 @@ export async function writeWorkspaceFileFromBase64(
   return writeWorkspaceFileFromRaw(
     ref,
     relativePath,
-    Buffer.from(contentBase64, "base64"),
+    { kind: "buffer", buffer: Buffer.from(contentBase64, "base64") },
     overwrite,
     beforeCommit,
   );
@@ -967,7 +1180,58 @@ export async function writeWorkspaceFileFromBuffer(
   overwrite = true,
   beforeCommit?: WorkspaceMutationBeforeCommit,
 ): Promise<WorkspaceFileWriteResult> {
-  return writeWorkspaceFileFromRaw(ref, relativePath, raw, overwrite, beforeCommit);
+  return writeWorkspaceFileFromRaw(
+    ref,
+    relativePath,
+    { kind: "buffer", buffer: raw },
+    overwrite,
+    beforeCommit,
+  );
+}
+
+/**
+ * Write UTF-8 text without the base64 round trip.
+ *
+ * The buffer -> base64 -> buffer path costs roughly 3.3x the payload in
+ * transient off-heap allocation for no benefit when the caller already holds a
+ * string. Byte-identical on disk to encoding the same string yourself.
+ */
+export async function writeWorkspaceFileFromText(
+  ref: WorkspaceRef,
+  relativePath: string,
+  text: string,
+  overwrite = true,
+  beforeCommit?: WorkspaceMutationBeforeCommit,
+): Promise<WorkspaceFileWriteResult> {
+  return writeWorkspaceFileFromRaw(
+    ref,
+    relativePath,
+    { kind: "text", text },
+    overwrite,
+    beforeCommit,
+  );
+}
+
+/**
+ * Write by copying an existing file, without holding its bytes in this process.
+ *
+ * This is the path for genuinely large payloads: a 500 MB write costs the
+ * gateway O(0) of its own memory rather than O(file size).
+ */
+export async function writeWorkspaceFileFromPath(
+  ref: WorkspaceRef,
+  relativePath: string,
+  sourcePath: string,
+  overwrite = true,
+  beforeCommit?: WorkspaceMutationBeforeCommit,
+): Promise<WorkspaceFileWriteResult> {
+  return writeWorkspaceFileFromRaw(
+    ref,
+    relativePath,
+    { kind: "file", sourcePath },
+    overwrite,
+    beforeCommit,
+  );
 }
 
 type ExistingUploadTarget = "missing" | "identical" | "different";

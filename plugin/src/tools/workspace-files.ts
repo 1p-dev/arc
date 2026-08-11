@@ -12,11 +12,19 @@ import {
   deleteWorkspaceFile,
   listWorkspaceDirectory,
   moveWorkspaceFile,
-  readWorkspaceFileForDownload,
+  readWorkspaceFileBounded,
   searchWorkspace,
-  writeWorkspaceFileFromBase64,
-  writeWorkspaceFileFromBuffer,
+  writeWorkspaceFileFromPath,
+  writeWorkspaceFileFromText,
+  WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
 } from "../workspace.js";
+import {
+  buildToolPayloadWarning,
+  classifyToolPayload,
+  clearFullRewrites,
+  formatPayloadBytes as formatBytes,
+  recordFullRewrite,
+} from "openclaw/plugin-sdk/tool-payload-bounds";
 import {
   PanelCommandInput,
   PreviewUrlInput,
@@ -52,6 +60,14 @@ import { jsonToolResult as ok, toolErrorResult as err } from "./tool-result.js";
 /** Selecting the guarded commit path makes every mutation revalidate physical
  * containment and reject linked path components immediately before the write. */
 function revalidateWorkspaceCommit(): void {}
+
+/**
+ * Scope key for consecutive-rewrite tracking. Sessions are the unit an agent
+ * loops within; fall back to the agent when a call has no session.
+ */
+function rewriteScope(context: WorkspaceCallerContext): string {
+  return context.sessionKey ?? context.agentId ?? "unscoped";
+}
 
 async function resolveAccessibleRef(
   workspaceId: string,
@@ -441,25 +457,58 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
           relPath,
         );
         const ref = resolved.ref;
-        const result = await readWorkspaceFileForDownload(ref, relPath);
-
-        let content: string;
-        if (isTextMime(result.mimeType)) {
-          // Decode base64 to UTF-8 text
-          content = Buffer.from(result.contentBase64, "base64").toString("utf-8");
-        } else {
-          content = result.contentBase64;
-        }
+        const result = await readWorkspaceFileBounded(ref, relPath);
 
         const linkPath = resolved.basePath ? `${resolved.basePath}/${relPath}` : relPath;
         const workspaceLink = `[${result.fileName}](workspace://${resolved.workspaceId}/${linkPath})`;
+        const isText = isTextMime(result.mimeType);
+
+        // Too large to hand back inline: return the reference instead of the
+        // bytes. The file itself is the store, so the workspace:// link IS the
+        // durable handle -- no copy is made and nothing is lost. Reading the
+        // whole thing would cost the gateway several times the file size in
+        // off-heap memory to produce content that gets truncated downstream
+        // anyway.
+        if (result.truncated) {
+          return ok({
+            fileName: result.fileName,
+            mimeType: result.mimeType,
+            size: result.size,
+            sha256: result.sha256,
+            encoding: "reference",
+            truncated: true,
+            workspaceLink,
+            preview: isText
+              ? result.bytes.toString("utf-8")
+              : result.bytes.toString("base64"),
+            message:
+              `File is ${formatBytes(result.size)}, above the ${formatBytes(WORKSPACE_TOOL_INLINE_BYTE_LIMIT)} inline limit, ` +
+              "so a reference and a short preview are returned instead of the content.",
+            hint:
+              "The file is intact on disk and the workspaceLink above works normally -- use it to share or embed the file. " +
+              "To work with the bytes, pass this file's path to a CLI tool, or use workspace_search to locate the section you need. " +
+              "Do not re-request this file expecting inline content.",
+          });
+        }
+
+        const content = isText
+          ? result.bytes.toString("utf-8")
+          : result.bytes.toString("base64");
+
+        const readWarning = buildToolPayloadWarning({
+          bytes: result.size,
+          kind: isText ? "text" : "base64",
+          situation: "read",
+          path: linkPath,
+        });
 
         const response: Record<string, unknown> = {
           fileName: result.fileName,
           mimeType: result.mimeType,
           size: result.size,
-          encoding: isTextMime(result.mimeType) ? "utf-8" : "base64",
+          encoding: isText ? "utf-8" : "base64",
           workspaceLink,
+          ...(readWarning ? { payloadNote: readWarning } : {}),
           content,
         };
         if (isTextMime(result.mimeType) && detectLlmSteppedFlowMd(linkPath, content)) {
@@ -570,23 +619,29 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         const lockKey = lockKeyFor(ref, relPath ?? "");
         let result: { path: string; size: number; modifiedAt: string };
         if (sourcePath) {
-          const raw = await fs.readFile(sourcePath);
+          // Copy the file without reading it into this process. Previously this
+          // was readFile + Buffer.from, holding two full copies of the payload
+          // off-heap; a 500 MB asset cost the gateway a gigabyte. copyFile is
+          // kernel-side, so the cost is now independent of file size. This is
+          // the path an agent uses to save a large generated asset.
           result = await workspaceFileLock(lockKey, () =>
-            writeWorkspaceFileFromBuffer(
+            writeWorkspaceFileFromPath(
               ref,
               relPath,
-              Buffer.from(raw),
+              sourcePath,
               true,
               revalidateWorkspaceCommit,
             ),
           );
         } else {
-          const contentBase64 = Buffer.from(content!, "utf-8").toString("base64");
+          // Write the string straight through as UTF-8. The old path went
+          // string -> Buffer -> base64 string -> Buffer, roughly 3.3x the
+          // payload in transient off-heap allocation for an identical result.
           result = await workspaceFileLock(lockKey, () =>
-            writeWorkspaceFileFromBase64(
+            writeWorkspaceFileFromText(
               ref,
               relPath,
-              contentBase64,
+              content!,
               true,
               revalidateWorkspaceCommit,
             ),
@@ -616,11 +671,23 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         emitWorkspaceFilesUpdated(effectiveWsId, { action: "write", path: linkPath });
         const workspaceLink = `[${path.basename(relPath)}](workspace://${effectiveWsId}/${linkPath})`;
 
+        // Advisory only -- the write has already succeeded. This points at the
+        // cheaper tool for what just happened; it never blocks or changes it.
+        const consecutiveRewrites = recordFullRewrite(rewriteScope(context), linkPath);
+        const payloadWarning = buildToolPayloadWarning({
+          bytes: result.size,
+          kind: content ? classifyToolPayload(content) : "base64",
+          situation: "write",
+          path: linkPath,
+          consecutiveRewrites,
+        });
+
         return ok({
           path: result.path,
           size: result.size,
           modifiedAt: result.modifiedAt,
           workspaceLink,
+          ...(payloadWarning ? { payloadNote: payloadWarning } : {}),
           message: `File written: ${result.path}`,
           hint: "ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. For media files (video, audio, images), also add an inline player using <video controls src=\"workspace://WORKSPACE_ID/PATH\"> or <audio controls src=\"workspace://WORKSPACE_ID/PATH\">. Before sending any message, check for bare file names (e.g. 'report.md') and replace them with workspace links.",
         });
@@ -712,15 +779,25 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
 
       return workspaceFileLock(lockKeyFor(ref, relPath), async () => {
         try {
-          // Read current content. readWorkspaceFileForDownload returns base64
-          // regardless of MIME -- decode as UTF-8 for editing. (Binary files are
-          // out of scope for this tool; an edit on a binary file would corrupt
-          // it on round-trip. We do not try to detect that here -- the agent
-          // should only point this tool at text files.)
+          // Read current content as UTF-8. (Binary files are out of scope for
+          // this tool; an edit on a binary file would corrupt it on round-trip.
+          // We do not try to detect that here -- the agent should only point
+          // this tool at text files.)
+          //
+          // A string replacement needs the whole file in memory, so this is
+          // bounded rather than streamed: past the inline limit the edit is
+          // refused instead of silently costing multiples of the file size.
           let current: string;
           try {
-            const fileResult = await readWorkspaceFileForDownload(ref, relPath);
-            current = Buffer.from(fileResult.contentBase64, "base64").toString("utf-8");
+            const fileResult = await readWorkspaceFileBounded(ref, relPath);
+            if (fileResult.truncated) {
+              return err(
+                "file_too_large_to_edit",
+                `'${relPath}' is ${formatBytes(fileResult.size)}, above the ${formatBytes(WORKSPACE_TOOL_INLINE_BYTE_LIMIT)} limit for in-memory editing. ` +
+                  "A string replacement needs the whole file in memory. Edit it with a CLI tool (sed, python) against the file path instead.",
+              );
+            }
+            current = fileResult.bytes.toString("utf-8");
           } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
             if (msg === "workspace_path_not_file" || msg === "workspace_path_outside") {
@@ -759,11 +836,10 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
 
           const replacements = replaceAll ? count : 1;
 
-          const contentBase64 = Buffer.from(updated, "utf-8").toString("base64");
-          const result = await writeWorkspaceFileFromBase64(
+          const result = await writeWorkspaceFileFromText(
             ref,
             relPath,
-            contentBase64,
+            updated,
             true,
             revalidateWorkspaceCommit,
           );
@@ -771,6 +847,9 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
           emitWorkspaceFilesUpdated(effectiveWorkspaceId, { action: "write", path: linkPath });
           const workspaceLink = `[${path.basename(relPath)}](workspace://${effectiveWorkspaceId}/${linkPath})`;
+          // A surgical edit is the behaviour the rewrite warning asks for, so
+          // it resets the streak rather than counting toward it.
+          clearFullRewrites(rewriteScope(context), linkPath);
 
           return ok({
             path: result.path,

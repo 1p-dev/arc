@@ -100,6 +100,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/state-paths.ts"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/tool-payload-bounds$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/tool-payload-bounds.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },

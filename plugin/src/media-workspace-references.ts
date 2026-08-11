@@ -1,8 +1,9 @@
-import { rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildRandomTempFilePath } from "openclaw/plugin-sdk/temp-path";
 
-import { readWorkspaceFileForDownload } from "./workspace.js";
+import { resolveWorkspaceFileForTransfer } from "./workspace.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "./workspace-access.js";
 
 type MediaToolFields = {
@@ -44,12 +45,25 @@ class WorkspaceMediaError extends Error {
   }
 }
 
+/**
+ * Staging a workspace file for a media tool is a file copy, so it is carried as
+ * a path rather than a Buffer.
+ *
+ * This previously read the whole file synchronously, base64-encoded it, decoded
+ * it back to a Buffer and wrote that out -- roughly 3.3x the file size in
+ * off-heap memory, on the main thread, to produce a copy of a file that was
+ * already on disk. On the media jobs this path serves (video and image assets)
+ * that was hundreds of megabytes per reference and multi-second event-loop
+ * blocks. Nothing downstream ever wanted the bytes in this process.
+ */
+export type WorkspaceMediaFile = { fileName: string; sourcePath: string };
+
 export type WorkspaceMediaReferenceDeps = {
   read: (
     reference: ParsedWorkspaceMediaReference,
     context: WorkspaceCallerContext,
-  ) => Promise<{ fileName: string; content: Buffer }>;
-  stage: (file: { fileName: string; content: Buffer }) => Promise<string>;
+  ) => Promise<WorkspaceMediaFile>;
+  stage: (file: WorkspaceMediaFile) => Promise<string>;
   remove: (stagedPath: string) => Promise<void>;
 };
 
@@ -123,15 +137,11 @@ const defaultDeps: WorkspaceMediaReferenceDeps = {
       context,
       "use",
     );
-    const download = await readWorkspaceFileForDownload(
+    const resolved = await resolveWorkspaceFileForTransfer(
       { provider: "local", uri: access.workspace.localPath },
       reference.relativePath,
-      { enforcePhysicalContainment: true },
     );
-    return {
-      fileName: download.fileName,
-      content: Buffer.from(download.contentBase64, "base64"),
-    };
+    return { fileName: resolved.fileName, sourcePath: resolved.absolutePath };
   },
   async stage(file) {
     const stagedPath = buildRandomTempFilePath({
@@ -139,7 +149,9 @@ const defaultDeps: WorkspaceMediaReferenceDeps = {
       extension: path.extname(file.fileName),
     });
     try {
-      await writeFile(stagedPath, file.content, { flag: "wx" });
+      // COPYFILE_EXCL preserves the previous `flag: "wx"` contract; the copy
+      // itself is kernel-side, so a 500 MB asset costs this process nothing.
+      await copyFile(file.sourcePath, stagedPath, constants.COPYFILE_EXCL);
       return stagedPath;
     } catch (error) {
       await rm(stagedPath, { force: true }).catch(() => {});
@@ -205,7 +217,7 @@ export async function rewriteMediaWorkspaceReferences(
         continue;
       }
       const reference = parseWorkspaceMediaReference(value);
-      let file: { fileName: string; content: Buffer };
+      let file: WorkspaceMediaFile;
       try {
         file = await deps.read(reference, context);
       } catch {
