@@ -49,6 +49,7 @@ import {
   type ChatAttachmentUploadCheckpoint,
 } from "@/lib/chat-attachment-store";
 import { chatDebug } from "@/lib/chat-debug";
+import { toGatewayAttachment } from "@/lib/gateway-attachment";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
 import {
   CHAT_QUEUE_STORAGE_VERSION,
@@ -5632,15 +5633,7 @@ export function useChatSync(
             att.workspaceId &&
             att.path),
         )
-        .map((att) => (att.content
-          ? { mimeType: att.mimeType, content: att.content, fileName: att.fileName }
-          : {
-            mimeType: att.mimeType,
-            fileName: att.fileName,
-            workspaceId: att.workspaceId,
-            path: att.path,
-            size: att.size,
-          }));
+        .map(toGatewayAttachment);
 
       try {
         (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
