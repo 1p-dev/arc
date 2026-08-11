@@ -2,8 +2,10 @@ import type { Workspace } from "./types.js";
 import path from "node:path";
 import {
   getGlobalLink,
+  getProjectLink,
   getSessionProjectId,
   listGlobalLinks,
+  listProjectsForEntity,
   resolveEntityLinks,
   type ResolvedEntityLink,
 } from "./projects.js";
@@ -23,7 +25,13 @@ import {
   isStandaloneProjectWorkspaceId,
   projectWorkspaceOwnershipById,
 } from "./project-workspace-scope.js";
-import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
+import { getAgentTags } from "./agent-tags.js";
+import { isAgentSandboxed } from "./agent-sandbox.js";
+import {
+  ENGRAM_AGENT_ID,
+  isRequiredSystemAgentId,
+  isSystemAgentTag,
+} from "./system-agent-policy.js";
 
 export type WorkspaceAccessRequirement = "use" | "manage";
 
@@ -37,9 +45,24 @@ export type WorkspaceCallerContext = {
   sessionKey?: string;
   /** Ephemeral conversation UUID, regenerated on /new and /reset. */
   sessionId?: string;
+  /** Must be explicitly false before direct agent membership can grant access. */
+  sandboxed?: boolean;
   projectId?: string;
   inheritedProjectIds?: readonly string[];
 };
+
+export function workspaceCallerContext(ctx: any): WorkspaceCallerContext {
+  return {
+    agentId: typeof ctx?.agentId === "string" ? ctx.agentId : undefined,
+    sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
+    sessionId: typeof ctx?.sessionId === "string" ? ctx.sessionId : undefined,
+    sandboxed: typeof ctx?.sandboxed === "boolean" ? ctx.sandboxed : undefined,
+    projectId: typeof ctx?.projectId === "string" ? ctx.projectId : undefined,
+    inheritedProjectIds: Array.isArray(ctx?.inheritedProjectIds)
+      ? ctx.inheritedProjectIds.filter((value: unknown): value is string => typeof value === "string")
+      : undefined,
+  };
+}
 
 export type AccessibleWorkspace = {
   workspace: Workspace;
@@ -68,6 +91,44 @@ function inheritedProjectIds(context: WorkspaceCallerContext): string[] {
   )];
 }
 
+/**
+ * Direct ordinary-agent membership is an explicit grant to shared standalone
+ * Workspaces in that Project. Keep it local to Workspace-link resolution: it
+ * must not become the chat's Project scope for jobs, Memory, skills, or search.
+ */
+function directAgentProjectIds(context: WorkspaceCallerContext): string[] {
+  const agentId = clean(context.agentId);
+  if (
+    !agentId ||
+    context.sandboxed !== false ||
+    isAgentSandboxed(agentId) ||
+    agentId === "main" ||
+    isRequiredSystemAgentId(agentId) ||
+    getAgentTags(agentId).some(isSystemAgentTag)
+  ) {
+    return [];
+  }
+  return listProjectsForEntity("agent", agentId)
+    .filter((project) => getProjectLink(project.id, "agent", agentId) !== null)
+    .map((project) => project.id);
+}
+
+function workspaceLinkProjectScope(context: WorkspaceCallerContext): {
+  projectId: string;
+  inheritedProjectIds: string[];
+} | null {
+  const currentProjectId = resolveWorkspaceCallerProjectId(context);
+  const projectIds = [
+    ...new Set([
+      ...(currentProjectId ? [currentProjectId] : []),
+      ...inheritedProjectIds(context),
+      ...directAgentProjectIds(context),
+    ]),
+  ];
+  const projectId = projectIds[0];
+  return projectId ? { projectId, inheritedProjectIds: projectIds.slice(1) } : null;
+}
+
 function normaliseBasePath(value: string | undefined): string | undefined {
   if (value === undefined || !value.trim()) return undefined;
   const slashPath = value.trim().replaceAll("\\", "/").replace(/^\/+/, "");
@@ -94,13 +155,12 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
 
 function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, ResolvedEntityLink> {
   const ownershipById = projectWorkspaceOwnershipById();
-  const projectId = resolveWorkspaceCallerProjectId(context);
-  if (projectId) {
+  const projectScope = workspaceLinkProjectScope(context);
+  if (projectScope) {
     return new Map(
       resolveEntityLinks({
         entityType: "workspace",
-        projectId,
-        inheritedProjectIds: inheritedProjectIds(context),
+        ...projectScope,
       })
         .filter((connection) => ownershipById.get(connection.entityId)?.standalone === true)
         .map((connection) => [connection.entityId, connection]),
@@ -183,14 +243,13 @@ export async function requireWorkspaceAccess(
     };
   }
 
-  const projectId = resolveWorkspaceCallerProjectId(context);
+  const projectScope = workspaceLinkProjectScope(context);
   const connection = !isStandaloneProjectWorkspaceId(workspace.id)
     ? null
-    : projectId
+    : projectScope
       ? resolveEntityLinks({
           entityType: "workspace",
-          projectId,
-          inheritedProjectIds: inheritedProjectIds(context),
+          ...projectScope,
         }).find((candidate) => candidate.entityId === workspace.id)
       : (() => {
           const globalLink = getGlobalLink("workspace", workspace.id);

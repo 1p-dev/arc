@@ -180,19 +180,7 @@ import {
 } from "./tools/search-index.js";
 import { createContextSearchTool } from "./tools/context-search.js";
 import { createFilesSearchTool } from "./tools/files-search.js";
-import type { WorkspaceCallerContext } from "./workspace-access.js";
-
-function workspaceCallerContext(ctx: any): WorkspaceCallerContext {
-  return {
-    agentId: typeof ctx?.agentId === "string" ? ctx.agentId : undefined,
-    sessionKey: typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined,
-    sessionId: typeof ctx?.sessionId === "string" ? ctx.sessionId : undefined,
-    projectId: typeof ctx?.projectId === "string" ? ctx.projectId : undefined,
-    inheritedProjectIds: Array.isArray(ctx?.inheritedProjectIds)
-      ? ctx.inheritedProjectIds.filter((value: unknown): value is string => typeof value === "string")
-      : undefined,
-  };
-}
+import { workspaceCallerContext } from "./workspace-access.js";
 
 /**
  * Register every "agent-facing" tool factory with the plugin API. Each

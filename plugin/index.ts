@@ -10,6 +10,7 @@ import { backfillChatCatalogueTranscriptMetadataOnce } from "openclaw/plugin-sdk
 import { runBootSequence } from "./src/boot/init.js";
 import { setGlobalPluginLogger } from "./src/log.js";
 import { registerAgentTools } from "./src/register-agent-tools.js";
+import { workspaceCallerContext } from "./src/workspace-access.js";
 import { registerTraceCommand } from "./src/register/trace-command.js";
 import { registerHttpRoutes } from "./src/register/http-routes.js";
 
@@ -452,14 +453,7 @@ const teamOrchestration = {
       ctx.workspaceDir,
       ctx.agentId,
       ctx.sessionKey,
-      {
-        agentId: ctx?.agentId,
-        sessionKey: ctx?.sessionKey,
-        projectId: ctx?.projectId,
-        inheritedProjectIds: Array.isArray(ctx?.inheritedProjectIds)
-          ? ctx.inheritedProjectIds
-          : undefined,
-      },
+      workspaceCallerContext(ctx),
     ));
     // flow_response — Layer-0 common: report a result back into a run of any
     // shape, authenticated with the run key + quoting the run code (run

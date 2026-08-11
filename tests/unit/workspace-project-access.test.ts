@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -9,18 +10,26 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import {
+  closeEasyDb,
+  getEasyDb,
+  setEasyDbPathForTests,
+} from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   createProject,
+  DEFAULT_PROJECT_ID,
+  deleteProjectLink,
   setProjectDefaultWorkspace,
   setGlobalLink,
   setProjectLink,
   setSessionProjectId,
+  setSystemAgentIds,
 } from "../../plugin/src/projects.js";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,
+  workspaceCallerContext,
   type WorkspaceCallerContext,
 } from "../../plugin/src/workspace-access.js";
 import {
@@ -138,6 +147,250 @@ function insertSharedMemory(input: {
 }
 
 describe("Workspace project access", () => {
+  it("lets an unbound helper write a managed Default Project Workspace", async () => {
+    const workspace = await createWorkspace({
+      name: "Default Project shared workspace",
+      projectIds: [DEFAULT_PROJECT_ID],
+    });
+    setProjectLink({
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "agent",
+      entityId: "direct-helper",
+      access: "use",
+    });
+    setProjectLink({
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "workspace",
+      entityId: workspace.id,
+      access: "manage",
+    });
+    const context: WorkspaceCallerContext = {
+      agentId: "direct-helper",
+      sessionKey: "agent:direct-helper:main",
+    };
+
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: workspace.id,
+          path: "helper-created.txt",
+          content: "created by helper",
+        }),
+      ),
+    ).toMatchObject({ message: "File written: helper-created.txt" });
+    expect(readFileSync(join(workspace.localPath, "helper-created.txt"), "utf8")).toBe(
+      "created by helper",
+    );
+  });
+
+  it("uses ordinary direct membership only for shared standalone Workspaces", async () => {
+    const current = createProject({ name: "Direct member current" });
+    const linked = createProject({ name: "Direct member linked" });
+    const unrelated = createProject({ name: "Direct member unrelated" });
+    const shared = await createWorkspace({
+      name: "Direct member shared",
+      projectIds: [linked.id],
+    });
+    const hidden = await createWorkspace({
+      name: "Direct member hidden",
+      projectIds: [unrelated.id],
+    });
+    const privateWorkspace = await createWorkspace({
+      name: "Direct member private",
+      projectIds: [linked.id],
+      agentId: "other-agent",
+    });
+    const memoryWorkspace = await createWorkspace({
+      name: "Direct member Memory container",
+      projectIds: [linked.id],
+    });
+    const memoryRoot = join(memoryWorkspace.localPath, "memory-root");
+    mkdirSync(memoryRoot, { recursive: true });
+    insertSharedMemory({
+      slug: "direct-member-memory",
+      workspacePath: memoryWorkspace.localPath,
+      systemRoot: memoryRoot,
+    });
+    setProjectLink({
+      projectId: linked.id,
+      entityType: "agent",
+      entityId: "direct-helper",
+      access: "use",
+    });
+    for (const workspace of [shared, privateWorkspace, memoryWorkspace]) {
+      setProjectLink({
+        projectId: linked.id,
+        entityType: "workspace",
+        entityId: workspace.id,
+        access: "manage",
+      });
+    }
+    setProjectLink({
+      projectId: unrelated.id,
+      entityType: "workspace",
+      entityId: hidden.id,
+      access: "manage",
+    });
+    setSessionProjectId("agent:direct-helper:linked", current.id);
+    setSessionProjectId("agent:main:direct-member", current.id);
+    setSessionProjectId("agent:coordinator:direct-member", current.id);
+    setSessionProjectId("agent:custom-system:direct-member", current.id);
+    setSystemAgentIds([]);
+    setProjectLink({
+      projectId: linked.id,
+      entityType: "agent",
+      entityId: "coordinator",
+      access: "use",
+    });
+    setProjectLink({
+      projectId: linked.id,
+      entityType: "agent",
+      entityId: "custom-system",
+      access: "use",
+    });
+    getDb()
+      .prepare("INSERT INTO agent_tags (agentId, tag) VALUES (?, ?)")
+      .run("custom-system", "System");
+    const context: WorkspaceCallerContext = {
+      agentId: "direct-helper",
+      sessionKey: "agent:direct-helper:linked",
+      sandboxed: false,
+    };
+
+    const listedWorkspaceIds = (await listAccessibleWorkspaces(context)).map(
+      ({ workspace }) => workspace.id,
+    );
+    expect(listedWorkspaceIds).toContain(shared.id);
+    for (const workspace of [hidden, privateWorkspace, memoryWorkspace]) {
+      expect(listedWorkspaceIds).not.toContain(workspace.id);
+    }
+    expect(
+      payload(
+        await createWorkspaceWriteFileTool(context).execute("call", {
+          workspaceId: shared.id,
+          path: "direct-member.txt",
+          content: "direct membership",
+        }),
+      ),
+    ).toMatchObject({ message: "File written: direct-member.txt" });
+    expect(readFileSync(join(shared.localPath, "direct-member.txt"), "utf8")).toBe(
+      "direct membership",
+    );
+
+    for (const workspace of [hidden, privateWorkspace, memoryWorkspace]) {
+      expect(
+        payload(
+          await createWorkspaceWriteFileTool(context).execute("call", {
+            workspaceId: workspace.id,
+            path: "blocked.txt",
+            content: "blocked",
+          }),
+        ),
+      ).toMatchObject({
+        error: "workspace_write_file_failed",
+        message: "workspace_not_found_or_inaccessible",
+      });
+    }
+    await expect(
+      requireWorkspaceAccess(
+        shared.id,
+        { agentId: context.agentId, sessionKey: context.sessionKey },
+        "manage",
+      ),
+    ).rejects.toThrow("workspace_not_found_or_inaccessible");
+    for (const deniedContext of [
+      { ...context, sandboxed: true },
+      {
+        agentId: "main",
+        sessionKey: "agent:main:direct-member",
+        sandboxed: false,
+      },
+      {
+        agentId: "coordinator",
+        sessionKey: "agent:coordinator:direct-member",
+        sandboxed: false,
+      },
+      {
+        agentId: "custom-system",
+        sessionKey: "agent:custom-system:direct-member",
+        sandboxed: false,
+      },
+    ]) {
+      await expect(requireWorkspaceAccess(shared.id, deniedContext, "manage")).rejects.toThrow(
+        "workspace_not_found_or_inaccessible",
+      );
+    }
+
+    expect(deleteProjectLink(linked.id, "agent", "direct-helper")).toBe(true);
+    expect(
+      (await listAccessibleWorkspaces(context)).map(({ workspace }) => workspace.id),
+    ).not.toContain(shared.id);
+    await expect(requireWorkspaceAccess(shared.id, context, "manage")).rejects.toThrow(
+      "workspace_not_found_or_inaccessible",
+    );
+  });
+
+  it("maps trusted plugin sandbox state and leaves missing state fail-closed", () => {
+    expect(workspaceCallerContext({ agentId: "worker", sandboxed: false })).toMatchObject({
+      agentId: "worker",
+      sandboxed: false,
+    });
+    expect(workspaceCallerContext({ agentId: "worker", sandboxed: true })).toMatchObject({
+      agentId: "worker",
+      sandboxed: true,
+    });
+    expect(workspaceCallerContext({ agentId: "worker" }).sandboxed).toBeUndefined();
+  });
+
+  it("confirms a stored direct link when derived membership state is stale", async () => {
+    const current = createProject({ name: "Stale policy current" });
+    const linked = createProject({ name: "Stale policy linked" });
+    const unrelated = createProject({ name: "Stale policy unrelated" });
+    const shared = await createWorkspace({
+      name: "Stale policy shared",
+      projectIds: [linked.id],
+    });
+    const hidden = await createWorkspace({
+      name: "Stale policy hidden",
+      projectIds: [unrelated.id],
+    });
+    for (const [projectId, workspaceId] of [
+      [linked.id, shared.id],
+      [unrelated.id, hidden.id],
+    ]) {
+      setProjectLink({
+        projectId,
+        entityType: "workspace",
+        entityId: workspaceId,
+        access: "manage",
+      });
+    }
+    setSessionProjectId("agent:ordinary:stale-policy", current.id);
+
+    setSystemAgentIds(["ordinary"]);
+    try {
+      getEasyDb()
+        .prepare(
+          `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
+           VALUES (?, 'agent', 'ordinary', ?, 'use')`,
+        )
+        .run(linked.id, new Date().toISOString());
+      const context: WorkspaceCallerContext = {
+        agentId: "ordinary",
+        sessionKey: "agent:ordinary:stale-policy",
+        sandboxed: false,
+      };
+
+      const listedIds = (await listAccessibleWorkspaces(context)).map(
+        ({ workspace }) => workspace.id,
+      );
+      expect(listedIds).toEqual(expect.arrayContaining([shared.id]));
+      expect(listedIds).not.toContain(hidden.id);
+    } finally {
+      setSystemAgentIds([]);
+    }
+  });
+
   it("keeps Engram's agent workspace read-only and structurally fixed", async () => {
     const project = createProject({ name: "Default-like project" });
     const workspace = await createWorkspace({
