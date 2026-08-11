@@ -113,6 +113,23 @@ export interface SystemResourcesStatusPayload {
   agentsRunning?: number;
   diskSafeguard?: DiskSafeguardStatus;
   diskTestOverride?: DiskTestOverrideStatus;
+  safeMode?: SafeModeStatus;
+}
+
+/** OOM-aware boot state (#138 Phase 4). Canonical shape:
+ *  easyclaw/src/infra/resource-safe-mode.ts (SafeModeStatus). A breaker lock
+ *  (`locked`) persists on disk across restarts and only an operator clear
+ *  releases it -- a tenant sat blocked for eleven days on one before the UI
+ *  surfaced it, which is why this exists. */
+export interface SafeModeStatus {
+  active: boolean;
+  /** Breaker-locked: repeated probable-OOM boots; never expires on its own. */
+  locked: boolean;
+  cause: "probable-oom" | "breaker-locked" | null;
+  sinceMs: number | null;
+  /** Non-locked holds expire here; null while locked or inactive. */
+  expiresAtMs: number | null;
+  probableOomBootsInWindow: number;
 }
 
 /** One point of the client-built sparkline ring. The status RPC carries no
@@ -135,6 +152,8 @@ export interface SystemResourcesState {
   diskSafeguard: DiskSafeguardStatus | null;
   /** Persistent Development Testing override; null means unsupported. */
   diskTestOverride: DiskTestOverrideStatus | null;
+  /** OOM safe-mode / breaker state; null means unsupported (older gateway). */
+  safeMode: SafeModeStatus | null;
   /** Sparkline ring, oldest to newest, capped at RECENT_RING_CAP. */
   recent: SystemResourcesRingPoint[];
   /** CLIENT clock (ms) of when this state last arrived (fetch or event).
@@ -287,6 +306,7 @@ export class SystemResourcesMonitor extends ResourceMonitor<SystemResourcesState
           : 0,
       diskSafeguard: payload.diskSafeguard ?? payload.snapshot?.diskSafeguard ?? null,
       diskTestOverride: payload.diskTestOverride ?? payload.snapshot?.diskTestOverride ?? null,
+      safeMode: payload.safeMode ?? null,
       recent: appendRingPoint(this.data?.recent ?? [], payload.snapshot),
       lastReceivedAtMs: Date.now(),
     };

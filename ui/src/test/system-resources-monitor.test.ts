@@ -160,6 +160,33 @@ describe("SystemResourcesMonitor", () => {
     );
   });
 
+  it("maps safe-mode status through, and reads its absence as unsupported", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.statusPayload = {
+      ...gateway.statusPayload,
+      safeMode: {
+        active: true,
+        locked: true,
+        cause: "breaker-locked",
+        sinceMs: 900_000,
+        expiresAtMs: null,
+        probableOomBootsInWindow: 3,
+      },
+    };
+    const monitor = new SystemResourcesMonitor();
+    monitor.start(gateway as never);
+    await vi.waitFor(() => expect(monitor.data).toBeTruthy());
+    expect(monitor.data?.safeMode).toMatchObject({ active: true, locked: true });
+
+    // Older gateways omit the field entirely: null, never a fake "inactive".
+    const bare = new MockGatewayClient();
+    delete bare.statusPayload.safeMode;
+    const older = new SystemResourcesMonitor();
+    older.start(bare as never);
+    await vi.waitFor(() => expect(older.data).toBeTruthy());
+    expect(older.data?.safeMode).toBeNull();
+  });
+
   it("requests an explicit fresh disk sample without changing ordinary status reads", async () => {
     const gateway = new MockGatewayClient();
     const monitor = new SystemResourcesMonitor();

@@ -24,6 +24,7 @@ import { NotesButton } from "./notes/NotesButton";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
 import { PluginBanner } from "./setup/PluginBanner";
 import { PressureBanner } from "./system-resources/PressureBanner";
+import { SafeModeBanner } from "./system-resources/SafeModeBanner";
 import { SystemResourcesChip } from "./system-resources/SystemResourcesChip";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
@@ -2158,6 +2159,7 @@ export default function Layout() {
           }}
         >
           <PluginBanner />
+          <SafeModeBanner />
           <PressureBanner />
           {/* Suspense boundary for lazy-loaded route pages (App.tsx). Lives
               around the Outlet so navigation updates immediately while the
