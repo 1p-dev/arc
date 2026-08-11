@@ -4,7 +4,7 @@ description: "Page layer for the Engram coordinator (/manage/engram): global Mem
 parent: ui-manage
 metadata:
   openclaw:
-    emoji: "U0001F319"
+    emoji: "\U0001F319"
 disable-model-invocation: true
 ---
 

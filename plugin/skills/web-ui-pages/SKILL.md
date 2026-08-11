@@ -120,6 +120,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/fold` | Fold | Global overview of all accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls. |
 | `/manage/fold?project=<canonical-id>` | Fold: one item | Opens the same global page focused on the item with this canonical Fold project ID. Use a real ID returned by the `fold_status` tool. |
 | `/manage/observe` | Observe | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts (development-mode). |
+| `/manage/observe/conversations` | Observe: Conversations | Conversation-level diagnostics view inside Observe (development-mode). |
 | `/debug/sessions` | Sessions | Raw session browser — transcripts, metadata, token counts (dev-mode). |
 | `/debug/logs` | System Logs | Live-tailing log viewer (dev-mode). |
 | `/test-voice` | Test Voice | Voice diagnostics. |
@@ -138,7 +139,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/settings/models/simulate` | Agent Models → Simulate — try a context, see which rule matches and which models run. |
 | `/settings/images` | Image Models — the model used for image generation (the `image_generate` tool). Separate from the Agent Models chain. |
 | `/settings/voice` | Voice — ElevenLabs health, per-agent voice config. |
-| `/settings/appearance` | Appearance — theme, dev-mode toggle. |
+| `/settings/site` | Site — instance name and branding, theme, workspace user name, the Advanced/Development toggles, cache flush and restart actions. `/settings` opens this tab by default. |
+| `/settings/development-testing` | Development Testing — disk-health simulation for exercising the low-disk safeguard (development builds only). |
 | `/settings/search` | Search — Session Index config, reindex. |
 | `/settings/fold` | Compatibility redirect to the canonical Fold page at `/manage/fold`; it is not a Settings tab. |
 | `/settings/gateway` | Gateway — restart gateway. |

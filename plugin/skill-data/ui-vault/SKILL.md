@@ -1,7 +1,7 @@
 ---
 name: ui-vault
 description: "Page skill for the Easy Vault UI at /manage/vault. Use for its tabbed secure-item inventory (Items), pending operator access requests (Requests), sharing history and audit (Activity), per-item sharing with projects and agents including global scopes, creation, value replacement, deletion, lock status and legacy migration import. Routes migration failures to the hidden heal-vault-migration skill."
-parent: ui-assistant
+parent: ui-manage
 metadata:
   openclaw:
     emoji: "🔐"
