@@ -61,7 +61,10 @@ import { saveConfig, defaultConfig, loadConfig, getEasyAuthUrl, isDirectMode } f
 import { createEasyAuthApi } from "@/gateway/easyAuthApi";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { sessionTitle, cleanTitle } from "@/components/session-helpers";
+import {
+  chatTitleOrDefault,
+  sessionTitle,
+} from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
@@ -1637,7 +1640,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       if (effectivePinnedKeys.has(key)) return [];
       const session = availableSessionsByKey.get(key);
       if (!session) return [];
-      const rawTitle = sessionTitle(session) || cleanTitle(session.pinLabel ?? "") || key;
+      const rawTitle = sessionTitle(session);
       return [{ key, title: displayTitle(rawTitle) }];
     });
     if (chats.length === 0) return;
@@ -1792,7 +1795,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       return [{
         sessionKey: session.key,
         agentId: session.agentId,
-        title: displayTitle(sessionTitle(session) || cleanTitle(session.pinLabel ?? "") || session.key),
+        title: displayTitle(sessionTitle(session)),
       }];
     }),
     [availableSessionsByKey, selectedKeys],
@@ -1971,7 +1974,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           action,
           completed: 0,
           total: roots.length,
-          currentTitle: roots[0]?.title?.trim() || roots[0]?.sessionKey || "Untitled chat",
+          currentTitle: chatTitleOrDefault(roots[0]?.title),
           cancelRequested: false,
           preparing: false,
         });
@@ -1986,7 +1989,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           setDeleteProgress((previous) => previous
             ? {
                 ...previous,
-                currentTitle: root.title?.trim() || root.sessionKey,
+                currentTitle: chatTitleOrDefault(root.title),
                 preparing: false,
               }
             : previous);
@@ -2000,7 +2003,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           for (const key of root.selectedKeys) successfulSelectedKeys.add(key);
         } catch (error) {
           failures.push({
-            title: root.title?.trim() || root.sessionKey,
+            title: chatTitleOrDefault(root.title),
             message: errorMessage(
               error,
               action === "trash"
@@ -2468,7 +2471,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // One chat row, shared by the day groups and by the folder tree. `padLeft`
   // indents a row nested inside a folder; day-group rows pass nothing.
   const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode => {
-    const raw = sessionTitle(s) || cleanTitle(s.pinLabel ?? "") || s.key;
+    const raw = sessionTitle(s);
     const title = displayTitle(raw);
     const isPinned = effectivePinnedKeys.has(s.key);
     const isActive = s.key.toLowerCase() === activeKey;
@@ -2746,7 +2749,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           {pinnedSessions.length > 0 ? (
             <div className="space-y-0.5">
             {visiblePins.map((s) => {
-              const title = displayTitle(cleanTitle(s.label || s.pinLabel || s.key) || s.key);
+              const title = displayTitle(sessionTitle(s));
               const isActive = s.key.toLowerCase() === activeKey;
               const isUnread = s.unread && !isActive;
               const unreadCount = s.unreadAgentCount;
@@ -3327,7 +3330,7 @@ export default function Sidebar() {
           removed += await permanentlyDeleteChat(gateway, chat);
         } catch (error) {
           failed.set(chat.sessionKey, {
-            title: chat.title?.trim() || chat.sessionKey,
+            title: chatTitleOrDefault(chat.title),
             message: errorMessage(error, "The chat could not be permanently deleted."),
           });
         }

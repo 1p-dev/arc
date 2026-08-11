@@ -23,6 +23,7 @@ import { rankAgentsByUsage, useAgentUsage } from "@/hooks/useAgentUsage";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { useAgentList } from "@/monitors/hooks";
 import { listProjectMemberIds } from "@/monitors/projects";
+import { chatTitleOrDefault } from "@/components/session-helpers";
 
 /**
  * Raw sessions viewer — the full-transcript inspector.
@@ -323,11 +324,11 @@ const ALL_PROJECTS_SCOPE = "__all_projects__";
 const ALL_AGENTS_SCOPE = "__all_agents__";
 
 function sessionTitle(session: SessionSummary): string {
-  return session.title?.trim() || session.label?.trim() || session.sessionKey;
+  return chatTitleOrDefault(session.title, session.label);
 }
 
 function sessionDescription(session: SessionSummary): string {
-  return session.lastText?.trim() || session.sessionKey;
+  return session.lastText?.trim() || "No messages yet";
 }
 
 function chatPath(sessionKey: string): string {

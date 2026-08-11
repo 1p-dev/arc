@@ -2,7 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { MessageSquare, ChevronRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { useRecentSessions } from "@/monitors/hooks";
-import { cleanTitle, sessionTitle, formatAge } from "@/components/session-helpers";
+import { sessionTitle, formatAge } from "@/components/session-helpers";
 
 export function RecentChatsGrid({
   agents,
@@ -32,7 +32,7 @@ export function RecentChatsGrid({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {visible.map((s) => {
-          const title = cleanTitle(sessionTitle(s) || "Untitled chat");
+          const title = sessionTitle(s);
           const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "";
           return (
             <button

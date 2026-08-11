@@ -18,7 +18,12 @@ import { GatewayContext } from "@/gateway/store";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
-import { sessionTitle, formatAge } from "@/components/session-helpers";
+import {
+  chatTitleOrDefault,
+  NEW_CHAT_TITLE,
+  sessionTitle,
+  formatAge,
+} from "@/components/session-helpers";
 import { sanitizeAssistantText } from "@/lib/sanitize-text";
 import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
 import { useProject } from "@/contexts/ProjectContext";
@@ -81,17 +86,18 @@ function stripHtml(html: string): string {
 
 function cleanSessionTitle(hit: SearchHit): string {
   const st = hit._formatted?.session_title ?? hit.session_title;
-  if (st?.trim()) return st;
-  const title = hit._formatted?.title ?? hit.title;
-  if (title && !title.startsWith("agent:")) return title;
-  const key = hit.session_key ?? hit.source_id ?? hit.title;
-  const parts = key.split(":");
-  if (parts.length >= 3 && parts[0] === "agent") {
-    const agentName = parts[1];
-    const rest = parts.slice(2).join(":");
-    return `${agentName} / ${rest}`;
+  if (st?.trim()) {
+    const plainTitle = stripHtml(st);
+    const displayTitle = chatTitleOrDefault(plainTitle);
+    if (displayTitle !== NEW_CHAT_TITLE || plainTitle.trim() === NEW_CHAT_TITLE) return st;
   }
-  return key;
+  const title = hit._formatted?.title ?? hit.title;
+  if (title?.trim()) {
+    const plainTitle = stripHtml(title);
+    const displayTitle = chatTitleOrDefault(plainTitle);
+    if (displayTitle !== NEW_CHAT_TITLE || plainTitle.trim() === NEW_CHAT_TITLE) return title;
+  }
+  return NEW_CHAT_TITLE;
 }
 
 function hitAgentName(hit: SearchHit): string | undefined {
@@ -676,8 +682,9 @@ export default function SearchPage() {
 
                 const mainRoute = hitRoute(firstHit);
                 const indexTitle = sessionMetadata.get(result.sessionKey)?.title;
-                const title = indexTitle
-                  ?? (sessionHit ? hitTitle(sessionHit) : cleanSessionTitle(firstHit));
+                const title = indexTitle?.trim()
+                  ? chatTitleOrDefault(indexTitle)
+                  : (sessionHit ? hitTitle(sessionHit) : cleanSessionTitle(firstHit));
                 const agentName = hitAgentName(firstHit);
                 const ts = firstHit.entry_ts ?? firstHit.updated_at ?? firstHit.created_at ?? firstHit.message_created_at;
                 const sessionBody = sessionHit ? hitBody(sessionHit) : "";
@@ -1166,7 +1173,7 @@ export default function SearchPage() {
             ) : (
               <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
                 {recentSessions.map((s) => {
-                  const title = sessionTitle(s) || s.key;
+                  const title = sessionTitle(s);
                   const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "";
                   const sessionKey = s.key;
                   return (
@@ -1402,7 +1409,7 @@ function ChatHistoryList({
               }
 
               const s = item.session;
-              const title = sessionTitle(s) || s.key;
+              const title = sessionTitle(s);
               const preview = s.lastMessagePreview
                 ? sanitizeAssistantText(s.lastMessagePreview)
                 : undefined;

@@ -1,5 +1,9 @@
 import type { SessionRow as SessionRowData } from "@/monitors/hooks";
 
+export const NEW_CHAT_TITLE = "New Chat";
+
+const RAW_AGENT_SESSION_KEY = /^agent:[^:\s]+:.+/;
+
 export function formatAge(ms: number): string {
   const sec = Math.floor(ms / 1000);
   if (sec < 60) return "just now";
@@ -22,9 +26,27 @@ export function cleanTitle(raw: string): string {
     .trim();
 }
 
+function usableChatTitle(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const title = cleanTitle(raw);
+  if (!title || RAW_AGENT_SESSION_KEY.test(title)) return null;
+  return title;
+}
+
+/** Resolve the first readable title without exposing an internal session key. */
+export function chatTitleOrDefault(
+  ...candidates: Array<string | null | undefined>
+): string {
+  for (const candidate of candidates) {
+    const title = usableChatTitle(candidate);
+    if (title) return title;
+  }
+  return NEW_CHAT_TITLE;
+}
+
 /** Derive a display title from the session, cleaned of bracket noise.
- *  User-set label takes priority over auto-derived title. */
+ *  User-set label takes priority over auto-derived title. Missing or raw
+ *  internal titles use the friendly new-chat label. */
 export function sessionTitle(s: SessionRowData): string {
-  const raw = s.label || s.pinLabel || s.derivedTitle || s.displayName || s.key;
-  return cleanTitle(raw) || s.key;
+  return chatTitleOrDefault(s.label, s.pinLabel, s.derivedTitle, s.displayName);
 }

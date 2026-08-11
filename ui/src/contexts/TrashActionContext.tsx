@@ -40,6 +40,7 @@ import {
   showPersistentTrashError,
   type TrashOperationFailure,
 } from "@/lib/trash-notifications";
+import { chatTitleOrDefault } from "@/components/session-helpers";
 
 export type TrashBulkAction = "restore" | "purge";
 
@@ -212,7 +213,7 @@ export function TrashActionProvider({ children }: { children: ReactNode }) {
           action,
           completed: 0,
           total: roots.length,
-          currentTitle: roots[0]?.title?.trim() || roots[0]?.sessionKey || "Untitled chat",
+          currentTitle: chatTitleOrDefault(roots[0]?.title),
           cancelRequested: false,
         });
       }
@@ -224,7 +225,7 @@ export function TrashActionProvider({ children }: { children: ReactNode }) {
           setProgress((previous) => previous
             ? {
                 ...previous,
-                currentTitle: chat.title?.trim() || chat.sessionKey,
+                currentTitle: chatTitleOrDefault(chat.title),
               }
             : previous);
         }
@@ -236,7 +237,7 @@ export function TrashActionProvider({ children }: { children: ReactNode }) {
               : await permanentlyDeleteChat(gateway, chat);
         } catch (error) {
           failures.push({
-            title: chat.title?.trim() || chat.sessionKey,
+            title: chatTitleOrDefault(chat.title),
             message: errorMessage(
               error,
               action === "restore"
