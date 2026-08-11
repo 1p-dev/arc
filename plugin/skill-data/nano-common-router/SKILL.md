@@ -37,6 +37,7 @@ Boundary examples:
 - Reach a person — send / email / message / notify / DM, or set up a channel (Telegram / Slack / WhatsApp / email) → `comms-router`.
 - Anything about MODELS or PROVIDERS at runtime — which model you're on, which account / plan is paying, what's available, switching model → `models-providers`.
 - Make / edit / find / capture a skill (the skills system itself) → `skill-router`.
+- Build or restyle ANY web page for a user — site, landing page, one-file demo, HTML preview, form or picker UI → load `website-builder` FIRST; it pre-loads `frontend-design`, `interactive-page` and `refero-styles`. Never hand-write a page from scratch without the design skills, however small it looks.
 - Host / deploy / publish something, give it a public URL, attach a domain → `hosting-router`.
 - Connect / hook up / authenticate an account, or store an API key / secret → `connect-credentials-router`.
 - Find or use an existing Vault item, saved credential, API key, secret, password, secure note, or `vault:{...}` reference; request Vault access or change a Vault grant → `vault-router`.
