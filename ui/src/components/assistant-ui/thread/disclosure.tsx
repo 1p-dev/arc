@@ -105,7 +105,13 @@ export const CopyablePre = ({ text, className }: { text: string; className?: str
   };
   return (
     <div className="relative group/copy">
-      <pre className={`overflow-x-auto m-0 ${className ?? ""}`}>{text}</pre>
+      {/* Wraps rather than scrolls, matching the chat code block: a long URL,
+          path or unbroken token should reflow instead of hiding behind a
+          horizontal scrollbar. `anywhere` rather than `break-word` so the
+          block's min-content width does not stay at the full token width. */}
+      <pre
+        className={`overflow-x-auto m-0 whitespace-pre-wrap [overflow-wrap:anywhere] ${className ?? ""}`}
+      >{text}</pre>
       <button
         type="button"
         onClick={handleCopy}

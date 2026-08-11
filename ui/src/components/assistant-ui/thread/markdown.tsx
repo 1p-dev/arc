@@ -129,7 +129,18 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
       }}
       className="relative group/code cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
     >
-      <pre className={`${className ?? ""} max-w-full overflow-x-auto text-[hsl(var(--brand-icon))]`} {...rest}>{children}</pre>
+      {/* Wrap rather than scroll. `<pre>` defaults to `white-space: pre`, which
+          turned every long URL, path or unbroken token into a horizontal
+          scrollbar the reader had to drag. `pre-wrap` keeps real newlines and
+          indentation while allowing soft wraps, and `overflow-wrap: anywhere`
+          breaks a token that has no wrap opportunity at all -- `break-word`
+          would leave the block's min-content width at the full token width and
+          still overflow a width-constrained bubble. `overflow-x-auto` stays as
+          the escape hatch for content that genuinely cannot break. */}
+      <pre
+        className={`${className ?? ""} max-w-full overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-[hsl(var(--brand-icon))]`}
+        {...rest}
+      >{children}</pre>
       <span
         aria-hidden="true"
         className="pointer-events-none absolute top-2 right-2 p-1.5 rounded-xl bg-background/80 border border-border text-muted-foreground opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
