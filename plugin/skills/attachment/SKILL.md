@@ -15,7 +15,7 @@ A very common intent: they want to turn these files into a **memory space / know
 
 ## Opening an attachment
 
-Each `<chat-attachments>` entry's `path` is relative to your own workspace and opens exactly as written: `attachments/2026/aug/11/image.png`. `workspaceId` names the owner, not a folder. The general rule for every workspace reference is in `nano-misc`.
+Open a `<chat-attachments>` entry with `workspace_read_file({ workspaceId, path })`, passing both fields exactly as the manifest gives them. The general rule for every workspace reference is in `nano-misc`.
 
 ## Voice recordings are already handled
 
