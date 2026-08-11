@@ -42,7 +42,6 @@ import {
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provider-scope.js";
-import { clearSessionAuthProfileOverride } from "../agents/auth-profiles/session-override.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
@@ -168,6 +167,11 @@ type PersistSessionEntryParams = {
   sessionKey: string;
   storePath: string;
   entry: SessionEntry;
+  generationGuard: SessionGenerationWriteGuard;
+};
+
+type SessionGenerationWriteGuard = {
+  expectedSessionId: string | null;
 };
 
 type OverrideFieldClearedByDelete =
@@ -234,6 +238,15 @@ async function persistSessionEntry(params: PersistSessionEntryParams): Promise<v
     storePath: params.storePath,
     sessionKey: params.sessionKey,
     mutate: (existing) => {
+      const actualSessionId = existing?.sessionId ?? null;
+      // The first write atomically claims expected -> target; every later write
+      // advances the guard to target and must still see that generation. This
+      // keeps pre-transcript metadata writes from overwriting a concurrent reset.
+      if (actualSessionId !== params.generationGuard.expectedSessionId) {
+        throw new Error(
+          `session generation changed before session entry persistence (${params.generationGuard.expectedSessionId ?? "missing"} -> ${actualSessionId ?? "missing"})`,
+        );
+      }
       // Preserve the live row's plugin-owned loadedTools/loadedSkills: params.entry
       // is a run-start working copy, so a mid-run tools_load on this key must not be
       // reverted by this snapshot spread (the mutate path isn't covered by upsert's
@@ -251,6 +264,7 @@ async function persistSessionEntry(params: PersistSessionEntryParams): Promise<v
   });
   if (persisted) {
     params.sessionStore[params.sessionKey] = persisted;
+    params.generationGuard.expectedSessionId = persisted.sessionId;
   }
   if (ttAt) {
     log.info(
@@ -428,6 +442,7 @@ function runAgentAttempt(params: {
   authProfileProvider: string;
   sessionStore?: Record<string, SessionEntry>;
   storePath?: string;
+  sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
 }) {
   const effectivePrompt = params.body;
@@ -518,6 +533,7 @@ function runAgentAttempt(params: {
             sessionKey: params.sessionKey,
             storePath: params.storePath,
             entry: updatedEntry,
+            generationGuard: params.sessionGenerationWriteGuard,
           });
 
           // Update the session entry reference
@@ -548,6 +564,7 @@ function runAgentAttempt(params: {
                 sessionKey: params.sessionKey,
                 storePath: params.storePath,
                 entry: updatedEntry,
+                generationGuard: params.sessionGenerationWriteGuard,
               });
             }
           }
@@ -946,6 +963,9 @@ async function agentCommandInternalAdmitted(
     isDirectiveOnly,
   } = prepared;
   let sessionEntry = prepared.sessionEntry;
+  const sessionGenerationWriteGuard: SessionGenerationWriteGuard = {
+    expectedSessionId,
+  };
   const resolvedModelDirective =
     modelDirective.hasDirective && modelDirective.rawModel
       ? resolveModelRefFromString({
@@ -1041,6 +1061,7 @@ async function agentCommandInternalAdmitted(
           sessionKey,
           storePath,
           entry: next,
+          generationGuard: sessionGenerationWriteGuard,
         });
         sessionEntry = next;
       }
@@ -1326,6 +1347,7 @@ async function agentCommandInternalAdmitted(
         sessionKey,
         storePath,
         entry: next,
+        generationGuard: sessionGenerationWriteGuard,
       });
       sessionEntry = next;
     }
@@ -1357,6 +1379,7 @@ async function agentCommandInternalAdmitted(
         sessionKey,
         storePath,
         entry: next,
+        generationGuard: sessionGenerationWriteGuard,
       });
       sessionEntry = next;
     }
@@ -1466,6 +1489,7 @@ async function agentCommandInternalAdmitted(
               sessionKey,
               storePath,
               entry,
+              generationGuard: sessionGenerationWriteGuard,
             });
           }
         }
@@ -1559,11 +1583,16 @@ async function agentCommandInternalAdmitted(
             delete sessionEntryForRun.authProfileOverrideSource;
             delete sessionEntryForRun.authProfileOverrideCompactionCount;
           } else if (sessionStore && sessionKey) {
-            await clearSessionAuthProfileOverride({
-              sessionEntry: entry,
+            delete entry.authProfileOverride;
+            delete entry.authProfileOverrideSource;
+            delete entry.authProfileOverrideCompactionCount;
+            entry.updatedAt = Date.now();
+            await persistSessionEntry({
+              entry,
               sessionStore,
               sessionKey,
               storePath,
+              generationGuard: sessionGenerationWriteGuard,
             });
           }
         }
@@ -1622,6 +1651,7 @@ async function agentCommandInternalAdmitted(
           sessionKey,
           storePath,
           entry,
+          generationGuard: sessionGenerationWriteGuard,
         });
       }
     }
@@ -1635,7 +1665,7 @@ async function agentCommandInternalAdmitted(
         sessionEntry,
         agentId: sessionAgentId,
         threadId: opts.threadId,
-        expectedSessionId,
+        expectedSessionId: sessionGenerationWriteGuard.expectedSessionId,
       });
       sessionFile = resolvedSessionFile.sessionFile;
       sessionEntry = resolvedSessionFile.sessionEntry;
@@ -1822,6 +1852,7 @@ async function agentCommandInternalAdmitted(
             authProfileProvider,
             sessionStore,
             storePath,
+            sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             onAgentEvent: (evt) => {
               // Track lifecycle end for fallback emission below.

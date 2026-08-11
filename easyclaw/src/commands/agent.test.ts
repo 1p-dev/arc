@@ -26,6 +26,7 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
+import * as workspaceModule from "../agents/workspace.js";
 import * as commandSecretGatewayModule from "../cli/command-secret-gateway.js";
 import type { OpenClawConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
@@ -684,6 +685,115 @@ describe("agentCommand", () => {
       const ingressCall = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
       expect(ingressCall?.senderIsOwner).toBe(false);
       expect(ingressCall).not.toHaveProperty("allowModelOverride");
+    });
+  });
+
+  it("binds a fresh OpenAI ingress generation before dispatching (issue #356)", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:openai:fresh-request";
+      mockConfig(home, store);
+
+      await agentCommandFromIngress(
+        {
+          message: "hi",
+          sessionKey,
+          senderIsOwner: true,
+          allowModelOverride: true,
+          parseInlineDirectives: false,
+        },
+        runtime,
+      );
+
+      const run = getLastEmbeddedCall();
+      const entry = readSessionStore<{ sessionId?: string; sessionFile?: string }>(store)[
+        sessionKey
+      ];
+      const runSessionId = run?.sessionId;
+      if (!runSessionId) {
+        throw new Error("fresh ingress run did not reach the embedded runner");
+      }
+      expect(entry?.sessionId).toBe(runSessionId);
+      expect(entry?.sessionFile).toBe(run?.sessionFile);
+      expect(path.basename(entry?.sessionFile ?? "")).toContain(runSessionId);
+    });
+  });
+
+  it("refuses a competing generation before OpenAI ingress dispatch (issue #356)", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:openai:competing-request";
+      const competingSessionId = "competing-session-id";
+      mockConfig(home, store);
+      vi.mocked(workspaceModule.ensureAgentWorkspace).mockImplementationOnce(async (params) => {
+        await mutateSessionStoreEntry({
+          storePath: store,
+          sessionKey,
+          mutate: () => ({ sessionId: competingSessionId, updatedAt: Date.now() }),
+        });
+        return { dir: params?.dir ?? path.join(home, "openclaw") };
+      });
+
+      await expect(
+        agentCommandFromIngress(
+          {
+            message: "hi",
+            sessionKey,
+            senderIsOwner: true,
+            allowModelOverride: true,
+            parseInlineDirectives: false,
+          },
+          runtime,
+        ),
+      ).rejects.toThrow("session generation changed before session entry persistence");
+
+      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(
+        readSessionStore<{ sessionId?: string; sessionFile?: string }>(store)[sessionKey],
+      ).toMatchObject({ sessionId: competingSessionId });
+    });
+  });
+
+  it("refuses a reset after the initial OpenAI generation claim (issue #356)", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:openai:reset-after-claim";
+      const competingSessionId = "reset-session-id";
+      writeSessionStoreSeed(store, {
+        [sessionKey]: {
+          sessionId: "original-session-id",
+          updatedAt: Date.now(),
+          authProfileOverride: "missing-profile",
+          authProfileOverrideSource: "user",
+        },
+      });
+      mockConfig(home, store);
+      vi.mocked(loadModelCatalog).mockImplementationOnce(async () => {
+        await mutateSessionStoreEntry({
+          storePath: store,
+          sessionKey,
+          mutate: () => ({ sessionId: competingSessionId, updatedAt: Date.now() }),
+        });
+        return [{ id: "claude-opus-4-5", name: "Opus", provider: "anthropic" }];
+      });
+
+      await expect(
+        agentCommandFromIngress(
+          {
+            message: "hi",
+            sessionKey,
+            senderIsOwner: true,
+            allowModelOverride: true,
+            parseInlineDirectives: false,
+          },
+          runtime,
+        ),
+      ).rejects.toThrow("session generation changed before session entry persistence");
+
+      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(readSessionStore<{ sessionId?: string }>(store)[sessionKey]).toMatchObject({
+        sessionId: competingSessionId,
+      });
     });
   });
 
