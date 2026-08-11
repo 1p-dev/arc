@@ -102,7 +102,7 @@ export function AgentPicker({
   const showAllTrusted =
     includeAllTrusted && !(excludeIds ?? []).includes(AGENT_PICKER_ALL_TRUSTED);
   const allTrustedSelected = includeAllTrusted && value === AGENT_PICKER_ALL_TRUSTED;
-  const specialSelected = specialOption?.value === value;
+  const specialSelected = specialOption !== undefined && specialOption.value === value;
   const selectedAgent = allTrustedSelected || specialSelected
     ? undefined
     : agents.find((agent) => agent.id === value);
