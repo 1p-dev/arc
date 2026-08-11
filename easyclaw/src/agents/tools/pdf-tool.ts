@@ -47,7 +47,20 @@ import {
 
 const DEFAULT_PROMPT = "Analyze this PDF document.";
 const DEFAULT_MAX_PDFS = 10;
-const DEFAULT_MAX_BYTES_MB = 10;
+/**
+ * Per-PDF ceiling, in MB of raw file bytes.
+ *
+ * The binding constraint is the provider request limit, not our own: Anthropic
+ * accepts 32 MB per request, and a PDF is base64-encoded into it, so raw bytes
+ * inflate by ~4/3 on the wire. 20 MB raw is ~27 MB encoded, which leaves room
+ * for the prompt and the rest of the request while roughly doubling the old
+ * 10 MB allowance. Real-world PDFs (scanned contracts, reports with figures)
+ * routinely exceed 10 MB, and refusing them is worse than the memory cost.
+ *
+ * Peak memory is this times DEFAULT_MAX_PDFS, since each PDF is read whole and
+ * then encoded -- raise the two together deliberately, not independently.
+ */
+const DEFAULT_MAX_BYTES_MB = 20;
 const DEFAULT_MAX_PAGES = 20;
 
 const PDF_MIN_TEXT_CHARS = 200;
