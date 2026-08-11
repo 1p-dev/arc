@@ -23,6 +23,8 @@ export type CompactionMechanism = (typeof COMPACTION_MECHANISMS)[number];
 
 export type CompactionPolicyFailureReason =
   | "no_real_history"
+  /** One turn, with real content: no boundary to cut on, so only a split helps. */
+  | "single_turn_requires_split"
   | "keep_recent_consumed_history"
   | "base_prompt_exceeds_model_window"
   | "newest_turn_exceeds_model_window"
@@ -317,9 +319,15 @@ export function resolveCompactionPolicy(params: {
       effective: retainedTokens,
       reason: "no_real_history",
     });
+    // One turn holding real content is NOT an empty history. Reporting it as
+    // one sent a paused mid-turn tool loop down the "nothing to do" path, and
+    // the loop could not resume: the run died with "Easy compaction could not
+    // resume the paused tool loop: no_real_history". Name it for what it is so
+    // the caller can hand the cut to pi, which can split a turn.
+    const singleTurnWithContent = turns.length > 0 && compactableTranscriptTokens > 0;
     return {
       ok: false,
-      reason: "no_real_history",
+      reason: singleTurnWithContent ? "single_turn_requires_split" : "no_real_history",
       ...baseDiagnostics,
       effectiveReserveTokens: preliminaryReserveTokens, // secret-scan-ok
       effectiveKeepRecentTokens: retainedTokens, // secret-scan-ok

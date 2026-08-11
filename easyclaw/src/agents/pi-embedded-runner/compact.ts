@@ -1590,7 +1590,9 @@ export async function compactEmbeddedPiSessionDirect(
           // cutting can never help it and it would otherwise grow until it
           // overflowed and died.
           const canSplitNewestTurn =
-            !policy.ok && policy.reason === "newest_turn_exceeds_model_window";
+            !policy.ok &&
+            (policy.reason === "newest_turn_exceeds_model_window" ||
+              policy.reason === "single_turn_requires_split");
           if (!policy.ok && !canSplitNewestTurn) {
             if (durableCompactionStarted) {
               durableCompactionClosed = true;

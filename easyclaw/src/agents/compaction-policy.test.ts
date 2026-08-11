@@ -245,6 +245,40 @@ describe("resolveCompactionPolicy", () => {
     });
   });
 
+  it("names a single content-bearing turn as needing a split, not as empty history", () => {
+    // A background run is one turn. Reporting it as no_real_history sent a
+    // PAUSED mid-turn tool loop down the "nothing to do" path and the loop
+    // could not resume -- the run died with "Easy compaction could not resume
+    // the paused tool loop: no_real_history". Observed live on 2026-08-11.
+    const result = resolveCompactionPolicy({
+      contextWindowTokens: 32_000,
+      configuredReserveTokens: 4_000,
+      configuredKeepRecentTokens: 5_000,
+      immutablePromptTokens: 4_000,
+      compactableTurns: [{ turnId: "job-kickoff", tokens: 6_000, complete: false }],
+      force: false,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe("single_turn_requires_split");
+  });
+
+  it("still reports genuinely empty history as no_real_history", () => {
+    const result = resolveCompactionPolicy({
+      contextWindowTokens: 32_000,
+      configuredReserveTokens: 4_000,
+      configuredKeepRecentTokens: 5_000,
+      immutablePromptTokens: 4_000,
+      compactableTurns: [],
+      force: false,
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe("no_real_history");
+  });
+
   it("reports when ordinary keep-recent consumes all real history", () => {
     const result = resolveCompactionPolicy({
       contextWindowTokens: 64_000,
