@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   invalidateContextUsageCache: vi.fn(),
   loadSessionMeta: vi.fn(),
   loadSessionMetaPoint: vi.fn(),
+  emitSessionIndexUpdated: vi.fn(),
+  loggerWarn: vi.fn(),
 }));
 
 vi.mock("../../plugin/src/session-index.js", () => ({
@@ -52,7 +54,7 @@ vi.mock("../../plugin/src/surface-presence.js", () => ({
 vi.mock("../../plugin/src/events/publishers.js", () => ({
   emitChatCompactionEnd: vi.fn(),
   emitChatCompactionStart: vi.fn(),
-  emitSessionIndexUpdated: vi.fn(),
+  emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
 vi.mock("../../plugin/src/runtime/dispatcher.js", () => ({
@@ -69,7 +71,7 @@ function installHooks(): Record<string, HookHandler> {
     on: vi.fn((name: string, handler: HookHandler) => {
       handlers[name] = handler;
     }),
-    logger: { warn: vi.fn() },
+    logger: { warn: mocks.loggerWarn },
   } as never);
   return handlers;
 }
@@ -318,5 +320,35 @@ describe("session-index usage hooks", () => {
       undefined,
     );
     expect(mocks.invalidateContextUsageCache).toHaveBeenCalledWith("agent:main:aa:compacted");
+  });
+
+  it("keeps before_message_write synchronous and contains title write failures", async () => {
+    const handlers = installHooks();
+    mocks.sessionIndexOnMessage.mockReturnValueOnce("A useful title");
+    mocks.setAuthoritativeSessionTitle.mockRejectedValueOnce(new Error("title store unavailable"));
+
+    const result = handlers.before_message_write(
+      { message: { role: "user", content: "A useful title" } },
+      { sessionKey: "agent:main:aa:sync-title", agentId: "main" },
+    );
+
+    expect(result).toBeUndefined();
+    expect(mocks.sessionIndexOnMessage).toHaveBeenCalledWith({
+      sessionKey: "agent:main:aa:sync-title",
+      text: "A useful title",
+      role: "user",
+      agentId: "main",
+      internal: false,
+      unread: undefined,
+    });
+    expect(mocks.emitSessionIndexUpdated).toHaveBeenCalledWith("agent:main:aa:sync-title", {
+      action: "message",
+      agentId: "main",
+    });
+    await vi.waitFor(() => {
+      expect(mocks.loggerWarn).toHaveBeenCalledWith(
+        "session-index: before_message_write title update failed: Error: title store unavailable",
+      );
+    });
   });
 });

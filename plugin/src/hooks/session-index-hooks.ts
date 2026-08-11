@@ -155,7 +155,7 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     }
   });
 
-  api.on("before_message_write", async (_event: any, ctx: any) => {
+  api.on("before_message_write", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) return;
     const msg = _event.message;
@@ -193,11 +193,15 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       });
       emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId });
       if (titleCandidate) {
-        await setAuthoritativeSessionTitle({
+        // before_message_write is sync-only. The title store serialises writes
+        // independently, so contain this best-effort async projection here.
+        void setAuthoritativeSessionTitle({
           sessionKey,
           agentId: ctx.agentId,
           title: titleCandidate,
           source: "derived",
+        }).catch((err) => {
+          api.logger.warn(`session-index: before_message_write title update failed: ${err}`);
         });
       }
     } catch (err) {
