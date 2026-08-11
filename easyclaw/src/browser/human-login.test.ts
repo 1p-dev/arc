@@ -191,14 +191,16 @@ describe("human browser login", () => {
     }
   });
 
-  it("keeps only the headed local handoff browser alive after its final window closes", () => {
+  it("keeps only the headed local handoff browser remotely controllable with zero windows", () => {
     const args = __testing.buildVisualBrowserExtraArgs([
       "--disable-background-networking",
       "--keep-alive-for-test",
+      "--no-startup-window",
     ]);
 
-    expect(args).toContain("--keep-alive-for-test");
-    expect(args.filter((arg) => arg === "--keep-alive-for-test")).toHaveLength(1);
+    expect(args).toContain("--no-startup-window");
+    expect(args.filter((arg) => arg === "--no-startup-window")).toHaveLength(1);
+    expect(args).not.toContain("--keep-alive-for-test");
     expect(args).toContain("--start-maximized");
   });
 
@@ -323,6 +325,13 @@ describe("human browser login", () => {
       browserTabs.mock.invocationCallOrder.at(-1) ?? Number.POSITIVE_INFINITY,
     );
     expect(browserTabs).toHaveBeenCalledWith(undefined, { profile: "client-one" });
+    expect(browserNavigate).toHaveBeenCalledWith(undefined, {
+      profile: "client-one",
+      url: "https://accounts.example.test",
+    });
+    expect(browserOpenTab.mock.invocationCallOrder[0]).toBeLessThan(
+      browserNavigate.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
 
     await expect(
       finishBrowserLogin({ profile: "client-one", resumeAutomation: true }),
@@ -342,6 +351,7 @@ describe("human browser login", () => {
 
     expect(second.path).toBe(first.path);
     expect(startBackend).toHaveBeenCalledOnce();
+    expect(browserNavigate).not.toHaveBeenCalled();
   });
 
   it("reopens one visible page when concurrent repeated handoffs find zero pages", async () => {
@@ -481,6 +491,10 @@ describe("human browser login", () => {
     expect(startBackend).toHaveBeenCalledWith(
       expect.objectContaining({ startUrl: "https://example.test/current-step" }),
     );
+    expect(browserNavigate).toHaveBeenCalledWith(undefined, {
+      profile: "client-one",
+      url: "https://example.test/current-step",
+    });
   });
 
   it("can explicitly stop a view-only browser session", async () => {

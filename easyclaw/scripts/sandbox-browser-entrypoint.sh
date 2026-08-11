@@ -97,7 +97,7 @@ if [[ "${HEADLESS}" == "1" ]]; then
   )
 else
   CHROME_ARGS=(
-    "--keep-alive-for-test"
+    "--no-startup-window"
     "--start-maximized"
     "--window-position=0,0"
     "--window-size=${SCREEN_WIDTH},${SCREEN_HEIGHT}"
@@ -208,19 +208,10 @@ for _ in $(seq 1 50); do
 done
 
 if [[ "${HEADLESS}" != "1" ]]; then
-  CHROME_WINDOW_ID=""
-  for _ in $(seq 1 50); do
-    CHROME_WINDOW_ID="$(wmctrl -l | awk 'NR == 1 { print $1 }')"
-    if [[ -n "${CHROME_WINDOW_ID}" ]]; then
-      break
-    fi
-    sleep 0.1
-  done
-  if [[ -z "${CHROME_WINDOW_ID}" ]]; then
-    echo "Chromium window did not become ready" >&2
-    exit 1
+  CHROME_WINDOW_ID="$(wmctrl -l | awk 'NR == 1 { print $1 }')"
+  if [[ -n "${CHROME_WINDOW_ID}" ]]; then
+    wmctrl -i -r "${CHROME_WINDOW_ID}" -b add,maximized_vert,maximized_horz
   fi
-  wmctrl -i -r "${CHROME_WINDOW_ID}" -b add,maximized_vert,maximized_horz
 fi
 
 SOCAT_LISTEN_ADDR="TCP-LISTEN:${CDP_PORT},fork,reuseaddr,bind=0.0.0.0"

@@ -49,7 +49,8 @@ const DOCKER_BROWSER_RUNTIME_DIR = "/opt/easy-browser-runtime";
 const DOCKER_BROWSER_USER_DATA_DIR = "/home/sandbox/.chrome";
 const DOCKER_BROWSER_CLOSE_TIMEOUT_MS = 5_000;
 const BROWSER_DOWNLOADS_DIRECTORY = "Easy Downloads";
-const VISUAL_BROWSER_KEEP_ALIVE_ARG = "--keep-alive-for-test";
+const VISUAL_BROWSER_NO_STARTUP_WINDOW_ARG = "--no-startup-window";
+const VISUAL_BROWSER_LEGACY_KEEP_ALIVE_ARG = "--keep-alive-for-test";
 const RESERVED_DISPLAY_NUMBERS = new Set<number>();
 
 type BrowserLoginBackend = VisualBrowserBackend;
@@ -119,8 +120,12 @@ function normalizeProfileName(value: string): string {
 
 function buildVisualBrowserExtraArgs(extraArgs: string[]): string[] {
   return [
-    ...extraArgs.filter((arg) => arg !== VISUAL_BROWSER_KEEP_ALIVE_ARG),
-    VISUAL_BROWSER_KEEP_ALIVE_ARG,
+    ...extraArgs.filter(
+      (arg) =>
+        arg !== VISUAL_BROWSER_NO_STARTUP_WINDOW_ARG &&
+        arg !== VISUAL_BROWSER_LEGACY_KEEP_ALIVE_ARG,
+    ),
+    VISUAL_BROWSER_NO_STARTUP_WINDOW_ARG,
     "--start-maximized",
     "--window-position=0,0",
     `--window-size=${LOGIN_SCREEN_WIDTH},${LOGIN_SCREEN_HEIGHT}`,
@@ -462,6 +467,12 @@ async function ensureVisualBackend(params: {
       backend = await browserLoginDeps.startBackend({ ...params, startUrl });
       registerVisualBrowserBackend(params.profile.name, backend);
       await ensureVisualBrowserPage(params.profile.name);
+      if (startUrl) {
+        await browserLoginDeps.browserNavigate(undefined, {
+          profile: params.profile.name,
+          url: startUrl,
+        });
+      }
       return backend;
     } catch (error) {
       if (backend) await stopVisualBrowserBackend(params.profile.name).catch(() => {});
