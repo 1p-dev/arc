@@ -4,6 +4,8 @@ import {
   type CancelSessionInputResult,
   type DeliverSessionInputParams,
   type DeliverSessionInputResult,
+  type EnsureSessionInputTargetParams,
+  type EnsureSessionInputTargetResult,
   type SessionInputDeliveryStatusParams,
   type SessionInputDeliveryStatusResult,
   type SessionInputRunAuthority,
@@ -13,6 +15,9 @@ import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { ADMIN_SCOPE } from "./method-scopes.js";
 
 type GatewaySessionInputDeliveryTarget = {
+  ensureTarget(
+    params: EnsureSessionInputTargetParams,
+  ): EnsureSessionInputTargetResult | Promise<EnsureSessionInputTargetResult>;
   cancel(
     params: CancelSessionInputParams,
   ): CancelSessionInputResult | Promise<CancelSessionInputResult>;
@@ -31,6 +36,12 @@ type GatewaySessionInputDeliveryTarget = {
   ): DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
 };
 
+function isCurrentRequestAdminOperator(): boolean {
+  const connect = getPluginRuntimeGatewayRequestScope()?.client?.connect;
+  const scopes = connect?.scopes;
+  return connect?.role === "operator" && Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}
+
 function canCurrentRequestOverrideModel(): boolean {
   const client = getPluginRuntimeGatewayRequestScope()?.client;
   const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
@@ -43,11 +54,7 @@ function resolveGatewayBoundRunAuthority(
   if (params.input.kind !== "system" || params.input.type !== "connection-setup") {
     return undefined;
   }
-  const connect = getPluginRuntimeGatewayRequestScope()?.client?.connect;
-  const scopes = connect?.scopes;
-  return connect?.role === "operator" && Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE)
-    ? "owner"
-    : undefined;
+  return isCurrentRequestAdminOperator() ? "owner" : undefined;
 }
 
 /**
@@ -59,6 +66,12 @@ export function createGatewayBoundSessionInputRuntime(
   target: GatewaySessionInputDeliveryTarget,
 ): PluginRuntime["sessionInput"] {
   return {
+    async ensureTarget(params) {
+      if (!isCurrentRequestAdminOperator()) {
+        throw new Error("session input target creation is not authorized for this caller.");
+      }
+      return await target.ensureTarget(params);
+    },
     async cancel(params) {
       return await target.cancel(params);
     },

@@ -16,6 +16,10 @@ function dependencies() {
     deleteSession: vi.fn(async () => {}),
   };
   const sessionInput = {
+    ensureTarget: vi.fn(async ({ sessionKey }: { sessionKey: string }) => ({
+      sessionKey,
+      sessionId: "session-1",
+    })),
     cancel: vi.fn(async () => ({ cancelled: false, reason: "missing" as const })),
     deliveryStatus: vi.fn(async () => ({ status: "missing" as const })),
     deliver: vi.fn(async () => ({ deliveryId: "delivery-1", status: "queued" as const })),

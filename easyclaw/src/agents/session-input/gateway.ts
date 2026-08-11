@@ -14,6 +14,7 @@ import {
   INLINE_USER_TURN_LIMIT_BYTES,
   InlineUserTurnRejectedError,
 } from "../../gateway/inline-user-turn-limit.js";
+import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import {
@@ -39,6 +40,7 @@ import {
   SessionInputTargetNotFoundError,
   toInputSystemEntry,
   type DeliverSessionInputParams,
+  type EnsureSessionInputTargetParams,
   type QueuedSessionInput,
   type SessionInputDeliveryStatusParams,
   type SessionInputRunAuthority,
@@ -461,6 +463,9 @@ export function createGatewaySessionInputDeliveryService(params: {
   });
   return {
     ...service,
+    ensureTarget(input: EnsureSessionInputTargetParams) {
+      return ensureSessionInputTarget(input);
+    },
     stop() {
       service.stop();
       for (const deliveryId of engramAdmissions.keys()) {

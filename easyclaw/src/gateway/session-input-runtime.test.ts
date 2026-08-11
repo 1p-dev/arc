@@ -37,6 +37,10 @@ function connectionSetup(): DeliverSessionInputParams {
 }
 
 function createHarness() {
+  const ensureTarget = vi.fn(async (params: { sessionKey: string }) => ({
+    sessionKey: params.sessionKey,
+    sessionId: "setup-session-id",
+  }));
   const cancel = vi.fn(async () => ({
     cancelled: true,
     deliveryId: "ordinary-delivery",
@@ -59,12 +63,14 @@ function createHarness() {
     status: "queued" as const,
   }));
   return {
+    ensureTarget,
     cancel,
     deliveryStatus,
     deliver,
     deliverWithRunAuthority,
     deliverWithModelOverrideAuthorization,
     runtime: createGatewayBoundSessionInputRuntime({
+      ensureTarget,
       cancel,
       deliveryStatus,
       deliver,
@@ -75,6 +81,40 @@ function createHarness() {
 }
 
 describe("gateway-bound session input authority", () => {
+  it("lets an admin operator create a proven session input target", async () => {
+    const harness = createHarness();
+    const params = { sessionKey: "agent:main:workspace-drive-setup" };
+
+    await expect(
+      withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () =>
+        harness.runtime.ensureTarget(params),
+      ),
+    ).resolves.toEqual({
+      sessionKey: params.sessionKey,
+      sessionId: "setup-session-id",
+    });
+    expect(harness.ensureTarget).toHaveBeenCalledWith(params);
+  });
+
+  it.each([
+    ["write-only operator", requestScope([WRITE_SCOPE])],
+    ["admin-looking node", requestScope([ADMIN_SCOPE], "node")],
+    ["missing request", undefined],
+  ])("rejects target creation from a %s", async (_label, scope) => {
+    const harness = createHarness();
+    const invoke = () =>
+      scope
+        ? withPluginRuntimeGatewayRequestScope(scope, () =>
+            harness.runtime.ensureTarget({ sessionKey: "agent:main:workspace-drive-setup" }),
+          )
+        : harness.runtime.ensureTarget({ sessionKey: "agent:main:workspace-drive-setup" });
+
+    await expect(invoke()).rejects.toThrow(
+      "session input target creation is not authorized for this caller",
+    );
+    expect(harness.ensureTarget).not.toHaveBeenCalled();
+  });
+
   it("passes a cancellation query through without mutation", async () => {
     const harness = createHarness();
     const params = {

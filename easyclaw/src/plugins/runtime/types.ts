@@ -3,6 +3,8 @@ import type {
   CancelSessionInputResult,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
+  EnsureSessionInputTargetParams,
+  EnsureSessionInputTargetResult,
   SessionInputDeliveryStatusParams,
   SessionInputDeliveryStatusResult,
   SessionOverrides,
@@ -268,6 +270,10 @@ export type PluginRuntime = PluginRuntimeCore & {
   memorySpaces: PluginRuntimeMemorySpaces;
   connections: ConnectionRuntime;
   sessionInput: {
+    /** Create and bind a delivery target for an existing live chat catalogue row. */
+    ensureTarget: (
+      params: EnsureSessionInputTargetParams,
+    ) => Promise<EnsureSessionInputTargetResult>;
     /** Durably queue input for a chat, steering an active turn or starting one when idle. */
     deliver: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
     /** Reconcile one caller-owned delivery identity against durable queue authority. */

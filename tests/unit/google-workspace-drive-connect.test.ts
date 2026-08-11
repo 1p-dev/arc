@@ -17,13 +17,14 @@ function dependencies(status: string) {
       provider: "gdrive" as const,
       createdAt: "2026-07-20T00:00:00.000Z",
     })),
+    ensureSession: vi.fn(async () => undefined),
     assignInitialSessionProject: vi.fn(),
     deliver: vi.fn(async () => ({ status: "queued" as const })),
   };
 }
 
 describe("Google Drive workspace connection coordinator", () => {
-  it("injects one idempotent system turn into the project setup chat", async () => {
+  it("creates the project setup chat before injecting one idempotent system turn", async () => {
     const deps = dependencies("missing_scope");
     const sessionKey = buildGoogleDriveSetupSessionKey("project-a");
 
@@ -34,11 +35,15 @@ describe("Google Drive workspace connection coordinator", () => {
         sessionKey: buildGoogleDriveSetupSessionKey("project-a"),
       },
     );
+    expect(deps.ensureSession).toHaveBeenCalledWith(sessionKey);
     expect(deps.assignInitialSessionProject).toHaveBeenCalledWith(
       buildGoogleDriveSetupSessionKey("project-a"),
       "project-a",
     );
     expect(deps.assignInitialSessionProject.mock.invocationCallOrder[0]).toBeLessThan(
+      deps.ensureSession.mock.invocationCallOrder[0],
+    );
+    expect(deps.ensureSession.mock.invocationCallOrder[0]).toBeLessThan(
       deps.deliver.mock.invocationCallOrder[0],
     );
     expect(deps.deliver).toHaveBeenCalledWith({
@@ -83,6 +88,7 @@ describe("Google Drive workspace connection coordinator", () => {
       projectId: "project-a",
       accountEmail: DRIVE_USER_EMAIL,
     });
+    expect(deps.ensureSession).not.toHaveBeenCalled();
     expect(deps.assignInitialSessionProject).not.toHaveBeenCalled();
     expect(deps.deliver).not.toHaveBeenCalled();
   });
@@ -92,6 +98,7 @@ describe("Google Drive workspace connection coordinator", () => {
     await expect(
       connectGoogleDriveForWorkspace({ projectId: "project-a" }, transient),
     ).resolves.toMatchObject({ status: "error", reason: "temporarily_unavailable" });
+    expect(transient.ensureSession).not.toHaveBeenCalled();
     expect(transient.deliver).not.toHaveBeenCalled();
 
     const dropped = dependencies("api_disabled");
@@ -99,5 +106,16 @@ describe("Google Drive workspace connection coordinator", () => {
     await expect(
       connectGoogleDriveForWorkspace({ projectId: "project-a" }, dropped),
     ).rejects.toThrow("could not be delivered");
+  });
+
+  it("does not enqueue setup when the gateway cannot create the target chat", async () => {
+    const deps = dependencies("missing_connection");
+    deps.ensureSession.mockRejectedValue(new Error("catalogue generation conflict"));
+
+    await expect(
+      connectGoogleDriveForWorkspace({ projectId: "project-a" }, deps),
+    ).rejects.toThrow("catalogue generation conflict");
+    expect(deps.assignInitialSessionProject).toHaveBeenCalledOnce();
+    expect(deps.deliver).not.toHaveBeenCalled();
   });
 });

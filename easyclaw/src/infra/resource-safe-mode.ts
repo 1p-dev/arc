@@ -56,6 +56,21 @@ const BREAKER_BOOTS = 3;
 const BREAKER_WINDOW_MS = 60 * 60 * 1000;
 
 /**
+ * Amnesty for a breaker lock: sustained healthy runtime is proof the crash
+ * loop is over, and a crash-looping process can never accumulate it. Without
+ * this, a lock is stale evidence with no expiry — a tenant sat blocked for
+ * eleven days on a lock from three bad boots, through clean boots and healthy
+ * memory, because only an operator clear could release it (#250 reopen).
+ * Boot counting cannot substitute: boot history is pruned to the breaker
+ * window, and a locked instance that stays up never boots again at all.
+ */
+const AMNESTY_LOCK_UPTIME_MS = 60 * 60 * 1000;
+/** Marker must be recent for its state to count as live evidence. */
+const AMNESTY_MARKER_FRESH_MS = 5 * 60 * 1000;
+/** Re-evaluate at most this often; the check reads the marker from disk. */
+const AMNESTY_CHECK_INTERVAL_MS = 60 * 1000;
+
+/**
  * A clean-shutdown sentinel older than the marker by more than this is
  * stale: the process ran on well past the "clean" stop it recorded. Covers
  * the graceful drain window (90s drain + 30s stop budget) with slack.
@@ -146,7 +161,13 @@ const sharedState = resolveGlobalSingleton(RESOURCE_SAFE_MODE_STATE_KEY, () => (
   status: { ...INACTIVE } as SafeModeStatus,
   subscribers: new Set<SafeModeSubscriber>(),
   historyPath: null as string | null,
+  lastAmnestyCheckMs: 0,
+  uptimeMsForTests: null as number | null,
 }));
+
+function processUptimeMs(): number {
+  return sharedState.uptimeMsForTests ?? process.uptime() * 1000;
+}
 
 function markerDir(stateDir?: string): string {
   return path.join(stateDir ?? resolveStateDir(), "resource-monitor");
@@ -395,6 +416,45 @@ export function evaluateBootSafeMode(opts?: {
 }
 
 /** Live check with the expiry applied — a wedged latch decays on its own. */
+/**
+ * Release a breaker lock once the process has run healthily for the amnesty
+ * window. Evidence, not time alone: the process must have been UP that long
+ * (a crash loop cannot fake this) and the live pressure marker must be fresh
+ * and calm. Persisted like an operator clear so the next boot stays unlocked.
+ */
+function maybeAmnestyLockedSafeMode(nowMs: number): void {
+  if (!sharedState.status.locked) return;
+  if (processUptimeMs() < AMNESTY_LOCK_UPTIME_MS) return;
+  if (nowMs - sharedState.lastAmnestyCheckMs < AMNESTY_CHECK_INTERVAL_MS) return;
+  sharedState.lastAmnestyCheckMs = nowMs;
+  if (!sharedState.historyPath) return;
+
+  try {
+    const dir = path.dirname(sharedState.historyPath);
+    const marker = readJsonFile<ResourceSnapshot>(path.join(dir, PRESSURE_MARKER_FILENAME));
+    const markerAge = marker ? nowMs - marker.atMs : null;
+    const markerFresh =
+      markerAge !== null && markerAge >= 0 && markerAge <= AMNESTY_MARKER_FRESH_MS;
+    const calm = marker?.state === "ok" || marker?.state === "elevated";
+    const peak = marker?.recentPressurePeak;
+    const recentPeakPressured =
+      (peak?.state === "high" || peak?.state === "critical") &&
+      nowMs - peak.atMs <= AMNESTY_LOCK_UPTIME_MS;
+    if (!markerFresh || !calm || recentPeakPressured) return;
+
+    const history =
+      readJsonFile<BootHistoryFile>(sharedState.historyPath) ??
+      ({ v: 1, boots: [], lock: null } as BootHistoryFile);
+    if (history.lock) {
+      writeJsonFileSync(sharedState.historyPath, { ...history, lock: null });
+    }
+    releaseSafeMode("amnesty");
+  } catch (err) {
+    // Fail closed: an unreadable marker or history keeps the lock.
+    log.warn(`safe-mode amnesty check failed (lock retained): ${String(err)}`);
+  }
+}
+
 export function isSafeModeActive(nowMs = Date.now()): boolean {
   const status = sharedState.status;
   if (!status.active) {
@@ -403,6 +463,10 @@ export function isSafeModeActive(nowMs = Date.now()): boolean {
   if (!status.locked && status.expiresAtMs !== null && nowMs >= status.expiresAtMs) {
     releaseSafeMode("expired");
     return false;
+  }
+  if (status.locked) {
+    maybeAmnestyLockedSafeMode(nowMs);
+    return sharedState.status.active;
   }
   return true;
 }
@@ -428,7 +492,10 @@ export function onSafeModeChange(cb: SafeModeSubscriber): () => void {
   };
 }
 
-function releaseSafeMode(action: "expired" | "cleared" | "disabled", by?: string): void {
+function releaseSafeMode(
+  action: "expired" | "cleared" | "disabled" | "amnesty",
+  by?: string,
+): void {
   const was = sharedState.status;
   sharedState.status = {
     ...INACTIVE,
@@ -480,6 +547,12 @@ export function resetSafeModeForTests(): void {
   sharedState.status = { ...INACTIVE };
   sharedState.subscribers.clear();
   sharedState.historyPath = null;
+  sharedState.lastAmnestyCheckMs = 0;
+  sharedState.uptimeMsForTests = null;
+}
+
+export function setSafeModeUptimeForTests(uptimeMs: number | null): void {
+  sharedState.uptimeMsForTests = uptimeMs;
 }
 
 export function setSafeModeForTests(status: Partial<SafeModeStatus> & { active: boolean }): void {

@@ -1,0 +1,149 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  closeChatCatalogDbForTests,
+  getChat,
+  recordExternalUserActivity,
+  setChatCatalogDbPathForTests,
+  updateChat,
+} from "../chat-catalog/store.js";
+import { clearConfigCache } from "../config/config.js";
+import { SessionStore } from "../config/sessions.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { putTrashItem } from "../trash/store.js";
+import { captureChatTrashProof } from "./chat-trash-proof.js";
+import { resolveSessionGenerationIdentity } from "./session-generation-identity.js";
+import { ensureSessionInputTarget } from "./session-input-target.js";
+
+const SESSION_KEY = "agent:main:aa:workspace-drive-setup";
+
+describe("session input target creation", () => {
+  let root: string;
+  let stateDir: string;
+  let storePath: string;
+  let previousStateDir: string | undefined;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "session-input-target-"));
+    stateDir = path.join(root, "state");
+    storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+    previousStateDir = process.env.OPENCLAW_STATE_DIR;
+    process.env.OPENCLAW_STATE_DIR = stateDir;
+    clearConfigCache();
+    setSessionsDbPathForTests(path.join(root, "sessions.db"));
+    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+  });
+
+  afterEach(() => {
+    closeChatCatalogDbForTests();
+    setChatCatalogDbPathForTests(null);
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
+    if (previousStateDir === undefined) {
+      delete process.env.OPENCLAW_STATE_DIR;
+    } else {
+      process.env.OPENCLAW_STATE_DIR = previousStateDir;
+    }
+    clearConfigCache();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function transcriptPath(sessionId: string): string {
+    return resolveSessionGenerationIdentity({
+      sessionKey: SESSION_KEY,
+      sessionId,
+      agentId: "main",
+      storePath,
+    }).transcriptPath;
+  }
+
+  function transcriptFiles(): string[] {
+    const directory = path.dirname(storePath);
+    return fs.existsSync(directory)
+      ? fs.readdirSync(directory).filter((name) => name.endsWith(".jsonl"))
+      : [];
+  }
+
+  it("binds one matching Store, transcript, and catalogue generation across retries", async () => {
+    recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
+    expect(getChat(SESSION_KEY)?.sessionId).toBe("");
+
+    const [first, retry] = await Promise.all([
+      ensureSessionInputTarget({ sessionKey: SESSION_KEY }),
+      ensureSessionInputTarget({ sessionKey: SESSION_KEY }),
+    ]);
+    const entry = SessionStore.get(storePath, SESSION_KEY);
+    const header = JSON.parse(
+      fs.readFileSync(transcriptPath(first.sessionId), "utf8").split("\n")[0] ?? "{}",
+    ) as { id?: string; easySessionVersion?: number };
+
+    expect(retry).toEqual(first);
+    expect(first.sessionId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(entry?.sessionId).toBe(first.sessionId);
+    expect(entry?.easySessionVersion).toBe(1);
+    expect(header).toMatchObject({ id: first.sessionId, easySessionVersion: 1 });
+    expect(getChat(SESSION_KEY)?.sessionId).toBe(first.sessionId);
+  });
+
+  it("requires a live catalogue row and rolls back a generation created by this call", async () => {
+    await expect(ensureSessionInputTarget({ sessionKey: SESSION_KEY })).rejects.toThrow(
+      "catalogue row disappeared",
+    );
+
+    expect(SessionStore.get(storePath, SESSION_KEY)).toBeUndefined();
+    expect(transcriptFiles()).toEqual([]);
+  });
+
+  it("does not resurrect a tombstoned catalogue row", async () => {
+    recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
+    updateChat(SESSION_KEY, {
+      sessionId: "deleted-session-generation",
+      deletedAt: "2026-08-11T08:00:00.000Z",
+    });
+
+    await expect(ensureSessionInputTarget({ sessionKey: SESSION_KEY })).rejects.toThrow(
+      "catalogue generation conflicts",
+    );
+
+    expect(SessionStore.get(storePath, SESSION_KEY)).toBeUndefined();
+    expect(transcriptFiles()).toEqual([]);
+    expect(getChat(SESSION_KEY)?.deletedAt).toBe("2026-08-11T08:00:00.000Z");
+  });
+
+  it("preserves a pre-existing Store generation when Trash blocks rebinding", async () => {
+    const sessionId = "existing-session-generation";
+    recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
+    await SessionStore.upsert(storePath, SESSION_KEY, {
+      sessionId,
+      easySessionVersion: 1,
+      updatedAt: Date.now(),
+    });
+    const snapshot = captureChatTrashProof({
+      sessionKey: SESSION_KEY,
+      agentId: "main",
+      currentSessionId: sessionId,
+      storePath,
+    });
+    putTrashItem({
+      entityType: "chat",
+      entityKey: SESSION_KEY,
+      parentKey: null,
+      parentRelation: null,
+      projectId: "default",
+      title: null,
+      deletedAt: "2026-08-11T08:00:00.000Z",
+      snapshot,
+    });
+
+    await expect(ensureSessionInputTarget({ sessionKey: SESSION_KEY })).rejects.toThrow(
+      "catalogue generation conflicts",
+    );
+
+    expect(SessionStore.get(storePath, SESSION_KEY)?.sessionId).toBe(sessionId);
+    expect(fs.existsSync(transcriptPath(sessionId))).toBe(false);
+  });
+});

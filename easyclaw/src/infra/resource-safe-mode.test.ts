@@ -23,6 +23,7 @@ import {
   resolveSafeModeConfig,
   updateSafeModeConfig,
   writeCleanShutdownSentinelSync,
+  setSafeModeUptimeForTests,
 } from "./resource-safe-mode.js";
 
 const GIB = 1024 ** 3;
@@ -350,5 +351,74 @@ describe("clean-shutdown sentinel writer", () => {
     writeCleanShutdownSentinelSync("test-stop", stateDir);
     const status = evaluateBootSafeMode({ nowMs: now, stateDir });
     expect(status.active).toBe(false);
+  });
+});
+
+describe("breaker-lock amnesty", () => {
+  function lockViaThreeOomBoots(base: number): void {
+    for (const offset of [40 * 60_000, 20 * 60_000, 0]) {
+      const bootAt = base - offset;
+      writeMarker("critical", bootAt - 30_000);
+      evaluateBootSafeMode({ nowMs: bootAt, stateDir });
+      resetSafeModeForTests();
+    }
+    // Re-enter the locked state the way a real later boot does.
+    writeSentinel(base + 1_000);
+    writeMarker("ok", base + 1_000);
+    const status = evaluateBootSafeMode({ nowMs: base + 5_000, stateDir });
+    expect(status.locked).toBe(true);
+  }
+
+  it("releases the lock after sustained healthy runtime, persistently", () => {
+    const base = Date.now();
+    lockViaThreeOomBoots(base);
+    setSafeModeUptimeForTests(61 * 60_000);
+    const checkAt = base + 61 * 60_000;
+    writeMarker("ok", checkAt - 30_000);
+
+    expect(isSafeModeActive(checkAt)).toBe(false);
+    expect(getSafeModeStatus(checkAt).locked).toBe(false);
+    // Persisted like an operator clear: the next boot starts unlocked.
+    const history = JSON.parse(
+      fs.readFileSync(path.join(stateDir, "resource-monitor", BOOT_HISTORY_FILENAME), "utf8"),
+    );
+    expect(history.lock).toBeNull();
+  });
+
+  it("holds the lock while the process is young, however calm memory is", () => {
+    const base = Date.now();
+    lockViaThreeOomBoots(base);
+    setSafeModeUptimeForTests(10 * 60_000);
+    writeMarker("ok", base + 60_000);
+
+    expect(isSafeModeActive(base + 61 * 60_000)).toBe(true);
+  });
+
+  it("holds the lock when the marker is stale or pressured -- fail closed", () => {
+    const base = Date.now();
+    lockViaThreeOomBoots(base);
+    setSafeModeUptimeForTests(61 * 60_000);
+
+    // Stale marker: sampler wedged; unknown is not healthy.
+    const staleAt = base + 61 * 60_000;
+    writeMarker("ok", staleAt - 30 * 60_000);
+    expect(isSafeModeActive(staleAt)).toBe(true);
+
+    // Fresh but pressured marker, a minute later (rate limit honoured).
+    const pressuredAt = staleAt + 2 * 60_000;
+    writeMarker("high", pressuredAt - 30_000);
+    expect(isSafeModeActive(pressuredAt)).toBe(true);
+  });
+
+  it("holds the lock when a recent pressure peak lingers on a calm marker", () => {
+    const base = Date.now();
+    lockViaThreeOomBoots(base);
+    setSafeModeUptimeForTests(61 * 60_000);
+    const checkAt = base + 61 * 60_000;
+    writeMarker("ok", checkAt - 30_000, {
+      recentPressurePeak: { atMs: checkAt - 10 * 60_000, state: "critical", fraction: 0.97 },
+    });
+
+    expect(isSafeModeActive(checkAt)).toBe(true);
   });
 });

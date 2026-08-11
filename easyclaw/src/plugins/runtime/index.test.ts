@@ -194,12 +194,16 @@ describe("plugin runtime command execution", () => {
   });
 
   it("late-binds durable session input only when explicitly enabled", async () => {
+    const ensureTarget = vi.fn().mockResolvedValue({
+      sessionKey: "agent:main:chat",
+      sessionId: "session-1",
+    });
     const cancel = vi.fn().mockResolvedValue({ cancelled: false, reason: "missing" });
     const deliveryStatus = vi.fn().mockResolvedValue({ status: "missing" });
     const deliver = vi.fn().mockResolvedValue({ deliveryId: "delivery-1", status: "queued" });
     const ordinary = createPluginRuntime();
     const gatewayBound = createPluginRuntime({ allowGatewaySessionInputBinding: true });
-    setGatewaySessionInputRuntime({ cancel, deliveryStatus, deliver });
+    setGatewaySessionInputRuntime({ ensureTarget, cancel, deliveryStatus, deliver });
     const request = {
       sessionKey: "agent:main:chat",
       idempotencyKey: "callback-1",
@@ -209,6 +213,14 @@ describe("plugin runtime command execution", () => {
     await expect(ordinary.sessionInput.deliver(request)).rejects.toThrow(
       "Plugin runtime session input is only available while the gateway is running.",
     );
+    await expect(
+      ordinary.sessionInput.ensureTarget({ sessionKey: request.sessionKey }),
+    ).rejects.toThrow(
+      "Plugin runtime session input is only available while the gateway is running.",
+    );
+    await expect(
+      gatewayBound.sessionInput.ensureTarget({ sessionKey: request.sessionKey }),
+    ).resolves.toEqual({ sessionKey: request.sessionKey, sessionId: "session-1" });
     await expect(gatewayBound.sessionInput.deliver(request)).resolves.toEqual({
       deliveryId: "delivery-1",
       status: "queued",

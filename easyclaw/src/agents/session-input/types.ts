@@ -68,6 +68,15 @@ export type SessionInputRunDelivery = {
 export type SessionInputSteerMode = "allow" | "defer" | "interrupt";
 export type SessionInputRunAuthority = "owner";
 
+export type EnsureSessionInputTargetParams = {
+  sessionKey: string;
+};
+
+export type EnsureSessionInputTargetResult = {
+  sessionKey: string;
+  sessionId: string;
+};
+
 export type DeliverSessionInputParams = {
   sessionKey: string;
   /** Stable caller-owned identity. Required so callback retries remain harmless. */

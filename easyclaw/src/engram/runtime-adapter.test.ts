@@ -123,6 +123,8 @@ function runtimeHarness() {
   run.mockResolvedValue({ runId: "agent-run-1" });
   const waitForRun = vi.fn<PluginRuntime["subagent"]["waitForRun"]>();
   waitForRun.mockResolvedValue({ status: "timeout" });
+  const ensureTarget = vi.fn<PluginRuntime["sessionInput"]["ensureTarget"]>();
+  ensureTarget.mockResolvedValue({ sessionKey: "agent:main:chat", sessionId: "session-1" });
   const deliver = vi.fn<PluginRuntime["sessionInput"]["deliver"]>();
   deliver.mockResolvedValue({ deliveryId: "delivery-1", status: "queued" });
   const deliveryStatus = vi.fn<PluginRuntime["sessionInput"]["deliveryStatus"]>();
@@ -130,7 +132,11 @@ function runtimeHarness() {
   const cancel = vi.fn<PluginRuntime["sessionInput"]["cancel"]>();
   cancel.mockResolvedValue({ cancelled: false, reason: "missing" });
   return {
-    runtime: { subagent: { run, waitForRun }, sessionInput: { cancel, deliveryStatus, deliver } },
+    runtime: {
+      subagent: { run, waitForRun },
+      sessionInput: { ensureTarget, cancel, deliveryStatus, deliver },
+    },
+    ensureTarget,
     cancel,
     run,
     waitForRun,
