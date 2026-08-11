@@ -19,11 +19,6 @@ vi.mock("../plugins/provider-auth-choice.runtime.js", () => ({
   runProviderModelSelectedHook,
 }));
 
-const upsertAuthProfile = vi.hoisted(() => vi.fn());
-vi.mock("../agents/auth-profiles.js", () => ({
-  upsertAuthProfile,
-}));
-
 const resolveDefaultAgentId = vi.hoisted(() => vi.fn(() => "default"));
 const resolveAgentWorkspaceDir = vi.hoisted(() => vi.fn(() => "/tmp/workspace"));
 const resolveAgentDir = vi.hoisted(() => vi.fn(() => "/tmp/agent"));
@@ -44,8 +39,15 @@ vi.mock("../agents/agent-paths.js", () => ({
 }));
 
 const applyAuthProfileConfig = vi.hoisted(() => vi.fn((config) => config));
+const storeProviderAuthProfile = vi.hoisted(() =>
+  vi.fn(async ({ preferredProfileId, credential }) => ({
+    profileId: preferredProfileId,
+    credential,
+  })),
+);
 vi.mock("../plugins/provider-auth-helpers.js", () => ({
   applyAuthProfileConfig,
+  storeProviderAuthProfile,
 }));
 
 const isRemoteEnvironment = vi.hoisted(() => vi.fn(() => false));
@@ -140,8 +142,8 @@ describe("applyAuthChoiceLoadedPluginProvider", () => {
     expect(result?.config.agents?.defaults?.model).toEqual({
       primary: "ollama/qwen3:4b",
     });
-    expect(upsertAuthProfile).toHaveBeenCalledWith({
-      profileId: "ollama:default",
+    expect(storeProviderAuthProfile).toHaveBeenCalledWith({
+      preferredProfileId: "ollama:default",
       credential: {
         type: "api_key",
         provider: "ollama",

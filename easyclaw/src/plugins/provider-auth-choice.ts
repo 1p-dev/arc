@@ -4,7 +4,6 @@ import {
   resolveAgentDir,
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
-import { upsertAuthProfileVaultBacked } from "../agents/auth-profiles.js";
 import { resolveDefaultAgentWorkspaceDir } from "../agents/workspace.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -16,7 +15,7 @@ import {
   pickAuthMethod,
   resolveProviderMatch,
 } from "./provider-auth-choice-helpers.js";
-import { applyAuthProfileConfig } from "./provider-auth-helpers.js";
+import { applyAuthProfileConfig, storeProviderAuthProfile } from "./provider-auth-helpers.js";
 import { createVpsAwareOAuthHandlers } from "./provider-oauth-flow.js";
 import { isRemoteEnvironment, openUrl } from "./setup-browser.js";
 import type { ProviderAuthMethod, ProviderAuthOptionBag } from "./types.js";
@@ -130,14 +129,14 @@ export async function runProviderPluginAuthMethod(params: {
   }
 
   for (const profile of result.profiles) {
-    await upsertAuthProfileVaultBacked({
-      profileId: profile.profileId,
+    const stored = await storeProviderAuthProfile({
+      preferredProfileId: profile.profileId,
       credential: profile.credential,
       agentDir,
     });
 
     nextConfig = applyAuthProfileConfig(nextConfig, {
-      profileId: profile.profileId,
+      profileId: stored.profileId,
       provider: profile.credential.provider,
       mode: profile.credential.type === "token" ? "token" : profile.credential.type,
       ...("email" in profile.credential && profile.credential.email

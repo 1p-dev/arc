@@ -23,7 +23,10 @@ import { formatCliCommand } from "../../cli/command-format.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { logConfigUpdated } from "../../config/logging.js";
-import { applyAuthProfileConfig } from "../../plugins/provider-auth-helpers.js";
+import {
+  applyAuthProfileConfig,
+  storeProviderAuthProfile,
+} from "../../plugins/provider-auth-helpers.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
 import type {
   ProviderAuthMethod,
@@ -218,12 +221,18 @@ async function persistProviderAuthResult(params: {
   prompter: ReturnType<typeof createClackPrompter>;
   setDefault?: boolean;
 }) {
+  const storedProfiles: Array<{
+    profileId: string;
+    credential: AuthProfileCredential;
+  }> = [];
   for (const profile of params.result.profiles) {
-    await upsertAuthProfileVaultBacked({
-      profileId: profile.profileId,
-      credential: profile.credential,
-      agentDir: params.agentDir,
-    });
+    storedProfiles.push(
+      await storeProviderAuthProfile({
+        preferredProfileId: profile.profileId,
+        credential: profile.credential,
+        agentDir: params.agentDir,
+      }),
+    );
   }
 
   await updateConfig((cfg) => {
@@ -231,7 +240,7 @@ async function persistProviderAuthResult(params: {
     if (params.result.configPatch) {
       next = mergeConfigPatch(next, params.result.configPatch);
     }
-    for (const profile of params.result.profiles) {
+    for (const profile of storedProfiles) {
       next = applyAuthProfileConfig(next, {
         profileId: profile.profileId,
         provider: profile.credential.provider,
@@ -245,7 +254,7 @@ async function persistProviderAuthResult(params: {
   });
 
   logConfigUpdated(params.runtime);
-  for (const profile of params.result.profiles) {
+  for (const profile of storedProfiles) {
     params.runtime.log(
       `Auth profile: ${profile.profileId} (${profile.credential.provider}/${credentialMode(profile.credential)})`,
     );

@@ -7,7 +7,9 @@ import {
   requireOpenClawAgentDir,
   setupAuthTestEnv,
 } from "../../../test/helpers/auth-wizard.js";
+import { resolveOAuthProfileCredential } from "../../agents/auth-profiles/profiles.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
+import type { OAuthCredential } from "../../agents/auth-profiles/types.js";
 import { resolvePreferredProviderForAuthChoice } from "../../plugins/provider-auth-choice-preference.js";
 import { runProviderPluginAuthMethod } from "../../plugins/provider-auth-choice.js";
 import { buildProviderPluginMethodChoice } from "../provider-wizard.js";
@@ -55,6 +57,7 @@ type StoredAuthProfile = {
   refresh?: string;
   key?: string;
   token?: string;
+  oauthRef?: { source: string; provider: string; id: string };
 };
 
 describe("provider auth-choice contract", () => {
@@ -182,9 +185,71 @@ describe("provider auth-choice contract", () => {
     expect(stored.profiles?.["qwen-portal:default"]).toMatchObject({
       type: "oauth",
       provider: "qwen-portal",
-      access: "access-token",
-      refresh: "refresh-token",
+      oauthRef: { source: "vault", provider: "easy" },
     });
+  });
+
+  it("keeps two identity-less qwen logins in separate profiles", async () => {
+    await setupTempState();
+    const qwenProvider = requireProvider(registerProviders(qwenPortalPlugin), "qwen-portal");
+    loginQwenPortalOAuthMock
+      .mockResolvedValueOnce({
+        access: "access-first",
+        refresh: "refresh-first",
+        expires: 1_700_000_000_000,
+        resourceUrl: "portal.qwen.ai",
+      })
+      .mockResolvedValueOnce({
+        access: "access-second",
+        refresh: "refresh-second",
+        expires: 1_700_000_100_000,
+        resourceUrl: "portal.qwen.ai",
+      });
+
+    const first = await runProviderPluginAuthMethod({
+      config: {},
+      prompter: createWizardPrompter({}),
+      runtime: createExitThrowingRuntime(),
+      method: qwenProvider.auth[0],
+      allowSecretRefPrompt: false,
+    });
+    const second = await runProviderPluginAuthMethod({
+      config: first.config,
+      prompter: createWizardPrompter({}),
+      runtime: createExitThrowingRuntime(),
+      method: qwenProvider.auth[0],
+      allowSecretRefPrompt: false,
+    });
+
+    expect(second.config.auth?.profiles).toMatchObject({
+      "qwen-portal:default": { provider: "qwen-portal", mode: "oauth" },
+      "qwen-portal:account-2": { provider: "qwen-portal", mode: "oauth" },
+    });
+    const stored = await readAuthProfilesForAgent<{
+      profiles?: Record<string, StoredAuthProfile>;
+    }>(requireOpenClawAgentDir());
+    expect(stored.profiles?.["qwen-portal:default"]).toMatchObject({
+      provider: "qwen-portal",
+      oauthRef: { source: "vault", provider: "easy" },
+    });
+    expect(stored.profiles?.["qwen-portal:account-2"]).toMatchObject({
+      provider: "qwen-portal",
+      oauthRef: { source: "vault", provider: "easy" },
+    });
+    const firstCredential = stored.profiles?.["qwen-portal:default"] as OAuthCredential;
+    const secondCredential = stored.profiles?.["qwen-portal:account-2"] as OAuthCredential;
+    await expect(
+      resolveOAuthProfileCredential({
+        profileId: "qwen-portal:default",
+        credential: firstCredential,
+      }),
+    ).resolves.toMatchObject({ access: "access-first", refresh: "refresh-first" });
+    await expect(
+      resolveOAuthProfileCredential({
+        profileId: "qwen-portal:account-2",
+        credential: secondCredential,
+      }),
+    ).resolves.toMatchObject({ access: "access-second", refresh: "refresh-second" });
   });
 
   it("returns qwen portal default-model overrides for deferred callers", async () => {
@@ -244,8 +309,7 @@ describe("provider auth-choice contract", () => {
     expect(stored.profiles?.["qwen-portal:default"]).toMatchObject({
       type: "oauth",
       provider: "qwen-portal",
-      access: "access-token",
-      refresh: "refresh-token",
+      oauthRef: { source: "vault", provider: "easy" },
     });
   });
 });

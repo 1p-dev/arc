@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   applyMinimaxApiConfig,
   applyMinimaxApiProviderConfig,
@@ -65,6 +65,23 @@ import {
   readAuthProfilesForAgent,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
+
+type StoredOAuthCredentials = OAuthCredentials & {
+  type?: string;
+  provider?: string;
+  oauthRef?: { source: string; provider: string; id: string };
+};
+
+const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
+afterAll(() => {
+  if (previousSingleStore === undefined) {
+    delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+  } else {
+    process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+  }
+});
 
 function createLegacyProviderConfig(params: {
   providerId: string;
@@ -166,12 +183,12 @@ describe("writeOAuthCredentials", () => {
     await writeOAuthCredentials("openai-codex", creds);
 
     const parsed = await readAuthProfilesForAgent<{
-      profiles?: Record<string, OAuthCredentials & { type?: string }>;
+      profiles?: Record<string, StoredOAuthCredentials>;
     }>(env.agentDir);
     expect(parsed.profiles?.["openai-codex:default"]).toMatchObject({
-      refresh: "refresh-token",
-      access: "access-token",
       type: "oauth",
+      provider: "openai-codex",
+      oauthRef: { source: "vault", provider: "easy" },
     });
 
     await expect(
@@ -206,12 +223,12 @@ describe("writeOAuthCredentials", () => {
     for (const dir of [mainAgentDir, kidAgentDir, workerAgentDir]) {
       const raw = await fs.readFile(authProfilePathFor(dir), "utf8");
       const parsed = JSON.parse(raw) as {
-        profiles?: Record<string, OAuthCredentials & { type?: string }>;
+        profiles?: Record<string, StoredOAuthCredentials>;
       };
       expect(parsed.profiles?.["openai-codex:default"]).toMatchObject({
-        refresh: "refresh-sync",
-        access: "access-sync",
         type: "oauth",
+        provider: "openai-codex",
+        oauthRef: { source: "vault", provider: "easy" },
       });
     }
   });
@@ -238,11 +255,12 @@ describe("writeOAuthCredentials", () => {
 
     const kidRaw = await fs.readFile(authProfilePathFor(kidAgentDir), "utf8");
     const kidParsed = JSON.parse(kidRaw) as {
-      profiles?: Record<string, OAuthCredentials & { type?: string }>;
+      profiles?: Record<string, StoredOAuthCredentials>;
     };
     expect(kidParsed.profiles?.["openai-codex:default"]).toMatchObject({
-      access: "access-kid",
       type: "oauth",
+      provider: "openai-codex",
+      oauthRef: { source: "vault", provider: "easy" },
     });
 
     await expect(fs.readFile(authProfilePathFor(mainAgentDir), "utf8")).rejects.toThrow();
@@ -275,12 +293,12 @@ describe("writeOAuthCredentials", () => {
     for (const dir of [extMain, extKid, extWorker]) {
       const raw = await fs.readFile(authProfilePathFor(dir), "utf8");
       const parsed = JSON.parse(raw) as {
-        profiles?: Record<string, OAuthCredentials & { type?: string }>;
+        profiles?: Record<string, StoredOAuthCredentials>;
       };
       expect(parsed.profiles?.["openai-codex:default"]).toMatchObject({
-        refresh: "refresh-ext",
-        access: "access-ext",
         type: "oauth",
+        provider: "openai-codex",
+        oauthRef: { source: "vault", provider: "easy" },
       });
     }
 
@@ -308,12 +326,19 @@ describe("setMinimaxApiKey", () => {
     await setMinimaxApiKey("sk-minimax-test");
 
     const parsed = await readAuthProfilesForAgent<{
-      profiles?: Record<string, { type?: string; provider?: string; key?: string }>;
+      profiles?: Record<
+        string,
+        {
+          type?: string;
+          provider?: string;
+          keyRef?: { source: string; provider: string; id: string };
+        }
+      >;
     }>(env.agentDir);
     expect(parsed.profiles?.["minimax:default"]).toMatchObject({
       type: "api_key",
       provider: "minimax",
-      key: "sk-minimax-test",
+      keyRef: { source: "vault", provider: "easy" },
     });
 
     await expect(

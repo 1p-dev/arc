@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
-  type AccountIdentity,
-  chooseOAuthProfileId,
-  profileSlugFromAccount,
-  sameAccount,
-} from "../../plugin/src/onboard-profile-id.js";
+  chooseOAuthProfileId as chooseCoreOAuthProfileId,
+  profileSlugFromOAuthAccount as profileSlugFromAccount,
+  sameOAuthAccount as sameAccount,
+  type OAuthAccountIdentity as AccountIdentity,
+} from "../../easyclaw/src/agents/auth-profiles/accounts.js";
+import type { AuthProfileStore } from "../../easyclaw/src/agents/auth-profiles/types.js";
+
+function chooseOAuthProfileId(
+  provider: string,
+  account: AccountIdentity | undefined,
+  profiles: Record<string, { provider?: string } | undefined>,
+  accounts: Record<string, AccountIdentity | undefined>,
+): string {
+  return chooseCoreOAuthProfileId({
+    provider,
+    account,
+    preferredProfileId: `${provider}:default`,
+    store: { version: 1, profiles, accounts } as unknown as AuthProfileStore,
+  });
+}
 
 // Multi-account onboarding: a second subscription of the same provider (e.g. a
 // second Claude Code login) must become its OWN profile, while the first/only

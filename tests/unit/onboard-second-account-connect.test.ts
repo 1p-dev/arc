@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { chooseOAuthProfileId } from "../../easyclaw/src/agents/auth-profiles/accounts.js";
 
 // Second-subscription overwrite regression: a second, DIFFERENT Anthropic
 // subscription connected while an identity-less `anthropic:default` exists must
@@ -17,7 +18,7 @@ const coreAuth = vi.hoisted(() => ({
   refreshOAuthProfileWithLock: vi.fn(),
   resolveOAuthProfileCredential: vi.fn(),
   upsertAuthProfileAccount: vi.fn(),
-  upsertAuthProfileVaultBacked: vi.fn(),
+  upsertOAuthAccountProfileVaultBacked: vi.fn(),
 }));
 const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
 
@@ -49,6 +50,9 @@ const ANTHROPIC_TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
 const ANTHROPIC_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile";
 const OPENAI_TOKEN_URL = "https://auth.openai.com/oauth/token";
 const OPENAI_AUTH_CLAIM = "https://api.openai.com/auth";
+const XAI_DISCOVERY_URL = "https://auth.x.ai/.well-known/openid-configuration";
+const XAI_TOKEN_URL = "https://auth.x.ai/oauth2/token";
+const XAI_USERINFO_URL = "https://auth.x.ai/oauth2/userinfo";
 
 function makeJwt(payload: Record<string, unknown>): string {
   const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
@@ -71,7 +75,7 @@ function bearerOf(init: RequestInit | undefined): string {
   return headers.Authorization ?? headers.authorization ?? "";
 }
 
-describe("second Anthropic subscription vs identity-less default profile", () => {
+describe("OAuth multi-account connect", () => {
   let killSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
@@ -86,13 +90,27 @@ describe("second Anthropic subscription vs identity-less default profile", () =>
       provisioned: false,
       reason: "profile_not_selected",
     });
-    coreAuth.upsertAuthProfileVaultBacked.mockImplementation(
-      async (input: { profileId: string; credential: Record<string, unknown> }) => {
+    coreAuth.upsertOAuthAccountProfileVaultBacked.mockImplementation(
+      async (input: {
+        preferredProfileId: string;
+        credential: Record<string, unknown> & { provider: string };
+        account?: Record<string, unknown>;
+      }) => {
         const storePath = path.join(paths.canonicalDir, "auth-profiles.json");
         const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
-        store.profiles[input.profileId] = input.credential;
+        const profileId = chooseOAuthProfileId({
+          provider: input.credential.provider,
+          account: input.account,
+          preferredProfileId: input.preferredProfileId,
+          store,
+        });
+        store.profiles[profileId] = input.credential;
+        if (input.account) {
+          store.accounts ??= {};
+          store.accounts[profileId] = input.account;
+        }
         fs.writeFileSync(storePath, JSON.stringify(store));
-        return input.credential;
+        return { profileId, credential: input.credential, store };
       },
     );
     coreAuth.upsertAuthProfileAccount.mockImplementation(
@@ -175,8 +193,11 @@ describe("second Anthropic subscription vs identity-less default profile", () =>
 
     // The different account got its own derived profile id...
     expect(result).toEqual({ ok: true, profileId: "anthropic:u-new" });
-    expect(coreAuth.upsertAuthProfileVaultBacked).toHaveBeenCalledWith(
-      expect.objectContaining({ profileId: "anthropic:u-new" }),
+    expect(coreAuth.upsertOAuthAccountProfileVaultBacked).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preferredProfileId: "anthropic:default",
+        account: expect.objectContaining({ accountId: "u-new" }),
+      }),
     );
 
     // ...the original credential survived byte-identical, and the backfill
@@ -242,8 +263,11 @@ describe("second Anthropic subscription vs identity-less default profile", () =>
     });
 
     expect(result).toEqual({ ok: true, profileId: "anthropic:default" });
-    expect(coreAuth.upsertAuthProfileVaultBacked).toHaveBeenCalledWith(
-      expect.objectContaining({ profileId: "anthropic:default" }),
+    expect(coreAuth.upsertOAuthAccountProfileVaultBacked).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preferredProfileId: "anthropic:default",
+        account: expect.objectContaining({ accountId: "u-old" }),
+      }),
     );
   });
 
@@ -330,6 +354,93 @@ describe("second Anthropic subscription vs identity-less default profile", () =>
       userId: "user-two",
       accountUserId: "membership-two",
       accountId: "shared-workspace",
+    });
+  });
+
+  it("keeps two xAI users in separate profiles", async () => {
+    const storePath = path.join(paths.canonicalDir, "auth-profiles.json");
+    const firstCredential = {
+      type: "oauth",
+      provider: "xai",
+      access: "first-access", // secret-scan-ok: synthetic fixture
+      refresh: "first-refresh", // secret-scan-ok: synthetic fixture
+      expires: Date.now() + 60_000,
+    };
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({
+        version: 1,
+        profiles: { "xai:default": firstCredential },
+        accounts: {
+          "xai:default": {
+            provider: "xai",
+            profileSource: "oauth",
+            userId: "user-a",
+            email: "a@example.test", // pii-ok: synthetic fixture
+            fetchedAt: Date.now(),
+          },
+        },
+      }),
+    );
+    coreAuth.loadAuthProfileStore.mockImplementation(() =>
+      JSON.parse(fs.readFileSync(storePath, "utf-8")),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL) => {
+        const target = String(url);
+        if (target === XAI_DISCOVERY_URL) {
+          return new Response(
+            JSON.stringify({
+              authorization_endpoint: "https://auth.x.ai/oauth2/authorize",
+              token_endpoint: XAI_TOKEN_URL,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (target === XAI_TOKEN_URL) {
+          return new Response(
+            JSON.stringify({
+              access_token: "second-access", // secret-scan-ok: synthetic fixture
+              refresh_token: "second-refresh", // secret-scan-ok: synthetic fixture
+              expires_in: 3600,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (target === XAI_USERINFO_URL) {
+          return new Response(
+            JSON.stringify({ sub: "user-b", email: "b@example.test", name: "User B" }), // pii-ok: synthetic fixture
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected fetch: ${target}`);
+      }),
+    );
+
+    const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
+      await import("../../plugin/src/onboard-auth.js");
+    const started = await handleOnboardOAuthStart({ provider: "xai" });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+
+    const result = await handleOnboardOAuthCallback({
+      sessionId: started.sessionId,
+      callbackUrl: "test-auth-code",
+      stateDir: paths.stateDir,
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+
+    expect(result).toEqual({ ok: true, profileId: "xai:user-b" });
+    const reloaded = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+    expect(reloaded.profiles["xai:default"]).toEqual(firstCredential);
+    expect(reloaded.profiles["xai:user-b"]).toMatchObject({
+      provider: "xai",
+      access: "second-access", // secret-scan-ok: synthetic fixture
+    });
+    expect(reloaded.accounts["xai:user-b"]).toMatchObject({
+      userId: "user-b",
+      email: "b@example.test", // pii-ok: synthetic fixture
     });
   });
 });

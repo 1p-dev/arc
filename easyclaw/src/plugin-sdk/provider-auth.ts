@@ -29,12 +29,14 @@ export {
   upsertAuthProfile,
   upsertAuthProfileAccount,
   upsertAuthProfileVaultBacked,
+  upsertOAuthAccountProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
 export { evaluateStoredCredentialEligibility } from "../agents/auth-profiles/credential-state.js";
 export type {
   DeletedAuthProfile,
   OAuthRefreshUpdate,
   RefreshOAuthProfileResult,
+  UpsertOAuthAccountProfileResult,
 } from "../agents/auth-profiles/profiles.js";
 export { suggestOAuthProfileIdForLegacyDefault } from "../agents/auth-profiles/repair.js";
 export {

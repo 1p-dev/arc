@@ -5,7 +5,9 @@ import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
 import {
   upsertAuthProfile,
   upsertAuthProfileVaultBacked,
+  upsertOAuthAccountProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
+import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
@@ -30,6 +32,28 @@ export type ApiKeyStorageOptions = {
 export type WriteOAuthCredentialsOptions = {
   syncSiblingAgents?: boolean;
 };
+
+/** Persist one provider-auth result and return the collision-safe profile id. */
+export async function storeProviderAuthProfile(params: {
+  preferredProfileId: string;
+  credential: AuthProfileCredential; // secret-scan-ok
+  agentDir?: string;
+}): Promise<{ profileId: string; credential: AuthProfileCredential }> {
+  if (params.credential.type === "oauth") {
+    const stored = await upsertOAuthAccountProfileVaultBacked({
+      preferredProfileId: params.preferredProfileId,
+      credential: params.credential,
+      agentDir: params.agentDir,
+    });
+    return { profileId: stored.profileId, credential: stored.credential };
+  }
+  const credential = await upsertAuthProfileVaultBacked({
+    profileId: params.preferredProfileId,
+    credential: params.credential,
+    agentDir: params.agentDir,
+  });
+  return { profileId: params.preferredProfileId, credential };
+}
 
 function buildEnvSecretRef(id: string): SecretRef {
   return { source: "env", provider: DEFAULT_SECRET_PROVIDER_ALIAS, id };
@@ -237,11 +261,12 @@ export async function writeOAuthCredentials(
     ...creds,
   };
 
-  const storedCredential = await upsertAuthProfileVaultBacked({
-    profileId,
+  const stored = await upsertOAuthAccountProfileVaultBacked({
+    preferredProfileId: profileId,
     credential,
     agentDir: resolvedAgentDir,
   });
+  const selectedProfileId = stored.profileId;
 
   if (options?.syncSiblingAgents) {
     const primaryReal = safeRealpathSync(resolvedAgentDir);
@@ -252,8 +277,8 @@ export async function writeOAuthCredentials(
       }
       try {
         upsertAuthProfile({
-          profileId,
-          credential: storedCredential, // secret-scan-ok
+          profileId: selectedProfileId,
+          credential: stored.credential, // secret-scan-ok
           agentDir: targetAgentDir,
         });
       } catch {
@@ -261,5 +286,5 @@ export async function writeOAuthCredentials(
       }
     }
   }
-  return profileId;
+  return selectedProfileId;
 }

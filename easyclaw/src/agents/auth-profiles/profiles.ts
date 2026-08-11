@@ -8,7 +8,12 @@ import {
 } from "../../vault/oauth-credentials.js";
 import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
-import { readStoredAccounts, type StoredProviderAccount } from "./accounts.js";
+import {
+  chooseOAuthProfileId,
+  readStoredAccounts,
+  type OAuthAccountIdentity,
+  type StoredProviderAccount,
+} from "./accounts.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -263,6 +268,136 @@ export async function upsertAuthProfileVaultBacked(params: {
   return credential;
 }
 
+export type UpsertOAuthAccountProfileResult = {
+  profileId: string;
+  credential: OAuthCredential; // secret-scan-ok: persisted public credential
+  store: AuthProfileStore;
+};
+
+function optionalCredentialString(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function accountUpdateForOAuthCredential(
+  credential: OAuthCredential, // secret-scan-ok: identity fields only
+  update?: StoredProviderAccount,
+): StoredProviderAccount | undefined {
+  const email = optionalCredentialString(credential.email);
+  const accountId =
+    optionalCredentialString(credential.accountId) ??
+    optionalCredentialString(credential.projectId);
+  const userId = optionalCredentialString(credential.userId);
+  const accountUserId = optionalCredentialString(credential.accountUserId);
+  if (!update && !email && !accountId && !userId && !accountUserId) {
+    return undefined;
+  }
+  return mergeStoredProviderAccount(
+    {
+      provider: credential.provider,
+      profileSource: "oauth",
+      ...(email ? { email } : {}),
+      ...(accountId ? { accountId } : {}),
+      ...(userId ? { userId } : {}),
+      ...(accountUserId ? { accountUserId } : {}),
+    },
+    update ?? {},
+  );
+}
+
+/**
+ * Select an OAuth account's profile id and persist its vault credential under
+ * the same auth-store lock. This makes "choose a free slot, then write" atomic
+ * across concurrent connects and never replaces an occupied unproven slot.
+ */
+export async function upsertOAuthAccountProfileVaultBacked(params: {
+  preferredProfileId?: string;
+  credential: OAuthCredential; // secret-scan-ok
+  account?: StoredProviderAccount;
+  agentDir?: string;
+}): Promise<UpsertOAuthAccountProfileResult> {
+  const runtimeCredential = resolveInlineOAuthCredential(params.credential);
+  const accountUpdate = accountUpdateForOAuthCredential(params.credential, params.account);
+  const identity: OAuthAccountIdentity | undefined = accountUpdate
+    ? {
+        email: accountUpdate.email,
+        accountId: accountUpdate.accountId,
+        userId: accountUpdate.userId,
+        accountUserId: accountUpdate.accountUserId,
+      }
+    : undefined;
+  let selectedProfileId: string | undefined;
+  let persistedCredential: OAuthCredential | undefined;
+
+  const updated = await updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: async (store) => {
+      selectedProfileId = chooseOAuthProfileId({
+        provider: params.credential.provider,
+        account: identity,
+        preferredProfileId: params.preferredProfileId,
+        store,
+      });
+
+      persistedCredential = params.credential;
+      if (runtimeCredential) {
+        persistedCredential = (
+          await storeOAuthCredential({
+            profileId: selectedProfileId,
+            credential: params.credential,
+            metadata: {
+              vaultCutover: "easy-vault-v1",
+              vaultCutoverMode: "secure",
+              vaultManaged: "auth-profile-write-v1",
+            },
+          })
+        ).credential;
+      }
+
+      applyAuthProfileUpdate(store, selectedProfileId, persistedCredential);
+      if (accountUpdate) {
+        const accounts = readStoredAccounts(store);
+        (store as AuthProfileStore & { accounts: Record<string, StoredProviderAccount> }).accounts =
+          {
+            ...accounts,
+            [selectedProfileId]: mergeStoredProviderAccount(
+              accounts[selectedProfileId],
+              accountUpdate,
+            ),
+          };
+      }
+      return true;
+    },
+    onSavedSync: (savedStore) => {
+      if (!runtimeCredential || !selectedProfileId) {
+        return;
+      }
+      const storedCredential = savedStore.profiles[selectedProfileId]; // secret-scan-ok
+      if (!storedCredential) {
+        return;
+      }
+      publishPersistedOAuthCredential({
+        agentDir: params.agentDir,
+        profileId: selectedProfileId,
+        credential: runtimeCredential,
+        storedCredential,
+      });
+    },
+  });
+
+  if (!updated || !selectedProfileId || !persistedCredential) {
+    throw new Error(`Unable to update OAuth auth profile for ${params.credential.provider}`);
+  }
+  return {
+    profileId: selectedProfileId,
+    credential: persistedCredential,
+    store: updated,
+  };
+}
+
 export async function upsertAuthProfileWithLock(params: {
   profileId: string;
   credential: AuthProfileCredential; // secret-scan-ok: credential shape only
@@ -334,14 +469,7 @@ async function upsertAuthProfileWithLockInternal(params: {
   return await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
-      const isNew = !(params.profileId in store.profiles);
-      store.profiles[params.profileId] = params.credential;
-      if (isNew) {
-        appendNewProfileToExplicitOrder(store, params.profileId, params.credential.provider);
-      }
-      // A deliberate reconnect lifts the operator's removal of this slot.
-      delete store.externalCliRemoved?.[params.profileId];
-      clearTransientProfileFailureState(store, params.profileId);
+      applyAuthProfileUpdate(store, params.profileId, params.credential);
       return true;
     },
     onSavedSync: (savedStore) => {
@@ -357,6 +485,21 @@ async function upsertAuthProfileWithLockInternal(params: {
       });
     },
   });
+}
+
+function applyAuthProfileUpdate(
+  store: AuthProfileStore,
+  profileId: string,
+  credential: AuthProfileCredential, // secret-scan-ok: credential shape only
+): void {
+  const isNew = !(profileId in store.profiles);
+  store.profiles[profileId] = credential;
+  if (isNew) {
+    appendNewProfileToExplicitOrder(store, profileId, credential.provider);
+  }
+  // A deliberate reconnect lifts the operator's removal of this slot.
+  delete store.externalCliRemoved?.[profileId];
+  clearTransientProfileFailureState(store, profileId);
 }
 
 export type OAuthRefreshUpdate = {

@@ -75,6 +75,88 @@ export type StoredAccountIdentity = {
   accountUserId?: string;
 };
 
+export type OAuthAccountIdentity = StoredAccountIdentity;
+
+function normalizedIdentityValue(value?: string): string | undefined {
+  const normalized = value?.trim();
+  return normalized || undefined;
+}
+
+function normalizedEmail(value?: string): string | undefined {
+  return normalizedIdentityValue(value)?.toLowerCase();
+}
+
+/** A profile-name-safe slug from the strongest available OAuth identity. */
+export function profileSlugFromOAuthAccount(account?: OAuthAccountIdentity): string | undefined {
+  const accountUserId = normalizedIdentityValue(account?.accountUserId);
+  const userId = normalizedIdentityValue(account?.userId);
+  const accountId = normalizedIdentityValue(account?.accountId);
+  const raw =
+    accountUserId ||
+    (userId && accountId ? `${userId}-${accountId}` : undefined) ||
+    userId ||
+    accountId ||
+    normalizedIdentityValue(account?.email);
+  if (!raw) {
+    return undefined;
+  }
+  const slug = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[-._]+|[-._]+$/g, "");
+  return slug || undefined;
+}
+
+/**
+ * Whether two OAuth identities provably denote the same account. Rich user and
+ * workspace identities must be complete on both sides; partial identities fail
+ * closed so a reconnect can never replace an unproven credential.
+ */
+export function sameOAuthAccount(a?: OAuthAccountIdentity, b?: OAuthAccountIdentity): boolean {
+  if (!a || !b) {
+    return false;
+  }
+
+  const aAccountUserId = normalizedIdentityValue(a.accountUserId);
+  const bAccountUserId = normalizedIdentityValue(b.accountUserId);
+  if (aAccountUserId || bAccountUserId) {
+    return Boolean(aAccountUserId && bAccountUserId && aAccountUserId === bAccountUserId);
+  }
+
+  const aUserId = normalizedIdentityValue(a.userId);
+  const bUserId = normalizedIdentityValue(b.userId);
+  const aAccountId = normalizedIdentityValue(a.accountId);
+  const bAccountId = normalizedIdentityValue(b.accountId);
+  if (aUserId || bUserId) {
+    if (!aUserId || !bUserId) {
+      return false;
+    }
+    if (aAccountId || bAccountId) {
+      return Boolean(aAccountId && bAccountId && aUserId === bUserId && aAccountId === bAccountId);
+    }
+    return aUserId === bUserId;
+  }
+
+  let compared = false;
+  if (aAccountId && bAccountId) {
+    compared = true;
+    if (aAccountId !== bAccountId) {
+      return false;
+    }
+  }
+
+  const aEmail = normalizedEmail(a.email);
+  const bEmail = normalizedEmail(b.email);
+  if (aEmail && bEmail) {
+    compared = true;
+    if (aEmail !== bEmail) {
+      return false;
+    }
+  }
+
+  return compared;
+}
+
 /**
  * Whether two profile identities PROVABLY belong to different accounts:
  * compare every shared identity field and treat any conflict as proof of a
@@ -141,4 +223,71 @@ export function storedAccountIdentityForProfile(
     ...(userId ? { userId } : {}),
     ...(accountUserId ? { accountUserId } : {}),
   };
+}
+
+function providerForProfile(store: AuthProfileStore, profileId: string): string {
+  return store.profiles[profileId]?.provider ?? profileId.split(":")[0] ?? "";
+}
+
+function normalizedProvider(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+/**
+ * Choose a collision-safe OAuth profile id from the live locked store.
+ * Existing ids are never renamed. An occupied id is reused only when its
+ * recorded identity provably matches the incoming account.
+ */
+export function chooseOAuthProfileId(params: {
+  provider: string;
+  account?: OAuthAccountIdentity;
+  preferredProfileId?: string;
+  store: AuthProfileStore;
+}): string {
+  const provider = params.provider.trim();
+  const providerKey = normalizedProvider(provider);
+  const preferredProfileId = normalizedIdentityValue(params.preferredProfileId);
+  const profilePrefix = preferredProfileId?.split(":")[0]?.trim() || provider;
+  const defaultId = `${profilePrefix}:default`;
+  const existing = Object.keys(params.store.profiles).filter(
+    (profileId) => normalizedProvider(providerForProfile(params.store, profileId)) === providerKey,
+  );
+
+  if (params.account) {
+    for (const profileId of existing) {
+      if (
+        sameOAuthAccount(storedAccountIdentityForProfile(params.store, profileId), params.account)
+      ) {
+        return profileId;
+      }
+    }
+  }
+
+  const isFree = (profileId: string): boolean => !params.store.profiles[profileId];
+  if (existing.length === 0) {
+    if (preferredProfileId && isFree(preferredProfileId)) {
+      return preferredProfileId;
+    }
+    if (isFree(defaultId)) {
+      return defaultId;
+    }
+  } else if (preferredProfileId && isFree(preferredProfileId)) {
+    return preferredProfileId;
+  }
+
+  const slug = profileSlugFromOAuthAccount(params.account);
+  if (slug) {
+    let candidate = `${profilePrefix}:${slug}`;
+    let suffix = 2;
+    while (!isFree(candidate)) {
+      candidate = `${profilePrefix}:${slug}-${suffix++}`;
+    }
+    return candidate;
+  }
+
+  let suffix = 2;
+  while (!isFree(`${profilePrefix}:account-${suffix}`)) {
+    suffix += 1;
+  }
+  return `${profilePrefix}:account-${suffix}`;
 }

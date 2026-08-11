@@ -18,10 +18,15 @@ vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
     resolveOAuthProfileCredential: profiles.resolveOAuthProfileCredential,
     upsertAuthProfileAccount: profiles.upsertAuthProfileAccount,
     upsertAuthProfileVaultBacked: profiles.upsertAuthProfileVaultBacked,
+    upsertOAuthAccountProfileVaultBacked: profiles.upsertOAuthAccountProfileVaultBacked,
   };
 });
 
-import { buildOpenAICodexAccount, fetchAnthropicAccount } from "../../plugin/src/onboard-auth.js";
+import {
+  buildOpenAICodexAccount,
+  fetchAnthropicAccount,
+  fetchXaiAccount,
+} from "../../plugin/src/onboard-auth.js";
 
 /** Build a (signature-less, unverified) JWT carrying the given payload. */
 function makeJwt(payload: Record<string, unknown>): string {
@@ -177,5 +182,55 @@ describe("fetchAnthropicAccount (Claude profile endpoint normalise)", () => {
       throw new Error("network");
     });
     expect(await fetchAnthropicAccount("tok")).toBeUndefined();
+  });
+});
+
+describe("fetchXaiAccount (OIDC UserInfo normalise)", () => {
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it("captures the stable user id and email without token material", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        sub: "xai-user-1",
+        email: "person@example.test",
+        name: "Person",
+        preferred_username: "person",
+        email_verified: true,
+      }),
+    })) as unknown as typeof fetch;
+    globalThis.fetch = fetchMock;
+
+    const account = await fetchXaiAccount("access-token");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://auth.x.ai/oauth2/userinfo",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ Authorization: "Bearer access-token" }),
+      }),
+    );
+    expect(account).toMatchObject({
+      provider: "xai",
+      profileSource: "oauth",
+      userId: "xai-user-1",
+      email: "person@example.test",
+      name: "Person",
+      details: { preferredUsername: "person", emailVerified: true },
+    });
+    expect(JSON.stringify(account)).not.toContain("access-token");
+  });
+
+  it("fails closed when UserInfo has no identity", async () => {
+    globalThis.fetch = (async () => ({
+      ok: true,
+      json: async () => ({ name: "Anonymous" }),
+    })) as unknown as typeof fetch;
+
+    expect(await fetchXaiAccount("access-token")).toBeUndefined();
   });
 });

@@ -7,15 +7,12 @@ const paths = vi.hoisted(() => ({ root: "", canonicalDir: "", stateDir: "" }));
 const coreAuth = vi.hoisted(() => ({
   loadAuthProfileStore: vi.fn(),
   refreshOAuthProfileWithLock: vi.fn(),
-  upsertAuthProfileVaultBacked: vi.fn(),
+  upsertOAuthAccountProfileVaultBacked: vi.fn(),
 }));
 const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
 
 vi.mock("openclaw/plugin-sdk/provider-auth", () => coreAuth);
 vi.mock("openclaw/plugin-sdk/claude-cli", () => cliProjection);
-vi.mock("../../plugin/src/onboard-profile-id.js", () => ({
-  chooseOAuthProfileId: vi.fn(() => "openai-codex:account-b"),
-}));
 vi.mock("../../plugin/src/openclaw-paths.js", () => ({
   getCanonicalAuthDir: () => paths.canonicalDir,
   getConfigPath: () => `${paths.stateDir}/openclaw.json`,
@@ -53,11 +50,15 @@ describe("OpenAI OAuth connect CLI projection", () => {
       provisioned: false,
       reason: "profile_not_selected",
     });
-    coreAuth.upsertAuthProfileVaultBacked.mockResolvedValue({
-      type: "oauth",
-      provider: "openai-codex",
-      expires: Date.now() + 60_000,
-      oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+    coreAuth.upsertOAuthAccountProfileVaultBacked.mockResolvedValue({
+      profileId: "openai-codex:account-b",
+      credential: {
+        type: "oauth",
+        provider: "openai-codex",
+        expires: Date.now() + 60_000,
+        oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+      },
+      store: { version: 1, profiles: {} },
     });
   });
 
@@ -113,14 +114,15 @@ describe("OpenAI OAuth connect CLI projection", () => {
     });
 
     expect(result).toEqual({ ok: true, profileId: "openai-codex:account-b" });
-    expect(coreAuth.upsertAuthProfileVaultBacked).toHaveBeenCalledWith({
-      profileId: "openai-codex:account-b",
+    expect(coreAuth.upsertOAuthAccountProfileVaultBacked).toHaveBeenCalledWith({
+      preferredProfileId: "openai-codex:default",
       credential: /* secret-scan-ok: synthetic fixture values */ expect.objectContaining({
         type: "oauth",
         provider: "openai-codex",
         access: "account-b-access",
         refresh: "account-b-refresh",
       }),
+      account: undefined,
       agentDir: paths.canonicalDir,
     });
     expect(coreAuth.loadAuthProfileStore).toHaveBeenCalledWith({
