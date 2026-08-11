@@ -16,6 +16,7 @@ const coreAuth = vi.hoisted(() => ({
   loadAuthProfileStore: vi.fn(),
   refreshOAuthProfileWithLock: vi.fn(),
   resolveOAuthProfileCredential: vi.fn(),
+  upsertAuthProfileAccount: vi.fn(),
   upsertAuthProfileVaultBacked: vi.fn(),
 }));
 const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
@@ -46,6 +47,14 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
 
 const ANTHROPIC_TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
 const ANTHROPIC_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile";
+const OPENAI_TOKEN_URL = "https://auth.openai.com/oauth/token";
+const OPENAI_AUTH_CLAIM = "https://api.openai.com/auth";
+
+function makeJwt(payload: Record<string, unknown>): string {
+  const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${header}.${body}.sig`;
+}
 
 function anthropicProfileResponse(email: string, uuid: string): Response {
   return new Response(
@@ -77,12 +86,31 @@ describe("second Anthropic subscription vs identity-less default profile", () =>
       provisioned: false,
       reason: "profile_not_selected",
     });
-    coreAuth.upsertAuthProfileVaultBacked.mockResolvedValue({
-      type: "oauth",
-      provider: "anthropic",
-      expires: Date.now() + 60_000,
-      oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
-    });
+    coreAuth.upsertAuthProfileVaultBacked.mockImplementation(
+      async (input: { profileId: string; credential: Record<string, unknown> }) => {
+        const storePath = path.join(paths.canonicalDir, "auth-profiles.json");
+        const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+        store.profiles[input.profileId] = input.credential;
+        fs.writeFileSync(storePath, JSON.stringify(store));
+        return input.credential;
+      },
+    );
+    coreAuth.upsertAuthProfileAccount.mockImplementation(
+      async (input: { profileId: string; account: Record<string, unknown> }) => {
+        const storePath = path.join(paths.canonicalDir, "auth-profiles.json");
+        const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+        if (!store.profiles[input.profileId]) return null;
+        store.accounts ??= {};
+        const previous = store.accounts[input.profileId] ?? {};
+        store.accounts[input.profileId] = {
+          ...previous,
+          ...input.account,
+          details: { ...(previous.details ?? {}), ...((input.account.details as object) ?? {}) },
+        };
+        fs.writeFileSync(storePath, JSON.stringify(store));
+        return store;
+      },
+    );
   });
 
   afterEach(() => {
@@ -217,5 +245,91 @@ describe("second Anthropic subscription vs identity-less default profile", () =>
     expect(coreAuth.upsertAuthProfileVaultBacked).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: "anthropic:default" }),
     );
+  });
+
+  it("keeps two ChatGPT Team seats in the same workspace as separate profiles", async () => {
+    const storePath = path.join(paths.canonicalDir, "auth-profiles.json");
+    const firstCredential = {
+      type: "oauth",
+      provider: "openai-codex",
+      access: "first-access", // secret-scan-ok: synthetic fixture
+      refresh: "first-refresh", // secret-scan-ok: synthetic fixture
+      expires: Date.now() + 60_000,
+    };
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({
+        version: 1,
+        profiles: { "openai-codex:default": firstCredential },
+        accounts: {
+          "openai-codex:default": {
+            provider: "openai-codex",
+            profileSource: "oauth",
+            email: "seat-one@example.com", // pii-ok: synthetic fixture
+            userId: "user-one",
+            accountUserId: "membership-one",
+            accountId: "shared-workspace",
+            fetchedAt: Date.now(),
+          },
+        },
+      }),
+    );
+    coreAuth.loadAuthProfileStore.mockImplementation(() =>
+      JSON.parse(fs.readFileSync(storePath, "utf-8")),
+    );
+
+    const secondIdToken = makeJwt({
+      email: "seat-two@example.com", // pii-ok: synthetic fixture
+      [OPENAI_AUTH_CLAIM]: {
+        chatgpt_plan_type: "team",
+        chatgpt_account_id: "shared-workspace",
+        chatgpt_user_id: "user-two",
+        chatgpt_account_user_id: "membership-two",
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL) => {
+        if (String(url) !== OPENAI_TOKEN_URL) throw new Error(`Unexpected fetch: ${url}`);
+        return new Response(
+          JSON.stringify({
+            access_token: "second-access", // secret-scan-ok: synthetic fixture
+            refresh_token: "second-refresh", // secret-scan-ok: synthetic fixture
+            expires_in: 3600,
+            id_token: secondIdToken, // secret-scan-ok: synthetic unsigned JWT fixture
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+
+    const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
+      await import("../../plugin/src/onboard-auth.js");
+    const started = await handleOnboardOAuthStart({ provider: "openai-codex" });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+
+    const result = await handleOnboardOAuthCallback({
+      sessionId: started.sessionId,
+      callbackUrl: "http://localhost:1455/auth/callback?code=test-code",
+      stateDir: paths.stateDir,
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+
+    expect(result).toEqual({ ok: true, profileId: "openai-codex:membership-two" });
+    const reloaded = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+    expect(reloaded.profiles["openai-codex:default"]).toEqual(firstCredential);
+    expect(reloaded.profiles["openai-codex:membership-two"]).toMatchObject({
+      type: "oauth",
+      provider: "openai-codex",
+      access: "second-access", // secret-scan-ok: synthetic fixture
+    });
+    expect(reloaded.accounts["openai-codex:default"].accountUserId).toBe("membership-one");
+    expect(reloaded.accounts["openai-codex:membership-two"]).toMatchObject({
+      email: "seat-two@example.com", // pii-ok: synthetic fixture
+      userId: "user-two",
+      accountUserId: "membership-two",
+      accountId: "shared-workspace",
+    });
   });
 });

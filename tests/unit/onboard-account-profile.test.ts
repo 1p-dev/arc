@@ -1,22 +1,27 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
-  const actual = await vi.importActual<Record<string, unknown>>(
-    "openclaw/plugin-sdk/provider-auth",
-  );
-  const credentialState = await import(
-    "../../easyclaw/src/agents/auth-profiles/credential-state.js"
-  );
+  const [profiles, store, integrity, credentialState] = await Promise.all([
+    import("../../easyclaw/src/agents/auth-profiles/profiles.js"),
+    import("../../easyclaw/src/agents/auth-profiles/store.js"),
+    import("../../easyclaw/src/agents/auth-profiles/integrity.js"),
+    import("../../easyclaw/src/agents/auth-profiles/credential-state.js"),
+  ]);
   return {
-    ...actual,
+    deleteAuthProfile: profiles.deleteAuthProfile,
+    deleteProviderVaultCredentials: vi.fn(),
     evaluateStoredCredentialEligibility: credentialState.evaluateStoredCredentialEligibility,
+    loadAuthProfileStore: store.loadAuthProfileStore,
+    reconcileAuthProfileStoreReferences: integrity.reconcileAuthProfileStoreReferences,
+    refreshOAuthProfileWithLock: profiles.refreshOAuthProfileWithLock,
+    repairAuthProfileStoreReferences: store.repairAuthProfileStoreReferences,
+    resolveOAuthProfileCredential: profiles.resolveOAuthProfileCredential,
+    upsertAuthProfileAccount: profiles.upsertAuthProfileAccount,
+    upsertAuthProfileVaultBacked: profiles.upsertAuthProfileVaultBacked,
   };
 });
 
-import {
-  buildOpenAICodexAccount,
-  fetchAnthropicAccount,
-} from "../../plugin/src/onboard-auth.js";
+import { buildOpenAICodexAccount, fetchAnthropicAccount } from "../../plugin/src/onboard-auth.js";
 
 /** Build a (signature-less, unverified) JWT carrying the given payload. */
 function makeJwt(payload: Record<string, unknown>): string {
@@ -37,6 +42,7 @@ describe("buildOpenAICodexAccount (ChatGPT id_token decode)", () => {
         chatgpt_plan_type: "plus",
         chatgpt_account_id: "acct_123",
         chatgpt_user_id: "user_9",
+        chatgpt_account_user_id: "membership_7",
       },
     });
 
@@ -49,7 +55,10 @@ describe("buildOpenAICodexAccount (ChatGPT id_token decode)", () => {
     expect(account!.plan).toBe("plus");
     expect(account!.planLabel).toBe("ChatGPT Plus");
     expect(account!.accountId).toBe("acct_123");
+    expect(account!.userId).toBe("user_9");
+    expect(account!.accountUserId).toBe("membership_7");
     expect(account!.details?.userId).toBe("user_9");
+    expect(account!.details?.accountUserId).toBe("membership_7");
     expect(account!.fetchedAt).toBeGreaterThan(0);
   });
 
@@ -98,14 +107,28 @@ describe("fetchAnthropicAccount (Claude profile endpoint normalise)", () => {
     organization: Record<string, unknown> = {},
     application: Record<string, unknown> = {},
   ) {
-    return { ok: true, json: async () => ({ account, organization, application }) } as unknown as Response;
+    return {
+      ok: true,
+      json: async () => ({ account, organization, application }),
+    } as unknown as Response;
   }
 
   it("brands a Max subscriber with the usage multiplier from the rate tier", async () => {
     stubFetch(async () =>
       profileResponse(
-        { email: "max@acme.io", full_name: "Max User", has_claude_max: true, has_claude_pro: true, uuid: "u-1" },
-        { name: "Acme", rate_limit_tier: "default_claude_max_20x", organization_type: "claude_max", subscription_status: "active" },
+        {
+          email: "max@acme.io",
+          full_name: "Max User",
+          has_claude_max: true,
+          has_claude_pro: true,
+          uuid: "u-1",
+        },
+        {
+          name: "Acme",
+          rate_limit_tier: "default_claude_max_20x",
+          organization_type: "claude_max",
+          subscription_status: "active",
+        },
       ),
     );
     const account = await fetchAnthropicAccount("tok");
@@ -119,12 +142,19 @@ describe("fetchAnthropicAccount (Claude profile endpoint normalise)", () => {
   });
 
   it("brands plain Max (no detectable multiplier) as 'Claude Max'", async () => {
-    stubFetch(async () => profileResponse({ email: "m@x.io", has_claude_max: true }, { rate_limit_tier: "claude_ai" }));
+    stubFetch(async () =>
+      profileResponse({ email: "m@x.io", has_claude_max: true }, { rate_limit_tier: "claude_ai" }),
+    );
     expect((await fetchAnthropicAccount("tok"))?.planLabel).toBe("Claude Max");
   });
 
   it("brands a Pro subscriber as 'Claude Pro'", async () => {
-    stubFetch(async () => profileResponse({ email: "p@x.io", has_claude_pro: true }, { organization_type: "claude_pro" }));
+    stubFetch(async () =>
+      profileResponse(
+        { email: "p@x.io", has_claude_pro: true },
+        { organization_type: "claude_pro" },
+      ),
+    );
     const account = await fetchAnthropicAccount("tok");
     expect(account?.plan).toBe("pro");
     expect(account?.planLabel).toBe("Claude Pro");

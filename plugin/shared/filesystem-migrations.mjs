@@ -40,7 +40,9 @@ function readAuthStore(filePath) {
   try {
     parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
   } catch (error) {
-    throw new Error(`cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(
+      `cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
   return assertAuthStore(parsed, filePath);
 }
@@ -74,6 +76,97 @@ function mergeObjectMissing(target, source) {
       mergeObjectMissing(target[key], value);
     }
   }
+}
+
+function mergeProfileMetadataEntry(target, profileId, value) {
+  if (!Object.prototype.hasOwnProperty.call(target, profileId)) {
+    target[profileId] = clone(value);
+    return true;
+  }
+  if (!isPlainObject(target[profileId]) || !isPlainObject(value)) return false;
+  const before = stableJson(target[profileId]);
+  mergeObjectMissing(target[profileId], value);
+  return before !== stableJson(target[profileId]);
+}
+
+function moveProfileMetadataEntry(store, key, profileId, recoveredId) {
+  const metadata = store[key];
+  if (!isPlainObject(metadata) || !Object.prototype.hasOwnProperty.call(metadata, profileId)) {
+    return false;
+  }
+  const changed = mergeProfileMetadataEntry(metadata, recoveredId, metadata[profileId]);
+  delete metadata[profileId];
+  return changed || profileId !== recoveredId;
+}
+
+function credentialProvider(credential) {
+  if (!isPlainObject(credential) || typeof credential.provider !== "string") return undefined;
+  const provider = credential.provider.trim();
+  return provider || undefined;
+}
+
+function setReconciledMetadata(store, key, value) {
+  if (Object.keys(value).length > 0) {
+    store[key] = value;
+  } else {
+    delete store[key];
+  }
+}
+
+/** Remove references to credentials which do not exist in the final merged store. */
+function reconcileAuthProfileStoreMetadata(storeInput) {
+  const store = clone(assertAuthStore(storeInput));
+  const profiles = store.profiles;
+  const hasProfile = (profileId) => Object.prototype.hasOwnProperty.call(profiles, profileId);
+
+  const order = {};
+  const orderedProfiles = new Set();
+  if (isPlainObject(store.order)) {
+    for (const [storedProvider, profileIds] of Object.entries(store.order)) {
+      if (!Array.isArray(profileIds)) continue;
+      for (const profileId of profileIds) {
+        if (
+          typeof profileId !== "string" ||
+          !hasProfile(profileId) ||
+          orderedProfiles.has(profileId)
+        ) {
+          continue;
+        }
+        const provider = credentialProvider(profiles[profileId]) ?? storedProvider.trim();
+        if (!provider) continue;
+        if (!Array.isArray(order[provider])) order[provider] = [];
+        order[provider].push(profileId);
+        orderedProfiles.add(profileId);
+      }
+    }
+  }
+  setReconciledMetadata(store, "order", order);
+
+  const lastGood = {};
+  if (isPlainObject(store.lastGood)) {
+    for (const [storedProvider, profileId] of Object.entries(store.lastGood)) {
+      if (typeof profileId !== "string" || !hasProfile(profileId)) continue;
+      const provider = credentialProvider(profiles[profileId]) ?? storedProvider.trim();
+      if (!provider || Object.prototype.hasOwnProperty.call(lastGood, provider)) continue;
+      lastGood[provider] = profileId;
+    }
+  }
+  setReconciledMetadata(store, "lastGood", lastGood);
+
+  for (const key of ["usageStats", "accounts"]) {
+    const metadata = {};
+    if (isPlainObject(store[key])) {
+      for (const [profileId, value] of Object.entries(store[key])) {
+        if (hasProfile(profileId)) metadata[profileId] = clone(value);
+      }
+    }
+    setReconciledMetadata(store, key, metadata);
+  }
+
+  // externalCliRemoved is intentionally not profile-scoped cleanup data. A
+  // tombstone normally outlives its removed profile so host CLI sync cannot
+  // recreate that login on the next boot.
+  return { store, changed: !sameValue(store, storeInput) };
 }
 
 /**
@@ -111,7 +204,8 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
       continue;
     }
 
-    const sourceIsNewer = credentialExpires(sourceCredential) > credentialExpires(canonicalCredential);
+    const sourceIsNewer =
+      credentialExpires(sourceCredential) > credentialExpires(canonicalCredential);
     if (sourceIsNewer) {
       const recoveredId = collisionProfileId(profileId, canonicalCredential, canonical.profiles);
       if (!canonical.profiles[recoveredId]) {
@@ -136,6 +230,10 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
         }
         delete canonical.usageStats[profileId];
       }
+      // Parsed account identity follows the credential too. Clear the stable
+      // slot before source metadata is merged below so the newer login cannot
+      // inherit the displaced login's email, plan, or account id.
+      moveProfileMetadataEntry(canonical, "accounts", profileId, recoveredId);
       canonical.profiles[profileId] = clone(sourceCredential);
       profileIdMap.set(profileId, profileId);
       collisions.push({ profileId, recoveredId, selected: "source" });
@@ -170,9 +268,10 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
 
   for (const collision of collisions) {
     const credential = canonical.profiles[collision.recoveredId]; // secret-scan-ok: runtime data, not a literal
-    const provider = isPlainObject(credential) && typeof credential.provider === "string"
-      ? credential.provider
-      : collision.profileId.split(":", 1)[0];
+    const provider =
+      isPlainObject(credential) && typeof credential.provider === "string"
+        ? credential.provider
+        : collision.profileId.split(":", 1)[0];
     if (!provider) continue;
     if (!isPlainObject(canonical.order)) canonical.order = {};
     const targetOrder = Array.isArray(canonical.order[provider])
@@ -199,7 +298,10 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
       if (!canonical.usageStats[targetProfileId]) {
         canonical.usageStats[targetProfileId] = clone(sourceStats);
         changed = true;
-      } else if (isPlainObject(canonical.usageStats[targetProfileId]) && isPlainObject(sourceStats)) {
+      } else if (
+        isPlainObject(canonical.usageStats[targetProfileId]) &&
+        isPlainObject(sourceStats)
+      ) {
         const before = stableJson(canonical.usageStats[targetProfileId]);
         mergeObjectMissing(canonical.usageStats[targetProfileId], sourceStats);
         changed ||= before !== stableJson(canonical.usageStats[targetProfileId]);
@@ -207,8 +309,26 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
     }
   }
 
+  if (isPlainObject(source.accounts)) {
+    if (!isPlainObject(canonical.accounts)) {
+      canonical.accounts = {};
+      changed = true;
+    }
+    for (const [sourceProfileId, sourceAccount] of Object.entries(source.accounts)) {
+      const targetProfileId = profileIdMap.get(sourceProfileId) ?? sourceProfileId;
+      const accountChanged = mergeProfileMetadataEntry(
+        canonical.accounts,
+        targetProfileId,
+        sourceAccount,
+      );
+      changed ||= accountChanged;
+    }
+  }
+
   for (const [key, value] of Object.entries(source)) {
-    if (["version", "profiles", "order", "lastGood", "usageStats"].includes(key)) continue;
+    if (["version", "profiles", "order", "lastGood", "usageStats", "accounts"].includes(key)) {
+      continue;
+    }
     if (!(key in canonical)) {
       canonical[key] = clone(value);
       changed = true;
@@ -282,6 +402,20 @@ export function normaliseCanonicalAuthProfileStore(canonicalPath) {
   return { status: "validated" };
 }
 
+/** Reconcile keyed metadata once every candidate auth store has been merged. */
+export function reconcileCanonicalAuthProfileStore(canonicalPath) {
+  const canonical = readAuthStore(canonicalPath);
+  const reconciled = reconcileAuthProfileStoreMetadata(canonical);
+  if (!reconciled.changed) return { status: "unchanged" };
+
+  writeJsonFileAtomic(canonicalPath, reconciled.store);
+  const verified = readAuthStore(canonicalPath);
+  if (!sameValue(verified, reconciled.store)) {
+    throw new Error(`canonical auth store verification failed for ${canonicalPath}`);
+  }
+  return { status: "reconciled" };
+}
+
 function lstatOrNull(filePath) {
   try {
     return fs.lstatSync(filePath);
@@ -303,7 +437,10 @@ function replaceWithSymlink(linkPath, targetPath) {
   fs.mkdirSync(path.dirname(linkPath), { recursive: true, mode: 0o700 });
   const nonce = `${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   const stagedLink = path.join(path.dirname(linkPath), `.${path.basename(linkPath)}.${nonce}.link`);
-  const backupPath = path.join(path.dirname(linkPath), `.${path.basename(linkPath)}.${nonce}.backup`);
+  const backupPath = path.join(
+    path.dirname(linkPath),
+    `.${path.basename(linkPath)}.${nonce}.backup`,
+  );
   const existing = lstatOrNull(linkPath);
   let backedUp = false;
   let installed = false;
@@ -375,7 +512,11 @@ export function centraliseAuthProfileFile(sourcePath, canonicalPath) {
   }
   replaceWithSymlink(sourcePath, canonicalPath);
   return {
-    status: merged.changed ? "merged-and-linked" : sourceStat.isSymbolicLink() ? "relinked" : "linked",
+    status: merged.changed
+      ? "merged-and-linked"
+      : sourceStat.isSymbolicLink()
+        ? "relinked"
+        : "linked",
     collisions: merged.collisions,
   };
 }
@@ -394,7 +535,9 @@ function scanDirectoryMerge(sourceRoot, targetRoot, relativePath, operations) {
     const sourcePath = path.join(sourceRoot, relative);
     const targetPath = path.join(targetRoot, relative);
     if (entry.isSymbolicLink()) {
-      throw new Error(`durable CLI migration keeps ${sourceRoot}: symlink entry ${relative} needs review`);
+      throw new Error(
+        `durable CLI migration keeps ${sourceRoot}: symlink entry ${relative} needs review`,
+      );
     }
     if (entry.isDirectory()) {
       scanDirectoryMerge(sourceRoot, targetRoot, relative, operations);
@@ -418,7 +561,9 @@ function scanDirectoryMerge(sourceRoot, targetRoot, relativePath, operations) {
 }
 
 function applyDirectoryMerge(operations) {
-  for (const operation of operations.directories.sort((a, b) => a.target.length - b.target.length)) {
+  for (const operation of operations.directories.sort(
+    (a, b) => a.target.length - b.target.length,
+  )) {
     fs.mkdirSync(operation.target, {
       recursive: true,
       mode: fs.statSync(operation.source).mode & 0o777,
@@ -459,7 +604,8 @@ export function migrateDirectoryToSymlink(sourcePath, targetPath) {
     }
     if (resolvedSource) {
       const resolvedStat = fs.statSync(resolvedSource);
-      if (!resolvedStat.isDirectory()) throw new Error(`${sourcePath} does not resolve to a directory`);
+      if (!resolvedStat.isDirectory())
+        throw new Error(`${sourcePath} does not resolve to a directory`);
       fs.mkdirSync(targetPath, { recursive: true, mode: 0o700 });
       const operations = { directories: [], files: [] };
       scanDirectoryMerge(resolvedSource, targetPath, "", operations);

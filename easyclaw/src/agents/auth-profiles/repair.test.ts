@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { suggestOAuthProfileIdForLegacyDefault } from "./repair.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 
-type StoredIdentity = { email?: string; accountId?: string };
+type StoredIdentity = {
+  email?: string;
+  accountId?: string;
+  userId?: string;
+  accountUserId?: string;
+};
 
 function oauthCred(email?: string): AuthProfileCredential {
   return {
@@ -51,7 +56,7 @@ describe("suggestOAuthProfileIdForLegacyDefault account-identity guard", () => {
     expect(suggest(store)).toBe("anthropic:renamed");
   });
 
-  it("suggests the other profile when identities denote the same account id", () => {
+  it("rejects a same-workspace profile whose email conflicts", () => {
     const store = storeWith({
       profiles: {
         "anthropic:default": oauthCred(),
@@ -62,7 +67,21 @@ describe("suggestOAuthProfileIdForLegacyDefault account-identity guard", () => {
         "anthropic:renamed": { accountId: "acct-1", email: "new@example.com" },
       },
     });
-    expect(suggest(store)).toBe("anthropic:renamed");
+    expect(suggest(store)).toBeNull();
+  });
+
+  it("rejects a different user in the same workspace", () => {
+    const store = storeWith({
+      profiles: {
+        "anthropic:default": oauthCred(),
+        "anthropic:renamed": oauthCred(),
+      },
+      accounts: {
+        "anthropic:default": { accountId: "acct-1", accountUserId: "member-1" },
+        "anthropic:renamed": { accountId: "acct-1", accountUserId: "member-2" },
+      },
+    });
+    expect(suggest(store)).toBeNull();
   });
 
   it("refuses to suggest a profile provably belonging to a different account", () => {

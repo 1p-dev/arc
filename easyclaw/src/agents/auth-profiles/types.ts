@@ -85,6 +85,8 @@ export type ProfileUsageStats = {
  *  {@link AuthProfileStore.externalCliRemoved}. */
 export type RemovedProfileTombstone = {
   accountId?: string;
+  userId?: string;
+  accountUserId?: string;
   email?: string;
   removedAt: number;
 };

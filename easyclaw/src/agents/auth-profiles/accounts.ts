@@ -36,13 +36,15 @@ export function withAuthProfileDisplayName(
 }
 
 /**
- * Parsed sign-in identity for a connected account. The plugin writes an
- * `accounts` map (profileId -> identity) as a foreign top-level key on the
- * auth-profile store. The gateway does not own the key (it is absent from
- * {@link AuthProfileStore}) but `collectForeignStoreKeys` preserves it through
- * every load/save, so it is read with a narrow cast. Never carries a token.
+ * Parsed sign-in identity for a connected account. It lives in the foreign
+ * `accounts` map (profileId -> identity) because the core store schema predates
+ * it. Gateway mutation helpers keep the map synchronized with credentials while
+ * `collectForeignStoreKeys` preserves it through every load/save. Never carries
+ * a token.
  */
 export type StoredProviderAccount = {
+  provider?: string;
+  profileSource?: "oauth" | "api_key";
   email?: string;
   name?: string;
   plan?: string;
@@ -50,11 +52,16 @@ export type StoredProviderAccount = {
   rateTier?: string;
   orgName?: string;
   accountId?: string;
+  userId?: string;
+  accountUserId?: string;
+  fetchedAt?: number;
+  tokenFingerprint?: string;
+  details?: Record<string, unknown>;
 };
 
 export function readStoredAccounts(store: AuthProfileStore): Record<string, StoredProviderAccount> {
   const accounts = (store as { accounts?: unknown }).accounts;
-  if (!accounts || typeof accounts !== "object") {
+  if (!accounts || typeof accounts !== "object" || Array.isArray(accounts)) {
     return {};
   }
   return accounts as Record<string, StoredProviderAccount>;
@@ -64,24 +71,33 @@ export function readStoredAccounts(store: AuthProfileStore): Record<string, Stor
 export type StoredAccountIdentity = {
   email?: string;
   accountId?: string;
+  userId?: string;
+  accountUserId?: string;
 };
 
 /**
  * Whether two profile identities PROVABLY belong to different accounts:
- * stable account id first, then email (case-insensitive). Incomparable
- * identities (one side has only an id, the other only an email) prove
- * nothing and do not count as different -- callers that must not lose
- * data on partial identity capture rely on this fail-open shape.
+ * compare every shared identity field and treat any conflict as proof of a
+ * different account. An equal workspace accountId must not hide different
+ * memberships or users. Incomparable identities prove nothing and do not count
+ * as different -- callers that must not lose data on partial capture rely on
+ * this fail-open shape.
  */
 export function provenDifferentAccount(
   a: StoredAccountIdentity,
   b: StoredAccountIdentity,
 ): boolean {
-  if (a.accountId && b.accountId) {
-    return a.accountId !== b.accountId;
+  if (a.accountId && b.accountId && a.accountId !== b.accountId) {
+    return true;
   }
-  if (a.email && b.email) {
-    return a.email.toLowerCase() !== b.email.toLowerCase();
+  if (a.accountUserId && b.accountUserId && a.accountUserId !== b.accountUserId) {
+    return true;
+  }
+  if (a.userId && b.userId && a.userId !== b.userId) {
+    return true;
+  }
+  if (a.email && b.email && a.email.toLowerCase() !== b.email.toLowerCase()) {
+    return true;
   }
   return false;
 }
@@ -113,12 +129,16 @@ export function storedAccountIdentityForProfile(
       ? asIdentityString((cred as { accountId?: unknown }).accountId)
       : undefined;
   const accountId = asIdentityString(account?.accountId) ?? credAccountId;
+  const userId = asIdentityString(account?.userId);
+  const accountUserId = asIdentityString(account?.accountUserId);
   const email = asIdentityString(account?.email) ?? asIdentityString(cred?.email);
-  if (!accountId && !email) {
+  if (!accountId && !accountUserId && !userId && !email) {
     return undefined;
   }
   return {
     ...(email ? { email } : {}),
     ...(accountId ? { accountId } : {}),
+    ...(userId ? { userId } : {}),
+    ...(accountUserId ? { accountUserId } : {}),
   };
 }

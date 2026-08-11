@@ -1,0 +1,95 @@
+import { normalizeProviderIdForAuth } from "../provider-id.js";
+import type { AuthProfileStore } from "./types.js";
+
+type StoreWithAccounts = AuthProfileStore & {
+  accounts?: Record<string, unknown>;
+};
+
+function sameStrings(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/**
+ * Remove references that cannot resolve against the store's credential set.
+ *
+ * This mutates only reference indexes. Operator removal tombstones and every
+ * other foreign top-level key are deliberately left untouched.
+ */
+export function reconcileAuthProfileStoreReferences(store: AuthProfileStore): boolean {
+  let changed = false;
+
+  if (store.order) {
+    for (const [provider, profileIds] of Object.entries(store.order)) {
+      const providerKey = normalizeProviderIdForAuth(provider);
+      const seen = new Set<string>();
+      const reconciled = (Array.isArray(profileIds) ? profileIds : []).filter((profileId) => {
+        if (seen.has(profileId)) {
+          return false;
+        }
+        seen.add(profileId);
+        const profile = store.profiles[profileId];
+        return (
+          profile !== undefined && normalizeProviderIdForAuth(profile.provider) === providerKey
+        );
+      });
+      if (reconciled.length === 0) {
+        delete store.order[provider];
+        changed = true;
+      } else if (!sameStrings(profileIds, reconciled)) {
+        store.order[provider] = reconciled;
+        changed = true;
+      }
+    }
+    if (Object.keys(store.order).length === 0) {
+      store.order = undefined;
+      changed = true;
+    }
+  }
+
+  if (store.lastGood) {
+    for (const [provider, profileId] of Object.entries(store.lastGood)) {
+      const profile = store.profiles[profileId];
+      if (
+        !profile ||
+        normalizeProviderIdForAuth(profile.provider) !== normalizeProviderIdForAuth(provider)
+      ) {
+        delete store.lastGood[provider];
+        changed = true;
+      }
+    }
+    if (Object.keys(store.lastGood).length === 0) {
+      store.lastGood = undefined;
+      changed = true;
+    }
+  }
+
+  if (store.usageStats) {
+    for (const profileId of Object.keys(store.usageStats)) {
+      if (!(profileId in store.profiles)) {
+        delete store.usageStats[profileId];
+        changed = true;
+      }
+    }
+    if (Object.keys(store.usageStats).length === 0) {
+      store.usageStats = undefined;
+      changed = true;
+    }
+  }
+
+  const storeWithAccounts = store as StoreWithAccounts;
+  const accounts = storeWithAccounts.accounts;
+  if (accounts && typeof accounts === "object" && !Array.isArray(accounts)) {
+    for (const profileId of Object.keys(accounts)) {
+      if (!(profileId in store.profiles)) {
+        delete accounts[profileId];
+        changed = true;
+      }
+    }
+    if (Object.keys(accounts).length === 0) {
+      delete storeWithAccounts.accounts;
+      changed = true;
+    }
+  }
+
+  return changed;
+}

@@ -36,6 +36,7 @@ import {
   copyFileAtomicMissingOnly,
   migrateDirectoryToSymlink,
   normaliseCanonicalAuthProfileStore,
+  reconcileCanonicalAuthProfileStore,
   replacePathWithSymlink,
   runOneTimeFilesystemRecovery,
   writeJsonFileAtomic,
@@ -82,7 +83,10 @@ export function ensureCliHomeDurable(homeName, options = {}) {
   try {
     // Bare-metal: state lives under home -> home is durable, no symlink needed.
     const relativeState = path.relative(path.resolve(home), path.resolve(stateDir));
-    if (relativeState === "" || (!relativeState.startsWith("..") && !path.isAbsolute(relativeState))) {
+    if (
+      relativeState === "" ||
+      (!relativeState.startsWith("..") && !path.isAbsolute(relativeState))
+    ) {
       return;
     }
     // Opt-in only: do nothing for tenants that never set this harness up.
@@ -128,7 +132,11 @@ function writeConfigFileAtomic(file, contents) {
         .filter((f) => f.startsWith("openclaw.") && f.endsWith(".bak.json"))
         .sort();
       for (let i = 0; i < kept.length - 30; i++) {
-        try { fs.rmSync(path.join(backupDir, kept[i]), { force: true }); } catch { /* best effort */ }
+        try {
+          fs.rmSync(path.join(backupDir, kept[i]), { force: true });
+        } catch {
+          /* best effort */
+        }
       }
     }
   } catch (err) {
@@ -140,7 +148,11 @@ function writeConfigFileAtomic(file, contents) {
     fs.renameSync(tmp, target);
   } catch {
     fs.copyFileSync(tmp, target);
-    try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      /* best effort */
+    }
   }
 }
 
@@ -455,15 +467,13 @@ function migrateConfig() {
   //      the gateway must be running the g1 origin-check patch for this entry to
   //      actually match -- until then it sits in the list inert (harmless).
   const desiredOrigins = [];
-  const publicUrlRaw =
-    process.env.OPENCLAW_GATEWAY_PUBLIC_URL || process.env.OPENCLAW_GATEWAY_URL;
+  const publicUrlRaw = process.env.OPENCLAW_GATEWAY_PUBLIC_URL || process.env.OPENCLAW_GATEWAY_URL;
   if (publicUrlRaw) {
     try {
       const u = new URL(publicUrlRaw);
       // Browsers send their page origin (http/https), never ws/wss; normalise so
       // the allowlist entry matches what the browser actually presents.
-      const scheme =
-        u.protocol === "wss:" ? "https:" : u.protocol === "ws:" ? "http:" : u.protocol;
+      const scheme = u.protocol === "wss:" ? "https:" : u.protocol === "ws:" ? "http:" : u.protocol;
       desiredOrigins.push(`${scheme}//${u.host}`);
     } catch {
       console.log(`Skipped public-URL origin (invalid URL): ${publicUrlRaw}`);
@@ -613,7 +623,9 @@ function migrateConfig() {
     if (restrictive) {
       config.tools.agentToAgent.allow = ["*"];
       changed = true;
-      console.log('Normalised restrictive tools.agentToAgent.allow -> ["*"] (cross-agent on by default)');
+      console.log(
+        'Normalised restrictive tools.agentToAgent.allow -> ["*"] (cross-agent on by default)',
+      );
     }
   }
 
@@ -705,9 +717,25 @@ export function centraliseAuth(options = {}) {
     }
   }
 
-  const conflictSummary = collisions > 0
-    ? `; preserved ${collisions} colliding credential(s) under recovery profile ids`
-    : "";
+  // Metadata can point at a profile supplied by a later candidate store, so
+  // prune it only after the complete scan. If any candidate could not be read
+  // or linked, keep the metadata unchanged and retry the whole repair at the
+  // next boot rather than guessing that its profile is gone.
+  if (failed === 0) {
+    try {
+      reconcileCanonicalAuthProfileStore(canonical);
+    } catch (err) {
+      failed += 1;
+      console.error(
+        `[auth-centralise] canonical metadata reconciliation will retry: ${err?.message || err}`,
+      );
+    }
+  }
+
+  const conflictSummary =
+    collisions > 0
+      ? `; preserved ${collisions} colliding credential(s) under recovery profile ids`
+      : "";
   console.log(
     `Auth centralisation checked ${targets.size} path(s): ${linked} linked, ${failed} kept for retry${conflictSummary}`,
   );
@@ -728,7 +756,9 @@ function seedTemplates() {
   try {
     const state = fs.readFileSync(stateFile, "utf-8");
     onboardingDone = state.includes('"setupCompletedAt"');
-  } catch { /* no state file yet */ }
+  } catch {
+    /* no state file yet */
+  }
 
   if (!fs.existsSync(TEMPLATES_DIR)) return;
 
@@ -1036,9 +1066,7 @@ function backupForMerge(absPath, label, backupDir) {
   const stem = extension ? label.slice(0, -extension.length) : label;
   let generation = 1;
   while (true) {
-    const filename = generation === 1
-      ? label
-      : `${stem}.recovered-${generation}${extension}`;
+    const filename = generation === 1 ? label : `${stem}.recovered-${generation}${extension}`;
     const destination = path.join(backupDir, filename);
     try {
       const destinationStat = fs.lstatSync(destination);
@@ -1098,8 +1126,8 @@ export function mergeStateTreesOnce(options = {}) {
             compatibilityLinkNeeded = false;
             console.log(
               `[state-merge] config reconciliation source=${homeConfigFile} sourceBytes=${homeStat.size} ` +
-              `destination=${configFile} destinationBytes=${stateStat.size} ` +
-              "decision=already-linked sourceBackup=none destinationBackup=none",
+                `destination=${configFile} destinationBytes=${stateStat.size} ` +
+                "decision=already-linked sourceBackup=none destinationBackup=none",
             );
           } else {
             if (!homeStat.isFile()) {
@@ -1109,21 +1137,13 @@ export function mergeStateTreesOnce(options = {}) {
             // deliberate removals, so never resurrect them from a stale HOME copy.
             JSON.parse(fs.readFileSync(configFile, "utf-8"));
             JSON.parse(fs.readFileSync(homeConfigFile, "utf-8"));
-            const destinationBackup = backupForMerge(
-              configFile,
-              "state-openclaw.json",
-              backupDir,
-            );
-            const sourceBackup = backupForMerge(
-              homeConfigFile,
-              "home-openclaw.json",
-              backupDir,
-            );
+            const destinationBackup = backupForMerge(configFile, "state-openclaw.json", backupDir);
+            const sourceBackup = backupForMerge(homeConfigFile, "home-openclaw.json", backupDir);
             console.log(
               `[state-merge] config reconciliation source=${homeConfigFile} sourceBytes=${homeStat.size} ` +
-              `destination=${configFile} destinationBytes=${stateStat.size} ` +
-              `decision=retained-destination sourceBackup=${sourceBackup} ` +
-              `destinationBackup=${destinationBackup}`,
+                `destination=${configFile} destinationBytes=${stateStat.size} ` +
+                `decision=retained-destination sourceBackup=${sourceBackup} ` +
+                `destinationBackup=${destinationBackup}`,
             );
           }
         } else {
@@ -1134,17 +1154,13 @@ export function mergeStateTreesOnce(options = {}) {
             throw new Error(`legacy home config is not a regular file: ${homeConfigFile}`);
           }
           const home = JSON.parse(fs.readFileSync(homeConfigFile, "utf-8"));
-          const sourceBackup = backupForMerge(
-            homeConfigFile,
-            "home-openclaw.json",
-            backupDir,
-          );
+          const sourceBackup = backupForMerge(homeConfigFile, "home-openclaw.json", backupDir);
           writeConfigFileAtomic(configFile, JSON.stringify(home, null, 2));
           const stateStat = fs.lstatSync(configFile);
           console.log(
             `[state-merge] config reconciliation source=${homeConfigFile} sourceBytes=${homeStat.size} ` +
-            `destination=${configFile} destinationBytes=${stateStat.size} ` +
-            `decision=promoted-source sourceBackup=${sourceBackup} destinationBackup=none`,
+              `destination=${configFile} destinationBytes=${stateStat.size} ` +
+              `decision=promoted-source sourceBackup=${sourceBackup} destinationBackup=none`,
           );
         }
         JSON.parse(fs.readFileSync(configFile, "utf-8"));
@@ -1173,12 +1189,14 @@ export function mergeStateTreesOnce(options = {}) {
         replacePathWithSymlink(homeConfigFile, configFile);
         console.log(
           `[state-merge] config reconciliation source=${homeConfigFile} sourceBytes=0 ` +
-          `destination=${configFile} destinationBytes=${stateStat.size} ` +
-          "decision=linked-missing-source sourceBackup=none destinationBackup=none",
+            `destination=${configFile} destinationBytes=${stateStat.size} ` +
+            "decision=linked-missing-source sourceBackup=none destinationBackup=none",
         );
       } catch (err) {
         complete = false;
-        console.log(`[state-merge] home compatibility link deferred; state config was kept: ${err}`);
+        console.log(
+          `[state-merge] home compatibility link deferred; state config was kept: ${err}`,
+        );
       }
     } else {
       // First boot seeds the state config later in main(). Do not stamp a
@@ -1187,7 +1205,6 @@ export function mergeStateTreesOnce(options = {}) {
       complete = false;
       console.log("[state-merge] no config exists yet; deferring until initial config seed");
     }
-
   }
 
   if (!complete) {
@@ -1215,10 +1232,7 @@ export function mergeStateTreesOnce(options = {}) {
 // overwritten, individual failures are logged without paths or contents, and
 // the completion marker is written after the attempt so a bad file cannot add
 // recurring boot work.
-const HISTORICAL_PATH_RECOVERY_MARKER = path.join(
-  STATE_DIR,
-  ".historical-path-recovery-v1.done",
-);
+const HISTORICAL_PATH_RECOVERY_MARKER = path.join(STATE_DIR, ".historical-path-recovery-v1.done");
 
 function isVaultNativeInstallation() {
   try {
@@ -1360,7 +1374,9 @@ async function snapshotSqliteMissingOnly(source, target) {
       sourceUsable = true;
       await backup(sourceDb, snapshot);
     } finally {
-      try { sourceDb?.close(); } catch {}
+      try {
+        sourceDb?.close();
+      } catch {}
     }
     const snapshotStat = fs.statSync(snapshot);
     const sourceStat = fs.statSync(source);
@@ -1380,7 +1396,9 @@ async function snapshotSqliteMissingOnly(source, target) {
     if (error && typeof error === "object") error.sourceUsable = sourceUsable;
     throw error;
   } finally {
-    try { fs.rmSync(snapshot, { force: true }); } catch {}
+    try {
+      fs.rmSync(snapshot, { force: true });
+    } catch {}
   }
 }
 
@@ -1401,8 +1419,7 @@ async function assertSqliteUsable(filePath, label) {
   }
 }
 
-export const ORCHESTRATION_DB_MANUAL_RECOVERY_CODE =
-  "ORCHESTRATION_DB_MANUAL_RECOVERY_REQUIRED";
+export const ORCHESTRATION_DB_MANUAL_RECOVERY_CODE = "ORCHESTRATION_DB_MANUAL_RECOVERY_REQUIRED";
 
 function refuseInvalidCanonicalOrchestrationDb() {
   console.error(
@@ -1418,10 +1435,7 @@ function refuseInvalidCanonicalOrchestrationDb() {
 export async function migrateOrchestrationDbOnce(options = {}) {
   const home = options.home ?? HOME;
   const stateDir = options.stateDir ?? STATE_DIR;
-  const markerPath = options.markerPath ?? path.join(
-    stateDir,
-    ".orchestration-db-migrate-v2.done",
-  );
+  const markerPath = options.markerPath ?? path.join(stateDir, ".orchestration-db-migrate-v2.done");
   if (fs.existsSync(markerPath)) return { status: "already-complete" };
 
   const legacyDb = path.join(home, ".openclaw", "jobs", "orchestration.db");

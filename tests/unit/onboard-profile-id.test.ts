@@ -17,7 +17,25 @@ import {
 const cred = (provider: string) => ({ provider });
 
 describe("profileSlugFromAccount", () => {
-  it("prefers a stable account id, sanitised", () => {
+  it("prefers an exact membership id, sanitised", () => {
+    expect(
+      profileSlugFromAccount({
+        accountUserId: "Membership/42",
+        userId: "user-7",
+        accountId: "workspace-9",
+        email: "a@b.com",
+      }),
+    ).toBe("membership-42");
+  });
+  it("uses a composite user + workspace identity before legacy fallbacks", () => {
+    expect(
+      profileSlugFromAccount({ userId: "User/7", accountId: "Workspace 9", email: "a@b.com" }),
+    ).toBe("user-7-workspace-9");
+  });
+  it("uses a personal user id when there is no workspace", () => {
+    expect(profileSlugFromAccount({ userId: "User/7", email: "a@b.com" })).toBe("user-7");
+  });
+  it("falls back to a stable legacy account id, sanitised", () => {
     expect(profileSlugFromAccount({ accountId: "ACC-123_x", email: "a@b.com" })).toBe("acc-123_x");
   });
   it("falls back to a sanitised email when there is no account id", () => {
@@ -30,14 +48,83 @@ describe("profileSlugFromAccount", () => {
 });
 
 describe("sameAccount", () => {
-  it("matches by account id first", () => {
-    expect(sameAccount({ accountId: "x", email: "a@b.com" }, { accountId: "x", email: "c@d.com" })).toBe(true);
-    expect(sameAccount({ accountId: "x" }, { accountId: "y" })).toBe(false);
+  it("matches exact membership ids and fails closed on different or one-sided membership ids", () => {
+    expect(
+      sameAccount(
+        { accountUserId: "membership-1", userId: "old-user", accountId: "old-workspace" },
+        { accountUserId: "membership-1", userId: "new-user", accountId: "new-workspace" },
+      ),
+    ).toBe(true);
+    expect(
+      sameAccount(
+        { accountUserId: "membership-1", userId: "user-1", accountId: "workspace-1" },
+        { accountUserId: "membership-2", userId: "user-1", accountId: "workspace-1" },
+      ),
+    ).toBe(false);
+    expect(
+      sameAccount(
+        { accountUserId: "membership-1", email: "same@example.com" },
+        { email: "same@example.com" },
+      ),
+    ).toBe(false);
   });
-  it("matches by email (case-insensitive) when no account id", () => {
+
+  it("compares user + workspace as a pair for Team accounts", () => {
+    expect(
+      sameAccount(
+        { userId: "user-1", accountId: "workspace-1" },
+        { userId: "user-1", accountId: "workspace-1" },
+      ),
+    ).toBe(true);
+    expect(
+      sameAccount(
+        { userId: "user-1", accountId: "workspace-1" },
+        { userId: "user-2", accountId: "workspace-1" },
+      ),
+    ).toBe(false);
+    expect(
+      sameAccount(
+        { userId: "user-1", accountId: "workspace-1" },
+        { userId: "user-1", accountId: "workspace-2" },
+      ),
+    ).toBe(false);
+  });
+
+  it("matches personal user ids only when neither side has a workspace", () => {
+    expect(sameAccount({ userId: "user-1" }, { userId: "user-1" })).toBe(true);
+    expect(sameAccount({ userId: "user-1" }, { userId: "user-2" })).toBe(false);
+    expect(sameAccount({ userId: "user-1" }, { userId: "user-1", accountId: "workspace-1" })).toBe(
+      false,
+    );
+    expect(
+      sameAccount({ userId: "user-1", email: "same@example.com" }, { email: "same@example.com" }),
+    ).toBe(false);
+  });
+
+  it("requires every comparable legacy field to agree", () => {
+    expect(
+      sameAccount(
+        { accountId: "workspace-1", email: "A@example.com" },
+        { accountId: "workspace-1", email: "a@example.com" },
+      ),
+    ).toBe(true);
+    expect(
+      sameAccount(
+        { accountId: "workspace-1", email: "a@example.com" },
+        { accountId: "workspace-1", email: "other@example.com" },
+      ),
+    ).toBe(false);
+    expect(
+      sameAccount(
+        { accountId: "workspace-1", email: "same@example.com" },
+        { accountId: "workspace-2", email: "same@example.com" },
+      ),
+    ).toBe(false);
+    expect(sameAccount({ accountId: "workspace-1" }, { accountId: "workspace-1" })).toBe(true);
     expect(sameAccount({ email: "A@B.com" }, { email: "a@b.com" })).toBe(true);
     expect(sameAccount({ email: "a@b.com" }, { email: "z@b.com" })).toBe(false);
   });
+
   it("is never a match when either side is unidentified", () => {
     expect(sameAccount(undefined, { accountId: "x" })).toBe(false);
     expect(sameAccount({}, {})).toBe(false);
@@ -49,13 +136,26 @@ describe("chooseOAuthProfileId", () => {
     expect(chooseOAuthProfileId("anthropic", { accountId: "a1", email: "one@x.com" }, {}, {})).toBe(
       "anthropic:default",
     );
+    expect(
+      chooseOAuthProfileId(
+        "openai-codex",
+        { accountUserId: "membership-1", userId: "user-1", accountId: "workspace-1" },
+        {},
+        {},
+      ),
+    ).toBe("openai-codex:default");
   });
 
   it("reuses the existing id on re-auth of the same account (matched by id)", () => {
     const profiles = { "anthropic:default": cred("anthropic") };
     const accounts = { "anthropic:default": { accountId: "a1", email: "one@x.com" } };
     expect(
-      chooseOAuthProfileId("anthropic", { accountId: "a1", email: "one@x.com" }, profiles, accounts),
+      chooseOAuthProfileId(
+        "anthropic",
+        { accountId: "a1", email: "one@x.com" },
+        profiles,
+        accounts,
+      ),
     ).toBe("anthropic:default");
   });
 
@@ -65,6 +165,101 @@ describe("chooseOAuthProfileId", () => {
     expect(chooseOAuthProfileId("anthropic", { email: "one@x.com" }, profiles, accounts)).toBe(
       "anthropic:default",
     );
+  });
+
+  describe("OpenAI Team collision regressions", () => {
+    it("reuses the existing profile for an exact seat re-auth", () => {
+      const profiles = { "openai-codex:default": cred("openai-codex") };
+      const accounts = {
+        "openai-codex:default": {
+          accountUserId: "membership-1",
+          userId: "user-1",
+          accountId: "workspace-1",
+          email: "old@example.com",
+        },
+      };
+      expect(
+        chooseOAuthProfileId(
+          "openai-codex",
+          {
+            accountUserId: "membership-1",
+            userId: "user-1",
+            accountId: "workspace-1",
+            email: "new@example.com",
+          },
+          profiles,
+          accounts,
+        ),
+      ).toBe("openai-codex:default");
+    });
+
+    it("keeps different users in the same workspace distinct", () => {
+      const profiles = { "openai-codex:default": cred("openai-codex") };
+      const accounts = {
+        "openai-codex:default": { userId: "user-1", accountId: "workspace-1" },
+      };
+      expect(
+        chooseOAuthProfileId(
+          "openai-codex",
+          { userId: "user-2", accountId: "workspace-1" },
+          profiles,
+          accounts,
+        ),
+      ).toBe("openai-codex:user-2-workspace-1");
+    });
+
+    it("keeps the same user in different workspaces distinct", () => {
+      const profiles = { "openai-codex:default": cred("openai-codex") };
+      const accounts = {
+        "openai-codex:default": { userId: "user-1", accountId: "workspace-1" },
+      };
+      expect(
+        chooseOAuthProfileId(
+          "openai-codex",
+          { userId: "user-1", accountId: "workspace-2" },
+          profiles,
+          accounts,
+        ),
+      ).toBe("openai-codex:user-1-workspace-2");
+    });
+
+    it("reuses an exact legacy workspace + email pair", () => {
+      const profiles = { "openai-codex:default": cred("openai-codex") };
+      const accounts = {
+        "openai-codex:default": { accountId: "workspace-1", email: "seat@example.com" },
+      };
+      expect(
+        chooseOAuthProfileId(
+          "openai-codex",
+          { accountId: "workspace-1", email: "SEAT@example.com" },
+          profiles,
+          accounts,
+        ),
+      ).toBe("openai-codex:default");
+    });
+
+    it("does not reuse a legacy profile when workspace or email conflicts", () => {
+      const profiles = { "openai-codex:default": cred("openai-codex") };
+      const accounts = {
+        "openai-codex:default": { accountId: "workspace-1", email: "seat@example.com" },
+      };
+      expect(
+        chooseOAuthProfileId(
+          "openai-codex",
+          { accountId: "workspace-1", email: "other@example.com" },
+          profiles,
+          accounts,
+        ),
+      ).toBe("openai-codex:workspace-1");
+      expect(
+        chooseOAuthProfileId(
+          "openai-codex",
+          { accountId: "workspace-2", email: "seat@example.com" },
+          profiles,
+          accounts,
+        ),
+      ).toBe("openai-codex:workspace-2");
+    });
   });
 
   it("gives a DIFFERENT second account its own derived id (never overwrites the first)", () => {

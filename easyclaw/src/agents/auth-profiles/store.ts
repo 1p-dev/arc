@@ -11,6 +11,7 @@ import {
   log,
 } from "./constants.js";
 import { syncExternalCliCredentials } from "./external-cli-sync.js";
+import { reconcileAuthProfileStoreReferences } from "./integrity.js";
 import { ensureAuthStoreFile, resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
 import type { AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
@@ -83,7 +84,9 @@ function resolveRuntimeStoreKey(agentDir?: string): string {
 }
 
 function cloneAuthProfileStore(store: AuthProfileStore): AuthProfileStore {
-  return structuredClone(store);
+  const cloned = structuredClone(store);
+  reconcileAuthProfileStoreReferences(cloned);
+  return cloned;
 }
 
 function resolveRuntimeAuthProfileStore(agentDir?: string): AuthProfileStore | null {
@@ -202,6 +205,7 @@ export async function updateAuthProfileStoreWithLock(params: {
         }
         const shouldSave = await params.updater(store);
         if (shouldSave) {
+          reconcileAuthProfileStoreReferences(store);
           saveAuthProfileStore(store, params.agentDir);
           try {
             params.onSavedSync?.(store);
@@ -401,9 +405,10 @@ function mergeAuthProfileStores(
     !override.lastGood &&
     !override.usageStats
   ) {
+    reconcileAuthProfileStoreReferences(base);
     return base;
   }
-  return {
+  const merged: AuthProfileStore = {
     ...collectForeignStoreKeys(base),
     ...collectForeignStoreKeys(override),
     version: Math.max(base.version, override.version ?? base.version),
@@ -412,6 +417,8 @@ function mergeAuthProfileStores(
     lastGood: mergeRecord(base.lastGood, override.lastGood),
     usageStats: mergeRecord(base.usageStats, override.usageStats),
   };
+  reconcileAuthProfileStoreReferences(merged);
+  return merged;
 }
 
 function mergeOAuthFileIntoStore(store: AuthProfileStore): boolean {
@@ -621,6 +628,40 @@ export function getAuthStoreLoadError(
   return { path: entry.path, code: entry.code, message: entry.message };
 }
 
+/** Persist a reference-only repair without exposing an unlocked read/write gap. */
+export async function repairAuthProfileStoreReferences(
+  params: { agentDir?: string } = {},
+): Promise<boolean | null> {
+  const authPath = resolveAuthStorePath(params.agentDir);
+  try {
+    return await withAuthProfileStoreLock({
+      agentDir: params.agentDir,
+      task: async () => {
+        const state = loadCanonicalStoreState(authPath);
+        if (state.status === "unreadable") {
+          recordAuthStoreLoadError(authPath, state);
+          log.warn("refusing to repair references in an unreadable auth store", {
+            path: authPath,
+            code: state.code,
+          });
+          return null;
+        }
+        clearAuthStoreLoadError(authPath);
+        if (state.status !== "ok") {
+          return false;
+        }
+        const changed = reconcileAuthProfileStoreReferences(state.store);
+        if (changed) {
+          saveAuthProfileStore(state.store, params.agentDir);
+        }
+        return changed;
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
 function shouldLogAuthStoreTiming(): boolean {
   return process.env.OPENCLAW_DEBUG_INGRESS_TIMING === "1";
 }
@@ -659,6 +700,7 @@ export function loadAuthProfileStore(options?: {
     const asStore = state.store;
     // Sync from external CLI tools on every load.
     const synced = syncExternalCli ? syncExternalCliCredentialsTimed(asStore) : false;
+    reconcileAuthProfileStoreReferences(asStore);
     if (synced) {
       saveJsonFileAtomic(authPath, asStore);
     }
@@ -675,6 +717,7 @@ export function loadAuthProfileStore(options?: {
     if (syncExternalCli) {
       syncExternalCliCredentialsTimed(store);
     }
+    reconcileAuthProfileStoreReferences(store);
     return store;
   }
 
@@ -682,6 +725,7 @@ export function loadAuthProfileStore(options?: {
   if (syncExternalCli) {
     syncExternalCliCredentialsTimed(store);
   }
+  reconcileAuthProfileStoreReferences(store);
   return store;
 }
 
@@ -714,6 +758,7 @@ function loadAuthProfileStoreForAgent(
     const synced = syncExternalCli
       ? syncExternalCliCredentialsTimed(asStore, { log: !readOnly })
       : false;
+    reconcileAuthProfileStoreReferences(asStore);
     if (synced && !readOnly) {
       saveJsonFileAtomic(authPath, asStore);
     }
@@ -729,6 +774,7 @@ function loadAuthProfileStoreForAgent(
     const mainRaw = loadJsonFile(mainAuthPath);
     const mainStore = coerceAuthStore(mainRaw);
     if (mainStore && Object.keys(mainStore.profiles).length > 0) {
+      reconcileAuthProfileStoreReferences(mainStore);
       // Clone main store to subagent directory for auth inheritance
       saveJsonFileAtomic(authPath, mainStore);
       log.info("inherited auth-profiles from main agent", { agentDir });
@@ -752,6 +798,7 @@ function loadAuthProfileStoreForAgent(
   const syncedCli = syncExternalCli
     ? syncExternalCliCredentialsTimed(store, { log: !readOnly })
     : false;
+  reconcileAuthProfileStoreReferences(store);
   const forceReadOnly = process.env.OPENCLAW_AUTH_STORE_READONLY === "1";
   const shouldWrite = !readOnly && !forceReadOnly && (legacy !== null || mergedOAuth || syncedCli);
   if (shouldWrite) {
@@ -860,6 +907,7 @@ function overlayFreshUsageStats(
 }
 
 export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string): void {
+  reconcileAuthProfileStoreReferences(store);
   const authPath = resolveAuthStorePath(agentDir);
   const profiles = Object.fromEntries(
     Object.entries(store.profiles).map(([profileId, credential]) => {

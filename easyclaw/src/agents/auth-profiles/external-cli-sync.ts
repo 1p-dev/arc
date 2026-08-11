@@ -43,27 +43,35 @@ function shallowEqualOAuthCredentials(a: OAuthCredential | undefined, b: OAuthCr
     a.email === b.email &&
     a.enterpriseUrl === b.enterpriseUrl &&
     a.projectId === b.projectId &&
-    a.accountId === b.accountId
+    a.accountId === b.accountId &&
+    a.userId === b.userId &&
+    a.accountUserId === b.accountUserId
   );
 }
 
 function credentialIdentity(cred: OAuthCredential): StoredAccountIdentity {
   const rawAccountId = (cred as { accountId?: unknown }).accountId;
   const accountId = typeof rawAccountId === "string" ? rawAccountId : undefined;
+  const rawUserId = (cred as { userId?: unknown }).userId;
+  const userId = typeof rawUserId === "string" ? rawUserId : undefined;
+  const rawAccountUserId = (cred as { accountUserId?: unknown }).accountUserId;
+  const accountUserId = typeof rawAccountUserId === "string" ? rawAccountUserId : undefined;
   return {
     ...(cred.email ? { email: cred.email } : {}),
     ...(accountId ? { accountId } : {}),
+    ...(userId ? { userId } : {}),
+    ...(accountUserId ? { accountUserId } : {}),
   };
 }
 
 function sameKnownAccount(a: StoredAccountIdentity, b: StoredAccountIdentity): boolean {
-  if (a.accountId && b.accountId) {
-    return a.accountId === b.accountId;
-  }
-  if (a.email && b.email) {
-    return a.email.toLowerCase() === b.email.toLowerCase();
-  }
-  return false;
+  const hasComparableIdentity = Boolean(
+    (a.accountId && b.accountId) ||
+    (a.accountUserId && b.accountUserId) ||
+    (a.userId && b.userId) ||
+    (a.email && b.email),
+  );
+  return hasComparableIdentity && !provenDifferentAccount(a, b);
 }
 
 /** Sync external CLI credentials into the store for a given provider. */

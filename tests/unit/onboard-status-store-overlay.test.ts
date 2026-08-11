@@ -5,15 +5,23 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
-  const actual = await vi.importActual<Record<string, unknown>>(
-    "openclaw/plugin-sdk/provider-auth",
-  );
-  const credentialState = await import(
-    "../../easyclaw/src/agents/auth-profiles/credential-state.js"
-  );
+  const [profiles, store, integrity, credentialState] = await Promise.all([
+    import("../../easyclaw/src/agents/auth-profiles/profiles.js"),
+    import("../../easyclaw/src/agents/auth-profiles/store.js"),
+    import("../../easyclaw/src/agents/auth-profiles/integrity.js"),
+    import("../../easyclaw/src/agents/auth-profiles/credential-state.js"),
+  ]);
   return {
-    ...actual,
+    deleteAuthProfile: profiles.deleteAuthProfile,
+    deleteProviderVaultCredentials: vi.fn(),
     evaluateStoredCredentialEligibility: credentialState.evaluateStoredCredentialEligibility,
+    loadAuthProfileStore: store.loadAuthProfileStore,
+    reconcileAuthProfileStoreReferences: integrity.reconcileAuthProfileStoreReferences,
+    refreshOAuthProfileWithLock: profiles.refreshOAuthProfileWithLock,
+    repairAuthProfileStoreReferences: store.repairAuthProfileStoreReferences,
+    resolveOAuthProfileCredential: profiles.resolveOAuthProfileCredential,
+    upsertAuthProfileAccount: profiles.upsertAuthProfileAccount,
+    upsertAuthProfileVaultBacked: profiles.upsertAuthProfileVaultBacked,
   };
 });
 
@@ -92,13 +100,17 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
   const writeConfig = (obj: unknown) =>
     fs.writeFileSync(path.join(dir, "openclaw.json"), JSON.stringify(obj, null, 2));
 
-  const writeAuthProfiles = (profiles: Record<string, unknown>) => {
+  const writeAuthStore = (store: Record<string, unknown>) => {
     const authDir = path.join(dir, ".openclaw", "agents", "default", "agent");
     fs.mkdirSync(authDir, { recursive: true });
     fs.writeFileSync(
       path.join(authDir, "auth-profiles.json"),
-      JSON.stringify({ version: 1, profiles }, null, 2),
+      JSON.stringify({ version: 1, ...store }, null, 2),
     );
+  };
+
+  const writeAuthProfiles = (profiles: Record<string, unknown>) => {
+    writeAuthStore({ profiles });
   };
 
   it("keeps migrated vault-backed profiles visible without plaintext material", () => {
@@ -158,6 +170,34 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     );
   });
 
+  it("never exposes missing profile ids through account order or last-good", () => {
+    writeConfig({ models: {} });
+    writeAuthStore({
+      profiles: {
+        "openai-codex:live": {
+          type: "oauth",
+          provider: "openai-codex",
+          expires: Date.now() + 60_000,
+          oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+        },
+      },
+      order: {
+        "openai-codex": [
+          "openai-codex:missing-a",
+          "openai-codex:live",
+          "openai-codex:missing-b",
+          "openai-codex:live",
+        ],
+      },
+      lastGood: { "openai-codex": "openai-codex:missing-a" },
+    });
+
+    const status = checkOnboardStatus(dir);
+
+    expect(status.accountOrder).toEqual({ "openai-codex": ["openai-codex:live"] });
+    expect(status.lastGood).toEqual({});
+  });
+
   it("does not treat an infrastructure-managed Groq profile as a chat provider", () => {
     writeConfig({ models: {} });
     writeAuthProfiles({
@@ -190,11 +230,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     // A bare anthropic/openai/openai-codex connection with no matching auth is a
     // catalogue entry, not a usable credential -- it must not suppress onboarding.
     writeConfig({ models: {} });
-    makeProvidersDb(dir, [
-      { id: "anthropic" },
-      { id: "openai" },
-      { id: "openai-codex" },
-    ]);
+    makeProvidersDb(dir, [{ id: "anthropic" }, { id: "openai" }, { id: "openai-codex" }]);
 
     const status = checkOnboardStatus(dir);
     expect(status.hasCredentials).toBe(false);

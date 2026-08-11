@@ -8,6 +8,7 @@ import {
   copyFileAtomicMissingOnly,
   mergeAuthProfileStores,
   migrateDirectoryToSymlink,
+  reconcileCanonicalAuthProfileStore,
   recoverMissingFilesystemEntries,
   replacePathWithSymlink,
   runOneTimeFilesystemRecovery,
@@ -127,6 +128,178 @@ describe("auth profile store migration", () => {
     });
   });
 
+  it("keeps colliding account identity metadata attached to its credential", () => {
+    const canonical = authStore(
+      {
+        "openai-codex:default": {
+          type: "oauth",
+          provider: "openai-codex",
+          accountId: "canonical-account",
+          expires: 100,
+        },
+      },
+      {
+        accounts: {
+          "openai-codex:default": {
+            accountId: "canonical-account",
+            email: "canonical@example.test",
+          },
+        },
+        externalCliRemoved: { "openai-codex:retired-a": { removedAt: 10 } },
+      },
+    );
+    const source = authStore(
+      {
+        "openai-codex:default": {
+          type: "oauth",
+          provider: "openai-codex",
+          accountId: "source-account",
+          expires: 200,
+        },
+      },
+      {
+        accounts: {
+          "openai-codex:default": {
+            accountId: "source-account",
+            email: "source@example.test",
+          },
+        },
+        externalCliRemoved: { "openai-codex:retired-b": { removedAt: 20 } },
+      },
+    );
+
+    const first = mergeAuthProfileStores(canonical, source);
+    const collision = first.collisions[0];
+    const second = mergeAuthProfileStores(first.store, source);
+    const canonicalSelected = mergeAuthProfileStores(source, canonical);
+
+    expect(collision).toMatchObject({
+      profileId: "openai-codex:default",
+      selected: "source",
+    });
+    expect(first.store.accounts).toEqual({
+      "openai-codex:default": {
+        accountId: "source-account",
+        email: "source@example.test",
+      },
+      [collision.recoveredId]: {
+        accountId: "canonical-account",
+        email: "canonical@example.test",
+      },
+    });
+    expect(first.store.externalCliRemoved).toEqual({
+      "openai-codex:retired-a": { removedAt: 10 },
+      "openai-codex:retired-b": { removedAt: 20 },
+    });
+    expect(second.store).toEqual(first.store);
+    expect(canonicalSelected.collisions[0]).toMatchObject({
+      recoveredId: collision.recoveredId,
+      selected: "canonical",
+    });
+    expect(canonicalSelected.store.accounts).toEqual(first.store.accounts);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "removes stale keyed metadata after centralisation and stays repaired across restart",
+    async () => {
+      const root = temporaryRoot();
+      const home = path.join(root, "home");
+      const stateDir = path.join(root, "state");
+      const canonicalPath = path.join(
+        home,
+        ".openclaw",
+        "agents",
+        "default",
+        "agent",
+        "auth-profiles.json",
+      );
+      const liveProfileId = "openai-codex:default";
+      const missingProfileIds = [
+        "openai-codex:missing-a",
+        "openai-codex:missing-b",
+        "openai-codex:missing-c",
+      ];
+      fs.mkdirSync(path.dirname(canonicalPath), { recursive: true });
+      const sourcePath = path.join(stateDir, "agents", "main", "agent", "auth-profiles.json");
+      fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+      fs.writeFileSync(
+        sourcePath,
+        JSON.stringify(
+          authStore({
+            [liveProfileId]: {
+              type: "oauth",
+              provider: "openai-codex",
+              expires: 200,
+            },
+          }),
+        ),
+        "utf8",
+      );
+      fs.writeFileSync(
+        canonicalPath,
+        JSON.stringify(
+          authStore(
+            {},
+            {
+              order: {
+                "wrong-provider": [
+                  liveProfileId,
+                  missingProfileIds[0],
+                  liveProfileId,
+                  missingProfileIds[1],
+                  missingProfileIds[2],
+                ],
+                empty: [],
+              },
+              lastGood: {
+                "wrong-provider": liveProfileId,
+                stale: missingProfileIds[0],
+              },
+              usageStats: {
+                [liveProfileId]: { lastUsed: 100 },
+                [missingProfileIds[0]]: { lastUsed: 10 },
+                [missingProfileIds[1]]: { lastUsed: 20 },
+                [missingProfileIds[2]]: { lastUsed: 30 },
+              },
+              accounts: {
+                [liveProfileId]: { email: "live@example.test" },
+                [missingProfileIds[0]]: { email: "missing-a@example.test" },
+                [missingProfileIds[1]]: { email: "missing-b@example.test" },
+                [missingProfileIds[2]]: { email: "missing-c@example.test" },
+              },
+              externalCliRemoved: Object.fromEntries(
+                missingProfileIds.map((profileId, index) => [profileId, { removedAt: index + 1 }]),
+              ),
+            },
+          ),
+        ),
+        "utf8",
+      );
+      const { centraliseAuth } = await import("../../plugin/scripts/docker-setup.mjs");
+
+      expect(centraliseAuth({ home, stateDir }).failed).toBe(0);
+      const repairedBytes = fs.readFileSync(canonicalPath, "utf8");
+      const repaired = JSON.parse(repairedBytes);
+
+      expect(Object.keys(repaired.profiles)).toEqual([liveProfileId]);
+      expect(repaired.order).toEqual({ "openai-codex": [liveProfileId] });
+      expect(repaired.lastGood).toEqual({ "openai-codex": liveProfileId });
+      expect(repaired.usageStats).toEqual({ [liveProfileId]: { lastUsed: 100 } });
+      expect(repaired.accounts).toEqual({
+        [liveProfileId]: { email: "live@example.test" },
+      });
+      expect(repaired.externalCliRemoved).toEqual(
+        Object.fromEntries(
+          missingProfileIds.map((profileId, index) => [profileId, { removedAt: index + 1 }]),
+        ),
+      );
+
+      expect(centraliseAuth({ home, stateDir }).failed).toBe(0);
+      expect(fs.readFileSync(canonicalPath, "utf8")).toBe(repairedBytes);
+      expect(reconcileCanonicalAuthProfileStore(canonicalPath).status).toBe("unchanged");
+    },
+  );
+
   it.skipIf(process.platform === "win32")(
     "does not replace an unreadable source store with a symlink",
     () => {
@@ -191,9 +364,7 @@ describe("auth profile store migration", () => {
       );
       fs.symlinkSync(alternatePath, sourcePath);
 
-      expect(centraliseAuthProfileFile(sourcePath, canonicalPath).status).toBe(
-        "merged-and-linked",
-      );
+      expect(centraliseAuthProfileFile(sourcePath, canonicalPath).status).toBe("merged-and-linked");
       expect(fs.realpathSync(sourcePath)).toBe(fs.realpathSync(canonicalPath));
       expect(JSON.parse(fs.readFileSync(canonicalPath, "utf8")).profiles).toHaveProperty(
         "openai:test",
@@ -326,12 +497,8 @@ describe("state config reconciliation", () => {
       expect(fs.readFileSync(configFile, "utf8")).toBe(stateRaw);
       expect(fs.lstatSync(homeConfigFile).isSymbolicLink()).toBe(true);
       expect(fs.realpathSync(homeConfigFile)).toBe(fs.realpathSync(configFile));
-      expect(fs.readFileSync(path.join(backupDir, "state-openclaw.json"), "utf8")).toBe(
-        stateRaw,
-      );
-      expect(fs.readFileSync(path.join(backupDir, "home-openclaw.json"), "utf8")).toBe(
-        homeRaw,
-      );
+      expect(fs.readFileSync(path.join(backupDir, "state-openclaw.json"), "utf8")).toBe(stateRaw);
+      expect(fs.readFileSync(path.join(backupDir, "home-openclaw.json"), "utf8")).toBe(homeRaw);
       expect(fs.existsSync(path.join(stateDir, ".state-merge-v2.done"))).toBe(true);
       expect(log).toHaveBeenCalledWith(
         expect.stringContaining(
@@ -424,9 +591,9 @@ describe("state config reconciliation", () => {
       expect(fs.readFileSync(path.join(backupDir, "home-openclaw.json"), "utf8")).toBe(
         JSON.stringify({ home: 1 }),
       );
-      expect(
-        fs.readFileSync(path.join(backupDir, "home-openclaw.recovered-2.json"), "utf8"),
-      ).toBe(JSON.stringify({ home: 2 }));
+      expect(fs.readFileSync(path.join(backupDir, "home-openclaw.recovered-2.json"), "utf8")).toBe(
+        JSON.stringify({ home: 2 }),
+      );
     },
   );
 });
@@ -655,9 +822,9 @@ describe("historical path recovery", () => {
     });
     expect(fs.existsSync(markerPath)).toBe(true);
     expect(fs.readFileSync(source, "utf8")).toBe("preserve");
-    expect(
-      runOneTimeFilesystemRecovery({ markerPath, entries: [], completedAt: "later" }),
-    ).toEqual({ status: "already-complete" });
+    expect(runOneTimeFilesystemRecovery({ markerPath, entries: [], completedAt: "later" })).toEqual(
+      { status: "already-complete" },
+    );
   });
 });
 
@@ -676,9 +843,7 @@ describe("orchestration database path recovery", () => {
       );
       expect(fs.existsSync(`${source}-wal`)).toBe(true);
 
-      const { migrateOrchestrationDbOnce } = await import(
-        "../../plugin/scripts/docker-setup.mjs"
-      );
+      const { migrateOrchestrationDbOnce } = await import("../../plugin/scripts/docker-setup.mjs");
       const result = await migrateOrchestrationDbOnce({ home, stateDir });
 
       expect(result).toMatchObject({
@@ -717,9 +882,7 @@ describe("orchestration database path recovery", () => {
     targetDb.exec("CREATE TABLE records (value TEXT); INSERT INTO records VALUES ('target');");
     targetDb.close();
 
-    const { migrateOrchestrationDbOnce } = await import(
-      "../../plugin/scripts/docker-setup.mjs"
-    );
+    const { migrateOrchestrationDbOnce } = await import("../../plugin/scripts/docker-setup.mjs");
     const result = await migrateOrchestrationDbOnce({ home, stateDir });
 
     expect(result).toMatchObject({ outcome: "target-retained", failed: 0 });
@@ -748,9 +911,7 @@ describe("orchestration database path recovery", () => {
     sourceDb.close();
     fs.writeFileSync(target, "not a database", "utf8");
 
-    const { migrateOrchestrationDbOnce } = await import(
-      "../../plugin/scripts/docker-setup.mjs"
-    );
+    const { migrateOrchestrationDbOnce } = await import("../../plugin/scripts/docker-setup.mjs");
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     await expect(migrateOrchestrationDbOnce({ home, stateDir })).rejects.toMatchObject({
@@ -783,9 +944,7 @@ describe("orchestration database path recovery", () => {
     fs.mkdirSync(path.dirname(source), { recursive: true });
     fs.writeFileSync(source, "not a database", "utf8");
 
-    const { migrateOrchestrationDbOnce } = await import(
-      "../../plugin/scripts/docker-setup.mjs"
-    );
+    const { migrateOrchestrationDbOnce } = await import("../../plugin/scripts/docker-setup.mjs");
     const result = await migrateOrchestrationDbOnce({ home, stateDir });
 
     expect(result).toMatchObject({
@@ -829,15 +988,9 @@ describe("orchestration database path recovery", () => {
     const sourceDb = new DatabaseSync(source);
     sourceDb.exec("CREATE TABLE records (value TEXT); INSERT INTO records VALUES ('source');");
     sourceDb.close();
-    fs.writeFileSync(
-      path.join(stateDir, ".orchestration-db-migrate-v1.done"),
-      "{}",
-      "utf8",
-    );
+    fs.writeFileSync(path.join(stateDir, ".orchestration-db-migrate-v1.done"), "{}", "utf8");
 
-    const { migrateOrchestrationDbOnce } = await import(
-      "../../plugin/scripts/docker-setup.mjs"
-    );
+    const { migrateOrchestrationDbOnce } = await import("../../plugin/scripts/docker-setup.mjs");
     const result = await migrateOrchestrationDbOnce({ home, stateDir });
 
     expect(result).toMatchObject({ outcome: "recovered", failed: 0 });

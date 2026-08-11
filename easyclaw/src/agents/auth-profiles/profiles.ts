@@ -8,7 +8,7 @@ import {
 } from "../../vault/oauth-credentials.js";
 import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
-import { readStoredAccounts } from "./accounts.js";
+import { readStoredAccounts, type StoredProviderAccount } from "./accounts.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -271,6 +271,58 @@ export async function upsertAuthProfileWithLock(params: {
   return await upsertAuthProfileWithLockInternal(params);
 }
 
+function definedRecordEntries(source: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(source).filter(([, value]) => value !== undefined));
+}
+
+function mergeStoredProviderAccount(
+  current: StoredProviderAccount | undefined,
+  update: StoredProviderAccount,
+): StoredProviderAccount {
+  const { details, ...topLevel } = update;
+  const merged = {
+    ...(current ?? {}),
+    ...definedRecordEntries(topLevel),
+  } as StoredProviderAccount;
+  if (details !== undefined) {
+    const mergedDetails = {
+      ...(current?.details ?? {}),
+      ...definedRecordEntries(details),
+    };
+    if (Object.keys(mergedDetails).length > 0) {
+      merged.details = mergedDetails;
+    }
+  }
+  return merged;
+}
+
+/** Update non-secret account metadata without rewriting the store outside its lock. */
+export async function upsertAuthProfileAccount(params: {
+  profileId: string;
+  account: StoredProviderAccount;
+  agentDir?: string;
+}): Promise<AuthProfileStore | null> {
+  let upserted = false;
+  const updated = await updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: (store) => {
+      if (!store.profiles[params.profileId]) {
+        return false;
+      }
+      const accounts = readStoredAccounts(store);
+      const nextAccounts = {
+        ...accounts,
+        [params.profileId]: mergeStoredProviderAccount(accounts[params.profileId], params.account),
+      };
+      (store as AuthProfileStore & { accounts: Record<string, StoredProviderAccount> }).accounts =
+        nextAccounts;
+      upserted = true;
+      return true;
+    },
+  });
+  return upserted ? updated : null;
+}
+
 async function upsertAuthProfileWithLockInternal(params: {
   profileId: string;
   credential: AuthProfileCredential;
@@ -492,6 +544,54 @@ export function listProfilesForProvider(store: AuthProfileStore, provider: strin
     .map(([id]) => id);
 }
 
+export type DeletedAuthProfile = {
+  profileId: string;
+  provider: string;
+  type: AuthProfileCredential["type"];
+};
+
+/** Delete one credential and every reference to it in one locked store update. */
+export async function deleteAuthProfile(params: {
+  profileId: string;
+  agentDir?: string;
+}): Promise<DeletedAuthProfile | null> {
+  let deleted: DeletedAuthProfile | null = null;
+  const updated = await updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: (store) => {
+      const credential = store.profiles[params.profileId];
+      if (!credential) {
+        return false;
+      }
+      if (credential.type === "oauth") {
+        const account = readStoredAccounts(store)[params.profileId];
+        const rawAccountId = (credential as { accountId?: unknown }).accountId;
+        const accountId =
+          account?.accountId ?? (typeof rawAccountId === "string" ? rawAccountId : undefined);
+        const email = account?.email ?? credential.email;
+        store.externalCliRemoved = {
+          ...store.externalCliRemoved,
+          [params.profileId]: {
+            ...(accountId ? { accountId } : {}),
+            ...(account?.userId ? { userId: account.userId } : {}),
+            ...(account?.accountUserId ? { accountUserId: account.accountUserId } : {}),
+            ...(email ? { email } : {}),
+            removedAt: Date.now(),
+          },
+        };
+      }
+      deleted = {
+        profileId: params.profileId,
+        provider: credential.provider,
+        type: credential.type,
+      };
+      delete store.profiles[params.profileId];
+      return true;
+    },
+  });
+  return updated ? deleted : null;
+}
+
 /**
  * Remove a provider entirely from the auth store: every account profile that
  * targets it (each `<provider>:<label>`), plus its failover order, last-good
@@ -524,6 +624,8 @@ export async function deleteAuthProfilesForProvider(params: {
               ...store.externalCliRemoved,
               [profileId]: {
                 ...(accountId ? { accountId } : {}),
+                ...(accounts?.userId ? { userId: accounts.userId } : {}),
+                ...(accounts?.accountUserId ? { accountUserId: accounts.accountUserId } : {}),
                 ...(email ? { email } : {}),
                 removedAt: Date.now(),
               },

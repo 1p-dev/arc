@@ -10,20 +10,29 @@ export type {
   OAuthCredential,
   ResolvedOAuthCredential,
 } from "../agents/auth-profiles/types.js";
+export type { StoredProviderAccount } from "../agents/auth-profiles/accounts.js";
 export type { AuthProfileStoreLoadMode } from "../agents/auth-profiles/store.js";
 
 export { CLAUDE_CLI_PROFILE_ID, CODEX_CLI_PROFILE_ID } from "../agents/auth-profiles/constants.js";
-export { ensureAuthProfileStore, loadAuthProfileStore } from "../agents/auth-profiles/store.js";
 export {
+  ensureAuthProfileStore,
+  loadAuthProfileStore,
+  repairAuthProfileStoreReferences,
+} from "../agents/auth-profiles/store.js";
+export { reconcileAuthProfileStoreReferences } from "../agents/auth-profiles/integrity.js";
+export {
+  deleteAuthProfile,
   listProfilesForProvider,
   OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS,
   refreshOAuthProfileWithLock,
   resolveOAuthProfileCredential,
   upsertAuthProfile,
+  upsertAuthProfileAccount,
   upsertAuthProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
 export { evaluateStoredCredentialEligibility } from "../agents/auth-profiles/credential-state.js";
 export type {
+  DeletedAuthProfile,
   OAuthRefreshUpdate,
   RefreshOAuthProfileResult,
 } from "../agents/auth-profiles/profiles.js";

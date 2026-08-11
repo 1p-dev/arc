@@ -100,6 +100,36 @@ describe("syncExternalCliCredentials", () => {
     });
   });
 
+  it("does not treat a different user in the same workspace as the same account", () => {
+    const canonicalExpiry = Date.now() + 5 * 24 * 60 * 60_000;
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [OPENAI_CODEX_DEFAULT_PROFILE_ID]: codexCliCredential({
+          access: "canonical-access-token",
+          expires: canonicalExpiry,
+          accountId: "shared-workspace",
+          accountUserId: "membership-one",
+        }),
+      },
+    };
+
+    expect(
+      sync(
+        store,
+        codexCliCredential({
+          access: "different-user-token",
+          accountId: "shared-workspace",
+          accountUserId: "membership-two",
+        }),
+      ),
+    ).toBe(false);
+    expect(store.profiles[OPENAI_CODEX_DEFAULT_PROFILE_ID]).toMatchObject({
+      access: "canonical-access-token",
+      accountUserId: "membership-one",
+    });
+  });
+
   it("does not resurrect a credential the operator removed (same account tombstoned)", () => {
     const store: AuthProfileStore = {
       version: 1,
@@ -127,6 +157,31 @@ describe("syncExternalCliCredentials", () => {
     expect(store.profiles[OPENAI_CODEX_DEFAULT_PROFILE_ID]).toMatchObject({
       accountId: "acct_NEW",
     });
+    expect(store.externalCliRemoved?.[OPENAI_CODEX_DEFAULT_PROFILE_ID]).toBeUndefined();
+  });
+
+  it("lifts a tombstone when a different user logs into the same workspace", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {},
+      externalCliRemoved: {
+        [OPENAI_CODEX_DEFAULT_PROFILE_ID]: {
+          accountId: "shared-workspace",
+          accountUserId: "membership-one",
+          removedAt: Date.now(),
+        },
+      },
+    };
+
+    expect(
+      sync(
+        store,
+        codexCliCredential({
+          accountId: "shared-workspace",
+          accountUserId: "membership-two",
+        }),
+      ),
+    ).toBe(true);
     expect(store.externalCliRemoved?.[OPENAI_CODEX_DEFAULT_PROFILE_ID]).toBeUndefined();
   });
 
