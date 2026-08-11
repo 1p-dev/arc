@@ -995,6 +995,89 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(resolveRecentTurnsPreserve(99)).toBe(12);
   });
 
+  it("accepts a split-turn preparation whose cut lands mid-turn", () => {
+    // The single-turn background-thread case. pi's findCutPoint splits a turn
+    // by returning turnStartIndex + isSplitTurn, and builds
+    //   messagesToSummarize = entries[boundaryStart .. turnStartIndex)
+    //   turnPrefixMessages  = entries[turnStartIndex .. firstKeptEntryIndex)
+    // so the two together are the contiguous range this builder walks. Easy has
+    // never run that path (isSplitTurn is hard-coded false on the forced cut),
+    // so this pins the count/identity contract before we rely on it.
+    const asMessage = (message: unknown) => message as AgentMessage;
+    const entry = (id: string, parentId: string | null, message: unknown, ts: string) => ({
+      type: "message" as const,
+      id,
+      parentId,
+      timestamp: ts,
+      message: asMessage(message),
+    });
+
+    const priorUser = { role: "user" as const, content: "earlier ask", timestamp: 1 };
+    const priorAssistant = { role: "assistant" as const, content: [{ type: "text", text: "done" }], timestamp: 2 };
+    const jobKickoff = { role: "user" as const, content: "run the long job", timestamp: 3 };
+    const call1 = {
+      role: "assistant" as const,
+      content: [{ type: "toolCall", id: "c1", name: "exec", arguments: {} }],
+      stopReason: "toolUse",
+      timestamp: 4,
+    };
+    const result1 = {
+      role: "toolResult" as const,
+      toolCallId: "c1",
+      toolName: "exec",
+      content: [{ type: "text", text: "output one" }],
+      timestamp: 5,
+    };
+    const call2 = {
+      role: "assistant" as const,
+      content: [{ type: "toolCall", id: "c2", name: "exec", arguments: {} }],
+      stopReason: "toolUse",
+      timestamp: 6,
+    };
+    const result2 = {
+      role: "toolResult" as const,
+      toolCallId: "c2",
+      toolName: "exec",
+      content: [{ type: "text", text: "output two" }],
+      timestamp: 7,
+    };
+
+    const branchEntries = [
+      entry("e0", null, priorUser, "2026-08-11T10:00:00.000Z"),
+      entry("e1", "e0", priorAssistant, "2026-08-11T10:00:01.000Z"),
+      entry("e2", "e1", jobKickoff, "2026-08-11T10:00:02.000Z"),
+      entry("e3", "e2", call1, "2026-08-11T10:00:03.000Z"),
+      entry("e4", "e3", result1, "2026-08-11T10:00:04.000Z"),
+      entry("e5", "e4", call2, "2026-08-11T10:00:05.000Z"),
+      entry("e6", "e5", result2, "2026-08-11T10:00:06.000Z"),
+    ];
+
+    // Cut at e5 -- an assistant message inside the turn that started at e2.
+    const result = buildMarkedCompactionSource({
+      preparation: {
+        firstKeptEntryId: "e5",
+        messagesToSummarize: [asMessage(priorUser), asMessage(priorAssistant)],
+        turnPrefixMessages: [asMessage(jobKickoff), asMessage(call1), asMessage(result1)],
+        isSplitTurn: true,
+        tokensBefore: 100,
+        fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+        settings: { enabled: true, reserveTokens: 4_000, keepRecentTokens: 1_000 },
+      },
+      branchEntries,
+      operationId: "operation-nonce",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Everything before the cut is marked source, across the turn boundary.
+    expect(result.source.orderedEntryIds).toEqual(["e0", "e1", "e2", "e3", "e4"]);
+    expect(result.source.coveredRange).toMatchObject({ firstEntryId: "e0", lastEntryId: "e4" });
+    // The retained trail is the rest of the split turn: the assistant call and
+    // its result stay together, so no orphaned toolCall crosses the cut.
+    expect(result.source.retainedTrailMessages).toHaveLength(2);
+    expect(JSON.stringify(result.source.retainedTrailMessages)).toContain("output two");
+  });
+
   it("joins preparation messages by identity with the null-content positional fallback", () => {
     const userMessage = {
       role: "user" as const,
