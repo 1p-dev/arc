@@ -182,19 +182,33 @@ export async function serveFileHttpHandler(req: any, res: any) {
     return;
   }
 
+  // Stream the file to the client instead of reading it whole. This served a
+  // 500 MB asset by holding all 500 MB in the gateway, synchronously, blocking
+  // the event loop for the duration. Streaming imposes no size limit -- it just
+  // stops the file passing through memory in one piece.
+  let stat: fsSync.Stats;
   try {
-    const data = fsSync.readFileSync(entry.filePath);
-    res.writeHead(200, {
-      "Content-Type": entry.contentType,
-      "Content-Disposition": `inline; filename="${entry.filename}"`,
-      "Cache-Control": "no-cache, no-store",
-      "Content-Length": data.length,
-    });
-    res.end(data);
+    stat = fsSync.statSync(entry.filePath);
   } catch {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("File not found on disk");
+    return;
   }
+
+  res.writeHead(200, {
+    "Content-Type": entry.contentType,
+    "Content-Disposition": `inline; filename="${entry.filename}"`,
+    "Cache-Control": "no-cache, no-store",
+    "Content-Length": stat.size,
+  });
+
+  const stream = fsSync.createReadStream(entry.filePath);
+  // A read error after headers are sent can only be signalled by destroying the
+  // response; the client sees a truncated body, which is the honest outcome.
+  stream.on("error", () => {
+    res.destroy();
+  });
+  stream.pipe(res);
 }
 
 // ── Tool definition ──────────────────────────────────────────────────────
