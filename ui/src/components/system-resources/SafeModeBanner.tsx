@@ -42,19 +42,17 @@ export function SafeModeBanner() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-6 pt-4">
-      <div
-        className="rounded-lg border px-4 py-2 flex items-center gap-2.5 border-destructive/30 bg-destructive/10 text-destructive"
-        role="alert"
-      >
-        <ShieldAlert className="w-4 h-4 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-foreground">
+    // Full-bleed red block above the topbar: this gates background work
+    // platform-wide, so it renders as a hard warning, not a card.
+    <div className="w-full bg-red-600 text-white px-4 md:px-6 py-2 flex items-center gap-3" role="alert">
+      <ShieldAlert className="w-4 h-4 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold">
             {locked
               ? "Safe mode is locked after repeated out-of-memory restarts — background work and new workers are held until it is cleared."
               : "Safe mode is active after a probable out-of-memory restart — background work is held while the system stabilises."}
-          </p>
-          <p className="text-[11px] text-muted-foreground">
+        </p>
+        <p className="text-[11px] text-white/85">
             {locked
               ? since
                 ? `Locked since ${since}. If memory is healthy again, clearing resumes normal operation.`
@@ -62,18 +60,17 @@ export function SafeModeBanner() {
               : expires
                 ? `Clears automatically at ${expires}, or clear it now if memory is already healthy.`
                 : "Clears automatically shortly, or clear it now if memory is already healthy."}
-            {error ? ` — ${error}` : ""}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void onClear()}
-          disabled={busy || !gateway}
-          className="shrink-0 rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-foreground hover:bg-destructive/15 disabled:opacity-50"
-        >
-          {busy ? "Clearing…" : "Clear safe mode"}
-        </button>
+          {error ? ` — ${error}` : ""}
+        </p>
       </div>
+      <button
+        type="button"
+        onClick={() => void onClear()}
+        disabled={busy || !gateway}
+        className="shrink-0 rounded-md border border-white/60 bg-white/10 px-3 py-1 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50"
+      >
+        {busy ? "Clearing…" : "Clear safe mode"}
+      </button>
     </div>
   );
 }

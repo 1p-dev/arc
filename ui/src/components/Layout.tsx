@@ -1920,6 +1920,10 @@ export default function Layout() {
        * the layout as column [header | row [sidebar | main]] rather than
        * the older row [sidebar | column [header | main]].
        */}
+      {/* Safe-mode warning sits ABOVE the topbar: it gates background work
+       * platform-wide, so it outranks branding and must be the first thing
+       * an operator sees on any page. */}
+      <SafeModeBanner />
       {/*
        * Topbar background color is operator-configurable via
        * Settings → Branding → Topbar color. When unset, falls back to
@@ -2159,7 +2163,6 @@ export default function Layout() {
           }}
         >
           <PluginBanner />
-          <SafeModeBanner />
           <PressureBanner />
           {/* Suspense boundary for lazy-loaded route pages (App.tsx). Lives
               around the Outlet so navigation updates immediately while the
