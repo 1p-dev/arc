@@ -4,7 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
-import { resolveSandboxedMediaSource } from "./sandbox-paths.js";
+import { resolveSandboxedMediaSource, resolveSandboxPath } from "./sandbox-paths.js";
 
 async function withSandboxRoot<T>(run: (sandboxDir: string) => Promise<T>) {
   const sandboxDir = await fs.mkdtemp(path.join(os.tmpdir(), "sandbox-media-"));
@@ -296,5 +296,39 @@ describe("resolveSandboxedMediaSource", () => {
     } finally {
       platformSpy.mockRestore();
     }
+  });
+});
+
+describe("resolveSandboxPath workspace-id hint", () => {
+  const root = "/home/agent/.openclaw/workspaces/main";
+
+  it("names the mistake when a path was built from a workspace id", () => {
+    // The observed failure: given a reference carrying both a workspaceId and
+    // a workspace-relative path, the model joins them and reads the result.
+    // Without the hint the error only says the path is out of bounds, which
+    // reads as "the file is unreachable" and the next move is another guess.
+    expect(() =>
+      resolveSandboxPath({
+        filePath: "/workspaces/e8151e04-4f2c-4a1e-9c77-0d1f2a3b4c5d/attachments/image.png",
+        cwd: root,
+        root,
+      }),
+    ).toThrow(/workspace id is not a directory name/);
+  });
+
+  it("keeps the plain message for an ordinary escape", () => {
+    expect(() => resolveSandboxPath({ filePath: "/etc/passwd", cwd: root, root })).toThrow(
+      /escapes sandbox root/,
+    );
+    expect(() => resolveSandboxPath({ filePath: "/etc/passwd", cwd: root, root })).not.toThrow(
+      /workspace id/,
+    );
+  });
+
+  it("leaves a path inside the root alone", () => {
+    expect(resolveSandboxPath({ filePath: "attachments/image.png", cwd: root, root })).toEqual({
+      resolved: `${root}/attachments/image.png`,
+      relative: "attachments/image.png",
+    });
   });
 });

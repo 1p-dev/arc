@@ -42,6 +42,28 @@ export function resolveSandboxInputPath(filePath: string, cwd: string): string {
   return resolveToCwd(filePath, cwd);
 }
 
+/**
+ * A workspace id is not a path segment, and models keep assuming it is.
+ *
+ * Given a reference carrying both a `workspaceId` and a workspace-relative
+ * `path`, the common failure is to join them into `/workspaces/<id>/<path>`
+ * and read that. It escapes the sandbox root, so the generic message says only
+ * that the path is out of bounds, which reads as "the file is unreachable"
+ * rather than "you built the wrong path". Naming the mistake where it happens
+ * beats any amount of prompt wording, because it arrives at the moment the
+ * model is about to guess again.
+ */
+const WORKSPACE_ID_PATH_RE = /(^|\/)workspaces\/[^/]+\//;
+
+function workspaceIdPathHint(filePath: string): string {
+  if (!WORKSPACE_ID_PATH_RE.test(filePath.replace(/\\/g, "/"))) return "";
+  return (
+    " -- a workspace id is not a directory name, so a path cannot be built from one." +
+    " Pass the reference's `path` exactly as it was given, or read a file belonging to" +
+    " another workspace with workspace_read_file({ workspaceId, path })."
+  );
+}
+
 export function resolveSandboxPath(params: { filePath: string; cwd: string; root: string }): {
   resolved: string;
   relative: string;
@@ -53,7 +75,10 @@ export function resolveSandboxPath(params: { filePath: string; cwd: string; root
     return { resolved, relative: "" };
   }
   if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error(`Path escapes sandbox root (${shortPath(rootResolved)}): ${params.filePath}`);
+    throw new Error(
+      `Path escapes sandbox root (${shortPath(rootResolved)}): ${params.filePath}` +
+        workspaceIdPathHint(params.filePath),
+    );
   }
   return { resolved, relative };
 }
