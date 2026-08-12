@@ -45,7 +45,7 @@ describe("agent avatar HTTP images", () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  it("serves a cached 150px derivative without changing the source", async () => {
+  it("serves a cached 250px derivative without changing the source", async () => {
     const avatarPath = path.join(tempDir, "avatar.webp");
     await fs.writeFile(avatarPath, "original-avatar");
 
@@ -55,7 +55,7 @@ describe("agent avatar HTTP images", () => {
     expect(first).toEqual({ data: sharpControl.output, contentType: "image/png" });
     expect(second).toEqual(first);
     expect(sharpControl.resizeCalls).toEqual([
-      [150, 150, { fit: "inside", withoutEnlargement: true }],
+      [250, 250, { fit: "inside", withoutEnlargement: true }],
     ]);
     expect(await fs.readFile(avatarPath, "utf8")).toBe("original-avatar");
   });

@@ -3,7 +3,7 @@ import * as nodePath from "node:path";
 
 import { compressMaster } from "./branding/transcode.js";
 
-const AGENT_AVATAR_MAX_EDGE = 150;
+const AGENT_AVATAR_MAX_EDGE = 250;
 const AGENT_AVATAR_CACHE_LIMIT = 256;
 
 export type AgentAvatarHttpImage = {
