@@ -201,6 +201,87 @@ function looksLikeBrowserProcess(cmdline: string[]): boolean {
   return /(?:^|\s)chrome-devtools-mcp(?:@\S+)?(?=$|\s)/.test(packed);
 }
 
+function parseLinuxProcStat(stat: string): {
+  parentPid?: number;
+  startTimeTicks?: string;
+} {
+  const commandEnd = stat.lastIndexOf(")");
+  const fieldsAfterCommand =
+    commandEnd >= 0
+      ? stat
+          .slice(commandEnd + 1)
+          .trim()
+          .split(/\s+/)
+      : [];
+  const startTimeTicks = fieldsAfterCommand[19];
+  const parsedParentPid = Number.parseInt(fieldsAfterCommand[1] ?? "", 10);
+  return {
+    ...(Number.isSafeInteger(parsedParentPid) && parsedParentPid > 0
+      ? { parentPid: parsedParentPid }
+      : {}),
+    ...(startTimeTicks ? { startTimeTicks } : {}),
+  };
+}
+
+/** Read the PID-reuse-resistant Linux identity used by visual-browser diagnostics. */
+export function readBrowserProcessStartTimeTicks(pid: number, procRoot = "/proc"): string | null {
+  if (process.platform !== "linux" || !Number.isSafeInteger(pid) || pid <= 1) {
+    return null;
+  }
+  try {
+    const stat = fs.readFileSync(path.join(procRoot, String(pid), "stat"), "utf8");
+    return parseLinuxProcStat(stat).startTimeTicks ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Select browser processes descended from an exact, still-live process identity.
+ *
+ * This is diagnostic-only. It deliberately does not broaden the managed-profile
+ * selector used by the destructive orphan reaper.
+ */
+export function selectBrowserProcessDescendants(params: {
+  processes: BrowserProcessEntry[];
+  rootPid: number;
+  rootStartTimeTicks: string;
+  selfPid?: number;
+}): number[] {
+  if (!Number.isSafeInteger(params.rootPid) || params.rootPid <= 1 || !params.rootStartTimeTicks) {
+    return [];
+  }
+  const root = params.processes.find((entry) => entry.pid === params.rootPid);
+  if (!root || root.startTimeTicks !== params.rootStartTimeTicks) {
+    return [];
+  }
+
+  const selfPid = params.selfPid ?? process.pid;
+  const byPid = new Map(params.processes.map((entry) => [entry.pid, entry]));
+  const descendsFromRoot = (entry: BrowserProcessEntry): boolean => {
+    let current: BrowserProcessEntry | undefined = entry;
+    const seen = new Set<number>();
+    while (current && !seen.has(current.pid)) {
+      if (current.pid === root.pid) {
+        return true;
+      }
+      seen.add(current.pid);
+      current = current.parentPid ? byPid.get(current.parentPid) : undefined;
+    }
+    return false;
+  };
+
+  return params.processes
+    .filter(
+      (entry) =>
+        entry.pid > 1 &&
+        entry.pid !== selfPid &&
+        looksLikeBrowserProcess(entry.cmdline) &&
+        descendsFromRoot(entry),
+    )
+    .map((entry) => entry.pid);
+}
+
 /**
  * Select the processes safe to reap. Strict by design: ownership requires either
  * an exact managed user-data directory or descent from such a browser process in
@@ -337,19 +418,7 @@ function readBrowserProcessTableInternal(
         let startTimeTicks: string | undefined;
         try {
           const stat = fs.readFileSync(path.join(procRoot, name, "stat"), "utf8");
-          const commandEnd = stat.lastIndexOf(")");
-          const fieldsAfterCommand =
-            commandEnd >= 0
-              ? stat
-                  .slice(commandEnd + 1)
-                  .trim()
-                  .split(/\s+/)
-              : [];
-          startTimeTicks = fieldsAfterCommand[19];
-          const parsedParentPid = Number.parseInt(fieldsAfterCommand[1] ?? "", 10);
-          if (Number.isSafeInteger(parsedParentPid) && parsedParentPid > 0) {
-            parentPid = parsedParentPid;
-          }
+          ({ parentPid, startTimeTicks } = parseLinuxProcStat(stat));
         } catch {
           // Command-line ownership is still useful when start-time metadata races away.
         }

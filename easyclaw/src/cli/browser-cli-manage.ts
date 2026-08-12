@@ -443,7 +443,11 @@ export function registerBrowserManageCommands(
           profiles
             .map((p) => {
               const status = p.running ? "running" : "stopped";
-              const tabs = p.running ? ` (${p.tabCount} tabs)` : "";
+              const tabs = p.running
+                ? p.tabCount === null
+                  ? " (tabs unknown)"
+                  : ` (${p.tabCount} tabs)`
+                : "";
               const def = p.isDefault ? " [default]" : "";
               const loc = formatBrowserConnectionSummary(p);
               const remote = p.isRemote ? " [remote]" : "";

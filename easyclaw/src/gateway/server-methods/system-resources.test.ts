@@ -1,11 +1,13 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { __testing as browserRuntimeTesting } from "../../browser/resource-diagnostics-runtime.js";
 import { __testing as browserResourceTesting } from "../../browser/resource-diagnostics.js";
 import { CONFIG_DIR } from "../../utils.js";
 import { systemResourcesHandlers } from "./system-resources.js";
 
 afterEach(() => {
   browserResourceTesting.setDepsForTest(null);
+  browserRuntimeTesting.setProfileStatusReaderForTest(null);
 });
 
 describe("system.resources.status browser diagnostics", () => {
@@ -33,6 +35,20 @@ describe("system.resources.status browser diagnostics", () => {
         ],
       })) as never,
     });
+    browserRuntimeTesting.setProfileStatusReaderForTest(async () => [
+      {
+        name: "rpc",
+        transport: "cdp",
+        cdpPort: 18801,
+        cdpUrl: "http://127.0.0.1:18801",
+        color: "#123456",
+        driver: "openclaw",
+        running: true,
+        tabCount: 3,
+        isDefault: true,
+        isRemote: false,
+      },
+    ]);
     let payload: Record<string, unknown> | undefined;
 
     await systemResourcesHandlers["system.resources.status"]({
@@ -56,6 +72,7 @@ describe("system.resources.status browser diagnostics", () => {
           connectionCount: 0,
           activeCalls: 0,
           idleMs: null,
+          tabCount: 3,
         },
       ],
       processes: { available: true, count: 1, privateBytes: 7 * 1024 ** 2, measuredCount: 1 },

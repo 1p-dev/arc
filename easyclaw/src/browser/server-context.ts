@@ -165,7 +165,7 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
       }
       const capabilities = getBrowserProfileCapabilities(profile);
 
-      let tabCount = 0;
+      let tabCount: number | null = null;
       let running = false;
       const profileCtx = createProfileContext(opts, profile);
 
@@ -191,8 +191,12 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
           );
           if (reachable) {
             running = true;
-            const tabs = await profileCtx.listTabs().catch(() => []);
-            tabCount = tabs.filter((t) => t.type === "page").length;
+            try {
+              const tabs = await profileCtx.listTabs();
+              tabCount = tabs.filter((t) => t.type === "page").length;
+            } catch {
+              // Reachability proves the browser is running, but not its tab count.
+            }
           }
         } catch {
           // Not reachable

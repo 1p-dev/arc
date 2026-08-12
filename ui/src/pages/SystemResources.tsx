@@ -276,6 +276,14 @@ function browserSessionState(
   return { label: "warm", tone: "unknown" };
 }
 
+function browserTabLabel(count: number): string {
+  return `${count} ${count === 1 ? "tab" : "tabs"}`;
+}
+
+function browserProcessLabel(count: number): string {
+  return `${count} ${count === 1 ? "process" : "processes"}`;
+}
+
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
@@ -293,12 +301,12 @@ const SYSTEM_ASSIST_DEF = defineAssist({
   summary:
     "The Resources page: the machine's live resource monitor. Memory used against the machine's limit, " +
     "CPU, a pressure state (ok / elevated / high / critical), history graphs with pressure and restart " +
-    "markers, managed Chrome runtime state, agent connections and the ownership-proved browser process " +
-    "footprint, the processes using the most memory, Easy's own runtime split, protected command memory, " +
+    "markers, managed Chrome runtime and tab state, agent connections and the ownership-proved browser " +
+    "process footprint, the processes using the most memory, Easy's own runtime split, protected command memory, " +
     "and disk usage with grower attribution. The header gauge links straight to each detailed section.",
   context:
     "The `ui-system` skill is the page layer. For a live reading or a recommendation while the operator " +
-    "is elsewhere, the `oc_resource_status` tool returns the live snapshot, managed-browser lifecycle, " +
+    "is elsewhere, the `resource_status` tool returns the live snapshot, managed-browser lifecycle, " +
     "recent automatic releases, and memory diagnosis without exposing browser paths or command text.",
   skills: ["ui-system"],
   panel: {
@@ -419,6 +427,13 @@ export default function SystemResources() {
   ).length;
   const startingBrowserSessions = (browser?.sessions ?? []).filter((session) => !session.ready).length;
   const browserProfiles = browser?.profiles ?? [];
+  const managedBrowserTabCount =
+    browserProfiles.length > 0 &&
+    browserProfiles.every(
+      (profile) => typeof profile.tabCount === "number" && Number.isFinite(profile.tabCount),
+    )
+      ? browserProfiles.reduce((total, profile) => total + (profile.tabCount ?? 0), 0)
+      : null;
   const managedBrowserProcessCount = browser?.processes.count ?? null;
   const managedBrowserRunning =
     browserProfiles.some((profile) => profile.state === "running") ||
@@ -436,6 +451,35 @@ export default function SystemResources() {
           : managedBrowserProcessCount > 0
             ? "Processes present"
             : "Not running";
+  const managedBrowserStatusLabel = !browser
+    ? "unknown"
+    : managedBrowserRunning
+      ? [
+          "running",
+          managedBrowserTabCount === null ? null : browserTabLabel(managedBrowserTabCount),
+          browser.processes.count === null
+            ? "processes not measured"
+            : browserProcessLabel(browser.processes.count),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : managedBrowserStarting
+        ? [
+            "starting",
+            managedBrowserTabCount === null ? null : browserTabLabel(managedBrowserTabCount),
+            browser.processes.count === null
+              ? "processes not measured"
+              : browser.processes.count > 0
+                ? browserProcessLabel(browser.processes.count)
+                : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : browser.processes.count === null
+          ? "unavailable"
+          : browser.processes.count === 0
+            ? "not running"
+            : `${browserProcessLabel(browser.processes.count)} present`;
   const recentBrowserReleases = [...(browser?.recentReleases ?? [])]
     .sort((left, right) => right.atMs - left.atMs)
     .slice(0, 3);
@@ -953,25 +997,7 @@ export default function SystemResources() {
             </div>
             <StatusPill
               tone={managedBrowserRunning ? "ok" : "unknown"}
-              label={
-                !browser
-                  ? "unknown"
-                  : managedBrowserRunning
-                    ? browser.processes.count === null
-                      ? "running · process count unavailable"
-                      : `running · ${browser.processes.count} processes`
-                    : managedBrowserStarting
-                      ? browser.processes.count === null
-                        ? "starting · process count unavailable"
-                        : browser.processes.count > 0
-                          ? `starting · ${browser.processes.count} processes`
-                          : "starting"
-                      : browser.processes.count === null
-                        ? "unavailable"
-                        : browser.processes.count === 0
-                          ? "not running"
-                          : `${browser.processes.count} processes present`
-              }
+              label={managedBrowserStatusLabel}
             />
           </div>
 
@@ -1009,7 +1035,7 @@ export default function SystemResources() {
                     Owned processes
                   </div>
                   <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
-                    {browser.processes.count === null ? "Unknown" : browser.processes.count}
+                    {browser.processes.count === null ? "Not measured" : browser.processes.count}
                   </div>
                 </div>
                 <div className="rounded-lg bg-muted/45 px-3 py-2.5">
@@ -1018,7 +1044,7 @@ export default function SystemResources() {
                   </div>
                   <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                     {browser.processes.privateBytes === null
-                      ? "Unknown"
+                      ? "Not measured"
                       : formatBytes(browser.processes.privateBytes)}
                   </div>
                   {browser.processes.count !== null &&
@@ -1033,11 +1059,12 @@ export default function SystemResources() {
               {browserProfiles.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full">
-                    <caption className="sr-only">Running managed browser profiles</caption>
+                    <caption className="sr-only">Managed browser profiles</caption>
                     <thead>
                       <tr className="text-xs uppercase tracking-wider text-muted-foreground">
                         <th className="pb-3 text-left font-medium">Profile</th>
                         <th className="pb-3 text-left font-medium">State</th>
+                        <th className="pb-3 text-left font-medium">Tabs</th>
                         <th className="pb-3 text-left font-medium">Connection</th>
                         <th className="pb-3 text-right font-medium">Idle</th>
                         <th className="pb-3 text-right font-medium">Processes</th>
@@ -1058,6 +1085,11 @@ export default function SystemResources() {
                               label={profile.state}
                             />
                           </td>
+                          <td className="py-2 text-sm tabular-nums text-muted-foreground">
+                            {typeof profile.tabCount === "number"
+                              ? browserTabLabel(profile.tabCount)
+                              : "Not measured"}
+                          </td>
                           <td className="py-2 text-sm text-muted-foreground">
                             {profile.connectionCount === 0
                               ? "Not attached"
@@ -1071,7 +1103,7 @@ export default function SystemResources() {
                             {profile.idleMs === null ? "—" : formatElapsed(profile.idleMs)}
                           </td>
                           <td className="py-2 text-right text-sm tabular-nums text-muted-foreground">
-                            {profile.processCount ?? "Unknown"}
+                            {profile.processCount ?? "Not measured"}
                           </td>
                         </tr>
                       ))}

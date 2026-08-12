@@ -76,13 +76,35 @@ export function SystemResourcesPanel({
   const memPeak = Math.max(...memSamples.map((s) => s.memUsedBytes as number), 1);
   const memValues = memSamples.map((s) => (s.memUsedBytes as number) / (memLimit ?? memPeak));
   const ownedBrowserSessionCount = browser?.sessions.filter((session) => session.owned).length ?? 0;
+  const browserProfiles = browser?.profiles ?? [];
+  const runningBrowserProfileCount = browserProfiles.filter(
+    (profile) => profile.state === "running",
+  ).length;
+  const browserTabCount =
+    browserProfiles.length > 0 &&
+    browserProfiles.every(
+      (profile) => typeof profile.tabCount === "number" && Number.isFinite(profile.tabCount),
+    )
+      ? browserProfiles.reduce((total, profile) => total + (profile.tabCount ?? 0), 0)
+      : null;
   const browserProcessCount = browser?.processes.count;
   const browserValue = browser
-    ? browserProcessCount === null
-      ? "unknown"
-      : browserProcessCount === 0 && ownedBrowserSessionCount === 0
-        ? "none warm"
-        : `${browserProcessCount} ${browserProcessCount === 1 ? "process" : "processes"}`
+    ? browserProfiles.length > 0
+      ? [
+          browserTabCount === null
+            ? runningBrowserProfileCount > 0
+              ? `${runningBrowserProfileCount} running`
+              : `${browserProfiles.length} starting`
+            : `${browserTabCount} ${browserTabCount === 1 ? "tab" : "tabs"}`,
+          browserProcessCount === null
+            ? "processes not measured"
+            : `${browserProcessCount} ${browserProcessCount === 1 ? "process" : "processes"}`,
+        ].join(" · ")
+      : browserProcessCount === null
+        ? "unknown"
+        : browserProcessCount === 0 && ownedBrowserSessionCount === 0
+          ? "none warm"
+          : `${browserProcessCount} ${browserProcessCount === 1 ? "process" : "processes"}`
     : "details";
   const linkClass =
     "group block rounded-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";

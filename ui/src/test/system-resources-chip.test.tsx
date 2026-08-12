@@ -82,6 +82,18 @@ class MockGatewayClient {
                 },
               ],
               recentReleases: [],
+              profiles: [
+                {
+                  profile: "research",
+                  transport: "chrome-mcp",
+                  tabCount: 3,
+                  processCount: 6,
+                  state: "running",
+                  connectionCount: 1,
+                  activeCalls: 0,
+                  idleMs: 120_000,
+                },
+              ],
               processes: {
                 available: true,
                 count: 6,
@@ -206,7 +218,7 @@ describe("SystemResourcesChip", () => {
     expect(getByText("3 active")).toBeTruthy();
     expect(getByText("Scheduled tasks")).toBeTruthy();
     expect(getByText("7 enabled")).toBeTruthy();
-    expect(getByText(/6 processes/)).toBeTruthy();
+    expect(getByText(/3 tabs · 6 processes/)).toBeTruthy();
     expect(getByText("512.0 MB protected")).toBeTruthy();
 
     expect(getByRole("link", { name: /Memory 724\.8 MB \/ 1\.86 GB/ })).toHaveAttribute(
@@ -221,7 +233,7 @@ describe("SystemResourcesChip", () => {
       "href",
       "/manage/system#disk",
     );
-    expect(getByRole("link", { name: /Managed browsers 6 processes/ })).toHaveAttribute(
+    expect(getByRole("link", { name: /Managed browsers 3 tabs · 6 processes/ })).toHaveAttribute(
       "href",
       "/manage/system#browser-processes",
     );
@@ -254,7 +266,7 @@ describe("SystemResourcesChip", () => {
     expect(getByLabelText("Current route").textContent).toBe("/cron?scope=all");
 
     fireEvent.click(resourceButton);
-    fireEvent.click(getByRole("link", { name: /Managed browsers 6 processes/ }));
+    fireEvent.click(getByRole("link", { name: /Managed browsers 3 tabs · 6 processes/ }));
     expect(getByLabelText("Current route").textContent).toBe(
       "/manage/system#browser-processes",
     );

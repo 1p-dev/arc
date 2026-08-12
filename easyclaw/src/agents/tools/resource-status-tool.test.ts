@@ -1,5 +1,6 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { __testing as browserRuntimeTesting } from "../../browser/resource-diagnostics-runtime.js";
 import {
   resetExecMemoryReservationsForTests,
   reserveExecMemoryBudget,
@@ -13,6 +14,7 @@ import { CONFIG_DIR } from "../../utils.js";
 import {
   __testing as resourceStatusTesting,
   buildResourceStatusPayload,
+  createResourceStatusTool,
 } from "./resource-status-tool.js";
 
 const GIB = 1024 ** 3;
@@ -51,6 +53,7 @@ afterEach(() => {
   resetExecMemoryReservationsForTests();
   resetResourceMonitorForTests();
   resourceStatusTesting.setBrowserDepsForTest(null);
+  browserRuntimeTesting.setProfileStatusReaderForTest(null);
 });
 
 describe("resource status protected exec diagnostics", () => {
@@ -187,6 +190,42 @@ describe("resource status gateway memory attribution", () => {
 });
 
 describe("resource status browser ownership", () => {
+  it("includes the already-running local browser and exact tab count in the native tool", async () => {
+    setResourceMonitorSnapshotForTests(snapshot());
+    browserRuntimeTesting.setProfileStatusReaderForTest(async () => [
+      {
+        name: "easy",
+        transport: "cdp",
+        cdpPort: 18800,
+        cdpUrl: "http://127.0.0.1:18800",
+        color: "#ff4500",
+        driver: "openclaw",
+        running: true,
+        tabCount: 3,
+        isDefault: true,
+        isRemote: false,
+      },
+    ]);
+
+    const result = await createResourceStatusTool().execute("resource-test", {});
+    const browser = (result.details as { browser: Record<string, unknown> }).browser;
+
+    expect(browser).toMatchObject({
+      processes: { available: true, count: null, privateBytes: null, measuredCount: 0 },
+      profiles: [
+        {
+          profile: "easy",
+          transport: "cdp",
+          processCount: null,
+          state: "running",
+          tabCount: 3,
+        },
+      ],
+    });
+    expect(JSON.stringify(browser)).not.toContain("127.0.0.1");
+    expect(JSON.stringify(browser)).not.toContain("18800");
+  });
+
   it("annotates proved live and orphan processes without labelling unsafe browsers", () => {
     const nowMs = 1_800_000;
     const managedRoot = path.join(CONFIG_DIR, "browser");
@@ -340,6 +379,7 @@ describe("resource status browser ownership", () => {
       connectionCount: 0,
       activeCalls: 0,
       idleMs: null,
+      tabCount: null,
     });
     expect(JSON.stringify(payload.browser)).not.toContain(liveDir);
     expect(JSON.stringify(payload.browser)).not.toContain(externalDir);

@@ -1,4 +1,4 @@
-import { readBrowserResourceDiagnostics } from "../../browser/resource-diagnostics.js";
+import { readBrowserResourceDiagnosticsWithRuntime } from "../../browser/resource-diagnostics-runtime.js";
 import {
   DISK_TEST_OVERRIDE_MOUNT_PATH,
   clearDiskTestOverride,
@@ -49,7 +49,7 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
       await requestResourceDiskRefresh();
     }
     const snapshot = getResourceMonitorSnapshot();
-    const browser = readBrowserResourceDiagnostics();
+    const browser = await readBrowserResourceDiagnosticsWithRuntime();
     respond(
       true,
       {

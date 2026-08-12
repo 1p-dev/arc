@@ -201,6 +201,31 @@ describe("human browser login", () => {
     }
   });
 
+  it("captures a PID-reuse-resistant host identity for Docker resource diagnostics", async () => {
+    const run = vi.fn(async () => "4321");
+    const readStartTimeTicks = vi.fn(() => "987654");
+
+    await expect(
+      __testing.resolveDockerBrowserProcessOwner(
+        "docker",
+        "container-id",
+        "/data/browser/client-one",
+        run,
+        readStartTimeTicks,
+      ),
+    ).resolves.toEqual({
+      rootPid: 4321,
+      rootStartTimeTicks: "987654",
+      userDataDir: "/data/browser/client-one",
+    });
+    expect(run).toHaveBeenCalledWith(
+      "docker",
+      ["inspect", "--format", "{{.State.Pid}}", "container-id"],
+      10_000,
+    );
+    expect(readStartTimeTicks).toHaveBeenCalledWith(4321);
+  });
+
   it("keeps only the headed local handoff browser remotely controllable with zero windows", () => {
     const args = __testing.buildVisualBrowserExtraArgs([
       "--disable-background-networking",

@@ -161,6 +161,8 @@ export interface BrowserResourceStatus {
   profiles?: Array<{
     profile: string;
     transport: "cdp" | "chrome-mcp";
+    /** Open page tabs reported by the managed runtime; null when it cannot be inspected. */
+    tabCount: number | null;
     processCount: number | null;
     state: "running" | "starting";
     connectionCount: number;

@@ -6,6 +6,7 @@ import {
   isInsideDirectory,
   readBrowserProcessSnapshot,
   reapOrphanedBrowserProcesses,
+  selectBrowserProcessDescendants,
   selectOwnedBrowserProcesses,
   terminateOwnedBrowserProcesses,
   type BrowserProcessEntry,
@@ -32,6 +33,49 @@ const ORPHANS: BrowserProcessEntry[] = [
 ];
 
 describe("browser orphan ownership", () => {
+  it("counts only browser descendants of the exact visual-container process identity", () => {
+    const containerProfileDir = "/home/sandbox/.chrome";
+    const processes: BrowserProcessEntry[] = [
+      { pid: 600, parentPid: 1, startTimeTicks: "1000", cmdline: ["/usr/bin/tini", "--"] },
+      {
+        pid: 601,
+        parentPid: 600,
+        startTimeTicks: "1010",
+        cmdline: ["chrome", `--user-data-dir=${containerProfileDir}`],
+      },
+      {
+        pid: 602,
+        parentPid: 601,
+        startTimeTicks: "1020",
+        cmdline: ["chrome", "--type=renderer"],
+      },
+      { pid: 603, parentPid: 600, cmdline: ["unrelated-helper"] },
+      { pid: 700, parentPid: 1, startTimeTicks: "2000", cmdline: ["/usr/bin/tini", "--"] },
+      {
+        pid: 701,
+        parentPid: 700,
+        startTimeTicks: "2010",
+        cmdline: ["chrome", `--user-data-dir=${containerProfileDir}`],
+      },
+    ];
+
+    expect(
+      selectBrowserProcessDescendants({
+        processes,
+        rootPid: 600,
+        rootStartTimeTicks: "1000",
+      }),
+    ).toEqual([601, 602]);
+    expect(
+      selectBrowserProcessDescendants({
+        processes,
+        rootPid: 600,
+        rootStartTimeTicks: "stale-identity",
+      }),
+    ).toEqual([]);
+    expect(selectOwnedBrowserProcesses({ processes, managedRoot: MANAGED }).reap).toEqual([]);
+  });
+
   it("reaps our own chrome-mcp tree", () => {
     const { reap } = selectOwnedBrowserProcesses({ processes: ORPHANS, managedRoot: MANAGED });
 
@@ -336,6 +380,10 @@ describe("browser process inventory", () => {
         path.join(pidDir, "cmdline"),
         `chromium\0--user-data-dir=${MANAGED}/default/user-data\0`,
       );
+      fs.writeFileSync(
+        path.join(pidDir, "stat"),
+        `321 (chromium worker) ${["S", "1", ...Array(17).fill("0"), "987654"].join(" ")}\n`,
+      );
       fs.writeFileSync(path.join(pidDir, "status"), "Name:\tchromium\nRssAnon:\t1234 kB\n");
 
       expect(readBrowserProcessSnapshot(procRoot)).toEqual({
@@ -343,7 +391,9 @@ describe("browser process inventory", () => {
         processes: [
           {
             pid: 321,
+            parentPid: 1,
             cmdline: ["chromium", `--user-data-dir=${MANAGED}/default/user-data`],
+            startTimeTicks: "987654",
             rssAnonBytes: 1234 * 1024,
           },
         ],

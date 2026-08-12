@@ -1,7 +1,9 @@
 import { Type } from "@sinclair/typebox";
+import { readBrowserResourceDiagnosticsWithRuntime } from "../../browser/resource-diagnostics-runtime.js";
 import {
   __testing as browserResourceDiagnosticsTesting,
   readBrowserResourceDiagnostics,
+  type BrowserResourceDiagnostics,
   type BrowserResourceDiagnosticsDepsOverrides,
 } from "../../browser/resource-diagnostics.js";
 import { getDiskTestOverrideStatus } from "../../infra/resource-disk-test-override.js";
@@ -209,14 +211,14 @@ function diskRecommendationFor(snapshot: ResourceSnapshot): string | undefined {
   }
 }
 
-export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, unknown> {
+export function buildResourceStatusPayload(
+  nowMs = Date.now(),
+  browser: BrowserResourceDiagnostics = readBrowserResourceDiagnostics(nowMs, { fresh: true }),
+): Record<string, unknown> {
   const snapshot = getResourceMonitorSnapshot();
   const diskSafeguard = getDiskSafeguardStatus();
   const diskTestOverride = getDiskTestOverrideStatus();
   const execReservations = execReservationPayload(nowMs);
-  // An explicit agent check is commonly used immediately after browser cleanup,
-  // so bypass the short UI-poll cache and verify the process inventory afresh.
-  const browser = readBrowserResourceDiagnostics(nowMs, { fresh: true });
   if (!snapshot) {
     return {
       available: false,
@@ -299,8 +301,9 @@ export function createResourceStatusTool(): AnyAgentTool {
       "counters, the largest processes by memory, and disk usage on the watched mounts (with a " +
       "breakdown of what is taking the space), plus Easy's own memory split into live JS heap versus " +
       "off-heap and reservation, so a large gateway footprint can be told apart from a heavy workload. " +
-      "Includes ownership-proved browser notes beside matching top processes, a private-memory and " +
-      "process-count aggregate, safe tracked-session summaries, and recent automatic browser releases. " +
+      "Includes managed browser runtime and tab summaries, ownership-proved notes beside matching top " +
+      "processes, a private-memory and process-count aggregate, safe tracked-session summaries, and recent " +
+      "automatic browser releases. " +
       "Pass refresh=true to take a fresh disk reading after " +
       "cleanup; ordinary reads use the cached monitor value and are cheap. Check it before spawning " +
       "subagents, starting parallel jobs, or running memory-heavy commands (transcription, video, large " +
@@ -313,7 +316,12 @@ export function createResourceStatusTool(): AnyAgentTool {
       if ((args as { refresh?: boolean }).refresh === true) {
         await requestResourceDiskRefresh();
       }
-      return jsonResult(buildResourceStatusPayload());
+      const nowMs = Date.now();
+      // An explicit agent check is commonly used immediately after browser
+      // cleanup, so verify the process inventory afresh while enriching it
+      // with the already-running browser control service's live tab count.
+      const browser = await readBrowserResourceDiagnosticsWithRuntime(nowMs, { fresh: true });
+      return jsonResult(buildResourceStatusPayload(nowMs, browser));
     },
   };
 }

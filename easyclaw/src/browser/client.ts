@@ -34,7 +34,7 @@ export type ProfileStatus = {
   color: string;
   driver: "openclaw" | "existing-session";
   running: boolean;
-  tabCount: number;
+  tabCount: number | null;
   isDefault: boolean;
   isRemote: boolean;
   missingFromConfig?: boolean;

@@ -86,7 +86,7 @@ describe("browser server-context existing-session profile", () => {
         name: "chrome-live",
         transport: "chrome-mcp",
         running: false,
-        tabCount: 0,
+        tabCount: null,
       }),
     ]);
     expect(chromeMcp.ensureChromeMcpAvailable).not.toHaveBeenCalled();

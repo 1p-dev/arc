@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getVisualBrowserBackend,
+  getVisualBrowserBackendsRevision,
   getVisualBrowserBackendForCdpUrl,
+  listVisualBrowserProcessOwners,
   registerVisualBrowserBackend,
   resetVisualBrowserBackendsForTest,
   stopVisualBrowserBackend,
@@ -45,6 +47,37 @@ describe("visual browser registry", () => {
     registerVisualBrowserBackend("client-one", backend);
 
     expect(getVisualBrowserBackendForCdpUrl("http://127.0.0.1:9222")).toBe(backend);
+  });
+
+  it("lists only the internal process ownership proof and advances its revision", () => {
+    const before = getVisualBrowserBackendsRevision();
+    const backend: VisualBrowserBackend = {
+      mode: "docker",
+      noVncPort: 6080,
+      cdpUrl: "http://127.0.0.1:9222",
+      downloadDir: "/data/browser/easy/downloads",
+      processOwner: {
+        rootPid: 4321,
+        rootStartTimeTicks: "987654",
+        userDataDir: "/data/browser/easy/user-data",
+      },
+      onAutomationAttached: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}),
+    };
+
+    registerVisualBrowserBackend("easy", backend);
+
+    expect(getVisualBrowserBackendsRevision()).toBe(before + 1);
+    expect(listVisualBrowserProcessOwners()).toEqual([
+      {
+        profile: "easy",
+        owner: {
+          rootPid: 4321,
+          rootStartTimeTicks: "987654",
+          userDataDir: "/data/browser/easy/user-data",
+        },
+      },
+    ]);
   });
 
   it("does not delete a replacement registered while the previous backend stops", async () => {

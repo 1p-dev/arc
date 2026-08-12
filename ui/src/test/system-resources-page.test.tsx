@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResourceSnapshot, SystemResourcesState } from "@/monitors/system-resources";
@@ -268,7 +268,8 @@ describe("SystemResources page", () => {
           {
             profile: "easy",
             transport: "cdp",
-            processCount: 11,
+            tabCount: 3,
+            processCount: null,
             state: "running",
             connectionCount: 0,
             activeCalls: 0,
@@ -277,9 +278,9 @@ describe("SystemResources page", () => {
         ],
         processes: {
           available: true,
-          count: 11,
-          privateBytes: 232 * 1024 ** 2,
-          measuredCount: 11,
+          count: null,
+          privateBytes: null,
+          measuredCount: 0,
         },
       },
     };
@@ -289,9 +290,12 @@ describe("SystemResources page", () => {
     expect(screen.getByText("Managed Chrome")).toBeInTheDocument();
     expect(screen.getByText("Running")).toBeInTheDocument();
     expect(screen.getByText("0 warm · 0 in use")).toBeInTheDocument();
-    expect(screen.getByText("easy")).toBeInTheDocument();
-    expect(screen.getByText("Not attached")).toBeInTheDocument();
-    expect(screen.getByText("running · 11 processes")).toBeInTheDocument();
+    const profileRow = screen.getByText("easy").closest("tr");
+    expect(profileRow).toBeTruthy();
+    expect(within(profileRow!).getByText("3 tabs")).toBeInTheDocument();
+    expect(within(profileRow!).getByText("Not attached")).toBeInTheDocument();
+    expect(within(profileRow!).getByText("Not measured")).toBeInTheDocument();
+    expect(screen.getByText("running · 3 tabs · processes not measured")).toBeInTheDocument();
   });
 
   it("does not call unmatched owned browser processes a running profile", () => {

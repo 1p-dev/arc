@@ -11,6 +11,7 @@ import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { killProcessTree } from "../process/kill-tree.js";
 import { withCdpSocket, type CdpSendFn } from "./cdp.helpers.js";
+import { readBrowserProcessStartTimeTicks } from "./chrome-mcp-orphans.js";
 import { resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import {
   getChromeWebSocketUrl,
@@ -49,6 +50,7 @@ import {
   stopAllVisualBrowserBackends,
   stopVisualBrowserBackend,
   type VisualBrowserBackend,
+  type VisualBrowserProcessOwner,
 } from "./visual-browser-registry.js";
 
 const LOGIN_PATH_PREFIX = "/v1/browser-login";
@@ -1516,6 +1518,28 @@ async function runCommand(
   });
 }
 
+async function resolveDockerBrowserProcessOwner(
+  docker: string,
+  containerId: string,
+  userDataDir: string,
+  run: typeof runCommand = runCommand,
+  readStartTimeTicks: typeof readBrowserProcessStartTimeTicks = readBrowserProcessStartTimeTicks,
+): Promise<VisualBrowserProcessOwner> {
+  const rawPid = await run(docker, ["inspect", "--format", "{{.State.Pid}}", containerId], 10_000);
+  if (!/^[1-9]\d*$/.test(rawPid)) {
+    throw new Error("Docker did not provide a valid browser container host PID");
+  }
+  const rootPid = Number.parseInt(rawPid, 10);
+  if (!Number.isSafeInteger(rootPid) || rootPid <= 1) {
+    throw new Error("Docker provided an unsafe browser container host PID");
+  }
+  const rootStartTimeTicks = readStartTimeTicks(rootPid);
+  if (!rootStartTimeTicks) {
+    throw new Error("Browser container process identity is unavailable");
+  }
+  return { rootPid, rootStartTimeTicks, userDataDir };
+}
+
 async function stopDockerBrowserLoginContainer(
   docker: string,
   containerId: string,
@@ -1749,12 +1773,18 @@ async function startDockerBrowserLoginBackend(params: {
     if (!noVncPort) throw new Error("Docker did not publish the browser login noVNC port");
     await waitForNoVncHttp(noVncPort, 15_000);
     await configureDockerBrowserDownloadFallback(docker, containerId, containerDownloadDir);
+    const processOwner = await resolveDockerBrowserProcessOwner(
+      docker,
+      containerId,
+      userDataDir,
+    ).catch(() => undefined);
     return {
       mode: "docker",
       noVncPort,
       noVncPassword,
       cdpUrl: params.profile.cdpUrl,
       downloadDir,
+      ...(processOwner ? { processOwner } : {}),
       onAutomationAttached: async (send) => {
         await applyVisualBrowserDownloadBehavior(send, containerDownloadDir);
       },
@@ -1797,6 +1827,7 @@ export const __testing = {
   configureDockerBrowserDownloadFallback,
   prepareVisualBrowserDownloadPreferences,
   resolveDockerBrowserRuntime,
+  resolveDockerBrowserProcessOwner,
   requestVisualBrowserCloseByCdp,
   stopDockerBrowserLoginContainer,
   waitForNoVncHttp,

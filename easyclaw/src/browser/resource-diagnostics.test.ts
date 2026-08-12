@@ -96,6 +96,7 @@ describe("browser resource diagnostics", () => {
         connectionCount: 1,
         activeCalls: 0,
         idleMs: 60_000,
+        tabCount: null,
       },
     ]);
     const wire = JSON.stringify(diagnostics.payload);
@@ -150,6 +151,7 @@ describe("browser resource diagnostics", () => {
         connectionCount: 0,
         activeCalls: 0,
         idleMs: null,
+        tabCount: null,
       },
     ]);
     expect(diagnostics.processNotes.get(301)).toBe("managed browser profile native");
@@ -191,6 +193,7 @@ describe("browser resource diagnostics", () => {
         connectionCount: 0,
         activeCalls: 0,
         idleMs: null,
+        tabCount: null,
       },
     ]);
   });
@@ -263,6 +266,7 @@ describe("browser resource diagnostics", () => {
         connectionCount: 1,
         activeCalls: 1,
         idleMs: 30_000,
+        tabCount: null,
       },
     ]);
   });
@@ -353,8 +357,89 @@ describe("browser resource diagnostics", () => {
         connectionCount: 1,
         activeCalls: 0,
         idleMs: 15_000,
+        tabCount: null,
       },
     ]);
+  });
+
+  it("counts a visual Docker browser through its exact host process-tree identity", () => {
+    const managedRoot = path.join(CONFIG_DIR, "browser");
+    const userDataDir = path.join(managedRoot, "easy", "user-data");
+    __testing.setDepsForTest({
+      listChromeMcpSessions: (() => []) as never,
+      listRecentBrowserSessionReleases: (() => []) as never,
+      loadConfig: (() => ({ browser: {} })) as never,
+      listVisualBrowserProcessOwners: (() => [
+        {
+          profile: "easy",
+          owner: { rootPid: 600, rootStartTimeTicks: "1000", userDataDir },
+        },
+      ]) as never,
+      readBrowserProcessSnapshot: (() => ({
+        available: true,
+        processes: [
+          {
+            pid: 600,
+            parentPid: 1,
+            startTimeTicks: "1000",
+            cmdline: ["/usr/bin/tini", "--"],
+          },
+          {
+            pid: 601,
+            parentPid: 600,
+            cmdline: ["chrome", "--user-data-dir=/home/sandbox/.chrome"],
+            rssAnonBytes: 20 * MIB,
+          },
+          {
+            pid: 602,
+            parentPid: 601,
+            cmdline: ["chrome", "--type=renderer"],
+            rssAnonBytes: 10 * MIB,
+          },
+          {
+            pid: 700,
+            parentPid: 1,
+            startTimeTicks: "2000",
+            cmdline: ["/usr/bin/tini", "--"],
+          },
+          {
+            pid: 701,
+            parentPid: 700,
+            cmdline: ["chrome", "--user-data-dir=/home/sandbox/.chrome"],
+            rssAnonBytes: 90 * MIB,
+          },
+        ],
+      })) as never,
+    });
+
+    const diagnostics = readBrowserResourceDiagnostics();
+
+    expect(diagnostics.payload.processes).toEqual({
+      available: true,
+      count: 2,
+      privateBytes: 30 * MIB,
+      measuredCount: 2,
+    });
+    expect(diagnostics.payload.profiles).toEqual([
+      {
+        profile: "easy",
+        transport: "cdp",
+        processCount: 2,
+        state: "running",
+        connectionCount: 0,
+        activeCalls: 0,
+        idleMs: null,
+        tabCount: null,
+      },
+    ]);
+    expect(diagnostics.processNotes.get(601)).toBe("managed browser profile easy");
+    expect(diagnostics.processNotes.get(602)).toBe("managed browser profile easy");
+    expect(diagnostics.processNotes.has(701)).toBe(false);
+    const wire = JSON.stringify(diagnostics.payload);
+    expect(wire).not.toContain(userDataDir);
+    expect(wire).not.toContain("rootPid");
+    expect(wire).not.toContain("rootStartTimeTicks");
+    expect(wire).not.toContain("/home/sandbox/.chrome");
   });
 
   it("shares a short-lived process inventory across status readers", () => {
@@ -370,6 +455,43 @@ describe("browser resource diagnostics", () => {
     readBrowserResourceDiagnostics(1_005_000);
     readBrowserResourceDiagnostics(1_010_000);
 
+    expect(snapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidates the shared process inventory when a visual backend is registered", () => {
+    const managedRoot = path.join(CONFIG_DIR, "browser");
+    const userDataDir = path.join(managedRoot, "easy", "user-data");
+    let revision = 0;
+    let owners: Array<{
+      profile: string;
+      owner: { rootPid: number; rootStartTimeTicks: string; userDataDir: string };
+    }> = [];
+    const snapshot = vi.fn(() => ({
+      available: true,
+      processes: [
+        { pid: 800, parentPid: 1, startTimeTicks: "8000", cmdline: ["/usr/bin/tini"] },
+        { pid: 801, parentPid: 800, cmdline: ["chrome", "--type=renderer"] },
+      ],
+    }));
+    __testing.setDepsForTest({
+      listChromeMcpSessions: (() => []) as never,
+      listRecentBrowserSessionReleases: (() => []) as never,
+      loadConfig: (() => ({ browser: {} })) as never,
+      getVisualBrowserBackendsRevision: (() => revision) as never,
+      listVisualBrowserProcessOwners: (() => owners) as never,
+      readBrowserProcessSnapshot: snapshot as never,
+    });
+
+    expect(readBrowserResourceDiagnostics(1_000_000).payload.profiles).toEqual([]);
+    owners = [
+      {
+        profile: "easy",
+        owner: { rootPid: 800, rootStartTimeTicks: "8000", userDataDir },
+      },
+    ];
+    revision += 1;
+
+    expect(readBrowserResourceDiagnostics(1_001_000).payload.profiles).toHaveLength(1);
     expect(snapshot).toHaveBeenCalledTimes(2);
   });
 

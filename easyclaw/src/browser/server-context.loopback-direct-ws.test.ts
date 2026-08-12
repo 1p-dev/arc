@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withFetchPreconnect } from "../test-utils/fetch-mock.js";
 import * as cdpModule from "./cdp.js";
+import * as chromeModule from "./chrome.js";
 import { createBrowserRouteContext } from "./server-context.js";
 import { makeState, originalFetch } from "./server-context.remote-tab-ops.harness.js";
 
@@ -10,6 +11,26 @@ afterEach(() => {
 });
 
 describe("browser server-context loopback direct WebSocket profiles", () => {
+  it("keeps the tab count unknown when a reachable browser cannot list tabs", async () => {
+    vi.spyOn(chromeModule, "isChromeReachable").mockResolvedValue(true);
+    global.fetch = withFetchPreconnect(
+      vi.fn(async () => {
+        throw new Error("tab list unavailable");
+      }),
+    );
+    const state = makeState("openclaw");
+    const ctx = createBrowserRouteContext({ getState: () => state });
+
+    const profiles = await ctx.listProfiles();
+
+    expect(profiles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "openclaw", running: true, tabCount: null }),
+        expect.objectContaining({ name: "remote", running: true, tabCount: null }),
+      ]),
+    );
+  });
+
   it("uses an HTTP /json/list base when opening tabs", async () => {
     const createTargetViaCdp = vi
       .spyOn(cdpModule, "createTargetViaCdp")

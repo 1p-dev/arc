@@ -6,6 +6,7 @@ import {
   isInsideDirectory,
   readBrowserProcessSnapshot,
   readBrowserProcessTable,
+  selectBrowserProcessDescendants,
   selectOwnedBrowserProcesses,
   type BrowserProcessEntry,
   type BrowserProcessSnapshot,
@@ -17,6 +18,10 @@ import {
 import { listChromeMcpSessions, type ChromeMcpSessionInfo } from "./chrome-mcp.js";
 import { resolveOpenClawUserDataDir } from "./chrome.js";
 import { resolveBrowserConfig, resolveProfile } from "./config.js";
+import {
+  getVisualBrowserBackendsRevision,
+  listVisualBrowserProcessOwners,
+} from "./visual-browser-registry.js";
 
 export type BrowserResourceSession = {
   profile: string;
@@ -51,6 +56,7 @@ export type BrowserResourcePayload = {
     connectionCount: number;
     activeCalls: number;
     idleMs: number | null;
+    tabCount: number | null;
   }>;
 };
 
@@ -65,19 +71,27 @@ const browserResourceDeps = {
   listRecentBrowserSessionReleases,
   loadConfig,
   readBrowserProcessSnapshot,
+  getVisualBrowserBackendsRevision,
+  listVisualBrowserProcessOwners,
 };
 
 // A full Linux process inventory is synchronous and relatively expensive.
 // Status clients poll together, so share one short-lived snapshot across the
 // UI and agent tool rather than rescanning /proc once per connected client.
 const BROWSER_RESOURCE_CACHE_TTL_MS = 10_000;
-let browserResourceCache: { atMs: number; diagnostics: BrowserResourceDiagnostics } | null = null;
+let browserResourceCache: {
+  atMs: number;
+  visualBackendsRevision: number;
+  diagnostics: BrowserResourceDiagnostics;
+} | null = null;
 
 export type BrowserResourceDiagnosticsDepsOverrides = Partial<{
   listChromeMcpSessions: typeof listChromeMcpSessions;
   listRecentBrowserSessionReleases: typeof listRecentBrowserSessionReleases;
   loadConfig: typeof loadConfig;
   readBrowserProcessSnapshot: typeof readBrowserProcessSnapshot;
+  getVisualBrowserBackendsRevision: typeof getVisualBrowserBackendsRevision;
+  listVisualBrowserProcessOwners: typeof listVisualBrowserProcessOwners;
   /** Compatibility seam retained for resource-status-tool tests. */
   readBrowserProcessTable: typeof readBrowserProcessTable;
 }>;
@@ -91,6 +105,10 @@ export const __testing = {
     browserResourceDeps.listRecentBrowserSessionReleases =
       overrides?.listRecentBrowserSessionReleases ?? listRecentBrowserSessionReleases;
     browserResourceDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
+    browserResourceDeps.getVisualBrowserBackendsRevision =
+      overrides?.getVisualBrowserBackendsRevision ?? getVisualBrowserBackendsRevision;
+    browserResourceDeps.listVisualBrowserProcessOwners =
+      overrides?.listVisualBrowserProcessOwners ?? listVisualBrowserProcessOwners;
     browserResourceDeps.readBrowserProcessSnapshot = overrides?.readBrowserProcessSnapshot
       ? overrides.readBrowserProcessSnapshot
       : overrides?.readBrowserProcessTable
@@ -137,11 +155,18 @@ export function readBrowserResourceDiagnostics(
   nowMs = Date.now(),
   options: { fresh?: boolean } = {},
 ): BrowserResourceDiagnostics {
+  let visualBackendsRevision = 0;
+  try {
+    visualBackendsRevision = browserResourceDeps.getVisualBrowserBackendsRevision();
+  } catch {
+    // A registry read must not hide the rest of resource status.
+  }
   if (
     !options.fresh &&
     browserResourceCache &&
     nowMs >= browserResourceCache.atMs &&
-    nowMs - browserResourceCache.atMs < BROWSER_RESOURCE_CACHE_TTL_MS
+    nowMs - browserResourceCache.atMs < BROWSER_RESOURCE_CACHE_TTL_MS &&
+    browserResourceCache.visualBackendsRevision === visualBackendsRevision
   ) {
     return browserResourceCache.diagnostics;
   }
@@ -216,8 +241,43 @@ export function readBrowserResourceDiagnostics(
   );
   const ownedProcessCountsByUserDataDir = new Map<string, Set<number>>();
   const ownedUserDataDirByPid = new Map<number, string>();
+  const visualProfileNamesByUserDataDir = new Map<string, string>();
+  let visualProcessOwners: ReturnType<typeof listVisualBrowserProcessOwners> = [];
+  try {
+    visualProcessOwners = browserResourceDeps.listVisualBrowserProcessOwners();
+  } catch {
+    // Visual runtime evidence is optional and must fail closed.
+  }
+  for (const { profile, owner } of visualProcessOwners) {
+    if (!isInsideDirectory(managedRoot, owner.userDataDir)) {
+      continue;
+    }
+    const matchedPids = selectBrowserProcessDescendants({
+      processes: processSnapshot.processes,
+      rootPid: owner.rootPid,
+      rootStartTimeTicks: owner.rootStartTimeTicks,
+    });
+    if (matchedPids.length === 0) {
+      continue;
+    }
+    const resolvedUserDataDir = path.resolve(owner.userDataDir);
+    const pids = ownedProcessCountsByUserDataDir.get(resolvedUserDataDir) ?? new Set<number>();
+    for (const pid of matchedPids) {
+      ownershipProvedPids.add(pid);
+      ownedUserDataDirByPid.set(pid, resolvedUserDataDir);
+      pids.add(pid);
+    }
+    ownedProcessCountsByUserDataDir.set(resolvedUserDataDir, pids);
+    const existingProfile = visualProfileNamesByUserDataDir.get(resolvedUserDataDir);
+    if (!existingProfile || profile.localeCompare(existingProfile) < 0) {
+      visualProfileNamesByUserDataDir.set(resolvedUserDataDir, profile);
+    }
+  }
   for (const processEntry of processByPid.values()) {
     if (!ownershipProvedPids.has(processEntry.pid)) {
+      continue;
+    }
+    if (ownedUserDataDirByPid.has(processEntry.pid)) {
       continue;
     }
     let owner = processEntry;
@@ -269,6 +329,25 @@ export function readBrowserResourceDiagnostics(
         existing?.idleMs === null || existing?.idleMs === undefined
           ? session.idleMs
           : Math.min(existing.idleMs, session.idleMs),
+      tabCount: existing?.tabCount ?? null,
+    });
+  }
+  for (const [resolvedUserDataDir, profileName] of visualProfileNamesByUserDataDir) {
+    const processCount = ownedProcessCountsByUserDataDir.get(resolvedUserDataDir)?.size ?? 0;
+    if (processCount === 0) {
+      continue;
+    }
+    const existing = profilesByUserDataDir.get(resolvedUserDataDir);
+    profileByUserDataDir.set(resolvedUserDataDir, { profile: profileName });
+    profilesByUserDataDir.set(resolvedUserDataDir, {
+      profile: profileName,
+      transport: "cdp",
+      processCount,
+      state: "running",
+      connectionCount: existing?.connectionCount ?? 0,
+      activeCalls: existing?.activeCalls ?? 0,
+      idleMs: existing?.idleMs ?? null,
+      tabCount: existing?.tabCount ?? null,
     });
   }
   if (resolvedBrowserConfig) {
@@ -309,6 +388,7 @@ export function readBrowserResourceDiagnostics(
         connectionCount: existing?.connectionCount ?? 0,
         activeCalls: existing?.activeCalls ?? 0,
         idleMs: existing?.idleMs ?? null,
+        tabCount: existing?.tabCount ?? null,
       });
     }
   }
@@ -357,6 +437,6 @@ export function readBrowserResourceDiagnostics(
       (session) => session.owned && session.ready && session.activeCalls === 0,
     ),
   };
-  browserResourceCache = { atMs: nowMs, diagnostics };
+  browserResourceCache = { atMs: nowMs, visualBackendsRevision, diagnostics };
   return diagnostics;
 }

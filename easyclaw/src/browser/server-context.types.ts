@@ -60,7 +60,8 @@ export type ProfileStatus = {
   color: string;
   driver: ResolvedBrowserProfile["driver"];
   running: boolean;
-  tabCount: number;
+  /** Exact page-tab count, or null when the transport could not be inspected. */
+  tabCount: number | null;
   isDefault: boolean;
   isRemote: boolean;
   missingFromConfig?: boolean;

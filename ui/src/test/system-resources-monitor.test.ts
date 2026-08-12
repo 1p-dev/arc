@@ -117,6 +117,7 @@ class MockGatewayClient {
         {
           profile: "research",
           transport: "chrome-mcp",
+          tabCount: 2,
           processCount: 5,
           state: "running",
           connectionCount: 1,
@@ -225,6 +226,7 @@ describe("SystemResourcesMonitor", () => {
     expect(data.browser?.profiles?.[0]).toMatchObject({
       profile: "research",
       state: "running",
+      tabCount: 2,
       processCount: 5,
     });
     expect(data.governor?.posture).toBe("conserve");
