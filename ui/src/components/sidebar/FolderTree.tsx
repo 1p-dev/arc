@@ -456,6 +456,7 @@ function FolderTreeInner<Row>(
               setFolderDropTarget(null);
               setDraggedFolderId(null);
             }}
+            data-sidebar-navigation-row
             className={`relative flex items-center gap-1.5 rounded-l-full pr-2 transition-colors ${
               isDropTarget
                 ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
@@ -481,6 +482,8 @@ function FolderTreeInner<Row>(
             ) : (
               <>
               <button
+                type="button"
+                data-sidebar-touch-target
                 onClick={() => folders.toggleCollapsed(f.id)}
                 aria-expanded={!f.collapsed}
                 className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left text-sm font-normal transition-colors ${
@@ -509,6 +512,8 @@ function FolderTreeInner<Row>(
                   contentClassName="min-w-[160px]"
                   trigger={(
                   <button
+                    type="button"
+                    data-sidebar-touch-target
                     aria-label={`${f.name} folder actions`}
                     onClick={(e) => e.stopPropagation()}
                     className={`opacity-0 group-hover/fold:opacity-100 data-[state=open]:opacity-100 p-0.5 transition-opacity ${

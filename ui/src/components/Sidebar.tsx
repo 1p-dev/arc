@@ -1034,6 +1034,7 @@ function SidebarChatSelectButton({
   return (
     <button
       type="button"
+      data-sidebar-touch-target
       disabled={disabled}
       aria-label={`${selected ? "Deselect" : "Select"} ${title}`}
       aria-pressed={selectionMode ? selected : undefined}
@@ -1597,8 +1598,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       pushSidebarChatHistoryEntry(navigate, key);
       // Tell the parent shell we've navigated so it can dismiss any
       // overlay it's hosting us inside. On desktop the prop is unset
-      // and this is a no-op; on mobile the MobileMenuSheet passes
-      // its drawer-close so the chat isn't hidden behind the menu.
+      // and this is a no-op; in the phone drawer the parent passes its
+      // close callback so the chat isn't hidden behind navigation.
       onNavigate?.();
     };
 
@@ -2316,6 +2317,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const agentSwitcher = (
     <button
       type="button"
+      data-sidebar-navigation-row
       disabled={!agentsReady || selectionMode}
       onClick={() => {
         // Opening the picker collapses any open nav menu section (the pulse
@@ -2340,6 +2342,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const unreadToggle = (
     <button
       type="button"
+      data-sidebar-touch-target
       aria-pressed={unreadOnly}
       onClick={() => setUnreadOnly((value) => !value)}
       className={`flex items-center gap-0.5 text-[11px] font-normal whitespace-nowrap transition-colors ${unreadOnly ? "text-foreground" : "text-muted-foreground/50 hover:text-foreground"}`}
@@ -2602,8 +2605,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             trigger={
               <button
                 data-sidebar-chat-action
+                data-sidebar-touch-target
+                type="button"
+                aria-label={`${title} chat actions`}
                 onClick={(e) => e.stopPropagation()}
-                className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
+                className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
               >
                 <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
               </button>
@@ -2625,7 +2631,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           (and is draggable) in its place. */}
       <div
         ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto scrollbar-none"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none"
         onScroll={(e) => {
           updateHeaderPushFade();
           const el = e.currentTarget;
@@ -2721,7 +2727,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         >
           <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
             <button
-              onClick={() => navigate("/search?scope=sessions&pinned=1")}
+              type="button"
+              data-sidebar-touch-target
+              onClick={() => {
+                navigate("/search?scope=sessions&pinned=1");
+                onNavigate?.();
+              }}
               className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
             >
               {filterAgentName ? (
@@ -2731,6 +2742,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             <div className="h-px flex-1 bg-sidebar-border" />
             <button
               type="button"
+              data-sidebar-touch-target
               aria-expanded={folders.pinnedMode !== "minimized"}
               onClick={() => folders.setPinnedMode(nextPinnedMode)}
               title={nextPinnedMode === "expanded"
@@ -2932,8 +2944,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                       trigger={
                         <button
                           data-sidebar-chat-action
+                          data-sidebar-touch-target
+                          type="button"
+                          aria-label={`${title} chat actions`}
                           onClick={(e) => e.stopPropagation()}
-                          className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
+                          className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
                         >
                           <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
                         </button>
@@ -2966,6 +2981,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             >
               <button
                 type="button"
+                data-sidebar-touch-target
                 aria-expanded={!folders.foldersHidden}
                 onClick={() => folders.setFoldersHidden(!folders.foldersHidden)}
                 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground whitespace-nowrap hover:text-foreground transition-colors"
@@ -2975,6 +2991,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               <div className="h-px flex-1 bg-sidebar-border" aria-hidden="true" />
               <button
                 type="button"
+                data-sidebar-touch-target
                 aria-expanded={!folders.foldersHidden}
                 onClick={() => folders.setFoldersHidden(!folders.foldersHidden)}
                 title={folders.foldersHidden ? "Show folders" : "Hide folders"}
@@ -3043,7 +3060,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             <div key={group.label}>
               <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
                 <button
-                  onClick={() => navigate("/search?scope=sessions")}
+                  type="button"
+                  data-sidebar-touch-target
+                  onClick={() => {
+                    navigate("/search?scope=sessions");
+                    onNavigate?.();
+                  }}
                   className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
                 >
                   {group.label}
@@ -3066,7 +3088,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       ) : null}
       {/* Search all chats link */}
       <button
-        onClick={() => navigate("/search?scope=sessions")}
+        onClick={() => {
+          navigate("/search?scope=sessions");
+          onNavigate?.();
+        }}
         className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors w-full"
       >
         <Search className="w-3.5 h-3.5 shrink-0" />
@@ -3172,16 +3197,52 @@ const developmentNavItems: NavItem[] = [
   { to: "/manage/observe", label: "Observe", icon: Activity },
 ];
 
+interface SidebarMenuState {
+  openMenu: string | null;
+  systemSubOpen: boolean;
+  advancedSubOpen: boolean;
+}
+
+const sidebarPathMatches = (pathname: string, route: string) =>
+  pathname === route || pathname.startsWith(route + "/");
+
+/** Accordion state implied by the current route before any manual toggles. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function sidebarMenuStateForPath(
+  pathname: string,
+  visibleAdvancedItems: readonly { to: string }[] = [
+    ...advancedNavItems,
+    ...devNavItems,
+    ...developmentNavItems,
+  ],
+): SidebarMenuState {
+  if (AUTOMATIONS_PATHS.some((route) => sidebarPathMatches(pathname, route))) {
+    return { openMenu: "/automations", systemSubOpen: false, advancedSubOpen: false };
+  }
+  if (visibleAdvancedItems.some((item) => sidebarPathMatches(pathname, item.to))) {
+    return { openMenu: "manage", systemSubOpen: false, advancedSubOpen: true };
+  }
+  if (systemNavItems.some((item) => sidebarPathMatches(pathname, item.to))) {
+    return { openMenu: "manage", systemSubOpen: true, advancedSubOpen: false };
+  }
+  if (manageNavItems.some((item) => sidebarPathMatches(pathname, item.to))) {
+    return { openMenu: "manage", systemSubOpen: false, advancedSubOpen: false };
+  }
+  return { openMenu: null, systemSubOpen: false, advancedSubOpen: false };
+}
+
 const OPEN_MENU_KEY = "aa:openMenu";
 function AccountMenuContent({
   side,
   align,
   onSettings,
+  onHelp,
   onLogout,
 }: {
   side: "top" | "right";
   align: "start" | "end";
   onSettings: () => void;
+  onHelp?: () => void;
   onLogout: () => void | Promise<void>;
 }) {
   const helpUrl = useHelpUrl();
@@ -3192,7 +3253,10 @@ function AccountMenuContent({
         Settings
       </DropdownMenuItem>
       <DropdownMenuItem
-        onClick={() => openHelp(helpUrl)}
+        onClick={() => {
+          openHelp(helpUrl);
+          onHelp?.();
+        }}
       >
         <HelpCircle className="w-4 h-4 mr-2" strokeWidth={2} />
         Help
@@ -3209,25 +3273,38 @@ function AccountMenuContent({
   );
 }
 
-export default function Sidebar() {
+export interface SidebarProps {
+  presentation?: "desktop" | "drawer";
+  onNavigate?: () => void;
+}
+
+export default function Sidebar({
+  presentation = "desktop",
+  onNavigate,
+}: SidebarProps = {}) {
+  const drawer = presentation === "drawer";
   const {
     overrideHidden,
     previewActive,
     requestHide,
-    requestShow,
     sidebarWidth,
     setSidebarWidth,
   } = useSidebarCollapse();
   const location = useLocation();
   const navigate = useNavigate();
   const {
-    collapsed,
-    setCollapsed,
+    collapsed: desktopCollapsed,
+    setCollapsed: setDesktopCollapsed,
     revealOnSidebarInteraction,
     shouldDeferNavigation,
     runAfterSidebarReveal,
     finishSidebarReveal,
   } = useSidebarRailState(location.pathname);
+  // The phone drawer is the expanded desktop sidebar, not the route-aware
+  // collapsed rail. Keep the persisted desktop rail state untouched while the
+  // drawer is open on Settings and job-detail pages.
+  const collapsed = drawer ? false : desktopCollapsed;
+  const setCollapsed = setDesktopCollapsed;
   const activeFlowRunCount = useActiveFlowRunCount();
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const cancelScheduledNavigationRef = useRef<(() => void) | null>(null);
@@ -3264,15 +3341,6 @@ export default function Sidebar() {
     document.addEventListener("mouseup", onUp);
   }, [setSidebarWidth]);
 
-  // Accordion: only one menu section open at a time.
-  // Value is the menu key (e.g. "/jobs", "/agents", "manage", "dev") or null.
-  const [openMenu, setOpenMenu] = useState<string | null>(() => {
-    return localStorage.getItem(OPEN_MENU_KEY) || null;
-  });
-  // Advanced and System are sub-sections nested INSIDE Manage, so their open
-  // state is independent of the top-level accordion (openMenu holds one section).
-  const [advancedSubOpen, setAdvancedSubOpen] = useState(false);
-  const [systemSubOpen, setSystemSubOpen] = useState(false);
   const gateway = useContext(GatewayContext);
   const trashCount = useChatTrashCount();
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
@@ -3280,6 +3348,24 @@ export default function Sidebar() {
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
+  const advancedItems = useMemo(() => [
+    ...advancedNavItems,
+    ...(devMode ? devNavItems : []),
+    ...(showDevelopmentMenu ? developmentNavItems : []),
+  ], [devMode, showDevelopmentMenu]);
+  const routeMenuState = sidebarMenuStateForPath(location.pathname, advancedItems);
+  // Accordion: only one top-level section is open at a time. The mobile
+  // drawer ignores desktop persistence and starts from the active route.
+  const [openMenu, setOpenMenu] = useState<string | null>(() => (
+    drawer ? routeMenuState.openMenu : localStorage.getItem(OPEN_MENU_KEY) || null
+  ));
+  // Advanced and System are sub-sections nested inside Manage.
+  const [advancedSubOpen, setAdvancedSubOpen] = useState(
+    drawer && routeMenuState.advancedSubOpen,
+  );
+  const [systemSubOpen, setSystemSubOpen] = useState(
+    drawer && routeMenuState.systemSubOpen,
+  );
   const { resetChat, selectedAgentId } = useSession();
   const { enabled: projectsEnabled } = useProject();
   // "New chat" composes for the scoped agent (set via the agent picker in the
@@ -3364,34 +3450,31 @@ export default function Sidebar() {
     setMenuPulse((p) => p + 1);
     setOpenMenu((prev) => {
       const next = prev === key ? null : key;
-      if (next) localStorage.setItem(OPEN_MENU_KEY, next);
-      else localStorage.removeItem(OPEN_MENU_KEY);
+      if (!drawer) {
+        if (next) localStorage.setItem(OPEN_MENU_KEY, next);
+        else localStorage.removeItem(OPEN_MENU_KEY);
+      }
       return next;
     });
-  }, []);
+  }, [drawer]);
 
   const handleManageClick = useCallback(() => {
     if (collapsed) {
       setMenuPulse((p) => p + 1);
       setCollapsed(false);
       setOpenMenu("manage");
-      localStorage.setItem(OPEN_MENU_KEY, "manage");
+      if (!drawer) localStorage.setItem(OPEN_MENU_KEY, "manage");
       return;
     }
     toggleMenu("manage");
-  }, [collapsed, setCollapsed, toggleMenu]);
+  }, [collapsed, drawer, setCollapsed, toggleMenu]);
 
   const manageMenuOpen = openMenu === "manage";
-  const advancedItems = [
-    ...advancedNavItems,
-    ...(devMode ? devNavItems : []),
-    ...(showDevelopmentMenu ? developmentNavItems : []),
-  ];
-  const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
-  const isSystemItemActive = systemNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
-  const isDevItemActive = advancedItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
+  const isManageItemActive = manageNavItems.some((item) => sidebarPathMatches(location.pathname, item.to));
+  const isSystemItemActive = systemNavItems.some((item) => sidebarPathMatches(location.pathname, item.to));
+  const isDevItemActive = advancedItems.some((item) => sidebarPathMatches(location.pathname, item.to));
   const isAutomationsItemActive = AUTOMATIONS_PATHS.some(
-    (p) => location.pathname === p || location.pathname.startsWith(p + "/"),
+    (route) => sidebarPathMatches(location.pathname, route),
   );
 
   // The route's parent menu section follows navigation: landing anywhere
@@ -3401,6 +3484,12 @@ export default function Sidebar() {
   // re-runs this, so manually closing a section while sitting on one of its
   // pages sticks until the next route change.
   useEffect(() => {
+    if (drawer) {
+      setOpenMenu(routeMenuState.openMenu);
+      setAdvancedSubOpen(routeMenuState.advancedSubOpen);
+      setSystemSubOpen(routeMenuState.systemSubOpen);
+      return;
+    }
     const open = (key: string) => {
       setOpenMenu(key);
       localStorage.setItem(OPEN_MENU_KEY, key);
@@ -3418,7 +3507,17 @@ export default function Sidebar() {
     }
     // location.pathname is a dep in its own right so moving BETWEEN two
     // children of the same section still re-asserts that section open.
-  }, [location.pathname, isAutomationsItemActive, isDevItemActive, isSystemItemActive, isManageItemActive]);
+  }, [
+    drawer,
+    isAutomationsItemActive,
+    isDevItemActive,
+    isManageItemActive,
+    isSystemItemActive,
+    location.pathname,
+    routeMenuState.advancedSubOpen,
+    routeMenuState.openMenu,
+    routeMenuState.systemSubOpen,
+  ]);
 
   // "New chat" lights up only when the chat surface shows a BLANK chat; an
   // open session highlights its own row in the recent list instead.
@@ -3432,10 +3531,10 @@ export default function Sidebar() {
   // opens and when an agent is picked, so only one menu is open at a time.
   const collapseNavSections = useCallback(() => {
     setOpenMenu(null);
-    localStorage.removeItem(OPEN_MENU_KEY);
+    if (!drawer) localStorage.removeItem(OPEN_MENU_KEY);
     setAdvancedSubOpen(false);
     setSystemSubOpen(false);
-  }, []);
+  }, [drawer]);
   // Nav-side collapse: the sections AND (via the pulse) the agent picker.
   const collapseMenus = useCallback(() => {
     setMenuPulse((p) => p + 1);
@@ -3443,8 +3542,13 @@ export default function Sidebar() {
   }, [collapseNavSections]);
 
   const navigateAfterSidebarReveal = useCallback((to: string) => {
+    if (drawer) {
+      navigate(to);
+      onNavigate?.();
+      return;
+    }
     runAfterSidebarReveal(() => navigate(to));
-  }, [navigate, runAfterSidebarReveal]);
+  }, [drawer, navigate, onNavigate, runAfterSidebarReveal]);
 
   const handleSidebarRouteClick = useCallback((
     event: React.MouseEvent<HTMLAnchorElement>,
@@ -3473,6 +3577,7 @@ export default function Sidebar() {
 
     if (destination === location.pathname) {
       beforeNavigation?.();
+      onNavigate?.();
       return;
     }
 
@@ -3483,12 +3588,18 @@ export default function Sidebar() {
       cancelScheduledNavigationRef.current = null;
       beforeNavigation?.();
       navigate(destination);
+      onNavigate?.();
     };
     cancelScheduledNavigationRef.current = feedbackStarted
       ? afterNextPaint(finishNavigation)
       : null;
     if (!feedbackStarted) finishNavigation();
-  }, [location.pathname, navigate]);
+  }, [location.pathname, navigate, onNavigate]);
+
+  const handleSidebarNavigate = useCallback(() => {
+    collapseMenus();
+    onNavigate?.();
+  }, [collapseMenus, onNavigate]);
 
   const handleDesktopSidebarClickCapture = useCallback((event: React.MouseEvent<HTMLElement>) => {
     if (!shouldDeferNavigation) {
@@ -3633,8 +3744,11 @@ export default function Sidebar() {
                   )}
                 </NavLink>
                 {item.children && !collapsed && (
-                  <span
-                    className="absolute right-0 top-0 w-1/4 h-full cursor-pointer"
+                  <button
+                    type="button"
+                    aria-label={`${openMenu === item.to ? "Collapse" : "Expand"} ${item.label}`}
+                    aria-expanded={openMenu === item.to}
+                    className="absolute right-0 top-0 z-10 h-full w-1/4 cursor-pointer rounded-r-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleMenu(item.to); }}
                   />
                 )}
@@ -3662,7 +3776,10 @@ export default function Sidebar() {
           );
         })}
         <button
+          type="button"
+          data-sidebar-navigation-row
           data-sidebar-navigation-parent-key="manage"
+          aria-expanded={manageMenuOpen}
           onClick={handleManageClick}
           title={collapsed ? "Manage" : undefined}
           className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 w-full rounded-l-full"} flex items-center text-sm font-normal ${
@@ -3703,7 +3820,10 @@ export default function Sidebar() {
             })}
             {/* System is nested INSIDE Manage (above Advanced) -- its own toggle. */}
             <button
+              type="button"
+              data-sidebar-navigation-row
               data-sidebar-navigation-parent-key="system"
+              aria-expanded={systemSubOpen}
               onClick={() => { setSystemSubOpen((v) => !v); setAdvancedSubOpen(false); setMenuPulse((p) => p + 1); }}
               className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
                 isSystemItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
@@ -3736,7 +3856,10 @@ export default function Sidebar() {
               <>
                 {/* Advanced is nested INSIDE Manage -- its own independent toggle. */}
                 <button
+                  type="button"
+                  data-sidebar-navigation-row
                   data-sidebar-navigation-parent-key="advanced"
+                  aria-expanded={advancedSubOpen}
                   onClick={() => { setAdvancedSubOpen((v) => !v); setSystemSubOpen(false); setMenuPulse((p) => p + 1); }}
                   className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
                     isDevItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
@@ -3792,7 +3915,7 @@ export default function Sidebar() {
             collapseMenus();
           },
         )}
-        className={`px-2.5 py-1.5 gap-2 rounded-l-full flex items-center text-sm font-normal ${
+        className={`px-2.5 py-1.5 gap-2 rounded-l-full flex items-center text-sm font-normal ${drawer ? "pr-14" : ""} ${
           isNewChatActive
             ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
             : "text-sidebar-foreground hover:bg-sidebar-accent"
@@ -3808,6 +3931,23 @@ export default function Sidebar() {
         </span>
       </NavLink>
     </div>
+  );
+
+  const userAvatar = resolvedAvatarSrc ? (
+    <img
+      src={resolvedAvatarSrc}
+      alt=""
+      className="h-full w-full object-cover"
+      draggable={false}
+      onError={() => {
+        // Advance one rung down the fallback chain: hosted/uploaded avatar →
+        // Gravatar → initials.
+        if (uploadedAvatarSrc && !avatarFailed) setAvatarFailed(true);
+        else setGravatarFailed(true);
+      }}
+    />
+  ) : (
+    <span className="text-sm font-bold tracking-wider">{initials}</span>
   );
 
   const sidebarContent = (
@@ -3831,7 +3971,7 @@ export default function Sidebar() {
           transparent via `contents` when shown) so expanding doesn't re-mount
           and re-fetch the list -- that re-draw was the jerk on open. */}
       <div className={collapsed ? "hidden" : "contents"}>
-        <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={collapseMenus} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={collapsed ? null : navSection} />
+        <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={handleSidebarNavigate} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={collapsed ? null : navSection} />
       </div>
 
       {/*
@@ -3858,35 +3998,29 @@ export default function Sidebar() {
            * Brand logos do NOT show here -- this card is the person,
            * not the company.
            */}
-          <button
-            onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
-            className={`shrink-0 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden cursor-pointer transition-colors hover:bg-sidebar-primary/90 ${collapsed ? "w-9 h-9" : "w-10 h-10"}`}
-            title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            {resolvedAvatarSrc ? (
-              <img
-                src={resolvedAvatarSrc}
-                alt=""
-                className="w-full h-full object-cover"
-                draggable={false}
-                onError={() => {
-                  // Advance one rung down the fallback chain: hosted/uploaded
-                  // avatar → Gravatar → initials.
-                  if (uploadedAvatarSrc && !avatarFailed) setAvatarFailed(true);
-                  else setGravatarFailed(true);
-                }}
-              />
-            ) : (
-              <span className="text-sm font-bold tracking-wider">{initials}</span>
-            )}
-          </button>
+          {drawer ? (
+            <div
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-sidebar-primary text-sidebar-primary-foreground"
+            >
+              {userAvatar}
+            </div>
+          ) : (
+            <button
+              onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
+              className={`shrink-0 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden cursor-pointer transition-colors hover:bg-sidebar-primary/90 ${collapsed ? "w-9 h-9" : "w-10 h-10"}`}
+              title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {userAvatar}
+            </button>
+          )}
           {!collapsed && (
             <>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="min-w-0 flex-1 text-left rounded-md hover:bg-sidebar-accent/60 transition-colors px-1.5 py-1 -mx-1.5 -my-1 flex items-center gap-1.5"
+                    className={`min-w-0 flex-1 text-left rounded-md hover:bg-sidebar-accent/60 transition-colors px-1.5 py-1 -mx-1.5 -my-1 flex items-center gap-1.5 ${drawer ? "min-h-11" : ""}`}
                     title="Account menu"
                   >
                     <div className="min-w-0 flex-1">
@@ -3901,7 +4035,11 @@ export default function Sidebar() {
                 <AccountMenuContent
                   side="top"
                   align="start"
-                  onSettings={() => navigate("/settings")}
+                  onSettings={() => {
+                    if (drawer) navigateAfterSidebarReveal("/settings");
+                    else navigate("/settings");
+                  }}
+                  onHelp={onNavigate}
                   onLogout={async () => {
                     if (!isDirectMode()) {
                       try {
@@ -3913,6 +4051,7 @@ export default function Sidebar() {
                     saveConfig({ ...defaultConfig });
                     clearAllDeviceTokens();
                     gateway.disconnect();
+                    onNavigate?.();
                   }}
                 />
 
@@ -3921,7 +4060,7 @@ export default function Sidebar() {
                 <TrashIconContextMenu onEmpty={() => setEmptyTrashOpen(true)}>
                   <button
                     onClick={() => navigateAfterSidebarReveal("/trash")}
-                    className={`relative shrink-0 w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${location.pathname === "/trash" ? "bg-sidebar-accent text-sidebar-foreground" : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"}`}
+                    className={`relative shrink-0 rounded-lg flex items-center justify-center transition-colors ${drawer ? "h-11 w-11" : "h-9 w-9"} ${location.pathname === "/trash" ? "bg-sidebar-accent text-sidebar-foreground" : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"}`}
                     title={`Trash (${trashCount})`}
                     aria-label={`Trash, ${trashCount} ${trashCount === 1 ? "chat" : "chats"}`}
                   >
@@ -3934,8 +4073,9 @@ export default function Sidebar() {
               )}
               <button
                 onClick={() => navigateAfterSidebarReveal("/settings")}
-                className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
+                className={`shrink-0 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors ${drawer ? "flex h-11 w-11" : "hidden h-8 w-8 md:flex"}`}
                 title="Settings"
+                aria-label="Settings"
               >
                 <Settings className="w-4 h-4" strokeWidth={2} />
               </button>
@@ -3979,6 +4119,7 @@ export default function Sidebar() {
                 side="right"
                 align="start"
                 onSettings={() => navigate("/settings")}
+                onHelp={onNavigate}
                 onLogout={async () => {
                   if (!isDirectMode()) {
                     try {
@@ -3990,6 +4131,7 @@ export default function Sidebar() {
                   saveConfig({ ...defaultConfig });
                   clearAllDeviceTokens();
                   gateway.disconnect();
+                  onNavigate?.();
                 }}
               />
             </DropdownMenu>
@@ -4002,7 +4144,15 @@ export default function Sidebar() {
 
   return (
     <>
-      {!overrideHidden && <aside
+      {drawer ? (
+        <aside
+          data-sidebar-navigation-scope
+          data-mobile-sidebar-drawer
+          className="flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground overscroll-contain [&_[data-sidebar-navigation-row]]:min-h-11 [&_[data-sidebar-touch-target]]:min-h-11 [&_[data-sidebar-touch-target]]:min-w-11"
+        >
+          {sidebarContent}
+        </aside>
+      ) : !overrideHidden ? <aside
         data-sidebar-navigation-scope
         className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] [transition-duration:90ms] ${
           collapsed ? "w-[54px]" : ""
@@ -4020,12 +4170,12 @@ export default function Sidebar() {
             className="absolute right-0 top-0 bottom-0 z-40 w-1 cursor-col-resize transition-colors hover:bg-primary/20"
           />
         )}
-      </aside>}
+      </aside> : null}
 
       {/* Edge toggle tab — mirrors the right-panel pill but smaller,
           sits at the sidebar's right seam, follows branding via
           --brand-icon. Replaces the in-header collapse button. */}
-      {!overrideHidden && (
+      {!drawer && !overrideHidden && (
         <button
           onClick={() => setCollapsed(!collapsed)}
           style={{ left: collapsed ? 54 : sidebarWidth }}

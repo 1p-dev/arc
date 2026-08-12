@@ -1,9 +1,8 @@
 /**
  * Bottom-tab navigation for mobile (<768px).
  *
- * 5 slots in iOS-style: Chat / Dashboard / Agents / Automation / Menu. The Menu
- * tab opens a bottom-sheet that holds the secondary nav + settings + chat
- * history. A shared active-pill slides between icons via CSS transform so
+ * 4 slots in iOS-style: Chat / Dashboard / Automation / Settings. A shared
+ * active-pill slides between icons via CSS transform so
  * tab switching feels native without pulling in framer-motion.
  *
  * Rendering rules:
@@ -15,18 +14,18 @@
  */
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Home, MessageSquare, Zap, MoreHorizontal, Users } from "lucide-react";
+import { Home, MessageSquare, Settings, Zap } from "lucide-react";
 import { useHaptic } from "@/hooks/use-haptic";
 import { useSession } from "@/contexts/SessionContext";
 
-type TabKey = "chat" | "dashboard" | "agents" | "automations" | "menu";
+type TabKey = "chat" | "dashboard" | "automations" | "settings";
 
 interface TabDef {
   key: TabKey;
   label: string;
   icon: typeof Home;
-  /** Route to navigate to. Menu tab is special — opens a sheet instead. */
-  route?: string;
+  /** Route to navigate to. */
+  route: string;
   /** Predicate matching the current pathname; first match wins. */
   matches?: (pathname: string) => boolean;
 }
@@ -47,13 +46,6 @@ const TABS: TabDef[] = [
     matches: (p) => p === "/dashboard",
   },
   {
-    key: "agents",
-    label: "Agents",
-    icon: Users,
-    route: "/agents",
-    matches: (p) => p === "/agents" || p.startsWith("/agents/"),
-  },
-  {
     key: "automations",
     label: "Automation",
     icon: Zap,
@@ -66,51 +58,49 @@ const TABS: TabDef[] = [
       ),
   },
   {
-    key: "menu",
-    label: "Menu",
-    icon: MoreHorizontal,
+    key: "settings",
+    label: "Settings",
+    icon: Settings,
+    route: "/settings",
+    matches: (p) => p === "/settings" || p.startsWith("/settings/"),
   },
 ];
 
 export interface BottomTabBarProps {
-  onOpenMenu: () => void;
   /** Slides the bar down out of view (mobile fullscreen preview). Kept mounted
    *  so the slide animates; pointer events are disabled while hidden. */
   collapsed?: boolean;
 }
 
-export default function BottomTabBar({ onOpenMenu, collapsed = false }: BottomTabBarProps) {
+export default function BottomTabBar({
+  collapsed = false,
+}: BottomTabBarProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const haptic = useHaptic();
   const { resetChat } = useSession();
 
   const activeIndex = useMemo(() => {
-    const idx = TABS.findIndex((t) => t.matches?.(location.pathname));
-    return idx === -1 ? 0 : idx;
+    return TABS.findIndex((tab) => tab.matches?.(location.pathname));
   }, [location.pathname]);
 
   const onTap = useCallback(
     (tab: TabDef) => {
       haptic("light");
-      if (tab.key === "menu") {
-        onOpenMenu();
-        return;
-      }
       if (tab.route === "/") {
         // "Chat" tab resets the active session so tapping it from inside a
         // thread sends the user back to the home/new-chat state.
         resetChat();
       }
-      if (tab.route) navigate(tab.route);
+      navigate(tab.route);
     },
-    [haptic, navigate, onOpenMenu, resetChat],
+    [haptic, navigate, resetChat],
   );
 
-  // 5 tabs → each pill occupies 20% of the bar's width.
+  // 4 tabs → each pill occupies 25% of the bar's width.
   const pillStyle: React.CSSProperties = {
-    left: `calc(${activeIndex * 20}% + 8px)`,
-    width: "calc(20% - 16px)",
+    left: `calc(${activeIndex * 25}% + 8px)`,
+    width: "calc(25% - 16px)",
   };
 
   return (
@@ -126,13 +116,15 @@ export default function BottomTabBar({ onOpenMenu, collapsed = false }: BottomTa
         paddingBottom: "env(safe-area-inset-bottom)",
       }}
     >
-      <div className="relative grid h-16 grid-cols-5">
+      <div className="relative grid h-16 grid-cols-4">
         {/* Active-tab pill — slides between icons via CSS transition. */}
-        <span
-          aria-hidden
-          className="pointer-events-none absolute top-2 h-12 rounded-2xl bg-[hsl(var(--brand-icon)/0.12)] transition-all duration-100 ease-out"
-          style={pillStyle}
-        />
+        {activeIndex >= 0 ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-2 h-12 rounded-2xl bg-[hsl(var(--brand-icon)/0.12)] transition-all duration-100 ease-out"
+            style={pillStyle}
+          />
+        ) : null}
         {TABS.map((tab, i) => {
           const isActive = i === activeIndex;
           const Icon = tab.icon;

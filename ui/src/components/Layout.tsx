@@ -38,8 +38,9 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { useAlertAttention } from "@/hooks/use-alert-attention";
+import { useHaptic } from "@/hooks/use-haptic";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
-import MobileMenuSheet from "./mobile/MobileMenuSheet";
+import MobileSidebarDrawer from "./mobile/MobileSidebarDrawer";
 import { HeaderMenuScrim } from "./HeaderMenuScrim";
 import { ProjectSelector } from "./ProjectSelector";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
@@ -1576,6 +1577,7 @@ function ProviderUsagePanel({
 export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const haptic = useHaptic();
   useLayoutEffect(() => {
     finishSidebarNavigation();
   }, [location.pathname]);
@@ -1597,10 +1599,21 @@ export default function Layout() {
   const voiceSessionActive = useAnyVoiceSessionActive();
   const hideBottomBar =
     offlineReadingMode || mobilePreviewActive || (isMobile && (keyboardOpen || voiceSessionActive));
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  // Continue-reading mode removes every navigation surface. Close an open
-  // mobile drawer during render so it cannot reappear when Easy recovers.
-  if (offlineReadingMode && mobileMenuOpen) setMobileMenuOpen(false);
+  const [mobileSidebarRouteKey, setMobileSidebarRouteKey] = useState<string | null>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
+  // Tie the drawer to the route where it was opened. Navigation closes it in
+  // the same render, including browser history and chat-list shortcuts that
+  // call navigate() directly.
+  const mobileSidebarOpen = mobileSidebarRouteKey === location.key;
+  if (
+    mobileSidebarRouteKey !== null
+    && (mobileSidebarRouteKey !== location.key || !isMobile || offlineReadingMode)
+  ) {
+    setMobileSidebarRouteKey(null);
+  }
+  const setMobileSidebarOpen = useCallback((open: boolean) => {
+    setMobileSidebarRouteKey(open ? location.key : null);
+  }, [location.key]);
 
   const agents = useAgentList();
   useJobHealthCheck();
@@ -2016,7 +2029,22 @@ export default function Layout() {
       >
         {offlineReadingMode ? null : (
           <div className="flex h-full min-w-0 -translate-x-1 shrink items-center md:w-[calc(var(--sidebar-user-width)_-_2.5rem)] md:-translate-x-3 md:shrink-0">
-            <ProjectSelector />
+            <button
+              ref={mobileMenuButtonRef}
+              type="button"
+              onClick={() => {
+                haptic("light");
+                setMobileSidebarOpen(true);
+              }}
+              aria-label="Menu"
+              aria-haspopup="dialog"
+              aria-expanded={mobileSidebarOpen}
+              aria-controls="mobile-navigation-drawer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[hsl(var(--topbar-icon-color))] transition-colors hover:bg-[hsl(var(--topbar-icon-color)/0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--topbar-icon-color))] md:hidden"
+            >
+              <MoreVertical className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <ProjectSelector showDashboardButton={!isMobile} />
           </div>
         )}
         <div ref={topbarLeftRef} className="flex min-w-0 items-center gap-2">
@@ -2144,8 +2172,8 @@ export default function Layout() {
           </div>
         </header>
         <HeaderMenuScrim />
-        {/* Bottom row: sidebar (left) + main content (right). The sidebar
-            is replaced by a BottomTabBar + MobileMenuSheet on phones (<md). */}
+        {/* Bottom row: sidebar (left) + main content (right). On phones the
+            same sidebar opens from the topbar's vertical Menu button. */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
           {!isMobile && !offlineReadingMode ? <Sidebar /> : null}
           <div className="flex-1 flex flex-col min-w-0 relative">
@@ -2251,14 +2279,20 @@ export default function Layout() {
         </main>
           </div>
         </div>
-        {/* Mobile-only shell: tab bar at the bottom + nav drawer for the
-            secondary nav, settings, and recent chats. */}
+        {/* Mobile-only shell: tab bar at the bottom + the main sidebar in a
+            modal left drawer. */}
         {isMobile && !offlineReadingMode ? (
           <>
             {/* Kept mounted while previewing so it can slide down (and bounce
                 back) rather than vanish. */}
-            <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} collapsed={hideBottomBar} />
-            <MobileMenuSheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} />
+            <BottomTabBar
+              collapsed={hideBottomBar}
+            />
+            <MobileSidebarDrawer
+              open={mobileSidebarOpen}
+              onOpenChange={setMobileSidebarOpen}
+              triggerRef={mobileMenuButtonRef}
+            />
           </>
         ) : null}
       </div>

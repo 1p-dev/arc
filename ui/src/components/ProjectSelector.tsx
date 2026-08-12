@@ -42,7 +42,11 @@ const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
 const PROJECT_HEADER_DARK_CLASS =
   "bg-[hsl(var(--brand-950)/0.9)] text-[hsl(var(--base-white))] shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
 
-export function ProjectSelector() {
+interface ProjectSelectorProps {
+  showDashboardButton?: boolean;
+}
+
+export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const {
@@ -354,24 +358,29 @@ export function ProjectSelector() {
   const trigger = (
     <div
       data-testid="project-selector-shell"
-      className="flex h-full min-w-0 flex-1 animate-in items-center gap-2 overflow-hidden fade-in-0 duration-200 motion-reduce:animate-none"
+      className={cn(
+        "flex h-full min-w-0 flex-1 animate-in items-center overflow-hidden fade-in-0 duration-200 motion-reduce:animate-none",
+        showDashboardButton ? "gap-2" : "gap-0",
+      )}
     >
-      <button
-        type="button"
-        data-testid="project-dashboard-button"
-        className={cn(
-          "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          headerAvatarUsesIconBox && PROJECT_HEADER_DARK_CLASS,
-        )}
-        title="Dashboard"
-        aria-label={`Open ${triggerProject.name} dashboard`}
-        onClick={() => {
-          close();
-          navigate(PROJECT_DASHBOARD_ROUTE);
-        }}
-      >
-        <ProjectAvatar project={triggerProject} size="header" tone="inherit" />
-      </button>
+      {showDashboardButton ? (
+        <button
+          type="button"
+          data-testid="project-dashboard-button"
+          className={cn(
+            "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            headerAvatarUsesIconBox && PROJECT_HEADER_DARK_CLASS,
+          )}
+          title="Dashboard"
+          aria-label={`Open ${triggerProject.name} dashboard`}
+          onClick={() => {
+            close();
+            navigate(PROJECT_DASHBOARD_ROUTE);
+          }}
+        >
+          <ProjectAvatar project={triggerProject} size="header" tone="inherit" />
+        </button>
+      ) : null}
       <PopoverAnchor asChild>
         <span
           data-testid="project-selector-anchor"
@@ -382,7 +391,8 @@ export function ProjectSelector() {
               type="button"
               data-testid="project-selector-trigger"
               className={cn(
-                "group inline-flex h-10 min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded-xl pl-3 pr-2 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-full",
+                "group inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded-xl pl-3 pr-2 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-full",
+                showDashboardButton ? "h-10" : "h-11",
                 PROJECT_HEADER_DARK_CLASS,
               )}
               title={triggerProject.name.length > 40 ? triggerProject.name : undefined}

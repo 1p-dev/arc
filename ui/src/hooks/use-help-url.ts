@@ -6,8 +6,8 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 export const DEFAULT_HELP_URL = "https://host.example.com/help/";
 
 /**
- * The help-centre URL for every Help affordance (desktop sidebar account
- * menu, mobile menu sheet): the deployment's HELP_URL when set, else the
+ * The help-centre URL for every Help affordance (desktop sidebar and mobile
+ * drawer account menus): the deployment's HELP_URL when set, else the
  * built-in default. Centralised so the surfaces can't drift.
  */
 export function useHelpUrl(): string {
@@ -25,7 +25,7 @@ const HELP_WINDOW_FEATURES = "popup=yes,width=1100,height=900,noopener,noreferre
 
 /**
  * Open the help centre in a dedicated new window. Centralised here so the
- * desktop sidebar account menu and the mobile menu sheet share one behaviour
+ * desktop sidebar and mobile drawer account menus share one behaviour
  * and can't drift on window features. (Mobile browsers ignore the features and
  * open a tab regardless; that's fine — the ask is about the desktop surface.)
  */

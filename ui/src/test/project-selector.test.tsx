@@ -101,11 +101,15 @@ function LocationProbe() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
 
-function renderSelector(includeLocation = false, initialEntry = "/") {
+function renderSelector(
+  includeLocation = false,
+  initialEntry = "/",
+  showDashboardButton = true,
+) {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <header className="group/header peer/header">
-        <ProjectSelector />
+        <ProjectSelector showDashboardButton={showDashboardButton} />
       </header>
       <HeaderMenuScrim />
       {includeLocation ? <LocationProbe /> : null}
@@ -231,6 +235,16 @@ describe("ProjectSelector", () => {
       "text-[hsl(var(--base-white))]",
     );
     expect(projectName.nextElementSibling).toBe(chevron);
+  });
+
+  it("keeps project switching while hiding the mobile dashboard avatar", async () => {
+    renderSelector(false, "/", false);
+
+    fireEvent.click(getPickerTrigger("Client Launch"));
+    expect(screen.queryByTestId("project-dashboard-button")).not.toBeInTheDocument();
+    expect(screen.getByTestId("project-selector-shell")).toHaveClass("gap-0");
+    expect(getPickerTrigger("Client Launch")).toHaveClass("h-11");
+    expect(await screen.findByText("Create Project")).toBeInTheDocument();
   });
 
   it("opens the dashboard from the avatar without opening the project picker", () => {
