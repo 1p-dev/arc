@@ -1849,7 +1849,8 @@ const MOONSHOT_BINARY_EFFORT: EffortSpec = {
   default: "high",
   note: "Thinks on every turn while enabled.",
 };
-// K2.7 Code and K3: thinking is always on; sending disabled errors upstream.
+// K2.7 Code: thinking is always on; sending disabled errors upstream. (Open
+// Platform K3 now takes reasoning_effort low/high/max -- see its inline spec.)
 const MOONSHOT_ALWAYS_ON_EFFORT: EffortSpec = {
   levels: ["adaptive"],
   native: "adaptive",
@@ -1899,13 +1900,14 @@ const MOONSHOT: CuratedModel[] = [
     { coding: "native" },
     { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 0 },
     true,
-    // Always-on thinking; the open platform's reasoning_effort currently
-    // accepts only "max" ("more levels coming soon" per the K3 FAQ).
+    // Always-on thinking; the open platform's reasoning_effort takes
+    // low/high/max, default max (verified platform.kimi.ai 2026-08-12 --
+    // the earlier max-only surface has since gained the lower tiers).
     {
-      levels: ["max"],
+      levels: ["low", "high", "max"],
       native: "max",
       default: "max",
-      note: "Always thinks — the open platform currently runs max effort only.",
+      note: "Always thinks; effort is reasoning_effort low/high/max.",
     },
   ),
   moonshotRow(
@@ -1962,22 +1964,36 @@ const MOONSHOT: CuratedModel[] = [
 // ── Kimi (Kimi Code subscription) ───────────────────────────────────────────
 // Kimi's coding-subscription surface at api.kimi.com/coding (Anthropic
 // Messages; an OpenAI-compatible /coding/v1 twin exists). Plan-billed like
-// ChatGPT Codex, so cost is zero: quota refreshes every 7 days with a rolling
-// 5-hour request window shared across all keys and devices, plus an optional
-// pay-per-use "Extra Usage" overflow. Which rows a key can dispatch depends on
-// the membership tier: kimi-for-coding serves on every plan, k3 needs
-// Moderato+, k3[1m] and the HighSpeed tier need Allegretto+ (a dispatch on a
-// lower plan fails with a plan error, mirroring how other gated surfaces
-// behave). Keys come from https://www.kimi.com/code/console.
-// Thinking on this surface maps effort to Kimi Code's low/high/max tiers;
-// "off" is deliberately not offered because upstream serves a thinking-off
-// request from Kimi K2.6 — a silent model swap, not a genuine disable.
+// ChatGPT Codex, so cost is zero: quota refreshes on a rolling window shared
+// across all keys and devices, plus an optional pay-per-use "Extra Usage"
+// overflow. Official model list + tiers verified www.kimi.com/code/docs
+// 2026-08-12: kimi-for-coding (K2.7 Code, the DEFAULT) serves every paid tier;
+// k3-256k needs Moderato+, and the full 1M k3 and the HighSpeed tier need
+// Allegretto+ (a lower-plan dispatch fails with a plan error). The real
+// flagship id is `k3` (1M) with `k3-256k` its 256k-capped sibling; `k3[1m]` is
+// Claude Code environment syntax, NOT a served model id, so it is not curated.
+// Keys come from https://www.kimi.com/code/console.
+// Effort: K3 / k3-256k take reasoning_effort low/high/max (default high on this
+// surface); K2.7 Code (kimi-for-coding, HighSpeed) is thinking-on and not
+// configurable. "off" is never offered because a thinking-off request is served
+// by Kimi K2.6 — a silent model swap, not a genuine disable.
 const KIMI_SUBSCRIPTION_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const;
-const KIMI_CODE_EFFORT: EffortSpec = {
+// K3 / k3-256k: reasoning_effort low/high/max, default high on the subscription
+// (the open platform defaults max). Thinking cannot be turned off here.
+const KIMI_K3_EFFORT: EffortSpec = {
   levels: ["low", "high", "max"],
-  native: "max",
-  default: "max",
-  note: "Always thinks; effort maps to Kimi Code's low/high/max tiers.",
+  native: "high",
+  default: "high",
+  note: "Always thinks; effort is reasoning_effort low/high/max (default high).",
+};
+// K2.7 Code (kimi-for-coding + HighSpeed): thinking is always on and not
+// configurable; a thinking-off request is served by Kimi K2.6.
+const KIMI_CODE_THINKING_ON: EffortSpec = {
+  levels: ["adaptive"],
+  native: "adaptive",
+  default: "adaptive",
+  adaptive: true,
+  note: "Always thinks — effort is not configurable on this model.",
 };
 const kimiRow = (
   id: string,
@@ -1987,13 +2003,14 @@ const kimiRow = (
   meta: CuratedModelMeta,
   capabilities?: CuratedModel["capabilities"],
   recommended?: boolean,
+  effort: EffortSpec = { ...KIMI_CODE_THINKING_ON },
 ): CuratedModel => ({
   id,
   name,
   provider: "kimi",
   api: "anthropic-messages",
   reasoning: true,
-  effort: { ...KIMI_CODE_EFFORT },
+  effort: { ...effort },
   input: ["text", "image"],
   cost: { ...KIMI_SUBSCRIPTION_COST },
   contextWindow,
@@ -2012,40 +2029,45 @@ const KIMI: CuratedModel[] = [
     {
       releasedAt: "2026-06-12",
       tokenUsage: "low",
-      tagline: "Kimi K2.7 Code on the coding subscription",
+      tagline: "Kimi K2.7 Code on the coding subscription — the default",
       description:
-        "Kimi for Coding: Kimi K2.7 Code served on the Kimi Code subscription — plan-billed coding with a 256k-token context, vision and always-on thinking. Available on every membership tier.",
+        "Kimi for Coding: Kimi K2.7 Code served on the Kimi Code subscription — plan-billed coding with a 256k-token context, vision and always-on thinking. The default Kimi Code model, available on every paid membership tier.",
     },
     { coding: "native" },
     true,
+    // K2.7 Code is thinking-on only (effort defaults to KIMI_CODE_THINKING_ON).
   ),
   kimiRow(
     "k3",
     "Kimi K3 (subscription)",
-    262_144,
-    131_072,
-    {
-      releasedAt: "2026-07-16",
-      tokenUsage: "average",
-      tagline: "Kimi K3 flagship on the coding subscription",
-      description:
-        "Kimi K3 on the Kimi Code subscription: the 2.8T flagship with a 256k-token window on this surface, vision and always-on thinking. Requires the Moderato tier or higher.",
-    },
-    { coding: "native" },
-  ),
-  kimiRow(
-    "k3[1m]",
-    "Kimi K3 1M (subscription)",
     1_048_576,
     131_072,
     {
       releasedAt: "2026-07-16",
       tokenUsage: "high",
-      tagline: "Kimi K3 with the full 1M-token context",
+      tagline: "Kimi K3 flagship with the full 1M context",
       description:
-        "Kimi K3 with the full 1M-token context window on the Kimi Code subscription. Requires the Allegretto tier or higher; long-context turns draw quota faster.",
+        "Kimi K3 on the Kimi Code subscription: the 2.8T flagship with the full 1M-token context, vision and configurable thinking (low/high/max, default high). Requires the Allegretto tier or higher; the 1M context draws roughly twice the quota of k3-256k.",
     },
     { coding: "native" },
+    undefined,
+    { ...KIMI_K3_EFFORT },
+  ),
+  kimiRow(
+    "k3-256k",
+    "Kimi K3 256k (subscription)",
+    262_144,
+    131_072,
+    {
+      releasedAt: "2026-07-16",
+      tokenUsage: "average",
+      tagline: "Kimi K3 capped at 256k for lighter quota use",
+      description:
+        "Kimi K3 on the Kimi Code subscription capped at a 256k-token context: the same K3 quality within 256k at roughly half the quota of the full 1M row. Requires the Moderato tier or higher.",
+    },
+    { coding: "native" },
+    undefined,
+    { ...KIMI_K3_EFFORT },
   ),
   kimiRow(
     "kimi-for-coding-highspeed",
@@ -2055,12 +2077,12 @@ const KIMI: CuratedModel[] = [
     {
       releasedAt: "2026-07-09",
       tokenUsage: "high",
-      tagline: "K2.7 Code ~6x faster at 3x the quota burn",
+      tagline: "K2.7 Code on Kimi Code's fast serving tier",
       description:
-        "Kimi for Coding HighSpeed: the same K2.7 Code model on Kimi Code's fast serving tier — roughly 6x the speed at 3x the quota consumption. Requires the Allegretto tier or higher.",
+        "Kimi for Coding HighSpeed: the same K2.7 Code model on Kimi Code's fast serving tier at higher quota consumption. Requires the Allegretto tier or higher.",
     },
     // Same model as kimi-for-coding; kept out of the coding route so the
-    // 3x-quota duplicate never becomes a silent fallback.
+    // higher-quota duplicate never becomes a silent fallback. Thinking-on only.
   ),
 ];
 

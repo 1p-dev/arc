@@ -180,6 +180,21 @@ describe("thinking surface reads the catalogue", () => {
     expect(listThinkingLevels("xai", "grok-build-0.1")).toEqual(["adaptive"]);
   });
 
+  it("reads Kimi API and Kimi Code effort surfaces (verified 2026-08-12)", () => {
+    // Kimi API / Open Platform K3: reasoning_effort low/high/max, default max.
+    expect(listThinkingLevels("moonshot", "kimi-k3")).toEqual(["low", "high", "max"]);
+    expect(curatedEffortSpec("moonshot", "kimi-k3")?.default).toBe("max");
+    // K2.7 Code (open platform) is thinking-on only.
+    expect(listThinkingLevels("moonshot", "kimi-k2.7-code")).toEqual(["adaptive"]);
+    // Kimi Code K3 / k3-256k: low/high/max, but the subscription default is HIGH.
+    expect(listThinkingLevels("kimi", "k3")).toEqual(["low", "high", "max"]);
+    expect(curatedEffortSpec("kimi", "k3")?.default).toBe("high");
+    expect(curatedEffortSpec("kimi", "k3-256k")?.default).toBe("high");
+    // Kimi Code K2.7 Code (kimi-for-coding + HighSpeed): thinking-on only.
+    expect(listThinkingLevels("kimi", "kimi-for-coding")).toEqual(["adaptive"]);
+    expect(listThinkingLevels("kimi", "kimi-for-coding-highspeed")).toEqual(["adaptive"]);
+  });
+
   it("treats zai as binary per model, not per provider", () => {
     expect(listThinkingLevelLabels("zai", "glm-5")).toEqual(["off", "on"]);
     expect(listThinkingLevelLabels("zai", "glm-5.2")).toEqual(["off", "high", "max", "adaptive"]);

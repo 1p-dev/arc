@@ -33,7 +33,10 @@ describe("Kimi implicit provider (#22409)", () => {
     // dispatchable at the tail for existing pins.
     expect(provider.models[0].id).toBe("kimi-for-coding");
     const ids = provider.models.map((model) => model.id);
-    expect(ids).toEqual(expect.arrayContaining(["k3", "k3[1m]", "kimi-for-coding-highspeed"]));
+    expect(ids).toEqual(expect.arrayContaining(["k3", "k3-256k", "kimi-for-coding-highspeed"]));
+    // k3[1m] is Claude Code environment syntax, not a served Kimi Code id, so it
+    // is no longer curated; the real 256k row is k3-256k.
+    expect(ids).not.toContain("k3[1m]");
     expect(ids).toEqual(expect.arrayContaining(["kimi-code", "k2p5"]));
   });
 

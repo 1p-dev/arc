@@ -105,12 +105,52 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       "google",
       "cloudOllama",
       "zai",
+      "moonshot",
+      "kimi",
     ] as const;
     for (const provider of chatProviders) {
       expect(
         CURATED[provider].filter((model) => model.recommended),
         `${provider} recommended rows`,
       ).toHaveLength(1);
+    }
+  });
+
+  it("carries the current Kimi API (moonshot) and Kimi Code (kimi) catalogue facts", () => {
+    // Kimi API / Open Platform (per-token). Flagship kimi-k3, 1M context,
+    // pay-as-you-go pricing verified platform.kimi.ai 2026-08-12.
+    expect(recommendedModelForProvider("moonshot")).toBe("kimi-k3");
+    expect(CURATED.moonshot.find((m) => m.id === "kimi-k3")).toMatchObject({
+      contextWindow: 1_048_576,
+      cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 0 },
+    });
+    expect(CURATED.moonshot.map((m) => m.id)).toEqual(
+      expect.arrayContaining([
+        "kimi-k3",
+        "kimi-k2.7-code",
+        "kimi-k2.7-code-highspeed",
+        "kimi-k2.6",
+      ]),
+    );
+
+    // Kimi Code (subscription, plan-billed => zero cost). Default kimi-for-coding
+    // (K2.7 Code); real ids k3 (1M) + k3-256k (256k); k3[1m] is Claude Code
+    // environment syntax, not a served id. Verified www.kimi.com/code/docs 2026-08-12.
+    expect(recommendedModelForProvider("kimi")).toBe("kimi-for-coding");
+    const kimiIds = CURATED.kimi.map((m) => m.id);
+    expect(kimiIds).toEqual(
+      expect.arrayContaining(["kimi-for-coding", "k3", "k3-256k", "kimi-for-coding-highspeed"]),
+    );
+    expect(kimiIds).not.toContain("k3[1m]");
+    expect(CURATED.kimi.find((m) => m.id === "k3")?.contextWindow).toBe(1_048_576);
+    expect(CURATED.kimi.find((m) => m.id === "k3-256k")?.contextWindow).toBe(262_144);
+    for (const row of CURATED.kimi) {
+      expect(row.cost, `${row.id} cost`).toEqual({
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+      });
     }
   });
 
