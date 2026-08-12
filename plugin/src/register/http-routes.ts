@@ -17,6 +17,7 @@ import {
   handleProjectAvatarHttpRequest,
 } from "../project-avatars.js";
 import { registerEasyAdminCompatibilityRoute } from "../easy-admin/compat-http.js";
+import { loadAgentAvatarHttpImage, type AgentAvatarHttpImage } from "../agent-avatar-image.js";
 
 /**
  * Register every HTTP route the plugin owns:
@@ -199,16 +200,9 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
             const assetsRoot = nodePath.resolve(avatarAssetsDir());
             if (assetPath.startsWith(assetsRoot + nodePath.sep)) {
               try {
-                const data = await fs.readFile(assetPath);
-                const ext = nodePath.extname(assetPath).toLowerCase();
-                const ct = ext === ".webp" ? "image/webp"
-                  : ext === ".png" ? "image/png"
-                  : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg"
-                  : ext === ".gif" ? "image/gif"
-                  : ext === ".svg" ? "image/svg+xml"
-                  : "application/octet-stream";
+                const { data, contentType } = await loadAgentAvatarHttpImage(assetPath);
                 res.writeHead(200, {
-                  "Content-Type": ct,
+                  "Content-Type": contentType,
                   "Content-Length": data.length,
                   "Cache-Control": "public, max-age=300",
                 });
@@ -239,14 +233,14 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
         res.end("invalid avatar path");
         return;
       }
-      let data: Buffer;
+      let image: AgentAvatarHttpImage;
       try {
-        data = await fs.readFile(avatarPath);
+        image = await loadAgentAvatarHttpImage(avatarPath);
       } catch {
         const fallbackPath = nodePath.resolve(workspaceDir, "avatar.webp");
         if (fallbackPath !== avatarPath) {
           try {
-            data = await fs.readFile(fallbackPath);
+            image = await loadAgentAvatarHttpImage(fallbackPath);
             avatarPath = fallbackPath;
           } catch {
             res.writeHead(404, { "Content-Type": "text/plain" });
@@ -259,26 +253,12 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
           return;
         }
       }
-      // Guess a content type from the extension. WebP is the default.
-      const ext = nodePath.extname(avatarPath).toLowerCase();
-      const contentType =
-        ext === ".webp"
-          ? "image/webp"
-          : ext === ".png"
-            ? "image/png"
-            : ext === ".jpg" || ext === ".jpeg"
-              ? "image/jpeg"
-              : ext === ".gif"
-                ? "image/gif"
-                : ext === ".svg"
-                  ? "image/svg+xml"
-                  : "application/octet-stream";
       res.writeHead(200, {
-        "Content-Type": contentType,
-        "Content-Length": data.length,
+        "Content-Type": image.contentType,
+        "Content-Length": image.data.length,
         "Cache-Control": "public, max-age=300",
       });
-      res.end(data);
+      res.end(image.data);
     } catch (err) {
       api.logger.warn(
         `[__avatars__] handler error: ${err instanceof Error ? err.message : String(err)}`,
