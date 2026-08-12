@@ -269,7 +269,14 @@ describe("Agents project scope", () => {
     const overflowIcon = moreFilters.querySelector("svg");
     expect(screen.getByRole("switch", { name: "All projects" })).toBeVisible();
     expect(newAgent).toHaveClass("h-11", "w-11", "sm:h-8", "sm:w-auto");
-    expect(moreFilters).toHaveClass("h-11", "w-11", "sm:h-8", "sm:w-8");
+    expect(moreFilters).toHaveClass(
+      "h-11",
+      "w-11",
+      "shrink-0",
+      "self-center",
+      "sm:h-8",
+      "sm:w-8",
+    );
     expect(overflowIcon).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Research 1" })).not.toBeInTheDocument();
     expect(

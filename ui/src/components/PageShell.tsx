@@ -56,7 +56,8 @@ export default function PageShell({
     >
       {stickyHeader && (
         <div
-          className={`sticky top-0 z-10 bg-background/85 backdrop-blur-md transition-shadow ${
+          data-page-shell-sticky-header
+          className={`sticky top-0 z-20 bg-background/85 backdrop-blur-md transition-shadow ${
             isStuck ? "shadow-sm" : ""
           }`}
         >

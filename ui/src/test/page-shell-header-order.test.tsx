@@ -19,8 +19,10 @@ describe("PageShell page header order", () => {
     const heading = screen.getByRole("heading", { name: "Page title" });
     const controls = screen.getByText("Tabs and filters");
     const content = screen.getByText("Page content");
+    const stickyLayer = controls.closest("[data-page-shell-sticky-header]");
 
     expect(controls.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(heading.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(stickyLayer).toHaveClass("z-20");
   });
 });

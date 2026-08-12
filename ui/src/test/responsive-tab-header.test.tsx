@@ -2,7 +2,11 @@
 
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import {
+  ResponsiveTab,
+  ResponsiveTabHeader,
+  TabHeaderOverflow,
+} from "@/components/ui/responsive-tab-header";
 
 let notifyResize: ResizeObserverCallback;
 
@@ -108,5 +112,21 @@ describe("ResponsiveTabHeader", () => {
     expect(tab).toHaveAttribute("href", "/manage/engram");
     expect(tab).toHaveAttribute("aria-current", "page");
     expect(tab).not.toHaveAttribute("type");
+  });
+
+  it("centres the compact overflow trigger in a stretched tab row", () => {
+    render(
+      <div className="flex items-stretch">
+        <ResponsiveTab active>All</ResponsiveTab>
+        <TabHeaderOverflow label="More filters">
+          <button type="button">Hidden filter</button>
+        </TabHeaderOverflow>
+      </div>,
+    );
+
+    expect(screen.getByRole("button", { name: "More filters" })).toHaveClass(
+      "shrink-0",
+      "self-center",
+    );
   });
 });
