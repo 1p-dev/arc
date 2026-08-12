@@ -14,6 +14,7 @@ type RecentLinesResult = {
   candidateFiles: number;
   scanTruncated: boolean;
   readErrors: number;
+  rangeStartReached: boolean;
 };
 
 function tslogLine(
@@ -50,6 +51,7 @@ function recentLines(
     candidateFiles: 1,
     scanTruncated: false,
     readErrors: 0,
+    rangeStartReached: true,
     ...overrides,
   };
 }
@@ -128,6 +130,46 @@ describe("logs_query", () => {
       sinceMs: Date.parse("2026-08-12T09:45:30.000Z"),
     }));
     expect(payload.since).toBe("2026-08-12T09:45:30.000Z");
+  });
+
+  it("queries a historical range with relative start and end points", async () => {
+    const lines = [
+      tslogLine("2026-08-11T11:00:00.000Z", "warn", "too old", "gateway"),
+      tslogLine("2026-08-11T23:00:00.000Z", "warn", "inside range", "gateway"),
+      tslogLine("2026-08-12T01:00:00.000Z", "error", "too new", "gateway"),
+    ];
+
+    const { payload, readRecentLines } = await runQuery(recentLines(lines), {
+      level: "warn",
+      since: "1d",
+      until: "12h",
+    });
+
+    expect(readRecentLines).toHaveBeenCalledWith({
+      sinceMs: Date.parse("2026-08-11T12:00:00.000Z"),
+      untilMs: Date.parse("2026-08-12T00:00:00.000Z"),
+      maxBytes: 20_000_000,
+      maxLines: 20_000,
+    });
+    expect(payload).toMatchObject({
+      since: "2026-08-11T12:00:00.000Z",
+      until: "2026-08-12T00:00:00.000Z",
+      totalMatched: 1,
+      returned: 1,
+    });
+    expect(payload.entries[0]?.message).toContain("inside range");
+  });
+
+  it("rejects a reversed or empty historical range", async () => {
+    const { response } = await runQuery(recentLines([]), {
+      since: "12h",
+      until: "1d",
+    });
+
+    expect(response.details).toMatchObject({
+      status: "error",
+      error: "invalid_time_range",
+    });
   });
 
   it("filters tagged records by component, event, level, and full or prefix ids", async () => {

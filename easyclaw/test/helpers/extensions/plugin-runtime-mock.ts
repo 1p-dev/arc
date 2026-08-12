@@ -336,6 +336,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
         candidateFiles: 0,
         scanTruncated: false,
         readErrors: 0,
+        rangeStartReached: false,
       })),
       getChildLogger: vi.fn(() => ({
         info: vi.fn(),

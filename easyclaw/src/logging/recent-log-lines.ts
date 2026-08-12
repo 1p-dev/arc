@@ -6,7 +6,7 @@ import { parseLogLine } from "./parse-log-line.js";
 
 const ROLLING_LOG_RE = /^openclaw-\d{4}-\d{2}-\d{2}\.log$/;
 const DEFAULT_MAX_BYTES = 1_000_000;
-const MAX_BYTES = 2_000_000;
+const MAX_BYTES = 20_000_000;
 const DEFAULT_MAX_LINES = 500;
 const MAX_LINES = 20_000;
 const READ_CHUNK_BYTES = 64 * 1024;
@@ -18,6 +18,7 @@ export type RecentLogLine = {
 
 export type ReadRecentLogLinesParams = {
   sinceMs: number;
+  untilMs?: number;
   maxBytes?: number;
   maxLines?: number;
 };
@@ -30,6 +31,7 @@ export type ReadRecentLogLinesResult = {
   candidateFiles: number;
   scanTruncated: boolean;
   readErrors: number;
+  rangeStartReached: boolean;
 };
 
 export type ResolvedLogFileCandidate = {
@@ -146,9 +148,17 @@ export async function readRecentLogLines(
     candidateFiles: 0,
     scanTruncated: false,
     readErrors: 0,
+    rangeStartReached: false,
   };
   if (!Number.isFinite(params.sinceMs) || params.sinceMs < 0) {
     throw new TypeError("sinceMs must be a non-negative finite timestamp");
+  }
+  const untilMs = params.untilMs ?? Number.POSITIVE_INFINITY;
+  if (
+    (params.untilMs !== undefined && (!Number.isFinite(params.untilMs) || params.untilMs < 0))
+    || untilMs < params.sinceMs
+  ) {
+    throw new TypeError("untilMs must be a finite timestamp at or after sinceMs");
   }
 
   let configuredFile: string;
@@ -166,6 +176,7 @@ export async function readRecentLogLines(
   if (!result.available) {
     return result;
   }
+  result.rangeStartReached = params.sinceMs === 0;
 
   const maxBytes = resolveBoundedLimit(params.maxBytes, DEFAULT_MAX_BYTES, MAX_BYTES);
   const maxLines = resolveBoundedLimit(params.maxLines, DEFAULT_MAX_LINES, MAX_LINES);
@@ -174,22 +185,32 @@ export async function readRecentLogLines(
   let remainingBytes = maxBytes;
   let stoppedAtLineLimit = false;
 
-  const collectLine = (bytes: Buffer): boolean => {
+  const collectLine = (bytes: Buffer): "continue" | "limit" | "before-range" => {
     if (bytes.length === 0) {
-      return false;
+      return "continue";
     }
     const line = decodeLogLine(bytes);
     const parsed = parseLogLine(line);
     if (!parsed?.time) {
-      return false;
+      return "continue";
     }
     const timeMs = Date.parse(parsed.time);
-    if (!Number.isFinite(timeMs) || timeMs < params.sinceMs) {
-      return false;
+    if (!Number.isFinite(timeMs)) {
+      return "continue";
+    }
+    if (timeMs < params.sinceMs) {
+      result.rangeStartReached = true;
+      return "before-range";
+    }
+    if (timeMs === params.sinceMs) {
+      result.rangeStartReached = true;
+    }
+    if (timeMs >= untilMs) {
+      return "continue";
     }
     collected.push({ time: parsed.time, line, timeMs, scanOrder });
     scanOrder += 1;
-    return collected.length >= maxLines;
+    return collected.length >= maxLines ? "limit" : "continue";
   };
 
   for (let candidateIndex = 0; candidateIndex < discovery.candidates.length; candidateIndex += 1) {
@@ -213,6 +234,7 @@ export async function readRecentLogLines(
 
     let position = candidate.size;
     let leadingFragment = Buffer.alloc(0);
+    let stoppedBeforeRange = false;
     try {
       position = (await handle.stat()).size;
       while (position > 0 && remainingBytes > 0 && collected.length < maxLines) {
@@ -240,25 +262,35 @@ export async function readRecentLogLines(
         let segmentEnd = block.length;
         let newlineIndex = block.lastIndexOf(0x0a, segmentEnd - 1);
         while (newlineIndex >= 0) {
-          if (collectLine(block.subarray(newlineIndex + 1, segmentEnd))) {
+          const outcome = collectLine(block.subarray(newlineIndex + 1, segmentEnd));
+          if (outcome === "limit") {
             stoppedAtLineLimit = true;
+            break;
+          }
+          if (outcome === "before-range") {
+            stoppedBeforeRange = true;
             break;
           }
           segmentEnd = newlineIndex;
           newlineIndex = block.lastIndexOf(0x0a, segmentEnd - 1);
         }
         leadingFragment = Buffer.from(block.subarray(0, segmentEnd));
-        if (stoppedAtLineLimit) {
+        if (stoppedAtLineLimit || stoppedBeforeRange) {
           break;
         }
       }
 
-      if (position === 0 && !stoppedAtLineLimit && collected.length < maxLines) {
-        if (collectLine(leadingFragment)) {
+      if (
+        position === 0
+        && !stoppedAtLineLimit
+        && !stoppedBeforeRange
+        && collected.length < maxLines
+      ) {
+        if (collectLine(leadingFragment) === "limit") {
           stoppedAtLineLimit = true;
         }
       }
-      if (position > 0 || stoppedAtLineLimit) {
+      if ((position > 0 && !stoppedBeforeRange) || stoppedAtLineLimit) {
         result.scanTruncated = true;
       }
     } catch {

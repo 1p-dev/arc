@@ -58,6 +58,7 @@ logs_query(component: "orch", evt: "stale-active-run")            -- specific or
 logs_query(component: "orch", level: "warn", since: "1d")         -- recent warnings/errors
 logs_query(task: "f1e85b54", since: "2h")                         -- everything about one task
 logs_query(evt: "resume-dispatched", since: "1d", limit: 50)      -- every coordinator resume in the last day
+logs_query(level: "warn", since: "1d", until: "12h")             -- warnings/errors from 24 to 12 hours ago
 ```
 
 The tool reads the same rolling EasyClaw JSONL log as `/debug/logs`, so the query behaves consistently on systemd and container deployments.

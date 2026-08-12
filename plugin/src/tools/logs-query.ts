@@ -8,7 +8,8 @@ import { toolErrorResult } from "./tool-result.js";
 const DEFAULT_SINCE = "1h";
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
-const SOURCE_MAX_BYTES = 2_000_000;
+const RECENT_SOURCE_MAX_BYTES = 2_000_000;
+const HISTORICAL_SOURCE_MAX_BYTES = 20_000_000;
 const SOURCE_MAX_LINES = 20_000;
 const MAX_RESULT_BYTES = 256 * 1024;
 const MAX_MESSAGE_CHARS = 4_096;
@@ -26,11 +27,13 @@ export type RecentLogLinesResult = {
   candidateFiles: number;
   scanTruncated: boolean;
   readErrors: number;
+  rangeStartReached: boolean;
 };
 
 export type LogsQueryDependencies = {
   readRecentLines: (params: {
     sinceMs: number;
+    untilMs?: number;
     maxBytes?: number;
     maxLines?: number;
   }) => Promise<RecentLogLinesResult>;
@@ -80,8 +83,9 @@ function resolveNow(now: LogsQueryDependencies["now"]): number {
   return value instanceof Date ? value.getTime() : value;
 }
 
-function parseSince(input: unknown, nowMs: number): { sinceMs: number; since: string } | null {
-  const value = typeof input === "string" && input.trim() ? input.trim() : DEFAULT_SINCE;
+function parseTimePoint(input: unknown, nowMs: number): number | null {
+  if (typeof input !== "string" || !input.trim()) return null;
+  const value = input.trim();
   const relative = value.match(/^(\d+)\s*(s|sec|m|min|h|hour|d|day)s?$/i);
   let sinceMs: number;
 
@@ -108,7 +112,7 @@ function parseSince(input: unknown, nowMs: number): { sinceMs: number; since: st
   if (!Number.isFinite(sinceMs) || sinceMs < 0 || sinceMs > nowMs) {
     return null;
   }
-  return { sinceMs, since: new Date(sinceMs).toISOString() };
+  return sinceMs;
 }
 
 /** Parse the key=value shape emitted by createTaggedLogger. */
@@ -305,15 +309,19 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
     name: "logs_query",
     label: "Query System Logs",
     description:
-      "Query the same bounded EasyClaw gateway and plugin log source shown on the System Logs page. Filter by level or subsystem/component, and narrow tagged plugin records by job, run, task, or event.",
+      "Query current or historical ranges from the same bounded EasyClaw gateway and plugin log source shown on the System Logs page. Filter by level or subsystem/component, and narrow tagged plugin records by job, run, task, or event.",
     parameters: LogsQueryInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const nowMs = resolveNow(dependencies.now);
-      const parsedSince = parseSince(params.since, nowMs);
-      if (!parsedSince) {
+      const sinceMs = parseTimePoint(
+        typeof params.since === "string" && params.since.trim() ? params.since : DEFAULT_SINCE,
+        nowMs,
+      );
+      const untilMs = params.until === undefined ? nowMs : parseTimePoint(params.until, nowMs);
+      if (sinceMs === null || untilMs === null || sinceMs >= untilMs) {
         return toolErrorResult(
-          "invalid_since",
-          "since must be a relative duration such as 30m, 2h, or 1d, or a timezone-bearing ISO 8601 timestamp that is not in the future.",
+          "invalid_time_range",
+          "since and until must form a non-empty range. Each accepts a relative point such as 30m, 12h, or 1d ago, or a timezone-bearing ISO 8601 timestamp; until defaults to now.",
         );
       }
 
@@ -328,12 +336,14 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
           : undefined,
       };
       const limit = clampLimit(params.limit);
+      const historicalRange = params.until !== undefined || nowMs - sinceMs > 2 * 60 * 60 * 1_000;
 
       let source: RecentLogLinesResult;
       try {
         source = await dependencies.readRecentLines({
-          sinceMs: parsedSince.sinceMs,
-          maxBytes: SOURCE_MAX_BYTES,
+          sinceMs,
+          untilMs,
+          maxBytes: historicalRange ? HISTORICAL_SOURCE_MAX_BYTES : RECENT_SOURCE_MAX_BYTES,
           maxLines: SOURCE_MAX_LINES,
         });
       } catch {
@@ -353,7 +363,13 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
       const entries: ParsedLine[] = [];
       for (const item of source.lines) {
         const parsed = parseOuterLine(item.line, item.time);
-        if (!parsed || Date.parse(parsed.ts) < parsedSince.sinceMs || !applyFilters(parsed, filters)) {
+        const timestamp = parsed ? Date.parse(parsed.ts) : Number.NaN;
+        if (
+          !parsed
+          || timestamp < sinceMs
+          || timestamp >= untilMs
+          || !applyFilters(parsed, filters)
+        ) {
           continue;
         }
         totalMatched += 1;
@@ -361,17 +377,20 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
         if (entries.length > limit) entries.shift();
       }
 
-      const scanIncomplete = source.scanTruncated || source.readErrors > 0;
+      const scanIncomplete =
+        source.scanTruncated || source.readErrors > 0 || !source.rangeStartReached;
       const scan = {
         scannedBytes: source.scannedBytes,
         filesScanned: source.filesScanned,
         candidateFiles: source.candidateFiles,
         readErrors: source.readErrors,
         truncated: source.scanTruncated,
+        rangeStartReached: source.rangeStartReached,
       };
       const payload = {
         source: "easyclaw-jsonl",
-        since: parsedSince.since,
+        since: new Date(sinceMs).toISOString(),
+        until: new Date(untilMs).toISOString(),
         filters,
         totalMatched,
         returned: entries.length,

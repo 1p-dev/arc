@@ -45,6 +45,7 @@ Where the gateway and Fold write their running commentary. Best for: timeline qu
 logs_query(job: "<jobId>", since: "1h")
 logs_query(component: "orch", evt: "stale-active-run", since: "1d")
 logs_query(component: "orch", level: "warn", since: "6h")
+logs_query(level: "warn", since: "1d", until: "12h")
 ```
 
 `logs_query` reads the same rolling EasyClaw JSONL log as `/debug/logs` on every deployment type. Time and level queries include ordinary gateway records; plugin records also carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) for precise filtering.
