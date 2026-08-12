@@ -1,11 +1,13 @@
 import { shouldLogVerbose } from "../../globals.js";
 import { getChildLogger } from "../../logging.js";
 import { normalizeLogLevel } from "../../logging/levels.js";
+import { readRecentLogLines } from "../../logging/recent-log-lines.js";
 import type { PluginRuntime } from "./types.js";
 
 export function createRuntimeLogging(): PluginRuntime["logging"] {
   return {
     shouldLogVerbose,
+    readRecentLines: readRecentLogLines,
     getChildLogger: (bindings, opts) => {
       const logger = getChildLogger(bindings, {
         level: opts?.level ? normalizeLogLevel(opts.level) : undefined,

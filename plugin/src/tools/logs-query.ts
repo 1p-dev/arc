@@ -1,151 +1,55 @@
-// logs_query -- read journald entries written by the plugin's structured
-// logger and return them as JSON. The plugin emits each line through its
-// PluginLogger; on bare-metal hosts (mai, host.example.com) those land in journald
-// under `openclaw-gateway.service` and are readable via
-// `journalctl --user -u openclaw-gateway -o json`.
-//
-// Filtering happens in two layers:
-//   1. journalctl-side: --since narrows the time window so we don't
-//      stream gigabytes of history into Node.
-//   2. our-side: parse each MESSAGE field, extract the `[component]`
-//      prefix and `key=value` tokens, and match the user's filters.
-//
-// The tool deliberately does not shell out with user-supplied strings as
-// arguments to journalctl beyond the --since flag (an ISO timestamp).
-// All other filters are applied in JS, so a malicious agent cannot inject
-// journalctl flags via the `job=` parameter.
+// logs_query -- query the same bounded EasyClaw JSONL log source that backs
+// the System Logs page. EasyClaw owns file discovery and rollover reads; this
+// tool only parses records, applies diagnostic filters, and bounds its output.
 
-import { spawn } from "node:child_process";
 import { LogsQueryInput } from "../tool-schemas.js";
+import { toolErrorResult } from "./tool-result.js";
 
-const JOURNALCTL_UNIT = "openclaw-gateway";
 const DEFAULT_SINCE = "1h";
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
+const SOURCE_MAX_BYTES = 2_000_000;
+const SOURCE_MAX_LINES = 20_000;
+const MAX_RESULT_BYTES = 256 * 1024;
+const MAX_MESSAGE_CHARS = 4_096;
+const MAX_RAW_CHARS = 2_048;
+const MAX_FIELD_VALUE_CHARS = 1_024;
+const MAX_CUSTOM_FIELDS = 24;
+
+type LogLevel = "trace" | "debug" | "info" | "warn" | "error" | "fatal" | "unknown";
+
+export type RecentLogLinesResult = {
+  available: boolean;
+  lines: Array<{ time: string; line: string }>;
+  scannedBytes: number;
+  filesScanned: number;
+  candidateFiles: number;
+  scanTruncated: boolean;
+  readErrors: number;
+};
+
+export type LogsQueryDependencies = {
+  readRecentLines: (params: {
+    sinceMs: number;
+    maxBytes?: number;
+    maxLines?: number;
+  }) => Promise<RecentLogLinesResult>;
+  now?: () => number | Date;
+};
 
 interface ParsedLine {
   ts: string;
-  level: "info" | "warn" | "error" | "unknown";
+  level: LogLevel;
+  subsystem?: string;
   component?: string;
   evt?: string;
   job?: string;
   run?: string;
   task?: string;
   session?: string;
-  /** Any remaining key=value pairs not in the well-known set. */
   fields: Record<string, string>;
-  /** Trailing free-form message after the kv pairs. */
   message?: string;
-  /** The original MESSAGE line for completeness; truncated to 1 KB. */
   raw: string;
-}
-
-function normaliseSince(input: string | undefined): string {
-  if (!input) return DEFAULT_SINCE;
-  const trimmed = input.trim();
-  // ISO 8601 with a Z or +HH:MM
-  if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
-    return trimmed.replace("T", " ").replace(/(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})$/, "");
-  }
-  // Relative duration: 30m / 2h / 1d / 90s. journalctl understands "30 min ago", "2h ago".
-  const m = trimmed.match(/^(\d+)\s*(s|sec|m|min|h|hour|d|day)s?$/i);
-  if (m) {
-    const n = m[1];
-    const unit = m[2].toLowerCase();
-    const word =
-      unit.startsWith("s") ? (n === "1" ? "second" : "seconds")
-      : unit.startsWith("m") && !unit.startsWith("min") ? (n === "1" ? "minute" : "minutes")
-      : unit.startsWith("min") ? (n === "1" ? "minute" : "minutes")
-      : unit.startsWith("h") ? (n === "1" ? "hour" : "hours")
-      : (n === "1" ? "day" : "days");
-    return `${n} ${word} ago`;
-  }
-  // Fallback: hand the raw value to journalctl; it accepts many formats.
-  return trimmed;
-}
-
-/**
- * Split a key=value pair body. Values may be bare tokens (`job=474d0ec4`)
- * or quoted with backslash escapes (`detail="a quoted, value"`). Mirrors
- * the encoding emitted by `fmt()` in log.ts.
- */
-function parseKv(body: string): { kv: Record<string, string>; trailing: string } {
-  const kv: Record<string, string> = {};
-  let i = 0;
-  const len = body.length;
-  while (i < len) {
-    // skip spaces
-    while (i < len && body[i] === " ") i++;
-    // read key
-    const keyStart = i;
-    while (i < len && body[i] !== "=" && body[i] !== " ") i++;
-    if (i >= len || body[i] !== "=") {
-      // Reached a non-kv token -- treat the rest as the trailing message.
-      return { kv, trailing: body.slice(keyStart).trim() };
-    }
-    const key = body.slice(keyStart, i);
-    i++; // skip =
-    // read value
-    let value: string;
-    if (body[i] === '"') {
-      i++;
-      let buf = "";
-      while (i < len && body[i] !== '"') {
-        if (body[i] === "\\" && i + 1 < len) {
-          buf += body[i + 1];
-          i += 2;
-        } else {
-          buf += body[i];
-          i++;
-        }
-      }
-      i++; // skip closing "
-      value = buf;
-    } else {
-      const valStart = i;
-      while (i < len && body[i] !== " ") i++;
-      value = body.slice(valStart, i);
-    }
-    kv[key] = value;
-  }
-  return { kv, trailing: "" };
-}
-
-function parseLine(raw: string, ts: string, priority: string | undefined): ParsedLine | null {
-  // Match the structured prefix: [<component>] lvl=<level> ...
-  const m = raw.match(/^\[([^\]]+)\]\s+(.*)$/);
-  if (!m) return null;
-  const component = m[1];
-  const body = m[2];
-  const { kv, trailing } = parseKv(body);
-  if (!kv.lvl || !kv.evt) return null; // Not one of ours; skip.
-
-  // Derive level from kv.lvl, falling back to journald priority. journald
-  // priority: 6=info, 4=warn, 3=err.
-  const lvlFromKv = kv.lvl === "info" || kv.lvl === "warn" || kv.lvl === "error" ? kv.lvl : undefined;
-  const lvlFromPrio =
-    priority === "3" ? "error" : priority === "4" ? "warn" : priority === "6" ? "info" : undefined;
-  const level = (lvlFromKv ?? lvlFromPrio ?? "unknown") as ParsedLine["level"];
-
-  const wellKnown = new Set(["lvl", "evt", "job", "run", "task", "session"]);
-  const fields: Record<string, string> = {};
-  for (const k of Object.keys(kv)) {
-    if (!wellKnown.has(k)) fields[k] = kv[k];
-  }
-
-  return {
-    ts,
-    level,
-    component,
-    evt: kv.evt,
-    job: kv.job,
-    run: kv.run,
-    task: kv.task,
-    session: kv.session,
-    fields,
-    message: trailing || undefined,
-    raw: raw.length > 1024 ? raw.slice(0, 1024) + "…" : raw,
-  };
 }
 
 interface Filters {
@@ -157,143 +61,354 @@ interface Filters {
   level?: "info" | "warn" | "error";
 }
 
-const LEVEL_ORDER: Record<string, number> = { error: 3, warn: 2, info: 1, unknown: 0 };
+const LEVEL_ORDER: Record<LogLevel, number> = {
+  unknown: 0,
+  trace: 1,
+  debug: 2,
+  info: 3,
+  warn: 4,
+  error: 5,
+  fatal: 6,
+};
 
-/** Match by exact value or 8-char prefix (the form the structured logger emits). */
+function truncate(value: string, maxChars: number): string {
+  return value.length > maxChars ? `${value.slice(0, Math.max(0, maxChars - 1))}…` : value;
+}
+
+function resolveNow(now: LogsQueryDependencies["now"]): number {
+  const value = now?.() ?? Date.now();
+  return value instanceof Date ? value.getTime() : value;
+}
+
+function parseSince(input: unknown, nowMs: number): { sinceMs: number; since: string } | null {
+  const value = typeof input === "string" && input.trim() ? input.trim() : DEFAULT_SINCE;
+  const relative = value.match(/^(\d+)\s*(s|sec|m|min|h|hour|d|day)s?$/i);
+  let sinceMs: number;
+
+  if (relative) {
+    const count = Number(relative[1]);
+    const unit = relative[2]?.toLowerCase() ?? "";
+    const multiplier = unit.startsWith("s")
+      ? 1_000
+      : unit.startsWith("m")
+        ? 60_000
+        : unit.startsWith("h")
+          ? 3_600_000
+          : 86_400_000;
+    sinceMs = nowMs - count * multiplier;
+  } else {
+    // Require an explicit timezone so the same query means the same instant
+    // regardless of the host's locale.
+    if (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) {
+      return null;
+    }
+    sinceMs = Date.parse(value);
+  }
+
+  if (!Number.isFinite(sinceMs) || sinceMs < 0 || sinceMs > nowMs) {
+    return null;
+  }
+  return { sinceMs, since: new Date(sinceMs).toISOString() };
+}
+
+/** Parse the key=value shape emitted by createTaggedLogger. */
+function parseKv(body: string): { kv: Record<string, string>; trailing: string } {
+  const kv: Record<string, string> = {};
+  let i = 0;
+  while (i < body.length) {
+    while (i < body.length && body[i] === " ") i += 1;
+    const keyStart = i;
+    while (i < body.length && body[i] !== "=" && body[i] !== " ") i += 1;
+    if (i >= body.length || body[i] !== "=") {
+      return { kv, trailing: body.slice(keyStart).trim() };
+    }
+    const key = body.slice(keyStart, i);
+    i += 1;
+    let value = "";
+    if (body[i] === '"') {
+      i += 1;
+      while (i < body.length && body[i] !== '"') {
+        if (body[i] === "\\" && i + 1 < body.length) {
+          value += body[i + 1];
+          i += 2;
+        } else {
+          value += body[i] ?? "";
+          i += 1;
+        }
+      }
+      if (body[i] === '"') i += 1;
+    } else {
+      const valueStart = i;
+      while (i < body.length && body[i] !== " ") i += 1;
+      value = body.slice(valueStart, i);
+    }
+    if (key) kv[key] = value;
+  }
+  return { kv, trailing: "" };
+}
+
+function parseContext(value: unknown): { subsystem?: string; module?: string } {
+  if (typeof value !== "string") return {};
+  try {
+    const parsed = JSON.parse(value) as Record<string, unknown>;
+    return {
+      subsystem: typeof parsed.subsystem === "string" ? parsed.subsystem : undefined,
+      module: typeof parsed.module === "string" ? parsed.module : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function normaliseLevel(value: unknown): LogLevel {
+  if (typeof value !== "string") return "unknown";
+  const level = value.toLowerCase() as LogLevel;
+  return level in LEVEL_ORDER ? level : "unknown";
+}
+
+function renderArgument(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (value === null || value === undefined) return null;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function parseOuterLine(rawOuter: string, readerTime: string): ParsedLine | null {
+  let outer: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(rawOuter) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    outer = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+
+  const meta = outer._meta && typeof outer._meta === "object"
+    ? (outer._meta as Record<string, unknown>)
+    : undefined;
+  const timestamp = typeof outer.time === "string"
+    ? outer.time
+    : typeof meta?.date === "string"
+      ? meta.date
+      : readerTime;
+  const timestampMs = Date.parse(timestamp);
+  if (!Number.isFinite(timestampMs)) return null;
+
+  const contextFromZero = parseContext(outer["0"]);
+  const contextFromMeta = parseContext(meta?.name);
+  const subsystem = contextFromZero.subsystem
+    ?? contextFromZero.module
+    ?? contextFromMeta.subsystem
+    ?? contextFromMeta.module;
+
+  const numericKeys = Object.keys(outer)
+    .filter((key) => /^\d+$/.test(key))
+    .sort((a, b) => Number(a) - Number(b));
+  const rendered: string[] = [];
+  let taggedRaw: string | undefined;
+  for (const key of numericKeys) {
+    const value = outer[key];
+    if (key === "0" && (contextFromZero.subsystem || contextFromZero.module)) continue;
+    const part = renderArgument(value);
+    if (!part) continue;
+    rendered.push(part);
+    if (!taggedRaw && /^\[[^\]]+\]\s+lvl=/.test(part)) taggedRaw = part;
+  }
+
+  const generalMessage = rendered.length > 0 ? rendered.join(" ") : undefined;
+  let level = normaliseLevel(meta?.logLevelName ?? meta?.level);
+  let component: string | undefined;
+  let evt: string | undefined;
+  let job: string | undefined;
+  let run: string | undefined;
+  let task: string | undefined;
+  let session: string | undefined;
+  let fields: Record<string, string> = {};
+  let message = generalMessage;
+
+  if (taggedRaw) {
+    const match = taggedRaw.match(/^\[([^\]]+)\]\s+(.*)$/);
+    if (match) {
+      component = match[1];
+      const { kv, trailing } = parseKv(match[2] ?? "");
+      if (kv.evt) {
+        evt = kv.evt;
+        job = kv.job;
+        run = kv.run;
+        task = kv.task;
+        session = kv.session;
+        const taggedLevel = normaliseLevel(kv.lvl);
+        if (taggedLevel !== "unknown") level = taggedLevel;
+        const wellKnown = new Set(["lvl", "evt", "job", "run", "task", "session"]);
+        fields = Object.fromEntries(
+          Object.entries(kv)
+            .filter(([key]) => !wellKnown.has(key))
+            .slice(0, MAX_CUSTOM_FIELDS)
+            .map(([key, value]) => [key, truncate(value, MAX_FIELD_VALUE_CHARS)]),
+        );
+        message = trailing || generalMessage;
+      } else {
+        component = undefined;
+      }
+    }
+  }
+
+  const raw = taggedRaw ?? generalMessage ?? rawOuter;
+  return {
+    ts: new Date(timestampMs).toISOString(),
+    level,
+    subsystem,
+    component,
+    evt,
+    job,
+    run,
+    task,
+    session,
+    fields,
+    message: message ? truncate(message, MAX_MESSAGE_CHARS) : undefined,
+    raw: truncate(raw, MAX_RAW_CHARS),
+  };
+}
+
+/** Match a full id against the 8-character form emitted by the logger, or vice versa. */
 function matchesId(filter: string | undefined, value: string | undefined): boolean {
   if (!filter) return true;
   if (!value) return false;
-  if (filter === value) return true;
-  const prefix = filter.slice(0, 8).toLowerCase();
-  return value.toLowerCase().startsWith(prefix);
+  const wanted = filter.toLowerCase();
+  const actual = value.toLowerCase();
+  return wanted === actual
+    || (wanted.length >= 8 && actual.length >= 8 && wanted.slice(0, 8) === actual.slice(0, 8));
 }
 
-function applyFilters(line: ParsedLine, f: Filters): boolean {
-  if (f.component && line.component !== f.component) return false;
-  if (f.evt && line.evt !== f.evt) return false;
-  if (!matchesId(f.job, line.job)) return false;
-  if (!matchesId(f.run, line.run)) return false;
-  if (!matchesId(f.task, line.task)) return false;
-  if (f.level) {
-    const min = LEVEL_ORDER[f.level] ?? 0;
-    const got = LEVEL_ORDER[line.level] ?? 0;
-    if (got < min) return false;
+function applyFilters(line: ParsedLine, filters: Filters): boolean {
+  if (filters.component && line.component !== filters.component && line.subsystem !== filters.component) {
+    return false;
   }
+  if (filters.evt && line.evt !== filters.evt) return false;
+  if (!matchesId(filters.job, line.job)) return false;
+  if (!matchesId(filters.run, line.run)) return false;
+  if (!matchesId(filters.task, line.task)) return false;
+  if (filters.level && LEVEL_ORDER[line.level] < LEVEL_ORDER[filters.level]) return false;
   return true;
 }
 
-async function runJournalctl(since: string): Promise<{ stdout: string; stderr: string; code: number }> {
-  return new Promise((resolve) => {
-    // --user-unit + --user reads the per-user systemd journal where the
-    // gateway runs on mai/host.example.com. On systems without journald (Docker, K8s
-    // pods), spawn() will succeed but journalctl will error out with
-    // "No journal files were opened" -- captured in stderr and surfaced.
-    const proc = spawn(
-      "journalctl",
-      ["--user", "-u", JOURNALCTL_UNIT, "-o", "json", "--since", since, "--no-pager"],
-      { stdio: ["ignore", "pipe", "pipe"] },
-    );
-    let stdout = "";
-    let stderr = "";
-    proc.stdout.on("data", (chunk) => { stdout += chunk.toString("utf-8"); });
-    proc.stderr.on("data", (chunk) => { stderr += chunk.toString("utf-8"); });
-    proc.on("error", (err) => {
-      resolve({ stdout: "", stderr: err.message, code: -1 });
-    });
-    proc.on("close", (code) => {
-      resolve({ stdout, stderr, code: code ?? -1 });
-    });
-  });
+function clampLimit(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_LIMIT;
+  return Math.min(MAX_LIMIT, Math.max(1, Math.floor(value)));
 }
 
-export function createLogsQueryTool() {
+export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
   return {
     name: "logs_query",
-    label: "Query Plugin Logs",
+    label: "Query System Logs",
     description:
-      "Read structured plugin log lines from journald (gateway service). Filter by job, run, task, component, event, or level. Useful for diagnosing why a coordinator stalled, why a task was retried, or what the orchestrator decided on a given tick. Bare-metal hosts only -- containerised deploys log to stdout instead.",
+      "Query the same bounded EasyClaw gateway and plugin log source shown on the System Logs page. Filter by level or subsystem/component, and narrow tagged plugin records by job, run, task, or event.",
     parameters: LogsQueryInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const p = params as {
-        job?: string;
-        run?: string;
-        task?: string;
-        component?: string;
-        evt?: string;
-        level?: "info" | "warn" | "error";
-        since?: string;
-        limit?: number;
-      };
-
-      const since = normaliseSince(p.since);
-      const limit = Math.min(Math.max(p.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
-      const { stdout, stderr, code } = await runJournalctl(since);
-
-      if (code !== 0 && !stdout) {
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify(
-              {
-                error: "journalctl unavailable",
-                code,
-                stderr: stderr.slice(0, 500),
-                hint: "logs_query reads systemd journal entries; this host may be container-based. Use the host's container log surface instead (kubectl logs / docker logs).",
-              },
-              null,
-              2,
-            ),
-          }],
-        };
+      const nowMs = resolveNow(dependencies.now);
+      const parsedSince = parseSince(params.since, nowMs);
+      if (!parsedSince) {
+        return toolErrorResult(
+          "invalid_since",
+          "since must be a relative duration such as 30m, 2h, or 1d, or a timezone-bearing ISO 8601 timestamp that is not in the future.",
+        );
       }
 
       const filters: Filters = {
-        job: p.job,
-        run: p.run,
-        task: p.task,
-        component: p.component,
-        evt: p.evt,
-        level: p.level,
+        job: typeof params.job === "string" ? params.job : undefined,
+        run: typeof params.run === "string" ? params.run : undefined,
+        task: typeof params.task === "string" ? params.task : undefined,
+        component: typeof params.component === "string" ? params.component : undefined,
+        evt: typeof params.evt === "string" ? params.evt : undefined,
+        level: params.level === "info" || params.level === "warn" || params.level === "error"
+          ? params.level
+          : undefined,
       };
+      const limit = clampLimit(params.limit);
 
-      const matches: ParsedLine[] = [];
-      // Walk newest-first: journalctl writes oldest-first to stdout, so we
-      // collect everything then slice the tail. The since window keeps the
-      // working set bounded.
-      for (const raw of stdout.split("\n")) {
-        if (!raw) continue;
-        let entry: any;
-        try { entry = JSON.parse(raw); } catch { continue; }
-        const message = typeof entry.MESSAGE === "string" ? entry.MESSAGE : "";
-        if (!message) continue;
-        // realtime timestamp is in microseconds since epoch
-        const tsMicro = entry.__REALTIME_TIMESTAMP;
-        const ts = tsMicro ? new Date(Number(tsMicro) / 1000).toISOString() : "";
-        const parsed = parseLine(message, ts, entry.PRIORITY);
-        if (!parsed) continue;
-        if (!applyFilters(parsed, filters)) continue;
-        matches.push(parsed);
+      let source: RecentLogLinesResult;
+      try {
+        source = await dependencies.readRecentLines({
+          sinceMs: parsedSince.sinceMs,
+          maxBytes: SOURCE_MAX_BYTES,
+          maxLines: SOURCE_MAX_LINES,
+        });
+      } catch {
+        return toolErrorResult(
+          "logs_unavailable",
+          "The EasyClaw log source could not be read.",
+        );
+      }
+      if (!source.available) {
+        return toolErrorResult(
+          "logs_unavailable",
+          "No EasyClaw log file is currently available.",
+        );
       }
 
-      const tail = matches.slice(-limit);
+      let totalMatched = 0;
+      const entries: ParsedLine[] = [];
+      for (const item of source.lines) {
+        const parsed = parseOuterLine(item.line, item.time);
+        if (!parsed || Date.parse(parsed.ts) < parsedSince.sinceMs || !applyFilters(parsed, filters)) {
+          continue;
+        }
+        totalMatched += 1;
+        entries.push(parsed);
+        if (entries.length > limit) entries.shift();
+      }
 
-      return {
-        content: [{
-          type: "text",
-          text: JSON.stringify(
-            {
-              source: `journalctl --user -u ${JOURNALCTL_UNIT}`,
-              since,
-              filters,
-              totalMatched: matches.length,
-              returned: tail.length,
-              entries: tail,
-            },
-            null,
-            2,
-          ),
-        }],
+      const scanIncomplete = source.scanTruncated || source.readErrors > 0;
+      const scan = {
+        scannedBytes: source.scannedBytes,
+        filesScanned: source.filesScanned,
+        candidateFiles: source.candidateFiles,
+        readErrors: source.readErrors,
+        truncated: source.scanTruncated,
       };
+      const payload = {
+        source: "easyclaw-jsonl",
+        since: parsedSince.since,
+        filters,
+        totalMatched,
+        returned: entries.length,
+        complete: !scanIncomplete && totalMatched === entries.length,
+        truncated: scanIncomplete || totalMatched > entries.length,
+        scan,
+        entries,
+      };
+
+      let text = JSON.stringify(payload, null, 2);
+      if (Buffer.byteLength(text, "utf8") > MAX_RESULT_BYTES) {
+        const allEntries = payload.entries;
+        let low = 0;
+        let high = allEntries.length;
+        let bestText = "";
+        let bestEntries: ParsedLine[] = [];
+        while (low <= high) {
+          const count = Math.floor((low + high) / 2);
+          const candidateEntries = count > 0 ? allEntries.slice(-count) : [];
+          payload.entries = candidateEntries;
+          payload.returned = candidateEntries.length;
+          payload.complete = false;
+          payload.truncated = true;
+          const candidateText = JSON.stringify(payload, null, 2);
+          if (Buffer.byteLength(candidateText, "utf8") <= MAX_RESULT_BYTES) {
+            bestText = candidateText;
+            bestEntries = candidateEntries;
+            low = count + 1;
+          } else {
+            high = count - 1;
+          }
+        }
+        payload.entries = bestEntries;
+        payload.returned = bestEntries.length;
+        text = bestText || JSON.stringify(payload, null, 2);
+      }
+      return { content: [{ type: "text" as const, text }] };
     },
   };
 }

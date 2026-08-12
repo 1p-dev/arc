@@ -328,6 +328,15 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
     },
     logging: {
       shouldLogVerbose: vi.fn(() => false),
+      readRecentLines: vi.fn(async () => ({
+        available: false,
+        lines: [],
+        scannedBytes: 0,
+        filesScanned: 0,
+        candidateFiles: 0,
+        scanTruncated: false,
+        readErrors: 0,
+      })),
       getChildLogger: vi.fn(() => ({
         info: vi.fn(),
         warn: vi.fn(),

@@ -49,7 +49,7 @@ debug_job_trace(jobId: "abc123", includeTokenAnalysis: true, includeSystemPrompt
 
 ### logs_query
 
-Read structured plugin log lines from journald. Every line emitted by the orchestrator, the health-check RPC, the coordinator runtime, and task-recovery paths carries tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) so you can pinpoint exactly what the platform decided and when -- without grepping by hand on the host.
+Read structured EasyClaw log lines from the gateway's active log source. Lines emitted by the orchestrator, the health-check RPC, the coordinator runtime, and task-recovery paths carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) so you can pinpoint exactly what the platform decided and when -- without grepping by hand on the host. Time and level queries also include ordinary untagged gateway records.
 
 ```
 logs_query(job: "474d0ec4")                                       -- everything about one job in the last hour
@@ -60,7 +60,7 @@ logs_query(task: "f1e85b54", since: "2h")                         -- everything 
 logs_query(evt: "resume-dispatched", since: "1d", limit: 50)      -- every coordinator resume in the last day
 ```
 
-Bare-metal hosts (mai, host.example.com) only -- containerised deploys log to stdout, where logs_query has no source to read.
+The tool reads the same rolling EasyClaw JSONL log as `/debug/logs`, so the query behaves consistently on systemd and container deployments.
 
 ### worker_list / worker_status
 

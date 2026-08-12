@@ -500,7 +500,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // plan, build version) -- the "where did this happen" half of a bug report.
   api.registerTool((_ctx: any) => createEnvInfoTool());
   api.registerTool((_ctx: any) => createDebugJobTraceTool());
-  api.registerTool((_ctx: any) => createLogsQueryTool());
+  api.registerTool((_ctx: any) =>
+    createLogsQueryTool({ readRecentLines: api.runtime.logging.readRecentLines }),
+  );
 
   // CLI mirror: run a command / tail a file, stream output into the session
   // live. Scoped to active agents via TOOLS_ANY_ACTIVE (not sandbox/passthrough).

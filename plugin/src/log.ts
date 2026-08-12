@@ -1,5 +1,5 @@
 // Structured tagged logger for the plugin. Wraps PluginLogger so every line
-// emitted by orchestration/coordination/health-check code lands in journald
+// emitted by orchestration/coordination/health-check code reaches the gateway log stream
 // with a stable `key=value` shape that's grep-friendly and machine-parseable.
 //
 // Output shape:
@@ -7,19 +7,18 @@
 //
 // Why this shape:
 //   - One bracketed component prefix mirrors the existing `[plugins]`,
-//     `[gateway]`, `[orch]`-style convention already in journald.
+//     `[gateway]`, `[orch]`-style gateway log convention.
 //   - key=value pairs are easy to grep (`grep ' job=474d0ec4'`), easy to
 //     parse with awk/jq-after-split, and don't drown the line when fields
 //     are missing.
 //   - UUIDs are truncated to 8 chars so they fit on one screen line.
-//     `logs_query` resolves prefix matches back to full ids via the DB if
-//     it ever needs full UUIDs in output.
+//     `logs_query` accepts either full ids or their emitted prefixes as filters.
 //
 // Dedup:
 //   Each tick the orchestrator may detect the same condition for the same
 //   job. `logDedup` keys on (component, evt, job, sig) and only emits a
 //   line when the key changes or hasn't been logged in `repeatAfterMs`.
-//   This stops the every-30s "idle coordinator" spam that filled journald
+//   This stops the every-30s "idle coordinator" log spam
 //   for hours in job 474d0ec4.
 
 import type { PluginLogger } from "openclaw/plugin-sdk";
@@ -119,8 +118,8 @@ export function getTaggedLogger(component: string): TaggedLogger {
 
 /**
  * Build a TaggedLogger bound to a component name. The underlying PluginLogger
- * is the same one EasyClaw passes to plugins; journald sees the same
- * provenance, just with structured content.
+ * is the same one EasyClaw passes to plugins; every configured log sink sees
+ * the same provenance, just with structured content.
  */
 export function createTaggedLogger(base: PluginLogger, component: string): TaggedLogger {
   const dedupCache = new Map<string, number>();

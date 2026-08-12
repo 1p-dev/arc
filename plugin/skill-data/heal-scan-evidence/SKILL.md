@@ -47,9 +47,9 @@ logs_query(component: "orch", evt: "stale-active-run", since: "1d")
 logs_query(component: "orch", level: "warn", since: "6h")
 ```
 
-`logs_query` carries tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`). Bare-metal hosts only — containerised deploys log to stdout and `logs_query` has no source.
+`logs_query` reads the same rolling EasyClaw JSONL log as `/debug/logs` on every deployment type. Time and level queries include ordinary gateway records; plugin records also carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) for precise filtering.
 
-**Raw process logs (when `logs_query` is not available):**
+**Raw process logs (for unstructured or companion-service output):**
 
 The exact command depends on how this instance is deployed. Find the gateway and Fold process logs through the runtime's journald unit, container stdout or log files under `/var/log`. Look for:
 

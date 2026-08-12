@@ -1,0 +1,131 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resetLogger, setLoggerOverride } from "./logger.js";
+import { readRecentLogLines } from "./recent-log-lines.js";
+
+function serializeLogLine(time: string, message: string, subsystem = "plugins"): string {
+  return JSON.stringify({
+    0: message,
+    time,
+    _meta: {
+      logLevelName: "INFO",
+      name: JSON.stringify({ subsystem }),
+    },
+  });
+}
+
+function writeLog(file: string, lines: string[]): void {
+  fs.writeFileSync(file, `${lines.join("\n")}\n`, "utf8");
+}
+
+describe("readRecentLogLines", () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-recent-logs-"));
+  });
+
+  afterEach(() => {
+    resetLogger();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("reads matching rolling files across midnight and filters by record time", async () => {
+    const previousFile = path.join(tempDir, "openclaw-2026-08-11.log");
+    const currentFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const beforeCutoff = serializeLogLine("2026-08-11T23:59:58.000Z", "before cutoff");
+    const beforeMidnight = serializeLogLine("2026-08-11T23:59:59.000Z", "before midnight");
+    const afterMidnight = serializeLogLine("2026-08-12T00:00:01.000Z", "after midnight", "gateway");
+    writeLog(previousFile, [beforeCutoff, "not json", beforeMidnight]);
+    writeLog(currentFile, [JSON.stringify({ 0: "missing time" }), afterMidnight]);
+    fs.utimesSync(previousFile, new Date(1_000), new Date(1_000));
+    fs.utimesSync(currentFile, new Date(2_000), new Date(2_000));
+    setLoggerOverride({ level: "info", file: currentFile });
+
+    const result = await readRecentLogLines({
+      sinceMs: Date.parse("2026-08-11T23:59:59.000Z"),
+    });
+
+    expect(result).toMatchObject({
+      available: true,
+      candidateFiles: 2,
+      filesScanned: 2,
+      scanTruncated: false,
+      readErrors: 0,
+    });
+    expect(result.lines).toEqual([
+      { time: "2026-08-11T23:59:59.000Z", line: beforeMidnight },
+      { time: "2026-08-12T00:00:01.000Z", line: afterMidnight },
+    ]);
+  });
+
+  it("uses record timestamps when the configured rolling filename has a stale date", async () => {
+    const staleActiveFile = path.join(tempDir, "openclaw-2020-01-01.log");
+    const otherRollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const otherLine = serializeLogLine("2026-08-12T10:00:00.000Z", "other file");
+    const activeLine = serializeLogLine("2026-08-12T10:01:00.000Z", "stale name, active file");
+    writeLog(otherRollingFile, [otherLine]);
+    writeLog(staleActiveFile, [activeLine]);
+    fs.utimesSync(otherRollingFile, new Date(1_000), new Date(1_000));
+    fs.utimesSync(staleActiveFile, new Date(2_000), new Date(2_000));
+    setLoggerOverride({ level: "info", file: staleActiveFile });
+
+    const result = await readRecentLogLines({
+      sinceMs: Date.parse("2026-08-12T09:59:00.000Z"),
+    });
+
+    expect(result.candidateFiles).toBe(2);
+    expect(result.lines).toEqual([
+      { time: "2026-08-12T10:00:00.000Z", line: otherLine },
+      { time: "2026-08-12T10:01:00.000Z", line: activeLine },
+    ]);
+  });
+
+  it("reads only the exact configured custom log path", async () => {
+    const customFile = path.join(tempDir, "gateway.log");
+    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const customLine = serializeLogLine("2026-08-12T10:00:00.000Z", "custom");
+    const rollingLine = serializeLogLine("2026-08-12T10:01:00.000Z", "rolling");
+    writeLog(customFile, [customLine]);
+    writeLog(rollingFile, [rollingLine]);
+    setLoggerOverride({ level: "info", file: customFile });
+
+    const result = await readRecentLogLines({ sinceMs: 0 });
+
+    expect(result.candidateFiles).toBe(1);
+    expect(result.filesScanned).toBe(1);
+    expect(result.lines).toEqual([{ time: "2026-08-12T10:00:00.000Z", line: customLine }]);
+  });
+
+  it("keeps the newest complete records within byte and line bounds", async () => {
+    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const oldLine = serializeLogLine("2026-08-12T10:00:00.000Z", "x".repeat(200));
+    const middleLine = serializeLogLine("2026-08-12T10:01:00.000Z", "middle");
+    const newestLine = serializeLogLine("2026-08-12T10:02:00.000Z", "newest");
+    writeLog(rollingFile, [oldLine, middleLine, newestLine]);
+    setLoggerOverride({ level: "info", file: rollingFile });
+
+    const maxBytes = Buffer.byteLength(`${middleLine}\n${newestLine}\n`, "utf8") + 1;
+    const result = await readRecentLogLines({ sinceMs: 0, maxBytes, maxLines: 1 });
+
+    expect(result.scannedBytes).toBeLessThanOrEqual(maxBytes);
+    expect(result.scanTruncated).toBe(true);
+    expect(result.lines).toEqual([{ time: "2026-08-12T10:02:00.000Z", line: newestLine }]);
+  });
+
+  it("reports an absent configured custom log as unavailable", async () => {
+    setLoggerOverride({ level: "info", file: path.join(tempDir, "missing.log") });
+
+    await expect(readRecentLogLines({ sinceMs: 0 })).resolves.toEqual({
+      available: false,
+      lines: [],
+      scannedBytes: 0,
+      filesScanned: 0,
+      candidateFiles: 0,
+      scanTruncated: false,
+      readErrors: 0,
+    });
+  });
+});

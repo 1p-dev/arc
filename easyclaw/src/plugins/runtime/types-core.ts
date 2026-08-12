@@ -88,6 +88,7 @@ export type PluginRuntimeCore = {
   };
   logging: {
     shouldLogVerbose: typeof import("../../globals.js").shouldLogVerbose;
+    readRecentLines: typeof import("../../logging/recent-log-lines.js").readRecentLogLines;
     getChildLogger: (
       bindings?: Record<string, unknown>,
       opts?: { level?: LogLevel },
