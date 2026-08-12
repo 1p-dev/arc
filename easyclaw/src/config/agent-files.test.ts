@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AGENTS_BACKUP_BASENAME, migrateAgentsListToFiles } from "./agent-files-migrate.js";
 import {
   AGENT_FILE_SCHEMA_VERSION,
   agentFilePath,
@@ -17,7 +18,6 @@ import {
   syncAgentEntryFilesBestEffort,
   writeAgentEntryFileIfChanged,
 } from "./agent-files.js";
-import { AGENTS_BACKUP_BASENAME, migrateAgentsListToFiles } from "./agent-files-migrate.js";
 import type { OpenClawConfig } from "./types.js";
 
 let tmpDir: string;
@@ -302,6 +302,35 @@ describe("migrateAgentsListToFiles", () => {
       "extra",
     ]);
     expect(fs.existsSync(agentFilePath("extra", env))).toBe(true);
+  });
+
+  it("only mode keeps the array when an entry has no valid agent file", async () => {
+    const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+    const configPath = path.join(tmpDir, "openclaw.json");
+    const legacyConfig = {
+      agents: {
+        list: [
+          { id: "main", default: true, name: "Main" },
+          { id: "Scout", name: "Legacy noncanonical id" },
+        ],
+      },
+    } as OpenClawConfig;
+    fs.writeFileSync(configPath, `${JSON.stringify(legacyConfig, null, 2)}\n`, "utf-8");
+
+    const result = await migrateAgentsListToFiles({
+      config: legacyConfig,
+      configPath,
+      env: onlyEnv,
+      logger: quiet,
+    });
+
+    expect(result?.prunedFromConfig).toBe(0);
+    expect(result?.divergence).toEqual(
+      expect.arrayContaining([expect.stringContaining("invalid-file:"), "missing-file: Scout"]),
+    );
+    const rawDoc = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    expect(rawDoc.agents.list).toEqual(legacyConfig.agents?.list);
+    expect(fs.existsSync(path.join(tmpDir, AGENTS_BACKUP_BASENAME))).toBe(false);
   });
 
   it("only mode prunes the array, keeps a standing backup, and is idempotent", async () => {

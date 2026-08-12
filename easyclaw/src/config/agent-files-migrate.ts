@@ -131,7 +131,11 @@ export async function migrateAgentsListToFiles(params: {
   let prunedFromConfig = 0;
   let rematerialized = 0;
   try {
-    if (mode === "only") {
+    if (mode === "only" && divergence.length > 0) {
+      logger.warn(
+        "agent-files-migration: keeping agents.list because file verification found divergence; fix the reported entries and retry",
+      );
+    } else if (mode === "only") {
       const rawDoc = readRawConfigDoc(params.configPath);
       const rawList = rawDoc?.agents?.list;
       if (rawDoc && Array.isArray(rawList) && rawList.length > 0) {
@@ -177,12 +181,16 @@ export async function migrateAgentsListToFiles(params: {
       }
     }
   } catch (err) {
-    logger.warn(`agent-files-migration: config ${mode === "only" ? "prune" : "rematerialize"} failed: ${String(err)}`);
+    logger.warn(
+      `agent-files-migration: config ${mode === "only" ? "prune" : "rematerialize"} failed: ${String(err)}`,
+    );
   }
 
   logger.info(
     `agent-files-migration: mode=${mode}, ${written} written, ${entries.length} config entries` +
-      (prunedFromConfig > 0 ? `, pruned ${prunedFromConfig} from openclaw.json (standing backup: ${AGENTS_BACKUP_BASENAME})` : "") +
+      (prunedFromConfig > 0
+        ? `, pruned ${prunedFromConfig} from openclaw.json (standing backup: ${AGENTS_BACKUP_BASENAME})`
+        : "") +
       (rematerialized > 0 ? `, rematerialized ${rematerialized} into openclaw.json` : "") +
       `, divergence: ${divergence.length > 0 ? divergence.join("; ") : "none"}`,
   );

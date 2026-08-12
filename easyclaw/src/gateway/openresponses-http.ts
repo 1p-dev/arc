@@ -408,6 +408,7 @@ async function runResponsesAgentCommand(params: {
       // HTTP API callers are authenticated operator clients for this gateway context.
       senderIsOwner: true,
       allowModelOverride: true,
+      allowPassthroughSession: true,
     },
     defaultRuntime,
     params.deps,

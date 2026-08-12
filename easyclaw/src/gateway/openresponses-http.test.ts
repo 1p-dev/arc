@@ -313,6 +313,13 @@ describe("OpenResponses HTTP API (e2e)", () => {
       );
       expect(resChannelHeader.status).toBe(200);
       const optsChannelHeader = (agentCommand.mock.calls[0] as unknown[] | undefined)?.[0];
+      expect((optsChannelHeader as { sessionKey?: string } | undefined)?.sessionKey ?? "").toMatch(
+        /^agent:passthrough:/,
+      );
+      expect(
+        (optsChannelHeader as { allowPassthroughSession?: boolean } | undefined)
+          ?.allowPassthroughSession,
+      ).toBe(true);
       expect((optsChannelHeader as { messageChannel?: string } | undefined)?.messageChannel).toBe(
         "webchat",
       );

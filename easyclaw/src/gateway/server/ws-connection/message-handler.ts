@@ -1146,8 +1146,14 @@ export function attachGatewayWsMessageHandler(params: {
         };
 
         clearHandshakeTimer();
-        const allowEphemeralSessionDelete =
-          isLocalClient &&
+        // These mutations belong to the gateway's own lifecycle, not to every
+        // client that happens to arrive over loopback. Bind them to the verified
+        // canonical Ed25519 device identity. `isLocalClient` is deliberately not
+        // used here: when loopback is configured as a trusted proxy, a genuine
+        // direct self-connection without forwarding headers is classified as
+        // unknown (fail-closed) and must not lose its cryptographic authority.
+        const allowGatewayRuntimeSessionMutation =
+          Boolean(device && isCanonicalGatewayDeviceId(device.id)) &&
           !hasBrowserOriginHeader &&
           connectParams.client.id === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT &&
           connectParams.client.mode === GATEWAY_CLIENT_MODES.BACKEND;
@@ -1161,11 +1167,12 @@ export function attachGatewayWsMessageHandler(params: {
           canvasCapability,
           canvasCapabilityExpiresAtMs,
           internal:
-            localRuntimeCapability || allowEphemeralSessionDelete
+            localRuntimeCapability || allowGatewayRuntimeSessionMutation
               ? {
                   ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
-                  ...(allowEphemeralSessionDelete ? { allowEphemeralSessionDelete: true } : {}),
-                  ...(allowEphemeralSessionDelete ? { allowAcpSessionCreate: true } : {}),
+                  ...(allowGatewayRuntimeSessionMutation
+                    ? { allowEphemeralSessionDelete: true, allowAcpSessionCreate: true }
+                    : {}),
                 }
               : undefined,
         };

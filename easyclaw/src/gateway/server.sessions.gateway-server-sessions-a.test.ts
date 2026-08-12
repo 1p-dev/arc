@@ -184,15 +184,21 @@ afterAll(async () => {
 });
 
 const openClient = async (opts?: Parameters<typeof connectOk>[1]) => await harness.openClient(opts);
-const openInternalClient = async () =>
-  await openClient({
+const openInternalClient = async () => {
+  const stateDir = process.env.OPENCLAW_STATE_DIR;
+  if (!stateDir) {
+    throw new Error("OPENCLAW_STATE_DIR is required by the gateway test harness");
+  }
+  return await openClient({
     client: {
       id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
       version: "test",
       platform: "node",
       mode: GATEWAY_CLIENT_MODES.BACKEND,
     },
+    deviceIdentityPath: path.join(stateDir, "identity", "device.json"),
   });
+};
 
 async function createSessionStoreDir() {
   const dir = path.join(sharedSessionStoreDir, `case-${sessionStoreCaseSeq++}`);

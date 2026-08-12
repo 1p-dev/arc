@@ -1,5 +1,6 @@
 import path from "node:path";
 import { describe, expect, test } from "vitest";
+import { writeConfigFile } from "../config/config.js";
 import {
   EASY_INTERNAL_NETWORK_DEVICE_NAME,
   resolveCanonicalGatewayDeviceIdentity,
@@ -9,7 +10,14 @@ import {
   listDevicePairing,
   updatePairedDeviceMetadata,
 } from "../infra/device-pairing.js";
-import { connectReq, createGatewaySuiteHarness, installGatewayTestHooks } from "./test-helpers.js";
+import { callGateway } from "./call.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
+import {
+  connectReq,
+  createGatewaySuiteHarness,
+  installGatewayTestHooks,
+  rpcReq,
+} from "./test-helpers.js";
 
 installGatewayTestHooks({ scope: "suite" });
 
@@ -78,6 +86,92 @@ describe("canonical gateway device startup", () => {
       expect(paired).toMatchObject({ displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME });
       expect(paired?.platform).toBeUndefined();
       expect(paired?.deviceFamily).toBeUndefined();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("authorizes ACP bootstrap when loopback is configured as a trusted proxy", async () => {
+    const token = "canonical-acp-bootstrap-test-token"; // secret-scan-ok -- fixed test credential
+    await writeConfigFile({
+      gateway: {
+        trustedProxies: ["127.0.0.1", "::1"],
+      },
+    });
+    const harness = await createGatewaySuiteHarness({
+      serverOptions: { auth: { mode: "token", token } },
+    });
+    const url = `ws://127.0.0.1:${harness.port}`;
+    const sessionKey = "agent:main:acp:trusted-proxy-bootstrap";
+
+    try {
+      const patched = await callGateway<{
+        ok: true;
+        key: string;
+        entry: { sessionId?: string; spawnedBy?: string; label?: string };
+      }>({
+        url,
+        token,
+        method: "sessions.patch",
+        params: {
+          key: sessionKey,
+          spawnedBy: "agent:main:main",
+          label: "trusted-proxy-bootstrap",
+        },
+      });
+      expect(patched).toMatchObject({
+        ok: true,
+        key: sessionKey,
+        entry: {
+          spawnedBy: "agent:main:main",
+          label: "trusted-proxy-bootstrap",
+        },
+      });
+      expect(patched.entry.sessionId).toEqual(expect.any(String));
+
+      const stateDir = process.env.OPENCLAW_STATE_DIR;
+      if (!stateDir) {
+        throw new Error("OPENCLAW_STATE_DIR is required by the gateway test harness");
+      }
+      const ordinaryWs = await harness.openWs();
+      try {
+        const connected = await connectReq(ordinaryWs, {
+          token,
+          client: {
+            id: GATEWAY_CLIENT_IDS.TEST,
+            version: "1.0.0",
+            platform: "test",
+            mode: GATEWAY_CLIENT_MODES.TEST,
+          },
+          role: "operator",
+          scopes: ["operator.admin"],
+          deviceIdentityPath: path.join(stateDir, "identity", "device.json"),
+        });
+        expect(connected.ok).toBe(true);
+
+        const denied = await rpcReq(ordinaryWs, "sessions.patch", {
+          key: "agent:main:acp:ordinary-client",
+          spawnedBy: "agent:main:main",
+        });
+        expect(denied.ok).toBe(false);
+        expect(denied.error?.message ?? "").toContain("unavailable ACP session");
+      } finally {
+        ordinaryWs.close();
+      }
+
+      await expect(
+        callGateway({
+          url,
+          token,
+          method: "sessions.delete",
+          params: {
+            key: sessionKey,
+            internalDeleteKind: "ephemeral",
+            deleteTranscript: true,
+            emitLifecycleHooks: false,
+          },
+        }),
+      ).resolves.toMatchObject({ ok: true });
     } finally {
       await harness.close();
     }

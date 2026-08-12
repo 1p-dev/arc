@@ -102,6 +102,15 @@ describe("registeredAgentIdsFromConfig", () => {
         agents: { list: [{ id: "Scout" }, { id: "sc out" }, { id: "researcher" }] },
       }),
     ).toEqual(["researcher"]);
+  });
+
+  it("keeps bootstrap main only for an absent or originally empty roster", () => {
     expect(registeredAgentIdsFromConfig({})).toEqual(["main"]);
+    expect(registeredAgentIdsFromConfig({ agents: { list: [] } })).toEqual(["main"]);
+    expect(
+      registeredAgentIdsFromConfig({
+        agents: { list: [{ id: "Scout" }, { id: "sc out" }] },
+      }),
+    ).toEqual([]);
   });
 });

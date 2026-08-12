@@ -400,6 +400,47 @@ describe("gateway agent handler", () => {
     }
   });
 
+  it("carries explicit passthrough admission into the command boundary", async () => {
+    const sessionKey = "agent:passthrough:auto-title:test";
+    mocks.resolveAgentIdFromSessionKey.mockReturnValue("passthrough");
+    mocks.listAgentIds.mockReturnValue(["main"]);
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: { agents: { list: [{ id: "main", default: true }] } },
+      storePath: "/tmp/sessions.json",
+      entry: { sessionId: "passthrough-session", updatedAt: Date.now() },
+      canonicalKey: sessionKey,
+    });
+    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.agentCommand.mockClear();
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "Title" }] });
+
+    try {
+      const respond = await invokeAgent({
+        message: "Generate a title",
+        agentId: "passthrough",
+        sessionKey,
+        routingScope: "auto-title",
+        idempotencyKey: "passthrough-auto-title",
+      });
+
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+        expect.objectContaining({
+          sessionKey,
+          allowPassthroughSession: true,
+        }),
+      );
+      expect(respond).not.toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({ message: expect.stringContaining("unknown agent id") }),
+      );
+    } finally {
+      mocks.resolveAgentIdFromSessionKey.mockReturnValue("main");
+      mocks.listAgentIds.mockReturnValue(["main"]);
+    }
+  });
+
   it("rejects oversized inline text before dispatch and persists only the typed warning", async () => {
     const rejectedText = "private".repeat(5_000);
     mockMainSessionEntry({ sessionId: "existing-session-id" });

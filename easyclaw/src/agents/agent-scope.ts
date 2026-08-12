@@ -64,10 +64,14 @@ function listCanonicalAgentEntries(cfg: OpenClawConfig): AgentEntry[] {
 }
 
 export function listAgentIds(cfg: OpenClawConfig): string[] {
-  const agents = listCanonicalAgentEntries(cfg);
-  if (agents.length === 0) {
+  const configuredList = cfg.agents?.list;
+  if (
+    configuredList === undefined ||
+    (Array.isArray(configuredList) && configuredList.length === 0)
+  ) {
     return [DEFAULT_AGENT_ID];
   }
+  const agents = listCanonicalAgentEntries(cfg);
   const seen = new Set<string>();
   const ids: string[] = [];
   for (const entry of agents) {
@@ -78,7 +82,7 @@ export function listAgentIds(cfg: OpenClawConfig): string[] {
     seen.add(id);
     ids.push(id);
   }
-  return ids.length > 0 ? ids : [DEFAULT_AGENT_ID];
+  return ids;
 }
 
 /**

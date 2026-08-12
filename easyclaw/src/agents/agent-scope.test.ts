@@ -51,6 +51,17 @@ describe("resolveAgentConfig", () => {
     expect(isRegisteredAgentId(cfg, "sc-out")).toBe(false);
   });
 
+  it("keeps bootstrap main only for an absent or originally empty roster", () => {
+    expect(listAgentIds({})).toEqual(["main"]);
+    expect(listAgentIds({ agents: { list: [] } })).toEqual(["main"]);
+
+    const malformed = {
+      agents: { list: [{ id: "Scout" }, { id: "sc out" }] },
+    } as OpenClawConfig;
+    expect(listAgentIds(malformed)).toEqual([]);
+    expect(isRegisteredAgentId(malformed, "main")).toBe(false);
+  });
+
   it("should return undefined when no agents config exists", () => {
     const cfg: OpenClawConfig = {};
     const result = resolveAgentConfig(cfg, "main");

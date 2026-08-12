@@ -651,7 +651,13 @@ export const agentHandlers: GatewayRequestHandlers = {
       // same by-sessionKey dispatch the durable session-input queue uses with
       // no agentId at all). Everything else keeps the strict check, including
       // harness ids without a session key.
+      const isRequestedPassthroughAgent =
+        agentId === FALLBACK_AGENT_ID &&
+        requestedSessionKeyRaw !== undefined &&
+        !isAcpSessionKey(requestedSessionKeyRaw) &&
+        resolveAgentIdFromSessionKey(requestedSessionKeyRaw) === FALLBACK_AGENT_ID;
       if (
+        !isRequestedPassthroughAgent &&
         !isAgentIdDerivedFromAcpSessionKey(
           agentId,
           requestedAcpSession?.canonicalKey,
@@ -1459,6 +1465,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         }),
         senderIsOwner,
         allowModelOverride,
+        allowPassthroughSession: runtimeAgentId === FALLBACK_AGENT_ID,
         // Agent RPC runs execute inside the gateway and must use its pinned
         // plugin tool registry, even if provider discovery ran more recently.
         allowGatewaySubagentBinding: true,
