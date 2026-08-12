@@ -1,6 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   isInsideDirectory,
+  readBrowserProcessSnapshot,
   reapOrphanedBrowserProcesses,
   selectOwnedBrowserProcesses,
   terminateOwnedBrowserProcesses,
@@ -55,6 +59,82 @@ describe("browser orphan ownership", () => {
     });
 
     expect(reap).toEqual([910, 911, 912]);
+  });
+
+  it("recognizes bundled Chrome Headless Shell without weakening directory ownership", () => {
+    const ownedDir = `${MANAGED}/headless-shell/user-data`;
+    const processes = [
+      proc(925, "/opt/chrome-headless-shell/chrome-headless-shell", `--user-data-dir=${ownedDir}`),
+      proc(
+        926,
+        "/opt/chrome-headless-shell/chrome-headless-shell",
+        "--user-data-dir=/tmp/personal-headless-shell",
+      ),
+    ];
+
+    const { reap, declined } = selectOwnedBrowserProcesses({
+      processes,
+      managedRoot: MANAGED,
+    });
+
+    expect(reap).toEqual([925]);
+    expect(declined).toEqual([
+      { pid: 926, reason: "user-data directory is outside Easy's browser root" },
+    ]);
+  });
+
+  it("inherits managed ownership through Chrome's live process tree", () => {
+    const ownedDir = `${MANAGED}/headless-shell/user-data`;
+    const externalDir = "/tmp/personal-headless-shell";
+    const processes: BrowserProcessEntry[] = [
+      {
+        pid: 930,
+        parentPid: 10,
+        cmdline: [
+          "/opt/chrome-headless-shell/chrome-headless-shell",
+          `--user-data-dir=${ownedDir}`,
+        ],
+      },
+      {
+        pid: 931,
+        parentPid: 930,
+        cmdline: ["/opt/chrome-headless-shell/chrome-headless-shell", "--type=zygote"],
+      },
+      {
+        pid: 932,
+        parentPid: 931,
+        cmdline: ["/opt/chrome-headless-shell/chrome-headless-shell", "--type=renderer"],
+      },
+      {
+        pid: 933,
+        parentPid: 930,
+        cmdline: ["/opt/chrome-headless-shell/chrome_crashpad_handler", "--monitor-self"],
+      },
+      {
+        pid: 940,
+        parentPid: 10,
+        cmdline: [
+          "/opt/chrome-headless-shell/chrome-headless-shell",
+          `--user-data-dir=${externalDir}`,
+        ],
+      },
+      {
+        pid: 941,
+        parentPid: 940,
+        cmdline: ["/opt/chrome-headless-shell/chrome-headless-shell", "--type=renderer"],
+      },
+    ];
+
+    const { reap, declined } = selectOwnedBrowserProcesses({
+      processes,
+      managedRoot: MANAGED,
+    });
+
+    expect(reap).toEqual([930, 931, 932, 933]);
+    expect(declined).toEqual([
+      { pid: 940, reason: "user-data directory is outside Easy's browser root" },
+      { pid: 941, reason: "user-data directory is outside Easy's browser root" },
+    ]);
   });
 
   it("does not use packed fallbacks for ordinary multi-argument argv", () => {
@@ -246,6 +326,46 @@ describe("managed directory containment", () => {
   });
 });
 
+describe("browser process inventory", () => {
+  it.skipIf(process.platform !== "linux")("reads RssAnon as private bytes", () => {
+    const procRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-proc-"));
+    const pidDir = path.join(procRoot, "321");
+    try {
+      fs.mkdirSync(pidDir);
+      fs.writeFileSync(
+        path.join(pidDir, "cmdline"),
+        `chromium\0--user-data-dir=${MANAGED}/default/user-data\0`,
+      );
+      fs.writeFileSync(path.join(pidDir, "status"), "Name:\tchromium\nRssAnon:\t1234 kB\n");
+
+      expect(readBrowserProcessSnapshot(procRoot)).toEqual({
+        available: true,
+        processes: [
+          {
+            pid: 321,
+            cmdline: ["chromium", `--user-data-dir=${MANAGED}/default/user-data`],
+            rssAnonBytes: 1234 * 1024,
+          },
+        ],
+      });
+    } finally {
+      fs.rmSync(procRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("distinguishes an unavailable process inventory from an empty one", () => {
+    const missingProcRoot = path.join(
+      os.tmpdir(),
+      `easy-missing-proc-${process.pid}-${Date.now()}`,
+    );
+
+    expect(readBrowserProcessSnapshot(missingProcRoot)).toEqual({
+      available: false,
+      processes: [],
+    });
+  });
+});
+
 describe("reaping", () => {
   it("escalates from SIGTERM to SIGKILL", async () => {
     const sent: Array<[number, string]> = [];
@@ -349,7 +469,7 @@ describe("reaping", () => {
       readProcesses: () => {
         scan += 1;
         return scan === 1
-          ? [ORPHANS[0]!]
+          ? [ORPHANS[0]]
           : [proc(900, "chrome", "--user-data-dir=/home/node/.config/google-chrome")];
       },
       killGraceMs: 0,

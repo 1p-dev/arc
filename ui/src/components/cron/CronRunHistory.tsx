@@ -74,10 +74,38 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highl
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const [renderedQuery, setRenderedQuery] = useState({ jobId, loadRuns, statusFilter });
   const highlightRef = useRef<HTMLDivElement | null>(null);
+  const requestGenerationRef = useRef(0);
+  const currentQueryRef = useRef({ jobId, loadRuns, statusFilter });
+  currentQueryRef.current = { jobId, loadRuns, statusFilter };
+
+  if (
+    renderedQuery.jobId !== jobId
+    || renderedQuery.loadRuns !== loadRuns
+    || renderedQuery.statusFilter !== statusFilter
+  ) {
+    setRenderedQuery({ jobId, loadRuns, statusFilter });
+    setEntries([]);
+    setTotal(0);
+    setHasMore(false);
+    setLoading(true);
+    setExpandedIdx(null);
+  }
 
   const fetchRuns = useCallback(
     async (offset = 0, append = false) => {
+      const requestGeneration = ++requestGenerationRef.current;
+      const requestJobId = jobId;
+      const requestLoadRuns = loadRuns;
+      const requestStatusFilter = statusFilter;
+      const isCurrentRequest = () => {
+        const currentQuery = currentQueryRef.current;
+        return requestGenerationRef.current === requestGeneration
+          && currentQuery.jobId === requestJobId
+          && currentQuery.loadRuns === requestLoadRuns
+          && currentQuery.statusFilter === requestStatusFilter;
+      };
       setLoading(true);
       try {
         const result = await loadRuns({
@@ -87,20 +115,24 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highl
           offset,
           status: statusFilter,
         });
+        if (!isCurrentRequest()) return;
         setEntries((prev) => (append ? [...prev, ...result.entries] : result.entries));
         setTotal(result.total);
         setHasMore(result.hasMore);
       } catch {
         // silent
       } finally {
-        setLoading(false);
+        if (isCurrentRequest()) setLoading(false);
       }
     },
     [jobId, loadRuns, statusFilter],
   );
 
   useEffect(() => {
-    fetchRuns();
+    void fetchRuns();
+    return () => {
+      requestGenerationRef.current += 1;
+    };
   }, [fetchRuns]);
 
   // Auto-expand + scroll to the deep-linked run. If it's past the loaded page,

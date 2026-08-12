@@ -8,7 +8,18 @@
 
 import { Link } from "react-router-dom";
 import { ExternalLink, Workflow } from "lucide-react";
+import { useMemo } from "react";
+import { useProject } from "@/contexts/ProjectContext";
 import { useFlows } from "@/hooks/useFlows";
+import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
+
+interface FlowTriggersSectionProps {
+  allProjects?: boolean;
+}
+
+function flowKey(flow: { workspaceId: string; name: string }): string {
+  return `${flow.workspaceId}::${flow.name}`;
+}
 
 function formatRelative(ms: number | undefined | null): string {
   if (!ms) return "—";
@@ -32,13 +43,25 @@ function formatRelative(ms: number | undefined | null): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-export default function FlowTriggersSection() {
+export default function FlowTriggersSection({ allProjects = false }: FlowTriggersSectionProps) {
   const { flows } = useFlows();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const {
+    membership: projectLinks,
+    ready: projectLinksReady,
+  } = useProjectLinksState("flow");
+  const selectedProjectScope = projectsEnabled && !allProjects;
+  const scopedFlows = useMemo(() => {
+    if (!selectedProjectScope) return flows;
+    if (!projectLinksReady || projectLinks === null) return [];
+    return flows.filter((flow) =>
+      isEntityInProject(projectLinks, flowKey(flow), selectedProjectId));
+  }, [flows, projectLinks, projectLinksReady, selectedProjectId, selectedProjectScope]);
 
   // Flatten: one row per ACTIVE cron trigger per flow. Disabled / draft
   // subs live on the Flows page; this panel is a discovery aid, not the
   // management surface, so we only surface what's actually firing.
-  const rows = flows.flatMap((f) =>
+  const rows = scopedFlows.flatMap((f) =>
     f.triggers
       .filter((t) => t.type === "cron" && t.state === "active")
       .map((t) => ({
@@ -67,7 +90,7 @@ export default function FlowTriggersSection() {
           </div>
         </div>
         <Link
-          to="/manage/flows/library"
+          to={allProjects ? "/manage/flows/library?scope=all" : "/manage/flows/library"}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-brand-icon/10 text-brand-icon text-[12px] font-semibold hover:bg-brand-icon/20 transition-colors"
         >
           Open library
@@ -94,6 +117,7 @@ export default function FlowTriggersSection() {
                 flow: r.flowName,
                 ws: r.workspaceId,
               });
+              if (allProjects) params.set("scope", "all");
               const href = `/manage/flows/library?${params.toString()}`;
               return (
                 <tr key={r.sub.subscriptionId} className="border-t border-border hover:bg-muted/40 transition-colors">

@@ -104,9 +104,10 @@ function formatDuration(startIso: string, endIso: string | null): string {
 
 export interface FlowRunsTableProps {
   onTotalChange?: (total: number) => void;
+  projectId?: string;
 }
 
-export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
+export default function FlowRunsTable({ onTotalChange, projectId }: FlowRunsTableProps) {
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { resetChat } = useSession();
@@ -119,9 +120,10 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
   // Stops a context-menu-dismissing click from also navigating to the run.
   const menuClosedAtRef = useRef(0);
 
-  useEffect(() => { setPage(0); }, [filter]);
+  useEffect(() => { setPage(0); }, [filter, projectId]);
 
   const { runs, total, loading, error, refresh } = useFlowRuns({
+    projectId,
     status: statusesForFilter(filter),
     limit: PAGE_SIZE,
     offset: page * PAGE_SIZE,

@@ -13,7 +13,7 @@ The Easy UI is a single-page web app. The global header holds project scope, sea
 
 ## Header and sidebar layout
 
-When projects are enabled, the global header shows the current project's avatar followed by a dark clipped-name and chevron control. The avatar opens the Dashboard; only the name control opens the project picker. Choosing there switches the active project and scopes the app's entity lists to that project; anything new you create inherits it. The provider menu always contains **Background services**. Its **Memory indexing** row links to `/manage/fold`; this is a live gauge, while the Fold page carries persisted per-item usage. The sidebar is grouped into top-level entries and a **Manage** expander with nested **System** and **Advanced** sections. Below the sidebar nav sits an **agent scope switcher** (choose "All agents" or one agent; it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and recent chats grouped by day. A chat row's **Hide** action removes it from the sidebar without deleting it; Search can reopen it, and the open chat's actions then offer **Unhide**.
+When projects are enabled, the global header shows the current project's avatar followed by a dark clipped-name and chevron control. The avatar opens the Dashboard; only the name control opens the project picker. Choosing there switches the active project and scopes the app's entity lists to that project; anything new you create inherits it. The provider menu always contains **Background services**. Its **Memory indexing** row links to `/manage/fold`; this is a live gauge, while the Fold page carries persisted per-item usage. The separate Resources gauge opens a read-only summary: Memory, CPU, Disk, Managed browsers and Top processes each link to that section of the Resources page, while its activity rows open the lists that own them. The sidebar is grouped into top-level entries and a **Manage** expander with nested **System** and **Advanced** sections. Below the sidebar nav sits an **agent scope switcher** (choose "All agents" or one agent; it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and recent chats grouped by day. A chat row's **Hide** action removes it from the sidebar without deleting it; Search can reopen it, and the open chat's actions then offer **Unhide**.
 
 ### Top level
 
@@ -22,7 +22,7 @@ When projects are enabled, the global header shows the current project's avatar 
 | **Dashboard** | `/dashboard` | Landing dashboard: active work, recent agents and quick actions. The live Agents figure opens the Active agents monitor. |
 | **New chat** | `/` or `/chat/*` | The main conversation surface. Chats with an agent (default is the main agent, **Agency**). Recent sessions appear in the sidebar below; clicking one reopens the conversation. |
 | **Agents** | `/agents` | Grid of every agent (default team + forged). Shows avatar, name, role, model, and recent-activity indicator. Click an agent to open their detail page (`/agents/:name`). |
-| **Automations** | `/automations` | Overview of active + recent automations. Expands to **Active** (`/automations`), **Flows** (`/manage/flows`), **Jobs** (`/jobs`), and **Scheduled** (`/cron`). Cards link into the specific run/flow/job. |
+| **Automations** | `/automations` | Overview of active + recent automations. Expands to **Active** (`/automations`), **Flows** (`/manage/flows`), **Jobs** (`/jobs`), and **Scheduled** (`/cron`). Each list starts with the selected project and puts an **All projects** switch at the right of its first submenu/action row; the icon, title and description sit immediately below. `scope=all` is the explicit global link form. Cards link into the specific run/flow/job. |
 
 ### Manage (expander)
 
@@ -41,14 +41,14 @@ System groups live operations, connections, platform capabilities and infrastruc
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Active agents** | `/manage/active-agents/by-project` | Live conversation cards grouped by project. Filter by project or agent, watch the latest reply move, open the exact chat, or stop the run without deleting the conversation. |
+| **Active agents** | `/manage/active-agents/by-project` | Live conversation cards for the selected project by default; its first row puts **All projects** and Refresh on the right, with the icon/title/description immediately below. `?scope=all` groups the global view by project. Filter by project or agent, watch the latest reply move, open the exact chat, or stop the run without deleting the conversation. |
 | **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |
 | **Webhooks** | `/manage/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
 | **Communications** | `/manage/messaging` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Vault** | `/manage/vault` | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Shows safe metadata, created/updated dates, access, status and deletion controls, never stored values. |
 | **Skills** | `/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
 | **Usage** | `/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
-| **Resources** | `/manage/system` | Live resource monitor — memory vs the machine's limit, CPU, disk per watched mount, pressure state (ok / elevated / high / critical), history graphs with restart/pressure markers, and the top processes by memory. Where to look when "is my machine overloaded?". |
+| **Resources** | `/manage/system` | Read-only live resource monitor — memory vs the machine's limit, CPU, disk per watched mount, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes by memory. Where to look when "is my machine overloaded?". |
 | **Engram** | `/manage/engram` | The Engram memory coordinator — Memory Space sleep status, run history and transcripts, scheduling, health checks and recovery. |
 | **Messages** | `/activity` | Cross-job message / activity feed. The operator's inbox for "operator" sentinel messages and agent-to-agent traffic. |
 | **Devices** | `/devices` | Paired devices — pair a new one or revoke access. |

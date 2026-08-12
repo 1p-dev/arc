@@ -9,10 +9,14 @@
 
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, Workflow } from "lucide-react";
+import AllProjectsSwitch from "@/components/AllProjectsSwitch";
+import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
+import { useProject } from "@/contexts/ProjectContext";
+import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import FlowRunsTable from "@/pages/flows/FlowRunsTable";
 import FlowLibraryTable from "@/pages/flows/FlowLibraryTable";
 import FlowProvidersTable from "@/pages/flows/FlowProvidersTable";
@@ -41,7 +45,8 @@ const FLOWS_ASSIST_DEF = defineAssist({
   },
   summary:
     "The Flows page: Flowdown automations -- a Library tab (what flows exist and are firing), a Runs tab " +
-    "(live + historical executions), and Providers/Configs tabs. Mostly a monitoring and library surface.",
+    "(live + historical executions), and shared Providers/Configs tabs. Library and Runs start with the " +
+    "selected project; their All projects switch broadens those views.",
   context:
     "To act on flows -- start one, inspect a run, manage triggers (list/pause/resume/fire) -- the " +
     "`flow-router` skill routes to the flow tools and the deeper flowdown skills. For the consumer " +
@@ -57,6 +62,10 @@ export default function FlowRuns() {
   useAssistDefinition(FLOWS_ASSIST_DEF, "page");
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
+  const { enabled: projectsEnabled, selectedProject, selectedProjectId } = useProject();
+  const { allProjects, setAllProjects } = useAllProjectsScope();
+  const effectiveProjectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
+  const scopeKey = effectiveProjectId ?? "__all-projects__";
   // Library is the default landing tab. /manage/flows/runs is the
   // explicit Runs view; /manage/flows or /manage/flows/library both
   // land on Library.
@@ -67,10 +76,19 @@ export default function FlowRuns() {
       : pathname.endsWith("/configs")
         ? "configs"
         : "library";
-  const [runTotal, setRunTotal] = useState(0);
-  const [flowCount, setFlowCount] = useState(0);
+  const [runCountSnapshot, setRunCountSnapshot] = useState({ scopeKey, count: 0 });
+  const [flowCountSnapshot, setFlowCountSnapshot] = useState({ scopeKey, count: 0 });
   const [providerCount, setProviderCount] = useState(0);
   const [configCount, setConfigCount] = useState(0);
+  const projectScopedTab = tab === "library" || tab === "runs";
+  const runTotal = runCountSnapshot.scopeKey === scopeKey ? runCountSnapshot.count : 0;
+  const flowCount = flowCountSnapshot.scopeKey === scopeKey ? flowCountSnapshot.count : 0;
+  const setRunTotal = useCallback((count: number) => {
+    setRunCountSnapshot({ scopeKey, count });
+  }, [scopeKey]);
+  const setFlowCount = useCallback((count: number) => {
+    setFlowCountSnapshot({ scopeKey, count });
+  }, [scopeKey]);
 
   usePageSubtitle(
     tab === "runs"
@@ -96,10 +114,33 @@ export default function FlowRuns() {
   }, [navigate, search]);
 
   return (
-    <PageShell maxWidth="full"
+    <PageShell
+      maxWidth="full"
       fullBleedHeader
+      pageHeader={
+        <PageHeader
+          icon={Workflow}
+          title="Flows"
+          description={tab === "providers"
+            ? "Manage flow providers shared across all projects."
+            : tab === "configs"
+              ? "Manage flow configuration shared across all projects."
+              : allProjects
+                ? "Browse and monitor flows across all projects."
+                : `Browse and monitor flows in ${selectedProject?.name ?? "the selected project"}.`}
+        />
+      }
       stickyHeader={
-        <ResponsiveTabHeader>
+        <ResponsiveTabHeader
+          role="navigation"
+          aria-label="Flow views"
+          persistentActions={projectsEnabled && projectScopedTab ? (
+            <AllProjectsSwitch
+              checked={allProjects}
+              onCheckedChange={setAllProjects}
+            />
+          ) : undefined}
+        >
           {TAB_ORDER.map((value) => {
             const isActive = tab === value;
             return (
@@ -125,8 +166,12 @@ export default function FlowRuns() {
           </p>
         </div>
       </div>
-      {tab === "library" && <FlowLibraryTable onCountChange={setFlowCount} />}
-      {tab === "runs" && <FlowRunsTable onTotalChange={setRunTotal} />}
+      {tab === "library" && (
+        <FlowLibraryTable allProjects={allProjects} onCountChange={setFlowCount} />
+      )}
+      {tab === "runs" && (
+        <FlowRunsTable projectId={effectiveProjectId} onTotalChange={setRunTotal} />
+      )}
       {tab === "providers" && <FlowProvidersTable onCountChange={setProviderCount} />}
       {tab === "configs" && <FlowConfigsTable onCountChange={setConfigCount} />}
     </PageShell>

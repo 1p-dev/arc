@@ -63,5 +63,42 @@ describe("cron listPage sort guards", () => {
     expect(page.jobs.map((job) => job.id)).toEqual(["project-job"]);
     expect(page.total).toBe(1);
     expect(page.hasMore).toBe(false);
+    expect(page.summary).toEqual({
+      total: 1,
+      enabledCount: 1,
+      runningCount: 0,
+      nextRunAtMs: Date.parse("2026-02-27T15:30:00.000Z"),
+    });
+  });
+
+  it("keeps the scope summary independent from result filters and pagination", async () => {
+    const state = createMockCronStateForJobs({
+      jobs: [
+        createBaseJob({ id: "enabled-job", name: "Enabled match" }),
+        createBaseJob({
+          id: "disabled-job",
+          name: "Disabled match",
+          enabled: false,
+          state: {},
+        }),
+        createBaseJob({ id: "other-job", name: "Other" }),
+      ],
+    });
+
+    const page = await listPage(state, {
+      ids: new Set(["enabled-job", "disabled-job"]),
+      query: "match",
+      enabled: "disabled",
+      limit: 1,
+    });
+
+    expect(page.jobs.map((job) => job.id)).toEqual(["disabled-job"]);
+    expect(page.total).toBe(1);
+    expect(page.summary).toEqual({
+      total: 2,
+      enabledCount: 1,
+      runningCount: 0,
+      nextRunAtMs: Date.parse("2026-02-27T15:30:00.000Z"),
+    });
   });
 });

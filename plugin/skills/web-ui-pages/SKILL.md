@@ -39,7 +39,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
 | `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `projects`, `advanced`. Projects adds or removes an ordinary agent from projects. There is no Chat tab -- an old `/agents/<name>/chat` link redirects to the chat surface; to open a chat with the agent use `/chat/<agentId>`. |
-| `/automations` | Automations hub | One overview of active + recent automations — jobs, flows, and scheduled tasks together. Each card links into the specific run/flow/job. When it's empty, the operator sets automations up by asking an agent. |
+| `/automations` | Automations hub | One overview of active + recent automations — jobs, flows, and scheduled tasks together — for the project selected in the global header. **All projects** sits on the right of the first submenu row, above the title, and adds `scope=all`; tabs preserve it. Each card links into the specific run/flow/job. |
+| `/automations?scope=all` | Automations hub: all projects | The global feed, with **All projects** selected in the first submenu row above the title. Add `&tab=active`, `completed` or `failed` to deep-link a feed tab. |
 | `/project` | Manage Project: Overview | Overview of the **currently selected** project: edit its name, description and avatar; review recent chats, metrics, and membership counts. A project groups its own agents, workspaces, memory systems, jobs, flows, scheduled tasks, contacts and chats, and the selected project scopes the whole app. No per-project URL and no all-projects list page: switch, pin, or create projects from the dark project-name selector in the header. The adjacent project avatar opens `/dashboard`. Feature-gated: only present when projects are enabled. |
 | `/project/agents` | Manage Project: Agents | Add or remove ordinary agents from the selected project. Adding one also brings its primary Memory Space and canonical Workspace. Required `main` and System agents remain locked. |
 | `/project/automations` | Manage Project: Automations Jobs | Search and bulk-move Jobs into the selected project. Jobs belong to one project at a time. |
@@ -51,7 +52,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/project/knowledge/workspaces` | Manage Project: Knowledge Workspaces | Connect standalone Workspaces to the selected project as `use` or `manage`. Agent-owned and Memory-Space-owned Workspaces follow their owner. |
 | `/project/knowledge/fold-sources` | Manage Project: Knowledge Fold Sources | Manage manually added standalone Fold sources for the selected project. |
 | `/project/advanced` | Manage Project: Advanced | Review the impact of deleting the selected project, choose a migration destination, and start the logged, confirmation-gated assistant deletion process. |
-| `/jobs` | Jobs list | Browse all jobs. Filters (All / Active / Completed / Archived) and search. |
+| `/jobs` | Jobs list | Browse jobs in the project selected in the global header. Filters, search and empty states use that scope. |
+| `/jobs?scope=all` | Jobs list: all projects | Browse every project's jobs with **All projects** selected on the right of the first submenu row above the title. Preserve `scope=all` when adding `view=active`, `completed`, `failed` or `archived`; global header activity links use `/jobs?view=active&scope=all`. |
 | `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
 | `/jobs/<jobId>/<tab>` | Job detail tab | Tab segment is one of `team` (default), `tasks`, `plan`, `files`, `messages`, `activity`. Lowercase path segments, not querystring. |
 | `/jobs/<jobId>/team/<taskId>` | Team tab deep link (by task) | Land on the Team tab with a worker session for `<taskId>` selected. The panel switches to the run that owns the task and picks the most recent session for it. Use this when you have a taskId and want "the session for this task". |
@@ -79,13 +81,15 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/manage/active-agents/by-project` | Active agents | Live agent conversations across all projects, grouped by the project that owns each chat. Filter by project, agent or sort order; open a chat or stop its active run without deleting it. |
+| `/manage/active-agents/by-project` | Active agents | Live agent conversations in the project selected in the global header. Filter by project, agent or sort order; open a chat or stop its active run without deleting it. |
+| `/manage/active-agents/by-project?scope=all` | Active agents: all projects | The grouped global live view with **All projects** selected in the first action row above the title. Preserve `agent` and `sort` query parameters when narrowing or sharing it. |
 | `/manage/active-agents/by-project/<projectId>` | Active agents in one project | The same live list narrowed to one exact project. Add `?agent=<agentId>` to narrow to one active agent, and `?sort=oldest` for longest-running first. Use a real project ID, not its name. |
-| `/manage/flows` | Flows | Live + historical Flowdown runs. Search, filter, paginate. |
-| `/manage/flows/library` | Flow library | Saved Flowdown artifacts. |
-| `/manage/flows/runs` | Flow runs | Run history view. |
-| `/manage/flows/providers` | Flow providers | Provider configuration for flows. |
-| `/manage/flows/configs` | Flow configs | Per-flow config. |
+| `/manage/flows` | Flows | Flow library for the project selected in the global header. **All projects** on the right of the first submenu row broadens project-aware Library and Runs data; the title renders below. |
+| `/manage/flows?scope=all` | Flows: all projects | Global Flow library with **All projects** selected; the query is preserved through tabs and provider deep links. |
+| `/manage/flows/library` | Flow library | Saved Flowdown artifacts in the selected project. |
+| `/manage/flows/runs` | Flow runs | Run history for the selected project. Add `?scope=all` for global history. |
+| `/manage/flows/providers` | Flow providers | Shared instance-level provider configuration for flows; this tab says it is shared and has no project switch. |
+| `/manage/flows/configs` | Flow configs | Shared instance-level flow and provider config files; this tab says it is shared and has no project switch. |
 | `/manage/flows/<runId>` | Flow run detail | Live visualiser + run metadata, inputs, result, event log. |
 | `/manage/memories` | Memories | Saved long-term memories — browse, edit, delete. |
 | `/manage/memories/<slug>` | Memory Space | Opens one Space on its Readme tab. Its tabs are Readme, Read, Write, Files, Fold, Access, Sleep and, when enabled, Projects. Prefer this route when you know which Space the operator wants. |
@@ -103,11 +107,17 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/vault/<itemId>/overview` | Vault item: Overview alias | Accepted explicit form of the same Overview surface. Prefer the shorter canonical route when creating a link. |
 | `/manage/vault/<itemId>/requests` | Vault item: Requests | Pending decisions for one item. Add `?request=<id>` to highlight one request. |
 | `/manage/vault/<itemId>/activity` | Vault item: Activity | Sharing history and redacted audit records for one item. |
-| `/manage/system` | Resources | Live resource monitor — memory used vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with event markers, and the top processes by memory. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
+| `/manage/system` | Resources | Read-only live resource monitor — memory used vs the machine's limit, CPU, disk, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
+| `/manage/system#memory` | Resources: Memory | Live working-set memory against the machine limit and its history graph. |
+| `/manage/system#cpu` | Resources: CPU | Live CPU use, its effective core allowance, usage history and throttling history. |
+| `/manage/system#disk` | Resources: Disk | Watched mounts, free space, pressure and the current breakdown of what is taking the space. |
+| `/manage/system#browser-processes` | Resources: Browser processes | Easy-owned browser sessions and processes, their combined private memory, current idle/activity state and recent automatic releases. |
+| `/manage/system#top-processes` | Resources: Top processes | The largest individual processes by current RSS. This ranking is not a safe process-memory total. |
 | `/manage/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
 | `/manage/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
 | `/manage/engram/settings` | Engram Settings | Concurrency, schedules, health checks, capacity pauses, per-Memory-Space thresholds and operator-only safety recovery. |
-| `/cron` | Scheduled Jobs | Ordinary scheduled jobs plus short current-chat timers. Create, edit, run now or delete ordinary jobs; timer rows show callback progress and are not editable or cloneable here. |
+| `/cron` | Scheduled Jobs | Scheduled jobs, timers, run history and read-only flow triggers in the project selected in the global header. Create, edit, run now or delete ordinary jobs; timer rows show callback progress and are not editable or cloneable here. |
+| `/cron?scope=all` | Scheduled Jobs: all projects | The global list and history with **All projects** selected in the first action row above the title; flow-trigger links preserve the same scope. |
 | `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
 | `/cron/<jobId>/<runTs>` | Scheduled job run | Links straight to one specific past run of that job. |
 
@@ -156,8 +166,9 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from the `memory_system_list` tool, not the title) · its Fold tab `/manage/memories/<slug>/fold`
 - **Fold** — `/manage/fold` · one canonical Fold item `/manage/fold?project=<canonical-id>` using an ID from the `fold_status` tool
+- **Resources** — `/manage/system` · Memory `/manage/system#memory` · CPU `/manage/system#cpu` · Disk `/manage/system#disk` · Browser processes `/manage/system#browser-processes` · Top processes `/manage/system#top-processes`
 - **Project** — Agents `/project/agents` · Automations `/project/automations` · Knowledge `/project/knowledge` (Memory Spaces), `/project/knowledge/workspaces`, `/project/knowledge/fold-sources`
-- **Active conversations**: `/manage/active-agents/by-project` · one project `/manage/active-agents/by-project/<projectId>` · one agent add `?agent=<agentId>`
+- **Active conversations**: selected project `/manage/active-agents/by-project` · all projects `/manage/active-agents/by-project?scope=all` · one exact project `/manage/active-agents/by-project/<projectId>` · one agent add `?agent=<agentId>`
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments)
 - **Search scoped** — `/search?scope=sessions&pinned=1`

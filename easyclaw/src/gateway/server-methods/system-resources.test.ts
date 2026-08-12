@@ -1,0 +1,49 @@
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { __testing as browserResourceTesting } from "../../browser/resource-diagnostics.js";
+import { CONFIG_DIR } from "../../utils.js";
+import { systemResourcesHandlers } from "./system-resources.js";
+
+afterEach(() => {
+  browserResourceTesting.setDepsForTest(null);
+});
+
+describe("system.resources.status browser diagnostics", () => {
+  it("returns the shared safe managed-process aggregate", async () => {
+    const userDataDir = path.join(CONFIG_DIR, "browser", "rpc", "user-data");
+    browserResourceTesting.setDepsForTest({
+      listChromeMcpSessions: (() => []) as never,
+      listRecentBrowserSessionReleases: (() => []) as never,
+      loadConfig: (() => ({ browser: {} })) as never,
+      readBrowserProcessSnapshot: (() => ({
+        available: true,
+        processes: [
+          {
+            pid: 301,
+            cmdline: ["chromium", `--user-data-dir=${userDataDir}`],
+            rssAnonBytes: 7 * 1024 ** 2,
+          },
+        ],
+      })) as never,
+    });
+    let payload: Record<string, unknown> | undefined;
+
+    await systemResourcesHandlers["system.resources.status"]({
+      params: {},
+      context: { chatAbortControllers: new Map() },
+      respond: (ok: boolean, result?: unknown) => {
+        expect(ok).toBe(true);
+        payload = result as Record<string, unknown>;
+      },
+    } as never);
+
+    expect(payload?.browser).toMatchObject({
+      sessions: [],
+      recentReleases: [],
+      processes: { available: true, count: 1, privateBytes: 7 * 1024 ** 2, measuredCount: 1 },
+    });
+    const wire = JSON.stringify(payload?.browser);
+    expect(wire).not.toContain("userDataDir");
+    expect(wire).not.toContain(userDataDir);
+  });
+});

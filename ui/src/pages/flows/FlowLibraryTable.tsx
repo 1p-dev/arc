@@ -22,7 +22,7 @@ import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMe
 import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
-import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
 import { reconcileProjectEntities } from "@/monitors/projects";
 import type { FlowShape } from "@flowdown/types.js";
 import {
@@ -113,14 +113,16 @@ function workspaceFolderHref(workspaceId: string, flowPath: string): string {
   return `/workspaces/${encodeURIComponent(workspaceId)}${params}`;
 }
 
-function providerHref(workspaceId: string, value: string): string {
+function providerHref(workspaceId: string, value: string, allProjects: boolean): string {
   const params = new URLSearchParams({ ws: workspaceId, provider: value });
+  if (allProjects) params.set("scope", "all");
   return `/manage/flows/providers?${params.toString()}`;
 }
 
 function triggerProviderLink(
   trigger: FlowTriggerSummary,
   workspaceId: string,
+  allProjects: boolean,
 ): { label: string; href: string; title: string } | null {
   const raw = trigger.declaration;
   const filter = isRecord(raw.filter) ? raw.filter : {};
@@ -137,7 +139,7 @@ function triggerProviderLink(
   if (explicit) {
     return {
       label: explicit,
-      href: providerHref(workspaceId, explicit),
+      href: providerHref(workspaceId, explicit, allProjects),
       title: `Open provider ${explicit}`,
     };
   }
@@ -152,7 +154,7 @@ function triggerProviderLink(
   if (eventType) {
     return {
       label: eventType,
-      href: providerHref(workspaceId, eventType),
+      href: providerHref(workspaceId, eventType, allProjects),
       title: `Find providers that emit ${eventType}`,
     };
   }
@@ -179,9 +181,13 @@ function flowKey(f: FlowSummary): string {
 
 export interface FlowLibraryTableProps {
   onCountChange?: (count: number) => void;
+  allProjects?: boolean;
 }
 
-export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
+export default function FlowLibraryTable({
+  onCountChange,
+  allProjects = false,
+}: FlowLibraryTableProps) {
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { resetChat } = useSession();
@@ -189,7 +195,10 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
 
   const { flows, loading, error, refresh } = useFlows();
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const projectLinks = useProjectLinks("flow");
+  const {
+    membership: projectLinks,
+    ready: projectLinksReady,
+  } = useProjectLinksState("flow");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
@@ -204,12 +213,15 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   const isDisabledFlow = (f: FlowSummary) =>
     f.triggers.length > 0 && !f.triggers.some((t) => t.state === "active");
 
-  const projectFlows = useMemo(
-    () => projectsEnabled
-      ? flows.filter((flow) => isEntityInProject(projectLinks, flowKey(flow), selectedProjectId))
-      : flows,
-    [flows, projectLinks, projectsEnabled, selectedProjectId],
-  );
+  const selectedProjectScope = projectsEnabled && !allProjects;
+  const projectScopeAuthoritative = !selectedProjectScope
+    || (projectLinksReady && projectLinks !== null);
+  const projectFlows = useMemo(() => {
+    if (!selectedProjectScope) return flows;
+    if (!projectLinksReady || projectLinks === null) return [];
+    return flows.filter((flow) =>
+      isEntityInProject(projectLinks, flowKey(flow), selectedProjectId));
+  }, [flows, projectLinks, projectLinksReady, selectedProjectId, selectedProjectScope]);
 
   const searchFiltered = useMemo(() => {
     if (!query) return projectFlows;
@@ -284,12 +296,12 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   // per mount so the user can still collapse it afterwards.
   useEffect(() => {
     if (deepLinkedOnce.current) return;
-    if (flows.length === 0) return;
+    if (!projectScopeAuthoritative || projectFlows.length === 0) return;
     const flowParam = searchParams.get("flow");
     const wsParam = searchParams.get("ws");
     if (!flowParam || !wsParam) return;
     const key = `${wsParam}::${flowParam}`;
-    if (!flows.some((f) => flowKey(f) === key)) return;
+    if (!projectFlows.some((f) => flowKey(f) === key)) return;
     deepLinkedOnce.current = true;
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -302,7 +314,7 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
         .querySelector(`[data-flow-row="${CSS.escape(key)}"]`)
         ?.scrollIntoView({ behavior: "smooth", block: "center" });
     });
-  }, [flows, searchParams]);
+  }, [projectFlows, projectScopeAuthoritative, searchParams]);
 
   const markBusy = useCallback((id: string, busy: boolean) => {
     setBusyIds((prev) => {
@@ -339,14 +351,54 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
 
   const onKillAll = useCallback(async () => {
     setKillConfirm(false);
-    const res = await killAllTriggers(gw);
-    if (res.ok) {
-      toast.success(`Disabled ${res.disabled ?? 0} trigger${res.disabled === 1 ? "" : "s"}`);
-      void refresh();
-    } else {
-      toast.error(res.error ?? "Kill-all failed");
+    if (!projectsEnabled || allProjects) {
+      const res = await killAllTriggers(gw);
+      if (res.ok) {
+        toast.success(`Disabled ${res.disabled ?? 0} trigger${res.disabled === 1 ? "" : "s"}`);
+        void refresh();
+      } else {
+        toast.error(res.error ?? "Failed to disable triggers", { duration: Infinity });
+      }
+      return;
     }
-  }, [gw, refresh]);
+
+    if (!projectLinksReady || projectLinks === null) {
+      toast.error("Project membership is unavailable. Actions stay blocked until it loads.", {
+        duration: Infinity,
+      });
+      return;
+    }
+
+    const activeTriggerIds = projectFlows.flatMap((flow) =>
+      flow.triggers
+        .filter((trigger) => trigger.state === "active")
+        .map((trigger) => trigger.subscriptionId),
+    );
+    if (activeTriggerIds.length === 0) return;
+
+    setBusyIds((previous) => new Set([...previous, ...activeTriggerIds]));
+    const results = await Promise.all(
+      activeTriggerIds.map(async (id) => ({ id, result: await setTriggerState(gw, id, "disabled") })),
+    );
+    setBusyIds((previous) => {
+      const next = new Set(previous);
+      for (const id of activeTriggerIds) next.delete(id);
+      return next;
+    });
+
+    const failures = results.filter(({ result }) => !result.ok);
+    const disabled = results.length - failures.length;
+    if (failures.length === 0) {
+      toast.success(`Disabled ${disabled} trigger${disabled === 1 ? "" : "s"}`);
+    } else {
+      const firstError = failures.find(({ result }) => result.error)?.result.error;
+      toast.error(
+        `Disabled ${disabled} of ${results.length} triggers. ${failures.length} could not be disabled${firstError ? `: ${firstError}` : "."}`,
+        { duration: Infinity },
+      );
+    }
+    void refresh();
+  }, [allProjects, gw, projectFlows, projectLinks, projectLinksReady, projectsEnabled, refresh]);
 
   // Build the chat URL for a flow. `autoStart` adds `&autoStart=1` so
   // the chat auto-sends a "start the flow" message once the agent is
@@ -413,8 +465,8 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   // Bubble count up for the page title without mutating parent state during
   // render.
   useEffect(() => {
-    onCountChange?.(flows.length);
-  }, [flows.length, onCountChange]);
+    onCountChange?.(projectFlows.length);
+  }, [onCountChange, projectFlows.length]);
 
   const totalTriggers = projectFlows.reduce((n, f) => n + f.triggers.length, 0);
   const activeTriggers = projectFlows.reduce(
@@ -444,12 +496,18 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
         <button
           type="button"
           onClick={() => setKillConfirm(true)}
-          disabled={totalTriggers === 0}
-          title="Disable every trigger system-wide"
+          disabled={activeTriggers === 0 || !projectScopeAuthoritative}
+          title={selectedProjectScope
+            ? !projectScopeAuthoritative
+              ? projectLinksReady
+                ? "Project membership is unavailable"
+                : "Loading project membership"
+              : "Disable every active trigger in the selected project"
+            : "Disable every active trigger across all projects"}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-destructive text-destructive-foreground text-sm font-semibold hover:bg-destructive/90 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <ShieldAlert className="h-4 w-4" strokeWidth={2.25} />
-          Kill all
+          Disable all
         </button>
         <button
           type="button"
@@ -468,7 +526,19 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
         </div>
       )}
 
-      {!loading && filtered.length === 0 && (
+      {selectedProjectScope && !projectLinksReady && (
+        <div role="status" className="py-16 text-center text-sm text-muted-foreground">
+          Loading flows for this project…
+        </div>
+      )}
+
+      {selectedProjectScope && projectLinksReady && projectLinks === null && (
+        <div role="status" className="py-16 text-center text-sm text-muted-foreground">
+          Project membership is unavailable. Flow actions are blocked until it can be loaded.
+        </div>
+      )}
+
+      {projectScopeAuthoritative && !loading && filtered.length === 0 && (
         <div className="py-16 text-center text-sm text-muted-foreground">
           {query ? "No flows match your search." : "No flows defined in any workspace yet."}
         </div>
@@ -505,6 +575,7 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
                     onTestFire={onTestFire}
                     busyIds={busyIds}
                     latestBuild={latestBuilds.get(key)}
+                    allProjects={allProjects}
                   />
                 );
               })}
@@ -549,6 +620,7 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
                         onTestFire={onTestFire}
                         busyIds={busyIds}
                         latestBuild={latestBuilds.get(key)}
+                        allProjects={allProjects}
                       />
                     );
                   })}
@@ -562,12 +634,18 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
       <AlertDialog open={killConfirm} onOpenChange={setKillConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Disable every trigger?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {projectsEnabled && !allProjects
+                ? "Disable all triggers in this project?"
+                : "Disable all triggers?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              This will disable all {totalTriggers} trigger subscription
-              {totalTriggers === 1 ? "" : "s"} across every workspace.
-              Flow files are untouched; you can re-enable individual triggers
-              or restart the runtime to reload declared states.
+              This will disable {activeTriggers} active trigger subscription
+              {activeTriggers === 1 ? "" : "s"} {projectsEnabled && !allProjects
+                ? "in the selected project. Triggers in other projects stay active."
+                : "across all projects."}{" "}
+              Flow files are untouched; you can re-enable individual triggers or restart the
+              runtime to reload declared states.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -600,6 +678,7 @@ interface FlowRowProps {
   onTestFire: (t: FlowTriggerSummary) => void | Promise<void>;
   busyIds: Set<string>;
   latestBuild?: FlowBuildSummary;
+  allProjects: boolean;
 }
 
 function FlowRow({
@@ -613,6 +692,7 @@ function FlowRow({
   onTestFire,
   busyIds,
   latestBuild,
+  allProjects,
 }: FlowRowProps) {
   const [tab, setTab] = useState<"details" | "projects">("details");
   const hasDownstream = flow.steps.some(
@@ -776,6 +856,7 @@ function FlowRow({
                       onToggleTrigger={onToggleTrigger}
                       onTestFire={onTestFire}
                       shape={flow.shape}
+                      allProjects={allProjects}
                     />
                   )}
                   {latestBuild && (
@@ -928,6 +1009,7 @@ function TriggersBlock({
   onToggleTrigger,
   onTestFire,
   shape,
+  allProjects,
 }: {
   workspaceId: string;
   triggers: FlowTriggerSummary[];
@@ -935,6 +1017,7 @@ function TriggersBlock({
   onToggleTrigger: (t: FlowTriggerSummary) => void | Promise<void>;
   onTestFire: (t: FlowTriggerSummary) => void | Promise<void>;
   shape: FlowShape;
+  allProjects: boolean;
 }) {
   // llm-stepped flows can't be fired from a trigger -- they need a driver
   // session to run flow_step against, which a cron/event handler doesn't
@@ -947,7 +1030,7 @@ function TriggersBlock({
         {triggers.map((t) => {
           const busy = busyIds.has(t.subscriptionId);
           const active = t.state === "active";
-          const providerLink = triggerProviderLink(t, workspaceId);
+          const providerLink = triggerProviderLink(t, workspaceId, allProjects);
           return (
             <div
               key={t.subscriptionId}

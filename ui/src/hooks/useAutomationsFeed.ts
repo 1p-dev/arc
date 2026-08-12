@@ -46,6 +46,14 @@ interface SourceState {
 }
 const EMPTY_SOURCE: SourceState = { cards: [], offset: 0, hasMore: false };
 
+function preserveAllProjectsScope(card: AutomationCard, allProjects: boolean): AutomationCard {
+  // Job and flow cards land on standalone entity pages that load directly by
+  // id. Scheduled cards land back on CronJobs, whose run history follows the
+  // page's project scope, so an all-projects feed must carry that scope along.
+  if (!allProjects || card.kind !== "cron") return card;
+  return { ...card, href: `${card.href}?scope=all` };
+}
+
 // Per-tab JOB views. These are the UNION of server views whose rows match the
 // client bucket the cards land in, so a tab shows exactly what Overview buckets
 // the same way (no card that glows "active" on Overview goes missing on Active):
@@ -85,7 +93,12 @@ type Gw = ContextType<typeof GatewayContext>;
 async function fetchJobs(gw: Gw, views: JobView[], offset: number, projectId?: string): Promise<SourceState> {
   // Fetch each view at the same offset and merge -- one logical "jobs" page.
   const results = await Promise.all(views.map(async (view) => {
-    const res = await gw.request("job.list", { view, offset, limit: PAGE, projectId });
+    const res = await gw.request("job.list", {
+      view,
+      offset,
+      limit: PAGE,
+      ...(projectId ? { projectId } : {}),
+    });
     if (!res.ok || !res.payload) return { rows: [] as JobSummary[], total: 0 };
     const p = res.payload as { jobs?: JobSummary[]; total?: number };
     const rows = p.jobs ?? [];
@@ -103,7 +116,7 @@ async function fetchFlows(gw: Gw, tab: AutomationTab, offset: number, projectId?
     ...(order ? { order } : {}),
     offset,
     limit: PAGE,
-    projectId,
+    ...(projectId ? { projectId } : {}),
   });
   if (!res.ok || !res.payload) return { ...EMPTY_SOURCE, offset };
   const p = res.payload as { runs?: FlowRun[]; total?: number };
@@ -121,7 +134,7 @@ async function fetchCronRuns(gw: Gw, tab: AutomationTab, offset: number, project
     offset,
     limit: PAGE,
     ...(cfg.status ? { status: cfg.status } : {}),
-    projectId,
+    ...(projectId ? { projectId } : {}),
   });
   if (!res.ok || !res.payload) return { ...EMPTY_SOURCE, offset };
   const p = res.payload as { entries?: CronRunLogEntry[]; total?: number; hasMore?: boolean };
@@ -135,7 +148,11 @@ async function fetchCronRuns(gw: Gw, tab: AutomationTab, offset: number, project
 
 /** Currently-running cron jobs (pinned, not paged) + count of armed (enabled) jobs. */
 async function fetchRunningCron(gw: Gw, projectId?: string): Promise<{ running: AutomationCard[]; armed: number }> {
-  const res = await gw.request("cron.list", { includeDisabled: true, limit: 200, projectId });
+  const res = await gw.request("cron.list", {
+    includeDisabled: true,
+    limit: 200,
+    ...(projectId ? { projectId } : {}),
+  });
   if (!res.ok || !res.payload) return { running: [], armed: 0 };
   const payload = res.payload as { jobs?: CronJob[] } | CronJob[];
   const jobs = Array.isArray(payload) ? payload : payload.jobs ?? [];
@@ -153,10 +170,10 @@ export interface AutomationsFeed {
   armedCronCount: number;
 }
 
-export function useAutomationsFeed(tab: AutomationTab): AutomationsFeed {
+export function useAutomationsFeed(tab: AutomationTab, allProjects = false): AutomationsFeed {
   const gw = useContext(GatewayContext);
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const projectId = projectsEnabled ? selectedProjectId : undefined;
+  const projectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
   const scopeKey = `${tab}\u0000${projectId ?? ""}`;
   const [jobs, setJobs] = useState<SourceState>(EMPTY_SOURCE);
   const [flows, setFlows] = useState<SourceState>(EMPTY_SOURCE);
@@ -243,13 +260,13 @@ export function useAutomationsFeed(tab: AutomationTab): AutomationsFeed {
   const cards = useMemo(() => {
     const seen = new Set<string>();
     const merged: AutomationCard[] = [];
-    for (const c of [...pinned, ...jobs.cards, ...flows.cards, ...cronRuns.cards]) {
-      if (seen.has(c.id)) continue;
-      seen.add(c.id);
-      merged.push(c);
+    for (const sourceCard of [...pinned, ...jobs.cards, ...flows.cards, ...cronRuns.cards]) {
+      if (seen.has(sourceCard.id)) continue;
+      seen.add(sourceCard.id);
+      merged.push(preserveAllProjectsScope(sourceCard, allProjects));
     }
     return merged.sort(compareActiveOrder);
-  }, [pinned, jobs.cards, flows.cards, cronRuns.cards]);
+  }, [allProjects, pinned, jobs.cards, flows.cards, cronRuns.cards]);
 
   // Stable public loadMore: loadMore's identity changes every render (its deps
   // include the source state), which would otherwise tear down + rebuild the

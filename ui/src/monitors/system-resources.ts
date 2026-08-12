@@ -18,6 +18,28 @@ export interface ResourceProcess {
   ppid: number | null;
   name: string;
   rssBytes: number;
+  /** Present when the process belongs to a supervised command run. */
+  owner?: {
+    runId: string;
+    sessionKey: string;
+    command: string;
+  };
+}
+
+export interface GatewayMemory {
+  rssBytes: number;
+  heapTotalBytes: number;
+  heapUsedBytes: number;
+  externalBytes: number;
+  arrayBuffersBytes: number;
+  heapLimitBytes: number;
+  uptimeSeconds: number;
+}
+
+export interface RecentPressurePeak {
+  atMs: number;
+  state: "high" | "critical";
+  fraction: number | null;
 }
 
 export interface DiskMountSample {
@@ -83,6 +105,9 @@ export interface ResourceSnapshot {
     limitBytes: number | null;
     /** workingSetBytes / limitBytes in 0..1; null when there is no limit. */
     fraction: number | null;
+    /** Anonymous and reclaimable file-cache breakdown; optional on older gateways. */
+    anonBytes?: number | null;
+    fileBytes?: number | null;
   };
   cpu: {
     /** Whole-container CPU%, 0..100; null on the first sample / counter reset. */
@@ -97,10 +122,77 @@ export interface ResourceSnapshot {
   };
   /** Largest-RSS first, up to 8. */
   topProcesses: ResourceProcess[];
+  /** The gateway process's own runtime split; optional on older gateways. */
+  gateway?: GatewayMemory;
+  /** Retained high-water evidence after live pressure recovers. */
+  recentPressurePeak?: RecentPressurePeak;
   projectedMsToLimit: number | null;
   disk?: DiskSnapshot;
   diskSafeguard?: DiskSafeguardStatus;
   diskTestOverride?: DiskTestOverrideStatus;
+}
+
+export interface BrowserResourceStatus {
+  sessions: Array<{
+    profile: string;
+    transportPid: number | null;
+    ageMs: number;
+    idleMs: number;
+    ready: boolean;
+    activeCalls: number;
+    owned: boolean;
+  }>;
+  recentReleases: Array<{
+    atMs: number;
+    profile: string;
+    tier: 1 | 2;
+    note: string;
+  }>;
+  processes: {
+    /** False when the gateway could not inspect /proc; unknown is not zero. */
+    available: boolean;
+    /** Ownership-proved managed browser and transport processes. */
+    count: number | null;
+    /** Sum of RssAnon, only when every counted process was measurable. */
+    privateBytes: number | null;
+    measuredCount: number;
+  };
+}
+
+export interface ResourceGovernorStatus {
+  enabled: boolean;
+  mode: "dark" | "enforce";
+  posture: "normal" | "conserve" | "shed" | "halt";
+  pressureState: PressureState | null;
+  stale: boolean;
+  sinceMs: number | null;
+  restrictions: string[];
+  decisions: Record<string, number>;
+}
+
+export interface ExecReservationStatus {
+  reservationCount: number;
+  activeReservedBytes: number;
+  reservations: Array<{
+    reservationId: string;
+    reservedBytes: number;
+    createdAtMs: number;
+    ageMs: number;
+    state: "pending" | "running";
+    owner: {
+      agentId?: string;
+      sessionKey?: string;
+      runId?: string;
+      pid?: number;
+    };
+  }>;
+  reconciliation: {
+    checkedAtMs: number;
+    released: Array<{
+      reservationId: string;
+      reason: "settled" | "orphaned" | "invalid";
+    }>;
+  };
 }
 
 /** Payload of the `system.resources.status` RPC. */
@@ -114,6 +206,9 @@ export interface SystemResourcesStatusPayload {
   diskSafeguard?: DiskSafeguardStatus;
   diskTestOverride?: DiskTestOverrideStatus;
   safeMode?: SafeModeStatus;
+  browser?: BrowserResourceStatus;
+  governor?: ResourceGovernorStatus;
+  execReservations?: ExecReservationStatus;
 }
 
 /** OOM-aware boot state (#138 Phase 4). Canonical shape:
@@ -154,6 +249,12 @@ export interface SystemResourcesState {
   diskTestOverride: DiskTestOverrideStatus | null;
   /** OOM safe-mode / breaker state; null means unsupported (older gateway). */
   safeMode: SafeModeStatus | null;
+  /** Ownership-safe managed-browser inventory; null means unsupported. */
+  browser: BrowserResourceStatus | null;
+  /** Load-shedding posture; null means unsupported. */
+  governor: ResourceGovernorStatus | null;
+  /** Protected command-memory reservations; null means unsupported. */
+  execReservations: ExecReservationStatus | null;
   /** Sparkline ring, oldest to newest, capped at RECENT_RING_CAP. */
   recent: SystemResourcesRingPoint[];
   /** CLIENT clock (ms) of when this state last arrived (fetch or event).
@@ -307,6 +408,9 @@ export class SystemResourcesMonitor extends ResourceMonitor<SystemResourcesState
       diskSafeguard: payload.diskSafeguard ?? payload.snapshot?.diskSafeguard ?? null,
       diskTestOverride: payload.diskTestOverride ?? payload.snapshot?.diskTestOverride ?? null,
       safeMode: payload.safeMode ?? null,
+      browser: payload.browser ?? null,
+      governor: payload.governor ?? null,
+      execReservations: payload.execReservations ?? null,
       recent: appendRingPoint(this.data?.recent ?? [], payload.snapshot),
       lastReceivedAtMs: Date.now(),
     };

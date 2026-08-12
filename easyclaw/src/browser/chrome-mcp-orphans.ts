@@ -10,19 +10,28 @@ import path from "node:path";
  * ones with `driver === "existing-session"`, so that reaper has never touched
  * them: their Chromium is never cleaned up, at boot or otherwise (#273, #335).
  *
- * Ownership is decided strictly, by user-data directory. A process is ours only
- * when its data directory sits inside Easy's managed browser root, so a browser
- * the user launched themselves can never be selected. Parentage is deliberately
- * not used: once the MCP server dies its Chromium is reparented to init, which
- * is the orphan case this exists to clean up.
+ * Ownership starts with an exact user-data directory inside Easy's managed
+ * browser root. Browser subprocesses that omit the flag inherit ownership only
+ * through their live /proc parent chain in the same snapshot. A browser the user
+ * launched themselves can therefore never seed an owned tree.
  */
 
 export interface BrowserProcessEntry {
   pid: number;
+  /** Parent pid from /proc/<pid>/stat, used to prove ownership of browser children. */
+  parentPid?: number;
   /** argv from /proc/<pid>/cmdline. Some Snap launchers pack the command into one entry. */
   cmdline: string[];
   /** Linux /proc start time, used to distinguish a reused pid. */
   startTimeTicks?: string;
+  /** Anonymous resident memory from /proc/<pid>/status (RssAnon). */
+  rssAnonBytes?: number;
+}
+
+export interface BrowserProcessSnapshot {
+  /** False when this host cannot provide a trustworthy process inventory. */
+  available: boolean;
+  processes: BrowserProcessEntry[];
 }
 
 /** Chromium uses --user-data-dir; the MCP server takes --userDataDir. */
@@ -152,7 +161,7 @@ export function isInsideDirectory(root: string, candidate: string): boolean {
 }
 
 const BROWSER_EXECUTABLE_PATTERN =
-  /^(?:chrome|chrome-wrapper|chromium|chromium-browser|google-chrome|google-chrome-stable|brave|brave-browser|msedge|microsoft-edge)$/;
+  /^(?:chrome|chrome_crashpad_handler|chrome-headless-shell|chrome-wrapper|chromium|chromium-browser|google-chrome|google-chrome-stable|brave|brave-browser|msedge|microsoft-edge)$/;
 
 function extractPackedExecutable(command: string): string {
   const trimmed = command.trimStart();
@@ -193,8 +202,9 @@ function looksLikeBrowserProcess(cmdline: string[]): boolean {
 }
 
 /**
- * Select the processes safe to reap. Strict by design: no user-data directory,
- * or one outside the managed root, means not ours and therefore untouched.
+ * Select the processes safe to reap. Strict by design: ownership requires either
+ * an exact managed user-data directory or descent from such a browser process in
+ * this same inventory. An outside or unproved tree remains untouched.
  */
 export function selectOwnedBrowserProcesses(params: {
   processes: BrowserProcessEntry[];
@@ -219,40 +229,74 @@ export function selectOwnedBrowserProcesses(params: {
     ? new Set(Array.from(params.includeUserDataDirs, (dir) => path.resolve(dir)))
     : null;
   const selfPid = params.selfPid ?? process.pid;
-  const reap: number[] = [];
-  const declined: Array<{ pid: number; reason: string }> = [];
+  type Ownership = "owned" | "protected" | "foreign" | "out-of-scope" | "unknown";
+  const candidates = params.processes.filter(
+    (entry) => entry.pid !== selfPid && entry.pid > 1 && looksLikeBrowserProcess(entry.cmdline),
+  );
+  const byPid = new Map(candidates.map((entry) => [entry.pid, entry]));
+  const ownership = new Map<number, Ownership>();
 
-  for (const entry of params.processes) {
-    if (entry.pid === selfPid || entry.pid <= 1) {
-      continue;
-    }
-    if (!looksLikeBrowserProcess(entry.cmdline)) {
-      continue;
-    }
+  // Direct profile evidence is authoritative. Chrome subprocesses commonly
+  // omit --user-data-dir, so a second pass below inherits only from a proved
+  // browser ancestor in this same /proc snapshot.
+  for (const entry of candidates) {
     if (exclude.has(entry.pid)) {
-      declined.push({ pid: entry.pid, reason: "backs a live session" });
+      ownership.set(entry.pid, "protected");
       continue;
     }
     const userDataDir = extractBrowserUserDataDir(entry.cmdline);
     if (!userDataDir) {
-      declined.push({ pid: entry.pid, reason: "no user-data directory to prove ownership" });
+      ownership.set(entry.pid, "unknown");
       continue;
     }
     if (!isInsideDirectory(params.managedRoot, userDataDir)) {
+      ownership.set(entry.pid, "foreign");
+      continue;
+    }
+    const resolvedUserDataDir = path.resolve(userDataDir);
+    if (includeDirs && !includeDirs.has(resolvedUserDataDir)) {
+      ownership.set(entry.pid, "out-of-scope");
+      continue;
+    }
+    ownership.set(entry.pid, excludeDirs.has(resolvedUserDataDir) ? "protected" : "owned");
+  }
+
+  const resolveOwnership = (entry: BrowserProcessEntry, seen = new Set<number>()): Ownership => {
+    const direct = ownership.get(entry.pid) ?? "unknown";
+    if (direct !== "unknown") {
+      return direct;
+    }
+    if (seen.has(entry.pid) || !entry.parentPid) {
+      return "unknown";
+    }
+    seen.add(entry.pid);
+    const parent = byPid.get(entry.parentPid);
+    if (!parent) {
+      return "unknown";
+    }
+    const inherited = resolveOwnership(parent, seen);
+    if (inherited !== "unknown") {
+      ownership.set(entry.pid, inherited);
+    }
+    return inherited;
+  };
+
+  const reap: number[] = [];
+  const declined: Array<{ pid: number; reason: string }> = [];
+  for (const entry of candidates) {
+    const result = resolveOwnership(entry);
+    if (result === "owned") {
+      reap.push(entry.pid);
+    } else if (result === "protected") {
+      declined.push({ pid: entry.pid, reason: "backs a live session" });
+    } else if (result === "foreign") {
       declined.push({
         pid: entry.pid,
         reason: "user-data directory is outside Easy's browser root",
       });
-      continue;
+    } else if (result === "unknown") {
+      declined.push({ pid: entry.pid, reason: "no user-data directory to prove ownership" });
     }
-    if (includeDirs && !includeDirs.has(path.resolve(userDataDir))) {
-      continue;
-    }
-    if (excludeDirs.has(path.resolve(userDataDir))) {
-      declined.push({ pid: entry.pid, reason: "backs a live session" });
-      continue;
-    }
-    reap.push(entry.pid);
   }
 
   return { reap, declined };
@@ -261,21 +305,23 @@ export function selectOwnedBrowserProcesses(params: {
 function readBrowserProcessTableInternal(
   procRoot: string,
   options: { required: boolean },
-): BrowserProcessEntry[] {
+): BrowserProcessSnapshot {
   if (process.platform !== "linux") {
     if (options.required) {
       throw new Error("browser process inspection requires Linux /proc");
     }
-    return [];
+    return { available: false, processes: [] };
   }
   let names: string[];
   try {
     names = fs.readdirSync(procRoot);
   } catch (err) {
     if (options.required) {
-      throw new Error(`browser process inspection could not read ${procRoot}: ${String(err)}`);
+      throw new Error(`browser process inspection could not read ${procRoot}: ${String(err)}`, {
+        cause: err,
+      });
     }
-    return [];
+    return { available: false, processes: [] };
   }
   const out: BrowserProcessEntry[] = [];
   for (const name of names) {
@@ -287,6 +333,7 @@ function readBrowserProcessTableInternal(
       const raw = fs.readFileSync(path.join(procRoot, name, "cmdline"), "utf8");
       const cmdline = raw.split("\0").filter(Boolean);
       if (cmdline.length > 0) {
+        let parentPid: number | undefined;
         let startTimeTicks: string | undefined;
         try {
           const stat = fs.readFileSync(path.join(procRoot, name, "stat"), "utf8");
@@ -299,24 +346,52 @@ function readBrowserProcessTableInternal(
                   .split(/\s+/)
               : [];
           startTimeTicks = fieldsAfterCommand[19];
+          const parsedParentPid = Number.parseInt(fieldsAfterCommand[1] ?? "", 10);
+          if (Number.isSafeInteger(parsedParentPid) && parsedParentPid > 0) {
+            parentPid = parsedParentPid;
+          }
         } catch {
           // Command-line ownership is still useful when start-time metadata races away.
         }
-        out.push({ pid, cmdline, ...(startTimeTicks ? { startTimeTicks } : {}) });
+        let rssAnonBytes: number | undefined;
+        try {
+          const status = fs.readFileSync(path.join(procRoot, name, "status"), "utf8");
+          const rssAnonKiB = /^RssAnon:\s+(\d+)\s+kB\s*$/m.exec(status)?.[1];
+          if (rssAnonKiB) {
+            const parsedKiB = Number.parseInt(rssAnonKiB, 10);
+            const parsedBytes = parsedKiB * 1024;
+            if (Number.isSafeInteger(parsedBytes) && parsedBytes >= 0) {
+              rssAnonBytes = parsedBytes;
+            }
+          }
+        } catch {
+          // A raced or restricted status file leaves memory unknown, not zero.
+        }
+        out.push({
+          pid,
+          cmdline,
+          ...(parentPid !== undefined ? { parentPid } : {}),
+          ...(startTimeTicks ? { startTimeTicks } : {}),
+          ...(rssAnonBytes !== undefined ? { rssAnonBytes } : {}),
+        });
       }
     } catch {
       // The process exited between readdir and read, or is not ours to inspect.
     }
   }
-  return out;
+  return { available: true, processes: out };
 }
 
-export function readBrowserProcessTable(procRoot = "/proc"): BrowserProcessEntry[] {
+export function readBrowserProcessSnapshot(procRoot = "/proc"): BrowserProcessSnapshot {
   return readBrowserProcessTableInternal(procRoot, { required: false });
 }
 
+export function readBrowserProcessTable(procRoot = "/proc"): BrowserProcessEntry[] {
+  return readBrowserProcessSnapshot(procRoot).processes;
+}
+
 function readBrowserProcessTableRequired(procRoot = "/proc"): BrowserProcessEntry[] {
-  return readBrowserProcessTableInternal(procRoot, { required: true });
+  return readBrowserProcessTableInternal(procRoot, { required: true }).processes;
 }
 
 export interface ReapOrphanedBrowsersResult {

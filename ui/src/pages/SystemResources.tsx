@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cpu } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   Area,
   AreaChart,
@@ -24,6 +24,7 @@ import {
   displayProcessName,
   isStale,
   pressureTone,
+  type BrowserResourceStatus,
   type PressureState,
 } from "@/monitors/system-resources";
 
@@ -108,7 +109,7 @@ function Metric({
   return href ? (
     <Link
       to={href}
-      aria-label={ariaLabel ?? `Open ${label.toLowerCase()}`}
+      aria-label={ariaLabel}
       className="rounded-lg border border-border bg-card px-3 py-2.5 transition-colors hover:border-brand-icon/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {content}
@@ -142,7 +143,7 @@ function StatusPill({ tone, label }: { tone: StatusToneKey; label: string }) {
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${s.bg} ${s.text}`}
     >
-      <span className={`inline-block w-1.5 h-1.5 rounded-full ${s.dot}`} />
+      <span aria-hidden="true" className={`inline-block w-1.5 h-1.5 rounded-full ${s.dot}`} />
       {label}
     </span>
   );
@@ -193,10 +194,26 @@ function tooltipLabel(ts: number): string {
  *  array (never a fragment -- recharts matches direct children by type). */
 function eventLines(events: ResourceEventRow[]): JSX.Element[] {
   return events
-    .filter((e) => e.kind === "pressure" || e.kind === "boot" || e.kind === "disk-pressure")
+    .filter(
+      (e) =>
+        e.kind === "pressure" ||
+        e.kind === "boot" ||
+        e.kind === "disk-pressure" ||
+        e.kind === "browser-session-release" ||
+        e.kind === "browser-orphan-reap",
+    )
     .map((e) => {
       const to = String((e.detail as { to?: unknown } | null)?.to ?? "");
-      const label = e.kind === "boot" ? "boot" : e.kind === "disk-pressure" ? `disk ${to}` : to;
+      const label =
+        e.kind === "boot"
+          ? "boot"
+          : e.kind === "disk-pressure"
+            ? `disk ${to}`
+            : e.kind === "browser-session-release"
+              ? "browser released"
+              : e.kind === "browser-orphan-reap"
+                ? "browser cleanup"
+                : to;
       const serious = to === "high" || to === "critical";
       return (
         <ReferenceLine
@@ -224,6 +241,33 @@ function ChartEmpty({ children }: { children: React.ReactNode }) {
   );
 }
 
+const RESOURCE_SECTION_IDS = new Set([
+  "memory",
+  "cpu",
+  "disk",
+  "browser-processes",
+  "top-processes",
+]);
+
+function formatElapsed(ms: number): string {
+  const safeMs = Math.max(0, ms);
+  if (safeMs < 60_000) return "under a minute";
+  const minutes = Math.floor(safeMs / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ${hours % 24}h`;
+}
+
+function browserSessionState(
+  session: BrowserResourceStatus["sessions"][number],
+): { label: string; tone: StatusToneKey } {
+  if (!session.ready) return { label: "starting", tone: "unknown" };
+  if (session.activeCalls > 0) return { label: "in use", tone: "ok" };
+  return { label: "warm", tone: "unknown" };
+}
+
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
@@ -234,19 +278,20 @@ const SYSTEM_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "The agent reads the same live snapshot through its status tool (memory, CPU, pressure, top " +
-      "processes, a recommendation) but the history graphs and event timeline are page-only. Nothing " +
-      "here is configurable; monitoring runs by itself.",
+      "The agent can inspect the same live resource and ownership-safe browser diagnostics, explain " +
+      "gateway memory and command reservations, and read recent cleanup events. The charts remain a " +
+      "visual page view. This page is read-only; monitoring and browser cleanup run automatically.",
   },
   summary:
     "The Resources page: the machine's live resource monitor. Memory used against the machine's limit, " +
     "CPU, a pressure state (ok / elevated / high / critical), history graphs with pressure and restart " +
-    "markers, the processes using the most memory, and disk usage on the watched mounts with a " +
-    "breakdown of what is taking the space. The same pressure state colours the gauge chip " +
-    "in the top bar on every page.",
+    "markers, managed Chrome sessions and their ownership-proved process footprint, the processes using " +
+    "the most memory, Easy's own runtime split, protected command memory, and disk usage with grower " +
+    "attribution. The header gauge links straight to each detailed section.",
   context:
     "The `ui-system` skill is the page layer. For a live reading or a recommendation while the operator " +
-    "is elsewhere, the `oc_resource_status` tool returns the same snapshot the header strip shows.",
+    "is elsewhere, the `oc_resource_status` tool returns the live snapshot, managed-browser lifecycle, " +
+    "recent automatic releases, and memory diagnosis without exposing browser paths or command text.",
   skills: ["ui-system"],
   panel: {
     title: "Resources",
@@ -256,6 +301,7 @@ const SYSTEM_ASSIST_DEF = defineAssist({
 
 export default function SystemResources() {
   useAssistDefinition(SYSTEM_ASSIST_DEF, "page");
+  const location = useLocation();
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const features = useFeatures();
@@ -315,7 +361,53 @@ export default function SystemResources() {
   }, [doFetchHistory]);
   useVisiblePolling(doFetchHistory, connected && capable, 60_000);
 
+  // PageShell owns scrolling and this route is lazy, so native fragment timing
+  // is not sufficient. Two frames also let a closing header popover finish its
+  // focus restoration before the destination section receives focus.
+  useEffect(() => {
+    const rawId = location.hash.startsWith("#") ? location.hash.slice(1) : "";
+    let id = "";
+    try {
+      id = decodeURIComponent(rawId);
+    } catch {
+      return;
+    }
+    if (!RESOURCE_SECTION_IDS.has(id)) return;
+
+    let secondFrame = 0;
+    const firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        const target = document.getElementById(id);
+        if (!target) return;
+        const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+        target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+        target.focus({ preventScroll: true });
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(firstFrame);
+      if (secondFrame) window.cancelAnimationFrame(secondFrame);
+    };
+  }, [location.hash, location.key, connected, capable, data?.available]);
+
   const snapshot = data?.snapshot ?? null;
+  const browser = data?.browser ?? null;
+  const managedBrowserSessions = browser?.sessions.filter((session) => session.owned) ?? [];
+  const externalBrowserSessions = browser?.sessions.length
+    ? browser.sessions.length - managedBrowserSessions.length
+    : 0;
+  const activeBrowserSessions = managedBrowserSessions.filter(
+    (session) => session.ready && session.activeCalls > 0,
+  ).length;
+  const warmBrowserSessions = managedBrowserSessions.filter(
+    (session) => session.ready && session.activeCalls === 0,
+  ).length;
+  const startingBrowserSessions = managedBrowserSessions.filter((session) => !session.ready).length;
+  const recentBrowserReleases = [...(browser?.recentReleases ?? [])]
+    .sort((left, right) => right.atMs - left.atMs)
+    .slice(0, 3);
+  const governor = data?.governor ?? null;
+  const execReservations = data?.execReservations ?? null;
   const stale =
     !!data &&
     (data.stale ||
@@ -412,6 +504,22 @@ export default function SystemResources() {
           }
         />
 
+        {governor?.enabled && governor.posture !== "normal" ? (
+          <div
+            role="status"
+            className={`rounded-lg border px-4 py-3 text-sm ${
+              governor.posture === "halt" || governor.posture === "shed"
+                ? "border-destructive/30 bg-destructive/10 text-destructive"
+                : "border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.1)] text-[hsl(var(--status-warn))]"
+            }`}
+          >
+            <span className="font-medium">Workload protection: {governor.posture}.</span>{" "}
+            {governor.mode === "dark"
+              ? "Easy is observing these restrictions without enforcing them."
+              : governor.restrictions.join(" ") || "Background work is being reduced until pressure clears."}
+          </div>
+        ) : null}
+
         {/* Live snapshot strip */}
         {snapshot ? (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -427,6 +535,7 @@ export default function SystemResources() {
                   ? `${Math.round(snapshot.memory.fraction * 100)}% of limit`
                   : "no limit"
               }
+              href="/manage/system#memory"
             />
             <Metric
               label="CPU"
@@ -434,12 +543,17 @@ export default function SystemResources() {
               sub={
                 snapshot.cpu.cpuLimit !== null ? `of ${snapshot.cpu.cpuLimit} cores` : undefined
               }
+              href="/manage/system#cpu"
             />
             <Metric
               label="Commands"
               value={`${snapshot.activity.activeTasks} active`}
-              sub={`${snapshot.activity.queuedTasks} queued`}
-              href="/manage/active-agents/by-project"
+              sub={
+                execReservations && execReservations.reservationCount > 0
+                  ? `${snapshot.activity.queuedTasks} queued · ${formatBytes(execReservations.activeReservedBytes)} protected`
+                  : `${snapshot.activity.queuedTasks} queued`
+              }
+              href="/manage/active-agents/by-project?scope=all"
               ariaLabel={`Open commands: ${snapshot.activity.activeTasks} active, ${snapshot.activity.queuedTasks} queued`}
             />
             <Metric
@@ -479,8 +593,43 @@ export default function SystemResources() {
         </div>
 
         {/* Memory chart */}
-        <div className="bg-card rounded-lg border border-border shadow-sm p-5">
-          <h2 className="text-sm font-semibold text-card-foreground mb-4">Memory (working set)</h2>
+        <section
+          id="memory"
+          aria-labelledby="memory-heading"
+          tabIndex={-1}
+          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+        >
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+            <h2 id="memory-heading" className="text-sm font-semibold text-foreground">Memory (working set)</h2>
+            {snapshot &&
+            (snapshot.memory.anonBytes !== undefined ||
+              snapshot.memory.fileBytes !== undefined ||
+              snapshot.recentPressurePeak) ? (
+              <div className="text-right text-[11px] text-muted-foreground tabular-nums">
+                {snapshot.memory.anonBytes !== undefined || snapshot.memory.fileBytes !== undefined ? (
+                  <div>
+                    {snapshot.memory.anonBytes !== undefined && snapshot.memory.anonBytes !== null
+                      ? `${formatBytes(snapshot.memory.anonBytes)} private process memory`
+                      : "private process memory unknown"}
+                    {" · "}
+                    {snapshot.memory.fileBytes !== undefined && snapshot.memory.fileBytes !== null
+                      ? `${formatBytes(snapshot.memory.fileBytes)} file cache`
+                      : "file cache unknown"}
+                  </div>
+                ) : null}
+                {snapshot.recentPressurePeak ? (
+                  <div>
+                    Recent {snapshot.recentPressurePeak.state} peak
+                    {snapshot.recentPressurePeak.fraction !== null
+                      ? ` at ${Math.round(snapshot.recentPressurePeak.fraction * 100)}%`
+                      : ""}
+                    {" · "}
+                    {formatElapsed(snapshot.atMs - snapshot.recentPressurePeak.atMs)} ago
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
           <div className="h-64">
             {historyError ? (
               <ChartEmpty>Failed to load history: {historyError}</ChartEmpty>
@@ -566,20 +715,31 @@ export default function SystemResources() {
               </ResponsiveContainer>
             )}
           </div>
-        </div>
+        </section>
 
         {/* CPU chart */}
-        <div className="bg-card rounded-lg border border-border shadow-sm p-5">
+        <section
+          id="cpu"
+          aria-labelledby="cpu-heading"
+          tabIndex={-1}
+          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+        >
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-card-foreground">CPU</h2>
+            <h2 id="cpu-heading" className="text-sm font-semibold text-foreground">CPU</h2>
             {/* Two series → legend so identity is never colour-alone. */}
             <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block w-2 h-2 rounded-full bg-[hsl(var(--chart-1))]" />
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-2 h-2 rounded-full bg-[hsl(var(--chart-1))]"
+                />
                 usage
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block w-2 h-2 rounded-full bg-[hsl(var(--chart-4))]" />
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-2 h-2 rounded-full bg-[hsl(var(--chart-4))]"
+                />
                 throttled
               </span>
             </div>
@@ -642,12 +802,17 @@ export default function SystemResources() {
               </ResponsiveContainer>
             )}
           </div>
-        </div>
+        </section>
 
         {/* Disk (#138 Phase 5: live snapshot, display + alert only) */}
-        <div className="bg-card rounded-lg border border-border shadow-sm p-5">
+        <section
+          id="disk"
+          aria-labelledby="disk-heading"
+          tabIndex={-1}
+          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+        >
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-card-foreground">Disk</h2>
+            <h2 id="disk-heading" className="text-sm font-semibold text-foreground">Disk</h2>
             {snapshot?.disk ? (
               <div className="flex items-center gap-2">
                 {/* Disk samples every Nth tick; surface the lag once it is
@@ -736,11 +901,246 @@ export default function SystemResources() {
               ) : null}
             </div>
           )}
-        </div>
+        </section>
+
+        <section
+          id="browser-processes"
+          aria-labelledby="browser-processes-heading"
+          tabIndex={-1}
+          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id="browser-processes-heading" className="text-sm font-semibold text-foreground">Browser processes</h2>
+              <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">
+                A managed Chrome session uses several browser and transport processes. Easy counts
+                only processes whose managed profile ownership it can prove, and private memory uses
+                Linux anonymous RSS so shared browser mappings are not counted as private usage.
+              </p>
+            </div>
+            <StatusPill
+              tone={
+                !browser || browser.processes.count === null || browser.processes.count === 0
+                  ? "unknown"
+                  : activeBrowserSessions > 0
+                    ? "ok"
+                    : "unknown"
+              }
+              label={
+                !browser
+                  ? "unknown"
+                  : browser.processes.count === null
+                    ? "unavailable"
+                    : browser.processes.count === 0 && managedBrowserSessions.length === 0
+                      ? "none warm"
+                      : `${browser.processes.count} processes`
+              }
+            />
+          </div>
+
+          {!data ? (
+            <p className="mt-5 text-sm text-muted-foreground">
+              Waiting for managed-browser diagnostics…
+            </p>
+          ) : !browser ? (
+            <p className="mt-5 text-sm text-muted-foreground">
+              Managed-browser diagnostics are unavailable on this gateway. Update it to see warm
+              sessions, ownership-proved process totals, and recent automatic releases.
+            </p>
+          ) : (
+            <div className="mt-5 space-y-5">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg bg-muted/45 px-3 py-2.5">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Managed sessions
+                  </div>
+                  <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
+                    {warmBrowserSessions} warm · {activeBrowserSessions} in use
+                    {startingBrowserSessions > 0 ? ` · ${startingBrowserSessions} starting` : ""}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-muted/45 px-3 py-2.5">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Owned processes
+                  </div>
+                  <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
+                    {browser.processes.count === null ? "Unknown" : browser.processes.count}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-muted/45 px-3 py-2.5">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Private memory
+                  </div>
+                  <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
+                    {browser.processes.privateBytes === null
+                      ? "Unknown"
+                      : formatBytes(browser.processes.privateBytes)}
+                  </div>
+                  {browser.processes.count !== null &&
+                  browser.processes.measuredCount < browser.processes.count ? (
+                    <div className="mt-0.5 text-[10px] text-muted-foreground">
+                      {browser.processes.measuredCount} of {browser.processes.count} measured
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              {managedBrowserSessions.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
+                  No managed browser session is warm. Easy starts one when an agent needs the browser.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <caption className="sr-only">Warm managed browser sessions</caption>
+                    <thead>
+                      <tr className="text-xs uppercase tracking-wider text-muted-foreground">
+                        <th className="pb-3 text-left font-medium">Profile</th>
+                        <th className="pb-3 text-left font-medium">State</th>
+                        <th className="pb-3 text-left font-medium">Transport PID</th>
+                        <th className="pb-3 text-right font-medium">Idle</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {managedBrowserSessions.map((session) => {
+                        const state = browserSessionState(session);
+                        return (
+                          <tr
+                            key={`${session.profile}:${session.transportPid ?? "starting"}`}
+                            className="border-t border-border"
+                          >
+                            <td className="max-w-[260px] truncate py-2 text-sm font-medium text-foreground">
+                              {session.profile}
+                            </td>
+                            <td className="py-2 text-sm">
+                              <StatusPill tone={state.tone} label={state.label} />
+                            </td>
+                            <td className="py-2 text-sm tabular-nums text-muted-foreground">
+                              {session.transportPid ?? "—"}
+                            </td>
+                            <td className="py-2 text-right text-sm tabular-nums text-muted-foreground">
+                              {formatElapsed(session.idleMs)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {externalBrowserSessions > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {externalBrowserSessions} externally managed browser
+                  {externalBrowserSessions === 1 ? " session is" : " sessions are"} visible but
+                  excluded because Easy cannot prove process ownership.
+                </p>
+              ) : null}
+
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Recent automatic releases
+                </h3>
+                {recentBrowserReleases.length === 0 ? (
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    No automatic browser release is recorded in this gateway process.
+                  </p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+                    {recentBrowserReleases.map((release) => (
+                      <li
+                        key={`${release.atMs}:${release.profile}`}
+                        className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-sm"
+                      >
+                        <span className="min-w-0 text-foreground">
+                          <span className="font-medium">{release.profile}</span>
+                          <span className="text-muted-foreground">
+                            {" · "}
+                            {release.tier === 2 ? "released under pressure" : "released after idle"}
+                            {" · pages closed, sign-in kept"}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                          {snapshot
+                            ? `${formatElapsed(snapshot.atMs - release.atMs)} ago`
+                            : new Date(release.atMs).toLocaleString()}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
 
         {/* Top processes (live snapshot, display-only in v1) */}
-        <div className="bg-card rounded-lg border border-border shadow-sm p-5">
-          <h2 className="text-sm font-semibold text-card-foreground mb-4">Top processes</h2>
+        <section
+          id="top-processes"
+          aria-labelledby="top-processes-heading"
+          tabIndex={-1}
+          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+        >
+          <h2 id="top-processes-heading" className="text-sm font-semibold text-foreground">Top processes</h2>
+          <p className="mt-1 mb-4 text-xs text-muted-foreground">
+            Largest resident-memory processes in the latest sample. Chrome's ownership-proved managed
+            total is shown above because this list is intentionally limited to the eight heaviest processes.
+          </p>
+
+          {snapshot?.gateway ? (
+            <div className="mb-5 rounded-lg border border-border bg-muted/25 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-foreground">Easy's own process</h3>
+                  <p className="mt-0.5 max-w-3xl text-[11px] leading-relaxed text-muted-foreground">
+                    Resident memory includes code and runtime reservation, so a high RSS is not by
+                    itself evidence of a leak. Live JS shows the objects the app is actively retaining.
+                  </p>
+                </div>
+                <span className="text-sm font-medium tabular-nums text-foreground">
+                  {formatBytes(snapshot.gateway.rssBytes)} resident
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Live JS</div>
+                  <div className="text-xs tabular-nums text-foreground">
+                    {formatBytes(snapshot.gateway.heapUsedBytes)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">JS heap held</div>
+                  <div className="text-xs tabular-nums text-foreground">
+                    {formatBytes(snapshot.gateway.heapTotalBytes)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">External data</div>
+                  <div className="text-xs tabular-nums text-foreground">
+                    {formatBytes(snapshot.gateway.externalBytes)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Uptime</div>
+                  <div className="text-xs tabular-nums text-foreground">
+                    {formatElapsed(snapshot.gateway.uptimeSeconds * 1000)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {execReservations && execReservations.reservationCount > 0 ? (
+            <div className="mb-4 rounded-lg border border-border bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
+              {execReservations.reservationCount} active command reservation
+              {execReservations.reservationCount === 1 ? " protects" : "s protect"}{" "}
+              <span className="font-medium text-foreground tabular-nums">
+                {formatBytes(execReservations.activeReservedBytes)}
+              </span>{" "}
+              while those commands start or run.
+            </div>
+          ) : null}
+
           {!snapshot || snapshot.topProcesses.length === 0 ? (
             <p className="text-sm text-muted-foreground">No process data available.</p>
           ) : (
@@ -755,8 +1155,11 @@ export default function SystemResources() {
               <tbody>
                 {snapshot.topProcesses.map((proc) => (
                   <tr key={proc.pid} className="border-t border-border">
-                    <td className="py-2 text-sm text-foreground truncate max-w-[240px]">
-                      {displayProcessName(proc.name)}
+                    <td className="max-w-[320px] py-2 text-sm text-foreground">
+                      <div className="truncate">{displayProcessName(proc.name)}</div>
+                      {proc.owner ? (
+                        <div className="text-[11px] text-muted-foreground">Managed command</div>
+                      ) : null}
                     </td>
                     <td className="py-2 text-sm text-muted-foreground tabular-nums">{proc.pid}</td>
                     <td className="py-2 text-sm text-foreground tabular-nums text-right">
@@ -767,7 +1170,7 @@ export default function SystemResources() {
               </tbody>
             </table>
           )}
-        </div>
+        </section>
       </div>
     </PageShell>
   );

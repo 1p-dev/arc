@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 
 import EmptyState from "@/components/EmptyState";
+import AllProjectsSwitch from "@/components/AllProjectsSwitch";
+import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +30,10 @@ import {
   type ActiveAgentConversation,
   useActiveAgentConversations,
 } from "@/hooks/useActiveAgentConversations";
+import {
+  setAllProjectsScope,
+  useAllProjectsScope,
+} from "@/hooks/useAllProjectsScope";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { useAgentList } from "@/monitors/hooks";
@@ -50,9 +56,9 @@ const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
       "I can explain the live conversations and help you open the right chat. Stopping an arbitrary run is an operator action on the page.",
   },
   summary:
-    "A live view of agents currently replying or working, grouped by the project that owns each conversation. Each card opens the chat and can stop its active run without deleting the conversation.",
+    "A live view of agents currently replying or working. It starts with the project selected in the header; All projects groups the wider live list by owning project, and the project selector opens one exact project. Each card opens the chat and can stop its active run without deleting the conversation.",
   context:
-    "Use the project, agent and sort selectors to narrow the live list. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams.",
+    "Use All projects or the project, agent and sort selectors to change the URL-backed live scope. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams.",
   skills: ["ui-active-agents"],
   panel: {
     title: "Active agents",
@@ -231,7 +237,14 @@ export default function ActiveAgents() {
   const navigate = useNavigate();
   const { projectId: routeProjectId } = useParams<{ projectId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { projects, loading: projectsLoading } = useProject();
+  const {
+    enabled: projectsEnabled,
+    projects,
+    selectedProject,
+    selectedProjectId,
+    loading: projectsLoading,
+  } = useProject();
+  const { allProjects, setAllProjects } = useAllProjectsScope();
   const agents = useAgentList();
   const {
     conversations,
@@ -243,6 +256,10 @@ export default function ActiveAgents() {
   } = useActiveAgentConversations();
   const agentFilter = searchParams.get("agent") || "all";
   const sort = searchParams.get("sort") === "oldest" ? "oldest" : "updated";
+  const effectiveAllProjects = !projectsEnabled || (routeProjectId === undefined && allProjects);
+  const effectiveProjectId = projectsEnabled
+    ? routeProjectId ?? (effectiveAllProjects ? null : selectedProjectId)
+    : null;
 
   const projectById = useMemo(
     () => new Map(projects.map((project) => [project.id, project])),
@@ -274,7 +291,7 @@ export default function ActiveAgents() {
 
   const filtered = useMemo(() => {
     const rows = conversations.filter((conversation) => {
-      if (routeProjectId && conversation.projectId !== routeProjectId) return false;
+      if (effectiveProjectId && conversation.projectId !== effectiveProjectId) return false;
       return agentFilter === "all" || conversation.agentId === agentFilter;
     });
     return rows.sort((a, b) => {
@@ -283,7 +300,7 @@ export default function ActiveAgents() {
       const bUpdated = b.liveUpdatedAt ?? (Date.parse(b.session?.updatedAt ?? "") || b.startedAt);
       return bUpdated - aUpdated;
     });
-  }, [agentFilter, conversations, routeProjectId, sort]);
+  }, [agentFilter, conversations, effectiveProjectId, sort]);
 
   const groups = useMemo(() => {
     const grouped = new Map<string, ActiveAgentConversation[]>();
@@ -310,39 +327,82 @@ export default function ActiveAgents() {
   };
 
   const selectProject = (value: string) => {
-    const suffix = searchParams.toString() ? `?${searchParams.toString()}` : "";
-    navigate(value === "all" ? `${ACTIVE_AGENTS_ROUTE}${suffix}` : `${ACTIVE_AGENTS_ROUTE}/${encodeURIComponent(value)}${suffix}`);
+    const next = setAllProjectsScope(searchParams, value === "all");
+    const suffix = next.toString() ? `?${next.toString()}` : "";
+    navigate(
+      value === "all"
+        ? `${ACTIVE_AGENTS_ROUTE}${suffix}`
+        : `${ACTIVE_AGENTS_ROUTE}/${encodeURIComponent(value)}${suffix}`,
+      { replace: true },
+    );
   };
 
-  const selectedProjectName = routeProjectId
-    ? projectById.get(routeProjectId)?.name || (routeProjectId === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : "this project")
+  const handleAllProjectsChange = (checked: boolean) => {
+    if (!routeProjectId) {
+      setAllProjects(checked);
+      return;
+    }
+    const next = setAllProjectsScope(searchParams, checked);
+    const suffix = next.toString() ? `?${next.toString()}` : "";
+    navigate(`${ACTIVE_AGENTS_ROUTE}${suffix}`, { replace: true });
+  };
+
+  const selectedProjectName = effectiveProjectId
+    ? projectById.get(effectiveProjectId)?.name
+      || (effectiveProjectId === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : "this project")
     : null;
+  const scopeDescription = !projectsEnabled
+    ? "Live conversations on this instance."
+    : effectiveAllProjects
+      ? "Live conversations across all projects."
+    : `Live conversations in ${selectedProjectName ?? selectedProject?.name ?? "the selected project"}.`;
+  const pageDescription = loading
+    ? `${scopeDescription} Checking active runs…`
+    : `${scopeDescription} ${filtered.length} active ${filtered.length === 1 ? "conversation" : "conversations"}.`;
 
   return (
-    <PageShell maxWidth="wide" padding="px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
-      <h1 className="sr-only">Active agents</h1>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm text-muted-foreground">
-            {routeProjectId
-              ? `Live conversations in ${selectedProjectName}.`
-              : "Live conversations grouped by project."}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {loading ? "Checking active runs…" : `${filtered.length} active ${filtered.length === 1 ? "conversation" : "conversations"}`}
-          </p>
+    <PageShell
+      maxWidth="wide"
+      padding="px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
+      pageHeader={
+        <div className="space-y-4">
+          <div className="flex min-h-11 flex-wrap items-center justify-end gap-2 sm:min-h-8">
+            {projectsEnabled ? (
+              <AllProjectsSwitch
+                checked={effectiveAllProjects}
+                onCheckedChange={handleAllProjectsChange}
+              />
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11 sm:min-h-8"
+              onClick={() => void refresh()}
+              disabled={loading}
+            >
+              <RefreshCw aria-hidden="true" className={loading ? "animate-spin" : ""} />
+              Refresh
+            </Button>
+          </div>
+          <PageHeader
+            icon={Bot}
+            title="Active agents"
+            description={pageDescription}
+          />
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
-          <RefreshCw className={loading ? "animate-spin" : ""} />
-          Refresh
-        </Button>
-      </div>
+      }
+    >
 
       <Card className="mb-7 p-4">
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
             Project
-            <Select value={routeProjectId || "all"} onValueChange={selectProject} disabled={projectsLoading}>
+            <Select
+              value={effectiveAllProjects ? "all" : effectiveProjectId ?? "all"}
+              onValueChange={selectProject}
+              disabled={projectsLoading}
+            >
               <SelectTrigger aria-label="Filter by project">
                 <SelectValue placeholder="All projects" />
               </SelectTrigger>
@@ -404,8 +464,8 @@ export default function ActiveAgents() {
           <EmptyState
             icon={Bot}
             title="No agents are working right now"
-            description={routeProjectId || agentFilter !== "all"
-              ? "Try another selector or return to all projects."
+            description={effectiveProjectId || agentFilter !== "all"
+              ? "Try another selector or switch on All projects."
               : "Active conversations will appear here as soon as an agent starts replying."}
           />
         </Card>

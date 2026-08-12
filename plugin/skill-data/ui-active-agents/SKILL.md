@@ -10,11 +10,12 @@ disable-model-invocation: true
 
 # Active agents (web UI)
 
-The [Active agents page](/manage/active-agents/by-project) is the operator's live view of conversations that are running now. It appears in the System section of the desktop sidebar and mobile menu. Its `/manage/active-agents/...` route remains stable. The page groups each conversation under the project that owns the chat. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running.
+The [Active agents page](/manage/active-agents/by-project) is the operator's live view of conversations that are running now. It appears in the System section of the desktop sidebar and mobile menu. Its `/manage/active-agents/...` route remains stable. The page starts with the project selected in the global header. Its first row puts the **All projects** switch and Refresh action on the right; the icon, title and live scope description sit immediately below, followed by the project/agent/sort filters. The all-project view groups each conversation under the project that owns the chat. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running.
 
 ## Linking to the right view
 
-- **All projects, grouped by project:** `/manage/active-agents/by-project`
+- **Current selected project:** `/manage/active-agents/by-project`
+- **All projects, grouped by project:** `/manage/active-agents/by-project?scope=all`
 - **One exact project:** `/manage/active-agents/by-project/<projectId>`
 - **One agent within either view:** add `?agent=<agentId>`
 - **Longest-running first:** add `?sort=oldest`
@@ -29,7 +30,7 @@ Use a real project ID from the project tools. Do not substitute the project's di
 - **Open chat** preserves the exact conversation and goes to its normal chat page.
 - **Stop agent** interrupts the active run but keeps the chat and any partial reply. It does not delete, reset or archive the conversation.
 
-The project selector chooses one project or returns to the grouped all-project view. The agent selector contains agents represented in the current active set. The sort selector changes between latest activity and longest running.
+The project selector chooses one exact project or the grouped all-project view. The agent selector contains agents represented in the current active set. The sort selector changes between latest activity and longest running. Keep `scope=all`, `agent` and `sort` when building a link unless the operator asks to narrow it.
 
 ## What you can do
 

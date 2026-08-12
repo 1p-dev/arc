@@ -1,11 +1,12 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   conversations: [] as Array<Record<string, unknown>>,
+  projectsEnabled: true,
   stopConversation: vi.fn(),
   refresh: vi.fn(async () => undefined),
 }));
@@ -22,8 +23,8 @@ vi.mock("@/hooks/useActiveAgentConversations", () => ({
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({
-    projects: [
+  useProject: () => {
+    const projects = [
       {
         id: "project-one",
         name: "Client Launch",
@@ -42,9 +43,15 @@ vi.mock("@/contexts/ProjectContext", () => ({
         createdAt: "2026-07-01T00:00:00.000Z",
         updatedAt: "2026-07-01T00:00:00.000Z",
       },
-    ],
-    loading: false,
-  }),
+    ];
+    return {
+      enabled: state.projectsEnabled,
+      selectedProjectId: "project-one",
+      selectedProject: projects[0],
+      projects,
+      loading: false,
+    };
+  },
 }));
 
 vi.mock("@/monitors/hooks", () => ({
@@ -104,8 +111,14 @@ function conversation(overrides: Record<string, unknown> = {}) {
 }
 
 function renderPage(path = "/manage/active-agents/by-project") {
+  function LocationProbe() {
+    const location = useLocation();
+    return <output data-testid="location">{location.pathname}{location.search}</output>;
+  }
+
   return render(
     <MemoryRouter initialEntries={[path]}>
+      <LocationProbe />
       <Routes>
         <Route path="/manage/active-agents/by-project" element={<ActiveAgents />} />
         <Route path="/manage/active-agents/by-project/:projectId" element={<ActiveAgents />} />
@@ -115,6 +128,7 @@ function renderPage(path = "/manage/active-agents/by-project") {
 }
 
 beforeEach(() => {
+  state.projectsEnabled = true;
   state.stopConversation.mockReset();
   state.refresh.mockClear();
   state.conversations = [
@@ -145,33 +159,77 @@ describe("ActiveAgents", () => {
   it("renders a clean conversation card with a full avatar, moving line and chat controls", () => {
     renderPage();
 
-    expect(screen.getByText("Client Launch")).toBeInTheDocument();
-    expect(screen.getByText("Internal")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Client Launch" })).toBeInTheDocument();
+    expect(screen.queryByText("Internal")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Writer" })).toHaveClass("h-16", "w-16");
     expect(screen.getByText("Live answer being typed")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Launch plan" })).toHaveAttribute(
       "href",
       "/chat/agent/writer/aa/launch",
     );
-    expect(screen.getAllByText("Chat created")).toHaveLength(2);
-    expect(screen.getAllByText("Last updated")).toHaveLength(2);
+    expect(screen.getAllByText("Chat created")).toHaveLength(1);
+    expect(screen.getAllByText("Last updated")).toHaveLength(1);
 
     fireEvent.click(screen.getAllByRole("button", { name: "Stop agent" })[0]);
     expect(state.stopConversation).toHaveBeenCalledWith(state.conversations[0]);
   });
 
+  it("renders the scope and refresh strip before the title and filters", () => {
+    renderPage();
+
+    const allProjects = screen.getByRole("switch", { name: "All projects" });
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    const pageHeading = screen.getByRole("heading", { name: "Active agents" });
+    const projectFilter = screen.getByRole("combobox", { name: "Filter by project" });
+
+    expect(allProjects.compareDocumentPosition(pageHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(refresh.compareDocumentPosition(pageHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pageHeading.compareDocumentPosition(projectFilter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("honours an exact project route independently of the selected header project", () => {
-    renderPage("/manage/active-agents/by-project/project-two");
+    renderPage("/manage/active-agents/by-project/project-two?agent=researcher&sort=oldest");
 
     expect(screen.getByText("Market research")).toBeInTheDocument();
     expect(screen.queryByText("Launch plan")).not.toBeInTheDocument();
-    expect(screen.getByText("Live conversations in Internal.")).toBeInTheDocument();
+    expect(screen.getByText(/Live conversations in Internal\./)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "All projects" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/manage/active-agents/by-project?agent=researcher&sort=oldest&scope=all",
+    );
+  });
+
+  it("uses scope=all for the global view and preserves filters when returning to the selected project", () => {
+    renderPage("/manage/active-agents/by-project?scope=all&agent=researcher&sort=oldest");
+
+    expect(screen.getByRole("switch", { name: "All projects" })).toBeChecked();
+    expect(screen.getByText("Market research")).toBeInTheDocument();
+    expect(screen.queryByText("Launch plan")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "All projects" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/manage/active-agents/by-project?agent=researcher&sort=oldest",
+    );
   });
 
   it("uses a Global group only for unresolved project ids", () => {
     state.conversations = [conversation({ projectId: "legacy-project" })];
-    renderPage();
+    renderPage("/manage/active-agents/by-project?scope=all");
 
     expect(screen.getByRole("heading", { name: "Global" })).toBeInTheDocument();
+  });
+
+  it("stays global without Projects support and keeps the title before filters", () => {
+    state.projectsEnabled = false;
+    renderPage("/manage/active-agents/by-project/project-two");
+
+    const pageHeading = screen.getByRole("heading", { name: "Active agents" });
+    const projectFilter = screen.getByRole("combobox", { name: "Filter by project" });
+    expect(pageHeading.compareDocumentPosition(projectFilter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
+    expect(screen.getByText("Launch plan")).toBeInTheDocument();
+    expect(screen.getByText("Market research")).toBeInTheDocument();
+    expect(screen.getByText(/Live conversations on this instance\. 2 active conversations\./)).toBeInTheDocument();
   });
 });

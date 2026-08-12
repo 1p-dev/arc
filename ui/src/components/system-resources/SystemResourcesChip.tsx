@@ -13,6 +13,7 @@ const NEAR_MAX_PCT = 90;
 
 /** Compact byte figure for the chip readout: "400M", "3.2G". Deliberately
  *  terser than formatBytes -- the chip has ~3 characters of width. */
+// eslint-disable-next-line react-refresh/only-export-components -- Exported for the pure formatter test.
 export function compactBytes(bytes: number): string {
   const GB = 1024 ** 3;
   if (bytes >= GB) {
@@ -65,7 +66,7 @@ export function SystemResourcesChip({
   }, [acknowledgeResourceAlerts]);
   const openActiveJobs = useCallback(() => {
     setOpen(false);
-    navigate("/jobs?view=active");
+    navigate("/jobs?view=active&scope=all");
   }, [navigate]);
 
   // No data (older gateway / not connected), monitor disabled on the server,
@@ -135,12 +136,14 @@ export function SystemResourcesChip({
         <PopoverContent
           align="end"
           sideOffset={HEADER_POPOVER_SIDE_OFFSET}
-          className="z-[600] w-72 overflow-hidden rounded-t-none p-0"
+          className="z-[600] max-h-[calc(100vh-5rem)] w-72 overflow-y-auto overscroll-contain rounded-t-none p-0"
         >
           <SystemResourcesPanel
             snapshot={snapshot}
             recent={data.recent}
             stale={stale}
+            browser={data.browser}
+            execReservations={data.execReservations}
             agentsRunning={data.agentsRunning ?? 0}
             activeJobs={activeJobs}
             scheduledTasks={scheduledTasks}

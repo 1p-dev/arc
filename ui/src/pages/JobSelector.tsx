@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
+import AllProjectsSwitch from "@/components/AllProjectsSwitch";
+import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useJobList, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
@@ -13,6 +15,7 @@ import { JobStateBadge } from "@/components/JobStateBadge";
 import { useProject } from "@/contexts/ProjectContext";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 
 /*
  * Jobs list — Figma `Desktop JOBS / All-jobs` frame.
@@ -234,6 +237,8 @@ export default function JobSelector() {
   const { query: search } = useHeaderSearch();
   const { data: agentsData } = useAgentsMonitor();
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const { allProjects, setAllProjects } = useAllProjectsScope();
+  const projectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
   const agentMap = useMemo(() => {
     const map = new Map<string, AgentEntry>();
     for (const agent of agentsData?.agents ?? []) map.set(agent.id, agent);
@@ -260,7 +265,7 @@ export default function JobSelector() {
       setPage(0);
     }
   }, [search]);
-  useEffect(() => setPage(0), [filter, selectedProjectId]);
+  useEffect(() => setPage(0), [filter, projectId]);
 
   // "Has user narrowed from the default landing view?" -- used to choose
   // between the no-jobs empty state and the no-results-for-this-filter
@@ -277,9 +282,9 @@ export default function JobSelector() {
       search: search || undefined,
       offset: page * PAGE_SIZE,
       limit: PAGE_SIZE,
-      projectId: projectsEnabled ? selectedProjectId : undefined,
+      ...(projectId ? { projectId } : {}),
     }),
-    [filter, page, projectsEnabled, search, selectedProjectId],
+    [filter, page, projectId, search],
   );
   const { jobs, total, counts, loading } = useJobList(listParams);
 
@@ -320,42 +325,22 @@ export default function JobSelector() {
   }, [filter, jobs, activeNow]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
-  // First-time empty state -- ONLY when the entire database has zero
-  // jobs. Previously this also fired when the default landing tab
-  // happened to be empty (e.g. Active was empty but there were old
-  // Completed jobs), which short-circuited before the filter bar
-  // rendered and stranded the operator with no way to switch tabs.
-  // Gating on tabCounts.all keeps the friendly "No jobs yet" pitch for
-  // a truly fresh install but lets the tabbed view render whenever
-  // there's anything in the database.
-  if (!loading && tabCounts.all === 0 && !search) {
-    if (projectsEnabled) {
-      return <PageShell maxWidth="full"><ProjectScopedEmptyState icon={Briefcase} noun="jobs" /></PageShell>;
-    }
-    return (
-      <PageShell maxWidth="full">
-        <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
-          <div className="text-center max-w-sm">
-            <div className="mx-auto w-14 h-14 rounded-lg bg-primary/10 flex items-center justify-center mb-5">
-              <Briefcase className="w-7 h-7 text-primary" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground mb-2">No jobs yet</h2>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              Ask an agent to start a new job. Describe what you need done and it will assemble a team and get to work.
-            </p>
-          </div>
-        </div>
-      </PageShell>
-    );
-  }
-
+  const pageHeader = (
+    <PageHeader
+      icon={Briefcase}
+      title="Jobs"
+      description="Search and manage jobs."
+    />
+  );
   const stickyHeader = (
     <ResponsiveTabHeader
       actions={total > 0 ? (
         <span className="text-xs text-muted-foreground">
           {total} job{total !== 1 ? "s" : ""}
         </span>
+      ) : undefined}
+      persistentActions={projectsEnabled ? (
+        <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
       ) : undefined}
     >
       {visibleTabs.map((tab) => {
@@ -375,10 +360,43 @@ export default function JobSelector() {
     </ResponsiveTabHeader>
   );
 
+  // First-time empty state -- ONLY when the entire database has zero
+  // jobs. Previously this also fired when the default landing tab
+  // happened to be empty (e.g. Active was empty but there were old
+  // Completed jobs), which short-circuited before the filter bar
+  // rendered and stranded the operator with no way to switch tabs.
+  // Gating on tabCounts.all keeps the friendly "No jobs yet" pitch for
+  // a truly fresh install but lets the tabbed view render whenever
+  // there's anything in the database.
+  if (!loading && tabCounts.all === 0 && !search) {
+    if (projectsEnabled && !allProjects) {
+      return (
+        <PageShell maxWidth="full" pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
+          <ProjectScopedEmptyState icon={Briefcase} noun="jobs" />
+        </PageShell>
+      );
+    }
+    return (
+      <PageShell maxWidth="full" pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
+        <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
+          <div className="text-center max-w-sm">
+            <div className="mx-auto w-14 h-14 rounded-lg bg-primary/10 flex items-center justify-center mb-5">
+              <Briefcase className="w-7 h-7 text-primary" />
+            </div>
+            <h2 className="text-lg font-semibold text-foreground mb-2">No jobs yet</h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Ask an agent to start a new job. Describe what you need done and it will assemble a team and get to work.
+            </p>
+          </div>
+        </div>
+      </PageShell>
+    );
+  }
+
   /* ------------------------ Two-column All view ------------------------ */
   if (filter === "all" && !search && activeNow.length > 0) {
     return (
-      <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
+      <PageShell maxWidth="full" pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* LEFT — ACTIVE NOW */}
           <div className="space-y-3">
@@ -408,7 +426,7 @@ export default function JobSelector() {
 
   /* --------------------- Single-column filtered view -------------------- */
   return (
-    <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
+    <PageShell maxWidth="full" pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-3">
         {visibleJobs.length === 0 && !loading && (() => {
           // Tab-aware friendly empty state. Search beats the tab message --

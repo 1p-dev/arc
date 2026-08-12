@@ -33,10 +33,28 @@ function makeSnapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSnapsh
       workingSetBytes: 800_000_000,
       limitBytes: 2_000_000_000,
       fraction: 0.4,
+      anonBytes: 720_000_000,
+      fileBytes: 80_000_000,
     },
     cpu: { percent: 12.4, throttledPercent: 0, cpuLimit: 2 },
     activity: { activeTasks: 1, queuedTasks: 0 },
-    topProcesses: [{ pid: 42, ppid: 1, name: "faster-whisper", rssBytes: 300_000_000 }],
+    topProcesses: [{
+      pid: 42,
+      ppid: 1,
+      name: "faster-whisper",
+      rssBytes: 300_000_000,
+      owner: { runId: "run-42", sessionKey: "agent:main:aa:test", command: "transcribe" },
+    }],
+    gateway: {
+      rssBytes: 500_000_000,
+      heapTotalBytes: 240_000_000,
+      heapUsedBytes: 160_000_000,
+      externalBytes: 20_000_000,
+      arrayBuffersBytes: 10_000_000,
+      heapLimitBytes: 1_000_000_000,
+      uptimeSeconds: 600,
+    },
+    recentPressurePeak: { atMs: 995_000, state: "high", fraction: 0.86 },
     projectedMsToLimit: null,
     ...overrides,
   };
@@ -74,6 +92,44 @@ class MockGatewayClient {
       freePercent: 0.5,
       updatedAtMs: 999_000,
       clearing: false,
+    },
+    browser: {
+      sessions: [
+        {
+          profile: "research",
+          transportPid: 140,
+          ageMs: 600_000,
+          idleMs: 60_000,
+          ready: true,
+          activeCalls: 1,
+          owned: true,
+        },
+      ],
+      recentReleases: [
+        {
+          atMs: 990_000,
+          profile: "default",
+          tier: 1,
+          note: "pages closed, logins kept",
+        },
+      ],
+      processes: { available: true, count: 5, privateBytes: 340_000_000, measuredCount: 5 },
+    },
+    governor: {
+      enabled: true,
+      mode: "enforce",
+      posture: "conserve",
+      pressureState: "elevated",
+      stale: false,
+      sinceMs: 990_000,
+      restrictions: ["Background concurrency is reduced."],
+      decisions: {},
+    },
+    execReservations: {
+      reservationCount: 1,
+      activeReservedBytes: 536_870_912,
+      reservations: [],
+      reconciliation: { checkedAtMs: 1_000_000, released: [] },
     },
   };
   statusFails = false;
@@ -148,8 +204,15 @@ describe("SystemResourcesMonitor", () => {
     expect(data.agentsRunning).toBe(3);
     expect(data.snapshot?.atMs).toBe(1_000_000);
     expect(data.snapshot?.memory.fraction).toBe(0.4);
+    expect(data.snapshot?.memory.anonBytes).toBe(720_000_000);
+    expect(data.snapshot?.gateway?.heapUsedBytes).toBe(160_000_000);
+    expect(data.snapshot?.topProcesses[0]?.owner?.command).toBe("transcribe");
     expect(data.diskSafeguard?.active).toBe(false);
     expect(data.diskTestOverride?.freePercent).toBe(0.5);
+    expect(data.browser?.processes).toMatchObject({ count: 5, privateBytes: 340_000_000 });
+    expect(data.browser?.sessions[0]?.profile).toBe("research");
+    expect(data.governor?.posture).toBe("conserve");
+    expect(data.execReservations?.activeReservedBytes).toBe(536_870_912);
     expect(typeof data.lastReceivedAtMs).toBe("number");
     // 2 history points + the live snapshot appended (deduped by atMs).
     expect(data.recent.map((p) => p.atMs)).toEqual([980_000, 990_000, 1_000_000]);
@@ -181,10 +244,16 @@ describe("SystemResourcesMonitor", () => {
     // Older gateways omit the field entirely: null, never a fake "inactive".
     const bare = new MockGatewayClient();
     delete bare.statusPayload.safeMode;
+    delete bare.statusPayload.browser;
+    delete bare.statusPayload.governor;
+    delete bare.statusPayload.execReservations;
     const older = new SystemResourcesMonitor();
     older.start(bare as never);
     await vi.waitFor(() => expect(older.data).toBeTruthy());
     expect(older.data?.safeMode).toBeNull();
+    expect(older.data?.browser).toBeNull();
+    expect(older.data?.governor).toBeNull();
+    expect(older.data?.execReservations).toBeNull();
   });
 
   it("requests an explicit fresh disk sample without changing ordinary status reads", async () => {

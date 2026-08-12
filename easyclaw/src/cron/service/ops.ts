@@ -47,6 +47,12 @@ export type CronListPageResult = {
   limit: number;
   hasMore: boolean;
   nextOffset: number | null;
+  summary: {
+    total: number;
+    enabledCount: number;
+    runningCount: number;
+    nextRunAtMs: number | null;
+  };
 };
 function mergeManualRunSnapshotAfterReload(params: {
   state: CronServiceState;
@@ -233,10 +239,21 @@ export async function listPage(state: CronServiceState, opts?: CronListPageOptio
     const sortBy = opts?.sortBy ?? "nextRunAtMs";
     const sortDir = opts?.sortDir ?? "asc";
     const source = state.store?.jobs ?? [];
-    const filtered = source.filter((job) => {
-      if (opts?.ids && !opts.ids.has(job.id)) {
-        return false;
-      }
+    const scoped = opts?.ids ? source.filter((job) => opts.ids?.has(job.id)) : source;
+    const enabledJobs = scoped.filter((job) => job.enabled);
+    const summary = {
+      total: scoped.length,
+      enabledCount: enabledJobs.length,
+      runningCount: scoped.filter((job) => typeof job.state.runningAtMs === "number").length,
+      nextRunAtMs: enabledJobs.reduce<number | null>((next, job) => {
+        const candidate = job.state.nextRunAtMs;
+        if (typeof candidate !== "number") {
+          return next;
+        }
+        return next === null || candidate < next ? candidate : next;
+      }, null),
+    };
+    const filtered = scoped.filter((job) => {
       if (enabledFilter === "enabled" && !job.enabled) {
         return false;
       }
@@ -263,6 +280,7 @@ export async function listPage(state: CronServiceState, opts?: CronListPageOptio
       limit,
       hasMore: nextOffset < total,
       nextOffset: nextOffset < total ? nextOffset : null,
+      summary,
     } satisfies CronListPageResult;
   });
 }
@@ -314,9 +332,13 @@ export async function restorePortable(
     warnIfDisabled(state, "restore");
     await ensureLoaded(state);
     const id = typeof input.id === "string" ? input.id.trim() : "";
-    if (!id) throw new Error("cron restore requires a stable id");
+    if (!id) {
+      throw new Error("cron restore requires a stable id");
+    }
     const existingIndex = state.store?.jobs.findIndex((job) => job.id === id) ?? -1;
-    if (existingIndex >= 0 && !opts.overwrite) throw new Error("cron job already exists");
+    if (existingIndex >= 0 && !opts.overwrite) {
+      throw new Error("cron job already exists");
+    }
 
     const {
       id: _id,
@@ -328,14 +350,23 @@ export async function restorePortable(
     const normalizedInput = normalizeCronCreateDeliveryInput(createFields as CronJobCreate);
     const job = createJob(state, normalizedInput);
     job.id = id;
-    if (Number.isFinite(createdAtMs)) job.createdAtMs = createdAtMs;
-    if (Number.isFinite(updatedAtMs)) job.updatedAtMs = updatedAtMs;
+    if (Number.isFinite(createdAtMs)) {
+      job.createdAtMs = createdAtMs;
+    }
+    if (Number.isFinite(updatedAtMs)) {
+      job.updatedAtMs = updatedAtMs;
+    }
     if (typeof portableState?.attemptCount === "number") {
       job.state.attemptCount = portableState.attemptCount;
     }
-    if (!state.store) throw new Error("cron store unavailable");
-    if (existingIndex >= 0) state.store.jobs[existingIndex] = job;
-    else state.store.jobs.push(job);
+    if (!state.store) {
+      throw new Error("cron store unavailable");
+    }
+    if (existingIndex >= 0) {
+      state.store.jobs[existingIndex] = job;
+    } else {
+      state.store.jobs.push(job);
+    }
     recomputeNextRuns(state);
     await persist(state);
     armTimer(state);

@@ -1,0 +1,238 @@
+/** @vitest-environment jsdom */
+
+import type { ReactNode } from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ResourceSnapshot, SystemResourcesState } from "@/monitors/system-resources";
+
+const state = vi.hoisted(() => ({
+  data: null as SystemResourcesState | null,
+  gateway: {
+    request: vi.fn(() => new Promise(() => undefined)),
+  },
+  scrollIntoView: vi.fn(),
+  frame: 0,
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected" }),
+  useFeatures: () => ({
+    methods: ["system.resources.status", "system.resources.history", "system.resources.events"],
+    events: ["system.resources.pressure"],
+  }),
+}));
+
+vi.mock("@/gateway/useVisiblePolling", () => ({ useVisiblePolling: vi.fn() }));
+vi.mock("@/monitors/hooks", () => ({ useSystemResources: () => ({ data: state.data }) }));
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+
+vi.mock("recharts", () => {
+  const Parent = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
+  const Leaf = () => null;
+  return {
+    Area: Leaf,
+    AreaChart: Parent,
+    CartesianGrid: Leaf,
+    ReferenceArea: Leaf,
+    ReferenceLine: Leaf,
+    ResponsiveContainer: Parent,
+    Tooltip: Leaf,
+    XAxis: Leaf,
+    YAxis: Leaf,
+  };
+});
+
+import SystemResources from "@/pages/SystemResources";
+
+function snapshot(): ResourceSnapshot {
+  return {
+    v: 1,
+    atMs: Date.now(),
+    state: "ok",
+    sampleIntervalMs: 10_000,
+    cgroupMode: "v2",
+    memory: {
+      currentBytes: 1_100_000_000,
+      workingSetBytes: 1_000_000_000,
+      limitBytes: 2_000_000_000,
+      fraction: 0.5,
+      anonBytes: 900_000_000,
+      fileBytes: 100_000_000,
+    },
+    cpu: { percent: 18, throttledPercent: 0, cpuLimit: 2 },
+    activity: { activeTasks: 1, queuedTasks: 0 },
+    topProcesses: [
+      {
+        pid: 101,
+        ppid: 1,
+        name: "openclaw-gatewa",
+        rssBytes: 500_000_000,
+        owner: {
+          runId: "run-101",
+          sessionKey: "agent:main:aa:test",
+          command: "collect research",
+        },
+      },
+    ],
+    gateway: {
+      rssBytes: 500_000_000,
+      heapTotalBytes: 240_000_000,
+      heapUsedBytes: 160_000_000,
+      externalBytes: 20_000_000,
+      arrayBuffersBytes: 10_000_000,
+      heapLimitBytes: 1_000_000_000,
+      uptimeSeconds: 3_600,
+    },
+    recentPressurePeak: { atMs: Date.now() - 120_000, state: "high", fraction: 0.86 },
+    projectedMsToLimit: null,
+    disk: {
+      state: "ok",
+      atMs: Date.now(),
+      fraction: 0.4,
+      mounts: [
+        {
+          path: "/data/state",
+          label: "state",
+          totalBytes: 10_000_000_000,
+          freeBytes: 6_000_000_000,
+          fraction: 0.4,
+        },
+      ],
+    },
+  };
+}
+
+function resourcesState(): SystemResourcesState {
+  return {
+    available: true,
+    stale: false,
+    snapshot: snapshot(),
+    agentsRunning: 1,
+    diskSafeguard: null,
+    diskTestOverride: null,
+    safeMode: null,
+    browser: {
+      sessions: [
+        {
+          profile: "research",
+          transportPid: 202,
+          ageMs: 600_000,
+          idleMs: 90_000,
+          ready: true,
+          activeCalls: 1,
+          owned: true,
+        },
+        {
+          profile: "external",
+          transportPid: 303,
+          ageMs: 300_000,
+          idleMs: 30_000,
+          ready: true,
+          activeCalls: 0,
+          owned: false,
+        },
+      ],
+      recentReleases: [
+        {
+          atMs: Date.now() - 120_000,
+          profile: "shopping",
+          tier: 1,
+          note: "browser session released; pages closed, logins kept",
+        },
+      ],
+      processes: {
+        available: true,
+        count: 6,
+        privateBytes: 512 * 1024 ** 2,
+        measuredCount: 6,
+      },
+    },
+    governor: {
+      enabled: true,
+      mode: "enforce",
+      posture: "normal",
+      pressureState: "ok",
+      stale: false,
+      sinceMs: null,
+      restrictions: [],
+      decisions: {},
+    },
+    execReservations: {
+      reservationCount: 1,
+      activeReservedBytes: 256 * 1024 ** 2,
+      reservations: [],
+      reconciliation: { checkedAtMs: Date.now(), released: [] },
+    },
+    recent: [],
+    lastReceivedAtMs: Date.now(),
+  };
+}
+
+function renderPage(path = "/manage/system#browser-processes") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <SystemResources />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.data = resourcesState();
+  state.frame = 0;
+  Object.defineProperty(window.HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: state.scrollIntoView,
+  });
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    callback(performance.now());
+    state.frame += 1;
+    return state.frame;
+  });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+});
+
+describe("SystemResources page", () => {
+  it("focuses section hashes and shows ownership-safe browser, gateway, and command detail", async () => {
+    renderPage();
+
+    const browserSection = document.getElementById("browser-processes");
+    expect(browserSection).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(browserSection));
+    expect(state.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+
+    for (const id of ["memory", "cpu", "disk", "browser-processes", "top-processes"]) {
+      const section = document.getElementById(id);
+      expect(section).toHaveAttribute("tabindex", "-1");
+      expect(section).toHaveClass("border-t", "border-border", "pt-6");
+      expect(section).not.toHaveClass("rounded-lg", "bg-card", "border", "shadow-sm", "p-5");
+    }
+    expect(screen.getByRole("heading", { name: "Browser processes" })).toBeInTheDocument();
+    expect(screen.getByText(/Recent high peak at 86%/)).toBeInTheDocument();
+    expect(screen.getByText("research")).toBeInTheDocument();
+    expect(screen.getByText("512.0 MB")).toBeInTheDocument();
+    expect(screen.getByText(/1 externally managed browser session is visible/)).toBeInTheDocument();
+    expect(screen.getByText(/shopping/)).toBeInTheDocument();
+    expect(screen.getByText(/pages closed, sign-in kept/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Easy's own process" })).toBeInTheDocument();
+    expect(screen.getByText("Managed command")).toBeInTheDocument();
+    expect(screen.getByText(/1 active command reservation protects/)).toBeInTheDocument();
+  });
+
+  it("keeps a formal browser area with an honest fallback for older gateways", () => {
+    state.data = {
+      ...resourcesState(),
+      browser: null,
+      governor: null,
+      execReservations: null,
+    };
+
+    renderPage("/manage/system#browser-processes");
+
+    expect(screen.getByRole("heading", { name: "Browser processes" })).toBeInTheDocument();
+    expect(screen.getByText(/Managed-browser diagnostics are unavailable/)).toBeInTheDocument();
+  });
+});

@@ -1,6 +1,8 @@
 import { useRef, useState, useEffect, useCallback, type CSSProperties, type ReactNode, type MutableRefObject } from "react";
 
 interface PageShellProps {
+  /** Page title block rendered immediately below the sticky submenu/controls. */
+  pageHeader?: ReactNode;
   stickyHeader?: ReactNode;
   fullBleedHeader?: boolean;
   children: ReactNode;
@@ -17,6 +19,7 @@ const BACKDROP_STYLE: CSSProperties = {
 };
 
 export default function PageShell({
+  pageHeader,
   stickyHeader,
   fullBleedHeader = false,
   children,
@@ -64,6 +67,11 @@ export default function PageShell({
           )}
         </div>
       )}
+      {pageHeader ? (
+        <div className={`${widthClass} ${padding} pb-0`}>
+          {pageHeader}
+        </div>
+      ) : null}
       <div className={`${widthClass} ${padding}`}>
         {children}
       </div>

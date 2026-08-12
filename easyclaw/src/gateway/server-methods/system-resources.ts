@@ -1,3 +1,4 @@
+import { readBrowserResourceDiagnostics } from "../../browser/resource-diagnostics.js";
 import {
   DISK_TEST_OVERRIDE_MOUNT_PATH,
   clearDiskTestOverride,
@@ -48,12 +49,14 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
       await requestResourceDiskRefresh();
     }
     const snapshot = getResourceMonitorSnapshot();
+    const browser = readBrowserResourceDiagnostics();
     respond(
       true,
       {
         available: snapshot !== null,
         stale: isResourceSnapshotStale(snapshot),
         snapshot,
+        browser: browser.payload,
         agentsRunning: countActiveAgents(context.chatAbortControllers),
         // Additive (#138 Phase 3): the load governor's posture for the UI
         // badge; older UIs ignore unknown fields.

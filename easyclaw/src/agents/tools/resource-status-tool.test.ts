@@ -281,6 +281,12 @@ describe("resource status browser ownership", () => {
       browser: {
         sessions: Array<Record<string, unknown>>;
         recentReleases: Array<Record<string, unknown>>;
+        processes: {
+          available: boolean;
+          count: number | null;
+          privateBytes: number | null;
+          measuredCount: number;
+        };
       };
       recommendation: string;
     };
@@ -323,6 +329,12 @@ describe("resource status browser ownership", () => {
         note: "browser session for profile released-one released; pages closed, logins kept",
       }),
     ]);
+    expect(payload.browser.processes).toEqual({
+      available: true,
+      count: 4,
+      privateBytes: null,
+      measuredCount: 0,
+    });
     expect(JSON.stringify(payload.browser)).not.toContain(liveDir);
     expect(JSON.stringify(payload.browser)).not.toContain(externalDir);
     expect(payload.recommendation).toContain("inspect browser.sessions");

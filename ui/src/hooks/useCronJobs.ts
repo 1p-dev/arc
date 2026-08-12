@@ -14,6 +14,15 @@ type CronListResult = {
   offset: number;
   limit: number;
   hasMore: boolean;
+  nextOffset?: number | null;
+  summary?: CronScopeSummary;
+};
+
+export type CronScopeSummary = {
+  total: number;
+  enabledCount: number;
+  runningCount: number;
+  nextRunAtMs: number | null;
 };
 
 type CronRunsResult = {
@@ -24,37 +33,51 @@ type CronRunsResult = {
   hasMore: boolean;
 };
 
-export function useCronJobs() {
+type CronListFilters = {
+  query?: string;
+  enabled?: "all" | "enabled" | "disabled";
+  sortBy?: "nextRunAtMs" | "updatedAtMs" | "name";
+  sortDir?: "asc" | "desc";
+  limit?: number;
+};
+
+type CronListLoadParams = CronListFilters & {
+  offset?: number;
+  append?: boolean;
+};
+
+export function useCronJobs(projectId?: string) {
   const gw = useContext(GatewayContext);
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [summary, setSummary] = useState<CronScopeSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<CronStatus | null>(null);
   const fetchId = useRef(0);
+  const loadedFilters = useRef<CronListFilters>({});
+  const scopeKey = projectId ?? "__all-projects__";
+  const [loadedScopeKey, setLoadedScopeKey] = useState(scopeKey);
 
   const loadJobs = useCallback(
-    async (params?: {
-      query?: string;
-      enabled?: "all" | "enabled" | "disabled";
-      sortBy?: "nextRunAtMs" | "updatedAtMs" | "name";
-      sortDir?: "asc" | "desc";
-      limit?: number;
-      offset?: number;
-    }) => {
+    async (params?: CronListLoadParams) => {
       if (gw.status !== "connected") return;
+      const { offset = 0, append = false, ...requestedFilters } = params ?? {};
+      const filters = append ? loadedFilters.current : requestedFilters;
       const id = ++fetchId.current;
       setLoading(true);
       setError(null);
       try {
         const res = await gw.request("cron.list", {
+          ...(projectId ? { projectId } : {}),
           includeDisabled: true,
-          limit: params?.limit ?? 50,
-          offset: params?.offset ?? 0,
-          ...(params?.query ? { query: params.query } : {}),
-          ...(params?.enabled && params.enabled !== "all" ? { enabled: params.enabled } : {}),
-          ...(params?.sortBy ? { sortBy: params.sortBy } : {}),
-          ...(params?.sortDir ? { sortDir: params.sortDir } : {}),
+          limit: filters.limit ?? 50,
+          offset,
+          ...(filters.query ? { query: filters.query } : {}),
+          ...(filters.enabled && filters.enabled !== "all" ? { enabled: filters.enabled } : {}),
+          ...(filters.sortBy ? { sortBy: filters.sortBy } : {}),
+          ...(filters.sortDir ? { sortDir: filters.sortDir } : {}),
         });
         if (fetchId.current !== id) return;
         if (res.ok && res.payload) {
@@ -63,10 +86,16 @@ export function useCronJobs() {
           if (Array.isArray(res.payload)) {
             setJobs(res.payload as CronJob[]);
             setTotal((res.payload as CronJob[]).length);
+            setHasMore(false);
+            setSummary(null);
           } else {
-            setJobs(p.jobs ?? []);
+            setJobs((current) => append ? [...current, ...(p.jobs ?? [])] : (p.jobs ?? []));
             setTotal(p.total ?? p.jobs?.length ?? 0);
+            setHasMore(p.hasMore ?? false);
+            setSummary(p.summary ?? null);
           }
+          if (!append) loadedFilters.current = filters;
+          setLoadedScopeKey(scopeKey);
         } else {
           setError("Failed to load scheduled jobs");
         }
@@ -76,7 +105,7 @@ export function useCronJobs() {
         if (fetchId.current === id) setLoading(false);
       }
     },
-    [gw],
+    [gw, projectId, scopeKey],
   );
 
   const loadStatus = useCallback(async () => {
@@ -133,6 +162,7 @@ export function useCronJobs() {
       sortDir?: "asc" | "desc";
     }): Promise<CronRunsResult> => {
       const res = await gw.request("cron.runs", {
+        ...(projectId ? { projectId } : {}),
         ...(params.id ? { id: params.id } : {}),
         scope: params.scope ?? (params.id ? "job" : "all"),
         limit: params.limit ?? 20,
@@ -152,7 +182,7 @@ export function useCronJobs() {
       }
       return { entries: [], total: 0, offset: 0, limit: 20, hasMore: false };
     },
-    [gw],
+    [gw, projectId],
   );
 
   // Auto-load on mount/reconnect
@@ -165,13 +195,18 @@ export function useCronJobs() {
         loadStatus();
       }
     });
-    return unsub;
+    return () => {
+      fetchId.current += 1;
+      unsub();
+    };
   }, [gw, loadJobs, loadStatus]);
 
   return {
-    jobs,
-    total,
-    loading,
+    jobs: loadedScopeKey === scopeKey ? jobs : [],
+    total: loadedScopeKey === scopeKey ? total : 0,
+    hasMore: loadedScopeKey === scopeKey ? hasMore : false,
+    summary: loadedScopeKey === scopeKey ? summary : null,
+    loading: loading || loadedScopeKey !== scopeKey,
     error,
     status,
     loadJobs,

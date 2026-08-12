@@ -24,8 +24,24 @@ function resourceSnapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSn
     },
     cpu: { percent: 12.2, throttledPercent: 0, cpuLimit: 2 },
     activity: { activeTasks: 2, queuedTasks: 1 },
-    topProcesses: [],
+    topProcesses: [
+      { pid: 51, ppid: 1, name: "chrome", rssBytes: 180_000_000 },
+    ],
     projectedMsToLimit: null,
+    disk: {
+      state: "ok",
+      atMs: Date.now(),
+      fraction: 0.42,
+      mounts: [
+        {
+          path: "/data/state",
+          label: "state",
+          totalBytes: 20_000_000_000,
+          freeBytes: 11_600_000_000,
+          fraction: 0.42,
+        },
+      ],
+    },
     ...overrides,
   };
 }
@@ -53,6 +69,32 @@ class MockGatewayClient {
             stale: false,
             agentsRunning: 4,
             snapshot: resourceSnapshot(),
+            browser: {
+              sessions: [
+                {
+                  profile: "research",
+                  transportPid: 50,
+                  ageMs: 600_000,
+                  idleMs: 120_000,
+                  ready: true,
+                  activeCalls: 0,
+                  owned: true,
+                },
+              ],
+              recentReleases: [],
+              processes: {
+                available: true,
+                count: 6,
+                privateBytes: 420_000_000,
+                measuredCount: 6,
+              },
+            },
+            execReservations: {
+              reservationCount: 1,
+              activeReservedBytes: 536_870_912,
+              reservations: [],
+              reconciliation: { checkedAtMs: Date.now(), released: [] },
+            },
           },
         };
       case "system.resources.history":
@@ -88,7 +130,7 @@ class MockGatewayClient {
 
 function LocationProbe() {
   const location = useLocation();
-  return <output aria-label="Current route">{location.pathname}{location.search}</output>;
+  return <output aria-label="Current route">{location.pathname}{location.search}{location.hash}</output>;
 }
 
 function renderChip(gateway: MockGatewayClient) {
@@ -139,7 +181,7 @@ describe("SystemResourcesChip", () => {
     expect(activeJobsBadge?.className).toContain("text-[hsl(var(--brand-950))]");
     expect(activeJobsBadge?.style.getPropertyValue("--auto-glow")).toBe("var(--primary)");
     fireEvent.click(activeJobsButton);
-    expect(getByLabelText("Current route").textContent).toBe("/jobs?view=active");
+    expect(getByLabelText("Current route").textContent).toBe("/jobs?view=active&scope=all");
 
     act(() => {
       gateway.emit("system.resources.pressure", {
@@ -164,13 +206,58 @@ describe("SystemResourcesChip", () => {
     expect(getByText("3 active")).toBeTruthy();
     expect(getByText("Scheduled tasks")).toBeTruthy();
     expect(getByText("7 enabled")).toBeTruthy();
+    expect(getByText(/6 processes/)).toBeTruthy();
+    expect(getByText("512.0 MB protected")).toBeTruthy();
 
-    fireEvent.click(getByRole("button", { name: /Jobs 3 active/ }));
-    expect(getByLabelText("Current route").textContent).toBe("/jobs?view=active");
+    expect(getByRole("link", { name: /Memory 724\.8 MB \/ 1\.86 GB/ })).toHaveAttribute(
+      "href",
+      "/manage/system#memory",
+    );
+    expect(getByRole("link", { name: /CPU 12%/ })).toHaveAttribute(
+      "href",
+      "/manage/system#cpu",
+    );
+    expect(getByRole("link", { name: /Disk 42% used/ })).toHaveAttribute(
+      "href",
+      "/manage/system#disk",
+    );
+    expect(getByRole("link", { name: /Managed browsers 6 processes/ })).toHaveAttribute(
+      "href",
+      "/manage/system#browser-processes",
+    );
+    expect(getByRole("link", { name: /Commands 2 active/ })).toHaveAttribute(
+      "href",
+      "/manage/active-agents/by-project?scope=all",
+    );
+    expect(getByRole("link", { name: /Agents running 4/ })).toHaveAttribute(
+      "href",
+      "/manage/active-agents/by-project?scope=all",
+    );
+    expect(getByRole("link", { name: /Jobs 3 active/ })).toHaveAttribute(
+      "href",
+      "/jobs?view=active&scope=all",
+    );
+    expect(getByRole("link", { name: /Scheduled tasks 7 enabled/ })).toHaveAttribute(
+      "href",
+      "/cron?scope=all",
+    );
+    expect(getByRole("link", { name: /Top processes chrome 51 171\.7 MB/ })).toHaveAttribute(
+      "href",
+      "/manage/system#top-processes",
+    );
+
+    fireEvent.click(getByRole("link", { name: /Jobs 3 active/ }));
+    expect(getByLabelText("Current route").textContent).toBe("/jobs?view=active&scope=all");
 
     fireEvent.click(resourceButton);
-    fireEvent.click(getByRole("button", { name: /Scheduled tasks 7 enabled/ }));
-    expect(getByLabelText("Current route").textContent).toBe("/cron");
+    fireEvent.click(getByRole("link", { name: /Scheduled tasks 7 enabled/ }));
+    expect(getByLabelText("Current route").textContent).toBe("/cron?scope=all");
+
+    fireEvent.click(resourceButton);
+    fireEvent.click(getByRole("link", { name: /Managed browsers 6 processes/ }));
+    expect(getByLabelText("Current route").textContent).toBe(
+      "/manage/system#browser-processes",
+    );
 
     await waitFor(() => {
       expect(resourceButton.className).not.toContain("alert-bell-flash");

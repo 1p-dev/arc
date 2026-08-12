@@ -1949,13 +1949,17 @@ const POLL_INTERVAL = 10_000;
 // job.list traffic.
 const LIST_SAFETY_POLL_INTERVAL = 60_000;
 
+interface JobListSnapshot {
+  key: string;
+  jobs: JobSummary[];
+  total: number;
+  counts: JobTabCounts | undefined;
+  loading: boolean;
+}
+
 export function useJobList(params?: ListJobsParams) {
   const api = useJobsApi();
   const { status } = useGatewayStatus();
-  const [jobs, setJobs] = useState<JobSummary[]>([]);
-  const [total, setTotal] = useState(0);
-  const [counts, setCounts] = useState<JobTabCounts | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
   const connected = status === "connected";
 
   // Server does the filtering, search, pagination, and (in view mode) the
@@ -1964,27 +1968,64 @@ export function useJobList(params?: ListJobsParams) {
   // whole list.
   const { view, search, status: statusFilter, offset = 0, limit = 20, projectId } = params ?? {};
 
-  const refresh = useCallback(() => {
+  const queryKey = JSON.stringify([
+    view ?? null,
+    search ?? null,
+    statusFilter ?? null,
+    offset,
+    limit,
+    projectId ?? null,
+  ]);
+  const [snapshot, setSnapshot] = useState<JobListSnapshot>(() => ({
+    key: queryKey,
+    jobs: [],
+    total: 0,
+    counts: undefined,
+    loading: true,
+  }));
+  const requestId = useRef(0);
+  // A changed scope/query gets an empty snapshot during render. Waiting for an
+  // effect to clear the prior rows would commit one cross-project frame first.
+  const current = snapshot.key === queryKey
+    ? snapshot
+    : { key: queryKey, jobs: [], total: 0, counts: undefined, loading: true };
+
+  const refresh = useCallback(async () => {
     if (!connected) return;
+    const id = ++requestId.current;
+    setSnapshot((previous) => previous.key === queryKey
+      ? { ...previous, loading: true }
+      : { key: queryKey, jobs: [], total: 0, counts: undefined, loading: true });
     // listJobsPaged returns a ListJobsResult (no counts) which widens to
     // JobListPage since counts is optional; the view path fills it in.
     const req: Promise<JobListPage> = view
       ? api.listJobsView({ view, search, offset, limit, projectId })
       : api.listJobsPaged({ status: statusFilter, search, offset, limit, projectId });
-    req
-      .then((res) => {
-        setJobs(res.jobs ?? []);
-        setTotal(res.total ?? 0);
-        setCounts(res.counts);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [api, connected, view, search, statusFilter, offset, limit, projectId]);
+    try {
+      const res = await req;
+      if (requestId.current !== id) return;
+      setSnapshot({
+        key: queryKey,
+        jobs: res.jobs ?? [],
+        total: res.total ?? 0,
+        counts: res.counts,
+        loading: false,
+      });
+    } catch {
+      if (requestId.current !== id) return;
+      setSnapshot((previous) => previous.key === queryKey
+        ? { ...previous, loading: false }
+        : { key: queryKey, jobs: [], total: 0, counts: undefined, loading: false });
+    }
+  }, [api, connected, view, search, statusFilter, offset, limit, projectId, queryKey]);
 
   useEffect(() => {
-    refresh();
-    const id = setInterval(refresh, LIST_SAFETY_POLL_INTERVAL);
-    return () => clearInterval(id);
+    void refresh();
+    const id = setInterval(() => void refresh(), LIST_SAFETY_POLL_INTERVAL);
+    return () => {
+      clearInterval(id);
+      requestId.current += 1;
+    };
   }, [refresh]);
 
   useOrchestrationEvents(
@@ -1997,7 +2038,13 @@ export function useJobList(params?: ListJobsParams) {
 
   // `counts` is populated only in view mode (one figure per filter tab), so
   // JobSelector can label and mute tabs without pulling the whole list.
-  return { jobs, total, counts, loading, refresh };
+  return {
+    jobs: current.jobs,
+    total: current.total,
+    counts: current.counts,
+    loading: current.loading,
+    refresh,
+  };
 }
 
 export function useJobDetail(jobId: string | null) {

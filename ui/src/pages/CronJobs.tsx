@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   AlertDialog,
@@ -19,6 +20,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
+import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useAgentList } from "@/monitors/hooks";
 import { useCronJobs } from "@/hooks/useCronJobs";
@@ -32,6 +35,7 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
+import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
 import {
   reconcileProjectEntities,
@@ -54,7 +58,8 @@ const CRON_ASSIST_DEF = defineAssist({
   summary:
     "The Scheduled Jobs page shows recurring jobs and short timers tied to a chat. Ordinary jobs can be " +
     "created, edited, run now or deleted. Timer rows show completed callbacks but cannot be " +
-    "edited or cloned here. The assistant manages both kinds; describe the timing in plain words.",
+    "edited or cloned here. It starts with the project selected in the header; All projects expands the " +
+    "same list across projects. The assistant manages both kinds; describe the timing in plain words.",
   skills: ["ui-cron"],
   panel: {
     title: "Scheduled Jobs",
@@ -80,13 +85,15 @@ const CRON_ASSIST_DEF = defineAssist({
 
 export default function CronJobs() {
   useAssistDefinition(CRON_ASSIST_DEF, "page");
-  const {
-    jobs, total, loading, error, status,
-    loadJobs, loadStatus, addJob, updateJob, removeJob, runJob, loadRuns,
-  } = useCronJobs();
   const agents = useAgentList();
   const gw = useGateway();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, selectedProject, selectedProjectId } = useProject();
+  const { allProjects, setAllProjects } = useAllProjectsScope();
+  const effectiveProjectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
+  const {
+    jobs, total, hasMore, summary, loading, error, status,
+    loadJobs, loadStatus, addJob, updateJob, removeJob, runJob, loadRuns,
+  } = useCronJobs(effectiveProjectId);
   const projectLinks = useProjectLinks("scheduled_task");
 
   useEffect(() => {
@@ -94,11 +101,11 @@ export default function CronJobs() {
     void reconcileProjectEntities(gw, "scheduled_task", jobs.map((job) => job.id)).catch(() => undefined);
   }, [gw, jobs, projectsEnabled]);
 
-  const projectJobs = useMemo(
-    () => projectsEnabled
+  const scopedJobs = useMemo(
+    () => projectsEnabled && !allProjects
       ? jobs.filter((job) => isEntityInProject(projectLinks, job.id, selectedProjectId))
       : jobs,
-    [jobs, projectLinks, projectsEnabled, selectedProjectId],
+    [allProjects, jobs, projectLinks, projectsEnabled, selectedProjectId],
   );
 
   // Filters
@@ -139,11 +146,13 @@ export default function CronJobs() {
   }, [deepLinkJob, jobs]);
 
   // Subtitle
-  const scopedTotal = projectsEnabled ? projectJobs.length : total;
-  const enabledCount = projectsEnabled
-    ? projectJobs.filter((job) => job.enabled).length
-    : status?.enabledCount ?? jobs.filter((j) => j.enabled).length;
+  const scopedTotal = summary?.total ?? total;
+  const enabledCount = summary?.enabledCount ?? jobs.filter((job) => job.enabled).length;
   usePageSubtitle(`${scopedTotal} jobs, ${enabledCount} enabled`);
+
+  const scopedNextRunAtMs = summary?.nextRunAtMs ?? status?.nextRunAtMs;
+  const scopedRunningCount = summary?.runningCount ?? null;
+  const legacySchedulerRunning = summary === null && status?.running === true;
 
   // Disabled jobs are hidden behind a [view disabled] toggle by default
   // so the scheduled-tasks list reads as "what's actually firing".
@@ -155,7 +164,7 @@ export default function CronJobs() {
   // search/sort-filtered list once, then split by enabled state so the
   // render layer can show enabled + disabled independently.
   const searchFiltered = useMemo(() => {
-    let list = projectJobs;
+    let list = scopedJobs;
     if (query) {
       const q = query.toLowerCase();
       list = list.filter(
@@ -166,7 +175,7 @@ export default function CronJobs() {
       );
     }
     return list;
-  }, [projectJobs, query]);
+  }, [query, scopedJobs]);
 
   const enabledJobs = useMemo(() => searchFiltered.filter((j) => j.enabled), [searchFiltered]);
   const disabledJobs = useMemo(() => searchFiltered.filter((j) => !j.enabled), [searchFiltered]);
@@ -278,73 +287,121 @@ export default function CronJobs() {
   );
 
   const formEditingJob = editingJob; // only non-null for true edits (not clones)
+  const selectedProjectName = selectedProject?.name ?? "the selected project";
+  const scopeCopy = projectsEnabled
+    ? allProjects
+      ? "across all projects"
+      : `in ${selectedProjectName}`
+    : "on this instance";
+  const pageDescription = loading
+    ? `Checking scheduled jobs ${scopeCopy}…`
+    : `${scopedTotal} scheduled ${scopedTotal === 1 ? "job" : "jobs"} ${scopeCopy}; ${enabledCount} enabled.`;
+  const hasScopedJobs = scopedTotal > 0;
+  const emptyTitle = query
+    ? "No jobs match your search"
+    : enabledFilter === "disabled"
+      ? "No disabled scheduled jobs"
+      : hasScopedJobs
+        ? "No enabled scheduled jobs"
+        : projectsEnabled && !allProjects
+          ? `No scheduled jobs in ${selectedProjectName}`
+          : "No scheduled jobs yet";
+  const emptyDescription = query
+    ? undefined
+    : hasScopedJobs
+      ? "Change the status filter or view the disabled jobs below."
+      : projectsEnabled && !allProjects
+        ? "Create one for this project, or switch on All projects to check elsewhere."
+        : "Schedule any agent to run on a recurring cron or interval.";
 
   return (
-    <PageShell maxWidth="full"
-      stickyHeader={
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 py-3">
-          {view === "list" ? (
-            <>
-              <div className="relative flex-1 min-w-0 sm:min-w-[280px] max-w-xl">
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search jobs..."
-                  className="w-full h-11 rounded-full border border-border bg-card pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-                />
-              </div>
-
-              {status && (
-                <span className="hidden md:inline text-xs text-muted-foreground whitespace-nowrap tabular-nums">
-                  <span className="text-foreground font-semibold">{status.enabledCount}</span> enabled
-                  <span className="mx-1.5 text-border">·</span>
-                  {status.jobCount} total
-                </span>
-              )}
-
-              <div className="hidden md:block flex-1" />
-
-              <button
-                type="button"
-                onClick={() => setShowFilters(!showFilters)}
-                className={`shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-full transition-colors ${
-                  showFilters ? "bg-brand-icon/20 text-brand-icon" : "bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20"
-                }`}
-                title="Filters"
-                aria-label="Filters"
-              >
-                <SlidersHorizontal className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={refresh}
-                className="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
-                title="Refresh"
-                aria-label="Refresh"
-              >
-                <RefreshCw className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCreate}
-                className="shrink-0 inline-flex items-center gap-2 px-3 sm:px-5 h-10 sm:h-auto sm:py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-                aria-label="New job"
-              >
-                <Plus className="h-4 w-4" strokeWidth={2.5} />
-                <span className="hidden sm:inline">New job</span>
-                <span className="sm:hidden">New</span>
-              </button>
-            </>
-          ) : (
-            <span />
-          )}
-        </div>
+    <PageShell
+      maxWidth="full"
+      pageHeader={
+        <PageHeader
+          icon={Clock}
+          title="Scheduled Jobs"
+          description={pageDescription}
+        />
       }
+      stickyHeader={
+        <ResponsiveTabHeader
+          persistentActions={
+            <>
+              {projectsEnabled ? (
+                <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
+              ) : null}
+              {view === "list" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="ml-2 h-8 gap-1.5 px-3 text-xs"
+                  onClick={handleCreate}
+                >
+                  <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
+                  New job
+                </Button>
+              ) : null}
+            </>
+          }
+        >
+          <span className="flex items-center px-2.5 py-2 text-xs font-medium text-muted-foreground sm:px-4 sm:py-2.5 sm:text-sm">
+            Scheduled
+          </span>
+        </ResponsiveTabHeader>
+      }
+      fullBleedHeader
     >
+      {view === "list" && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="relative min-w-0 max-w-xl flex-1 sm:min-w-[280px]">
+            <Search
+              aria-hidden="true"
+              className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-icon"
+            />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search scheduled jobs"
+              placeholder="Search jobs…"
+              className="h-11 w-full rounded-full border border-border bg-card pl-11 pr-4 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
+            />
+          </div>
+
+          {!loading && (
+            <span className="hidden whitespace-nowrap text-xs tabular-nums text-muted-foreground md:inline">
+              <span className="font-semibold text-foreground">{enabledCount}</span> enabled
+              <span className="mx-1.5 text-border">·</span>
+              {scopedTotal} total
+            </span>
+          )}
+
+          <div className="hidden flex-1 md:block" />
+
+          <button
+            type="button"
+            onClick={() => setShowFilters(!showFilters)}
+            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
+              showFilters ? "bg-brand-icon/20 text-brand-icon" : "bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20"
+            }`}
+            title="Filters"
+            aria-label="Filters"
+          >
+            <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={refresh}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-icon/10 text-brand-icon transition-colors hover:bg-brand-icon/20"
+            title="Refresh"
+            aria-label="Refresh"
+          >
+            <RefreshCw aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {/* Filters bar */}
       {view === "list" && showFilters && (
         <div className="flex items-center gap-3 pb-4 flex-wrap">
@@ -383,16 +440,24 @@ export default function CronJobs() {
         </div>
       )}
 
-      {view === "list" && status && (status.nextRunAtMs || status.running) && (
+      {view === "list" &&
+        (scopedNextRunAtMs || (scopedRunningCount ?? 0) > 0 || legacySchedulerRunning) && (
         <div className="flex items-center gap-3 pb-4 text-xs text-muted-foreground">
-          {status.nextRunAtMs && (
+          {scopedNextRunAtMs && (
             <span className="inline-flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5 text-brand-icon" />
-              Next run <TimeText ms={status.nextRunAtMs} />
+              <Clock aria-hidden="true" className="h-3.5 w-3.5 text-brand-icon" />
+              Next run <TimeText ms={scopedNextRunAtMs} />
             </span>
           )}
-          {status.running && (
-            <Badge variant="running" className="text-[10px]">Scheduler running</Badge>
+          {(scopedRunningCount ?? 0) > 0 && (
+            <Badge variant="running" className="text-[10px]">
+              {scopedRunningCount} {scopedRunningCount === 1 ? "job" : "jobs"} running
+            </Badge>
+          )}
+          {legacySchedulerRunning && (
+            <Badge variant="running" className="text-[10px]">
+              Scheduler running
+            </Badge>
           )}
         </div>
       )}
@@ -407,31 +472,33 @@ export default function CronJobs() {
         <>
           {loading && filteredJobs.length === 0 ? (
             <div className="rounded-lg border border-border bg-card py-12 text-center text-sm text-muted-foreground shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
-              Loading scheduled jobs...
+              Loading scheduled jobs…
             </div>
           ) : filteredJobs.length === 0 ? (
             <div className="rounded-lg border border-border bg-card py-16 px-6 text-center space-y-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
               <div className="mx-auto w-14 h-14 rounded-full bg-brand-icon/10 text-brand-icon flex items-center justify-center">
-                <Clock className="h-7 w-7" strokeWidth={2} />
+                <Clock aria-hidden="true" className="h-7 w-7" strokeWidth={2} />
               </div>
               <div>
                 <p className="text-[15px] font-bold text-foreground">
-                  {query ? "No jobs match your search" : "No scheduled jobs yet"}
+                  {emptyTitle}
                 </p>
-                {!query && (
+                {emptyDescription && (
                   <p className="text-[13px] text-muted-foreground mt-1">
-                    Schedule any agent to run on a recurring cron or interval.
+                    {emptyDescription}
                   </p>
                 )}
               </div>
-              {!query && (
+              {!query && !hasScopedJobs && (
                 <button
                   type="button"
                   onClick={handleCreate}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
                 >
                   <Plus className="h-4 w-4" strokeWidth={2.5} />
-                  Create your first scheduled job
+                  {projectsEnabled && !allProjects
+                    ? "Create a scheduled job"
+                    : "Create your first scheduled job"}
                 </button>
               )}
             </div>
@@ -449,6 +516,23 @@ export default function CronJobs() {
                   onShowRuns={() => handleShowRuns(job)}
                 />
               ))}
+            </div>
+          )}
+
+          {hasMore && (
+            <div className="pt-4 text-center">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={loading}
+                onClick={() => loadJobs({
+                  offset: jobs.length,
+                  append: true,
+                })}
+              >
+                {loading ? "Loading…" : `Load more (${Math.max(0, total - jobs.length)} remaining)`}
+              </Button>
             </div>
           )}
 
@@ -503,7 +587,7 @@ export default function CronJobs() {
           )}
 
           {/* Flow-embedded cron triggers (read-only here, managed on /manage/flows) */}
-          <FlowTriggersSection />
+          <FlowTriggersSection allProjects={allProjects} />
         </>
       ) : (
         <CronRunHistory
