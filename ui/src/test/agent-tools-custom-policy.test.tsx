@@ -84,7 +84,9 @@ describe("Agent Tools custom-policy authority", () => {
   it("shows the actual restricted policy without inferring Worker", () => {
     render(<AgentToolsTab agentId="scout" agentLabel="Custom Policy Agent" />);
 
-    expect(screen.getByRole("combobox")).toHaveTextContent("Custom tools");
+    expect(screen.getByRole("combobox", { name: "Tool group" })).toHaveTextContent(
+      "Custom tools",
+    );
     expect(screen.getByText("minimal")).toBeInTheDocument();
     expect(screen.getByText("custom tools")).toBeInTheDocument();
     expect(screen.queryByText("role default")).not.toBeInTheDocument();
@@ -101,7 +103,7 @@ describe("Agent Tools custom-policy authority", () => {
   it("requires confirmation before replacing the custom policy with Worker", async () => {
     render(<AgentToolsTab agentId="scout" agentLabel="Custom Policy Agent" />);
 
-    const group = screen.getByRole("combobox");
+    const group = screen.getByRole("combobox", { name: "Tool group" });
     fireEvent.keyDown(group, { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("option", { name: "Worker" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

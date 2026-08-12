@@ -59,7 +59,7 @@ function formatAge(timestamp: number): string {
 export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const gw = useContext(GatewayContext);
   const { state, loading, error, refetch } = useAgentTools(agentId);
-  const { catalogue, loading: catLoading } = useToolCatalogue();
+  const { catalogue, loading: catLoading, error: catalogueError } = useToolCatalogue();
 
   // Pending drafts: we edit local state, then save.
   const [pendingGroup, setPendingGroup] = useState<string | null>(null);
@@ -285,20 +285,40 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     }
   };
 
-  if (loading || catLoading || !state || !catalogue) {
+  const loadError = error ?? catalogueError;
+
+  if (loadError) {
     return (
-      <div className="flex items-center gap-2 px-6 py-10 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
+      <div
+        role="status"
+        className="flex items-center gap-2 px-6 py-10 text-sm text-destructive"
+      >
+        <AlertTriangle aria-hidden="true" className="h-4 w-4" />
+        {loadError}
+      </div>
+    );
+  }
+
+  if (loading || catLoading) {
+    return (
+      <div
+        role="status"
+        className="flex items-center gap-2 px-6 py-10 text-sm text-muted-foreground"
+      >
+        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
         Loading tool configuration
       </div>
     );
   }
 
-  if (error) {
+  if (!state || !catalogue) {
     return (
-      <div className="flex items-center gap-2 px-6 py-10 text-sm text-destructive">
-        <AlertTriangle className="h-4 w-4" />
-        {error}
+      <div
+        role="status"
+        className="flex items-center gap-2 px-6 py-10 text-sm text-destructive"
+      >
+        <AlertTriangle aria-hidden="true" className="h-4 w-4" />
+        Tool configuration is unavailable.
       </div>
     );
   }
@@ -322,7 +342,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           }}
           disabled={saving}
         >
-          <SelectTrigger className="h-8 w-40">
+          <SelectTrigger aria-label="Tool group" className="h-8 w-40">
             <SelectValue placeholder={hasAgentPolicy ? "Custom tools" : "Pick a group"} />
           </SelectTrigger>
           <SelectContent>

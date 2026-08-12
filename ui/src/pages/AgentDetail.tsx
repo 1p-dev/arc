@@ -20,7 +20,7 @@ import type { SkillEntry } from "@/monitors/skills";
 import { isNanoSkill } from "@/monitors/skills";
 import SkillPreviewModal from "@/components/skills/SkillPreviewModal";
 import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
-import type { AgentProfile } from "@/monitors/agents";
+import type { AgentEntry, AgentProfile, AgentsState } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
 import { useGatewayStatus } from "@/gateway/hooks";
@@ -100,17 +100,93 @@ const TASK_STATUS_DOT: Record<Task["status"], string> = {
 
 export default function AgentDetail() {
   const { name: agentId } = useParams<{ name: string }>();
+  const navigate = useNavigate();
+  const {
+    data: agentsState,
+    loading: agentsLoading,
+    error: agentsError,
+  } = useAgentsMonitor();
+  const agent = agentsState?.agents.find((entry) => entry.id === agentId) ?? null;
+
+  if (agentsError && !agentsState) {
+    return (
+      <PageShell maxWidth="full">
+        <div
+          role="status"
+          className="flex items-center justify-center gap-2 py-12 text-sm text-destructive"
+        >
+          <AlertTriangle aria-hidden="true" className="h-4 w-4" />
+          Could not load this agent: {agentsError}
+        </div>
+      </PageShell>
+    );
+  }
+
+  if (agentsLoading || !agentsState) {
+    return (
+      <PageShell maxWidth="full">
+        <div
+          role="status"
+          className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"
+        >
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+          Loading agent...
+        </div>
+      </PageShell>
+    );
+  }
+
+  if (!agentId || !agent) {
+    return (
+      <PageShell maxWidth="full">
+        <section className="mx-auto flex max-w-md flex-col items-center gap-3 py-16 text-center">
+          <AlertTriangle aria-hidden="true" className="h-8 w-8 text-muted-foreground/50" />
+          <div className="space-y-1">
+            <h1 className="text-xl font-semibold text-foreground">Agent not found</h1>
+            <p className="text-sm text-muted-foreground">
+              This agent does not exist or has been deleted.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/agents")}
+            className="mt-2 inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+            Back to agents
+          </button>
+        </section>
+      </PageShell>
+    );
+  }
+
+  return (
+    <AgentDetailContent
+      key={agentId}
+      agentId={agentId}
+      agent={agent}
+      agentsState={agentsState}
+    />
+  );
+}
+
+function AgentDetailContent({
+  agentId,
+  agent,
+  agentsState,
+}: {
+  agentId: string;
+  agent: AgentEntry;
+  agentsState: AgentsState;
+}) {
   const detailAccess = agentDetailAccess(agentId);
   const isEngram = detailAccess.reserved;
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { status: gwStatus } = useGatewayStatus();
-  const { data: agentsState } = useAgentsMonitor();
-  const agents = agentsState?.agents ?? [];
+  const agents = agentsState.agents;
   const agentIndex = agents.findIndex((a) => a.id === agentId);
-  const agent = agentIndex >= 0 ? agents[agentIndex] : null;
-  // useAgentFiles still needed for page-level loading state
-  const { files, loading } = useAgentFiles(agentId);
+  const { files } = useAgentFiles(agentId);
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   const routingApi = useRoutingApi();
   const allSkills = useSkillList();
@@ -122,9 +198,8 @@ export default function AgentDetail() {
     selectedProjectId,
   } = useProject();
   const { setSelectedAgentId } = useSession();
-  const projectsTabAvailable = !isEngram && (agent === null
-    ? agentId !== "passthrough"
-    : canManageAgentProjects(agentId, agent.tags ?? []));
+  const projectsTabAvailable =
+    !isEngram && canManageAgentProjects(agentId, agent.tags ?? []);
   // Viewing an agent scopes the sidebar to it — recent chats, pinned, and the
   // New-chat target all follow, same as picking it in the sidebar's scope
   // switcher. The Sidebar reads this route as immediate intent while the lazy
@@ -375,19 +450,6 @@ export default function AgentDetail() {
   const handleAgentModelDiscard = () => {
     setAgentModelList(serverModelList.current);
   };
-
-  // -- Loading state --------------------------------------------------------
-
-  if (loading && files.length === 0 && !agent) {
-    return (
-      <PageShell maxWidth="full">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground py-12 justify-center">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          Loading agent...
-        </div>
-      </PageShell>
-    );
-  }
 
   const emoji = agent?.identity?.emoji;
   const avatarUrl = agent?.identity?.avatarUrl;

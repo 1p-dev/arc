@@ -31,7 +31,6 @@ import {
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
-  migrateOrdinaryAgentRuntimeTools,
 } from "../../plugin/src/agent-provision";
 
 const COORD_ONLY = ["task_spawn_worker", "task_approve_plan", "task_reject_plan", "job_request_input"];
@@ -133,17 +132,18 @@ describe("allowlistFromConfig reader output", () => {
   });
 
   it("permanently applies the ordinary profile-backed runtime floor", () => {
+    const tools = {
+      profile: "minimal",
+      alsoAllow: ["web_search"],
+      deny: ["tools_load", "teammate"],
+    };
     const set = allowlistFromConfig(
       {
         agents: {
           list: [
             {
               id: "scout",
-              tools: {
-                profile: "minimal",
-                alsoAllow: ["web_search"],
-                deny: ["tools_load", "teammate"],
-              },
+              tools,
             },
           ],
         },
@@ -152,6 +152,11 @@ describe("allowlistFromConfig reader output", () => {
     );
 
     expect(set).toEqual(new Set(["web_search", "tools_load", "teammate"]));
+    expect(tools).toEqual({
+      profile: "minimal",
+      alsoAllow: ["web_search"],
+      deny: ["tools_load", "teammate"],
+    });
   });
 
   it("adds only tools_load to an exclusive policy unless teammate was explicitly allowed", () => {
@@ -337,23 +342,6 @@ describe("ordinary-agent runtime-tool policy floor", () => {
     expect(ensureOrdinaryAgentRuntimeTools(policy, "passthrough", false)).toBe(policy);
     expect(ensureOrdinaryAgentRuntimeTools(policy, "engram", false)).toBe(policy);
     expect(ensureOrdinaryAgentRuntimeTools(denyAll, "relay", false)).toBe(denyAll);
-  });
-
-  it("repairs every ordinary stored policy while excluding system-only agents", () => {
-    const agents = [
-      { id: "scout", tools: { profile: "minimal", alsoAllow: ["web_search"] } },
-      { id: "support", tools: { allow: ["read"] } },
-      { id: "jailed", sandbox: { mode: "all" }, tools: { allow: ["read"] } },
-      { id: "passthrough", tools: { deny: ["*"] } },
-      { id: "engram", tools: { allow: [] } },
-    ];
-
-    expect(migrateOrdinaryAgentRuntimeTools(agents)).toEqual(["scout", "support"]);
-    expect(agents[0]?.tools.alsoAllow).toEqual(["web_search", "tools_load", "teammate"]);
-    expect(agents[1]?.tools.allow).toEqual(["read", "tools_load"]);
-    expect(agents[2]?.tools.allow).toEqual(["read"]);
-    expect(agents[3]?.tools.deny).toEqual(["*"]);
-    expect(agents[4]?.tools.allow).toEqual([]);
   });
 
   it("classifies only ordinary unsandboxed minimal policies as retained", () => {

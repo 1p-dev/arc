@@ -45,8 +45,6 @@ import { persistAgentProfile } from "./tools/debug-utils.js";
 
 const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
-/** Bump the suffix only when a new fleet-wide repair must run. */
-const ORDINARY_RUNTIME_TOOLS_MIGRATION_MARKER = ".ordinary-runtime-tools-migrated-v2";
 const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";
 const ENGRAM_AGENT_ENTRY_KEYS = new Set([
@@ -217,50 +215,6 @@ export function ensureOrdinaryAgentRuntimeTools(
     [key]: next,
     ...(nextDeny ? { deny: nextDeny } : {}),
   };
-}
-
-/**
- * One-time persisted-policy repair for every ordinary existing agent. The
- * runtime guard remains permanent; this only brings stored configuration into
- * line once so inspection and future tooling report the same surface.
- */
-export function migrateOrdinaryAgentRuntimeTools(
-  agents: Array<Record<string, any>>,
-): string[] {
-  const repaired: string[] = [];
-  for (const agent of agents) {
-    if (typeof agent.id !== "string" || !agent.id) continue;
-    const current: ResolvedToolConfig = agent.tools ?? {};
-    const target = ensureOrdinaryAgentRuntimeTools(
-      current,
-      agent.id,
-      isActiveSandboxMode(agent.sandbox),
-    );
-    if (!sameResolvedConfig(current, target)) {
-      agent.tools = target;
-      repaired.push(agent.id);
-    }
-  }
-  return repaired;
-}
-
-function ordinaryRuntimeToolsMigrationMarkerPath(): string {
-  return statePath("agents", ORDINARY_RUNTIME_TOOLS_MIGRATION_MARKER);
-}
-
-async function shouldMigrateOrdinaryRuntimeTools(): Promise<boolean> {
-  try {
-    await fs.access(ordinaryRuntimeToolsMigrationMarkerPath());
-    return false;
-  } catch {
-    return true;
-  }
-}
-
-async function markOrdinaryRuntimeToolsMigrated(): Promise<void> {
-  const marker = ordinaryRuntimeToolsMigrationMarkerPath();
-  await fs.mkdir(path.dirname(marker), { recursive: true });
-  await fs.writeFile(marker, `migrated ${new Date().toISOString()}\n`, "utf-8");
 }
 
 /**
@@ -645,8 +599,6 @@ export async function ensureCoreAgents(
   if (!Array.isArray(config.agents.list)) config.agents.list = [];
 
   let configChanged = false;
-  const ordinaryRuntimeToolsMigrationPending = await shouldMigrateOrdinaryRuntimeTools();
-
   for (const def of CORE_AGENTS) {
     const existing = findAgent(config, def.id);
 
@@ -896,17 +848,6 @@ export async function ensureCoreAgents(
     }
   }
 
-  // Apply the compatibility repair after every group/override resolver has
-  // produced the final stored policy. Otherwise a legacy operator override
-  // can reintroduce `deny:["teammate"]` after this one-shot marker is written.
-  if (ordinaryRuntimeToolsMigrationPending) {
-    const repaired = migrateOrdinaryAgentRuntimeTools(config.agents.list);
-    if (repaired.length > 0) {
-      configChanged = true;
-      log.info(`agent-provision: restored required runtime tools for ${repaired.length} ordinary agent(s)`);
-    }
-  }
-
   // Sandbox migration: record ownerAgentId="main" in plugin-state if it has
   // not been set yet. Kernel + notebook skills load via the tiered force-load
   // path (see defaultSandboxConfig); no native-injection migration is needed.
@@ -966,7 +907,6 @@ export async function ensureCoreAgents(
     }
   }
 
-  let configWriteSucceeded = !configChanged;
   if (configChanged) {
     // Under the shared config lock with a fresh in-lock read and a runtime
     // snapshot refresh (#139). This replaces a hand-rolled fresh-re-read merge
@@ -997,18 +937,8 @@ export async function ensureCoreAgents(
         // Generous lock budget: boot writers queue on the shared config lock.
       }, { lockTimeoutMs: 60_000 });
       log.info("agent-provision: updated openclaw.json with core agents");
-      configWriteSucceeded = true;
     } catch (err) {
       log.warn(`agent-provision: failed to write openclaw.json: ${err}`);
-    }
-  }
-
-  if (ordinaryRuntimeToolsMigrationPending && configWriteSucceeded) {
-    try {
-      await markOrdinaryRuntimeToolsMigrated();
-      log.info("agent-provision: ordinary runtime-tools migration complete (won't re-run)");
-    } catch (err) {
-      log.warn(`agent-provision: could not mark runtime-tools migration complete: ${err}`);
     }
   }
 

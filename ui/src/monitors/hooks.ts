@@ -295,7 +295,15 @@ export async function getAgentTools(
 ): Promise<AgentToolsState> {
   const res = await gw.request("agent.tools.get", { agentId });
   if (!res.ok || !res.payload) {
-    throw new Error(res.error?.message ?? "agent.tools.get failed");
+    const payload = res.payload as { error?: unknown; message?: unknown } | undefined;
+    if (payload?.error === "unknown_agent") {
+      throw new Error(`Agent "${agentId}" was not found. It may have been deleted.`);
+    }
+    throw new Error(
+      (typeof payload?.message === "string" ? payload.message : null)
+      ?? res.error?.message
+      ?? "Could not load tool configuration.",
+    );
   }
   return res.payload as AgentToolsState;
 }
@@ -344,6 +352,7 @@ export function useToolCatalogue(): {
     const load = async () => {
       if (gw.status !== "connected") return;
       setLoading(true);
+      setError(null);
       try {
         const res = await gw.request("agent.tools.catalogue", {});
         if (cancelled) return;
@@ -383,6 +392,7 @@ export function useAgentTools(agentId: string): {
   const load = useCallback(async () => {
     if (!agentId || gw.status !== "connected") return;
     setLoading(true);
+    setError(null);
     try {
       const next = await getAgentTools(gw, agentId);
       setState(next);
@@ -395,8 +405,12 @@ export function useAgentTools(agentId: string): {
   }, [gw, agentId]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    void load();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") void load();
+    });
+    return unsub;
+  }, [gw, load]);
 
   return { state, loading, error, refetch: load };
 }
