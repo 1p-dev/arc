@@ -10,6 +10,7 @@ import {
   withAuthProfileDisplayName,
 } from "../../agents/auth-profiles/accounts.js";
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
+import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
 import {
@@ -382,6 +383,12 @@ export const providersHandlers: GatewayRequestHandlers = {
       for (const profileId of removedProfiles) {
         invalidateProviderUsageSummaryCache({ profileId });
       }
+      // Auth profiles are also held in the secrets runtime snapshot. Drop that
+      // snapshot (and the catalogue derived from it) after the durable deletion,
+      // so a direct providers.delete RPC cannot leave models marked connected.
+      // Keep the specific event below: the generic flush event refreshes picker
+      // data, while providers.delete tells clients credentials were removed.
+      flushModelProviderCaches();
       emitCatalogChanged("providers.delete");
       respond(
         true,

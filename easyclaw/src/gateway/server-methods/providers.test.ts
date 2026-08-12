@@ -15,6 +15,10 @@ import {
 import { ErrorCodes } from "../protocol/index.js";
 import { providerConnectErrorShape, providersHandlers } from "./providers.js";
 
+const flushModelProviderCaches = vi.hoisted(() => vi.fn(() => ({ cleared: [], failed: [] })));
+
+vi.mock("../../agents/model-provider-cache.js", () => ({ flushModelProviderCaches }));
+
 type RespondCall = [boolean, unknown?, { code: number; message: string }?];
 
 function call(method: string, params: Record<string, unknown>) {
@@ -42,6 +46,7 @@ describe("providers.* handlers", () => {
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "providers-rpc-"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
+    flushModelProviderCaches.mockClear();
   });
 
   afterEach(() => {
@@ -102,7 +107,7 @@ describe("providers.* handlers", () => {
     expect((ok(missing.respond)?.[1] as { provider: unknown })?.provider).toBeNull();
   });
 
-  it("list, delete, setEnabled and setOrder mutate the store", async () => {
+  it("list, delete, setEnabled and setOrder mutate the store and delete flushes caches", async () => {
     await call("providers.set", {
       provider: { id: "a", type: "openai_compat", baseUrl: "http://a/v1" },
     }).run();
@@ -124,6 +129,7 @@ describe("providers.* handlers", () => {
     await del.run();
     expect(ok(del.respond)?.[0]).toBe(true);
     expect(getProvider("a")).toBeUndefined();
+    expect(flushModelProviderCaches).toHaveBeenCalledOnce();
   });
 
   it("test errors when given neither id nor provider", async () => {
