@@ -14,7 +14,14 @@ describe("system.resources.status browser diagnostics", () => {
     browserResourceTesting.setDepsForTest({
       listChromeMcpSessions: (() => []) as never,
       listRecentBrowserSessionReleases: (() => []) as never,
-      loadConfig: (() => ({ browser: {} })) as never,
+      loadConfig: (() => ({
+        browser: {
+          defaultProfile: "rpc",
+          profiles: {
+            rpc: { cdpPort: 18801, color: "#123456" },
+          },
+        },
+      })) as never,
       readBrowserProcessSnapshot: (() => ({
         available: true,
         processes: [
@@ -40,6 +47,17 @@ describe("system.resources.status browser diagnostics", () => {
     expect(payload?.browser).toMatchObject({
       sessions: [],
       recentReleases: [],
+      profiles: [
+        {
+          profile: "rpc",
+          transport: "cdp",
+          processCount: 1,
+          state: "running",
+          connectionCount: 0,
+          activeCalls: 0,
+          idleMs: null,
+        },
+      ],
       processes: { available: true, count: 1, privateBytes: 7 * 1024 ** 2, measuredCount: 1 },
     });
     const wire = JSON.stringify(payload?.browser);

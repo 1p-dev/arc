@@ -157,6 +157,16 @@ export interface BrowserResourceStatus {
     privateBytes: number | null;
     measuredCount: number;
   };
+  /** Managed runtime profiles. Optional on older gateways. */
+  profiles?: Array<{
+    profile: string;
+    transport: "cdp" | "chrome-mcp";
+    processCount: number | null;
+    state: "running" | "starting";
+    connectionCount: number;
+    activeCalls: number;
+    idleMs: number | null;
+  }>;
 }
 
 export interface ResourceGovernorStatus {

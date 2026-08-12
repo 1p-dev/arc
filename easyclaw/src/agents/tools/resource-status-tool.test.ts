@@ -192,7 +192,7 @@ describe("resource status browser ownership", () => {
     const managedRoot = path.join(CONFIG_DIR, "browser");
     const liveDir = path.join(managedRoot, "client-one", "user-data");
     const orphanDir = path.join(managedRoot, "orphaned", "user-data");
-    const openclawDir = path.join(managedRoot, "owned-openclaw", "user-data");
+    const openclawDir = path.join(managedRoot, "openclaw", "user-data");
     const unconfiguredDir = path.join(managedRoot, "unconfigured", "user-data");
     const externalDir = path.resolve(CONFIG_DIR, "..", "external-browser", "user-data");
     resourceStatusTesting.setBrowserDepsForTest({
@@ -230,6 +230,7 @@ describe("resource status browser ownership", () => {
       ]) as never,
       loadConfig: (() => ({
         browser: {
+          defaultProfile: "openclaw",
           profiles: {
             "client-one": {
               driver: "existing-session",
@@ -241,12 +242,7 @@ describe("resource status browser ownership", () => {
               userDataDir: orphanDir,
               color: "#654321",
             },
-            "owned-openclaw": {
-              driver: "openclaw",
-              userDataDir: openclawDir,
-              cdpPort: 19999,
-              color: "#111111",
-            },
+            openclaw: { cdpPort: 19999, color: "#111111" },
             external: {
               driver: "existing-session",
               userDataDir: externalDir,
@@ -287,6 +283,7 @@ describe("resource status browser ownership", () => {
           privateBytes: number | null;
           measuredCount: number;
         };
+        profiles: Array<Record<string, unknown>>;
       };
       recommendation: string;
     };
@@ -295,7 +292,7 @@ describe("resource status browser ownership", () => {
     expect(notes.get(101)).toBe("browser session, profile client-one, idle 1m");
     expect(notes.get(102)).toBe("browser session, profile client-one, idle 1m");
     expect(notes.get(103)).toBe("orphan, will be reaped");
-    expect(notes.get(104)).toBeUndefined();
+    expect(notes.get(104)).toBe("managed browser profile easy");
     expect(notes.get(105)).toBeUndefined();
     expect(notes.get(106)).toBeUndefined();
     expect(notes.get(107)).toBeUndefined();
@@ -334,6 +331,15 @@ describe("resource status browser ownership", () => {
       count: 4,
       privateBytes: null,
       measuredCount: 0,
+    });
+    expect(payload.browser.profiles).toContainEqual({
+      profile: "easy",
+      transport: "cdp",
+      processCount: 1,
+      state: "running",
+      connectionCount: 0,
+      activeCalls: 0,
+      idleMs: null,
     });
     expect(JSON.stringify(payload.browser)).not.toContain(liveDir);
     expect(JSON.stringify(payload.browser)).not.toContain(externalDir);

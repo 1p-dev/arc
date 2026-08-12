@@ -257,4 +257,64 @@ describe("SystemResources page", () => {
     expect(screen.getByRole("heading", { name: "Browser processes" })).toBeInTheDocument();
     expect(screen.getByText(/Managed-browser diagnostics are unavailable/)).toBeInTheDocument();
   });
+
+  it("shows a native managed browser as running without an agent connection", () => {
+    state.data = {
+      ...resourcesState(),
+      browser: {
+        sessions: [],
+        recentReleases: [],
+        profiles: [
+          {
+            profile: "easy",
+            transport: "cdp",
+            processCount: 11,
+            state: "running",
+            connectionCount: 0,
+            activeCalls: 0,
+            idleMs: null,
+          },
+        ],
+        processes: {
+          available: true,
+          count: 11,
+          privateBytes: 232 * 1024 ** 2,
+          measuredCount: 11,
+        },
+      },
+    };
+
+    renderPage("/manage/system#browser-processes");
+
+    expect(screen.getByText("Managed Chrome")).toBeInTheDocument();
+    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getByText("0 warm · 0 in use")).toBeInTheDocument();
+    expect(screen.getByText("easy")).toBeInTheDocument();
+    expect(screen.getByText("Not attached")).toBeInTheDocument();
+    expect(screen.getByText("running · 11 processes")).toBeInTheDocument();
+  });
+
+  it("does not call unmatched owned browser processes a running profile", () => {
+    state.data = {
+      ...resourcesState(),
+      browser: {
+        sessions: [],
+        recentReleases: [],
+        profiles: [],
+        processes: {
+          available: true,
+          count: 3,
+          privateBytes: 96 * 1024 ** 2,
+          measuredCount: 3,
+        },
+      },
+    };
+
+    renderPage("/manage/system#browser-processes");
+
+    expect(screen.getByText("Processes present")).toBeInTheDocument();
+    expect(screen.getByText("3 processes present")).toBeInTheDocument();
+    expect(screen.getByText(/could not match them to a running profile/)).toBeInTheDocument();
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
+  });
 });

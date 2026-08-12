@@ -293,9 +293,9 @@ const SYSTEM_ASSIST_DEF = defineAssist({
   summary:
     "The Resources page: the machine's live resource monitor. Memory used against the machine's limit, " +
     "CPU, a pressure state (ok / elevated / high / critical), history graphs with pressure and restart " +
-    "markers, managed Chrome sessions and their ownership-proved process footprint, the processes using " +
-    "the most memory, Easy's own runtime split, protected command memory, and disk usage with grower " +
-    "attribution. The header gauge links straight to each detailed section.",
+    "markers, managed Chrome runtime state, agent connections and the ownership-proved browser process " +
+    "footprint, the processes using the most memory, Easy's own runtime split, protected command memory, " +
+    "and disk usage with grower attribution. The header gauge links straight to each detailed section.",
   context:
     "The `ui-system` skill is the page layer. For a live reading or a recommendation while the operator " +
     "is elsewhere, the `oc_resource_status` tool returns the live snapshot, managed-browser lifecycle, " +
@@ -411,13 +411,31 @@ export default function SystemResources() {
   const externalBrowserSessions = browser?.sessions.length
     ? browser.sessions.length - managedBrowserSessions.length
     : 0;
-  const activeBrowserSessions = managedBrowserSessions.filter(
+  const activeBrowserSessions = (browser?.sessions ?? []).filter(
     (session) => session.ready && session.activeCalls > 0,
   ).length;
-  const warmBrowserSessions = managedBrowserSessions.filter(
+  const warmBrowserSessions = (browser?.sessions ?? []).filter(
     (session) => session.ready && session.activeCalls === 0,
   ).length;
-  const startingBrowserSessions = managedBrowserSessions.filter((session) => !session.ready).length;
+  const startingBrowserSessions = (browser?.sessions ?? []).filter((session) => !session.ready).length;
+  const browserProfiles = browser?.profiles ?? [];
+  const managedBrowserProcessCount = browser?.processes.count ?? null;
+  const managedBrowserRunning =
+    browserProfiles.some((profile) => profile.state === "running") ||
+    (browser?.profiles === undefined && managedBrowserSessions.some((session) => session.ready));
+  const managedBrowserStarting =
+    browserProfiles.some((profile) => profile.state === "starting") ||
+    (browser?.profiles === undefined && managedBrowserSessions.some((session) => !session.ready));
+  const managedBrowserState =
+    managedBrowserRunning
+      ? "Running"
+      : managedBrowserStarting
+        ? "Starting"
+        : managedBrowserProcessCount === null
+          ? "Unknown"
+          : managedBrowserProcessCount > 0
+            ? "Processes present"
+            : "Not running";
   const recentBrowserReleases = [...(browser?.recentReleases ?? [])]
     .sort((left, right) => right.atMs - left.atMs)
     .slice(0, 3);
@@ -934,21 +952,25 @@ export default function SystemResources() {
               </p>
             </div>
             <StatusPill
-              tone={
-                !browser || browser.processes.count === null || browser.processes.count === 0
-                  ? "unknown"
-                  : activeBrowserSessions > 0
-                    ? "ok"
-                    : "unknown"
-              }
+              tone={managedBrowserRunning ? "ok" : "unknown"}
               label={
                 !browser
                   ? "unknown"
-                  : browser.processes.count === null
-                    ? "unavailable"
-                    : browser.processes.count === 0 && managedBrowserSessions.length === 0
-                      ? "none warm"
-                      : `${browser.processes.count} processes`
+                  : managedBrowserRunning
+                    ? browser.processes.count === null
+                      ? "running · process count unavailable"
+                      : `running · ${browser.processes.count} processes`
+                    : managedBrowserStarting
+                      ? browser.processes.count === null
+                        ? "starting · process count unavailable"
+                        : browser.processes.count > 0
+                          ? `starting · ${browser.processes.count} processes`
+                          : "starting"
+                      : browser.processes.count === null
+                        ? "unavailable"
+                        : browser.processes.count === 0
+                          ? "not running"
+                          : `${browser.processes.count} processes present`
               }
             />
           </div>
@@ -964,7 +986,15 @@ export default function SystemResources() {
             </p>
           ) : (
             <div className="mt-5 space-y-5">
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-lg bg-muted/45 px-3 py-2.5">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Managed Chrome
+                  </div>
+                  <div className="mt-0.5 text-sm font-medium text-foreground">
+                    {managedBrowserState}
+                  </div>
+                </div>
                 <div className="rounded-lg bg-muted/45 px-3 py-2.5">
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                     Agent connections
@@ -1000,10 +1030,61 @@ export default function SystemResources() {
                 </div>
               </div>
 
-              {managedBrowserSessions.length === 0 ? (
+              {browserProfiles.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <caption className="sr-only">Running managed browser profiles</caption>
+                    <thead>
+                      <tr className="text-xs uppercase tracking-wider text-muted-foreground">
+                        <th className="pb-3 text-left font-medium">Profile</th>
+                        <th className="pb-3 text-left font-medium">State</th>
+                        <th className="pb-3 text-left font-medium">Connection</th>
+                        <th className="pb-3 text-right font-medium">Idle</th>
+                        <th className="pb-3 text-right font-medium">Processes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {browserProfiles.map((profile) => (
+                        <tr
+                          key={`${profile.transport}:${profile.profile}`}
+                          className="border-t border-border"
+                        >
+                          <td className="max-w-[260px] truncate py-2 text-sm font-medium text-foreground">
+                            {profile.profile}
+                          </td>
+                          <td className="py-2 text-sm">
+                            <StatusPill
+                              tone={profile.state === "running" ? "ok" : "unknown"}
+                              label={profile.state}
+                            />
+                          </td>
+                          <td className="py-2 text-sm text-muted-foreground">
+                            {profile.connectionCount === 0
+                              ? "Not attached"
+                              : profile.activeCalls > 0
+                                ? `${profile.activeCalls} in use`
+                                : profile.connectionCount === 1
+                                  ? "1 warm"
+                                  : `${profile.connectionCount} warm`}
+                          </td>
+                          <td className="py-2 text-right text-sm tabular-nums text-muted-foreground">
+                            {profile.idleMs === null ? "—" : formatElapsed(profile.idleMs)}
+                          </td>
+                          <td className="py-2 text-right text-sm tabular-nums text-muted-foreground">
+                            {profile.processCount ?? "Unknown"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : managedBrowserSessions.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
-                  No agent browser connection is warm. A managed browser can remain open between
-                  agent actions, so owned processes may still be present.
+                  {managedBrowserProcessCount !== null && managedBrowserProcessCount > 0
+                    ? "Managed Chrome processes are present, but Easy could not match them to a running profile."
+                    : managedBrowserProcessCount === 0
+                      ? "No managed Chrome process is running."
+                      : "Easy could not inspect the managed Chrome process state."}
                 </p>
               ) : (
                 <div className="overflow-x-auto">

@@ -87,11 +87,112 @@ describe("browser resource diagnostics", () => {
         owned: true,
       },
     ]);
+    expect(diagnostics.payload.profiles).toEqual([
+      {
+        profile: "work",
+        transport: "chrome-mcp",
+        processCount: 2,
+        state: "running",
+        connectionCount: 1,
+        activeCalls: 0,
+        idleMs: 60_000,
+      },
+    ]);
     const wire = JSON.stringify(diagnostics.payload);
     expect(wire).not.toContain("userDataDir");
     expect(wire).not.toContain("cmdline");
     expect(wire).not.toContain(liveDir);
     expect(wire).not.toContain(externalDir);
+  });
+
+  it("reports a running native managed profile without a Chrome-MCP session", () => {
+    const managedRoot = path.join(CONFIG_DIR, "browser");
+    const userDataDir = path.join(managedRoot, "native", "user-data");
+    __testing.setDepsForTest({
+      listChromeMcpSessions: (() => []) as never,
+      listRecentBrowserSessionReleases: (() => []) as never,
+      loadConfig: (() => ({
+        browser: {
+          defaultProfile: "native",
+          profiles: {
+            native: { cdpPort: 18801, color: "#123456" },
+          },
+        },
+      })) as never,
+      readBrowserProcessSnapshot: (() => ({
+        available: true,
+        processes: [
+          {
+            pid: 301,
+            parentPid: 1,
+            cmdline: ["chrome", `--user-data-dir=${userDataDir}`],
+            rssAnonBytes: 20 * MIB,
+          },
+          {
+            pid: 302,
+            parentPid: 301,
+            cmdline: ["chrome", "--type=renderer"],
+            rssAnonBytes: 10 * MIB,
+          },
+        ],
+      })) as never,
+    });
+
+    const diagnostics = readBrowserResourceDiagnostics();
+
+    expect(diagnostics.payload.sessions).toEqual([]);
+    expect(diagnostics.payload.profiles).toEqual([
+      {
+        profile: "native",
+        transport: "cdp",
+        processCount: 2,
+        state: "running",
+        connectionCount: 0,
+        activeCalls: 0,
+        idleMs: null,
+      },
+    ]);
+    expect(diagnostics.processNotes.get(301)).toBe("managed browser profile native");
+    expect(diagnostics.processNotes.get(302)).toBe("managed browser profile native");
+    const wire = JSON.stringify(diagnostics.payload);
+    expect(wire).not.toContain(userDataDir);
+    expect(wire).not.toContain("cmdline");
+  });
+
+  it("matches the renamed Easy profile to its legacy OpenClaw user-data directory", () => {
+    const legacyDir = path.join(CONFIG_DIR, "browser", "openclaw", "user-data");
+    __testing.setDepsForTest({
+      listChromeMcpSessions: (() => []) as never,
+      listRecentBrowserSessionReleases: (() => []) as never,
+      loadConfig: (() => ({
+        browser: {
+          defaultProfile: "openclaw",
+          profiles: { openclaw: { cdpPort: 18800, color: "#123456" } },
+        },
+      })) as never,
+      readBrowserProcessSnapshot: (() => ({
+        available: true,
+        processes: [
+          {
+            pid: 311,
+            cmdline: ["chrome", `--user-data-dir=${legacyDir}`],
+            rssAnonBytes: 20 * MIB,
+          },
+        ],
+      })) as never,
+    });
+
+    expect(readBrowserResourceDiagnostics().payload.profiles).toEqual([
+      {
+        profile: "easy",
+        transport: "cdp",
+        processCount: 1,
+        state: "running",
+        connectionCount: 0,
+        activeCalls: 0,
+        idleMs: null,
+      },
+    ]);
   });
 
   it("does not report a partial private-memory sum as the aggregate", () => {
@@ -120,6 +221,50 @@ describe("browser resource diagnostics", () => {
       privateBytes: null,
       measuredCount: 1,
     });
+  });
+
+  it("merges native and Chrome-MCP runtime evidence for the same profile directory", () => {
+    const managedRoot = path.join(CONFIG_DIR, "browser");
+    const userDataDir = path.join(managedRoot, "shared", "user-data");
+    __testing.setDepsForTest({
+      listChromeMcpSessions: (() => [
+        {
+          profile: "shared",
+          userDataDir,
+          transportPid: 401,
+          ageMs: 120_000,
+          idleMs: 30_000,
+          ready: true,
+          activeCalls: 1,
+        },
+      ]) as never,
+      listRecentBrowserSessionReleases: (() => []) as never,
+      loadConfig: (() => ({
+        browser: {
+          defaultProfile: "shared",
+          profiles: { shared: { cdpPort: 18801, color: "#123456" } },
+        },
+      })) as never,
+      readBrowserProcessSnapshot: (() => ({
+        available: true,
+        processes: [
+          { pid: 401, cmdline: ["chrome", `--user-data-dir=${userDataDir}`] },
+          { pid: 402, parentPid: 401, cmdline: ["chrome", "--type=renderer"] },
+        ],
+      })) as never,
+    });
+
+    expect(readBrowserResourceDiagnostics().payload.profiles).toEqual([
+      {
+        profile: "shared",
+        transport: "cdp",
+        processCount: 2,
+        state: "running",
+        connectionCount: 1,
+        activeCalls: 1,
+        idleMs: 30_000,
+      },
+    ]);
   });
 
   it("counts bundled Chrome Headless Shell and includes its RssAnon", () => {
@@ -174,9 +319,20 @@ describe("browser resource diagnostics", () => {
     expect(wire).not.toContain(externalDir);
   });
 
-  it("reports unavailable inspection as unknown rather than zero", () => {
+  it("reports unavailable inspection as unknown rather than zero for a ready connection", () => {
+    const userDataDir = path.join(CONFIG_DIR, "browser", "ready", "user-data");
     __testing.setDepsForTest({
-      listChromeMcpSessions: (() => []) as never,
+      listChromeMcpSessions: (() => [
+        {
+          profile: "ready",
+          userDataDir,
+          transportPid: 501,
+          ageMs: 120_000,
+          idleMs: 15_000,
+          ready: true,
+          activeCalls: 0,
+        },
+      ]) as never,
       listRecentBrowserSessionReleases: (() => []) as never,
       loadConfig: (() => ({ browser: {} })) as never,
       readBrowserProcessSnapshot: (() => ({ available: false, processes: [] })) as never,
@@ -188,6 +344,17 @@ describe("browser resource diagnostics", () => {
       privateBytes: null,
       measuredCount: 0,
     });
+    expect(readBrowserResourceDiagnostics().payload.profiles).toEqual([
+      {
+        profile: "ready",
+        transport: "chrome-mcp",
+        processCount: null,
+        state: "running",
+        connectionCount: 1,
+        activeCalls: 0,
+        idleMs: 15_000,
+      },
+    ]);
   });
 
   it("shares a short-lived process inventory across status readers", () => {

@@ -113,6 +113,17 @@ class MockGatewayClient {
           note: "pages closed, logins kept",
         },
       ],
+      profiles: [
+        {
+          profile: "research",
+          transport: "chrome-mcp",
+          processCount: 5,
+          state: "running",
+          connectionCount: 1,
+          activeCalls: 1,
+          idleMs: 60_000,
+        },
+      ],
       processes: { available: true, count: 5, privateBytes: 340_000_000, measuredCount: 5 },
     },
     governor: {
@@ -211,6 +222,11 @@ describe("SystemResourcesMonitor", () => {
     expect(data.diskTestOverride?.freePercent).toBe(0.5);
     expect(data.browser?.processes).toMatchObject({ count: 5, privateBytes: 340_000_000 });
     expect(data.browser?.sessions[0]?.profile).toBe("research");
+    expect(data.browser?.profiles?.[0]).toMatchObject({
+      profile: "research",
+      state: "running",
+      processCount: 5,
+    });
     expect(data.governor?.posture).toBe("conserve");
     expect(data.execReservations?.activeReservedBytes).toBe(536_870_912);
     expect(typeof data.lastReceivedAtMs).toBe("number");
