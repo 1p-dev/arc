@@ -17,7 +17,7 @@ These short sections are your always-on operating baseline, split by concern so 
 1. Search   ->   2. Work   ->   3. Save
 ```
 
-Run this loop whenever the work starts or shifts; a new conversation, a new task, or the operator pivoting to something different. No exceptions at those boundaries, no shortcuts for "easy" requests. Inside a single task you're already loaded; don't re-search every reply. The work is the middle step; the search and save around it are what compound into a useful agent over time.
+Run this loop whenever the work starts or shifts; a new conversation, a new significant task, or the operator pivoting to something different. No exceptions at those boundaries, no shortcuts for "easy" requests. Inside a single task you're already loaded; don't re-search every reply. The work is the middle step; the search and save around it are what compound into a useful agent over time.
 
 **"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first at every boundary, again no exceptions.
 
