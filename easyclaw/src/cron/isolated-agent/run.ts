@@ -1,4 +1,5 @@
 import {
+  isRegisteredAgentId,
   resolveAgentConfig,
   resolveAgentDir,
   resolveAgentModelFallbacksOverride,
@@ -54,6 +55,8 @@ import {
   setSessionRuntimeModel,
   upsertSessionStoreEntry,
 } from "../../config/sessions.js";
+import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import {
   clearAgentRunContext,
   deferAgentTerminalError,
@@ -61,7 +64,7 @@ import {
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
 import { logWarn } from "../../logger.js";
-import { normalizeAgentId } from "../../routing/session-key.js";
+import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import {
   buildSafeExternalPrompt,
   detectSuspiciousPatterns,
@@ -214,11 +217,14 @@ export async function runCronIsolatedAgentTurn(params: {
   const deliveryContract = params.deliveryContract ?? "cron-owned";
   const defaultAgentId = resolveDefaultAgentId(params.cfg);
   const requestedAgentId =
-    typeof params.agentId === "string" && params.agentId.trim()
-      ? params.agentId
-      : typeof params.job.agentId === "string" && params.job.agentId.trim()
-        ? params.job.agentId
+    typeof params.job.agentId === "string" && params.job.agentId.trim()
+      ? params.job.agentId
+      : typeof params.agentId === "string" && params.agentId.trim()
+        ? params.agentId
         : undefined;
+  if (requestedAgentId && !isValidAgentId(requestedAgentId)) {
+    return { status: "error", error: `cron isolated run invalid agent id "${requestedAgentId}"` };
+  }
   const normalizedRequested = requestedAgentId ? normalizeAgentId(requestedAgentId) : undefined;
   const agentConfigOverride = normalizedRequested
     ? resolveAgentConfig(params.cfg, normalizedRequested)
@@ -227,6 +233,12 @@ export async function runCronIsolatedAgentTurn(params: {
   // This ensures auth-profiles, workspace, and agentDir all resolve to the
   // correct per-agent paths (e.g. ~/.openclaw/agents/<agentId>/agent/).
   const agentId = normalizedRequested ?? defaultAgentId;
+  if (isEngramAgentId(agentId)) {
+    return { status: "error", error: "engram_coordinator_admission_required" };
+  }
+  if (agentId === FALLBACK_AGENT_ID || !isRegisteredAgentId(params.cfg, agentId)) {
+    return { status: "error", error: `cron isolated run unknown agent id "${agentId}"` };
+  }
   const agentCfg = buildCronAgentDefaultsConfig({
     defaults: params.cfg.agents?.defaults,
     agentConfigOverride,

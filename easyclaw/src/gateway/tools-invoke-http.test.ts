@@ -695,6 +695,21 @@ describe("POST /tools/invoke", () => {
     expect(body.error.type).toBe("sandbox_boundary");
   });
 
+  it("rejects an unregistered session principal before constructing or invoking tools", async () => {
+    cfg = { agents: { list: [{ id: "main", default: true }] } };
+    hookMocks.runBeforeToolCallHook.mockClear();
+
+    const denied = await invokeToolAuthed({
+      tool: "session_status",
+      args: {},
+      sessionKey: "agent:scout:subagent:stale",
+    });
+
+    expect(denied.status).toBe(403);
+    expect((await denied.json()).error.type).toBe("agent_boundary");
+    expect(hookMocks.runBeforeToolCallHook).not.toHaveBeenCalled();
+  });
+
   it("propagates message target/thread headers into tools context for sessions_spawn", async () => {
     cfg = {
       ...cfg,

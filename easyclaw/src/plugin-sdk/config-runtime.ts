@@ -48,6 +48,8 @@ export { resolveAgentMaxConcurrent } from "../config/agent-limits.js";
 export { loadCronStore, resolveCronStorePath, saveCronStore } from "../cron/store.js";
 export { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 export { coerceSecretRef } from "../config/types.secrets.js";
+export { AgentEntrySchema } from "../config/zod-schema.agent-runtime.js";
+export { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 export type {
   DiscordAccountConfig,
   DiscordActionConfig,

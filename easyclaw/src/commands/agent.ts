@@ -89,6 +89,7 @@ import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute, type RouteDroppedModel } from "../agents/routing/router.js";
+import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
@@ -139,7 +140,7 @@ import {
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
-import { normalizeAgentId } from "../routing/session-key.js";
+import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
@@ -770,6 +771,9 @@ async function prepareAgentCommandExecution(
     runtime.log(`[secrets] ${entry}`);
   }
   const agentIdOverrideRaw = opts.agentId?.trim();
+  if (agentIdOverrideRaw && !isValidAgentId(agentIdOverrideRaw)) {
+    throw new Error(`Invalid agent id "${agentIdOverrideRaw}".`);
+  }
   const agentIdOverride = agentIdOverrideRaw ? normalizeAgentId(agentIdOverrideRaw) : undefined;
   if (agentIdOverride) {
     const knownAgents = listAgentIds(cfg);
@@ -846,6 +850,26 @@ async function prepareAgentCommandExecution(
     persistedVerbose,
     expectedSessionId,
   } = sessionResolution;
+  const principalSessionKey = opts.sessionKey?.trim() || sessionKey;
+  const principalAgentId = principalSessionKey
+    ? resolveAgentIdFromSessionKey(principalSessionKey)
+    : undefined;
+  const isPreparedPassthroughRun =
+    principalAgentId === "passthrough" &&
+    (opts.allowPassthroughSession === true ||
+      principalSessionKey?.startsWith("agent:passthrough:prepared-task:") === true);
+  if (
+    principalSessionKey &&
+    !isPreparedPassthroughRun &&
+    !isEngramAgentId(principalAgentId) &&
+    !isAuthorizedSessionAgent({
+      cfg: loadedRaw,
+      sessionKey: principalSessionKey,
+      entry: sessionEntryRaw,
+    })
+  ) {
+    throw new Error("Session agent is not registered or its ACP runtime is unavailable.");
+  }
   const sessionAgentId =
     agentIdOverride ??
     resolveSessionAgentId({

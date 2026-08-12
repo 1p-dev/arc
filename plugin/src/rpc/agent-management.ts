@@ -1,4 +1,9 @@
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
+import {
+  composeAgentsIntoConfig,
+  mutateConfigFile,
+  registeredAgentIdsFromConfig,
+  SKIP_WRITE,
+} from "../config-write.js";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -47,7 +52,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const gate = (globalThis as any).__aaStartupGate as { profilesReady?: Promise<void> } | undefined;
     if (gate?.profilesReady) await gate.profilesReady;
     const { getAllAgentProfiles } = await import("../agent-registry.js");
-    const profiles = getAllAgentProfiles();
+    let profiles = getAllAgentProfiles();
 
     // Read provision skills and tools config from openclaw.json
     let provisionMap = new Map<string, string[]>();
@@ -57,6 +62,8 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       const configPath = getConfigPath();
       const raw = await fs.readFile(configPath, "utf-8");
       const config = composeAgentsIntoConfig(JSON.parse(raw));
+      const registeredAgentIds = new Set(registeredAgentIdsFromConfig(config));
+      profiles = profiles.filter((profile) => registeredAgentIds.has(profile.agentId));
 
       // Global tools config
       if (config?.tools) {
@@ -87,7 +94,9 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         }
       }
     } catch {
-      // Config unavailable -- continue without enrichment
+      // The registration authority is unavailable, so fail closed. Profile
+      // metadata must never become a fallback agent roster.
+      profiles = [];
     }
 
     // Merge provision skills and tools config into profiles
@@ -119,21 +128,25 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const { getAgentProfile, registerAgent: regAgent } = await import("../agent-registry.js");
     const { persistAgentProfile, persistPreloadSkills } = await import("../tools/debug-utils.js");
     const existing = getAgentProfile(agentId);
+    if (!existing) {
+      respond(false, { error: "agent_not_found" });
+      return;
+    }
 
     // Build merged profile. Spread the existing profile FIRST so fields this
     // handler doesn't manage (model, emoji, voice, description, avatarAsset,
     // searchKeywords, ...) survive a profile edit -- the old hardcoded rebuild
     // silently stripped them from memory AND profile.json.
     const merged = {
-      ...(existing ?? {}),
+      ...existing,
       agentId,
-      name: existing?.name ?? agentId,
-      domain: domain ?? existing?.domain ?? "general",
-      role: (role ?? existing?.role ?? "worker") as "worker" | "coordinator" | "orchestrator",
-      capabilities: capabilities ?? existing?.capabilities ?? [],
-      strengths: strengths ?? existing?.strengths ?? "",
-      antiPatterns: antiPatterns ?? existing?.antiPatterns ?? [],
-      preloadSkills: preloadSkills ?? existing?.preloadSkills ?? [],
+      name: existing.name ?? agentId,
+      domain: domain ?? existing.domain ?? "general",
+      role: (role ?? existing.role ?? "worker") as "worker" | "coordinator" | "orchestrator",
+      capabilities: capabilities ?? existing.capabilities ?? [],
+      strengths: strengths ?? existing.strengths ?? "",
+      antiPatterns: antiPatterns ?? existing.antiPatterns ?? [],
+      preloadSkills: preloadSkills ?? existing.preloadSkills ?? [],
     };
 
     // Update in-memory registry

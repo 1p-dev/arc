@@ -108,9 +108,10 @@ describe("tool-policy-pipeline", () => {
     expect(filtered.map((t) => (t as unknown as DummyTool).name)).toEqual(["exec"]);
   });
 
-  test("retains a protected runtime loader after restrictive policy intersections", () => {
+  test("retains protected runtime tools after restrictive policy intersections", () => {
     const tools = [
       { name: "tools_load" },
+      { name: "teammate" },
       { name: "web_search" },
       { name: "exec" },
     ] as unknown as DummyTool[];
@@ -127,10 +128,11 @@ describe("tool-policy-pipeline", () => {
           stripPluginOnlyAllowlist: true,
         },
       ],
-      protectedToolNames: ["tools_load"],
+      protectedToolNames: ["tools_load", "teammate"],
     });
     expect(filtered.map((t) => (t as unknown as DummyTool).name)).toEqual([
       "tools_load",
+      "teammate",
       "web_search",
     ]);
   });

@@ -14,8 +14,16 @@ vi.mock("../config/config.js", async (importOriginal) => {
   };
 });
 
+vi.mock("./agent-project-scope.js", () => ({
+  resolveAgentProjectScope: ({ cfg }: { cfg: { agents?: { list?: Array<{ id?: string }> } } }) => ({
+    projectId: "default",
+    agentIds: new Set(
+      cfg.agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? ["main"],
+    ),
+  }),
+}));
+
 import "./test-helpers/fast-core-tools.js";
-import { createOpenClawTools } from "./openclaw-tools.js";
 
 describe("agents_list", () => {
   type AgentConfig = NonNullable<NonNullable<typeof configOverride.agents>["list"]>[number];
@@ -29,12 +37,13 @@ describe("agents_list", () => {
     };
   }
 
-  function requireAgentsListTool() {
+  async function requireAgentsListTool() {
+    const { createOpenClawTools } = await import("./openclaw-tools.js");
     const tool = createOpenClawTools({
       agentSessionKey: "main",
-    }).find((candidate) => candidate.name === "agents_list");
+    }).find((candidate) => candidate.name === "oc_agents_list");
     if (!tool) {
-      throw new Error("missing agents_list tool");
+      throw new Error("missing oc_agents_list tool");
     }
     return tool;
   }
@@ -45,13 +54,14 @@ describe("agents_list", () => {
   }
 
   beforeEach(() => {
+    vi.resetModules();
     configOverride = {
       session: createPerSenderSessionConfig(),
     };
   });
 
   it("defaults to the requester agent only", async () => {
-    const tool = requireAgentsListTool();
+    const tool = await requireAgentsListTool();
     const result = await tool.execute("call1", {});
     expect(result.details).toMatchObject({
       requester: "main",
@@ -76,7 +86,7 @@ describe("agents_list", () => {
       },
     ]);
 
-    const tool = requireAgentsListTool();
+    const tool = await requireAgentsListTool();
     const result = await tool.execute("call2", {});
     const agents = readAgentList(result);
     expect(agents?.map((agent) => agent.id)).toEqual(["main", "research"]);
@@ -100,16 +110,16 @@ describe("agents_list", () => {
       },
     ]);
 
-    const tool = requireAgentsListTool();
+    const tool = await requireAgentsListTool();
     const result = await tool.execute("call3", {});
-    expect(result.details).toMatchObject({
+    expect(result.details, JSON.stringify(result.details)).toMatchObject({
       allowAny: true,
     });
     const agents = readAgentList(result);
     expect(agents?.map((agent) => agent.id)).toEqual(["main", "coder", "research"]);
   });
 
-  it("marks allowlisted-but-unconfigured agents", async () => {
+  it("omits allowlisted-but-unregistered agents", async () => {
     setConfigWithAgentList([
       {
         id: "main",
@@ -119,11 +129,9 @@ describe("agents_list", () => {
       },
     ]);
 
-    const tool = requireAgentsListTool();
+    const tool = await requireAgentsListTool();
     const result = await tool.execute("call4", {});
     const agents = readAgentList(result);
-    expect(agents?.map((agent) => agent.id)).toEqual(["main", "research"]);
-    const research = agents?.find((agent) => agent.id === "research");
-    expect(research?.configured).toBe(false);
+    expect(agents?.map((agent) => agent.id)).toEqual(["main"]);
   });
 });

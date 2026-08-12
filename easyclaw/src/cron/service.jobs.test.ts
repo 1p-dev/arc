@@ -379,14 +379,106 @@ describe("applyJobPatch", () => {
   });
 });
 
-function createMockState(now: number, opts?: { defaultAgentId?: string }): CronServiceState {
+function createMockState(
+  now: number,
+  opts?: {
+    defaultAgentId?: string;
+    isAgentIdAllowed?: (agentId: string) => boolean;
+  },
+): CronServiceState {
   return {
     deps: {
       nowMs: () => now,
       defaultAgentId: opts?.defaultAgentId,
+      isAgentIdAllowed: opts?.isAgentIdAllowed,
     },
   } as unknown as CronServiceState;
 }
+
+describe("cron agent admission", () => {
+  const now = Date.parse("2026-08-12T12:00:00.000Z");
+  const isolatedJobInput = (agentId: string) => ({
+    name: "agent-admission",
+    enabled: true,
+    schedule: { kind: "every" as const, everyMs: 60_000 },
+    sessionTarget: "isolated" as const,
+    wakeMode: "now" as const,
+    payload: { kind: "agentTurn" as const, message: "tick" },
+    agentId,
+  });
+
+  it("rejects an unavailable agent before creating a job", () => {
+    const state = createMockState(now, {
+      defaultAgentId: "main",
+      isAgentIdAllowed: (agentId) => agentId === "main",
+    });
+
+    expect(() => createJob(state, isolatedJobInput("ghost"))).toThrow(
+      'cron: unavailable agent id "ghost"',
+    );
+  });
+
+  it("rejects an invalid agent id before creating a job", () => {
+    const state = createMockState(now, {
+      defaultAgentId: "main",
+      isAgentIdAllowed: (agentId) => agentId === "main",
+    });
+
+    expect(() => createJob(state, isolatedJobInput("../../"))).toThrow(
+      'cron: invalid agent id "../../"',
+    );
+  });
+
+  it("rejects changing an existing job to an unavailable agent", () => {
+    const job = createJob(
+      createMockState(now, {
+        defaultAgentId: "main",
+        isAgentIdAllowed: (agentId) => agentId === "main",
+      }),
+      isolatedJobInput("main"),
+    );
+
+    expect(() =>
+      applyJobPatch(
+        job,
+        { agentId: "ghost" },
+        {
+          defaultAgentId: "main",
+          isAgentIdAllowed: (agentId) => agentId === "main",
+        },
+      ),
+    ).toThrow('cron: unavailable agent id "ghost"');
+    expect(job.agentId).toBe("main");
+  });
+
+  it("rejects an invalid agent patch without mutating the job", () => {
+    const job = createJob(createMockState(now), isolatedJobInput("main"));
+
+    expect(() => applyJobPatch(job, { agentId: "../../" }, {})).toThrow(
+      'cron: invalid agent id "../../"',
+    );
+    expect(job.agentId).toBe("main");
+  });
+
+  it("still allows disabling or renaming a job whose agent was deleted", () => {
+    const job = {
+      ...createJob(createMockState(now), isolatedJobInput("ghost")),
+      agentId: "ghost",
+    };
+
+    expect(() =>
+      applyJobPatch(
+        job,
+        { enabled: false, name: "disabled stale job" },
+        {
+          defaultAgentId: "main",
+          isAgentIdAllowed: (agentId) => agentId === "main",
+        },
+      ),
+    ).not.toThrow();
+    expect(job).toMatchObject({ agentId: "ghost", enabled: false, name: "disabled stale job" });
+  });
+});
 
 describe("createJob rejects sessionTarget main for non-default agents", () => {
   const now = Date.parse("2026-02-28T12:00:00.000Z");

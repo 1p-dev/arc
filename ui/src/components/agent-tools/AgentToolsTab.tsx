@@ -10,6 +10,16 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { GatewayContext } from "@/gateway/store";
 import {
@@ -60,27 +70,27 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const toggleChipFilter = (source: string) => {
     setChipFilter((prev) => {
       const next = new Set(prev);
-      if (next.has(source)) next.delete(source); else next.add(source);
+      if (next.has(source)) next.delete(source);
+      else next.add(source);
       return next;
     });
   };
   const [pendingDeny, setPendingDeny] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [drawerMode, setDrawerMode] = useState<"allow" | "deny" | null>(null);
+  const [confirmPolicyReplacement, setConfirmPolicyReplacement] = useState(false);
 
+  const hasAgentPolicy = state?.policySource === "agent-config";
   const effectiveGroup = pendingGroup ?? state?.group ?? "";
   const effectiveAllow = useMemo(
-    () => pendingAllow ?? state?.alsoAllow ?? [],
-    [pendingAllow, state?.alsoAllow],
+    () => pendingAllow ?? (hasAgentPolicy && pendingGroup !== null ? [] : (state?.alsoAllow ?? [])),
+    [hasAgentPolicy, pendingAllow, pendingGroup, state?.alsoAllow],
   );
   const effectiveDeny = useMemo(
-    () => pendingDeny ?? state?.deny ?? [],
-    [pendingDeny, state?.deny],
+    () => pendingDeny ?? (hasAgentPolicy && pendingGroup !== null ? [] : (state?.deny ?? [])),
+    [hasAgentPolicy, pendingDeny, pendingGroup, state?.deny],
   );
-  const dirty =
-    pendingGroup !== null ||
-    pendingAllow !== null ||
-    pendingDeny !== null;
+  const dirty = pendingGroup !== null || pendingAllow !== null || pendingDeny !== null;
 
   const toolsByName = useMemo(() => {
     const m = new Map<string, ToolInfo>();
@@ -119,7 +129,11 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   // profile's contribution (coding/messaging/full) which the group resolver
   // above doesn't know about. Null means no capture yet; the UI shows a
   // "send a message" hint in that case.
-  const [liveCapture, setLiveCapture] = useState<{ count: number; capturedAt: number; names: string[] } | null>(null);
+  const [liveCapture, setLiveCapture] = useState<{
+    count: number;
+    capturedAt: number;
+    names: string[];
+  } | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
 
   const fetchLiveCount = useMemo(() => {
@@ -156,7 +170,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   // Unified-chip classification. Must stay above early returns so the hook
   // count is stable across renders (else React throws "more hooks than
   // previous render" when the loading-branch first resolves to data).
-  type ToolSource = "override" | "group" | "profile" | "deny" | "discoverable";
+  type ToolSource = "agent-config" | "override" | "group" | "profile" | "deny" | "discoverable";
   type EffectiveChip = { name: string; source: ToolSource; description?: string };
 
   const effectiveChips = useMemo<EffectiveChip[]>(() => {
@@ -167,35 +181,67 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     const chips = new Map<string, EffectiveChip>();
     const addChip = (name: string, source: ToolSource) => {
       const prev = chips.get(name);
-      const order: ToolSource[] = ["discoverable", "profile", "group", "override", "deny"];
+      const order: ToolSource[] = [
+        "discoverable",
+        "profile",
+        "group",
+        "agent-config",
+        "override",
+        "deny",
+      ];
       if (!prev || order.indexOf(source) > order.indexOf(prev.source)) {
         const info = toolsByName.get(name);
-        chips.set(name, { name, source, ...(info?.description !== undefined && { description: info.description }) });
+        chips.set(name, {
+          name,
+          source,
+          ...(info?.description !== undefined && { description: info.description }),
+        });
       }
     };
     for (const n of groupSet) addChip(n, "group");
-    for (const n of overrideSet) addChip(n, "override");
+    for (const n of overrideSet) {
+      addChip(n, hasAgentPolicy && !pendingGroup ? "agent-config" : "override");
+    }
     for (const n of denySet) addChip(n, "deny");
     if (liveCapture) {
       for (const n of liveCapture.names) {
         if (!groupSet.has(n) && !overrideSet.has(n)) addChip(n, "profile");
       }
       for (const [name, chip] of chips) {
-        if (chip.source === "group" || chip.source === "override") {
+        if (
+          chip.source === "group" ||
+          chip.source === "agent-config" ||
+          chip.source === "override"
+        ) {
           if (!liveSet.has(name)) chips.set(name, { ...chip, source: "discoverable" });
         }
       }
     }
     return Array.from(chips.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [effectiveAllow, effectiveDeny, groupBaselineAllow, liveCapture, toolsByName]);
+  }, [
+    effectiveAllow,
+    effectiveDeny,
+    groupBaselineAllow,
+    hasAgentPolicy,
+    liveCapture,
+    pendingGroup,
+    toolsByName,
+  ]);
 
   const counts = useMemo(() => {
-    const byKind: Record<ToolSource, number> = { override: 0, group: 0, profile: 0, deny: 0, discoverable: 0 };
+    const byKind: Record<ToolSource, number> = {
+      "agent-config": 0,
+      override: 0,
+      group: 0,
+      profile: 0,
+      deny: 0,
+      discoverable: 0,
+    };
     for (const c of effectiveChips) byKind[c.source]++;
     return byKind;
   }, [effectiveChips]);
 
-  const onSave = async () => {
+  const onSave = async (replaceAgentPolicy = false) => {
     if (!dirty || !effectiveGroup) return;
     setSaving(true);
     try {
@@ -203,6 +249,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         group: effectiveGroup,
         alsoAllow: effectiveAllow,
         deny: effectiveDeny,
+        ...(replaceAgentPolicy ? { replaceAgentPolicy: true } : {}),
       });
       setPendingGroup(null);
       setPendingAllow(null);
@@ -256,7 +303,9 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     );
   }
 
-  const profileLabel = groupInfo?.template.profile ?? null;
+  const profileLabel =
+    groupInfo?.template.profile ?? (hasAgentPolicy ? (state.current.profile ?? null) : null);
+  const canEditOverrides = !hasAgentPolicy || pendingGroup !== null;
 
   return (
     <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
@@ -264,11 +313,17 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Select
           value={effectiveGroup}
-          onValueChange={(v) => setPendingGroup(v)}
+          onValueChange={(v) => {
+            if (hasAgentPolicy && pendingGroup === null) {
+              setPendingAllow([]);
+              setPendingDeny([]);
+            }
+            setPendingGroup(v);
+          }}
           disabled={saving}
         >
           <SelectTrigger className="h-8 w-40">
-            <SelectValue placeholder="Pick a group" />
+            <SelectValue placeholder={hasAgentPolicy ? "Custom tools" : "Pick a group"} />
           </SelectTrigger>
           <SelectContent>
             {catalogue.groups.map((g) => (
@@ -276,7 +331,9 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
                 <span className="flex items-center gap-2">
                   <span>{g.label}</span>
                   {g.deprecated ? (
-                    <Badge variant="outline" className="text-[10px]">deprecated</Badge>
+                    <Badge variant="outline" className="text-[10px]">
+                      deprecated
+                    </Badge>
                   ) : null}
                 </span>
               </SelectItem>
@@ -287,10 +344,17 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {profileLabel ? (
             <span>
-              profile <code className="rounded bg-muted px-1 py-0.5 text-[11px] text-foreground">{profileLabel}</code>
+              profile{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px] text-foreground">
+                {profileLabel}
+              </code>
             </span>
           ) : null}
-          {!state.stored ? (
+          {hasAgentPolicy ? (
+            <span className="whitespace-nowrap italic text-amber-700 dark:text-amber-300">
+              custom tools
+            </span>
+          ) : !state.stored ? (
             <span className="whitespace-nowrap italic">role default</span>
           ) : (
             <span className="whitespace-nowrap italic text-foreground/70">operator override</span>
@@ -300,7 +364,9 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         <div className="ml-auto flex items-baseline gap-2 whitespace-nowrap text-xs text-muted-foreground">
           {liveCapture ? (
             <>
-              <span className="text-base font-semibold text-foreground tabular-nums">{liveCapture.count}</span>
+              <span className="text-base font-semibold text-foreground tabular-nums">
+                {liveCapture.count}
+              </span>
               <span>loaded · {formatAge(liveCapture.capturedAt)}</span>
             </>
           ) : (
@@ -313,8 +379,12 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
             onClick={() => void fetchLiveCount()}
             disabled={liveLoading}
             title="Refresh live count"
+            aria-label="Refresh live count"
           >
-            <RefreshCw className={cn("h-3.5 w-3.5", liveLoading && "animate-spin")} />
+            <RefreshCw
+              aria-hidden="true"
+              className={cn("h-3.5 w-3.5", liveLoading && "animate-spin")}
+            />
           </Button>
         </div>
       </div>
@@ -330,12 +400,23 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
             <p className="text-xs italic text-muted-foreground/70">{groupInfo.notes}</p>
           ) : null}
         </div>
+      ) : hasAgentPolicy ? (
+        <div className="-mt-2 space-y-0.5">
+          <p className="text-xs text-muted-foreground">
+            This agent has its own restricted tool setup.
+          </p>
+          <p className="text-xs italic text-amber-700 dark:text-amber-300">
+            Choose a named group only when you intend to replace it.
+          </p>
+        </div>
       ) : null}
 
       {/* Overrides: tight two-row block ------------------------------- */}
       <section className="space-y-2 rounded-xl border bg-muted/20 p-3">
         <div className="flex items-center gap-2">
-          <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">Also allow</span>
+          <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">
+            Also allow
+          </span>
           <div className="flex flex-1 flex-wrap items-center gap-1.5">
             {effectiveAllow.length === 0 ? (
               <span className="text-xs text-muted-foreground/70">no additions</span>
@@ -346,12 +427,25 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
                   name={name}
                   info={toolsByName.get(name)}
                   accent="allow"
-                  onRemove={() => setPendingAllow((prev) => (prev ?? effectiveAllow).filter((t) => t !== name))}
+                  onRemove={
+                    canEditOverrides
+                      ? () =>
+                          setPendingAllow((prev) =>
+                            (prev ?? effectiveAllow).filter((t) => t !== name),
+                          )
+                      : undefined
+                  }
                 />
               ))
             )}
           </div>
-          <Button variant="outline" size="sm" className="h-7 shrink-0" onClick={() => setDrawerMode("allow")} disabled={saving}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0"
+            onClick={() => setDrawerMode("allow")}
+            disabled={saving || !canEditOverrides}
+          >
             <Plus className="mr-1 h-3.5 w-3.5" /> Add
           </Button>
         </div>
@@ -367,12 +461,25 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
                   name={name}
                   info={toolsByName.get(name)}
                   accent="deny"
-                  onRemove={() => setPendingDeny((prev) => (prev ?? effectiveDeny).filter((t) => t !== name))}
+                  onRemove={
+                    canEditOverrides
+                      ? () =>
+                          setPendingDeny((prev) =>
+                            (prev ?? effectiveDeny).filter((t) => t !== name),
+                          )
+                      : undefined
+                  }
                 />
               ))
             )}
           </div>
-          <Button variant="outline" size="sm" className="h-7 shrink-0" onClick={() => setDrawerMode("deny")} disabled={saving}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0"
+            onClick={() => setDrawerMode("deny")}
+            disabled={saving || !canEditOverrides}
+          >
             <Minus className="mr-1 h-3.5 w-3.5" /> Remove
           </Button>
         </div>
@@ -383,42 +490,112 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 className="text-sm font-semibold">Available Tools</h3>
           <span className="text-xs text-muted-foreground">
-            ({counts.group + counts.profile + counts.override}/{counts.group + counts.profile + counts.override + counts.discoverable})
+            ({counts["agent-config"] + counts.group + counts.profile + counts.override}/
+            {counts["agent-config"] +
+              counts.group +
+              counts.profile +
+              counts.override +
+              counts.discoverable}
+            )
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-            <LegendItem source="group" colour="bg-background border" label={`group (${counts.group})`} active={chipFilter.has("group")} onClick={() => toggleChipFilter("group")} />
-            {counts.override > 0 ? <LegendItem source="override" colour="bg-emerald-100 dark:bg-emerald-950/40 border-emerald-300" label={`override (${counts.override})`} active={chipFilter.has("override")} onClick={() => toggleChipFilter("override")} /> : null}
-            {counts.profile > 0 ? <LegendItem source="profile" colour="bg-sky-100 dark:bg-sky-950/40 border-sky-300" label={`profile (${counts.profile})`} active={chipFilter.has("profile")} onClick={() => toggleChipFilter("profile")} /> : null}
-            {counts.discoverable > 0 ? <LegendItem source="discoverable" colour="bg-muted dark:bg-muted/40 border-border" label={`discoverable (${counts.discoverable})`} active={chipFilter.has("discoverable")} onClick={() => toggleChipFilter("discoverable")} /> : null}
-            {counts.deny > 0 ? <LegendItem source="deny" colour="bg-rose-100 dark:bg-rose-950/40 border-rose-300" label={`deny (${counts.deny})`} active={chipFilter.has("deny")} onClick={() => toggleChipFilter("deny")} /> : null}
+            <LegendItem
+              source="group"
+              colour="bg-background border"
+              label={`group (${counts.group})`}
+              active={chipFilter.has("group")}
+              onClick={() => toggleChipFilter("group")}
+            />
+            {counts["agent-config"] > 0 ? (
+              <LegendItem
+                source="agent-config"
+                colour="bg-amber-100 dark:bg-amber-950/40 border-amber-300"
+                label={`custom (${counts["agent-config"]})`}
+                active={chipFilter.has("agent-config")}
+                onClick={() => toggleChipFilter("agent-config")}
+              />
+            ) : null}
+            {counts.override > 0 ? (
+              <LegendItem
+                source="override"
+                colour="bg-emerald-100 dark:bg-emerald-950/40 border-emerald-300"
+                label={`override (${counts.override})`}
+                active={chipFilter.has("override")}
+                onClick={() => toggleChipFilter("override")}
+              />
+            ) : null}
+            {counts.profile > 0 ? (
+              <LegendItem
+                source="profile"
+                colour="bg-sky-100 dark:bg-sky-950/40 border-sky-300"
+                label={`profile (${counts.profile})`}
+                active={chipFilter.has("profile")}
+                onClick={() => toggleChipFilter("profile")}
+              />
+            ) : null}
+            {counts.discoverable > 0 ? (
+              <LegendItem
+                source="discoverable"
+                colour="bg-muted dark:bg-muted/40 border-border"
+                label={`discoverable (${counts.discoverable})`}
+                active={chipFilter.has("discoverable")}
+                onClick={() => toggleChipFilter("discoverable")}
+              />
+            ) : null}
+            {counts.deny > 0 ? (
+              <LegendItem
+                source="deny"
+                colour="bg-rose-100 dark:bg-rose-950/40 border-rose-300"
+                label={`deny (${counts.deny})`}
+                active={chipFilter.has("deny")}
+                onClick={() => toggleChipFilter("deny")}
+              />
+            ) : null}
             {chipFilter.size > 0 ? (
-              <button type="button" onClick={() => setChipFilter(new Set())} className="text-[10px] underline-offset-2 hover:underline">clear</button>
+              <button
+                type="button"
+                onClick={() => setChipFilter(new Set())}
+                className="text-[10px] underline-offset-2 hover:underline"
+              >
+                clear
+              </button>
             ) : null}
           </div>
         </div>
         <div className="flex flex-wrap gap-1 rounded-xl border bg-muted/20 p-3">
           {effectiveChips.length === 0 ? (
             <span className="text-xs text-muted-foreground">No tools resolved for this agent.</span>
-          ) : (() => {
-            const visible = chipFilter.size === 0
-              ? effectiveChips
-              : effectiveChips.filter((c) => chipFilter.has(c.source));
-            if (visible.length === 0) {
-              return <span className="text-xs text-muted-foreground">No tools match the active filter.</span>;
-            }
-            return visible.map((c) => (
-              <code
-                key={c.name}
-                title={[sourceTitle(c.source, profileLabel), c.description].filter(Boolean).join(" — ") || undefined}
-                className={cn(
-                  "rounded border px-1.5 py-0.5 font-mono text-[11px]",
-                  chipClass(c.source),
-                )}
-              >
-                {c.name}
-              </code>
-            ));
-          })()}
+          ) : (
+            (() => {
+              const visible =
+                chipFilter.size === 0
+                  ? effectiveChips
+                  : effectiveChips.filter((c) => chipFilter.has(c.source));
+              if (visible.length === 0) {
+                return (
+                  <span className="text-xs text-muted-foreground">
+                    No tools match the active filter.
+                  </span>
+                );
+              }
+              return visible.map((c) => (
+                <code
+                  key={c.name}
+                  title={
+                    [sourceTitle(c.source, profileLabel), c.description]
+                      .filter(Boolean)
+                      .join(" — ") || undefined
+                  }
+                  className={cn(
+                    "rounded border px-1.5 py-0.5 font-mono text-[11px]",
+                    chipClass(c.source),
+                  )}
+                >
+                  {c.name}
+                </code>
+              ));
+            })()
+          )}
         </div>
       </section>
 
@@ -429,7 +606,13 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           size="sm"
           onClick={onResetToRoleDefault}
           disabled={saving || !state.stored}
-          title={state.stored ? "Remove operator override -- agent falls back to its role default" : "Already on the role default"}
+          title={
+            state.stored
+              ? "Remove operator override -- agent falls back to its role default"
+              : hasAgentPolicy
+                ? "This custom setup is not an operator override"
+                : "Already on the role default"
+          }
         >
           <RotateCcw className="mr-1 h-3.5 w-3.5" />
           Revert to role default
@@ -438,7 +621,13 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           <Button variant="ghost" size="sm" onClick={onReset} disabled={!dirty || saving}>
             Discard
           </Button>
-          <Button onClick={onSave} disabled={!dirty || saving}>
+          <Button
+            onClick={() => {
+              if (hasAgentPolicy) setConfirmPolicyReplacement(true);
+              else void onSave();
+            }}
+            disabled={!dirty || saving || (hasAgentPolicy && pendingGroup === null)}
+          >
             {saving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
             Save
           </Button>
@@ -460,27 +649,69 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           setPendingDeny(next.deny);
         }}
       />
+      <AlertDialog open={confirmPolicyReplacement} onOpenChange={setConfirmPolicyReplacement}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace this agent's custom tools?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This replaces its current {state.current.profile ?? "restricted"} tool setup with the{" "}
+              {groupInfo?.label ?? effectiveGroup} group. The agent may gain much broader tool
+              access.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep custom tools</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmPolicyReplacement(false);
+                void onSave(true);
+              }}
+            >
+              Replace tools
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
 
-function chipClass(source: "override" | "group" | "profile" | "deny" | "discoverable"): string {
+function chipClass(
+  source: "agent-config" | "override" | "group" | "profile" | "deny" | "discoverable",
+): string {
   switch (source) {
-    case "override":     return "bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-200";
-    case "profile":      return "bg-sky-50 text-sky-900 border-sky-300 dark:bg-sky-950/40 dark:text-sky-200";
-    case "discoverable": return "bg-transparent text-muted-foreground/60 border-border/40 opacity-70 dark:text-muted-foreground/50";
-    case "deny":         return "bg-rose-50 text-rose-900 border-rose-300 line-through decoration-rose-700/60 dark:bg-rose-950/40 dark:text-rose-200";
-    default:             return "bg-background text-foreground border-border";
+    case "agent-config":
+      return "bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/40 dark:text-amber-200";
+    case "override":
+      return "bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-200";
+    case "profile":
+      return "bg-sky-50 text-sky-900 border-sky-300 dark:bg-sky-950/40 dark:text-sky-200";
+    case "discoverable":
+      return "bg-transparent text-muted-foreground/60 border-border/40 opacity-70 dark:text-muted-foreground/50";
+    case "deny":
+      return "bg-rose-50 text-rose-900 border-rose-300 line-through decoration-rose-700/60 dark:bg-rose-950/40 dark:text-rose-200";
+    default:
+      return "bg-background text-foreground border-border";
   }
 }
 
-function sourceTitle(source: "override" | "group" | "profile" | "deny" | "discoverable", profileLabel: string | null): string {
+function sourceTitle(
+  source: "agent-config" | "override" | "group" | "profile" | "deny" | "discoverable",
+  profileLabel: string | null,
+): string {
   switch (source) {
-    case "override":     return "operator added via 'Also allow'";
-    case "profile":      return `provided by profile '${profileLabel ?? "?"}'`;
-    case "discoverable": return "available to load on demand via tools_load";
-    case "deny":         return "removed via 'Deny'";
-    default:             return "from the group baseline";
+    case "agent-config":
+      return "from the agent's custom setup";
+    case "override":
+      return "operator added via 'Also allow'";
+    case "profile":
+      return `provided by profile '${profileLabel ?? "?"}'`;
+    case "discoverable":
+      return "available to load on demand via tools_load";
+    case "deny":
+      return "removed via 'Deny'";
+    default:
+      return "from the group baseline";
   }
 }
 
@@ -524,7 +755,7 @@ function OverrideChip({
   name: string;
   info?: ToolInfo;
   accent: "allow" | "deny";
-  onRemove: () => void;
+  onRemove?: () => void;
 }) {
   return (
     <span
@@ -537,14 +768,16 @@ function OverrideChip({
       )}
     >
       <code className="font-mono">{name}</code>
-      <button
-        type="button"
-        onClick={onRemove}
-        className="rounded-full text-muted-foreground opacity-60 hover:bg-background hover:opacity-100"
-        aria-label={`Remove ${name}`}
-      >
-        <span className="px-1">×</span>
-      </button>
+      {onRemove ? (
+        <button
+          type="button"
+          onClick={onRemove}
+          className="rounded-full text-muted-foreground opacity-60 hover:bg-background hover:opacity-100"
+          aria-label={`Remove ${name}`}
+        >
+          <span className="px-1">×</span>
+        </button>
+      ) : null}
     </span>
   );
 }

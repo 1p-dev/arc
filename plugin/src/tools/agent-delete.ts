@@ -10,7 +10,7 @@
  *   - PREVIEW BY DEFAULT. Without `confirm: "<agentId>"` (the exact id,
  *     typed back) nothing is changed — the call returns what would be
  *     removed, what stays, and what will BREAK (channel bindings go dead,
- *     cron jobs fall through to the default agent).
+ *     cron jobs fail closed until repointed or deleted).
  *   - REFUSES protected agents: `main`, the config's default agent, and
  *     core-provisioned agents (`ensureCoreAgents` re-creates those every
  *     boot, so "deleting" one just resurrects it silently).
@@ -74,8 +74,8 @@ function bindingsForAgent(config: Record<string, any> | undefined, agentId: stri
     .map((b: any) => [b?.channel, b?.scope?.kind ?? b?.scope, b?.scope?.id].filter(Boolean).join(":") || "binding");
 }
 
-/** Cron jobs pinned to this agent — after deletion the scheduler substitutes
- *  the DEFAULT agent, so they keep firing with owner tooling until removed. */
+/** Cron jobs pinned to this agent fail closed after deletion until the operator
+ *  repoints or deletes them. */
 function cronJobsForAgent(agentId: string): string[] {
   try {
     const raw = fsSync.readFileSync(statePath("cron", "jobs.json"), "utf-8");
@@ -124,7 +124,7 @@ export function createAgentDeleteTool() {
     name: "agent_delete",
     label: "Delete Agent",
     description:
-      "Safely remove an agent from the platform (the ONLY sanctioned delete path — never edit openclaw.json by hand). CONFIRM-LOCKED: called without `confirm`, it changes NOTHING and returns a preview of exactly what would be removed, what stays, and what breaks (channel bindings go dead; cron jobs fall through to the default agent); to execute, call again with `confirm` set to the exact agentId. Runs the full teardown: registration + deletion tombstone, security group + credentials unlink, fold detach, plugin DB rows, agent registry + profile, preloadSkills, and sandbox uid deprovision for jailed agents. Deliberately does NOT delete data: the workspace, session transcripts, and memory systems stay on disk and are listed in the response. Refuses main, the default agent, and core-provisioned agents (boot re-creates those).",
+      "Safely remove an agent from the platform (the ONLY sanctioned delete path — never edit openclaw.json by hand). CONFIRM-LOCKED: called without `confirm`, it changes NOTHING and returns a preview of exactly what would be removed, what stays, and what breaks (channel bindings go dead; cron jobs fail closed until repointed or deleted); to execute, call again with `confirm` set to the exact agentId. Runs the full teardown: registration + deletion tombstone, security group + credentials unlink, fold detach, plugin DB rows, agent registry + profile, preloadSkills, and sandbox uid deprovision for jailed agents. Deliberately does NOT delete data: the workspace, session transcripts, and memory systems stay on disk and are listed in the response. Refuses main, the default agent, and core-provisioned agents (boot re-creates those).",
     parameters: {
       type: "object",
       required: ["agentId"],
@@ -169,11 +169,11 @@ export function createAgentDeleteTool() {
       const orphanCron = cronJobsForAgent(agentId);
       const breakage = {
         channel_bindings_go_dead: deadBindings,
-        cron_jobs_fall_to_default_agent: orphanCron,
+        cron_jobs_blocked_until_repointed: orphanCron,
       };
       const breakageNote =
         (deadBindings.length ? ` ${deadBindings.length} channel binding(s) will go DEAD (fail closed) until re-bound: ${deadBindings.join(", ")}.` : "") +
-        (orphanCron.length ? ` ${orphanCron.length} cron job(s) will keep firing as the DEFAULT agent until deleted/repointed: ${orphanCron.join(", ")}.` : "");
+        (orphanCron.length ? ` ${orphanCron.length} cron job(s) will fail closed until deleted/repointed: ${orphanCron.join(", ")}.` : "");
       const teamNote =
         " If this instance runs teams, remove the agent from its team via the team-management skill (roster in the owning team skill; this tool does not edit skills).";
 

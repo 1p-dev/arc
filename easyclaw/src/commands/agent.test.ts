@@ -819,7 +819,10 @@ describe("agentCommand", () => {
   it("threads team-chat reply context through the live ingress runner", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
-      mockConfig(home, store);
+      mockConfig(home, store, undefined, undefined, [
+        { id: "main", default: true },
+        { id: "researcher" },
+      ]);
       const teamChat = {
         record: {
           threadId: "thread-live-ingress",
@@ -1942,6 +1945,7 @@ describe("agentCommand", () => {
           provider: "openai-codex",
           model: "gpt-5.6-sol",
           allowCatalogModelOverride: true,
+          allowPassthroughSession: true,
         },
         runtime,
       );
@@ -2446,6 +2450,36 @@ describe("agentCommand", () => {
       await expect(agentCommand({ message: "hi", agentId: "ghost" }, runtime)).rejects.toThrow(
         'Unknown agent id "ghost"',
       );
+    });
+  });
+
+  it("rejects invalid agent overrides before they can normalize to main", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+
+      await expect(agentCommand({ message: "hi", agentId: "../../" }, runtime)).rejects.toThrow(
+        'Invalid agent id "../../"',
+      );
+      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+    });
+  });
+
+  it("does not treat a proxy substring as passthrough authority", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+
+      await expect(
+        agentCommand({ message: "hi", sessionKey: "agent:ghost:subagent:proxy:forged" }, runtime),
+      ).rejects.toThrow("Session agent is not registered");
+      await expect(
+        agentCommand(
+          { message: "hi", sessionKey: "agent:passthrough:openai:proxy:forged" },
+          runtime,
+        ),
+      ).rejects.toThrow("Session agent is not registered");
+      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
     });
   });
 

@@ -102,6 +102,8 @@ export type AgentCommandOpts = {
   allowModelOverride?: boolean;
   /** Whether an authorized per-run override may select any runtime-catalogue model. */
   allowCatalogModelOverride?: boolean;
+  /** In-process HTTP bridge authority for the reserved passthrough principal. */
+  allowPassthroughSession?: boolean;
   /** Group/spawn metadata for subagent policy inheritance and routing context. */
   groupId?: SpawnedRunMetadata["groupId"];
   groupChannel?: SpawnedRunMetadata["groupChannel"];

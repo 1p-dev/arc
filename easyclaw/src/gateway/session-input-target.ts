@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import type {
   EnsureSessionInputTargetParams,
   EnsureSessionInputTargetResult,
@@ -12,6 +13,7 @@ import {
 } from "../config/sessions.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
+import { isAcpSessionKey } from "../routing/session-key.js";
 import {
   ensureAndBindSessionGeneration,
   resolveSessionGenerationIdentity,
@@ -30,13 +32,21 @@ export async function ensureSessionInputTarget(
   if (!requestedKey) {
     throw new Error("session_key_required");
   }
+  const cfg = loadConfig();
   const target = resolveGatewaySessionStoreTarget({
-    cfg: loadConfig(),
+    cfg,
     key: requestedKey,
     scanLegacyKeys: false,
   });
   if (isEngramAgentId(target.agentId)) {
     throw new Error("engram_coordinator_admission_required");
+  }
+  const existing = SessionStore.get(target.storePath, target.canonicalKey);
+  if (!isAuthorizedSessionAgent({ cfg, sessionKey: requestedKey, entry: existing })) {
+    if (isAcpSessionKey(requestedKey)) {
+      throw new Error("session input target unavailable ACP session");
+    }
+    throw new Error(`session input target unknown agent id "${target.agentId}"`);
   }
 
   return await enqueueCommandInLane(resolveSessionLane(target.canonicalKey), async () => {

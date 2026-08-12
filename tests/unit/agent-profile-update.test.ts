@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 
 // agent_profile_update — the sanctioned capability-profile write path
 // (routing card: strengths / description / capabilities / antiPatterns /
@@ -14,30 +15,50 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 //   - `previous` in the response carries the old values for verification
 
 let stateDir: string;
+let previousResolvedStateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-profile-update-"));
-  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) savedEnv[k] = process.env[k];
+  previousResolvedStateDir = getStateDir();
+  setStateDir(stateDir);
+  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) savedEnv[k] = process.env[k];
   process.env.OPENCLAW_STATE_DIR = stateDir;
   delete process.env.OPENCLAW_CONFIG_PATH;
-  fs.writeFileSync(path.join(stateDir, "openclaw.json"), JSON.stringify({ agents: { list: [] } }, null, 2));
+  process.env.OPENCLAW_AGENT_FILES = "only";
+  fs.writeFileSync(path.join(stateDir, "openclaw.json"), "{}\n");
 });
 
-afterAll(() => {
+afterAll(async () => {
+  const { unregisterAgent } = await import("../../plugin/src/agent-registry.js");
+  for (const agentId of ["marco-test", "trav-2", "e-1", "pinned"]) {
+    unregisterAgent(agentId);
+  }
   for (const [k, v] of Object.entries(savedEnv)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
+  setStateDir(previousResolvedStateDir);
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
 async function setup() {
-  const { setStateDir } = await import("../../plugin/src/tools/debug-utils.js");
-  setStateDir(stateDir);
   const { registerAgent, getAgentProfile } = await import("../../plugin/src/agent-registry.js");
   const { createAgentProfileUpdateTool } = await import("../../plugin/src/tools/agent-profile-update.js");
-  return { registerAgent, getAgentProfile, tool: createAgentProfileUpdateTool() };
+  const registerTestAgent = (profile: { agentId: string } & Record<string, unknown>) => {
+    const agentDir = path.join(stateDir, "agents", profile.agentId);
+    fs.mkdirSync(agentDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(agentDir, "agent.json"),
+      `${JSON.stringify({ schemaVersion: 1, agent: { id: profile.agentId } })}\n`,
+    );
+    registerAgent(profile as any);
+  };
+  return {
+    registerAgent: registerTestAgent,
+    getAgentProfile,
+    tool: createAgentProfileUpdateTool(),
+  };
 }
 
 const parse = (r: any) => JSON.parse(r.content[0].text);

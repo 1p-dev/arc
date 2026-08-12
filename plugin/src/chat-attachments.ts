@@ -59,11 +59,18 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   created: boolean;
   easySessionVersion?: number;
 }> {
-  const meta = await loadSessionMeta(sessionKey);
-  const agentId =
-    (meta as { __agentDir?: string } | undefined)?.__agentDir
-    ?? parseAgentIdFromKey(sessionKey)
-    ?? "main";
+  const rawAgentId = parseAgentIdFromKey(sessionKey) ?? "main";
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(rawAgentId)) {
+    throw new Error("Invalid append session agent id");
+  }
+  const agentId = rawAgentId.toLowerCase();
+  const loadedMeta = await loadSessionMeta(sessionKey);
+  const loadedAgentDir = (loadedMeta as { __agentDir?: string } | undefined)?.__agentDir;
+  // The key determines the storage principal. A legacy scan may find the same
+  // key in a stale/deleted agent directory; that metadata cannot redirect an
+  // append into a different namespace.
+  const meta =
+    !loadedAgentDir || loadedAgentDir.trim().toLowerCase() === agentId ? loadedMeta : undefined;
   const proposedSessionId =
     typeof meta?.sessionId === "string" && meta.sessionId.trim().length > 0
       ? meta.sessionId

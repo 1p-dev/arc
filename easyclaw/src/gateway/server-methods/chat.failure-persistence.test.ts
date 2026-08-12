@@ -216,6 +216,61 @@ describe("chat.send server failure persistence", () => {
     );
   });
 
+  it("rejects a missing session namespace for an unregistered agent before mutation", async () => {
+    state.loadSessionEntry.mockImplementationOnce(() => ({
+      cfg: { agents: { list: [{ id: "main" }] }, session: { mainKey: "main" } },
+      storePath: "/tmp/sessions.json",
+      entry: undefined,
+      canonicalKey: "agent:ghost:aa:first-turn",
+    }));
+    const context = createContext(() => undefined);
+    const respond = vi.fn();
+
+    await invokeChatSend({
+      runId: "chat-ghost-first-turn",
+      context,
+      respond,
+    });
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        message: 'chat.send unknown agent id "ghost"',
+      }),
+    );
+    expect(state.updateSessionStore).not.toHaveBeenCalled();
+    expect(state.dispatchInboundMessage).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale existing session for an unregistered agent before dispatch", async () => {
+    state.loadSessionEntry.mockImplementationOnce(() => ({
+      cfg: { agents: { list: [{ id: "main" }] }, session: { mainKey: "main" } },
+      storePath: "/tmp/sessions.json",
+      entry: { sessionId: "stale-ghost-session" },
+      canonicalKey: "agent:ghost:aa:stale-turn",
+    }));
+    const context = createContext(() => undefined);
+    const respond = vi.fn();
+
+    await invokeChatSend({
+      runId: "chat-stale-ghost-turn",
+      context,
+      respond,
+    });
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        message: 'chat.send unknown agent id "ghost"',
+      }),
+    );
+    expect(state.dispatchInboundMessage).not.toHaveBeenCalled();
+  });
+
   it("reuses one new session lineage for concurrent oversized first turns", async () => {
     const store: Record<string, unknown> = {};
     state.loadSessionEntry.mockImplementation((rawKey: string) => ({

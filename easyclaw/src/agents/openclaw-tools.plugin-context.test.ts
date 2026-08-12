@@ -83,7 +83,7 @@ describe("createOpenClawTools plugin context", () => {
     );
   });
 
-  it("constructs tools_load for an ordinary minimal agent in an a2a session", () => {
+  it("constructs required runtime tools for an ordinary minimal agent in an a2a session", () => {
     createOpenClawCodingTools({
       config: {
         agents: {
@@ -103,7 +103,7 @@ describe("createOpenClawTools plugin context", () => {
 
     expect(resolvePluginToolsMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        toolAllowlist: expect.arrayContaining(["tools_load"]),
+        toolAllowlist: expect.arrayContaining(["tools_load", "teammate"]),
       }),
     );
   });

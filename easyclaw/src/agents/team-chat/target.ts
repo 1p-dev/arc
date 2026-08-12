@@ -1,6 +1,8 @@
 import type { OpenClawConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
+import { loadSessionEntry } from "../../gateway/session-utils.js";
 import {
+  isAcpSessionKey,
   isValidAgentId,
   normalizeAgentId,
   resolveAgentIdFromSessionKey,
@@ -8,6 +10,7 @@ import {
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
+import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import {
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
@@ -36,6 +39,7 @@ export type AgentChatToolContext = {
   mainKey: string;
   alias: string;
   mainSessionKey: string;
+  loadSessionEntry: typeof loadSessionEntry;
 };
 
 type GatewayCaller = typeof callGateway;
@@ -45,6 +49,7 @@ export function resolveAgentChatToolContext(opts?: {
   sandboxed?: boolean;
   config?: OpenClawConfig;
   loadConfig?: () => OpenClawConfig;
+  loadSessionEntry?: typeof loadSessionEntry;
 }): AgentChatToolContext {
   const sessionContext = resolveSessionToolContext({
     agentSessionKey: opts?.agentSessionKey,
@@ -68,6 +73,26 @@ export function resolveAgentChatToolContext(opts?: {
     mainKey: sessionContext.mainKey,
     alias: sessionContext.alias,
     mainSessionKey: sessionContext.mainSessionKey,
+    loadSessionEntry: opts?.loadSessionEntry ?? loadSessionEntry,
+  };
+}
+
+export function checkAgentChatRequesterAccess(
+  context: AgentChatToolContext,
+): { ok: true } | { ok: false; status: string; error: string } {
+  const loaded = context.loadSessionEntry(context.requesterSessionKey);
+  if (
+    isAuthorizedSessionAgent({
+      cfg: context.cfg,
+      sessionKey: loaded.canonicalKey,
+      entry: loaded.entry,
+    })
+  )
+    return { ok: true };
+  return {
+    ok: false,
+    status: "forbidden",
+    error: "This agent is no longer registered and cannot use team chat.",
   };
 }
 
@@ -75,6 +100,23 @@ export async function checkAgentChatTargetAccess(params: {
   context: AgentChatToolContext;
   targetSessionKey: string;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
+  const targetAgentId = resolveAgentIdFromSessionKey(params.targetSessionKey);
+  const loaded = params.context.loadSessionEntry(params.targetSessionKey);
+  if (
+    !isAuthorizedSessionAgent({
+      cfg: params.context.cfg,
+      sessionKey: params.targetSessionKey,
+      entry: loaded.entry,
+    })
+  ) {
+    return {
+      ok: false,
+      status: "error",
+      error: isAcpSessionKey(params.targetSessionKey)
+        ? "ACP session is unavailable."
+        : `Unknown agent "${targetAgentId}". Use oc_agents_list to discover valid targets.`,
+    };
+  }
   const sandbox = resolveSandboxRuntimeStatus({
     cfg: params.context.cfg,
     sessionKey: params.targetSessionKey,
@@ -122,7 +164,7 @@ export async function resolveAgentChatTarget(params: {
       return {
         ok: false,
         status: "error",
-        error: `Invalid agentId "${agentIdParam}". Use agents_list to discover valid targets.`,
+        error: `Invalid agentId "${agentIdParam}". Use oc_agents_list to discover valid targets.`,
       };
     }
     const targetAgentId = normalizeAgentId(agentIdParam);
@@ -239,5 +281,6 @@ export type AgentChatRuntimeOptions = {
   sandboxed?: boolean;
   config?: OpenClawConfig;
   loadConfig?: () => OpenClawConfig;
+  loadSessionEntry?: typeof loadSessionEntry;
   callGateway?: GatewayCaller;
 };

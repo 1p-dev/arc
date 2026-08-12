@@ -368,13 +368,9 @@ describe("spawnAcpDirect", () => {
       .mockReset()
       .mockImplementation((storePath, sessionKey) => realSessionStoreGet(storePath, sessionKey));
     isLabelTakenSpy.mockReset().mockReturnValue(false);
-    ensureAcpSpawnCwdSpy
-      .mockReset()
-      .mockImplementation(async (cwd: string) => ({ ok: true, cwd }));
+    ensureAcpSpawnCwdSpy.mockReset().mockImplementation(async (cwd: string) => ({ ok: true, cwd }));
     ensureSessionTranscriptHeaderSpy.mockReset().mockResolvedValue(undefined);
-    inheritSessionProjectIdSpy
-      .mockReset()
-      .mockReturnValue("00000000-0000-0000-0000-000000000000");
+    inheritSessionProjectIdSpy.mockReset().mockReturnValue("00000000-0000-0000-0000-000000000000");
     hoisted.loadSessionStoreMock.mockReset().mockImplementation(() => {
       const store: Record<string, { sessionId: string; updatedAt: number }> = {};
       return new Proxy(store, {
@@ -784,6 +780,26 @@ describe("spawnAcpDirect", () => {
     expect(result.error).toContain("Sandboxed sessions cannot spawn ACP sessions");
     expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
     expect(hoisted.initializeSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("forbids ACP spawn after the requesting agent is unregistered", async () => {
+    replaceSpawnConfig({
+      ...hoisted.state.cfg,
+      agents: { list: [{ id: "main" }] },
+    });
+
+    const result = await spawnAcpDirect(createSpawnRequest(), {
+      agentSessionKey: "agent:scout:main",
+    });
+
+    expect(result).toMatchObject({
+      status: "forbidden",
+      error: expect.stringContaining("no longer registered"),
+    });
+    expect(ensureAcpSpawnCwdSpy).not.toHaveBeenCalled();
+    expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
+    expect(hoisted.initializeSessionMock).not.toHaveBeenCalled();
+    expect(hoisted.sessionBindingBindMock).not.toHaveBeenCalled();
   });
 
   it('forbids sandbox="require" for runtime=acp', async () => {

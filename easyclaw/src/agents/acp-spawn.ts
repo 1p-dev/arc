@@ -37,6 +37,7 @@ import {
   resolveSessionTranscriptFile,
 } from "../config/sessions/transcript.js";
 import { callGateway } from "../gateway/call.js";
+import { loadSessionEntry } from "../gateway/session-utils.js";
 import { resolveConversationIdFromTargets } from "../infra/outbound/conversation-id.js";
 import {
   getSessionBindingService,
@@ -67,6 +68,7 @@ import {
 } from "./acp-spawn-parent-stream.js";
 import { resolveAgentConfig, resolveDefaultAgentId } from "./agent-scope.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
+import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
 
 const log = createSubsystemLogger("agents/acp-spawn");
@@ -729,6 +731,19 @@ export async function spawnAcpDirect(
     cfg,
     requesterSessionKey: ctx.agentSessionKey,
   });
+  const requesterEntry = loadSessionEntry(requesterInternalKey).entry;
+  if (
+    !isAuthorizedSessionAgent({
+      cfg,
+      sessionKey: requesterInternalKey,
+      entry: requesterEntry,
+    })
+  ) {
+    return {
+      status: "forbidden",
+      error: "The requesting agent is no longer registered and cannot spawn sessions.",
+    };
+  }
   if (!isAcpEnabledByPolicy(cfg)) {
     return {
       status: "forbidden",

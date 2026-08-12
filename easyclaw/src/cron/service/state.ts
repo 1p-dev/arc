@@ -48,6 +48,11 @@ export type CronServiceDeps = {
   cronConfig?: CronConfig;
   /** Default agent id for jobs without an agent id. */
   defaultAgentId?: string;
+  /**
+   * Return whether an agent may own and execute cron jobs. Production wires
+   * this to the composed registered-agent roster plus system-agent policy.
+   */
+  isAgentIdAllowed?: (agentId: string) => boolean;
   /** Resolve session store path for a given agent id. */
   resolveSessionStorePath?: (agentId?: string) => string;
   /** Path to the session store (sessions.json) for reaper use. */

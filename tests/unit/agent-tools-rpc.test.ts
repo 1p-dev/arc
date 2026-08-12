@@ -1,0 +1,185 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  entry: {} as Record<string, unknown>,
+  stored: null as {
+    group: "worker";
+    alsoAllow: string[];
+    deny: string[];
+  } | null,
+  set: vi.fn(),
+  remove: vi.fn(),
+  mutate: vi.fn(),
+}));
+
+vi.mock("../../plugin/src/agent-tool-config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../plugin/src/agent-tool-config.js")>();
+  return {
+    ...actual,
+    getAgentToolConfig: () => state.stored,
+    setAgentToolConfig: async (
+      _agentId: string,
+      next: { group: "worker"; alsoAllow?: string[]; deny?: string[] },
+    ) => {
+      state.stored = {
+        group: next.group,
+        alsoAllow: next.alsoAllow ?? [],
+        deny: next.deny ?? [],
+      };
+      state.set(next);
+      return state.stored;
+    },
+    deleteAgentToolConfig: async () => {
+      state.stored = null;
+      state.remove();
+    },
+  };
+});
+
+vi.mock("../../plugin/src/config-write.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../plugin/src/config-write.js")>();
+  return {
+    ...actual,
+    mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
+      state.mutate();
+      return await mutator({ agents: { list: [state.entry] } });
+    },
+  };
+});
+
+import { registerAgentToolsRpc } from "../../plugin/src/tools/agent-tools-rpc.js";
+
+type Handler = (ctx: {
+  params: Record<string, unknown>;
+  respond: (ok: boolean, payload?: unknown) => void;
+}) => Promise<void> | void;
+
+describe("agent tools RPC policy authority", () => {
+  let directory = "";
+  let previousStateDir: string | undefined;
+  let previousConfigPath: string | undefined;
+  let previousAgentFiles: string | undefined;
+  let handlers: Map<string, Handler>;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-tools-rpc-"));
+    previousStateDir = process.env.OPENCLAW_STATE_DIR;
+    previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+    previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
+    process.env.OPENCLAW_STATE_DIR = directory;
+    process.env.OPENCLAW_CONFIG_PATH = path.join(directory, "openclaw.json");
+    process.env.OPENCLAW_AGENT_FILES = "only";
+    fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n");
+
+    state.entry = {
+      id: "scout",
+      tools: {
+        profile: "minimal",
+        alsoAllow: ["context_search", "web_search", "web_fetch"],
+      },
+    };
+    fs.mkdirSync(path.join(directory, "agents", "scout"), { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, "agents", "scout", "agent.json"),
+      `${JSON.stringify({ schemaVersion: 1, agent: state.entry }, null, 2)}\n`,
+    );
+    state.stored = null;
+    state.set.mockClear();
+    state.remove.mockClear();
+    state.mutate.mockClear();
+
+    handlers = new Map();
+    registerAgentToolsRpc({
+      registerGatewayMethod: (name, handler) => handlers.set(name, handler),
+      logger: { info: vi.fn(), warn: vi.fn() },
+    });
+  });
+
+  afterEach(() => {
+    if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+    else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+    if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
+    else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+    if (previousAgentFiles === undefined) delete process.env.OPENCLAW_AGENT_FILES;
+    else process.env.OPENCLAW_AGENT_FILES = previousAgentFiles;
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  async function call(method: string, params: Record<string, unknown>) {
+    let response: { ok: boolean; payload?: unknown } | undefined;
+    await handlers.get(method)?.({
+      params,
+      respond: (ok, payload) => {
+        response = { ok, payload };
+      },
+    });
+    if (!response) throw new Error(`${method} did not respond`);
+    return response;
+  }
+
+  it("reports a retained minimal policy as agent-config, not Worker", async () => {
+    const response = await call("agent.tools.get", { agentId: "scout" });
+
+    expect(response).toEqual({
+      ok: true,
+      payload: expect.objectContaining({
+        agentId: "scout",
+        stored: false,
+        policySource: "agent-config",
+        group: null,
+        alsoAllow: ["context_search", "web_search", "web_fetch", "tools_load", "teammate"],
+        resolved: {
+          profile: "minimal",
+          alsoAllow: ["context_search", "web_search", "web_fetch", "tools_load", "teammate"],
+        },
+        current: state.entry.tools,
+      }),
+    });
+  });
+
+  it("treats clear without an operator override as an idempotent no-op", async () => {
+    const response = await call("agent.tools.set", { agentId: "scout", clear: true });
+
+    expect(response).toEqual({
+      ok: true,
+      payload: expect.objectContaining({
+        cleared: false,
+        unchanged: true,
+        resolved: {
+          profile: "minimal",
+          alsoAllow: ["context_search", "web_search", "web_fetch", "tools_load", "teammate"],
+        },
+      }),
+    });
+    expect(state.remove).not.toHaveBeenCalled();
+    expect(state.mutate).not.toHaveBeenCalled();
+  });
+
+  it("requires explicit confirmation before replacing an agent policy", async () => {
+    const response = await call("agent.tools.set", { agentId: "scout", group: "worker" });
+
+    expect(response).toEqual({
+      ok: false,
+      payload: expect.objectContaining({
+        error: "agent_policy_replacement_requires_confirmation",
+      }),
+    });
+    expect(state.set).not.toHaveBeenCalled();
+    expect(state.mutate).not.toHaveBeenCalled();
+  });
+
+  it("accepts an explicitly confirmed replacement", async () => {
+    const response = await call("agent.tools.set", {
+      agentId: "scout",
+      group: "worker",
+      replaceAgentPolicy: true,
+    });
+
+    expect(response.ok).toBe(true);
+    expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: [], deny: [] });
+    expect(state.mutate).toHaveBeenCalledOnce();
+  });
+});

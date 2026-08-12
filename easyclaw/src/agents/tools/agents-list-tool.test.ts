@@ -44,10 +44,12 @@ describe("agents_list Project scope", () => {
     ]);
   });
 
-  it("intersects explicit spawn allowlists with Project membership", async () => {
+  it("intersects explicit allowlists with Project membership and registration", async () => {
     const cfg = {
       agents: {
-        defaults: { subagents: { allowAgents: ["project-worker", "other-worker"] } },
+        defaults: {
+          subagents: { allowAgents: ["project-worker", "other-worker", "ghost"] },
+        },
         list: [{ id: "coordinator" }, { id: "project-worker" }, { id: "other-worker" }],
       },
     } as OpenClawConfig;
@@ -56,7 +58,7 @@ describe("agents_list Project scope", () => {
       {
         loadConfig: () => cfg,
         getSessionProjectId: () => "project-a",
-        projectMembershipSet: () => new Set(["coordinator", "project-worker"]),
+        projectMembershipSet: () => new Set(["coordinator", "project-worker", "ghost"]),
       },
     );
 

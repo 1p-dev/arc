@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
-import { createAgentChatRuntime } from "./runtime.js";
+import { __testing, createAgentChatRuntime } from "./runtime.js";
 import {
   closeTeamChatThreadStore,
   findPairTeamChatThread,
@@ -21,16 +21,22 @@ let tempDir = "";
 beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "team-chat-runtime-"));
   setTeamChatDbPathForTests(path.join(tempDir, "team-chat.db"));
+  __testing.setAgentProjectScopeResolver(({ cfg, requesterAgentId }) => ({
+    projectId: "test-project",
+    agentIds: new Set([requesterAgentId, ...(cfg.agents?.list ?? []).map((entry) => entry.id)]),
+  }));
 });
 
 afterEach(() => {
   closeTeamChatThreadStore();
   setTeamChatDbPathForTests(null);
+  __testing.setAgentProjectScopeResolver();
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
 function config(): OpenClawConfig {
   return {
+    agents: { list: [{ id: "main" }, { id: "researcher" }] },
     tools: { sessions: { visibility: "all" } },
     session: { agentToAgent: { maxPingPongTurns: 7 } },
   } as OpenClawConfig;
@@ -38,6 +44,7 @@ function config(): OpenClawConfig {
 
 function configWithAllow(allow: string[]): OpenClawConfig {
   return {
+    agents: { list: [{ id: "main" }, { id: "researcher" }] },
     tools: {
       sessions: { visibility: "all" },
       agentToAgent: { enabled: true, allow },
@@ -68,6 +75,103 @@ function openPair() {
 }
 
 describe("agent chat runtime", () => {
+  it("rejects an unregistered target before opening a thread or session", async () => {
+    const gateway = vi.fn();
+    const deliverSessionInput = vi.fn();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: gateway as never,
+      },
+      { deliverSessionInput },
+    );
+
+    const result = await execute({
+      action: "start",
+      agentId: "scout",
+      message: "Create a ghost session",
+    });
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: 'Unknown agent "scout". Use oc_agents_list to discover valid targets.',
+    });
+    expect(
+      findPairTeamChatThread({
+        requesterSessionKey: "agent:main:main",
+        targetAgentId: "scout",
+      }),
+    ).toBeUndefined();
+    expect(gateway).not.toHaveBeenCalled();
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
+
+  it("rejects a registered target outside the requester's Project", async () => {
+    const gateway = vi.fn();
+    const deliverSessionInput = vi.fn();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: gateway as never,
+      },
+      {
+        deliverSessionInput,
+        resolveAgentProjectScope: () => ({
+          projectId: "project-a",
+          agentIds: new Set(["main"]),
+        }),
+      },
+    );
+
+    const result = await execute({
+      action: "start",
+      agentId: "researcher",
+      sessionKey: "agent:researcher:subagent:a2a-project-boundary",
+      message: "Cross the Project boundary",
+    });
+
+    expect(result.details).toMatchObject({
+      status: "forbidden",
+      error:
+        'Agent "researcher" is not available in this Project. Use oc_agents_list to discover valid targets.',
+    });
+    expect(gateway).not.toHaveBeenCalled();
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
+
+  it("rejects an explicit existing target outside the requester's Project", async () => {
+    const deliverSessionInput = vi.fn();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: vi.fn() as never,
+      },
+      {
+        deliverSessionInput,
+        resolveAgentProjectScope: () => ({
+          projectId: "project-a",
+          agentIds: new Set(["main"]),
+        }),
+      },
+    );
+
+    const result = await execute({
+      action: "send",
+      sessionKey: "agent:researcher:main",
+      message: "Do not cross the Project boundary",
+    });
+
+    expect(result.details).toMatchObject({
+      status: "forbidden",
+      error:
+        'Agent "researcher" is not available in this Project. Use oc_agents_list to discover valid targets.',
+    });
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
+
   it.each(["close", "resume"])(
     "rejects the retired %s action without opening a thread",
     async (action) => {
@@ -349,6 +453,38 @@ describe("agent chat runtime", () => {
     expect(deliverSessionInput).not.toHaveBeenCalled();
   });
 
+  it("rechecks Project membership before delivering through an existing thread", async () => {
+    const thread = openPair();
+    const deliverSessionInput = vi.fn();
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: vi.fn() as never,
+      },
+      {
+        deliverSessionInput,
+        resolveAgentProjectScope: () => ({
+          projectId: "project-a",
+          agentIds: new Set(["main"]),
+        }),
+      },
+    );
+
+    const result = await execute({
+      action: "send",
+      threadId: thread.threadId,
+      message: "Do not deliver after Project removal",
+    });
+
+    expect(result.details).toMatchObject({
+      status: "forbidden",
+      error:
+        'Agent "researcher" is not available in this Project. Use oc_agents_list to discover valid targets.',
+    });
+    expect(deliverSessionInput).not.toHaveBeenCalled();
+  });
+
   it("rejects a requested start key that is not a canonical subagent key", async () => {
     const gateway = vi.fn();
     const execute = createAgentChatRuntime({
@@ -527,6 +663,24 @@ describe("agent chat runtime", () => {
       targetSessionKey: "agent:claude:acp:11111111-2222-3333-4444-555555555555",
       createdBy: "agent:main:main",
     }).thread;
+    const loadAcpSessionEntry = (sessionKey: string) => ({
+      cfg: config(),
+      canonicalKey: sessionKey,
+      entry: sessionKey.includes(":acp:")
+        ? {
+            sessionId: "acp-session",
+            updatedAt: 1,
+            acp: {
+              backend: "acpx",
+              agent: "claude",
+              runtimeSessionName: "runtime",
+              mode: "persistent" as const,
+              state: "idle" as const,
+              lastActivityAt: 1,
+            },
+          }
+        : undefined,
+    });
     const gateway = vi.fn();
     const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
       deliveryId: `delivery-${deliverSessionInput.mock.calls.length + 1}`,
@@ -537,6 +691,7 @@ describe("agent chat runtime", () => {
         agentSessionKey: "agent:main:main",
         config: config(),
         callGateway: gateway as never,
+        loadSessionEntry: loadAcpSessionEntry as never,
       },
       { deliverSessionInput },
     );

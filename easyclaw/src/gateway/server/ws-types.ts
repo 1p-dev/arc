@@ -14,6 +14,7 @@ export type GatewayWsClient = {
   /** Server-issued context. Gateway clients cannot supply this through connect params. */
   internal?: {
     allowEphemeralSessionDelete?: boolean;
+    allowAcpSessionCreate?: boolean;
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
   };
 };

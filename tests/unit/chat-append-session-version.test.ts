@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   loadSessionMeta: vi.fn(),
   resolveSessionFile: vi.fn(),
   mutate: vi.fn(),
+  parseAgentIdFromKey: vi.fn(),
   createEasySessionTranscriptHeader: vi.fn(({ sessionId }: { sessionId: string }) => ({
     type: "session",
     version: 3,
@@ -24,7 +25,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
   getStateDir: () => state.stateDir,
   loadSessionMeta: mocks.loadSessionMeta,
-  parseAgentIdFromKey: () => "main",
+  parseAgentIdFromKey: mocks.parseAgentIdFromKey,
   resolveSessionFile: mocks.resolveSessionFile,
 }));
 
@@ -58,6 +59,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.loadSessionMeta.mockImplementation(async () => state.meta);
   mocks.resolveSessionFile.mockResolvedValue(null);
+  mocks.parseAgentIdFromKey.mockReturnValue("main");
   mocks.mutate.mockImplementation(
     async (
       _storePath: string,
@@ -76,6 +78,35 @@ afterEach(async () => {
 });
 
 describe("ensureAppendableSession versioned transcript recovery", () => {
+  it("rejects an unsafe agent namespace before creating storage", async () => {
+    mocks.parseAgentIdFromKey.mockReturnValue("../../");
+
+    await expect(ensureAppendableSession("agent:../../:acp:x")).rejects.toThrow(
+      "Invalid append session agent id",
+    );
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it("does not let scanned stale metadata redirect the append namespace", async () => {
+    state.meta = {
+      sessionId: "ghost-session",
+      sessionFile: nodePath.join(state.stateDir, "agents", "ghost", "sessions", "ghost.jsonl"),
+      updatedAt: 1,
+      __agentDir: "ghost",
+    };
+
+    const result = await ensureAppendableSession("agent:main:aa:shared-key");
+
+    expect(result.agentId).toBe("main");
+    expect(result.sessionId).not.toBe("ghost-session");
+    expect(mocks.mutate).toHaveBeenCalledWith(
+      nodePath.join(state.stateDir, "agents", "main", "sessions", "sessions.json"),
+      "agent:main:aa:shared-key",
+      expect.any(Function),
+    );
+    expect(result.filePath).toContain(`${nodePath.sep}agents${nodePath.sep}main${nodePath.sep}`);
+  });
+
   it("recreates a missing transcript with a v1 header for an existing v1 session", async () => {
     state.meta = state.current = {
       sessionId: "supported-session",

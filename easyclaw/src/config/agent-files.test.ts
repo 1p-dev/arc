@@ -140,6 +140,8 @@ describe("composeAgentsListFromFiles", () => {
     writeRawAgentFile("nowrap", `${JSON.stringify({ id: "nowrap" })}\n`);
     writeAgentFile("bad-schema", { id: "bad-schema", bogusUnknownKey: true });
     writeAgentFile("mismatch", { id: "other-id", name: "Mismatch" });
+    writeAgentFile("sc-out", { id: "sc out", name: "Malformed Alias" });
+    writeAgentFile("Scout", { id: "Scout", name: "Noncanonical Case" });
     writeAgentFile("good", { id: "good", name: "Good" });
     const warnings: string[] = [];
     const composed = composeAgentsListFromFiles(baseConfig(), {
@@ -147,7 +149,7 @@ describe("composeAgentsListFromFiles", () => {
       logger: { warn: (msg: string) => warnings.push(msg) },
     });
     expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["main", "helper", "good"]);
-    expect(warnings.length).toBe(4);
+    expect(warnings.length).toBe(6);
   });
 
   it("allows file-only agents that share another agent's workspace", () => {
@@ -280,7 +282,11 @@ describe("migrateAgentsListToFiles", () => {
   it("dual mode rematerializes file-only agents into the on-disk array", async () => {
     writeAgentFile("extra", { id: "extra", name: "Extra" });
     const configPath = path.join(tmpDir, "openclaw.json");
-    fs.writeFileSync(configPath, `${JSON.stringify({ agents: { list: baseConfig().agents?.list } }, null, 2)}\n`, "utf-8");
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify({ agents: { list: baseConfig().agents?.list } }, null, 2)}\n`,
+      "utf-8",
+    );
     const result = await migrateAgentsListToFiles({
       config: baseConfig(),
       configPath,

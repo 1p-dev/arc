@@ -202,6 +202,12 @@ async function createSessionStoreDir() {
   return { dir, storePath };
 }
 
+function registerSessionCreateAgent(agentId: string) {
+  testState.agentsConfig = {
+    list: [{ id: "main", default: true }, { id: agentId }],
+  };
+}
+
 async function writeSingleLineSession(dir: string, sessionId: string, content: string) {
   await fs.writeFile(
     path.join(dir, `${sessionId}.jsonl`),
@@ -279,6 +285,7 @@ describe("gateway server sessions", () => {
 
   test("sessions.create stores dashboard session model and parent linkage, and creates a transcript", async () => {
     const { dir, storePath } = await createSessionStoreDir();
+    registerSessionCreateAgent("ops");
     piSdkMock.enabled = true;
     piSdkMock.models = [{ id: "gpt-test-a", name: "A", provider: "openai" }];
     await writeSessionStore({
@@ -358,6 +365,7 @@ describe("gateway server sessions", () => {
 
   test("sessions.create accepts an explicit key for persistent dashboard sessions", async () => {
     await createSessionStoreDir();
+    registerSessionCreateAgent("ops-agent");
     const { ws } = await openClient();
 
     const key = "agent:ops-agent:dashboard:direct:subagent-orchestrator";
@@ -384,6 +392,7 @@ describe("gateway server sessions", () => {
 
   test("sessions.create binds an existing blank catalogue identity", async () => {
     await createSessionStoreDir();
+    registerSessionCreateAgent("ops-agent");
     const { ws } = await openClient();
     const key = "agent:ops-agent:dashboard:blank-catalogue";
     recordExternalUserActivity({ sessionKey: key, agentId: "ops-agent" });
@@ -405,6 +414,7 @@ describe("gateway server sessions", () => {
 
   test("sessions.create can require an explicit key to be new", async () => {
     await createSessionStoreDir();
+    registerSessionCreateAgent("researcher");
     const { ws } = await openClient();
     const key = "agent:researcher:subagent:a2a-create-only";
 
@@ -422,6 +432,55 @@ describe("gateway server sessions", () => {
     expect(first.ok).toBe(true);
     expect(duplicate.ok).toBe(false);
     expect(duplicate.error?.message).toContain("session already exists");
+
+    ws.close();
+  });
+
+  test("sessions.create rejects an unregistered agent derived from an explicit key", async () => {
+    const { storePath } = await createSessionStoreDir();
+    const { ws } = await openClient();
+    const key = "agent:scout:subagent:a2a-unregistered";
+
+    const created = await rpcReq(ws, "sessions.create", { key });
+
+    expect(created.ok).toBe(false);
+    expect(created.error?.message).toContain('unknown agent id "scout"');
+    expect(loadSessionStore(storePath)[key]).toBeUndefined();
+    expect(getChat(key)).toBeNull();
+
+    ws.close();
+  });
+
+  test("sessions.create rejects an invalid explicit agent id without normalizing to main", async () => {
+    const { storePath } = await createSessionStoreDir();
+    testState.agentsConfig = { list: [{ id: "main", default: true }] };
+    const { ws } = await openClient();
+
+    const created = await rpcReq(ws, "sessions.create", { agentId: "../../" });
+
+    expect(created.ok).toBe(false);
+    expect(created.error?.message).toContain("sessions.create invalid agent id");
+    expect(Object.keys(loadSessionStore(storePath))).toEqual([]);
+    ws.close();
+  });
+
+  test("sessions.patch rejects an unregistered agent without mutating session state", async () => {
+    const { storePath } = await createSessionStoreDir();
+    await writeSessionStore({
+      entries: {
+        main: { sessionId: "existing-main", updatedAt: 123, label: "Unchanged" },
+      },
+    });
+    const before = loadSessionStore(storePath);
+    const { ws } = await openClient();
+    const key = "agent:scout:subagent:a2a-unregistered-patch";
+
+    const patched = await rpcReq(ws, "sessions.patch", { key, label: "Must not exist" });
+
+    expect(patched.ok).toBe(false);
+    expect(patched.error?.message).toContain('unknown agent id "scout"');
+    expect(loadSessionStore(storePath)).toEqual(before);
+    expect(getChat(key)).toBeNull();
 
     ws.close();
   });
@@ -650,6 +709,25 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  test("sessions.repoint cannot adopt a transcript into an unregistered agent namespace", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    await writeSingleLineSession(dir, "ghost-adopt-target", "orphan");
+    testState.agentsConfig = { list: [{ id: "main", default: true }] };
+    const key = "agent:ghost:aa:adopt-target";
+    const { ws } = await openClient();
+
+    const result = await rpcReq(ws, "sessions.repoint", {
+      key,
+      sessionId: "ghost-adopt-target",
+      create: true,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.message).toContain('sessions.repoint unknown agent id "ghost"');
+    expect(loadSessionStore(storePath)[key]).toBeUndefined();
+    ws.close();
+  });
+
   test("sessions.repoint revives a legacy deleted archive for Trash view or restore", async () => {
     const { dir, storePath } = await createSessionStoreDir();
     const key = "agent:main:dashboard:legacy-trash";
@@ -698,6 +776,7 @@ describe("gateway server sessions", () => {
 
   test("sessions.create rejects unknown parentSessionKey", async () => {
     await createSessionStoreDir();
+    registerSessionCreateAgent("ops");
     const { ws } = await openClient();
 
     const created = await rpcReq(ws, "sessions.create", {
@@ -715,6 +794,7 @@ describe("gateway server sessions", () => {
 
   test("sessions.create can start the first agent turn from an initial task", async () => {
     await createSessionStoreDir();
+    registerSessionCreateAgent("ops");
     const { ws } = await openClient();
 
     const created = await rpcReq<{
@@ -1259,9 +1339,10 @@ describe("gateway server sessions", () => {
       spawnedBy: "agent:main:main",
       spawnDepth: 1,
     });
-    expect(acpPatched.ok).toBe(true);
-    expect(acpPatched.payload?.entry.spawnedBy).toBe("agent:main:main");
-    expect(acpPatched.payload?.entry.spawnDepth).toBe(1);
+    expect(acpPatched.ok).toBe(false);
+    expect((acpPatched.error as { message?: string } | undefined)?.message).toContain(
+      "unavailable ACP session",
+    );
 
     const spawnedPatchedInvalidKey = await rpcReq(ws, "sessions.patch", {
       key: "agent:main:main",
@@ -2735,6 +2816,20 @@ describe("gateway server sessions", () => {
     expect(subagentLifecycleHookMocks.runSubagentEnded).not.toHaveBeenCalled();
     expect(threadBindingMocks.unbindThreadBindingsBySessionKey).not.toHaveBeenCalled();
 
+    ws.close();
+  });
+
+  test("sessions.reset cannot materialise an unregistered agent namespace", async () => {
+    const { storePath } = await createSessionStoreDir();
+    testState.agentsConfig = { list: [{ id: "main", default: true }] };
+    const key = "agent:ghost:subagent:reset-target";
+    const { ws } = await openClient();
+
+    const reset = await rpcReq(ws, "sessions.reset", { key });
+
+    expect(reset.ok).toBe(false);
+    expect(reset.error?.message).toContain('sessions.reset unknown agent id "ghost"');
+    expect(loadSessionStore(storePath)[key]).toBeUndefined();
     ws.close();
   });
 

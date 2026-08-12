@@ -16,7 +16,11 @@
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import * as fs from "fs/promises";
 import { getConfigPath } from "../openclaw-paths.js";
-import { resolveAgentTools } from "../agent-provision.js";
+import {
+  ensureOrdinaryAgentRuntimeTools,
+  isRetainedAgentToolPolicy,
+  resolveAgentTools,
+} from "../agent-provision.js";
 import { isActiveSandboxMode } from "../agent-sandbox.js";
 import type { AgentRole } from "../agent-workspace-bootstrap.js";
 
@@ -24,7 +28,6 @@ import {
   getGroupTemplate,
   isKnownGroup,
   listGroups,
-  resolveTools,
   type ResolvedToolConfig,
   type ToolGroup,
 } from "../agent-groups.js";
@@ -72,25 +75,40 @@ async function handleGet(ctx: GatewayMethodContext): Promise<void> {
   }
   const stored = getAgentToolConfig(agentId);
   const entry = await readAgentEntry(agentId);
+  if (!entry) {
+    ctx.respond(false, { error: "unknown_agent", agentId });
+    return;
+  }
   const currentTools = (entry?.tools as ResolvedToolConfig | undefined) ?? {};
+  const isSandbox = isActiveSandboxMode(entry.sandbox);
+  const retainedAgentPolicy =
+    !stored && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
+  const retainedResolved = retainedAgentPolicy
+    ? ensureOrdinaryAgentRuntimeTools(currentTools, agentId, isSandbox)
+    : currentTools;
 
-  // If no stored config, report the currently-resolved group as "default" so
-  // the UI can show the user which group the agent lands in today.
-  const group = stored?.group ?? inferGroupFromConfig(currentTools);
-  const alsoAllow = stored?.alsoAllow ?? [];
-  const deny = stored?.deny ?? [];
+  // A retained hand-authored policy has no named-group input. Report the
+  // actual policy instead of inferring Worker and silently broadening it on save.
+  const group = retainedAgentPolicy ? null : (stored?.group ?? inferGroupFromConfig(currentTools));
+  const alsoAllow = retainedAgentPolicy
+    ? (retainedResolved.alsoAllow ?? retainedResolved.allow ?? [])
+    : (stored?.alsoAllow ?? []);
+  const deny = retainedAgentPolicy ? (retainedResolved.deny ?? []) : (stored?.deny ?? []);
   // Resolve through the SAME path set/clear writes (dynamic tools applied,
   // sandbox pinned to the jail group) so get can never report a config that
   // set would refuse to apply.
-  const resolved = entry
-    ? resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isActiveSandboxMode(entry.sandbox))
-    : group
-      ? resolveTools(group, { alsoAllow, deny })
-      : currentTools;
+  const resolved = retainedAgentPolicy
+    ? retainedResolved
+    : resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);
 
   ctx.respond(true, {
     agentId,
     stored: stored !== null,
+    policySource: retainedAgentPolicy
+      ? "agent-config"
+      : stored
+        ? "operator-override"
+        : "role-default",
     group,
     alsoAllow,
     deny,
@@ -108,6 +126,7 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
     alsoAllow?: unknown;
     deny?: unknown;
     clear?: boolean;
+    replaceAgentPolicy?: boolean;
   };
   const agentId = typeof params.agentId === "string" ? params.agentId : null;
   if (!agentId) {
@@ -121,10 +140,36 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
     });
     return;
   }
+  const entry = await readAgentEntry(agentId);
+  if (!entry) {
+    ctx.respond(false, { error: "unknown_agent", agentId });
+    return;
+  }
+  const storedCurrent = getAgentToolConfig(agentId);
+  const currentTools = (entry.tools as ResolvedToolConfig | undefined) ?? {};
+  const retainedAgentPolicy =
+    !storedCurrent &&
+    isRetainedAgentToolPolicy(currentTools, agentId, isActiveSandboxMode(entry.sandbox));
 
   // Explicit "clear" removes the operator override and falls back to the
   // role default resolved by the provisioning sweep.
   if (params.clear === true) {
+    if (!storedCurrent) {
+      const retainedResolved = retainedAgentPolicy
+        ? ensureOrdinaryAgentRuntimeTools(
+            currentTools,
+            agentId,
+            isActiveSandboxMode(entry.sandbox),
+          )
+        : currentTools;
+      ctx.respond(true, {
+        agentId,
+        cleared: false,
+        unchanged: true,
+        resolved: retainedResolved,
+      });
+      return;
+    }
     try {
       await deleteAgentToolConfig(agentId);
     } catch (err) {
@@ -138,6 +183,14 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
 
   if (!isKnownGroup(params.group ?? "")) {
     ctx.respond(false, { error: "invalid_group", value: params.group });
+    return;
+  }
+  if (retainedAgentPolicy && params.replaceAgentPolicy !== true) {
+    ctx.respond(false, {
+      error: "agent_policy_replacement_requires_confirmation",
+      message:
+        "This agent has a custom restricted tool policy. Confirm replacing it with a named tool group.",
+    });
     return;
   }
   const alsoAllow = sanitiseList(params.alsoAllow);
@@ -249,7 +302,7 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
       return {};
     }
     logger.info(
-      `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${((target.allow ?? target.alsoAllow) ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
+      `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${(target.allow ?? target.alsoAllow ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
     );
   } catch (err) {
     logger.warn(`agent.tools.set: failed to write openclaw.json: ${String(err)}`);

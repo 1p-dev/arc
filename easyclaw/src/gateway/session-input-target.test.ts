@@ -98,6 +98,18 @@ describe("session input target creation", () => {
     expect(transcriptFiles()).toEqual([]);
   });
 
+  it("does not materialize a catalogue row for an unregistered agent", async () => {
+    const ghostKey = "agent:ghost:aa:stale-catalogue-row";
+    recordExternalUserActivity({ sessionKey: ghostKey, agentId: "ghost" });
+
+    await expect(ensureSessionInputTarget({ sessionKey: ghostKey })).rejects.toThrow(
+      'session input target unknown agent id "ghost"',
+    );
+
+    const ghostStorePath = path.join(stateDir, "agents", "ghost", "sessions", "sessions.json");
+    expect(SessionStore.get(ghostStorePath, ghostKey)).toBeUndefined();
+  });
+
   it("does not resurrect a tombstoned catalogue row", async () => {
     recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
     updateChat(SESSION_KEY, {

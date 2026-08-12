@@ -50,6 +50,7 @@ describe("classifySessionKeyShape", () => {
 
   it("classifies malformed agent keys", () => {
     expect(classifySessionKeyShape("agent::broken")).toBe("malformed_agent");
+    expect(classifySessionKeyShape("agent::main:x")).toBe("malformed_agent");
     expect(classifySessionKeyShape("agent:main")).toBe("malformed_agent");
   });
 

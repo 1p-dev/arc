@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { setImmediate as setImmediatePromise } from "node:timers/promises";
-import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import {
+  listAgentIds,
+  resolveAgentWorkspaceDir,
+  resolveDefaultAgentId,
+} from "../agents/agent-scope.js";
 import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
@@ -490,42 +494,6 @@ function isStorePathTemplate(store?: string): boolean {
   return typeof store === "string" && store.includes("{agentId}");
 }
 
-function listExistingAgentIdsFromDisk(): string[] {
-  const root = resolveStateDir();
-  const agentsDir = path.join(root, "agents");
-  try {
-    const entries = fs.readdirSync(agentsDir, { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => normalizeAgentId(entry.name))
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
-function listConfiguredAgentIds(cfg: OpenClawConfig): string[] {
-  const ids = new Set<string>();
-  const defaultId = normalizeAgentId(resolveDefaultAgentId(cfg));
-  ids.add(defaultId);
-
-  for (const entry of cfg.agents?.list ?? []) {
-    if (entry?.id) {
-      ids.add(normalizeAgentId(entry.id));
-    }
-  }
-
-  for (const id of listExistingAgentIdsFromDisk()) {
-    ids.add(id);
-  }
-
-  const sorted = Array.from(ids).filter(Boolean);
-  sorted.sort((a, b) => a.localeCompare(b));
-  return sorted.includes(defaultId)
-    ? [defaultId, ...sorted.filter((id) => id !== defaultId)]
-    : sorted;
-}
-
 // G1 patch: return a URL pointing to a lightweight avatar HTTP route
 // instead of embedding base64 data. `resolveIdentityAvatarUrl` reads each
 // file from disk and base64-encodes it inline, which for tenants with 200+
@@ -588,19 +556,7 @@ export function listAgentsForGateway(cfg: OpenClawConfig): {
       identity,
     });
   }
-  const explicitIds = new Set(
-    (cfg.agents?.list ?? [])
-      .map((entry) => (entry?.id ? normalizeAgentId(entry.id) : ""))
-      .filter(Boolean),
-  );
-  const allowedIds = explicitIds.size > 0 ? new Set([...explicitIds, defaultId]) : null;
-  let agentIds = listConfiguredAgentIds(cfg).filter((id) =>
-    allowedIds ? allowedIds.has(id) : true,
-  );
-  if (mainKey && !agentIds.includes(mainKey) && (!allowedIds || allowedIds.has(mainKey))) {
-    agentIds = [...agentIds, mainKey];
-  }
-  const agents = agentIds.map((id) => {
+  const agents = listAgentIds(cfg).map((id) => {
     const meta = configuredById.get(id);
     return {
       id,
@@ -1476,7 +1432,7 @@ function buildSessionGroupMember(params: {
             // Working directory for the card subtitle (basename shown in the
             // UI). One scalar on the existing request/response row; the
             // runtime-options override wins, mirroring resolveAcpSessionCwd.
-            ...((entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim())
+            ...(entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim()
               ? { cwd: entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim() }
               : {}),
           },

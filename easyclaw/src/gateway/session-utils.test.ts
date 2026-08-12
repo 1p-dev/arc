@@ -545,6 +545,16 @@ describe("gateway session utils", () => {
       expect(agents.map((agent) => agent.id)).toEqual(["main"]);
     });
   });
+
+  test("listAgentsForGateway does not treat an agent directory as registration", async () => {
+    await withStateDirEnv("openclaw-agent-list-authority-", async ({ stateDir }) => {
+      fs.mkdirSync(path.join(stateDir, "agents", "ghost"), { recursive: true });
+
+      const { agents } = listAgentsForGateway({} as OpenClawConfig);
+
+      expect(agents.map((agent) => agent.id)).toEqual(["main"]);
+    });
+  });
 });
 
 describe("resolveSessionModelRef", () => {

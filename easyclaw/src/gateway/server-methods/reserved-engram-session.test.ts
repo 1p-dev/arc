@@ -153,4 +153,40 @@ describe("reserved Engram session mutation policy", () => {
     expect(result.handler).toHaveBeenCalledTimes(1);
     expect(result.respond).toHaveBeenCalledWith(true, { ok: true }, undefined, undefined);
   });
+
+  it("blocks chat.appendMessage for an unregistered agent before plugin dispatch", async () => {
+    const result = await invokePluginMethod("chat.appendMessage", {
+      sessionKey: "agent:ghost:subagent:stale",
+      message: "do not append",
+    });
+
+    expect(result.respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: 'chat.appendMessage unknown agent id "ghost"' }),
+    );
+    expect(result.handler).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["bare", "ghost", 'chat.appendMessage unknown agent id "ghost"'],
+    ["malformed scoped", "agent:ghost", "chat.appendMessage noncanonical session key"],
+    ["bare Engram", "engram", ENGRAM_SESSION_READ_ONLY_ERROR],
+    ["unsafe ACP", "agent:../../:acp:x", "chat.appendMessage invalid session agent id"],
+  ])(
+    "blocks %s chat.appendMessage identity before plugin dispatch",
+    async (_case, sessionKey, message) => {
+      const result = await invokePluginMethod("chat.appendMessage", {
+        sessionKey,
+        message: "do not append",
+      });
+
+      expect(result.respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({ message }),
+      );
+      expect(result.handler).not.toHaveBeenCalled();
+    },
+  );
 });

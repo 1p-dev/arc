@@ -1,7 +1,7 @@
 import { resolveFailoverReasonFromError } from "../../agents/failover-error.js";
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
-import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
+import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { sweepCronRunSessions } from "../session-reaper.js";
 import type {
@@ -1102,6 +1102,10 @@ export async function executeJobCore(
 
   if (abortSignal?.aborted) {
     return resolveAbortError();
+  }
+  const agentId = normalizeAgentId(job.agentId ?? state.deps.defaultAgentId ?? DEFAULT_AGENT_ID);
+  if (state.deps.isAgentIdAllowed && !state.deps.isAgentIdAllowed(agentId)) {
+    return { status: "error", error: `cron: unavailable agent id "${agentId}"` };
   }
   if (job.payload.kind === "sessionInput") {
     const deliver = state.deps.deliverSessionInput;

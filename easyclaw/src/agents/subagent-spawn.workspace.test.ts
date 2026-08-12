@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { spawnSubagentDirect } from "./subagent-spawn.js";
 import { installAcceptedSubagentGatewayMock } from "./test-helpers/subagent-gateway.js";
 
 type TestAgentConfig = {
@@ -19,6 +18,7 @@ type TestConfig = {
 const hoisted = vi.hoisted(() => ({
   callGatewayMock: vi.fn(),
   configOverride: {} as Record<string, unknown>,
+  loadConfigMock: vi.fn(),
   registerSubagentRunMock: vi.fn(),
 }));
 
@@ -30,7 +30,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/config.js")>();
   return {
     ...actual,
-    loadConfig: () => hoisted.configOverride,
+    loadConfig: () => hoisted.loadConfigMock(),
   };
 });
 
@@ -45,22 +45,32 @@ vi.mock("@earendil-works/pi-ai/oauth", async () => {
   };
 });
 
-vi.mock("./subagent-registry.js", () => ({
-  countActiveRunsForSession: () => 0,
-  registerSubagentRun: (args: unknown) => hoisted.registerSubagentRunMock(args),
-}));
+vi.mock("./subagent-registry.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./subagent-registry.js")>();
+  return {
+    ...actual,
+    countActiveRunsForSession: () => 0,
+    registerSubagentRun: (args: unknown) => hoisted.registerSubagentRunMock(args),
+  };
+});
 
 vi.mock("./subagent-announce.js", () => ({
   buildSubagentSystemPrompt: () => "system-prompt",
+  captureSubagentCompletionReply: vi.fn(),
+  runSubagentAnnounceFlow: vi.fn(),
 }));
 
 vi.mock("./subagent-depth.js", () => ({
   getSubagentDepthFromSessionStore: () => 0,
 }));
 
-vi.mock("./model-selection.js", () => ({
-  resolveSubagentSpawnModelSelection: () => undefined,
-}));
+vi.mock("./model-selection.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./model-selection.js")>();
+  return {
+    ...actual,
+    resolveSubagentSpawnModelSelection: () => undefined,
+  };
+});
 
 vi.mock("./sandbox/runtime-status.js", () => ({
   resolveSandboxRuntimeStatus: () => ({ sandboxed: false }),
@@ -80,13 +90,13 @@ vi.mock("./tools/sessions-helpers.js", () => ({
   resolveDisplaySessionKey: ({ key }: { key?: string }) => key ?? "agent:main:main",
 }));
 
-vi.mock("./agent-scope.js", () => ({
-  resolveAgentConfig: (cfg: TestConfig, agentId: string) =>
-    cfg.agents?.list?.find((entry) => entry.id === agentId),
-  resolveAgentWorkspaceDir: (cfg: TestConfig, agentId: string) =>
-    cfg.agents?.list?.find((entry) => entry.id === agentId)?.workspace ??
-    `/tmp/workspace-${agentId}`,
-}));
+vi.mock("../projects/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../projects/store.js")>();
+  return {
+    ...actual,
+    inheritSessionProjectId: () => "default",
+  };
+});
 
 function createConfigOverride(overrides?: Record<string, unknown>) {
   return {
@@ -117,6 +127,7 @@ function getRegisteredRun() {
 }
 
 async function expectAcceptedWorkspace(params: { agentId: string; expectedWorkspaceDir: string }) {
+  const { spawnSubagentDirect } = await import("./subagent-spawn.js");
   const result = await spawnSubagentDirect(
     {
       task: "inspect workspace",
@@ -128,10 +139,18 @@ async function expectAcceptedWorkspace(params: { agentId: string; expectedWorksp
       agentAccountId: "123",
       agentTo: "456",
       workspaceDir: "/tmp/requester-workspace",
+      resolveAgentProjectScope: ({ cfg }) => ({
+        projectId: "default",
+        agentIds: new Set(
+          (cfg as TestConfig).agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? [],
+        ),
+      }),
     },
   );
 
-  expect(result.status).toBe("accepted");
+  expect(result.status, JSON.stringify(result)).toBe("accepted");
+  expect(hoisted.loadConfigMock).toHaveBeenCalled();
+  expect(hoisted.callGatewayMock).toHaveBeenCalled();
   expect(getRegisteredRun()).toMatchObject({
     workspaceDir: params.expectedWorkspaceDir,
   });
@@ -139,9 +158,12 @@ async function expectAcceptedWorkspace(params: { agentId: string; expectedWorksp
 
 describe("spawnSubagentDirect workspace inheritance", () => {
   beforeEach(() => {
+    vi.resetModules();
     hoisted.callGatewayMock.mockClear();
+    hoisted.loadConfigMock.mockReset();
     hoisted.registerSubagentRunMock.mockClear();
     hoisted.configOverride = createConfigOverride();
+    hoisted.loadConfigMock.mockImplementation(() => hoisted.configOverride);
     setupGatewayMock();
   });
 
@@ -177,6 +199,39 @@ describe("spawnSubagentDirect workspace inheritance", () => {
     });
   });
 
+  it("rejects an allowlisted registered target outside the requester Project", async () => {
+    hoisted.configOverride = createConfigOverride({
+      agents: {
+        list: [
+          {
+            id: "main",
+            subagents: { allowAgents: ["ops"] },
+          },
+          { id: "ops" },
+        ],
+      },
+    });
+
+    const { spawnSubagentDirect } = await import("./subagent-spawn.js");
+    await expect(
+      spawnSubagentDirect(
+        { task: "inspect workspace", agentId: "ops" },
+        {
+          agentSessionKey: "agent:main:main",
+          resolveAgentProjectScope: () => ({
+            projectId: "default",
+            agentIds: new Set(["main"]),
+          }),
+        },
+      ),
+    ).resolves.toMatchObject({
+      status: "forbidden",
+      error: expect.stringContaining("not available in this Project"),
+    });
+    expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
+    expect(hoisted.registerSubagentRunMock).not.toHaveBeenCalled();
+  });
+
   it("rejects the reserved Engram agent before creating a child session", async () => {
     hoisted.configOverride = createConfigOverride({
       agents: {
@@ -191,6 +246,7 @@ describe("spawnSubagentDirect workspace inheritance", () => {
       },
     });
 
+    const { spawnSubagentDirect } = await import("./subagent-spawn.js");
     await expect(
       spawnSubagentDirect(
         { task: "bypass the coordinator", agentId: "engram" },
@@ -201,5 +257,56 @@ describe("spawnSubagentDirect workspace inheritance", () => {
       error: "Engram runs are owned by the gateway sleep coordinator.",
     });
     expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      label: "a different registered agent",
+      params: { sessionKey: "agent:scout:subagent:cross-principal" },
+      config: {
+        agents: { list: [{ id: "main" }, { id: "scout" }] },
+      },
+      expectedAgent: "main",
+    },
+    {
+      label: "the requester instead of the admitted target",
+      params: {
+        agentId: "scout",
+        sessionKey: "agent:main:subagent:cross-principal",
+      },
+      config: {
+        agents: {
+          list: [{ id: "main", subagents: { allowAgents: ["scout"] } }, { id: "scout" }],
+        },
+      },
+      expectedAgent: "scout",
+    },
+    {
+      label: "an ACP runtime",
+      params: { sessionKey: "agent:main:acp:cross-runtime" },
+      config: { agents: { list: [{ id: "main" }] } },
+      expectedAgent: "main",
+    },
+  ])("rejects a custom session key for $label before mutation", async (testCase) => {
+    hoisted.configOverride = createConfigOverride(testCase.config);
+    const { spawnSubagentDirect } = await import("./subagent-spawn.js");
+
+    await expect(
+      spawnSubagentDirect(
+        { task: "do not create this child", ...testCase.params },
+        {
+          agentSessionKey: "agent:main:main",
+          resolveAgentProjectScope: () => ({
+            projectId: "default",
+            agentIds: new Set(["main", "scout"]),
+          }),
+        },
+      ),
+    ).resolves.toEqual({
+      status: "error",
+      error: `sessionKey must be a canonical subagent key for agent "${testCase.expectedAgent}".`,
+    });
+    expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
+    expect(hoisted.registerSubagentRunMock).not.toHaveBeenCalled();
   });
 });

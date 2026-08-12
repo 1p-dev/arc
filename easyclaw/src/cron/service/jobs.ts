@@ -169,6 +169,22 @@ function assertMainSessionAgentId(
   }
 }
 
+function assertCronAgentIdAllowed(
+  job: Pick<CronJob, "agentId">,
+  opts: {
+    defaultAgentId?: string;
+    isAgentIdAllowed?: (agentId: string) => boolean;
+  },
+) {
+  if (!opts.isAgentIdAllowed) {
+    return;
+  }
+  const agentId = normalizeAgentId(job.agentId ?? opts.defaultAgentId);
+  if (!opts.isAgentIdAllowed(agentId)) {
+    throw new Error(`cron: unavailable agent id "${agentId}"`);
+  }
+}
+
 const TELEGRAM_TME_URL_REGEX = /^https?:\/\/t\.me\/|t\.me\//i;
 const TELEGRAM_SLASH_TOPIC_REGEX = /^-?\d+\/\d+$/;
 
@@ -568,6 +584,7 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
   };
   assertSupportedJobSpec(job);
   assertMainSessionAgentId(job, state.deps.defaultAgentId);
+  assertCronAgentIdAllowed(job, state.deps);
   assertDeliverySupport(job);
   assertFailureDestinationSupport(job);
   job.state.nextRunAtMs = computeJobNextRunAtMs(job, now);
@@ -577,8 +594,15 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
 export function applyJobPatch(
   job: CronJob,
   patch: CronJobPatch,
-  opts?: { defaultAgentId?: string },
+  opts: {
+    defaultAgentId?: string;
+    isAgentIdAllowed?: (agentId: string) => boolean;
+  } = {},
 ) {
+  if ("agentId" in patch) {
+    const nextAgentId = normalizeOptionalAgentId((patch as { agentId?: unknown }).agentId);
+    assertCronAgentIdAllowed({ agentId: nextAgentId }, opts);
+  }
   if ("name" in patch) {
     job.name = normalizeRequiredName(patch.name);
   }

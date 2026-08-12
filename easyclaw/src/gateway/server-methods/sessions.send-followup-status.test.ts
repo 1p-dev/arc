@@ -63,6 +63,7 @@ describe("sessions.send completed subagent follow-up status", () => {
     };
 
     loadSessionEntryMock.mockReturnValue({
+      cfg: { agents: { list: [{ id: "main", default: true }] } },
       canonicalKey: childSessionKey,
       storePath: "/tmp/sessions.json",
       entry: { sessionId: "sess-followup" },
@@ -137,6 +138,7 @@ describe("sessions.send completed subagent follow-up status", () => {
     async (method) => {
       const engramSessionKey = "agent:engram:sleep:memory-space";
       loadSessionEntryMock.mockReturnValue({
+        cfg: { agents: { list: [{ id: "main", default: true }, { id: "engram" }] } },
         canonicalKey: engramSessionKey,
         storePath: "/tmp/sessions.json",
         entry: { sessionId: "sess-engram" },
@@ -167,6 +169,50 @@ describe("sessions.send completed subagent follow-up status", () => {
         false,
         undefined,
         expect.objectContaining({ message: "engram_coordinator_admission_required" }),
+      );
+      expect(chatSendMock).not.toHaveBeenCalled();
+      expect(abortMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["sessions.send", "sessions.steer"] as const)(
+    "rejects %s for a stale agent before sending or interrupting",
+    async (method) => {
+      const staleKey = "agent:ghost:subagent:stale";
+      loadSessionEntryMock.mockReturnValue({
+        cfg: { agents: { list: [{ id: "main", default: true }] } },
+        canonicalKey: staleKey,
+        storePath: "/tmp/sessions.json",
+        entry: { sessionId: "sess-ghost" },
+      });
+
+      const abortMock = vi.fn();
+      const respondMock = vi.fn();
+      const context = {
+        chatAbortControllers: new Map([
+          ["run-ghost", { abort: abortMock, sessionId: "sess-ghost" }],
+        ]),
+      } as unknown as GatewayRequestContext;
+
+      await sessionsHandlers[method]({
+        req: { id: "req-ghost" } as never,
+        params: {
+          key: staleKey,
+          message: "do not dispatch",
+          idempotencyKey: "run-new",
+        },
+        respond: respondMock as unknown as RespondFn,
+        context,
+        client: null,
+        isWebchatConnect: () => false,
+      });
+
+      expect(respondMock).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({
+          message: `sessions.${method.slice(9)} unknown agent id "ghost"`,
+        }),
       );
       expect(chatSendMock).not.toHaveBeenCalled();
       expect(abortMock).not.toHaveBeenCalled();

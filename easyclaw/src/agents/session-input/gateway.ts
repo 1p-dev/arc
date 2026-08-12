@@ -8,6 +8,7 @@ import {
   reserveEngramSessionInputAdmission,
 } from "../../engram/admission.js";
 import { getEngramCoordinator } from "../../engram/coordinator.js";
+import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import {
   appendInlineUserTurnRejectionSystemEntry,
   getInlineUserTurnRejection,
@@ -28,6 +29,7 @@ import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-pro
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
 import {
   createSessionInputDeliveryService,
@@ -62,6 +64,25 @@ type Logger = {
   info?: (message: string) => void;
   warn: (message: string) => void;
 };
+
+function assertSessionInputAgentAvailable(params: {
+  cfg: ReturnType<typeof loadSessionEntry>["cfg"];
+  sessionKey: string;
+  entry: ReturnType<typeof loadSessionEntry>["entry"];
+}): string {
+  const agentId = resolveSessionAgentId({ sessionKey: params.sessionKey, config: params.cfg });
+  if (
+    !isEngramAgentId(agentId) &&
+    !isAuthorizedSessionAgent({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      entry: params.entry,
+    })
+  ) {
+    throw new SessionInputTargetNotFoundError(`target agent "${agentId}" is no longer registered`);
+  }
+  return agentId;
+}
 
 function readTranscriptTail(file: string): string {
   const size = fs.statSync(file).size;
@@ -282,9 +303,27 @@ export function createGatewaySessionInputDeliveryService(params: {
       if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
         return false;
       }
-      const sessionId = loadSessionEntry(item.sessionKey).entry?.sessionId;
-      if (!sessionId) return false;
+      const loaded = loadSessionEntry(item.sessionKey);
+      const targetAgentId = assertSessionInputAgentAvailable({
+        cfg: loaded.cfg,
+        sessionKey: loaded.canonicalKey,
+        entry: loaded.entry,
+      });
       const admission = engramAdmissions.get(item.deliveryId);
+      if (isEngramAgentId(targetAgentId)) {
+        if (!admission) {
+          throw new SessionInputTargetNotFoundError(
+            "engram session input admission was not restored",
+          );
+        }
+        preflightEngramRunAdmission({
+          agentId: targetAgentId,
+          sessionKey: loaded.canonicalKey,
+          capability: admission,
+        });
+      }
+      const sessionId = loaded.entry?.sessionId;
+      if (!sessionId) return false;
       const guardedCallbacks = admission
         ? {
             onDrained: () => {
@@ -305,12 +344,29 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     runTurn: async (item, signal, onDispatchStart) => {
       const loaded = loadSessionEntry(item.sessionKey);
+      const targetAgentId = assertSessionInputAgentAvailable({
+        cfg: loaded.cfg,
+        sessionKey: loaded.canonicalKey,
+        entry: loaded.entry,
+      });
+      const engramAdmission = engramAdmissions.get(item.deliveryId);
+      if (isEngramAgentId(targetAgentId)) {
+        if (!engramAdmission) {
+          throw new SessionInputTargetNotFoundError(
+            "engram session input admission was not restored",
+          );
+        }
+        preflightEngramRunAdmission({
+          agentId: targetAgentId,
+          sessionKey: loaded.canonicalKey,
+          capability: engramAdmission,
+        });
+      }
       if (!loaded.entry?.sessionId) {
         throw new SessionInputTargetNotFoundError("target chat no longer exists");
       }
       const input = item.payload.input;
       const delivery = item.payload.delivery;
-      const engramAdmission = engramAdmissions.get(item.deliveryId);
       engramAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);
       try {
@@ -530,14 +586,15 @@ export function createGatewaySessionInputDeliveryService(params: {
     if (!loaded.entry?.sessionId) {
       throw new SessionInputTargetNotFoundError();
     }
+    const agentId = assertSessionInputAgentAvailable({
+      cfg: loaded.cfg,
+      sessionKey: loaded.canonicalKey,
+      entry: loaded.entry,
+    });
     const canonicalDelivery = {
       ...delivery,
       sessionKey: loaded.canonicalKey,
     };
-    const agentId = resolveSessionAgentId({
-      sessionKey: loaded.canonicalKey,
-      config: loaded.cfg,
-    });
     const trustedInlineTextBytes =
       delivery.input.kind === "user" &&
       typeof delivery.input.inlineTextBytes === "number" &&

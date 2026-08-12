@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { listAgentIds } from "../../agents/agent-scope.js";
+import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
+import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import {
   normalizeSpawnedRunMetadata,
@@ -33,7 +34,9 @@ import { CommandLane } from "../../process/lanes.js";
 import {
   classifySessionKeyShape,
   isAcpSessionKey,
+  isValidAgentId,
   normalizeAgentId,
+  parseAgentSessionKey,
 } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
@@ -60,6 +63,7 @@ import { classifyToolsLoadContinuation } from "../auto-continuation.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
+import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import {
   appendInlineUserTurnRejectionSystemEntry,
   buildInlineUserTurnRejectionDetails,
@@ -366,9 +370,10 @@ function dispatchAgentRunFromGateway(params: {
 export function isAgentIdDerivedFromAcpSessionKey(
   agentId: string,
   sessionKey: string | undefined,
+  entry: SessionEntry | undefined,
 ): boolean {
   const key = sessionKey?.trim() ?? "";
-  return isAcpSessionKey(key) && resolveAgentIdFromSessionKey(key) === agentId;
+  return isAuthorizedAcpSession(key, entry) && resolveAgentIdFromSessionKey(key) === agentId;
 }
 
 export const agentHandlers: GatewayRequestHandlers = {
@@ -598,37 +603,6 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
     }
 
-    const agentIdRaw = typeof request.agentId === "string" ? request.agentId.trim() : "";
-    const agentId = agentIdRaw ? normalizeAgentId(agentIdRaw) : undefined;
-    if (agentId) {
-      // Webchat sends into an ACP child chat mechanically carry the harness id
-      // from the URL (agent:<harness>:acp:<uuid>) as agentId. Harness ids are
-      // not embedded agents, so validating them against the configured agent
-      // list rejected every such send ("unknown agent id"). When the request
-      // also names an ACP session key whose agent segment matches, the id is
-      // derived from the key rather than selecting an embedded agent: accept
-      // it and let the session key drive routing into the ACP turn path (the
-      // same by-sessionKey dispatch the durable session-input queue uses with
-      // no agentId at all). Everything else keeps the strict check, including
-      // harness ids without a session key.
-      const requestedKeyForAgentCheck =
-        typeof request.sessionKey === "string" ? request.sessionKey : undefined;
-      if (!isAgentIdDerivedFromAcpSessionKey(agentId, requestedKeyForAgentCheck)) {
-        const knownAgents = listAgentIds(cfg);
-        if (!knownAgents.includes(agentId)) {
-          respond(
-            false,
-            undefined,
-            errorShape(
-              ErrorCodes.INVALID_REQUEST,
-              `invalid agent params: unknown agent id "${request.agentId}"`,
-            ),
-          );
-          return;
-        }
-      }
-    }
-
     const requestedSessionKeyRaw =
       typeof request.sessionKey === "string" && request.sessionKey.trim()
         ? request.sessionKey.trim()
@@ -646,6 +620,94 @@ export const agentHandlers: GatewayRequestHandlers = {
         ),
       );
       return;
+    }
+    const requestedAcpSession =
+      requestedSessionKeyRaw && isAcpSessionKey(requestedSessionKeyRaw)
+        ? loadSessionEntry(requestedSessionKeyRaw)
+        : undefined;
+    const authorizedAcpSession = Boolean(
+      requestedAcpSession &&
+      isAuthorizedAcpSession(requestedAcpSession.canonicalKey, requestedAcpSession.entry),
+    );
+
+    const agentIdRaw = typeof request.agentId === "string" ? request.agentId.trim() : "";
+    if (agentIdRaw && !isValidAgentId(agentIdRaw)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid agent params: invalid agent id"),
+      );
+      return;
+    }
+    const agentId = agentIdRaw ? normalizeAgentId(agentIdRaw) : undefined;
+    if (agentId) {
+      // Webchat sends into an ACP child chat mechanically carry the harness id
+      // from the URL (agent:<harness>:acp:<uuid>) as agentId. Harness ids are
+      // not embedded agents, so validating them against the configured agent
+      // list rejected every such send ("unknown agent id"). When the request
+      // also names an ACP session key whose agent segment matches, the id is
+      // derived from the key rather than selecting an embedded agent: accept
+      // it and let the session key drive routing into the ACP turn path (the
+      // same by-sessionKey dispatch the durable session-input queue uses with
+      // no agentId at all). Everything else keeps the strict check, including
+      // harness ids without a session key.
+      if (
+        !isAgentIdDerivedFromAcpSessionKey(
+          agentId,
+          requestedAcpSession?.canonicalKey,
+          requestedAcpSession?.entry,
+        )
+      ) {
+        if (!isRegisteredAgentId(cfg, agentId)) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `invalid agent params: unknown agent id "${request.agentId}"`,
+            ),
+          );
+          return;
+        }
+      }
+    }
+
+    if (requestedSessionKeyRaw && classifySessionKeyShape(requestedSessionKeyRaw) === "agent") {
+      const parsedSessionKey = parseAgentSessionKey(requestedSessionKeyRaw);
+      if (!parsedSessionKey || !isValidAgentId(parsedSessionKey.agentId)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid agent params: invalid session agent id"),
+        );
+        return;
+      }
+      const sessionAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyRaw);
+      const isSystemRuntimeAgent =
+        sessionAgentId === FALLBACK_AGENT_ID || isEngramAgentId(sessionAgentId);
+      if (isAcpSessionKey(requestedSessionKeyRaw) && !authorizedAcpSession) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid agent params: unavailable ACP session"),
+        );
+        return;
+      }
+      if (
+        !isAcpSessionKey(requestedSessionKeyRaw) &&
+        !isSystemRuntimeAgent &&
+        !isRegisteredAgentId(cfg, sessionAgentId)
+      ) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `invalid agent params: unknown agent id "${sessionAgentId}"`,
+          ),
+        );
+        return;
+      }
     }
     let requestedSessionKey =
       requestedSessionKeyRaw ??

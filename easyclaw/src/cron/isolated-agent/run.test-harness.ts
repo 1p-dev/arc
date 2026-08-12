@@ -23,6 +23,7 @@ function createMock(): Mock {
 }
 
 export const buildWorkspaceSkillSnapshotMock = createMock();
+export const ensureAgentWorkspaceMock = createMock();
 export const resolveAgentConfigMock = createMock();
 export const resolveAgentModelFallbacksOverrideMock = createMock();
 export const resolveAgentSkillsFilterMock = createMock();
@@ -55,7 +56,7 @@ vi.mock("../../agents/agent-scope.js", async (importOriginal) => {
     resolveAgentDir: vi.fn().mockReturnValue("/tmp/agent-dir"),
     resolveAgentModelFallbacksOverride: resolveAgentModelFallbacksOverrideMock,
     resolveAgentWorkspaceDir: vi.fn().mockReturnValue("/tmp/workspace"),
-    resolveDefaultAgentId: vi.fn().mockReturnValue("default"),
+    resolveDefaultAgentId: vi.fn().mockReturnValue("main"),
     resolveAgentSkillsFilter: resolveAgentSkillsFilterMock,
   };
 });
@@ -81,7 +82,7 @@ vi.mock("../../agents/workspace.js", async (importOriginal) => {
   return {
     ...actual,
     DEFAULT_IDENTITY_FILENAME: "IDENTITY.md",
-    ensureAgentWorkspace: vi.fn().mockResolvedValue({ dir: "/tmp/workspace" }),
+    ensureAgentWorkspace: ensureAgentWorkspaceMock,
   };
 });
 
@@ -358,6 +359,8 @@ export function resetRunCronIsolatedAgentTurnHarness(): void {
     resolvedSkills: [],
     version: 42,
   });
+  ensureAgentWorkspaceMock.mockReset();
+  ensureAgentWorkspaceMock.mockResolvedValue({ dir: "/tmp/workspace" });
   resolveAgentConfigMock.mockReturnValue(undefined);
   resolveAgentModelFallbacksOverrideMock.mockReturnValue(undefined);
   resolveAgentSkillsFilterMock.mockReturnValue(undefined);

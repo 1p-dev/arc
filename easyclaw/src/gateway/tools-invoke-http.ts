@@ -14,6 +14,7 @@ import {
   resolveSubagentToolPolicy,
 } from "../agents/pi-tools.policy.js";
 import { isToolReachableBySandboxAgent } from "../agents/sandbox/reachability.js";
+import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import {
   applyToolPolicyPipeline,
   buildDefaultToolPolicyPipelineSteps,
@@ -30,7 +31,11 @@ import { logWarn } from "../logger.js";
 import { isTestDefaultMemorySlotDisabled } from "../plugins/config-state.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
-import { classifySessionKeyShape, isSubagentSessionKey } from "../routing/session-key.js";
+import {
+  classifySessionKeyShape,
+  isAcpSessionKey,
+  isSubagentSessionKey,
+} from "../routing/session-key.js";
 import { DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "../security/dangerous-tools.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
@@ -43,6 +48,7 @@ import {
   sendMethodNotAllowed,
 } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
+import { loadSessionEntry } from "./session-utils.js";
 
 const DEFAULT_BODY_BYTES = 2 * 1024 * 1024;
 const MEMORY_TOOL_NAMES = new Set(["memory_search", "memory_get"]);
@@ -281,7 +287,6 @@ export async function handleToolsInvokeHttpRequest(
     });
     return true;
   }
-
   // Operator-only Vault administration is never agent-invokable, including by
   // the default agent or through a stale explicit allowlist. The authenticated
   // operator UI uses its own internal route and context.
@@ -311,6 +316,20 @@ export async function handleToolsInvokeHttpRequest(
       });
       return true;
     }
+  }
+
+  const authorityEntry = isAcpSessionKey(sessionKey)
+    ? loadSessionEntry(sessionKey).entry
+    : undefined;
+  if (!isAuthorizedSessionAgent({ cfg, sessionKey, entry: authorityEntry })) {
+    sendJson(res, 403, {
+      ok: false,
+      error: {
+        type: "agent_boundary",
+        message: "Session agent is not registered or its ACP runtime is unavailable",
+      },
+    });
+    return true;
   }
 
   // Sandbox tool boundary (call-time, FAIL-CLOSED) -- enforced BEFORE tool-list

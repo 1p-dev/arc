@@ -73,8 +73,13 @@ const TOOL_DENY_BY_MESSAGE_PROVIDER: Readonly<Record<string, readonly string[]>>
 };
 const TOOL_DENY_FOR_XAI_PROVIDERS = new Set(["web_search"]);
 const TOOLS_LOAD_NAME = "tools_load";
+const TEAMMATE_TOOL_NAME = "teammate";
 
-function requiredRuntimeToolNames(agentId: string | undefined, sandboxed: boolean): string[] {
+function requiredRuntimeToolNames(
+  cfg: OpenClawConfig | undefined,
+  agentId: string | undefined,
+  sandboxed: boolean,
+): string[] {
   // tools_load only exposes tools already permitted by the agent policy. It is
   // the progressive-disclosure entry point, so ordinary agents must retain it
   // even when a hand-written policy omits it. Sandboxed and system-only agents
@@ -82,7 +87,20 @@ function requiredRuntimeToolNames(agentId: string | undefined, sandboxed: boolea
   if (!agentId || sandboxed || agentId === "passthrough" || isEngramAgentId(agentId)) {
     return [];
   }
-  return [TOOLS_LOAD_NAME];
+  const tools = cfg ? resolveAgentConfig(cfg, agentId)?.tools : undefined;
+  if (tools?.deny?.includes("*")) {
+    return [];
+  }
+  const required = [TOOLS_LOAD_NAME];
+  // A top-level `allow` is an exclusive public/support policy. Do not widen it
+  // into internal team chat unless the operator explicitly included teammate.
+  // Profile-backed policies (including hand-authored `minimal` agents) are
+  // trusted internal agents and must retain the reply tool required by A2A.
+  const exclusiveAllow = tools?.allow;
+  if (!exclusiveAllow || exclusiveAllow.includes(TEAMMATE_TOOL_NAME)) {
+    required.push(TEAMMATE_TOOL_NAME);
+  }
+  return required;
 }
 
 function normalizeMessageProvider(messageProvider?: string): string | undefined {
@@ -339,7 +357,7 @@ export function createOpenClawCodingTools(options?: {
     providerProfilePolicy,
     providerProfileAlsoAllow,
   );
-  const requiredToolNames = requiredRuntimeToolNames(agentId, !!sandbox);
+  const requiredToolNames = requiredRuntimeToolNames(options?.config, agentId, !!sandbox);
   // Prefer sessionKey for process isolation scope to prevent cross-session process visibility/killing.
   // Fallback to agentId if no sessionKey is available (e.g. legacy or global contexts).
   const scopeKey =

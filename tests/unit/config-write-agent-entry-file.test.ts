@@ -3,7 +3,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { readAgentEntryFile } from "../../plugin/src/config-write.js";
+import {
+  readAgentEntryFile,
+  registeredAgentIdsFromConfig,
+} from "../../plugin/src/config-write.js";
 
 // readAgentEntryFile is the tools-phase hook's source for a jailed agent's
 // persisted allowlist. The hook ctx carries NO config (easyclaw's
@@ -77,5 +80,28 @@ describe("readAgentEntryFile", () => {
   it("returns undefined when the wrapper has no valid agent id", () => {
     writeAgentFile("anon", { name: "No Id" });
     expect(readAgentEntryFile("anon")).toBeUndefined();
+  });
+
+  it("rejects a mismatched directory identity or invalid agent schema", () => {
+    writeAgentFile("scout", { id: "researcher" });
+    writeAgentFile("sc-out", { id: "sc out" });
+    writeAgentFile("Scout", { id: "Scout" });
+    writeAgentFile("invalid", { id: "invalid", unsupported: true });
+
+    expect(readAgentEntryFile("scout")).toBeUndefined();
+    expect(readAgentEntryFile("sc-out")).toBeUndefined();
+    expect(readAgentEntryFile("Scout")).toBeUndefined();
+    expect(readAgentEntryFile("invalid")).toBeUndefined();
+  });
+});
+
+describe("registeredAgentIdsFromConfig", () => {
+  it("matches the gateway's canonical legacy registration projection", () => {
+    expect(
+      registeredAgentIdsFromConfig({
+        agents: { list: [{ id: "Scout" }, { id: "sc out" }, { id: "researcher" }] },
+      }),
+    ).toEqual(["researcher"]);
+    expect(registeredAgentIdsFromConfig({})).toEqual(["main"]);
   });
 });

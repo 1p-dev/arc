@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { registerAgent, unregisterAgent } from "../../plugin/src/agent-registry.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { buildJobSystemPrompt } from "../../plugin/src/job-prompt.js";
 import { createProject, linkEntity } from "../../plugin/src/projects.js";
 import {
@@ -25,8 +26,18 @@ const PROJECT_AGENT = "project-agent";
 const OTHER_PROJECT_AGENT = "other-project-agent";
 
 let directory: string;
+let previousConfigPath: string | undefined;
+let previousAgentFiles: string | undefined;
+let previousStateDir: string | undefined;
+let previousResolvedStateDir = "";
 
 function registerTestAgent(agentId: string): void {
+  const agentDir = join(directory, "agents", agentId);
+  mkdirSync(agentDir, { recursive: true });
+  writeFileSync(
+    join(agentDir, "agent.json"),
+    `${JSON.stringify({ schemaVersion: 1, agent: { id: agentId } })}\n`,
+  );
   const profile: AgentProfile = {
     agentId,
     name: agentId,
@@ -101,6 +112,15 @@ function resultJson(result: { content: Array<{ text?: string }> }): Record<strin
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "job-worker-project-scope-"));
+  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+  previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  previousResolvedStateDir = getStateDir();
+  process.env.OPENCLAW_STATE_DIR = directory;
+  setStateDir(directory);
+  process.env.OPENCLAW_CONFIG_PATH = join(directory, "openclaw.json");
+  process.env.OPENCLAW_AGENT_FILES = "only";
+  writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n");
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   registerTestAgent(PROJECT_AGENT);
@@ -114,6 +134,13 @@ afterEach(() => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
+  if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
+  else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+  if (previousAgentFiles === undefined) delete process.env.OPENCLAW_AGENT_FILES;
+  else process.env.OPENCLAW_AGENT_FILES = previousAgentFiles;
+  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  setStateDir(previousResolvedStateDir);
   rmSync(directory, { recursive: true, force: true });
 });
 

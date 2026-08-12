@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb } from "../../plugin/src/db.js";
+import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
 // admin TOOL surface had create/update/inspect only, and hand-editing
@@ -14,22 +15,26 @@ import { closeDb, getDb } from "../../plugin/src/db.js";
 //     TOMBSTONE (stops the upsert-only mirror resurrecting the id off a
 //     stale config write) + profile.json
 //   - preview/result enumerate breakage: channel bindings that go dead,
-//     cron jobs that fall through to the default agent
+//     cron jobs that fail closed until repointed or deleted
 //   - never touches workspace/session/memory data
 
 let stateDir: string;
+let previousResolvedStateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
-vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>()),
   writeConfigFile: vi.fn(async () => {}),
 }));
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-"));
+  previousResolvedStateDir = getStateDir();
   for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
     savedEnv[k] = process.env[k];
   }
   process.env.OPENCLAW_STATE_DIR = stateDir;
+  setStateDir(stateDir);
   delete process.env.OPENCLAW_CONFIG_PATH;
   // Vitest defaults agentFilesMode() to "off"; force the real default ("only")
   // so the file-layer deletion path is what's under test.
@@ -49,6 +54,7 @@ afterAll(() => {
   // Release the SQLite handle before removing the temp dir; on Windows an open
   // orchestration.db can't be unlinked (EBUSY) and the cleanup would throw.
   closeDb();
+  setStateDir(previousResolvedStateDir);
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
@@ -112,7 +118,7 @@ describe("agent_delete confirm lock", () => {
 
     const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-impact" }));
     expect(res.breaks.channel_bindings_go_dead).toEqual(["telegram:chat:123"]);
-    expect(res.breaks.cron_jobs_fall_to_default_agent).toEqual(["hourly-digest"]);
+    expect(res.breaks.cron_jobs_blocked_until_repointed).toEqual(["hourly-digest"]);
 
     // reset config for later tests
     fs.writeFileSync(path.join(stateDir, "openclaw.json"), JSON.stringify({ agents: { list: [] } }, null, 2));

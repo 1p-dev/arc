@@ -197,4 +197,42 @@ describe("buildGatewayCronService", () => {
       state.cron.stop();
     }
   });
+
+  it("rejects a stale job after its registered agent is deleted", async () => {
+    const cfg = {
+      ...createCronConfig("server-cron-stale-agent"),
+      agents: {
+        list: [{ id: "main", default: true }, { id: "scout" }],
+      },
+    } as OpenClawConfig;
+    loadConfigMock.mockReturnValue(cfg);
+
+    const state = buildGatewayCronService({
+      cfg,
+      deps: {} as CliDeps,
+      broadcast: () => {},
+    });
+    try {
+      const job = await state.cron.add({
+        name: "deleted-agent",
+        enabled: true,
+        schedule: { kind: "at", at: new Date(1).toISOString() },
+        sessionTarget: "isolated",
+        wakeMode: "next-sentry",
+        payload: { kind: "agentTurn", message: "hello" },
+        agentId: "scout",
+      });
+
+      loadConfigMock.mockReturnValue({
+        ...cfg,
+        agents: { list: [{ id: "main", default: true }] },
+      });
+      await state.cron.run(job.id, "force");
+
+      expect(runCronIsolatedAgentTurnMock).not.toHaveBeenCalled();
+      expect(state.cron.getJob(job.id)?.state.lastError).toBe('cron: unavailable agent id "scout"');
+    } finally {
+      state.cron.stop();
+    }
+  });
 });

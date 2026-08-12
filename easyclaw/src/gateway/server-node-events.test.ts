@@ -358,6 +358,26 @@ describe("voice transcript events", () => {
     });
   });
 
+  it("rejects a transcript for an unregistered session before materializing or dispatching", async () => {
+    loadConfigMock.mockReturnValueOnce({ agents: { list: [{ id: "main" }] } });
+    loadSessionEntryMock.mockReturnValueOnce({
+      ...buildSessionLookup("agent:scout:voice:stale"),
+      cfg: { agents: { list: [{ id: "main" }] } },
+      canonicalKey: "agent:scout:voice:stale",
+    });
+
+    await handleNodeEvent(buildCtx(), "node-stale", {
+      event: "voice.transcript",
+      payloadJSON: JSON.stringify({
+        text: "do not run",
+        sessionKey: "agent:scout:voice:stale",
+      }),
+    });
+
+    expect(updateSessionStoreMock).not.toHaveBeenCalled();
+    expect(agentCommandMock).not.toHaveBeenCalled();
+  });
+
   it("dedupes repeated transcript payloads for the same session", async () => {
     const addChatRun = vi.fn();
     const ctx = buildCtx();
@@ -791,6 +811,26 @@ describe("agent request events", () => {
       update({});
     });
     loadSessionEntryMock.mockImplementation((sessionKey: string) => buildSessionLookup(sessionKey));
+  });
+
+  it("rejects an unregistered target before materializing or dispatching", async () => {
+    loadConfigMock.mockReturnValueOnce({ agents: { list: [{ id: "main" }] } });
+    loadSessionEntryMock.mockReturnValueOnce({
+      ...buildSessionLookup("agent:scout:node:stale"),
+      cfg: { agents: { list: [{ id: "main" }] } },
+      canonicalKey: "agent:scout:node:stale",
+    });
+
+    await handleNodeEvent(buildCtx(), "node-stale", {
+      event: "agent.request",
+      payloadJSON: JSON.stringify({
+        message: "do not run",
+        sessionKey: "agent:scout:node:stale",
+      }),
+    });
+
+    expect(updateSessionStoreMock).not.toHaveBeenCalled();
+    expect(agentCommandMock).not.toHaveBeenCalled();
   });
 
   it("disables delivery when route is unresolved instead of falling back globally", async () => {

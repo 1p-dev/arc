@@ -260,7 +260,8 @@ export interface ResolvedToolConfig {
 export interface AgentToolsState {
   agentId: string;
   stored: boolean;
-  group: string;
+  policySource: "operator-override" | "role-default" | "agent-config";
+  group: string | null;
   alsoAllow: string[];
   deny: string[];
   resolved: ResolvedToolConfig;
@@ -302,7 +303,12 @@ export async function getAgentTools(
 export async function setAgentTools(
   gw: GatewayClient,
   agentId: string,
-  opts: { group: string; alsoAllow?: string[]; deny?: string[] },
+  opts: {
+    group: string;
+    alsoAllow?: string[];
+    deny?: string[];
+    replaceAgentPolicy?: boolean;
+  },
 ): Promise<AgentToolsState> {
   const res = await gw.request("agent.tools.set", { agentId, ...opts });
   if (!res.ok || !res.payload) {

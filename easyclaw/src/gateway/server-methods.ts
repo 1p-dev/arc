@@ -43,7 +43,10 @@ import { projectsHandlers } from "./server-methods/projects.js";
 import { providerHealthHandlers } from "./server-methods/provider-health.js";
 import { providersHandlers } from "./server-methods/providers.js";
 import { pushHandlers } from "./server-methods/push.js";
-import { rejectReservedEngramGatewayMutation } from "./server-methods/reserved-engram-session.js";
+import {
+  rejectReservedEngramGatewayMutation,
+  rejectUnregisteredPluginChatAppend,
+} from "./server-methods/reserved-engram-session.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { sendHandlers } from "./server-methods/send.js";
 import { sessionMessagesOpenHandlers } from "./server-methods/session-messages-open.js";
@@ -212,6 +215,16 @@ export async function handleGatewayRequest(
   const requestParams = (req.params ?? {}) as Record<string, unknown>;
   if (
     rejectReservedEngramGatewayMutation({
+      method: req.method,
+      requestParams,
+      loadConfig,
+      respond,
+    })
+  ) {
+    return;
+  }
+  if (
+    rejectUnregisteredPluginChatAppend({
       method: req.method,
       requestParams,
       loadConfig,

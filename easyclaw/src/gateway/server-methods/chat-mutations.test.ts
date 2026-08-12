@@ -211,6 +211,34 @@ afterEach(() => {
 });
 
 describe("native chat transcript mutations", () => {
+  it("rejects transcript mutations for a stale unregistered agent", async () => {
+    const ghostKey = "agent:ghost:aa:stale-chat";
+    const ghostSessionsDir = join(root, "state", "agents", "ghost", "sessions");
+    const ghostStorePath = join(ghostSessionsDir, "sessions.json");
+    const ghostTranscriptPath = join(ghostSessionsDir, "ghost-session.jsonl");
+    mkdirSync(ghostSessionsDir, { recursive: true });
+    writeFileSync(
+      ghostTranscriptPath,
+      `${JSON.stringify({ type: "session", version: 3, id: "ghost-session" })}\n${JSON.stringify(message("ghost-entry", null, "user", "stale"))}\n`,
+    );
+    await SessionStore.upsert(ghostStorePath, ghostKey, {
+      sessionId: "ghost-session",
+      sessionFile: ghostTranscriptPath,
+      updatedAt: Date.now(),
+    });
+    const before = readFileSync(ghostTranscriptPath, "utf8");
+
+    const responses = await Promise.all([
+      invoke("chat.fork", { sourceSessionKey: ghostKey }),
+      invoke("chat.deleteMessage", { sessionKey: ghostKey, transcriptSeqs: [1] }),
+      invoke("chat.rewind", { sessionKey: ghostKey, transcriptSeq: 0 }),
+    ]);
+
+    expect(responses.every((response) => response?.ok === false)).toBe(true);
+    expect(readFileSync(ghostTranscriptPath, "utf8")).toBe(before);
+    expect(Object.keys(SessionStore.loadAll(ghostStorePath))).toEqual([ghostKey]);
+  });
+
   it("forks through sessions.db title authority and the real Project/catalogue services", async () => {
     const project = createProject({ name: "Fork destination" });
     setSessionProjectId(SOURCE_KEY, project.id);

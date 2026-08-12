@@ -22,7 +22,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { normalizeAgentId } from "../routing/session-key.js";
+import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { OpenClawConfig } from "./config.js";
 import { resolveStateDir } from "./paths.js";
 import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
@@ -103,11 +103,17 @@ export function agentFilePath(agentId: string, env: NodeJS.ProcessEnv = process.
  * deletion writes it, the mirror refuses to re-create a tombstoned file, and
  * intentional re-creation (agent_create for the same id) clears it first.
  */
-export function agentDeletionTombstonePath(agentId: string, env: NodeJS.ProcessEnv = process.env): string {
+export function agentDeletionTombstonePath(
+  agentId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
   return path.join(resolveAgentsDir(env), agentId, ".deleted");
 }
 
-export function writeAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEnv = process.env): void {
+export function writeAgentDeletionTombstone(
+  agentId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
   const id = normalizeAgentId(agentId);
   if (!id) {
     return;
@@ -117,7 +123,10 @@ export function writeAgentDeletionTombstone(agentId: string, env: NodeJS.Process
   fs.writeFileSync(p, `${new Date().toISOString()}\n`, "utf-8");
 }
 
-export function clearAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEnv = process.env): void {
+export function clearAgentDeletionTombstone(
+  agentId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
   const id = normalizeAgentId(agentId);
   if (!id) {
     return;
@@ -129,7 +138,10 @@ export function clearAgentDeletionTombstone(agentId: string, env: NodeJS.Process
   }
 }
 
-export function hasAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEnv = process.env): boolean {
+export function hasAgentDeletionTombstone(
+  agentId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   try {
     fs.statSync(agentDeletionTombstonePath(agentId, env));
     return true;
@@ -148,7 +160,9 @@ export type AgentEntryFileReadResult = {
  * failure, id/dir mismatch) are skipped with an issue string -- one bad file
  * must never prevent the rest of the platform from loading.
  */
-export function listAgentEntryFiles(env: NodeJS.ProcessEnv = process.env): AgentEntryFileReadResult {
+export function listAgentEntryFiles(
+  env: NodeJS.ProcessEnv = process.env,
+): AgentEntryFileReadResult {
   const result: AgentEntryFileReadResult = { entries: [], issues: [] };
   const agentsDir = resolveAgentsDir(env);
   let dirs: fs.Dirent[];
@@ -189,7 +203,13 @@ export function listAgentEntryFiles(env: NodeJS.ProcessEnv = process.env): Agent
       continue;
     }
     const entry = validated.data as AgentEntry;
-    if (normalizeAgentId(entry.id) !== normalizeAgentId(dirent.name)) {
+    const canonicalEntryId = normalizeAgentId(entry.id);
+    if (
+      !isValidAgentId(entry.id) ||
+      !isValidAgentId(dirent.name) ||
+      entry.id !== canonicalEntryId ||
+      dirent.name !== canonicalEntryId
+    ) {
       result.issues.push(
         `${filePath}: agent id "${entry.id}" does not match directory "${dirent.name}"`,
       );
@@ -271,11 +291,7 @@ export function composeAgentsListFromFiles(
 }
 
 function serializeAgentFile(entry: AgentEntry): string {
-  return `${JSON.stringify(
-    { schemaVersion: AGENT_FILE_SCHEMA_VERSION, agent: entry },
-    null,
-    2,
-  )}\n`;
+  return `${JSON.stringify({ schemaVersion: AGENT_FILE_SCHEMA_VERSION, agent: entry }, null, 2)}\n`;
 }
 
 /**

@@ -55,7 +55,7 @@ function createDb(): DatabaseSync {
   return db;
 }
 
-function prepareRunningHealthCheck(db: DatabaseSync) {
+function prepareRunningHealthCheck(db: DatabaseSync, capabilityNow?: () => number) {
   const now = Date.now();
   const owner = "coordinator:health-test";
   importLegacyEngramSettings(
@@ -129,6 +129,7 @@ function prepareRunningHealthCheck(db: DatabaseSync) {
         leaseOwner: owner,
         healthCheckDeadline: marked.healthCheckDeadline!,
         idempotencyKey,
+        ...(capabilityNow ? { now: capabilityNow } : {}),
       },
       db,
     ),
@@ -137,8 +138,10 @@ function prepareRunningHealthCheck(db: DatabaseSync) {
 
 afterEach(() => {
   mocks.loadSessionEntry.mockReset();
-  mocks.steerSystemEntryIntoActiveRun.mockClear();
-  mocks.steerIntoActiveRun.mockClear();
+  mocks.steerSystemEntryIntoActiveRun.mockReset();
+  mocks.steerSystemEntryIntoActiveRun.mockReturnValue(false);
+  mocks.steerIntoActiveRun.mockReset();
+  mocks.steerIntoActiveRun.mockReturnValue(false);
   mocks.appendSystemEntryInSessionLane.mockClear();
   mocks.adoptSessionInputRun.mockReset();
   mocks.adoptSessionInputRun.mockReturnValue(true);
@@ -146,6 +149,43 @@ afterEach(() => {
 });
 
 describe("Engram durable health input admission", () => {
+  it("does not recover a persisted Engram row without its in-process capability", async () => {
+    const db = createDb();
+    const health = prepareRunningHealthCheck(db);
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: { agents: { list: [{ id: "engram" }] } },
+      entry: { sessionId: "engram-recovered-session" },
+      canonicalKey: health.sessionKey,
+      storePath: "missing-sessions.db",
+    });
+    mocks.steerSystemEntryIntoActiveRun.mockReturnValue(true);
+    const store = createSessionInputQueueStore(db);
+    store.enqueue({
+      sessionKey: health.sessionKey,
+      idempotencyKey: health.idempotencyKey,
+      input: {
+        kind: "system",
+        type: "system-notice",
+        text: "Recovered health check without authority",
+      },
+    });
+    const run = vi.fn(async () => ({ runId: "must-not-run" }));
+    const service = createGatewaySessionInputDeliveryService({
+      store,
+      logger: { warn: vi.fn() },
+      subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+      runFromStoredAuthority: run,
+    });
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+    service.stop();
+
+    expect(mocks.steerSystemEntryIntoActiveRun).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("keeps authority out of durable JSON and restores it for the same-process queued turn", async () => {
     const db = createDb();
     const health = prepareRunningHealthCheck(db);
@@ -209,6 +249,51 @@ describe("Engram durable health input admission", () => {
 
     expect(run).toHaveBeenCalledOnce();
     expect(run.mock.calls[0]?.[0].engramAdmission).toBe(health.capability);
+  });
+
+  it("revalidates an in-process capability before steering into an active run", async () => {
+    const db = createDb();
+    let now = Date.now();
+    const health = prepareRunningHealthCheck(db, () => now);
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: { agents: { list: [{ id: "engram" }] } },
+      entry: { sessionId: "engram-expired-session" },
+      canonicalKey: health.sessionKey,
+      storePath: "missing-sessions.db",
+    });
+    mocks.steerSystemEntryIntoActiveRun.mockReturnValue(true);
+    const run = vi.fn(async () => ({ runId: "must-not-run" }));
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+      runFromStoredAuthority: run,
+    });
+
+    expect(
+      (
+        await service.deliver({
+          sessionKey: health.sessionKey,
+          idempotencyKey: health.idempotencyKey,
+          consumeOnClaim: true,
+          engramAdmission: health.capability,
+          input: {
+            kind: "system",
+            type: "system-notice",
+            text: "Do not steer after the coordinator lease expires",
+          },
+        })
+      ).status,
+    ).toBe("queued");
+    now = health.marked.healthCheckDeadline! + 1;
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+    service.stop();
+
+    expect(mocks.steerSystemEntryIntoActiveRun).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 });
 
@@ -279,10 +364,10 @@ describe("Engram summarise_file continuation admission", () => {
     expect(
       (
         await service.deliver({
-        sessionKey: active.sessionKey,
-        idempotencyKey,
-        engramAdmission: capability,
-        input,
+          sessionKey: active.sessionKey,
+          idempotencyKey,
+          engramAdmission: capability,
+          input,
         })
       ).status,
     ).toBe("queued");

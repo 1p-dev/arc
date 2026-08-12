@@ -1,14 +1,20 @@
 import crypto from "node:crypto";
+import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import type { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
-import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import {
+  isAcpSessionKey,
+  isSubagentSessionKey,
+  resolveAgentIdFromSessionKey,
+} from "../../routing/session-key.js";
 import type {
   TeamChatCausalChain,
   TeamChatRecord,
   TeamChatRunContext,
 } from "../../sessions/team-chat.js";
+import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { jsonResult } from "../tools/common.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import {
@@ -30,6 +36,7 @@ export type TeamChatRuntimeDeps = {
   callGateway: typeof callGateway;
   deliverSessionInput: PluginRuntime["sessionInput"]["deliver"];
   inheritSessionProjectId: typeof inheritSessionProjectId;
+  resolveAgentProjectScope: typeof resolveAgentProjectScope;
 };
 
 type OrientedThread = {
@@ -40,6 +47,28 @@ type OrientedThread = {
   recipientSessionKey: string;
   firstContact: boolean;
 };
+
+function rejectUnavailableProjectAgent(params: {
+  targetAgentId: string;
+  targetSessionKey?: string;
+  context: AgentChatToolContext;
+  deps: TeamChatRuntimeDeps;
+}): ReturnType<typeof jsonResult> | undefined {
+  if (params.targetSessionKey && isAcpSessionKey(params.targetSessionKey)) {
+    const loaded = params.context.loadSessionEntry(params.targetSessionKey);
+    if (isAuthorizedAcpSession(loaded.canonicalKey, loaded.entry)) return undefined;
+  }
+  const scope = params.deps.resolveAgentProjectScope({
+    cfg: params.context.cfg,
+    requesterSessionKey: params.context.requesterSessionKey,
+    requesterAgentId: params.context.requesterAgentId,
+  });
+  if (scope.agentIds.has(params.targetAgentId)) return undefined;
+  return jsonResult({
+    status: "forbidden",
+    error: `Agent "${params.targetAgentId}" is not available in this Project. Use oc_agents_list to discover valid targets.`,
+  });
+}
 
 export type StartedTeamChatExchange = {
   thread: TeamChatThread;
@@ -98,8 +127,8 @@ export async function resolveTeamChatThread(params: {
   | { ok: false; result: ReturnType<typeof jsonResult> }
 > {
   const threadId = typeof params.args.threadId === "string" ? params.args.threadId.trim() : "";
+  const agentId = typeof params.args.agentId === "string" ? params.args.agentId.trim() : "";
   if (params.forceNew) {
-    const agentId = typeof params.args.agentId === "string" ? params.args.agentId.trim() : "";
     if (!agentId || threadId || params.args.label) {
       return {
         ok: false,
@@ -119,6 +148,15 @@ export async function resolveTeamChatThread(params: {
         ok: false,
         result: jsonResult({ status: target.status, error: target.error }),
       };
+    }
+    const projectError = rejectUnavailableProjectAgent({
+      targetAgentId: target.target.targetAgentId,
+      targetSessionKey: target.target.targetSessionKey,
+      context: params.context,
+      deps: params.deps,
+    });
+    if (projectError) {
+      return { ok: false, result: projectError };
     }
     const requestedSessionKey =
       typeof params.args.sessionKey === "string" ? params.args.sessionKey.trim() : "";
@@ -187,6 +225,15 @@ export async function resolveTeamChatThread(params: {
         }),
       };
     }
+    const projectError = rejectUnavailableProjectAgent({
+      targetAgentId: oriented.recipientAgentId,
+      targetSessionKey: oriented.recipientSessionKey,
+      context: params.context,
+      deps: params.deps,
+    });
+    if (projectError) {
+      return { ok: false, result: projectError };
+    }
     return { ok: true, oriented, created: false };
   }
 
@@ -206,6 +253,15 @@ export async function resolveTeamChatThread(params: {
         sessionKey: target.sessionKey,
       }),
     };
+  }
+  const projectError = rejectUnavailableProjectAgent({
+    targetAgentId: target.target.targetAgentId,
+    targetSessionKey: target.target.targetSessionKey,
+    context: params.context,
+    deps: params.deps,
+  });
+  if (projectError) {
+    return { ok: false, result: projectError };
   }
   const opened = openTeamChatThread({
     kind: target.target.kind,

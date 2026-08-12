@@ -1,4 +1,4 @@
-import { normalizeAgentId } from "../../routing/session-key.js";
+import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { CronPayload } from "../types.js";
 
@@ -35,6 +35,9 @@ export function normalizeOptionalAgentId(raw: unknown) {
   const trimmed = raw.trim();
   if (!trimmed) {
     return undefined;
+  }
+  if (!isValidAgentId(trimmed)) {
+    throw new Error(`cron: invalid agent id "${trimmed}"`);
   }
   return normalizeAgentId(trimmed);
 }

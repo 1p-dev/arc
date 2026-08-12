@@ -1,7 +1,16 @@
-import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
+import { isRegisteredAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import {
+  isAcpSessionKey,
+  isValidAgentId,
+  normalizeAgentId,
+  parseAgentSessionKey,
+} from "../../routing/session-key.js";
+import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { loadSessionEntry } from "../session-utils.js";
 import type { RespondFn } from "./types.js";
 
 export const ENGRAM_SESSION_READ_ONLY_ERROR = "engram_session_read_only";
@@ -105,4 +114,91 @@ export function rejectReservedEngramGatewayMutation(params: {
     }
   }
   return false;
+}
+
+/** Plugin chat append is an external mutation surface, so enforce the same
+ * registered-agent admission as native chat.send before the plugin can create
+ * Store or transcript state. */
+export function rejectUnregisteredPluginChatAppend(params: {
+  method: string;
+  requestParams: Record<string, unknown>;
+  loadConfig: () => OpenClawConfig;
+  respond: RespondFn;
+}): boolean {
+  if (params.method !== "chat.appendMessage") return false;
+  const rawSessionKey = params.requestParams.sessionKey;
+  if (typeof rawSessionKey !== "string" || !rawSessionKey.trim()) return false;
+  const sessionKey = rawSessionKey.trim();
+  if (sessionKey.toLowerCase().startsWith("agent:")) {
+    const parsed = parseAgentSessionKey(sessionKey);
+    const canonical = parsed ? `agent:${parsed.agentId}:${parsed.rest}` : undefined;
+    if (!canonical || canonical !== sessionKey) {
+      params.respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "chat.appendMessage noncanonical session key"),
+      );
+      return true;
+    }
+  }
+  // Mirror the plugin append helper's storage namespace resolution. It accepts
+  // agent:<id>:..., malformed agent:<id>, and bare agent ids; everything else
+  // is legacy main-session syntax.
+  const scopedMatch = /^agent:([^:]+)/.exec(sessionKey);
+  const rawAgentId =
+    scopedMatch?.[1] ??
+    (!sessionKey.includes(":") && !sessionKey.includes("/") ? sessionKey : "main");
+  if (!isValidAgentId(rawAgentId)) {
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, "chat.appendMessage invalid session agent id"),
+    );
+    return true;
+  }
+  const agentId = normalizeAgentId(rawAgentId);
+  if (rawAgentId !== agentId) {
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, "chat.appendMessage noncanonical agent id"),
+    );
+    return true;
+  }
+  const config = params.loadConfig();
+  if (isEngramAgentId(agentId)) {
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, ENGRAM_SESSION_READ_ONLY_ERROR),
+    );
+    return true;
+  }
+  if (agentId === FALLBACK_AGENT_ID) {
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, "chat.appendMessage unavailable system agent"),
+    );
+    return true;
+  }
+  // ACP harness ids are a separate runtime authority, but append may only
+  // target an already-created ACP session. It must never manufacture one.
+  if (isAcpSessionKey(sessionKey)) {
+    const loaded = loadSessionEntry(sessionKey);
+    if (isAuthorizedAcpSession(loaded.canonicalKey, loaded.entry)) return false;
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, "chat.appendMessage unavailable ACP session"),
+    );
+    return true;
+  }
+  if (isRegisteredAgentId(config, agentId)) return false;
+  params.respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, `chat.appendMessage unknown agent id "${agentId}"`),
+  );
+  return true;
 }

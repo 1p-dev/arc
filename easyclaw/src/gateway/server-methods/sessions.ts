@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import {
   abortEmbeddedPiRun,
@@ -8,6 +9,7 @@ import {
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded-runner/runs.js";
 import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
+import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import {
   getSubagentRunByChildSessionKey,
   purgeSubagentRunsForSession,
@@ -35,6 +37,8 @@ import {
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
+  isAcpSessionKey,
+  isValidAgentId,
   normalizeAgentId,
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
@@ -44,6 +48,7 @@ import { announceSessionSettingsChange } from "../../sessions/settings-change.js
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { listActiveSessionRuns } from "../active-session-runs.js";
+import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { dropIndexBestEffort, prioritizeSessionLocator } from "../chat-history-index.js";
 import {
   preparePermanentChatDelete,
@@ -153,6 +158,74 @@ function resolveGatewaySessionTargetFromKey(key: string) {
   const cfg = loadConfig();
   const target = resolveGatewaySessionStoreTarget({ cfg, key });
   return { cfg, target, storePath: target.storePath };
+}
+
+function rejectUnregisteredAgentSession(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  sessionKey: string;
+  action: "create" | "patch" | "repoint" | "reset" | "send" | "steer";
+  respond: RespondFn;
+  entry?: SessionEntry;
+  allowAcpSessionCreate?: boolean;
+  rawSessionKey?: string;
+}): boolean {
+  const rawKey = params.rawSessionKey ?? params.sessionKey;
+  const parsedRaw = parseAgentSessionKey(rawKey);
+  if (
+    (rawKey.trim().toLowerCase().startsWith("agent:") && !parsedRaw) ||
+    (parsedRaw && !isValidAgentId(parsedRaw.agentId))
+  ) {
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} invalid session agent id`),
+    );
+    return true;
+  }
+  if (isAcpSessionKey(params.sessionKey)) {
+    const acpAgentId = parsedRaw?.agentId;
+    if (!acpAgentId || acpAgentId === FALLBACK_AGENT_ID || isEngramAgentId(acpAgentId)) {
+      params.respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unavailable ACP session`),
+      );
+      return true;
+    }
+    if (isAuthorizedAcpSession(params.sessionKey, params.entry)) return false;
+    if (
+      params.action === "patch" &&
+      params.allowAcpSessionCreate === true &&
+      !params.entry?.sessionId
+    ) {
+      return false;
+    }
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unavailable ACP session`),
+    );
+    return true;
+  }
+  const agentId = resolveAgentIdFromSessionKey(params.sessionKey);
+  if (
+    isAuthorizedSessionAgent({
+      cfg: params.cfg,
+      sessionKey: rawKey,
+      entry: params.entry,
+    })
+  ) {
+    return false;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `sessions.${params.action} unknown agent id "${agentId}"`,
+    ),
+  );
+  return true;
 }
 
 async function removeChildBacklink(params: {
@@ -481,7 +554,7 @@ async function handleSessionSend(params: {
   if (!key) {
     return;
   }
-  const { entry, canonicalKey } = loadSessionEntry(key);
+  const { cfg, entry, canonicalKey } = loadSessionEntry(key);
   if (!entry?.sessionId) {
     params.respond(
       false,
@@ -496,6 +569,18 @@ async function handleSessionSend(params: {
       undefined,
       errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
     );
+    return;
+  }
+  if (
+    rejectUnregisteredAgentSession({
+      cfg,
+      sessionKey: canonicalKey,
+      action: params.method === "sessions.steer" ? "steer" : "send",
+      respond: params.respond,
+      entry,
+      rawSessionKey: key,
+    })
+  ) {
     return;
   }
 
@@ -1066,6 +1151,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const p = params;
     const cfg = loadConfig();
     const requestedKey = typeof p.key === "string" && p.key.trim() ? p.key.trim() : undefined;
+    const explicitAgentId = typeof p.agentId === "string" ? p.agentId.trim() : "";
+    if (explicitAgentId && !isValidAgentId(explicitAgentId)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "sessions.create invalid agent id"),
+      );
+      return;
+    }
     const agentId = normalizeAgentId(
       typeof p.agentId === "string" && p.agentId.trim() ? p.agentId : resolveDefaultAgentId(cfg),
     );
@@ -1115,6 +1209,17 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
       );
+      return;
+    }
+    if (
+      rejectUnregisteredAgentSession({
+        cfg,
+        sessionKey: target.canonicalKey,
+        action: "create",
+        respond,
+        rawSessionKey: key,
+      })
+    ) {
       return;
     }
     const created = await updateSessionStore(target.storePath, async (store) => {
@@ -1348,6 +1453,20 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
 
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
+    const existingEntry = loadSessionEntry(key).entry;
+    if (
+      rejectUnregisteredAgentSession({
+        cfg,
+        sessionKey: target.canonicalKey,
+        action: "patch",
+        respond,
+        entry: existingEntry,
+        allowAcpSessionCreate: client?.internal?.allowAcpSessionCreate === true,
+        rawSessionKey: key,
+      })
+    ) {
+      return;
+    }
     const applied = await updateSessionStore(storePath, async (store) => {
       const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key, store });
       return await applySessionsPatchToStore({
@@ -1458,6 +1577,19 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
 
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
+    const existingEntry = loadSessionEntry(key).entry;
+    if (
+      rejectUnregisteredAgentSession({
+        cfg,
+        sessionKey: target.canonicalKey,
+        action: "repoint",
+        respond,
+        entry: existingEntry,
+        rawSessionKey: key,
+      })
+    ) {
+      return;
+    }
     const parsedAgent = parseAgentSessionKey(target.canonicalKey ?? key);
     const sessionAgentId = normalizeAgentId(parsedAgent?.agentId ?? resolveDefaultAgentId(cfg));
 
@@ -1729,6 +1861,20 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
+      return;
+    }
+    const { cfg, target } = resolveGatewaySessionTargetFromKey(key);
+    const existingEntry = loadSessionEntry(key).entry;
+    if (
+      rejectUnregisteredAgentSession({
+        cfg,
+        sessionKey: target.canonicalKey,
+        action: "reset",
+        respond,
+        entry: existingEntry,
+        rawSessionKey: key,
+      })
+    ) {
       return;
     }
 

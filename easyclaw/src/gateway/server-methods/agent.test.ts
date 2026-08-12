@@ -101,6 +101,8 @@ vi.mock("../../config/config.js", async () => {
 vi.mock("../../agents/agent-scope.js", () => ({
   listAgentIds: (...args: unknown[]) =>
     (mocks.listAgentIds as (...args: unknown[]) => unknown)(...args),
+  isRegisteredAgentId: (_cfg: unknown, agentId: string) =>
+    (mocks.listAgentIds() as string[]).includes(agentId),
 }));
 
 vi.mock("../../infra/agent-events.js", () => ({
@@ -357,6 +359,47 @@ async function invokeAgentIdentityGet(
 }
 
 describe("gateway agent handler", () => {
+  it("rejects an invalid explicit agent id before dispatch", async () => {
+    mocks.agentCommand.mockClear();
+    const respond = await invokeAgent({
+      message: "Do not normalize me to main",
+      agentId: "../../",
+      idempotencyKey: "invalid-explicit-agent",
+    });
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "invalid agent params: invalid agent id" }),
+    );
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unregistered agent derived only from the session key", async () => {
+    mocks.resolveAgentIdFromSessionKey.mockReturnValue("scout");
+    mocks.listAgentIds.mockReturnValue(["main"]);
+    mocks.agentCommand.mockClear();
+    try {
+      const respond = await invokeAgent({
+        message: "Run an unregistered agent",
+        sessionKey: "agent:scout:subagent:a2a-unregistered",
+        idempotencyKey: "unregistered-session-agent",
+      });
+
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({
+          message: 'invalid agent params: unknown agent id "scout"',
+        }),
+      );
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+    } finally {
+      mocks.resolveAgentIdFromSessionKey.mockReturnValue("main");
+      mocks.listAgentIds.mockReturnValue(["main"]);
+    }
+  });
+
   it("rejects oversized inline text before dispatch and persists only the typed warning", async () => {
     const rejectedText = "private".repeat(5_000);
     mockMainSessionEntry({ sessionId: "existing-session-id" });

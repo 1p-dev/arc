@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
@@ -278,6 +279,10 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       const rawMainKey = normalizeMainKey(cfg.session?.mainKey);
       const sessionKey = sessionKeyRaw.length > 0 ? sessionKeyRaw : rawMainKey;
       const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+      if (!isAuthorizedSessionAgent({ cfg, sessionKey, entry })) {
+        ctx.logGateway.warn(`voice transcript rejected for unavailable session ${canonicalKey}`);
+        return;
+      }
       const now = Date.now();
       const fingerprint = resolveVoiceTranscriptFingerprint(obj, text);
       if (shouldDropDuplicateVoiceTranscript({ sessionKey: canonicalKey, fingerprint, now })) {
@@ -391,6 +396,10 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       const sessionKey = sessionKeyRaw.length > 0 ? sessionKeyRaw : `node-${nodeId}`;
       const cfg = loadConfig();
       const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+      if (!isAuthorizedSessionAgent({ cfg, sessionKey, entry })) {
+        ctx.logGateway.warn(`agent request rejected for unavailable session ${canonicalKey}`);
+        return;
+      }
       const now = Date.now();
       const proposedSessionId = entry?.sessionId ?? randomUUID();
       const liveEntry = await touchSessionStore({

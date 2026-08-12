@@ -1,4 +1,4 @@
-import { resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { isRegisteredAgentId, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import type { CliDeps } from "../cli/deps.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
@@ -21,6 +21,7 @@ import { CronService } from "../cron/service.js";
 import { resolveCronStorePath } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
 import { normalizeHttpWebhookUrl } from "../cron/webhook-url.js";
+import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
@@ -34,6 +35,7 @@ import { getChildLogger } from "../logging.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
+import { FALLBACK_AGENT_ID } from "./http-utils.js";
 
 export type GatewayCronState = {
   cron: CronService;
@@ -257,6 +259,14 @@ export function buildGatewayCronService(params: {
     cronEnabled,
     cronConfig: params.cfg.cron,
     defaultAgentId,
+    isAgentIdAllowed: (agentId) => {
+      const runtimeConfig = loadConfig();
+      return (
+        agentId !== FALLBACK_AGENT_ID &&
+        !isEngramAgentId(agentId) &&
+        isRegisteredAgentId(runtimeConfig, agentId)
+      );
+    },
     resolveSessionStorePath,
     sessionStorePath,
     enqueueSystemEvent: (text, opts) => {

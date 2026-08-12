@@ -27,6 +27,8 @@ export type GatewayClient = {
     allowModelOverride?: boolean;
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
+    /** Trusted ACP bridge may initialize a missing ACP session before metadata is attached. */
+    allowAcpSessionCreate?: boolean;
     /** Internal-only authority delegated to one typed system-entry turn. */
     trustedRunAuthority?: "owner";
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "./test-helpers/fast-core-tools.js";
 import {
   getCallGatewayMock,
@@ -8,10 +8,25 @@ import {
 } from "./openclaw-tools.subagents.sessions-spawn.test-harness.js";
 import { resetSubagentRegistryForTests } from "./subagent-registry.js";
 
+vi.mock("../plugins/runtime/index.js", () => ({
+  createPluginRuntime: () => ({ sessionInput: { deliver: vi.fn() } }),
+}));
+
+// This file isolates the legacy allowlist contract. Project admission has its
+// own direct-spawn regression; make every registered fixture agent a member.
+vi.mock("./agent-project-scope.js", () => ({
+  resolveAgentProjectScope: ({ cfg }: { cfg: { agents?: { list?: Array<{ id?: string }> } } }) => ({
+    projectId: "default",
+    agentIds: new Set(
+      cfg.agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? ["main"],
+    ),
+  }),
+}));
+
 const callGatewayMock = getCallGatewayMock();
 
 describe("openclaw-tools: subagents (sessions_spawn allowlist)", () => {
-  function setAllowAgents(allowAgents: string[]) {
+  function setAllowAgents(allowAgents: string[], registeredAgentIds: string[] = []) {
     setSessionsSpawnConfigOverride({
       session: {
         mainKey: "main",
@@ -25,6 +40,7 @@ describe("openclaw-tools: subagents (sessions_spawn allowlist)", () => {
               allowAgents,
             },
           },
+          ...registeredAgentIds.map((id) => ({ id })),
         ],
       },
     });
@@ -95,7 +111,7 @@ describe("openclaw-tools: subagents (sessions_spawn allowlist)", () => {
     callId: string;
     acceptedAt: number;
   }) {
-    setAllowAgents(params.allowAgents);
+    setAllowAgents(params.allowAgents, [params.agentId]);
     const getChildSessionKey = mockAcceptedSpawn(params.acceptedAt);
 
     const result = await executeSpawn(params.callId, params.agentId);
@@ -250,7 +266,7 @@ describe("openclaw-tools: subagents (sessions_spawn allowlist)", () => {
     const details = result.details as { status?: string; error?: string };
     expect(details.status).toBe("error");
     expect(details.error).toContain("Invalid agentId");
-    expect(details.error).toContain("agents_list");
+    expect(details.error).toContain("oc_agents_list");
     expect(callGatewayMock).not.toHaveBeenCalled();
   });
 
@@ -275,7 +291,7 @@ describe("openclaw-tools: subagents (sessions_spawn allowlist)", () => {
     expect(details.status).toBe("accepted");
   });
 
-  it("allows allowlisted-but-unconfigured agentId (#31311)", async () => {
+  it("rejects allowlisted-but-unregistered agentId (#31311)", async () => {
     setSessionsSpawnConfigOverride({
       session: { mainKey: "main", scope: "per-sender" },
       agents: {
@@ -285,10 +301,11 @@ describe("openclaw-tools: subagents (sessions_spawn allowlist)", () => {
         ],
       },
     });
-    mockAcceptedSpawn(1000);
     const result = await executeSpawn("call-unconfigured", "research");
-    const details = result.details as { status?: string };
-    // Must pass: "research" is in allowAgents even though not in agents.list
-    expect(details.status).toBe("accepted");
+    const details = result.details as { status?: string; error?: string };
+    expect(details.status).toBe("error");
+    expect(details.error).toContain("Unknown agentId");
+    expect(details.error).toContain("oc_agents_list");
+    expect(callGatewayMock).not.toHaveBeenCalled();
   });
 });

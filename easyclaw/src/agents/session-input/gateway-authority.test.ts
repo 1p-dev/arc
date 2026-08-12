@@ -56,6 +56,71 @@ afterEach(() => {
 });
 
 describe("trusted session input run authority", () => {
+  it("rejects delivery to an existing session whose agent is no longer registered", () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    mocks.loadSessionEntry.mockReturnValueOnce({
+      cfg: { agents: { list: [{ id: "main", default: true }] } },
+      entry: { sessionId: "ghost-session" },
+      canonicalKey: "agent:ghost:subagent:stale",
+      storePath: "missing-sessions.db",
+    });
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+      runFromStoredAuthority: vi.fn(async () => ({ runId: "unused" })),
+    });
+
+    expect(() =>
+      service.deliver({
+        sessionKey: "agent:ghost:subagent:stale",
+        idempotencyKey: "stale-agent-delivery",
+        input: { kind: "user", text: "do not dispatch" },
+      }),
+    ).toThrow('target agent "ghost" is no longer registered');
+    expect(db.prepare("SELECT COUNT(*) AS count FROM session_input_queue").get()).toMatchObject({
+      count: 0,
+    });
+  });
+
+  it("rejects generic delivery to the reserved passthrough runtime", () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migrateEasyDb(db);
+    mocks.loadSessionEntry.mockReturnValueOnce({
+      cfg: {
+        agents: {
+          list: [
+            { id: "main", default: true },
+            { id: "passthrough", default: false },
+          ],
+        },
+      },
+      entry: { sessionId: "passthrough-session" },
+      canonicalKey: "agent:passthrough:main",
+      storePath: "missing-sessions.db",
+    });
+    const service = createGatewaySessionInputDeliveryService({
+      store: createSessionInputQueueStore(db),
+      logger: { warn: vi.fn() },
+      subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+      runFromStoredAuthority: vi.fn(async () => ({ runId: "unused" })),
+    });
+
+    expect(() =>
+      service.deliver({
+        sessionKey: "agent:passthrough:main",
+        idempotencyKey: "passthrough-delivery",
+        input: { kind: "user", text: "do not dispatch" },
+      }),
+    ).toThrow('target agent "passthrough" is no longer registered');
+    expect(db.prepare("SELECT COUNT(*) AS count FROM session_input_queue").get()).toMatchObject({
+      count: 0,
+    });
+  });
+
   it("rejects oversized user text before SQLite enqueue and queues only the warning", async () => {
     const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
     databases.push(db);

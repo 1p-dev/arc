@@ -1165,6 +1165,7 @@ export function attachGatewayWsMessageHandler(params: {
               ? {
                   ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
                   ...(allowEphemeralSessionDelete ? { allowEphemeralSessionDelete: true } : {}),
+                  ...(allowEphemeralSessionDelete ? { allowAcpSessionCreate: true } : {}),
                 }
               : undefined,
         };

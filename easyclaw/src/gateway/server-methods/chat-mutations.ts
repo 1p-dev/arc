@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
+import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { updateChat } from "../../chat-catalog/store.js";
 import { publishSessionIndexUpdated } from "../../chat-catalog/title-cache.js";
 import {
@@ -19,7 +20,7 @@ import {
 } from "../../config/sessions.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
-import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
   applyDeletePlan,
   extractCoherentPath,
@@ -45,6 +46,14 @@ function resolveMutationTarget(requestedSessionKey: string): MutationTarget | nu
   const entry = loaded.entry;
   const sessionId = entry?.sessionId?.trim();
   if (!entry || !sessionId) return null;
+  if (
+    !isAuthorizedSessionAgent({
+      cfg: loaded.cfg,
+      sessionKey: requestedSessionKey,
+      entry,
+    })
+  )
+    return null;
 
   const agentId = resolveAgentIdFromSessionKey(loaded.canonicalKey);
   const filePath = resolveExistingSessionTranscriptPath(
@@ -137,6 +146,15 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
           respond(false, {
             error: "source_not_found",
             message: "Could not locate source transcript.",
+          });
+          return;
+        }
+        // ACP runtimes own their own identity lifecycle. A generic transcript
+        // fork would turn a harness id into an unregistered embedded agent.
+        if (isAcpSessionKey(source.sessionKey)) {
+          respond(false, {
+            error: "unsupported_session_kind",
+            message: "ACP sessions cannot be forked.",
           });
           return;
         }

@@ -16,7 +16,9 @@ export function parseAgentSessionKey(
   if (!raw) {
     return null;
   }
-  const parts = raw.split(":").filter(Boolean);
+  // Preserve empty segments: `agent::main:x` must not collapse into the
+  // registered `main` principal merely because an empty agent field vanished.
+  const parts = raw.split(":");
   if (parts.length < 3) {
     return null;
   }

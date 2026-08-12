@@ -6,9 +6,12 @@ import type { OpenClawConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import {
   hasConfiguredModelFallbacks,
+  isRegisteredAgentId,
+  listAgentIds,
   resolveAgentConfig,
   resolveAgentDir,
   resolveAgentEffectiveModelPrimary,
+  resolveDefaultAgentId,
   resolveAgentExplicitModelPrimary,
   resolveFallbackAgentId,
   resolveAgentModelFallbacksOverride,
@@ -36,6 +39,18 @@ afterEach(() => {
 });
 
 describe("resolveAgentConfig", () => {
+  it("does not let malformed or noncanonical legacy ids establish agents", () => {
+    const cfg = {
+      agents: { list: [{ id: "Scout" }, { id: "sc out" }, { id: "researcher" }] },
+    } as OpenClawConfig;
+
+    expect(listAgentIds(cfg)).toEqual(["researcher"]);
+    expect(resolveDefaultAgentId(cfg)).toBe("researcher");
+    expect(resolveAgentConfig(cfg, "scout")).toBeUndefined();
+    expect(isRegisteredAgentId(cfg, "scout")).toBe(false);
+    expect(isRegisteredAgentId(cfg, "sc-out")).toBe(false);
+  });
+
   it("should return undefined when no agents config exists", () => {
     const cfg: OpenClawConfig = {};
     const result = resolveAgentConfig(cfg, "main");

@@ -28,17 +28,44 @@ import type { PromptConfig } from "./prompt-config.js";
 import { getTool, listTools } from "./tool-registry.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "./conversation-modes.js";
-import { readAgentToolAllowlistSync } from "./agent-tool-allowlist.js";
+import {
+  readAgentToolAllowlistSync,
+  readAgentToolPolicySync,
+  type AgentToolPolicy,
+} from "./agent-tool-allowlist.js";
 
 const TOOLS_LOAD_NAME = "tools_load";
+const TEAMMATE_TOOL_NAME = "teammate";
 
 /**
  * tools_load is the progressive-disclosure entry point. It can only load
  * tools that the stored policy permits, so it must remain visible even when a
  * legacy or user-authored ordinary-agent policy forgot to list the loader.
  */
-export function requiresToolLoader(agentId: string, isSandbox: boolean): boolean {
-  return Boolean(agentId) && !isSandbox && agentId !== "engram" && agentId !== "passthrough";
+export function requiresToolLoader(
+  agentId: string,
+  isSandbox: boolean,
+  policy: AgentToolPolicy | null = null,
+): boolean {
+  return (
+    Boolean(agentId) &&
+    !isSandbox &&
+    agentId !== "engram" &&
+    agentId !== "passthrough" &&
+    !policy?.deny?.includes("*")
+  );
+}
+
+/** Profile-backed agents are trusted internal participants. An exclusive
+ * allowlist denotes a public/support policy and keeps teammate out unless the
+ * operator explicitly opted it in. */
+export function requiresTeammateTool(
+  agentId: string,
+  isSandbox: boolean,
+  policy: AgentToolPolicy | null,
+): boolean {
+  if (!requiresToolLoader(agentId, isSandbox, policy)) return false;
+  return !policy?.allow || policy.allow.includes(TEAMMATE_TOOL_NAME);
 }
 
 // ---------------------------------------------------------------------------
@@ -191,15 +218,15 @@ export function resolveToolVisibility(
 ): ResolvedToolVisibility {
   const effective = getEffectiveToolsConfig(config, agentId, isSandbox);
   const allowlist = readAgentToolAllowlistSync(agentId);
+  const toolPolicy = readAgentToolPolicySync(agentId);
   const isHardExcludedVaultTool = (name: string) =>
-    name === "oc_vault_manage" ||
-    ((isSandbox || agentId === "passthrough") && name === "oc_vault");
-  const isRequiredLoader = (name: string) =>
-    name === TOOLS_LOAD_NAME && requiresToolLoader(agentId, isSandbox);
+    name === "oc_vault_manage" || ((isSandbox || agentId === "passthrough") && name === "oc_vault");
+  const isRequiredRuntimeTool = (name: string) =>
+    (name === TOOLS_LOAD_NAME && requiresToolLoader(agentId, isSandbox, toolPolicy)) ||
+    (name === TEAMMATE_TOOL_NAME && requiresTeammateTool(agentId, isSandbox, toolPolicy));
   const isAllowed = (name: string) =>
     !isHardExcludedVaultTool(name) &&
-    (isRequiredLoader(name) || !allowlist ||
-      allowlist.has(name));
+    (isRequiredRuntimeTool(name) || !allowlist || allowlist.has(name));
   const loaded = getLoadedTools(agentId, sessionKey).filter(isAllowed);
 
   // `"*"` sentinel is retained only as a defensive reader for stale configs.
@@ -209,7 +236,9 @@ export function resolveToolVisibility(
   if (baseNames.includes("*")) {
     const explicit = baseNames.filter((n) => n !== "*");
     const explicitSet = new Set(explicit);
-    const rest = listTools().map((t) => t.name).filter((n) => !explicitSet.has(n) && isAllowed(n));
+    const rest = listTools()
+      .map((t) => t.name)
+      .filter((n) => !explicitSet.has(n) && isAllowed(n));
     baseNames = [...explicit, ...rest];
   }
   const baseSet = new Set(baseNames);

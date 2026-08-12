@@ -14,8 +14,10 @@ import {
   aliasGatewayEntry,
   markGatewayEntry,
 } from "../../agents/pi-embedded-runner/turn-timing.js";
+import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
+import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
@@ -35,16 +37,12 @@ import {
   updateSessionStore,
 } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
-import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
-import {
-  transcribeAudioAttachments,
-  webchatTranscribableAttachments,
-} from "./agent-audio-transcription.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
 import { getQueuedCommandCount } from "../../process/command-queue.js";
+import { isAcpSessionKey } from "../../routing/session-key.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -106,6 +104,10 @@ import {
 } from "../session-utils.js";
 import { transcriptHasIdempotencyKey } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
+import {
+  transcribeAudioAttachments,
+  webchatTranscribableAttachments,
+} from "./agent-audio-transcription.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
@@ -1360,12 +1362,29 @@ export const chatHandlers: GatewayRequestHandlers = {
     }
     const rawSessionKey = p.sessionKey;
     const { cfg, storePath, entry, canonicalKey: sessionKey } = loadSessionEntry(rawSessionKey);
-    const sessionAgentId = resolveSessionAgentId({ sessionKey, config: cfg });
+    const authorityCfg = loadConfig();
+    const sessionAgentId = resolveSessionAgentId({ sessionKey, config: authorityCfg });
     if (isEngramAgentId(sessionAgentId)) {
       respond(
         false,
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"),
+      );
+      return;
+    }
+    const authoritySessionKey = rawSessionKey.toLowerCase().startsWith("agent:")
+      ? rawSessionKey
+      : sessionKey;
+    if (!isAuthorizedSessionAgent({ cfg: authorityCfg, sessionKey: authoritySessionKey, entry })) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          isAcpSessionKey(sessionKey)
+            ? "chat.send unavailable ACP session"
+            : `chat.send unknown agent id "${sessionAgentId}"`,
+        ),
       );
       return;
     }
@@ -1528,10 +1547,14 @@ export const chatHandlers: GatewayRequestHandlers = {
     let parsedImages: ChatImageContent[] = [];
     if (normalizedAttachments.length > 0) {
       try {
-        const parsed = await parseMessageWithAttachments(transcribedMessage, normalizedAttachments, {
-          maxBytes: 5_000_000,
-          log: context.logGateway,
-        });
+        const parsed = await parseMessageWithAttachments(
+          transcribedMessage,
+          normalizedAttachments,
+          {
+            maxBytes: 5_000_000,
+            log: context.logGateway,
+          },
+        );
         parsedMessage = parsed.message;
         parsedImages = parsed.images;
       } catch (err) {
@@ -2167,6 +2190,14 @@ export const chatHandlers: GatewayRequestHandlers = {
     const sessionId = entry?.sessionId;
     if (!sessionId || !storePath) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "session not found"));
+      return;
+    }
+    if (!isAuthorizedSessionAgent({ cfg: loadConfig(), sessionKey: rawSessionKey, entry })) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "chat.inject unavailable session agent"),
+      );
       return;
     }
 

@@ -28,7 +28,14 @@ vi.mock("./session-utils.js", async (importOriginal) => {
     loadSessionEntry: (sessionKey: string) => {
       const fixture = sessionState.entries.get(sessionKey);
       return {
-        cfg: {},
+        cfg: {
+          agents: {
+            list: [
+              { id: "main", default: true },
+              ...(sessionKey.includes(":engram:") ? [{ id: "engram" }] : []),
+            ],
+          },
+        },
         storePath: fixture?.storePath,
         entry: fixture?.sessionId
           ? {
@@ -253,6 +260,38 @@ describe("persistChatRequestFailure", () => {
       type: "api-error",
       data: { rawError: "send blocked by session policy", runId: params.idempotencyKey },
     });
+  });
+
+  it("does not materialize a failed turn for an unregistered agent", async () => {
+    const sessionKey = "agent:ghost:aa:rejected";
+    const transcriptPath = createUnmaterializedSession(sessionKey);
+
+    const result = await persistChatRequestFailureInSessionLane({
+      sessionKey,
+      message: "Do not persist this",
+      idempotencyKey: "ghost-rejected-turn",
+      rawError: 'invalid agent params: unknown agent id "ghost"',
+    });
+
+    expect(result).toEqual({ ok: false, error: 'chat failure unknown agent id "ghost"' });
+    expect(sessionState.entries.get(sessionKey)?.sessionId).toBeUndefined();
+    expect(fs.existsSync(transcriptPath)).toBe(false);
+  });
+
+  it("does not write generic failure rows into Engram sessions", async () => {
+    const sessionKey = "agent:engram:sleep:test-memory";
+    const transcriptPath = createTranscript(sessionKey);
+    const before = fs.readFileSync(transcriptPath, "utf8");
+
+    const result = persistChatRequestFailure({
+      sessionKey,
+      message: "Do not persist this",
+      idempotencyKey: "engram-rejected-turn",
+      rawError: "engram_coordinator_admission_required",
+    });
+
+    expect(result).toEqual({ ok: false, error: "engram_coordinator_admission_required" });
+    expect(fs.readFileSync(transcriptPath, "utf8")).toBe(before);
   });
 
   it("adds only the error when the normal runner already persisted the user turn", () => {

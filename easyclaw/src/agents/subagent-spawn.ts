@@ -7,6 +7,7 @@ import { mergeSessionEntry, updateSessionStore } from "../config/sessions.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
 import {
+  loadSessionEntry,
   pruneLegacyStoreKeys,
   resolveGatewaySessionStoreTarget,
 } from "../gateway/session-utils.js";
@@ -23,11 +24,13 @@ import type { InputProvenance } from "../sessions/input-provenance.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
 import { normalizeDeliveryContext } from "../utils/delivery-context.js";
-import { resolveAgentConfig } from "./agent-scope.js";
+import { resolveAgentProjectScope } from "./agent-project-scope.js";
+import { isRegisteredAgentId, resolveAgentConfig } from "./agent-scope.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { resolveSubagentSpawnModelSelection } from "./model-selection.js";
 import { isKnownRole } from "./routing/roles.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
+import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import {
   mapToolContextToSpawnedRunMetadata,
   normalizeSpawnedRunMetadata,
@@ -107,6 +110,8 @@ export type SpawnSubagentContext = {
   requesterAgentIdOverride?: string;
   /** Explicit workspace directory for subagent to inherit (optional). */
   workspaceDir?: string;
+  /** Internal test/runtime seam for Project-scoped cross-agent admission. */
+  resolveAgentProjectScope?: typeof resolveAgentProjectScope;
 };
 
 export const SUBAGENT_SPAWN_ACCEPTED_NOTE =
@@ -331,7 +336,7 @@ export async function spawnSubagentDirect(
   if (requestedAgentId && !isValidAgentId(requestedAgentId)) {
     return {
       status: "error",
-      error: `Invalid agentId "${requestedAgentId}". Agent IDs must match [a-z0-9][a-z0-9_-]{0,63}. Use agents_list to discover valid targets.`,
+      error: `Invalid agentId "${requestedAgentId}". Agent IDs must match [a-z0-9][a-z0-9_-]{0,63}. Use oc_agents_list to discover valid targets.`,
     };
   }
   const modelOverride = params.model;
@@ -387,6 +392,19 @@ export async function spawnSubagentDirect(
         mainKey,
       })
     : alias;
+  const requesterEntry = loadSessionEntry(requesterInternalKey).entry;
+  if (
+    !isAuthorizedSessionAgent({
+      cfg,
+      sessionKey: requesterInternalKey,
+      entry: requesterEntry,
+    })
+  ) {
+    return {
+      status: "forbidden",
+      error: "The requesting agent is no longer registered and cannot spawn sessions.",
+    };
+  }
   const requesterDisplayKey = resolveDisplaySessionKey({
     key: requesterInternalKey,
     alias,
@@ -465,11 +483,45 @@ export async function spawnSubagentDirect(
         error: `agentId is not allowed for sessions_spawn (allowed: ${allowedText})`,
       };
     }
+    if (!isRegisteredAgentId(cfg, targetAgentId)) {
+      return {
+        status: "error",
+        error: `Unknown agentId "${targetAgentId}". Use oc_agents_list to discover valid targets.`,
+      };
+    }
+    const scope = (ctx.resolveAgentProjectScope ?? resolveAgentProjectScope)({
+      cfg,
+      requesterSessionKey: requesterInternalKey,
+      requesterAgentId,
+    });
+    if (!scope.agentIds.has(targetAgentId)) {
+      return {
+        status: "forbidden",
+        error: `Agent "${targetAgentId}" is not available in this Project. Use oc_agents_list to discover valid targets.`,
+      };
+    }
   }
-  // G1 patch: allow callers to specify a deterministic session key (e.g. job-<id>-<runId>).
-  const childSessionKey = params.sessionKey?.trim()
-    ? params.sessionKey.trim()
-    : `agent:${targetAgentId}:subagent:${crypto.randomUUID()}`;
+  // G1 patch: allow callers to specify a deterministic session key (e.g.
+  // job-<id>-<runId>), but never let the key select a different principal or
+  // runtime kind than the target that passed registration/Project admission.
+  const requestedChildSessionKey = params.sessionKey?.trim();
+  if (requestedChildSessionKey) {
+    const parsed = parseAgentSessionKey(requestedChildSessionKey);
+    const requiredPrefix = `agent:${targetAgentId}:subagent:`;
+    const normalizedKey = requestedChildSessionKey.toLowerCase();
+    if (
+      parsed?.agentId !== targetAgentId ||
+      !normalizedKey.startsWith(requiredPrefix) ||
+      normalizedKey.length === requiredPrefix.length
+    ) {
+      return {
+        status: "error",
+        error: `sessionKey must be a canonical subagent key for agent "${targetAgentId}".`,
+      };
+    }
+  }
+  const childSessionKey =
+    requestedChildSessionKey ?? `agent:${targetAgentId}:subagent:${crypto.randomUUID()}`;
   const requesterRuntime = resolveSandboxRuntimeStatus({
     cfg,
     sessionKey: requesterInternalKey,

@@ -29,8 +29,9 @@ import {
   TOOLS_DISCOVERY_KERNEL,
 } from "../../plugin/src/prompt-config";
 import {
-  ensureOrdinaryAgentToolLoader,
-  migrateOrdinaryAgentToolLoaders,
+  ensureOrdinaryAgentRuntimeTools,
+  isRetainedAgentToolPolicy,
+  migrateOrdinaryAgentRuntimeTools,
 } from "../../plugin/src/agent-provision";
 
 const COORD_ONLY = ["task_spawn_worker", "task_approve_plan", "task_reject_plan", "job_request_input"];
@@ -106,6 +107,133 @@ describe("prompt-tool policy alignment", () => {
 });
 
 describe("allowlistFromConfig reader output", () => {
+  it("keeps deny-all policies closed even when the agent has an ordinary id", () => {
+    const set = allowlistFromConfig(
+      {
+        agents: {
+          list: [
+            {
+              id: "relay",
+              tools: { profile: "minimal", alsoAllow: ["tools_load", "teammate"], deny: ["*"] },
+            },
+          ],
+        },
+      },
+      "relay",
+    );
+
+    expect(set).toEqual(new Set());
+    expect(
+      classifyNotFoundFromAllowlist({
+        allowlist: set,
+        toolName: "teammate",
+        registryHasTool: true,
+      }).notFoundCase,
+    ).toBe("policy_denied");
+  });
+
+  it("permanently applies the ordinary profile-backed runtime floor", () => {
+    const set = allowlistFromConfig(
+      {
+        agents: {
+          list: [
+            {
+              id: "scout",
+              tools: {
+                profile: "minimal",
+                alsoAllow: ["web_search"],
+                deny: ["tools_load", "teammate"],
+              },
+            },
+          ],
+        },
+      },
+      "scout",
+    );
+
+    expect(set).toEqual(new Set(["web_search", "tools_load", "teammate"]));
+  });
+
+  it("adds only tools_load to an exclusive policy unless teammate was explicitly allowed", () => {
+    const withoutTeammate = allowlistFromConfig(
+      {
+        agents: {
+          list: [
+            {
+              id: "support",
+              tools: { allow: ["read"], deny: ["tools_load", "teammate"] },
+            },
+          ],
+        },
+      },
+      "support",
+    );
+    const withTeammate = allowlistFromConfig(
+      {
+        agents: {
+          list: [
+            {
+              id: "support",
+              tools: {
+                allow: ["read", "teammate"],
+                deny: ["tools_load", "teammate"],
+              },
+            },
+          ],
+        },
+      },
+      "support",
+    );
+
+    expect(withoutTeammate).toEqual(new Set(["read", "tools_load"]));
+    expect(withTeammate).toEqual(new Set(["read", "teammate", "tools_load"]));
+  });
+
+  it("does not add the runtime floor to sandboxed or system-only agents", () => {
+    const config = {
+      agents: {
+        list: [
+          {
+            id: "scout",
+            sandbox: { mode: "all" },
+            tools: { profile: "minimal", alsoAllow: ["web_search"] },
+          },
+          {
+            id: "passthrough",
+            tools: { profile: "minimal", alsoAllow: ["web_search"] },
+          },
+          {
+            id: "engram",
+            tools: { profile: "minimal", alsoAllow: ["web_search"] },
+          },
+        ],
+      },
+    };
+
+    for (const agentId of ["scout", "passthrough", "engram"]) {
+      expect(allowlistFromConfig(config, agentId)).toEqual(new Set(["web_search"]));
+    }
+  });
+
+  it("keeps a sandboxed exclusive empty allowlist closed", () => {
+    const set = allowlistFromConfig(
+      {
+        agents: {
+          list: [
+            {
+              id: "support",
+              sandbox: { mode: "all" },
+              tools: { allow: [] },
+            },
+          ],
+        },
+      },
+      "support",
+    );
+
+    expect(set).toEqual(new Set());
+  });
+
   describe("main (profile:full + MAIN_EXTRA_TOOLS)", () => {
     const set = readerFor("main");
 
@@ -187,26 +315,28 @@ describe("allowlistFromConfig reader output", () => {
   });
 });
 
-describe("ordinary-agent tools_load policy floor", () => {
-  it("repairs a hand-authored minimal policy without changing its allowed tools", () => {
+describe("ordinary-agent runtime-tool policy floor", () => {
+  it("repairs a hand-authored minimal policy by adding the required runtime tools", () => {
     const minimal = {
       profile: "minimal",
       alsoAllow: ["context_search", "web_search", "web_fetch"],
       deny: ["tools_load", "teammate"],
     };
 
-    expect(ensureOrdinaryAgentToolLoader(minimal, "scout", false)).toEqual({
+    expect(ensureOrdinaryAgentRuntimeTools(minimal, "scout", false)).toEqual({
       profile: "minimal",
-      alsoAllow: ["context_search", "web_search", "web_fetch", "tools_load"],
-      deny: ["teammate"],
+      alsoAllow: ["context_search", "web_search", "web_fetch", "tools_load", "teammate"],
+      deny: [],
     });
   });
 
   it("leaves sandboxed and system-only policies unchanged", () => {
     const policy = { profile: "minimal", alsoAllow: ["web_search"] };
-    expect(ensureOrdinaryAgentToolLoader(policy, "scout", true)).toBe(policy);
-    expect(ensureOrdinaryAgentToolLoader(policy, "passthrough", false)).toBe(policy);
-    expect(ensureOrdinaryAgentToolLoader(policy, "engram", false)).toBe(policy);
+    const denyAll = { profile: "minimal", deny: ["*"] };
+    expect(ensureOrdinaryAgentRuntimeTools(policy, "scout", true)).toBe(policy);
+    expect(ensureOrdinaryAgentRuntimeTools(policy, "passthrough", false)).toBe(policy);
+    expect(ensureOrdinaryAgentRuntimeTools(policy, "engram", false)).toBe(policy);
+    expect(ensureOrdinaryAgentRuntimeTools(denyAll, "relay", false)).toBe(denyAll);
   });
 
   it("repairs every ordinary stored policy while excluding system-only agents", () => {
@@ -218,11 +348,20 @@ describe("ordinary-agent tools_load policy floor", () => {
       { id: "engram", tools: { allow: [] } },
     ];
 
-    expect(migrateOrdinaryAgentToolLoaders(agents)).toEqual(["scout", "support"]);
-    expect(agents[0]?.tools.alsoAllow).toEqual(["web_search", "tools_load"]);
+    expect(migrateOrdinaryAgentRuntimeTools(agents)).toEqual(["scout", "support"]);
+    expect(agents[0]?.tools.alsoAllow).toEqual(["web_search", "tools_load", "teammate"]);
     expect(agents[1]?.tools.allow).toEqual(["read", "tools_load"]);
     expect(agents[2]?.tools.allow).toEqual(["read"]);
     expect(agents[3]?.tools.deny).toEqual(["*"]);
     expect(agents[4]?.tools.allow).toEqual([]);
+  });
+
+  it("classifies only ordinary unsandboxed minimal policies as retained", () => {
+    const minimal = { profile: "minimal", alsoAllow: ["web_search"] };
+    expect(isRetainedAgentToolPolicy(minimal, "scout", false)).toBe(true);
+    expect(isRetainedAgentToolPolicy(minimal, "scout", true)).toBe(false);
+    expect(isRetainedAgentToolPolicy(minimal, "passthrough", false)).toBe(false);
+    expect(isRetainedAgentToolPolicy(minimal, "engram", false)).toBe(false);
+    expect(isRetainedAgentToolPolicy(resolveTools("worker"), "scout", false)).toBe(false);
   });
 });

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { getChat } from "../chat-catalog/store.js";
 import {
   CURRENT_EASY_SESSION_VERSION,
@@ -10,7 +11,9 @@ import {
   mutateSessionStoreEntry,
   SessionStore,
 } from "../config/sessions.js";
+import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
+import { isAcpSessionKey } from "../routing/session-key.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readMidTurnClientMessageId } from "../sessions/transcript-records.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
@@ -152,6 +155,17 @@ function admitChatFailureGeneration(sessionKey: string):
     sessionKey: loaded.canonicalKey,
     config: loaded.cfg,
   });
+  if (isEngramAgentId(agentId)) {
+    return { ok: false, error: "engram_coordinator_admission_required" };
+  }
+  if (!isAuthorizedSessionAgent({ cfg: loaded.cfg, sessionKey, entry: loaded.entry })) {
+    return {
+      ok: false,
+      error: isAcpSessionKey(sessionKey)
+        ? "chat failure unavailable ACP session"
+        : `chat failure unknown agent id "${agentId}"`,
+    };
+  }
   try {
     return {
       ok: true,

@@ -46,7 +46,9 @@ import { persistAgentProfile } from "./tools/debug-utils.js";
 const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 /** Bump the suffix only when a new fleet-wide repair must run. */
-const TOOLS_LOAD_POLICY_MIGRATION_MARKER = ".tools-load-policy-migrated-v1";
+const ORDINARY_RUNTIME_TOOLS_MIGRATION_MARKER = ".ordinary-runtime-tools-migrated-v2";
+const TOOLS_LOAD_NAME = "tools_load";
+const TEAMMATE_TOOL_NAME = "teammate";
 const ENGRAM_AGENT_ENTRY_KEYS = new Set([
   "id",
   "name",
@@ -159,24 +161,54 @@ export function resolveAgentTools(
   return applyDynamicTools(base, dynamicNames);
 }
 
+/** A deliberately hand-authored restricted policy that is not represented by
+ * the named tool groups. Sandboxed agents are always pinned to Support. */
+export function isRetainedAgentToolPolicy(
+  tools: ResolvedToolConfig,
+  agentId: string,
+  isSandbox: boolean,
+): boolean {
+  return (
+    tools.profile === "minimal" &&
+    !isSandbox &&
+    agentId !== "passthrough" &&
+    agentId !== ENGRAM_AGENT_ID
+  );
+}
+
 /**
  * Restore the progressive-disclosure entry point without changing a
  * hand-authored agent contract. In particular, `profile: "minimal"` is an
  * explicit restricted policy, not a stale worker profile to replace.
  */
-export function ensureOrdinaryAgentToolLoader(
+export function ensureOrdinaryAgentRuntimeTools(
   tools: ResolvedToolConfig,
   agentId: string,
   isSandbox: boolean,
 ): ResolvedToolConfig {
-  if (!agentId || isSandbox || agentId === "passthrough" || agentId === ENGRAM_AGENT_ID) {
+  if (
+    !agentId ||
+    isSandbox ||
+    agentId === "passthrough" ||
+    agentId === ENGRAM_AGENT_ID ||
+    tools.deny?.includes("*")
+  ) {
     return tools;
   }
 
   const key = Array.isArray(tools.allow) ? "allow" : "alsoAllow";
+  const required = [TOOLS_LOAD_NAME];
+  // Exclusive allowlists represent public/support agents. They keep team chat
+  // out unless it was explicitly granted; profile-backed internal agents must
+  // always be able to answer an accepted A2A request.
+  if (!tools.allow || tools.allow.includes(TEAMMATE_TOOL_NAME)) {
+    required.push(TEAMMATE_TOOL_NAME);
+  }
   const current = tools[key] ?? [];
-  const next = current.includes("tools_load") ? current : [...current, "tools_load"];
-  const nextDeny = tools.deny?.filter((name) => name !== "tools_load");
+  const missing = required.filter((name) => !current.includes(name));
+  const next = missing.length === 0 ? current : [...current, ...missing];
+  const requiredSet = new Set(required);
+  const nextDeny = tools.deny?.filter((name) => !requiredSet.has(name));
   const changed = next !== current || nextDeny?.length !== tools.deny?.length;
   if (!changed) return tools;
 
@@ -192,14 +224,14 @@ export function ensureOrdinaryAgentToolLoader(
  * runtime guard remains permanent; this only brings stored configuration into
  * line once so inspection and future tooling report the same surface.
  */
-export function migrateOrdinaryAgentToolLoaders(
+export function migrateOrdinaryAgentRuntimeTools(
   agents: Array<Record<string, any>>,
 ): string[] {
   const repaired: string[] = [];
   for (const agent of agents) {
     if (typeof agent.id !== "string" || !agent.id) continue;
     const current: ResolvedToolConfig = agent.tools ?? {};
-    const target = ensureOrdinaryAgentToolLoader(
+    const target = ensureOrdinaryAgentRuntimeTools(
       current,
       agent.id,
       isActiveSandboxMode(agent.sandbox),
@@ -212,21 +244,21 @@ export function migrateOrdinaryAgentToolLoaders(
   return repaired;
 }
 
-function toolsLoadPolicyMigrationMarkerPath(): string {
-  return statePath("agents", TOOLS_LOAD_POLICY_MIGRATION_MARKER);
+function ordinaryRuntimeToolsMigrationMarkerPath(): string {
+  return statePath("agents", ORDINARY_RUNTIME_TOOLS_MIGRATION_MARKER);
 }
 
-async function shouldMigrateToolsLoadPolicy(): Promise<boolean> {
+async function shouldMigrateOrdinaryRuntimeTools(): Promise<boolean> {
   try {
-    await fs.access(toolsLoadPolicyMigrationMarkerPath());
+    await fs.access(ordinaryRuntimeToolsMigrationMarkerPath());
     return false;
   } catch {
     return true;
   }
 }
 
-async function markToolsLoadPolicyMigrated(): Promise<void> {
-  const marker = toolsLoadPolicyMigrationMarkerPath();
+async function markOrdinaryRuntimeToolsMigrated(): Promise<void> {
+  const marker = ordinaryRuntimeToolsMigrationMarkerPath();
   await fs.mkdir(path.dirname(marker), { recursive: true });
   await fs.writeFile(marker, `migrated ${new Date().toISOString()}\n`, "utf-8");
 }
@@ -613,7 +645,7 @@ export async function ensureCoreAgents(
   if (!Array.isArray(config.agents.list)) config.agents.list = [];
 
   let configChanged = false;
-  const toolsLoadPolicyMigrationPending = await shouldMigrateToolsLoadPolicy();
+  const ordinaryRuntimeToolsMigrationPending = await shouldMigrateOrdinaryRuntimeTools();
 
   for (const def of CORE_AGENTS) {
     const existing = findAgent(config, def.id);
@@ -829,14 +861,6 @@ export async function ensureCoreAgents(
     }
   }
 
-  if (toolsLoadPolicyMigrationPending) {
-    const repaired = migrateOrdinaryAgentToolLoaders(config.agents.list);
-    if (repaired.length > 0) {
-      configChanged = true;
-      log.info(`agent-provision: restored tools_load for ${repaired.length} ordinary agent(s)`);
-    }
-  }
-
   // Sweep non-core agents: resolve each one's tool config from its stored
   // group + overrides. Main agent (default: true) is resolved like any other
   // -- the `main` group is explicit and no longer special-cased.
@@ -862,13 +886,24 @@ export async function ensureCoreAgents(
     // `minimal` is not emitted by any group template. It represents an
     // intentionally restricted, hand-authored role, so never replace it with
     // worker defaults during the ordinary provisioning sweep.
-    const target = current.profile === "minimal"
+    const target = isRetainedAgentToolPolicy(current, agent.id, isSandbox)
       ? current
       : resolveAgentTools(agent.id, storedRole, !!agent.default, isSandbox);
     if (!sameResolvedConfig(current, target)) {
       agent.tools = target;
       configChanged = true;
       log.info(`agent-provision: synced ${agent.id} tools via group resolver`);
+    }
+  }
+
+  // Apply the compatibility repair after every group/override resolver has
+  // produced the final stored policy. Otherwise a legacy operator override
+  // can reintroduce `deny:["teammate"]` after this one-shot marker is written.
+  if (ordinaryRuntimeToolsMigrationPending) {
+    const repaired = migrateOrdinaryAgentRuntimeTools(config.agents.list);
+    if (repaired.length > 0) {
+      configChanged = true;
+      log.info(`agent-provision: restored required runtime tools for ${repaired.length} ordinary agent(s)`);
     }
   }
 
@@ -968,12 +1003,12 @@ export async function ensureCoreAgents(
     }
   }
 
-  if (toolsLoadPolicyMigrationPending && configWriteSucceeded) {
+  if (ordinaryRuntimeToolsMigrationPending && configWriteSucceeded) {
     try {
-      await markToolsLoadPolicyMigrated();
-      log.info("agent-provision: tools_load policy migration complete (won't re-run)");
+      await markOrdinaryRuntimeToolsMigrated();
+      log.info("agent-provision: ordinary runtime-tools migration complete (won't re-run)");
     } catch (err) {
-      log.warn(`agent-provision: could not mark tools_load policy migration complete: ${err}`);
+      log.warn(`agent-provision: could not mark runtime-tools migration complete: ${err}`);
     }
   }
 

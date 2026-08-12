@@ -7,58 +7,126 @@
  * hook). Keeping one reader means the two paths can never disagree about whether
  * a tool is policy-denied.
  *
- * The allowlist is the agent's resolved `tools.allow` + `tools.alsoAllow` (minus
- * `deny`) from openclaw.json. NOTE: this does NOT expand the EasyClaw `profile`
- * -- a profile-only tool is not seen here. That is intentional and matches what
- * the progressive-disclosure path can actually load: a tool must be in
- * allow/alsoAllow (a tool group) to be loadable, not merely in a profile.
+ * The allowlist is the agent's resolved `tools.allow` + `tools.alsoAllow`
+ * (minus `deny`) from openclaw.json, plus the permanent runtime-tool floor for
+ * ordinary agents. This does NOT otherwise expand the EasyClaw `profile`: a
+ * profile-only tool is not seen here. That matches what progressive disclosure
+ * can load: a tool must be in allow/alsoAllow (a tool group) to be loadable, not
+ * merely in a profile.
  *
- * Returns null when the agent has no tool config (unmanaged agents are
- * unclamped) -- callers fail open (never classify as policy-denied on null).
+ * Returns null only when a readable config has no policy for the agent
+ * (unmanaged agents are unclamped). Config read/parse failures fail closed so
+ * an unavailable policy authority can never be mistaken for an unrestricted
+ * agent.
  */
 
 import { promises as fsp, readFileSync, statSync } from "node:fs";
+import { isActiveSandboxMode } from "./agent-sandbox.js";
 import { composeAgentsIntoConfig } from "./config-write.js";
 import { getTool, isOwnerOnlyTool } from "./tool-registry.js";
 import { getConfigPath } from "./openclaw-paths.js";
+import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
+
+const PASSTHROUGH_AGENT_ID = "passthrough";
+const TOOLS_LOAD_NAME = "tools_load";
+const TEAMMATE_TOOL_NAME = "teammate";
 
 type ConfigShape = {
   agents?: {
     list?: Array<{
       id?: string;
-      tools?: { allow?: string[]; alsoAllow?: string[]; deny?: string[] };
+      sandbox?: unknown;
+      tools?: AgentToolPolicy;
     }>;
   };
 };
+
+type AgentEntry = NonNullable<NonNullable<ConfigShape["agents"]>["list"]>[number];
+
+export type AgentToolPolicy = {
+  profile?: string;
+  allow?: string[];
+  alsoAllow?: string[];
+  deny?: string[];
+};
+
+function agentEntryFromConfig(config: ConfigShape | null, agentId: string): AgentEntry | null {
+  const list = config?.agents?.list;
+  if (!Array.isArray(list)) return null;
+  return list.find((agent) => agent?.id === agentId) ?? null;
+}
+
+export function toolPolicyFromConfig(
+  config: ConfigShape | null,
+  agentId: string,
+): AgentToolPolicy | null {
+  const entry = agentEntryFromConfig(config, agentId);
+  return entry ? (entry.tools ?? null) : { deny: ["*"] };
+}
+
+function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy): Set<string> {
+  const agentId = entry.id;
+  if (
+    !agentId ||
+    agentId === PASSTHROUGH_AGENT_ID ||
+    agentId === ENGRAM_AGENT_ID ||
+    isActiveSandboxMode(entry.sandbox)
+  ) {
+    return new Set();
+  }
+
+  const required = new Set([TOOLS_LOAD_NAME]);
+  // `tools.allow` is an exclusive public/support policy. It always needs the
+  // loader so its explicit surface remains reachable, but team chat stays out
+  // unless the operator deliberately included it. Profile-backed policies use
+  // the ordinary trusted-agent floor and always retain teammate.
+  if (!Array.isArray(tools.allow) || tools.allow.includes(TEAMMATE_TOOL_NAME)) {
+    required.add(TEAMMATE_TOOL_NAME);
+  }
+  return required;
+}
 
 /** Resolve an agent's allowlist (allow + alsoAllow, minus deny) from a composed config.
  *  Exported for unit tests (drive it with resolveTools(group) output) so the reader's
  *  ACTUAL output -- what tools_load / tools_search / the classifier consume -- is pinned,
  *  including the invariant that main (profile:"full") is NOT treated as unclamped (which
  *  would over-grant the coordinator-only plugin tools). */
-export function allowlistFromConfig(config: ConfigShape | null, agentId: string): Set<string> | null {
-  const list = config?.agents?.list;
-  if (!Array.isArray(list)) return null;
-  const tools = list.find((a) => a?.id === agentId)?.tools;
+export function allowlistFromConfig(
+  config: ConfigShape | null,
+  agentId: string,
+): Set<string> | null {
+  const entry = agentEntryFromConfig(config, agentId);
+  if (!entry) return new Set();
+  const tools = entry.tools;
   if (!tools) return null;
-  const allow = [...(tools.allow ?? []), ...(tools.alsoAllow ?? [])].filter(
+  const explicitAllow = [...(tools.allow ?? []), ...(tools.alsoAllow ?? [])].filter(
     (t): t is string => typeof t === "string",
   );
-  if (allow.length === 0) return null;
   const deny = new Set(tools.deny ?? []);
-  return new Set(allow.filter((t) => !deny.has(t)));
+  // `deny: ["*"]` is an explicit deny-all contract. Returning null here
+  // would mean "no ceiling" to every allowlist consumer and silently expose
+  // plugin tools for a relay-style agent whose id is not literally passthrough.
+  if (deny.has("*")) return new Set();
+  const required = requiredOrdinaryRuntimeTools(entry, tools);
+  const allow = new Set([...explicitAllow, ...required]);
+  // A configured exclusive empty allowlist is a real closed policy. Only a
+  // readable config with no policy at all is represented by null.
+  if (allow.size === 0) return Array.isArray(tools.allow) ? new Set() : null;
+  return new Set([...allow].filter((tool) => required.has(tool) || !deny.has(tool)));
 }
 
 /**
  * Async reader (used by tools_load, which already runs in an async tool body).
- * An unreadable config must never block tool loading -> returns null.
+ * Unreadable or invalid config means the policy authority is unavailable, so
+ * fail closed with an empty allowlist. Null remains reserved for a readable
+ * config with no policy for this agent.
  */
 export async function readAgentToolAllowlist(agentId: string): Promise<Set<string> | null> {
   try {
     const raw = await fsp.readFile(getConfigPath(), "utf-8");
     return allowlistFromConfig(composeAgentsIntoConfig(JSON.parse(raw)) as ConfigShape, agentId);
   } catch {
-    return null;
+    return new Set();
   }
 }
 
@@ -84,13 +152,24 @@ function loadComposedConfigSync(): ConfigShape | null {
     }
     return configCache.config;
   } catch {
+    configCache = null;
     return null;
   }
 }
 
-/** Sync counterpart of readAgentToolAllowlist, mtime-cached. Returns null on any error. */
+/** Sync counterpart of readAgentToolAllowlist, mtime-cached and fail-closed. */
 export function readAgentToolAllowlistSync(agentId: string): Set<string> | null {
-  return allowlistFromConfig(loadComposedConfigSync(), agentId);
+  const config = loadComposedConfigSync();
+  return config ? allowlistFromConfig(config, agentId) : new Set();
+}
+
+/** Policy shape used to distinguish trusted profile-backed agents from
+ * exclusive public/support allowlists. An unavailable authority is represented
+ * as deny-all so visibility cannot re-add protected tools around the closed
+ * allowlist. */
+export function readAgentToolPolicySync(agentId: string): AgentToolPolicy | null {
+  const config = loadComposedConfigSync();
+  return config ? toolPolicyFromConfig(config, agentId) : { deny: ["*"] };
 }
 
 /** Test/diagnostic helper: drop the sync config cache. */
@@ -112,7 +191,8 @@ export function __clearAllowlistCache(): void {
  * - TEST form: quote-aware (`Tool \`x\` is not available`), word-boundary
  *   anchored, no capture. Used for a boolean "is this a not-found failure" check.
  */
-export const TOOL_NOT_FOUND_CAPTURE_REGEX = /Tool\s+([A-Za-z0-9_:.-]+)\s+(?:not found|is not available)/i;
+export const TOOL_NOT_FOUND_CAPTURE_REGEX =
+  /Tool\s+([A-Za-z0-9_:.-]+)\s+(?:not found|is not available)/i;
 export const TOOL_NOT_FOUND_MESSAGE_REGEX =
   /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
 
@@ -131,16 +211,18 @@ export type NotFoundClassification = {
 
 /**
  * Classify a dispatch-time "Tool X not found" into the four cases the model
- * must handle differently. Synchronous (hook-safe), best-effort, fail-open.
+ * must handle differently. Synchronous (hook-safe) and fail-closed when the
+ * policy authority is unavailable.
  *
  * - allowlist excludes the tool       -> policy_denied (registered, role-gated)
  * - in role + registry, owner-only    -> owner_only (stripped for non-owner sender)
  * - allowlist null/includes it, registry has it -> not_loaded (loadable)
  * - registry lacks it                 -> unknown (wrong name / hallucination)
  *
- * A null allowlist (unmanaged agent / unreadable config) NEVER yields
- * policy_denied: it falls through to owner_only/not_loaded/unknown, so a config
- * miss degrades to today's behaviour rather than a wrong terminal stop.
+ * A null allowlist (readable config, unmanaged agent) NEVER yields
+ * policy_denied: it falls through to owner_only/not_loaded/unknown. An
+ * unreadable config resolves to an empty set before this function and therefore
+ * yields policy_denied.
  */
 /**
  * Pure classification: decide the case from a resolved allowlist + registry
@@ -171,7 +253,10 @@ export function classifyNotFoundFromAllowlist(params: {
   return { notFoundCase: registryHasTool ? "not_loaded" : "unknown", canSelfGrant };
 }
 
-export function classifyNotFound(params: { agentId: string; toolName: string }): NotFoundClassification {
+export function classifyNotFound(params: {
+  agentId: string;
+  toolName: string;
+}): NotFoundClassification {
   return classifyNotFoundFromAllowlist({
     allowlist: readAgentToolAllowlistSync(params.agentId),
     toolName: params.toolName,

@@ -8,12 +8,21 @@ vi.mock("../../plugin/src/conversation-modes.js", () => ({
   SPEAK_BACK_TOOL: "speak_back",
 }));
 
-import { __clearAllowlistCache } from "../../plugin/src/agent-tool-allowlist";
+import {
+  __clearAllowlistCache,
+  readAgentToolAllowlist,
+  readAgentToolAllowlistSync,
+  readAgentToolPolicySync,
+} from "../../plugin/src/agent-tool-allowlist";
 import { getDefaultConfig } from "../../plugin/src/prompt-config";
 import { recordPluginTool } from "../../plugin/src/tool-registry";
-import { resolveToolVisibility } from "../../plugin/src/tools-visibility";
+import {
+  requiresTeammateTool,
+  requiresToolLoader,
+  resolveToolVisibility,
+} from "../../plugin/src/tools-visibility";
 
-describe("tools_load visibility policy floor", () => {
+describe("ordinary runtime-tool visibility floor", () => {
   let directory: string;
   let previousConfigPath: string | undefined;
 
@@ -42,6 +51,10 @@ describe("tools_load visibility policy floor", () => {
       name: "tools_load",
       description: "Load an allowed tool into this session",
     });
+    recordPluginTool({
+      name: "teammate",
+      description: "Message another trusted Easy agent",
+    });
   });
 
   afterEach(() => {
@@ -51,7 +64,7 @@ describe("tools_load visibility policy floor", () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  it("keeps tools_load in an ordinary minimal agent's a2a manifest", () => {
+  it("keeps tools_load and teammate in an ordinary minimal agent's a2a manifest", () => {
     const visibility = resolveToolVisibility(
       getDefaultConfig("worker"),
       "scout",
@@ -59,5 +72,63 @@ describe("tools_load visibility policy floor", () => {
     );
 
     expect(visibility.forceLoaded.map((tool) => tool.name)).toContain("tools_load");
+    expect(visibility.forceLoaded.map((tool) => tool.name)).toContain("teammate");
+  });
+
+  it("does not bypass an explicit deny-all policy", () => {
+    const policy = { profile: "minimal", deny: ["*"] };
+
+    expect(requiresToolLoader("relay", false, policy)).toBe(false);
+    expect(requiresTeammateTool("relay", false, policy)).toBe(false);
+  });
+
+  it("fails closed when the policy config is missing or invalid", async () => {
+    const configPath = process.env.OPENCLAW_CONFIG_PATH!;
+    for (const failure of ["missing", "invalid"] as const) {
+      if (failure === "missing") fs.rmSync(configPath, { force: true });
+      else fs.writeFileSync(configPath, "{invalid-json");
+      __clearAllowlistCache();
+
+      expect(await readAgentToolAllowlist("scout")).toEqual(new Set());
+      expect(readAgentToolAllowlistSync("scout")).toEqual(new Set());
+      expect(readAgentToolPolicySync("scout")).toEqual({ deny: ["*"] });
+
+      const visibility = resolveToolVisibility(
+        getDefaultConfig("worker"),
+        "scout",
+        `agent:scout:subagent:a2a-${failure}`,
+      );
+      expect(visibility.forceLoaded.map((tool) => tool.name)).not.toContain("tools_load");
+      expect(visibility.forceLoaded.map((tool) => tool.name)).not.toContain("teammate");
+    }
+  });
+
+  it("keeps a readable missing policy unmanaged", async () => {
+    fs.writeFileSync(
+      process.env.OPENCLAW_CONFIG_PATH!,
+      JSON.stringify({ agents: { list: [{ id: "scout" }] } }),
+    );
+    __clearAllowlistCache();
+
+    expect(await readAgentToolAllowlist("scout")).toBeNull();
+    expect(readAgentToolAllowlistSync("scout")).toBeNull();
+    expect(readAgentToolPolicySync("scout")).toBeNull();
+  });
+
+  it("fails closed for an absent agent in a readable config", async () => {
+    fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH!, JSON.stringify({ agents: { list: [] } }));
+    __clearAllowlistCache();
+
+    expect(await readAgentToolAllowlist("scout")).toEqual(new Set());
+    expect(readAgentToolAllowlistSync("scout")).toEqual(new Set());
+    expect(readAgentToolPolicySync("scout")).toEqual({ deny: ["*"] });
+
+    const visibility = resolveToolVisibility(
+      getDefaultConfig("worker"),
+      "scout",
+      "agent:scout:subagent:a2a-absent",
+    );
+    expect(visibility.forceLoaded.map((tool) => tool.name)).not.toContain("tools_load");
+    expect(visibility.forceLoaded.map((tool) => tool.name)).not.toContain("teammate");
   });
 });

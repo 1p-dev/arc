@@ -212,6 +212,7 @@ function buildAgentCommandInput(params: {
     provider: params.provider,
     model: params.model,
     allowCatalogModelOverride: params.allowCatalogModelOverride,
+    allowPassthroughSession: true as const,
     // NEVER parse slash directives out of API payloads: callers embed
     // arbitrary content (Fold summarises files that legitimately CONTAIN
     // "/model ..." text), and a matched directive would poison the session's

@@ -4,15 +4,13 @@ import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
-import type {
-  TeamChatCausalChain,
-  TeamChatMessageDescriptor,
-} from "../../sessions/team-chat.js";
+import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
   normalizeTeamChatCausalChain,
   TEAM_CHAT_MAX_CAUSAL_HOPS,
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
 } from "../../sessions/team-chat.js";
+import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import {
   queueTeamChatPost,
@@ -23,23 +21,17 @@ import {
 } from "./runtime-thread.js";
 import {
   checkAgentChatTargetAccess,
+  checkAgentChatRequesterAccess,
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
-const TEAM_CHAT_ACTIONS = new Set([
-  "start",
-  "send",
-  "post",
-  "wait",
-  "open",
-  "status",
-  "set-label",
-]);
+const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label"]);
 const gatewaySessionInput = createPluginRuntime({
   allowGatewaySessionInputBinding: true,
 }).sessionInput;
+let agentProjectScopeResolver = resolveAgentProjectScope;
 
 function nextWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausalChain {
   return {
@@ -109,14 +101,18 @@ export function createAgentChatRuntime(
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
     deliverSessionInput:
       overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput.deliver(params)),
-    inheritSessionProjectId:
-      overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
+    inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
+    resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
   };
   return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can
     // change A2A policy during that attempt. Resolve against the current
     // config for every execution so grants and revocations apply immediately.
     const context = resolveAgentChatToolContext(options);
+    const requesterAccess = checkAgentChatRequesterAccess(context);
+    if (!requesterAccess.ok) {
+      return jsonResult({ status: requesterAccess.status, error: requesterAccess.error });
+    }
     const action = typeof args.action === "string" ? args.action.trim().toLowerCase() : "send";
     if (!TEAM_CHAT_ACTIONS.has(action)) {
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
@@ -176,12 +172,7 @@ export function createAgentChatRuntime(
         thread: teamChatThreadStatus(oriented.thread),
       });
     }
-    if (
-      action === "set-label" ||
-      action === "wait" ||
-      action === "send" ||
-      action === "post"
-    ) {
+    if (action === "set-label" || action === "wait" || action === "send" || action === "post") {
       // Resolving by agentId/sessionKey checks access while opening the thread.
       // start already checked agent-level access before creating its new key;
       // an existence-aware session guard cannot validate that key yet.
@@ -330,3 +321,9 @@ export function createAgentChatRuntime(
     );
   };
 }
+
+export const __testing = {
+  setAgentProjectScopeResolver(resolver?: typeof resolveAgentProjectScope) {
+    agentProjectScopeResolver = resolver ?? resolveAgentProjectScope;
+  },
+};

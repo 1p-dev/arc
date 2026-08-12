@@ -5,6 +5,7 @@ import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   DEFAULT_AGENT_ID,
+  isValidAgentId,
   normalizeAgentId,
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
@@ -55,15 +56,22 @@ export function listAgentEntries(cfg: OpenClawConfig): AgentEntry[] {
   return list.filter((entry): entry is AgentEntry => Boolean(entry && typeof entry === "object"));
 }
 
+function listCanonicalAgentEntries(cfg: OpenClawConfig): AgentEntry[] {
+  return listAgentEntries(cfg).filter((entry) => {
+    const rawId = entry?.id;
+    return isValidAgentId(rawId) && rawId === normalizeAgentId(rawId);
+  });
+}
+
 export function listAgentIds(cfg: OpenClawConfig): string[] {
-  const agents = listAgentEntries(cfg);
+  const agents = listCanonicalAgentEntries(cfg);
   if (agents.length === 0) {
     return [DEFAULT_AGENT_ID];
   }
   const seen = new Set<string>();
   const ids: string[] = [];
   for (const entry of agents) {
-    const id = normalizeAgentId(entry?.id);
+    const id = entry.id;
     if (seen.has(id)) {
       continue;
     }
@@ -73,8 +81,22 @@ export function listAgentIds(cfg: OpenClawConfig): string[] {
   return ids.length > 0 ? ids : [DEFAULT_AGENT_ID];
 }
 
+/**
+ * True only for an agent in the composed runtime registration projection.
+ *
+ * Per-agent `agent.json` files are the persistence authority; config loading
+ * composes them into `agents.list`, and every runtime admission path must use
+ * that projection rather than treating a session key, Project link, profile,
+ * or workspace directory as proof that an agent exists. An empty legacy
+ * configuration retains the platform's bootstrap `main` registration.
+ */
+export function isRegisteredAgentId(cfg: OpenClawConfig, agentId: string): boolean {
+  if (!isValidAgentId(agentId)) return false;
+  return listAgentIds(cfg).includes(normalizeAgentId(agentId));
+}
+
 export function resolveDefaultAgentId(cfg: OpenClawConfig): string {
-  const agents = listAgentEntries(cfg);
+  const agents = listCanonicalAgentEntries(cfg);
   if (agents.length === 0) {
     return DEFAULT_AGENT_ID;
   }
@@ -116,7 +138,7 @@ export function resolveSessionAgentId(params: {
 
 function resolveAgentEntry(cfg: OpenClawConfig, agentId: string): AgentEntry | undefined {
   const id = normalizeAgentId(agentId);
-  return listAgentEntries(cfg).find((entry) => normalizeAgentId(entry.id) === id);
+  return listCanonicalAgentEntries(cfg).find((entry) => entry.id === id);
 }
 
 export function resolveAgentConfig(
