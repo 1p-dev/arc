@@ -23,9 +23,18 @@
 
 import { normaliseAddress, resolveAccount, resolveDefaultAccountId } from "./accounts.js";
 import { buildSessionKey } from "./route/session-key.js";
-import { ImapMonitor, type ImapClientFactory } from "./inbound/imap-monitor.js";
-import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import {
+  ImapMonitor,
+  type ImapClientFactory,
+  type ImapMonitorOptions,
+  type ImapMonitorState,
+  type PersistedImapFailureState,
+} from "./inbound/imap-monitor.js";
+import { MAX_IMAP_RETRY_DELAY_MS } from "./inbound/imap-retry-policy.js";
+import { createHash } from "node:crypto";
+import { readFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { writeJsonFileAtomically } from "openclaw/plugin-sdk/json-store";
 import { DedupeCache } from "./inbound/dedupe.js";
 import { RateLimiter } from "./inbound/filtering.js";
 import {
@@ -62,6 +71,8 @@ export type EmailChannelRuntimeOptions = {
   stateDir?: string;
   /** Optional error hook for monitor failures. */
   onMonitorError?: (err: Error, accountId: string) => void;
+  /** Override circuit-breaker timing in focused tests. */
+  imapMonitorOptions?: ImapMonitorOptions;
 };
 
 type AccountRuntime = {
@@ -70,13 +81,37 @@ type AccountRuntime = {
   pipeline: PipelineContext;
   transport: SmtpTransport;
   threadStore: ThreadStore;
+  generation: number;
+  statusSink?: EmailAccountStatusSink;
 };
+
+const stateWriteQueues = new Map<string, Promise<void>>();
+const INBOUND_DEGRADED_HEALTH_STATES = new Set<EmailAccountRuntimeStatus["healthState"]>([
+  "connecting",
+  "reconnecting",
+  "cooldown",
+  "logged-out",
+  "plugin-error",
+]);
+
+export type EmailAccountStatusSink = (status: EmailAccountRuntimeStatus) => void;
 
 export type EmailAccountRuntimeStatus = {
   running: boolean;
   connected: boolean;
-  healthState: "stopped" | "connecting" | "connected" | "error";
+  healthState:
+    | "stopped"
+    | "connecting"
+    | "connected"
+    | "reconnecting"
+    | "cooldown"
+    | "logged-out"
+    | "plugin-error"
+    | "error";
   lastError: string | null;
+  reconnectAttempts: number;
+  nextRetryAt: number | null;
+  failureKind: ImapMonitorState["failureKind"];
   lastConnectedAt: number | null;
   lastInboundAt: number | null;
   lastOutboundAt: number | null;
@@ -88,6 +123,9 @@ function stoppedStatus(): EmailAccountRuntimeStatus {
     connected: false,
     healthState: "stopped",
     lastError: null,
+    reconnectAttempts: 0,
+    nextRetryAt: null,
+    failureKind: null,
     lastConnectedAt: null,
     lastInboundAt: null,
     lastOutboundAt: null,
@@ -97,6 +135,8 @@ function stoppedStatus(): EmailAccountRuntimeStatus {
 export class EmailChannelRuntime {
   private accounts = new Map<string, AccountRuntime>();
   private accountStatus = new Map<string, EmailAccountRuntimeStatus>();
+  private accountGenerations = new Map<string, number>();
+  private stoppedAccountIds = new Set<string>();
   private started = false;
 
   constructor(private readonly opts: EmailChannelRuntimeOptions) {}
@@ -138,22 +178,54 @@ export class EmailChannelRuntime {
    * Idempotent: if the account is already up, it is stopped and reopened so
    * config changes (rotated app password, changed folder) take effect.
    */
-  async startAccount(accountId: string): Promise<void> {
+  async startAccount(accountId: string, statusSink?: EmailAccountStatusSink): Promise<void> {
+    let resetFailureState = this.stoppedAccountIds.delete(accountId);
     if (this.accounts.has(accountId)) {
       await this.stopAccount(accountId);
+      this.stoppedAccountIds.delete(accountId);
+      resetFailureState = true;
     }
     this.updateAccountStatus(accountId, {
       running: true,
       connected: false,
       healthState: "connecting",
       lastError: null,
+      reconnectAttempts: 0,
+      nextRetryAt: null,
+      failureKind: null,
     });
+    statusSink?.(this.getAccountStatus(accountId));
     try {
-      await this.bringUpAccount(accountId);
+      await this.bringUpAccount(accountId, statusSink, resetFailureState);
     } catch (err) {
       this.markAccountError(accountId, err);
       throw err;
     }
+  }
+
+  /**
+   * Keep the gateway-owned account task alive until IMAP reaches a terminal
+   * state or the gateway aborts it. Send-only accounts wait only for abort.
+   */
+  async waitForAccountCompletion(accountId: string, abortSignal?: AbortSignal): Promise<void> {
+    const rt = this.accounts.get(accountId);
+    if (!rt) return;
+    if (abortSignal?.aborted) return;
+    const aborted = abortSignal
+      ? new Promise<void>((resolve) => {
+          abortSignal.addEventListener("abort", () => resolve(), { once: true });
+        })
+      : new Promise<void>(() => {});
+    if (rt.monitor) {
+      await Promise.race([rt.monitor.waitForCompletion(), aborted]);
+      if (abortSignal?.aborted || !abortSignal) return;
+      // A terminal inbound monitor remains owned until the gateway aborts the
+      // account. This keeps outbound SMTP live while ensuring config removal
+      // can still find and clean up the retained runtime.
+      await aborted;
+      return;
+    }
+    await aborted;
   }
 
   /** Stop the monitor + close SMTP for one account. No-op if already stopped. */
@@ -165,10 +237,14 @@ export class EmailChannelRuntime {
     }
     await rt.transport.close().catch(() => undefined);
     this.accounts.delete(accountId);
+    this.stoppedAccountIds.add(accountId);
     this.updateAccountStatus(accountId, {
       running: false,
       connected: false,
       healthState: "stopped",
+      reconnectAttempts: 0,
+      nextRetryAt: null,
+      failureKind: null,
     });
   }
 
@@ -180,13 +256,18 @@ export class EmailChannelRuntime {
         { account: rt.account, transport: rt.transport, threadStore: rt.threadStore },
         msg,
       );
+      const current = this.getAccountStatus(accountId);
       this.updateAccountStatus(accountId, {
         lastOutboundAt: Date.now(),
-        lastError: null,
+        ...(INBOUND_DEGRADED_HEALTH_STATES.has(current.healthState)
+          ? {}
+          : { lastError: null }),
       });
       return outcome;
     } catch (err) {
-      this.markAccountError(accountId, err);
+      if (!INBOUND_DEGRADED_HEALTH_STATES.has(this.getAccountStatus(accountId).healthState)) {
+        this.markAccountError(accountId, err);
+      }
       throw err;
     }
   }
@@ -260,8 +341,14 @@ export class EmailChannelRuntime {
     }
   }
 
-  private async bringUpAccount(accountId: string): Promise<void> {
+  private async bringUpAccount(
+    accountId: string,
+    statusSink?: EmailAccountStatusSink,
+    resetFailureState = false,
+  ): Promise<void> {
     const account = await resolveAccount(this.opts.channelConfig, accountId);
+    const generation = (this.accountGenerations.get(accountId) ?? 0) + 1;
+    this.accountGenerations.set(accountId, generation);
     const transport = this.opts.transportFor?.(account) ?? createNodemailerTransport(account);
     const threadStore =
       this.opts.threadStoreFor?.(account) ??
@@ -286,6 +373,10 @@ export class EmailChannelRuntime {
       // cursor hooks; this host stores them in a tiny JSON file alongside
       // the existing thread store.
       const cursorPath = this.defaultCursorPath(accountId);
+      const failurePath = this.defaultFailureStatePath(accountId);
+      if (resetFailureState) {
+        await removeFileIfPresent(failurePath);
+      }
       let pendingDispatch: {
         uid: number;
         outcome: Extract<InboundOutcome, { outcome: "accept" | "autoreply" }>;
@@ -321,6 +412,7 @@ export class EmailChannelRuntime {
         },
         {
           onConnect: (acct) => {
+            if (!this.isCurrentGeneration(accountId, generation)) return;
             this.updateAccountStatus(accountId, {
               running: true,
               connected: true,
@@ -331,17 +423,27 @@ export class EmailChannelRuntime {
             console.log(`[email-channel] imap connected account=${acct.accountId} host=${acct.inbound?.mode === "imap" ? acct.inbound.imap.host : "?"}`);
           },
           onDisconnect: (acct) => {
+            if (!this.isCurrentGeneration(accountId, generation)) return;
             const current = this.getAccountStatus(accountId);
             this.updateAccountStatus(accountId, {
               connected: false,
-              healthState: current.lastError ? "error" : current.running ? "connecting" : "stopped",
+              healthState:
+                current.healthState === "logged-out" || current.healthState === "plugin-error"
+                  ? current.healthState
+                  : current.lastError
+                    ? current.healthState
+                    : current.running
+                      ? "connecting"
+                      : "stopped",
             });
             console.log(`[email-channel] imap disconnected account=${acct.accountId}`);
           },
           onError: (err) => {
-            this.markAccountError(accountId, err);
-            console.warn(`[email-channel] imap error account=${accountId}: ${err.message}`);
             this.opts.onMonitorError?.(err, accountId);
+          },
+          onState: (state) => {
+            if (!this.isCurrentGeneration(accountId, generation)) return;
+            this.applyMonitorState(accountId, state);
           },
         },
         this.opts.imapClientFactory,
@@ -349,10 +451,25 @@ export class EmailChannelRuntime {
           getCursor: () => readCursorFile(cursorPath),
           setCursor: (_id, cursor) => writeCursorFile(cursorPath, cursor),
         },
+        {
+          fingerprint: imapConfigFingerprint(account),
+          getFailureState: () => readFailureStateFile(failurePath),
+          setFailureState: (_id, state) => writeJsonAtomic(failurePath, state),
+          clearFailureState: () => removeFileIfPresent(failurePath),
+        },
+        this.opts.imapMonitorOptions,
       );
     }
 
-    this.accounts.set(accountId, { account, monitor, pipeline, transport, threadStore });
+    this.accounts.set(accountId, {
+      account,
+      monitor,
+      pipeline,
+      transport,
+      threadStore,
+      generation,
+      statusSink,
+    });
     if (monitor) {
       await monitor.start();
     } else {
@@ -362,16 +479,19 @@ export class EmailChannelRuntime {
         lastError: null,
       });
     }
+    statusSink?.(this.getAccountStatus(accountId));
   }
 
   private updateAccountStatus(
     accountId: string,
     patch: Partial<EmailAccountRuntimeStatus>,
   ): void {
-    this.accountStatus.set(accountId, {
+    const status = {
       ...(this.accountStatus.get(accountId) ?? stoppedStatus()),
       ...patch,
-    });
+    };
+    this.accountStatus.set(accountId, status);
+    this.accounts.get(accountId)?.statusSink?.({ ...status });
   }
 
   private markAccountError(accountId: string, err: unknown): void {
@@ -383,6 +503,29 @@ export class EmailChannelRuntime {
     });
   }
 
+  private applyMonitorState(accountId: string, state: ImapMonitorState): void {
+    const terminalHealth =
+      state.failureKind === "authentication" ? "logged-out" : "plugin-error";
+    this.updateAccountStatus(accountId, {
+      running: state.phase !== "failed",
+      connected: state.phase === "stable",
+      healthState:
+        state.phase === "failed"
+          ? terminalHealth
+          : state.phase === "stable"
+            ? "connected"
+            : state.phase,
+      lastError: state.lastError,
+      reconnectAttempts: state.failureCount,
+      nextRetryAt: state.nextRetryAt,
+      failureKind: state.failureKind,
+    });
+  }
+
+  private isCurrentGeneration(accountId: string, generation: number): boolean {
+    return this.accounts.get(accountId)?.generation === generation;
+  }
+
   private defaultThreadStorePath(accountId: string): string {
     const base = this.opts.stateDir ?? "./.state/email-channel";
     return `${base}/threads-${accountId}.json`;
@@ -391,6 +534,11 @@ export class EmailChannelRuntime {
   private defaultCursorPath(accountId: string): string {
     const base = this.opts.stateDir ?? "./.state/email-channel";
     return join(base, `imap-cursor-${accountId.replace(/[^a-zA-Z0-9._-]/g, "_")}.json`);
+  }
+
+  private defaultFailureStatePath(accountId: string): string {
+    const base = this.opts.stateDir ?? "./.state/email-channel";
+    return join(base, `imap-failure-${stateFileStem(accountId)}.json`);
   }
 }
 
@@ -414,8 +562,129 @@ async function writeCursorFile(
   path: string,
   cursor: { lastProcessedUid: number; uidValidity: number | null },
 ): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  await writeFile(tmp, JSON.stringify({ ...cursor, updatedAt: new Date().toISOString() }, null, 2), "utf-8");
-  await rename(tmp, path);
+  await writeJsonAtomic(path, { ...cursor, updatedAt: new Date().toISOString() });
+}
+
+async function readFailureStateFile(path: string): Promise<PersistedImapFailureState | null> {
+  try {
+    const parsed = JSON.parse(await readFile(path, "utf-8")) as Partial<PersistedImapFailureState>;
+    const failureCount = parsed.failureCount;
+    const maxFailures = parsed.maxFailures;
+    const retryState =
+      (parsed.retryPhase === "reconnecting" || parsed.retryPhase === "cooldown") &&
+      isFutureRetryTimestamp(parsed.nextRetryAt) &&
+      parsed.failedAt === null;
+    const failedState =
+      parsed.retryPhase === null &&
+      parsed.nextRetryAt === null &&
+      isSafeTimestamp(parsed.failedAt);
+    if (
+      parsed.version !== 1 ||
+      typeof parsed.fingerprint !== "string" ||
+      !/^[a-f0-9]{64}$/.test(parsed.fingerprint) ||
+      !isFailureKind(parsed.failureKind) ||
+      !isFailureStage(parsed.failureStage) ||
+      !Number.isSafeInteger(failureCount) ||
+      !Number.isSafeInteger(maxFailures) ||
+      (failureCount ?? 0) < 1 ||
+      (maxFailures ?? 0) < 1 ||
+      (maxFailures ?? 0) > 100 ||
+      (!retryState && !failedState)
+    ) {
+      throw new Error("invalid persisted IMAP retry state");
+    }
+    return {
+      version: 1,
+      fingerprint: parsed.fingerprint,
+      failureKind: parsed.failureKind,
+      failureStage: parsed.failureStage,
+      failureCount: failureCount!,
+      maxFailures: maxFailures!,
+      retryPhase: parsed.retryPhase ?? null,
+      nextRetryAt: parsed.nextRetryAt ?? null,
+      failedAt: parsed.failedAt ?? null,
+    };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
+  await queueStateFileOperation(path, () => writeJsonFileAtomically(path, value));
+}
+
+async function queueStateFileOperation(path: string, operation: () => Promise<void>): Promise<void> {
+  const previous = stateWriteQueues.get(path) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation);
+  stateWriteQueues.set(path, next);
+  try {
+    await next;
+  } finally {
+    if (stateWriteQueues.get(path) === next) stateWriteQueues.delete(path);
+  }
+}
+
+async function removeFileIfPresent(path: string): Promise<void> {
+  await queueStateFileOperation(path, async () => {
+    try {
+      await unlink(path);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    }
+  });
+}
+
+function stateFileStem(accountId: string): string {
+  const safe = accountId.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "account";
+  const hash = createHash("sha256").update(accountId).digest("hex").slice(0, 12);
+  return `${safe}-${hash}`;
+}
+
+function isFailureKind(value: unknown): value is PersistedImapFailureState["failureKind"] {
+  return (
+    value === "authentication" ||
+    value === "configuration" ||
+    value === "transient" ||
+    value === "unknown"
+  );
+}
+
+function isFailureStage(value: unknown): value is PersistedImapFailureState["failureStage"] {
+  return value === "connect" || value === "mailbox" || value === "watch";
+}
+
+function isSafeTimestamp(value: unknown): value is number {
+  return (
+    Number.isSafeInteger(value) &&
+    (value as number) >= 0 &&
+    (value as number) <= 8_640_000_000_000_000
+  );
+}
+
+function isFutureRetryTimestamp(value: unknown): value is number {
+  return (
+    isSafeTimestamp(value) &&
+    value <= Date.now() + MAX_IMAP_RETRY_DELAY_MS + 60_000
+  );
+}
+
+function imapConfigFingerprint(account: ResolvedEmailAccount): string {
+  const inbound = account.inbound;
+  if (inbound?.mode !== "imap") return "not-imap";
+  // Fingerprint only non-secret connection metadata and the SecretRef. A
+  // resolved password digest would become an offline password verifier if the
+  // breaker file were copied. Explicit save/reconnect clears the circuit.
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        host: inbound.imap.host.trim().toLowerCase(),
+        port: inbound.imap.port,
+        secure: inbound.imap.secure,
+        user: inbound.imap.user,
+        folder: inbound.imap.folder,
+        credentialRef: inbound.imap.pass,
+      }),
+    )
+    .digest("hex");
 }

@@ -11,6 +11,14 @@ import {
 } from "../src/inbound/imap-monitor.js";
 import type { ResolvedEmailAccount } from "../src/types.js";
 
+const fastRetryPolicy = {
+  transientDelaysMs: [1, 1],
+  unknownDelaysMs: [1, 1],
+  cooldownThresholdMs: 30 * 60_000,
+  jitterRatio: 0,
+  stableAfterMs: 50,
+} as const;
+
 /**
  * Tiny in-memory cursor hooks for tests. Mirrors the caller-owned
  * storage pattern the real host uses (a file), without the I/O.
@@ -207,12 +215,325 @@ describe("ImapMonitor (fake client, polling path)", () => {
       async () => {},
       { onError: (err) => errors.push(err.message) },
       factory,
+      {},
+      null,
+      { retryPolicy: fastRetryPolicy },
     );
     await monitor.start();
     await waitFor(() => attempts >= 2, 5000);
     await monitor.stop();
     expect(errors).toContain("boom");
     expect(attempts).toBeGreaterThanOrEqual(2);
+  });
+
+  it("opens the circuit immediately for a definite authentication failure", async () => {
+    const account = makeAccount();
+    let attempts = 0;
+    const authError = Object.assign(new Error("Command failed"), {
+      serverResponseCode: "AUTHENTICATIONFAILED",
+      authenticationFailed: true,
+    });
+    const terminalStates: string[] = [];
+    const monitor = new ImapMonitor(
+      account,
+      async () => {},
+      {
+        onState: (state) => terminalStates.push(`${state.phase}:${state.failureKind}`),
+      },
+      () => {
+        attempts += 1;
+        const fake = new FakeImapClient();
+        fake.connect = async () => {
+          throw authError;
+        };
+        return fake;
+      },
+      {},
+      null,
+      { retryPolicy: fastRetryPolicy },
+    );
+
+    await monitor.start();
+    await monitor.waitForCompletion();
+
+    expect(attempts).toBe(1);
+    expect(terminalStates).toEqual(["failed:authentication"]);
+  });
+
+  it("uses a bounded sequence for ambiguous failures and then stops", async () => {
+    const account = makeAccount();
+    let attempts = 0;
+    const states: string[] = [];
+    const monitor = new ImapMonitor(
+      account,
+      async () => {},
+      {
+        onState: (state) => states.push(`${state.phase}:${state.failureCount}`),
+      },
+      () => {
+        attempts += 1;
+        const fake = new FakeImapClient();
+        fake.connect = async () => {
+          throw new Error("Command failed");
+        };
+        return fake;
+      },
+      {},
+      null,
+      { retryPolicy: fastRetryPolicy },
+    );
+
+    await monitor.start();
+    await monitor.waitForCompletion();
+
+    expect(attempts).toBe(3);
+    expect(states).toEqual(["reconnecting:1", "reconnecting:2", "failed:3"]);
+  });
+
+  it("honors a persisted cooldown and keeps a persisted open circuit parked", async () => {
+    const account = makeAccount();
+    let attempts = 0;
+    const sleeps: number[] = [];
+    const phases: string[] = [];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let state = {
+      version: 1 as const,
+      fingerprint: "same",
+      failureKind: "transient" as const,
+      failureStage: "connect" as const,
+      failureCount: 2,
+      maxFailures: 10,
+      retryPhase: "cooldown" as const,
+      nextRetryAt: 1_500,
+      failedAt: null,
+    };
+    const monitor = new ImapMonitor(
+      account,
+      async () => {},
+      { onState: (next) => phases.push(next.phase) },
+      () => {
+        attempts += 1;
+        return new FakeImapClient();
+      },
+      {},
+      {
+        fingerprint: "same",
+        getFailureState: async () => state,
+        setFailureState: async (_id, next) => {
+          state = next as typeof state;
+        },
+      },
+      {
+        now: () => 1_000,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+        retryPolicy: fastRetryPolicy,
+      },
+    );
+
+    await monitor.start();
+    await waitFor(() => attempts === 1, 500);
+    await monitor.stop();
+    expect(sleeps[0]).toBe(500);
+    expect(phases[0]).toBe("cooldown");
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("phase=cooldown"),
+    );
+
+    attempts = 0;
+    state = { ...state, retryPhase: null, nextRetryAt: null, failedAt: 900 };
+    const parked = new ImapMonitor(
+      account,
+      async () => {},
+      {},
+      () => {
+        attempts += 1;
+        return new FakeImapClient();
+      },
+      {},
+      { fingerprint: "same", getFailureState: async () => state },
+      { now: () => 1_000, retryPolicy: fastRetryPolicy },
+    );
+    await parked.start();
+    await parked.waitForCompletion();
+    expect(attempts).toBe(0);
+    warn.mockRestore();
+  });
+
+  it("logs one safe structured cooldown transition without provider text", async () => {
+    const canary = "password=do-not-log\nINJECTED";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let stateCount = 0;
+    const policy = {
+      ...fastRetryPolicy,
+      transientDelaysMs: [30 * 60_000],
+      cooldownThresholdMs: 30 * 60_000,
+    } as const;
+    const monitor = new ImapMonitor(
+      makeAccount(),
+      async () => {},
+      { onState: () => { stateCount += 1; } },
+      () => {
+        const fake = new FakeImapClient();
+        fake.connect = async () => {
+          throw Object.assign(new Error(canary), { code: "CONNECT_TIMEOUT" });
+        };
+        return fake;
+      },
+      {},
+      null,
+      {
+        retryPolicy: policy,
+        now: () => 1_000,
+        sleep: async (_ms, signal) => {
+          await new Promise<void>((resolve) => {
+            if (signal?.aborted) resolve();
+            else signal?.addEventListener("abort", () => resolve(), { once: true });
+          });
+        },
+      },
+    );
+
+    await monitor.start();
+    await waitFor(() => stateCount === 1, 500);
+    await monitor.stop();
+
+    const transitionLogs = warn.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.includes("connection transition"));
+    expect(transitionLogs).toHaveLength(1);
+    expect(transitionLogs[0]).toContain("phase=cooldown");
+    expect(transitionLogs[0]).toContain("failures=1");
+    expect(transitionLogs[0]).toContain("budget=2");
+    expect(transitionLogs[0]).toContain("delayMs=1800000");
+    expect(transitionLogs[0]).toContain("nextRetryAt=1970-01-01T00:30:01.000Z");
+    expect(transitionLogs[0]).not.toContain(canary);
+    expect(transitionLogs[0]).not.toContain("do-not-log");
+    warn.mockRestore();
+  });
+
+  it("stops during a retry delay without making another connection", async () => {
+    let attempts = 0;
+    let delayStarted = false;
+    const monitor = new ImapMonitor(
+      makeAccount(),
+      async () => {},
+      {},
+      () => {
+        attempts += 1;
+        const fake = new FakeImapClient();
+        fake.connect = async () => {
+          throw Object.assign(new Error("timeout"), { code: "CONNECT_TIMEOUT" });
+        };
+        return fake;
+      },
+      {},
+      null,
+      {
+        retryPolicy: fastRetryPolicy,
+        sleep: async (_ms, signal) => {
+          delayStarted = true;
+          await new Promise<void>((resolve) => {
+            if (signal?.aborted) resolve();
+            else signal?.addEventListener("abort", () => resolve(), { once: true });
+          });
+        },
+      },
+    );
+
+    await monitor.start();
+    await waitFor(() => delayStarted, 500);
+    await monitor.stop();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(attempts).toBe(1);
+  });
+
+  it("clears durable failure state only after a stable connection", async () => {
+    let attempts = 0;
+    let cleared = 0;
+    let releaseWatch: (() => void) | undefined;
+    let state: { phase: string; failureCount: number } | null = null;
+    const clients: FakeImapClient[] = [];
+    const monitor = new ImapMonitor(
+      makeAccount({
+        mode: "imap",
+        imap: { ...makeAccount().inbound!.imap, useIdle: true },
+      }),
+      async () => {},
+      {
+        onState: (next) => {
+          state = { phase: next.phase, failureCount: next.failureCount };
+        },
+      },
+      () => {
+        attempts += 1;
+        const fake = new FakeImapClient();
+        if (attempts === 1) {
+          fake.connect = async () => {
+            throw Object.assign(new Error("timeout"), { code: "CONNECT_TIMEOUT" });
+          };
+        } else {
+          fake.idle = async () => {
+            await new Promise<void>((resolve) => { releaseWatch = resolve; });
+          };
+        }
+        clients.push(fake);
+        return fake;
+      },
+      {},
+      {
+        fingerprint: "same",
+        clearFailureState: async () => { cleared += 1; },
+      },
+      {
+        retryPolicy: { ...fastRetryPolicy, stableAfterMs: 5 },
+      },
+    );
+
+    await monitor.start();
+    await waitFor(() => state?.phase === "stable", 1000);
+    expect(cleared).toBe(1);
+    expect(state).toEqual({ phase: "stable", failureCount: 0 });
+    releaseWatch?.();
+    await monitor.stop();
+  });
+
+  it("clears persisted state when the connection fingerprint changes", async () => {
+    let cleared = 0;
+    let attempts = 0;
+    const saved = {
+      version: 1 as const,
+      fingerprint: "old",
+      failureKind: "authentication" as const,
+      failureStage: "connect" as const,
+      failureCount: 1,
+      maxFailures: 1,
+      retryPhase: null,
+      nextRetryAt: null,
+      failedAt: 900,
+    };
+    const monitor = new ImapMonitor(
+      makeAccount(),
+      async () => {},
+      {},
+      () => {
+        attempts += 1;
+        return new FakeImapClient();
+      },
+      {},
+      {
+        fingerprint: "new",
+        getFailureState: async () => saved,
+        clearFailureState: async () => { cleared += 1; },
+      },
+      { retryPolicy: fastRetryPolicy },
+    );
+
+    await monitor.start();
+    await waitFor(() => attempts === 1, 500);
+    await monitor.stop();
+    expect(cleared).toBe(1);
   });
 
   it("advances the persisted UID cursor after each delivered message", async () => {
@@ -499,6 +820,9 @@ describe("ImapMonitor (idle path — connection guards)", () => {
       async () => {},
       { onError: (err) => errors.push(err.message) },
       factory,
+      {},
+      null,
+      { retryPolicy: fastRetryPolicy },
     );
     await monitor.start();
     // Wait until the first client is sitting in IDLE.
@@ -524,7 +848,9 @@ describe("ImapMonitor (idle path — connection guards)", () => {
       return c;
     };
 
-    const monitor = new ImapMonitor(acct, async () => {}, {}, factory);
+    const monitor = new ImapMonitor(acct, async () => {}, {}, factory, {}, null, {
+      retryPolicy: fastRetryPolicy,
+    });
     await monitor.start();
     await waitFor(() => clients.length >= 1 && clients[0].idleResolver !== null, 1000);
 

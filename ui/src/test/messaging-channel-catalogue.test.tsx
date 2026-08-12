@@ -66,6 +66,87 @@ describe("Messaging channel catalogue", () => {
     expect(await screen.findByRole("button", { name: "Set up Email" })).toBeInTheDocument();
   });
 
+  it("does not show a running email retry or terminal failure as connected", async () => {
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        channelOrder: ["email"],
+        channelLabels: { email: "Email" },
+        channels: { email: { configured: true } },
+        channelAccounts: {
+          email: [
+            {
+              accountId: "cooling-down",
+              configured: true,
+              running: true,
+              connected: false,
+              healthState: "cooldown",
+              lastError: "IMAP connection failed",
+            },
+            {
+              accountId: "terminal",
+              configured: true,
+              running: true,
+              connected: false,
+              healthState: "plugin-error",
+            },
+          ],
+        },
+        channelDefaultAccountId: { email: "cooling-down" },
+      },
+    });
+
+    render(<Messaging />);
+
+    expect(await screen.findAllByText("Error")).toHaveLength(3);
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+    expect(screen.getByText("0 connected")).toBeInTheDocument();
+    expect(screen.getByText("IMAP connection failed")).toBeInTheDocument();
+  });
+
+  it("keeps explicit connections green and setup-state errors unconfigured", async () => {
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        channelOrder: ["email", "whatsapp"],
+        channelLabels: { email: "Email", whatsapp: "WhatsApp" },
+        channels: {
+          email: { configured: true },
+          whatsapp: { configured: true },
+        },
+        channelAccounts: {
+          email: [
+            {
+              accountId: "default",
+              configured: true,
+              running: true,
+              connected: true,
+              healthState: "cooldown",
+              lastError: "Previous connection failed",
+            },
+          ],
+          whatsapp: [
+            {
+              accountId: "default",
+              configured: true,
+              running: true,
+              connected: false,
+              lastError: "not linked",
+            },
+          ],
+        },
+        channelDefaultAccountId: { email: "default", whatsapp: "default" },
+      },
+    });
+
+    render(<Messaging />);
+
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
+    expect(screen.getByText("Not set up")).toBeInTheDocument();
+    expect(screen.getByText("1 connected")).toBeInTheDocument();
+    expect(screen.queryByText("Error")).not.toBeInTheDocument();
+  });
+
   it("surfaces a failed channel plugin instead of offering setup", async () => {
     state.request.mockResolvedValue({
       ok: true,

@@ -72,14 +72,31 @@ function isSetupStateMessage(msg: string | null | undefined): boolean {
   return !!msg && SETUP_STATE_RE.test(msg.trim());
 }
 
+const ERROR_HEALTH_STATES = new Set([
+  "auth-failed",
+  "cooldown",
+  "error",
+  "failed",
+  "logged-out",
+  "plugin-error",
+  "reconnecting",
+]);
+
+function isErrorHealthState(healthState: string | null | undefined): boolean {
+  return !!healthState && ERROR_HEALTH_STATES.has(healthState.trim().toLowerCase());
+}
+
 function bucketFor(account: ChannelAccount): Bucket {
-  const live = account.connected || account.running || account.linked;
-  if (live) return "connected";
+  // An explicit connection is authoritative even if the plugin still carries
+  // an older error. `running` alone only means the worker is alive: retry and
+  // cooldown workers must continue to show that the account needs attention.
+  if (account.connected) return "connected";
   // Plugin explicitly tells us it's not set up (e.g. WhatsApp "not linked").
   // This overrides `configured: true` -- the auth dir might exist on disk but
   // the channel itself says there's no usable session.
   if (isSetupStateMessage(account.lastError)) return "unconfigured";
-  if (account.lastError) return "error";
+  if (account.lastError || isErrorHealthState(account.healthState)) return "error";
+  if (account.running || account.linked) return "connected";
   if (account.configured) return "configured";
   return "unconfigured";
 }

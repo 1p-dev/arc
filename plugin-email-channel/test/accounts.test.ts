@@ -47,6 +47,17 @@ describe("resolveSecret", () => {
     );
   });
 
+  it("does not expose secret reference metadata in resolution errors", async () => {
+    const canary = "PRIVATE_EMAIL_SECRET_PATH";
+    await expect(
+      resolveSecret({ type: "file", path: `/missing/${canary}` }),
+    ).rejects.toMatchObject({
+      name: "SecretResolutionError",
+      source: "file",
+      message: expect.not.stringContaining(canary),
+    });
+  });
+
   it("resolves file refs and trims trailing newline", async () => {
     const dir = mkdtempSync(join(tmpdir(), "email-secret-"));
     const path = join(dir, "pass");

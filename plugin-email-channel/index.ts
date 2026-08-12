@@ -6,12 +6,7 @@
 // (e.g. wire the operator-inbox alert emitter).
 
 import { defineChannelPluginEntry } from "openclaw/plugin-sdk/core";
-import {
-  CHANNEL_ID,
-  emailChannelPlugin,
-  bootstrapEmailChannel,
-  shutdownEmailChannel,
-} from "./src/channel.js";
+import { CHANNEL_ID, emailChannelPlugin, setEmailChannelStateDirResolver } from "./src/channel.js";
 import { setEmailRuntime } from "./src/runtime.js";
 
 export default defineChannelPluginEntry({
@@ -20,23 +15,15 @@ export default defineChannelPluginEntry({
   description:
     "Email channel plugin — IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces routed to operator inbox.",
   plugin: emailChannelPlugin,
-  // setRuntime fires before registerFull and gives us the in-process
+  // setRuntime fires during registration and gives us the in-process
   // runtime helpers (channel.reply.dispatchReplyFromConfig,
   // channel.routing.resolveAgentRoute, config.loadConfig, etc.). We capture
   // it in a module-level container so the inbound dispatch path
   // (host-wiring.ts) can reach it when a fresh email lands.
   setRuntime: (runtime) => {
     setEmailRuntime(runtime);
+    setEmailChannelStateDirResolver(() => runtime.state.resolveStateDir());
     console.log("[email-channel] runtime captured");
-  },
-  registerFull: (api) => {
-    // Registration also runs in utility CLI processes. Declare a service here
-    // so IMAP starts only when the gateway starts long-lived plugin services.
-    api.registerService({
-      id: "email-channel-runtime",
-      start: (ctx) => bootstrapEmailChannel(ctx),
-      stop: () => shutdownEmailChannel(),
-    });
   },
 });
 
@@ -45,6 +32,7 @@ export {
   emailChannelPlugin,
   getEmailChannelRuntime,
   setEmailChannelBinding,
+  setEmailChannelStateDirResolver,
   shutdownEmailChannel,
   type EmailChannelBinding,
 } from "./src/channel.js";

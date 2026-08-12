@@ -2,7 +2,7 @@
 // emailChannelPlugin object has the mandatory ChannelPlugin shape and that
 // its config adapter works against a representative OpenClawConfig slice.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CHANNEL_ID,
   emailChannelPlugin,
@@ -10,7 +10,7 @@ import {
   setEmailChannelBinding,
   shutdownEmailChannel,
 } from "../src/channel.js";
-import { InMemoryAlertEmitter } from "../src/operator-alerts.js";
+import { EmailChannelRuntime } from "../src/host-wiring.js";
 
 const exampleCfg = {
   channels: {
@@ -55,6 +55,9 @@ describe("emailChannelPlugin — SDK shape", () => {
     expect(emailChannelPlugin.capabilities.threads).toBe(true);
     expect(emailChannelPlugin.config.listAccountIds).toBeInstanceOf(Function);
     expect(emailChannelPlugin.config.resolveAccount).toBeInstanceOf(Function);
+    expect(emailChannelPlugin.gateway?.startAccount).toBeInstanceOf(Function);
+    expect(emailChannelPlugin.gateway?.stopAccount).toBeInstanceOf(Function);
+    expect("lifecycle" in emailChannelPlugin).toBe(false);
   });
 
   it("config.listAccountIds reads the email slice from OpenClawConfig", () => {
@@ -233,13 +236,25 @@ describe("emailChannelPlugin — SDK shape", () => {
     const snapshot = await emailChannelPlugin.status!.buildAccountSnapshot!({
       account,
       cfg: exampleCfg as never,
+      runtime: {
+        accountId: "support",
+        running: true,
+        connected: false,
+        reconnectAttempts: 3,
+        restartPending: true,
+        healthState: "cooldown",
+        lastError: "IMAP connection timed out",
+      },
     });
     expect(snapshot).toMatchObject({
       accountId: "support",
       configured: true,
-      running: false,
-      healthState: "stopped",
-      lastError: null,
+      running: true,
+      connected: false,
+      reconnectAttempts: 3,
+      restartPending: true,
+      healthState: "cooldown",
+      lastError: "IMAP connection timed out",
     });
 
     expect(
@@ -261,60 +276,150 @@ describe("emailChannelPlugin — SDK shape", () => {
   });
 });
 
-describe("lifecycle.onAccountConfigChanged", () => {
+describe("gateway account lifecycle", () => {
   const originalEnv = process.env;
+  const makeContext = (abortSignal: AbortSignal, setStatus: ReturnType<typeof vi.fn>) => ({
+    cfg: exampleCfg,
+    accountId: "support",
+    account: emailChannelPlugin.config.resolveAccount(exampleCfg as never, "support"),
+    runtime: {},
+    abortSignal,
+    getStatus: () => ({ accountId: "support" }),
+    setStatus,
+  });
+
   afterEach(async () => {
+    vi.restoreAllMocks();
     await shutdownEmailChannel();
     setEmailChannelBinding({});
     process.env = originalEnv;
   });
 
-  it("returns early when the named account is missing from the config", async () => {
-    await emailChannelPlugin.lifecycle.onAccountConfigChanged({
-      prevCfg: {} as never,
-      nextCfg: { channels: { email: { accounts: {} } } } as never,
-      accountId: "support",
+  it("keeps the gateway task alive until abort and cleans up even without a stop hook", async () => {
+    process.env = { ...originalEnv, EMAIL_PASS: "pw" };
+    const controller = new AbortController();
+    const setStatus = vi.fn();
+    const start = vi
+      .spyOn(EmailChannelRuntime.prototype, "startAccount")
+      .mockImplementation(async (_accountId, statusSink) => {
+        statusSink?.({
+          running: true,
+          connected: false,
+          healthState: "connecting",
+          lastError: null,
+          lastConnectedAt: null,
+          lastInboundAt: null,
+          lastOutboundAt: null,
+        });
+      });
+    const wait = vi
+      .spyOn(EmailChannelRuntime.prototype, "waitForAccountCompletion")
+      .mockImplementation(
+        async (_accountId, signal) =>
+          await new Promise<void>((resolve) => {
+            if (signal?.aborted) {
+              resolve();
+              return;
+            }
+            signal?.addEventListener("abort", () => resolve(), { once: true });
+          }),
+      );
+    const stop = vi.spyOn(EmailChannelRuntime.prototype, "stopAccount").mockResolvedValue();
+    const ctx = makeContext(controller.signal, setStatus) as never;
+
+    let settled = false;
+    const task = emailChannelPlugin.gateway!.startAccount!(ctx).then(() => {
+      settled = true;
     });
-    // No runtime is created when there's nothing to bring up.
-    expect(getEmailChannelRuntime()).toBeNull();
+    await vi.waitFor(() => expect(wait).toHaveBeenCalledOnce());
+
+    expect(start).toHaveBeenCalledWith("support", expect.any(Function));
+    expect(settled).toBe(false);
+    expect(setStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: "support",
+        running: true,
+        healthState: "connecting",
+      }),
+    );
+
+    controller.abort();
+    await task;
+
+    expect(stop).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledWith("support");
+    expect(settled).toBe(true);
+    expect(getEmailChannelRuntime()).not.toBeNull();
   });
 
-  it("creates a runtime and starts the named account when it appears in the config", async () => {
+  it("explicit stop is idempotent after the aborted owner cleaned up", async () => {
     process.env = { ...originalEnv, EMAIL_PASS: "pw" };
-    setEmailChannelBinding({ alerts: new InMemoryAlertEmitter() });
+    const controller = new AbortController();
+    controller.abort();
+    const setStatus = vi.fn();
+    vi.spyOn(EmailChannelRuntime.prototype, "startAccount").mockResolvedValue();
+    vi.spyOn(EmailChannelRuntime.prototype, "waitForAccountCompletion").mockResolvedValue();
+    const stop = vi.spyOn(EmailChannelRuntime.prototype, "stopAccount").mockResolvedValue();
+    const ctx = makeContext(controller.signal, setStatus) as never;
 
-    await emailChannelPlugin.lifecycle.onAccountConfigChanged({
-      prevCfg: { channels: { email: { accounts: {} } } } as never,
-      nextCfg: exampleCfg as never,
-      accountId: "support",
-    });
+    await emailChannelPlugin.gateway!.startAccount!(ctx);
+    await emailChannelPlugin.gateway!.stopAccount!(ctx);
 
-    const runtime = getEmailChannelRuntime();
-    expect(runtime).not.toBeNull();
-    expect(runtime!.listAccountIds()).toEqual(["support"]);
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(setStatus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        accountId: "support",
+        running: false,
+        healthState: "stopped",
+      }),
+    );
   });
 
-  it("is idempotent across plugin-module re-evaluations (globalThis singleton)", async () => {
+  it("keeps terminal SMTP ownership until gateway abort, then cleans it up", async () => {
     process.env = { ...originalEnv, EMAIL_PASS: "pw" };
-    setEmailChannelBinding({ alerts: new InMemoryAlertEmitter() });
+    const controller = new AbortController();
+    const setStatus = vi.fn();
+    vi.spyOn(EmailChannelRuntime.prototype, "startAccount").mockImplementation(
+      async (_accountId, statusSink) => {
+        statusSink?.({
+          running: false,
+          connected: false,
+          healthState: "logged-out",
+          lastError: "IMAP authentication failed; update the account credentials.",
+          lastConnectedAt: null,
+          lastInboundAt: null,
+          lastOutboundAt: null,
+        });
+      },
+    );
+    vi.spyOn(EmailChannelRuntime.prototype, "waitForAccountCompletion").mockImplementation(
+      async (_accountId, signal) =>
+        await new Promise<void>((resolve) => {
+          if (signal?.aborted) resolve();
+          else signal?.addEventListener("abort", () => resolve(), { once: true });
+        }),
+    );
+    const stop = vi.spyOn(EmailChannelRuntime.prototype, "stopAccount").mockResolvedValue();
 
-    await emailChannelPlugin.lifecycle.onAccountConfigChanged({
-      prevCfg: { channels: { email: { accounts: {} } } } as never,
-      nextCfg: exampleCfg as never,
-      accountId: "support",
-    });
-    const first = getEmailChannelRuntime();
+    const task = emailChannelPlugin.gateway!.startAccount!(
+      makeContext(controller.signal, setStatus) as never,
+    );
 
-    await emailChannelPlugin.lifecycle.onAccountConfigChanged({
-      prevCfg: exampleCfg as never,
-      nextCfg: exampleCfg as never,
-      accountId: "support",
-    });
-    const second = getEmailChannelRuntime();
+    await vi.waitFor(() =>
+      expect(setStatus).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          accountId: "support",
+          running: false,
+          healthState: "logged-out",
+        }),
+      ),
+    );
 
-    // The runtime singleton lives on globalThis so the second call to
-    // ensureRuntime (and a hypothetical second plugin-module evaluation)
-    // reuses the same instance instead of allocating a new one.
-    expect(second).toBe(first);
+    expect(stop).not.toHaveBeenCalled();
+    expect(getEmailChannelRuntime()).not.toBeNull();
+
+    controller.abort();
+    await task;
+    expect(stop).toHaveBeenCalledOnce();
   });
 });

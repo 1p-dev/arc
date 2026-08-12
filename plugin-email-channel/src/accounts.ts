@@ -7,11 +7,14 @@ import type { EmailChannelConfig, ResolvedEmailAccount, SecretRef } from "./type
 const execFileAsync = promisify(execFile);
 
 export class SecretResolutionError extends Error {
-  constructor(ref: SecretRef, reason: string) {
-    const label =
-      ref.type === "env" ? `env:${ref.name}` : ref.type === "file" ? `file:${ref.path}` : `exec:${ref.cmd}`;
-    super(`failed to resolve SecretRef (${label}): ${reason}`);
+  readonly source: SecretRef["type"];
+
+  constructor(ref: SecretRef, _reason: string) {
+    // This error reaches channel status and gateway logs. Never include an
+    // environment name, file path, exec command, or provider output here.
+    super("Email credentials could not be resolved. Check the configured secret, then save the account to retry.");
     this.name = "SecretResolutionError";
+    this.source = ref.type;
   }
 }
 

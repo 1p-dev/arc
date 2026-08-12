@@ -551,7 +551,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
       knownIds.add(accountId);
     }
 
-    await Promise.all(
+    const stopHookFailures = await Promise.all(
       Array.from(knownIds.values()).map(async (id) => {
         const abort = store.aborts.get(id);
         const task = store.tasks.get(id);
@@ -560,18 +560,39 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
         }
         manuallyStopped.add(restartKey(channelId, id));
         abort?.abort();
+        let stopHookFailure: { error: unknown } | null = null;
         if (plugin?.gateway?.stopAccount) {
-          const account = plugin.config.resolveAccount(cfg, id);
-          await plugin.gateway.stopAccount({
-            cfg,
-            accountId: id,
-            account,
-            runtime: channelRuntimeEnvs[channelId],
-            abortSignal: abort?.signal ?? new AbortController().signal,
-            log: channelLogs[channelId],
-            getStatus: () => getRuntime(channelId, id),
-            setStatus: (next) => setRuntime(channelId, id, next),
-          });
+          let accountResolution:
+            | { ok: true; account: ReturnType<typeof plugin.config.resolveAccount> }
+            | { ok: false };
+          try {
+            accountResolution = { ok: true, account: plugin.config.resolveAccount(cfg, id) };
+          } catch (err) {
+            accountResolution = { ok: false };
+            // A config reload may have removed this account before shutdown.
+            // The aborted long-lived task is still awaited below, so its
+            // resources can settle even when no current account object exists.
+            channelLogs[channelId].warn?.(
+              `[${id}] account stop hook skipped: ${formatErrorMessage(err)}`,
+            );
+          }
+          if (accountResolution.ok) {
+            try {
+              const account = accountResolution.account;
+              await plugin.gateway.stopAccount({
+                cfg,
+                accountId: id,
+                account,
+                runtime: channelRuntimeEnvs[channelId],
+                abortSignal: abort?.signal ?? new AbortController().signal,
+                log: channelLogs[channelId],
+                getStatus: () => getRuntime(channelId, id),
+                setStatus: (next) => setRuntime(channelId, id, next),
+              });
+            } catch (error) {
+              stopHookFailure = { error };
+            }
+          }
         }
         try {
           await task;
@@ -586,8 +607,13 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
           restartPending: false,
           lastStopAt: Date.now(),
         });
+        return stopHookFailure;
       }),
     );
+    const stopHookFailure = stopHookFailures.find((failure) => failure != null);
+    if (stopHookFailure) {
+      throw stopHookFailure.error;
+    }
   };
 
   const startChannels = async () => {

@@ -1,8 +1,4 @@
-import type {
-  OpenClawPluginApi,
-  OpenClawPluginService,
-  PluginRuntime,
-} from "openclaw/plugin-sdk/core";
+import type { OpenClawPluginApi, PluginRuntime } from "openclaw/plugin-sdk/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import emailEntry from "../index.js";
 import { getEmailChannelRuntime, shutdownEmailChannel } from "../src/channel.js";
@@ -28,19 +24,20 @@ const configuredEmail = {
 };
 
 function createApi(config: unknown) {
-  const services: OpenClawPluginService[] = [];
   const registerChannel = vi.fn();
-  const registerService = vi.fn((service: OpenClawPluginService) => {
-    services.push(service);
-  });
+  const registerService = vi.fn();
+  const resolveStateDir = vi.fn(() => "/tmp/email-channel-test-state");
   const api = {
     registrationMode: "full",
-    runtime: { process: { isGateway: false } } as PluginRuntime,
+    runtime: {
+      process: { isGateway: false },
+      state: { resolveStateDir },
+    } as PluginRuntime,
     config,
     registerChannel,
     registerService,
   } as unknown as OpenClawPluginApi;
-  return { api, registerChannel, registerService, services };
+  return { api, registerChannel, registerService, resolveStateDir };
 }
 
 describe("email channel plugin entry", () => {
@@ -52,30 +49,26 @@ describe("email channel plugin entry", () => {
     await shutdownEmailChannel();
   });
 
-  it("declares configured email startup without opening IMAP during utility registration", () => {
+  it("registers the gateway-owned channel without opening IMAP or declaring a service", () => {
     const harness = createApi(configuredEmail);
 
     emailEntry.register(harness.api);
 
     expect(harness.registerChannel).toHaveBeenCalledOnce();
-    expect(harness.registerService).toHaveBeenCalledOnce();
-    expect(harness.services.map((service) => service.id)).toEqual(["email-channel-runtime"]);
+    expect(harness.registerService).not.toHaveBeenCalled();
+    expect(harness.resolveStateDir).not.toHaveBeenCalled();
     expect(getEmailChannelRuntime()).toBeNull();
   });
 
-  it("starts and stops through the gateway-managed service lifecycle", async () => {
-    const harness = createApi({ channels: { email: { accounts: {} } } });
+  it("registers account lifecycle hooks for the gateway channel manager", () => {
+    const harness = createApi(configuredEmail);
     emailEntry.register(harness.api);
 
-    const service = harness.services[0];
-    expect(service).toBeDefined();
-
-    const serviceContext = {
-      config: { channels: { email: { accounts: {} } } },
-    } as never;
-    await service?.start(serviceContext);
-    await service?.stop?.(serviceContext);
-
-    expect(getEmailChannelRuntime()).toBeNull();
+    const registration = harness.registerChannel.mock.calls[0]?.[0] as {
+      plugin?: { gateway?: { startAccount?: unknown; stopAccount?: unknown }; lifecycle?: unknown };
+    };
+    expect(registration.plugin?.gateway?.startAccount).toBeInstanceOf(Function);
+    expect(registration.plugin?.gateway?.stopAccount).toBeInstanceOf(Function);
+    expect(registration.plugin?.lifecycle).toBeUndefined();
   });
 });

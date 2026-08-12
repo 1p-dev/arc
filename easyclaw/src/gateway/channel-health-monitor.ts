@@ -18,6 +18,7 @@ const DEFAULT_MONITOR_STARTUP_GRACE_MS = 60_000;
 const DEFAULT_COOLDOWN_CYCLES = 2;
 const DEFAULT_MAX_RESTARTS_PER_HOUR = 10;
 const ONE_HOUR_MS = 60 * 60_000;
+const CHANNEL_OWNED_RECOVERY_STATES = new Set(["connecting", "reconnecting", "cooldown"]);
 
 /**
  * How long a connected channel can go without proven transport activity before
@@ -136,6 +137,18 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
           if (channelManager.isManuallyStopped(channelId as ChannelId, accountId)) {
             continue;
           }
+          const key = rKey(channelId, accountId);
+          // A running channel in one of these explicit states owns its retry
+          // schedule. Restarting it here would interrupt the adapter's backoff
+          // or cooldown and can increase pressure on the upstream provider.
+          if (
+            status.running === true &&
+            typeof status.healthState === "string" &&
+            CHANNEL_OWNED_RECOVERY_STATES.has(status.healthState.trim().toLowerCase())
+          ) {
+            terminalSkipLogged.delete(key);
+            continue;
+          }
           const healthPolicy: ChannelHealthPolicy = {
             channelId,
             now,
@@ -143,7 +156,6 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
             channelConnectGraceMs: timing.channelConnectGraceMs,
           };
           const health = evaluateChannelHealth(status, healthPolicy);
-          const key = rKey(channelId, accountId);
           if (health.healthy) {
             terminalSkipLogged.delete(key);
             continue;

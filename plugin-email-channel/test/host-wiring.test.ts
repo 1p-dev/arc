@@ -4,7 +4,7 @@
 // Asserts the SPEC contract: accepted messages dispatch, bounces never
 // dispatch (go to operator only), outbound threading works across sends.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -147,6 +147,8 @@ describe("EmailChannelRuntime — end-to-end", () => {
         alerts,
         transportFor: () => transport,
         threadStoreFor: () => new InMemoryThreadStore(),
+        imapClientFactory: () => new FakeImap(),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-outbound-")),
       });
       await rt.start();
 
@@ -180,8 +182,10 @@ describe("EmailChannelRuntime — end-to-end", () => {
         agentIdFor: () => "main",
         alerts: new InMemoryAlertEmitter(),
         dispatch,
+        imapClientFactory: () => new FakeImap(),
         transportFor: () => fakeTransport(),
         threadStoreFor: () => new InMemoryThreadStore(),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-ingest-")),
       });
       await rt.start();
 
@@ -211,6 +215,7 @@ describe("EmailChannelRuntime — end-to-end", () => {
         imapClientFactory: () => new FakeImap(),
         transportFor: () => fakeTransport(),
         threadStoreFor: () => new InMemoryThreadStore(),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-health-")),
       });
       await rt.start();
 
@@ -244,8 +249,10 @@ describe("EmailChannelRuntime — end-to-end", () => {
         dispatch: async (o) => {
           dispatched.push(o);
         },
+        imapClientFactory: () => new FakeImap(),
         transportFor: () => fakeTransport(),
         threadStoreFor: () => new InMemoryThreadStore(),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-bounce-")),
       });
       await rt.start();
 
@@ -347,6 +354,146 @@ describe("EmailChannelRuntime — end-to-end", () => {
       expect(attempts).toHaveLength(2);
       expect(attempts[1]).toBe(attempts[0]);
       expect(errors).toContain("dispatch unavailable");
+    });
+  });
+
+  it("stops inbound on permanent IMAP auth failure while outbound remains usable", async () => {
+    await withEnv("bad-pw", async () => {
+      const transport = fakeTransport();
+      let connectCalls = 0;
+      let rejectAuth = true;
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        transportFor: () => transport,
+        threadStoreFor: () => new InMemoryThreadStore(),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-auth-stop-")),
+        imapClientFactory: () => {
+          const fake = new FakeImap();
+          fake.connect = async () => {
+            connectCalls += 1;
+            if (rejectAuth) {
+              throw Object.assign(new Error("Command failed"), {
+                serverResponseCode: "AUTHENTICATIONFAILED",
+                authenticationFailed: true,
+              });
+            }
+          };
+          return fake;
+        },
+      });
+
+      await rt.startAccount("support");
+      await rt.waitForAccountCompletion("support");
+      expect(rt.getAccountStatus("support")).toMatchObject({
+        running: false,
+        connected: false,
+        healthState: "logged-out",
+        reconnectAttempts: 1,
+        failureKind: "authentication",
+      });
+      const inboundError = rt.getAccountStatus("support").lastError;
+      expect(connectCalls).toBe(1);
+
+      await expect(
+        rt.send("support", {
+          sessionKey: "auth-terminal-outbound",
+          to: [{ address: "customer@example.com" }],
+          subject: "Still sends",
+          body: "Outbound is independent.",
+        }),
+      ).resolves.toMatchObject({ messageId: expect.any(String) });
+      expect(transport.sent).toHaveLength(1);
+      expect(rt.getAccountStatus("support")).toMatchObject({
+        healthState: "logged-out",
+        lastError: inboundError,
+      });
+
+      rejectAuth = false;
+      await rt.startAccount("support");
+      await vi.waitFor(() =>
+        expect(rt.getAccountStatus("support")).toMatchObject({
+          running: true,
+          connected: true,
+          healthState: "connected",
+          reconnectAttempts: 0,
+        }),
+      );
+      expect(connectCalls).toBe(2);
+      await rt.stop();
+    });
+  });
+
+  it("publishes cooldown attempts and the next retry time", async () => {
+    await withEnv("pw", async () => {
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-cooldown-")),
+        imapClientFactory: () => {
+          const fake = new FakeImap();
+          fake.connect = async () => {
+            throw Object.assign(new Error("provider timeout"), { code: "CONNECT_TIMEOUT" });
+          };
+          return fake;
+        },
+        imapMonitorOptions: {
+          now: () => 1_000,
+          retryPolicy: {
+            transientDelaysMs: [30 * 60_000],
+            unknownDelaysMs: [60_000],
+            cooldownThresholdMs: 30 * 60_000,
+            jitterRatio: 0,
+            stableAfterMs: 5 * 60_000,
+          },
+        },
+      });
+
+      await rt.startAccount("support");
+      await vi.waitFor(() =>
+        expect(rt.getAccountStatus("support")).toMatchObject({
+          running: true,
+          connected: false,
+          healthState: "cooldown",
+          reconnectAttempts: 1,
+          nextRetryAt: 1_801_000,
+          failureKind: "transient",
+        }),
+      );
+      await rt.stop();
+    });
+  });
+
+  it("does not let a replaced monitor's late disconnect overwrite the new lifecycle", async () => {
+    await withEnv("pw", async () => {
+      const clients = [new FakeImap(), new FakeImap()];
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+        imapClientFactory: vi.fn(() => clients.shift() ?? new FakeImap()),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-generation-")),
+      });
+
+      await rt.startAccount("support");
+      await rt.startAccount("support");
+      const deadline = Date.now() + 500;
+      while (!rt.getAccountStatus("support").connected && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+
+      expect(rt.getAccountStatus("support")).toMatchObject({
+        running: true,
+        connected: true,
+        healthState: "connected",
+      });
+      await rt.stop();
     });
   });
 });

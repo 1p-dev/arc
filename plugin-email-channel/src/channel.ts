@@ -3,26 +3,26 @@
 // Wires the EmailChannelRuntime (host-wiring.ts) into the openclaw plugin
 // SDK surface. Leans on the minimal ChannelPlugin shape — only the four
 // mandatory fields (id, meta, capabilities, config) plus the ones we need
-// (outbound, lifecycle, reload). Everything else is left undefined so
+// (outbound, gateway, reload). Everything else is left undefined so
 // openclaw's defaults apply.
 //
-// The sub-adapter types (ChannelConfigAdapter, ChannelLifecycleAdapter,
+// The sub-adapter types (ChannelConfigAdapter, ChannelGatewayAdapter,
 // ChannelOutboundAdapter) are not re-exported from the public plugin-sdk
 // surface, so we let them be inferred from ChannelPlugin's indexed access
 // rather than importing them directly. `satisfies ChannelPlugin<...>` gives
 // us full checking at the top level.
 
 import type { ChannelPlugin } from "openclaw/plugin-sdk/core";
+import { join } from "node:path";
 import {
   listAccountIds as listEmailAccountIds,
   parseEmailChannelConfig,
   resolveDefaultAccountId,
 } from "./accounts.js";
-import { EmailChannelRuntime } from "./host-wiring.js";
+import { EmailChannelRuntime, type EmailAccountRuntimeStatus } from "./host-wiring.js";
 import { InMemoryAlertEmitter, type OperatorAlertEmitter } from "./operator-alerts.js";
 import type { AcceptedEmailDispatcher } from "./host-wiring.js";
 import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
-import { hasEmailRuntime } from "./runtime.js";
 import { emailOutbound } from "./outbound-adapter.js";
 import { canonicaliseSenders, checkAllowList } from "./security/sender-canonical.js";
 
@@ -37,13 +37,6 @@ type EmailAdmissionResult = {
   }>;
 };
 
-async function waitForRuntime(timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!hasEmailRuntime() && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
 export const CHANNEL_ID = "email" as const;
 
 type OpenClawConfigLike = { channels?: { email?: EmailChannelConfig } };
@@ -52,7 +45,14 @@ function readEmailConfig(cfg: unknown): EmailChannelConfig {
   const raw = (cfg as OpenClawConfigLike | null)?.channels?.email ?? { accounts: {} };
   // parseEmailChannelConfig normalises defaults via Zod prefault(); safe on
   // both live config and already-parsed objects.
-  return parseEmailChannelConfig(raw);
+  try {
+    return parseEmailChannelConfig(raw);
+  } catch (err) {
+    throw new Error(
+      "Email channel configuration is invalid. Check the account settings, then save again.",
+      { cause: err },
+    );
+  }
 }
 
 // Keep this as a named structural adapter while the standalone package's
@@ -156,13 +156,13 @@ export type EmailChannelBinding = {
 
 // Plugin-state singletons live on globalThis so they survive across the
 // multiple plugin-default-export evaluations EasyClaw performs per gateway
-// start (hooks ctx + gateway ctx + per-agent ctxs). Without this, each
-// evaluation re-runs bootstrap and spins up a duplicate IMAP monitor.
+// start (hooks ctx + gateway ctx + per-agent ctxs). The channel manager may
+// see any evaluation, so they must all share the same account runtime.
 // See engram/concepts/problems/openclaw-plugin-double-evaluation.md.
 type EmailGlobals = {
   runtimeSingleton: EmailChannelRuntime | null;
   hostBinding: EmailChannelBinding | null;
-  bootstrapDone: boolean;
+  resolveStateDir?: () => string;
 };
 
 const GKEY = "__openclawEmailChannelGlobals__";
@@ -173,7 +173,6 @@ function emailGlobals(): EmailGlobals {
     g[GKEY] = {
       runtimeSingleton: null,
       hostBinding: null,
-      bootstrapDone: false,
     };
   }
   return g[GKEY] as EmailGlobals;
@@ -181,6 +180,11 @@ function emailGlobals(): EmailGlobals {
 
 export function setEmailChannelBinding(binding: EmailChannelBinding): void {
   emailGlobals().hostBinding = binding;
+}
+
+/** Capture lazy access to the host state directory without replacing other bindings. */
+export function setEmailChannelStateDirResolver(resolveStateDir: () => string): void {
+  emailGlobals().resolveStateDir = resolveStateDir;
 }
 
 export function getEmailChannelRuntime(): EmailChannelRuntime | null {
@@ -195,14 +199,13 @@ export async function shutdownEmailChannel(): Promise<void> {
     }
   } finally {
     g.runtimeSingleton = null;
-    g.bootstrapDone = false;
   }
 }
 
 /**
- * Lazily construct the EmailChannelRuntime on first lifecycle hook fire,
- * or update its config on subsequent fires. The framework drives lifecycle
- * per account, so the runtime exists from the first account that lands.
+ * Lazily construct the EmailChannelRuntime on first gateway account start,
+ * or update its config on subsequent starts. The gateway channel manager is
+ * the sole owner of account lifecycle.
  */
 function ensureRuntime(parsed: EmailChannelConfig): EmailChannelRuntime {
   const g = emailGlobals();
@@ -212,10 +215,9 @@ function ensureRuntime(parsed: EmailChannelConfig): EmailChannelRuntime {
       agentIdFor: g.hostBinding?.agentIdFor ?? (() => "main"),
       alerts: g.hostBinding?.alerts ?? new InMemoryAlertEmitter(),
       dispatch: g.hostBinding?.dispatch,
-      stateDir: g.hostBinding?.stateDir,
-      onMonitorError: (err, accountId) => {
-        console.warn(`[email-channel] monitor error ${accountId}: ${err.message}`);
-      },
+      stateDir:
+        g.hostBinding?.stateDir ??
+        (g.resolveStateDir ? join(g.resolveStateDir(), "email-channel") : undefined),
     });
   } else {
     g.runtimeSingleton.updateChannelConfig(parsed);
@@ -223,66 +225,12 @@ function ensureRuntime(parsed: EmailChannelConfig): EmailChannelRuntime {
   return g.runtimeSingleton;
 }
 
-/**
- * Initial bootstrap from the plugin's gateway-managed service. The framework
- * doesn't auto-start monitors for external (non-bundled) channel plugins, so
- * the service reads the current config and starts every configured account.
- * Lifecycle hooks handle subsequent reloads.
- */
-export async function bootstrapEmailChannel(context: {
-  config: unknown;
-  logger?: { info?: (m: string) => void; warn?: (m: string) => void };
-}): Promise<void> {
-  // The plugin default export is evaluated multiple times per gateway start
-  // (hooks ctx + gateway ctx + per-agent ctxs). Bootstrap only once per
-  // process — `bootstrapDone` lives on
-  // `globalThis` (via `emailGlobals()`) so subsequent evaluations see the
-  // existing flag and skip. Without this, we spin up a duplicate IMAP
-  // monitor per evaluation.
-  //
-  // Bootstrap waits until setRuntime has fired so the inbound dispatch path
-  // (host-wiring.ts → dispatch.ts → runtime.channel.reply) has a real
-  // PluginRuntime to dispatch through. The plugin service context is NOT a
-  // PluginRuntime — only `setRuntime` receives the runtime. Without this
-  // wait, the first email accepted after boot logs "runtime dispatch failed"
-  // because the runtime container is still null.
-  const g = emailGlobals();
-  if (g.bootstrapDone) {
-    return;
-  }
-  g.bootstrapDone = true;
-  console.log("[email-channel] bootstrap: starting");
-  await waitForRuntime(5_000);
-  try {
-    const parsed = readEmailConfig(context.config);
-    const accountIds = Object.keys(parsed.accounts);
-    console.log(
-      `[email-channel] bootstrap: found ${accountIds.length} account(s): ${accountIds.join(",")}`,
-    );
-    if (accountIds.length === 0) {
-      console.log(
-        "[email-channel] bootstrap: no accounts configured at boot; waiting for config reload",
-      );
-      // Allow retry if someone later patches config in this process.
-      g.bootstrapDone = false;
-      return;
-    }
-    const rt = ensureRuntime(parsed);
-    for (const accountId of accountIds) {
-      try {
-        await rt.startAccount(accountId);
-        console.log(`[email-channel] account=${accountId} started at boot`);
-      } catch (err) {
-        console.warn(
-          `[email-channel] account=${accountId} boot start failed: ${(err as Error).message}`,
-        );
-      }
-    }
-    console.log(`[email-channel] bootstrap complete with ${accountIds.length} account(s)`);
-  } catch (err) {
-    console.warn(`[email-channel] bootstrap failed: ${(err as Error).message}`);
-    g.bootstrapDone = false; // let a retry happen if config gets fixed
-  }
+function publishRuntimeStatus(
+  accountId: string,
+  status: EmailAccountRuntimeStatus,
+  setStatus: (next: { accountId: string } & Partial<EmailAccountRuntimeStatus>) => void,
+): void {
+  setStatus({ accountId, ...status });
 }
 
 /** The ChannelPlugin registered with the openclaw host. */
@@ -366,22 +314,39 @@ export const emailChannelPlugin = {
   },
   security: emailSecurity,
   status: {
-    buildAccountSnapshot({ account }: { account: ResolvedEmailAccount }) {
+    buildAccountSnapshot({
+      account,
+      runtime,
+    }: {
+      account: ResolvedEmailAccount;
+      runtime?: {
+        accountId: string;
+        running?: boolean;
+        connected?: boolean;
+        healthState?: string;
+        lastError?: string | null;
+        lastConnectedAt?: number | null;
+        lastInboundAt?: number | null;
+        lastOutboundAt?: number | null;
+        [key: string]: unknown;
+      };
+    }) {
       const live = emailGlobals().runtimeSingleton?.getAccountStatus(account.accountId);
       const inboundConfigured = account.inbound?.mode === "imap";
       const outboundConfigured = !!(account.outbound?.smtp?.host && account.outbound?.from);
       return {
+        ...runtime,
         accountId: account.accountId,
         name: account.displayName || account.address,
         enabled: !!account.address,
         configured: inboundConfigured || outboundConfigured,
-        running: live?.running ?? false,
-        connected: live?.connected ?? false,
-        healthState: live?.healthState ?? "stopped",
-        lastError: live?.lastError ?? null,
-        lastConnectedAt: live?.lastConnectedAt ?? null,
-        lastInboundAt: live?.lastInboundAt ?? null,
-        lastOutboundAt: live?.lastOutboundAt ?? null,
+        running: live?.running ?? runtime?.running ?? false,
+        connected: live?.connected ?? runtime?.connected ?? false,
+        healthState: live?.healthState ?? runtime?.healthState ?? "stopped",
+        lastError: live ? live.lastError : (runtime?.lastError ?? null),
+        lastConnectedAt: live ? live.lastConnectedAt : (runtime?.lastConnectedAt ?? null),
+        lastInboundAt: live ? live.lastInboundAt : (runtime?.lastInboundAt ?? null),
+        lastOutboundAt: live ? live.lastOutboundAt : (runtime?.lastOutboundAt ?? null),
       };
     },
     collectStatusIssues(accounts) {
@@ -411,52 +376,52 @@ export const emailChannelPlugin = {
       hint: "an email address (name@example.com; comma-separate several), or a saved contact name",
     },
   },
-  lifecycle: {
-    // The framework calls onAccountConfigChanged once per configured
-    // account on initial boot (with prevCfg lacking the account) and
-    // again whenever the config reloads with a change to that account.
-    // We treat it as "(re)start this account's monitor + transport".
-    // No more singleton init in a fake startup hook -- the framework
-    // drives lifecycle, we react.
-    async onAccountConfigChanged({
-      nextCfg,
-      accountId,
-    }: {
-      prevCfg: unknown;
-      nextCfg: unknown;
-      accountId: string;
-      runtime?: unknown;
-    }) {
-      const parsed = readEmailConfig(nextCfg);
-      if (!parsed.accounts[accountId]) {
-        // Account was dropped in this reload -- defer to onAccountRemoved.
-        return;
-      }
-      const rt = ensureRuntime(parsed);
+  gateway: {
+    async startAccount(ctx) {
+      let rt: EmailChannelRuntime | null = null;
       try {
-        await rt.startAccount(accountId);
-        console.log(`[email-channel] account=${accountId} started`);
+        rt = ensureRuntime(readEmailConfig(ctx.cfg));
+        const publish = (status: EmailAccountRuntimeStatus) =>
+          publishRuntimeStatus(ctx.accountId, status, ctx.setStatus);
+        await rt.startAccount(ctx.accountId, publish);
+        await rt.waitForAccountCompletion(ctx.accountId, ctx.abortSignal);
+        if (ctx.abortSignal.aborted) {
+          // Config removal can make the gateway unable to resolve the account
+          // object needed for its stop hook. The long-lived owner therefore
+          // also cleans up its own aborted runtime. Terminal IMAP completion
+          // alone stays parked before this path, so outbound SMTP remains live
+          // until the gateway actually stops or removes the account.
+          await rt.stopAccount(ctx.accountId);
+        }
       } catch (err) {
-        console.warn(
-          `[email-channel] account=${accountId} start failed: ${(err as Error).message}`,
+        if (ctx.abortSignal.aborted) {
+          await rt?.stopAccount(ctx.accountId).catch(() => undefined);
+          return;
+        }
+        const safeError = new Error(
+          "Email account could not start. Check its configuration and credentials, then save or reconnect it.",
+          { cause: err },
         );
+        ctx.setStatus({
+          accountId: ctx.accountId,
+          running: false,
+          connected: false,
+          healthState: "plugin-error",
+          lastError: safeError.message,
+        });
+        throw safeError;
       }
     },
-    async onAccountRemoved({
-      accountId,
-    }: {
-      prevCfg: unknown;
-      accountId: string;
-      runtime?: unknown;
-    }) {
-      const g = emailGlobals();
-      if (!g.runtimeSingleton) return;
-      try {
-        await g.runtimeSingleton.stopAccount(accountId);
-        console.log(`[email-channel] account=${accountId} stopped (removed)`);
-      } catch (err) {
-        console.warn(`[email-channel] account=${accountId} stop failed: ${(err as Error).message}`);
-      }
+    async stopAccount(ctx) {
+      await emailGlobals().runtimeSingleton?.stopAccount(ctx.accountId);
+      ctx.setStatus({
+        accountId: ctx.accountId,
+        running: false,
+        connected: false,
+        restartPending: false,
+        healthState: "stopped",
+        lastStopAt: Date.now(),
+      });
     },
   },
   reload: {

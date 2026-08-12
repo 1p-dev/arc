@@ -386,6 +386,27 @@ describe("channel-health-monitor", () => {
     monitor.stop();
   });
 
+  it.each(["connecting", "reconnecting", "cooldown"])(
+    "does not interrupt a running channel-owned %s sequence",
+    async (healthState) => {
+      const now = Date.now();
+      const manager = createSnapshotManager({
+        email: {
+          default: {
+            running: true,
+            connected: false,
+            enabled: true,
+            configured: true,
+            healthState,
+            lastStartAt: now - 300_000,
+          },
+        },
+      });
+
+      await expectNoRestart(manager);
+    },
+  );
+
   it("skips restart when channel is busy with active runs", async () => {
     const now = Date.now();
     const manager = createSnapshotManager({

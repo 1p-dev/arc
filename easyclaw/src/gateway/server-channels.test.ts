@@ -45,6 +45,7 @@ function createTestPlugin(params?: {
   id?: ChannelId;
   account?: TestAccount;
   startAccount?: NonNullable<ChannelPlugin<TestAccount>["gateway"]>["startAccount"];
+  stopAccount?: NonNullable<ChannelPlugin<TestAccount>["gateway"]>["stopAccount"];
   includeDescribeAccount?: boolean;
   resolveAccount?: ChannelPlugin<TestAccount>["config"]["resolveAccount"];
   isConfigured?: ChannelPlugin<TestAccount>["config"]["isConfigured"];
@@ -69,6 +70,9 @@ function createTestPlugin(params?: {
   const gateway: NonNullable<ChannelPlugin<TestAccount>["gateway"]> = {};
   if (params?.startAccount) {
     gateway.startAccount = params.startAccount;
+  }
+  if (params?.stopAccount) {
+    gateway.stopAccount = params.stopAccount;
   }
   return {
     id,
@@ -338,6 +342,108 @@ describe("server-channels auto restart", () => {
     await Promise.all([startTask, stopTask]);
 
     expect(startAccount).not.toHaveBeenCalled();
+  });
+
+  it("still settles an aborted account task when config removal makes resolution fail", async () => {
+    const abortObserved = createDeferred();
+    const finishCleanup = createDeferred();
+    let removed = false;
+    let capturedSignal: AbortSignal | undefined;
+    let taskSettled = false;
+    const startAccount = vi.fn(async (ctx) => {
+      capturedSignal = ctx.abortSignal;
+      await new Promise<void>((resolve) => {
+        ctx.abortSignal.addEventListener("abort", resolve, { once: true });
+      });
+      abortObserved.resolve();
+      await finishCleanup.promise;
+      taskSettled = true;
+    });
+    const stopAccount = vi.fn(async () => {});
+    installTestRegistry(
+      createTestPlugin({
+        accountIds: ["removed-account"],
+        startAccount,
+        stopAccount,
+        resolveAccount: () => {
+          if (removed) throw new Error("account removed from config");
+          return { enabled: true, configured: true };
+        },
+      }),
+    );
+    const manager = createManager();
+
+    await manager.startChannels();
+    removed = true;
+    const stopTask = manager.stopChannel("discord");
+    await abortObserved.promise;
+
+    let stopSettled = false;
+    void stopTask.then(() => {
+      stopSettled = true;
+    });
+    await Promise.resolve();
+
+    expect(stopSettled).toBe(false);
+    expect(taskSettled).toBe(false);
+
+    finishCleanup.resolve();
+    await expect(stopTask).resolves.toBeUndefined();
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(taskSettled).toBe(true);
+    expect(stopAccount).not.toHaveBeenCalled();
+    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.["removed-account"]).toMatchObject(
+      { running: false, restartPending: false },
+    );
+  });
+
+  it("settles and cleans up an aborted account task before propagating a stop hook failure", async () => {
+    const abortObserved = createDeferred();
+    const finishCleanup = createDeferred();
+    const stopFailure = new Error("stop hook failed");
+    let taskSettled = false;
+    const startAccount = vi.fn(async (ctx) => {
+      await new Promise<void>((resolve) => {
+        ctx.abortSignal.addEventListener("abort", resolve, { once: true });
+      });
+      abortObserved.resolve();
+      await finishCleanup.promise;
+      taskSettled = true;
+    });
+    const stopAccount = vi.fn(async () => {
+      throw stopFailure;
+    });
+    installTestRegistry(createTestPlugin({ startAccount, stopAccount }));
+    const manager = createManager();
+
+    await manager.startChannels();
+    const stopTask = manager.stopChannel("discord");
+    await abortObserved.promise;
+
+    let stopOutcome: "pending" | "resolved" | "rejected" = "pending";
+    void stopTask.then(
+      () => {
+        stopOutcome = "resolved";
+      },
+      () => {
+        stopOutcome = "rejected";
+      },
+    );
+    await Promise.resolve();
+
+    expect(stopAccount).toHaveBeenCalledOnce();
+    expect(stopOutcome).toBe("pending");
+    expect(taskSettled).toBe(false);
+
+    finishCleanup.resolve();
+    await expect(stopTask).rejects.toBe(stopFailure);
+
+    expect(stopOutcome).toBe("rejected");
+    expect(taskSettled).toBe(true);
+    expect(
+      manager.getRuntimeSnapshot().channelAccounts.discord?.[DEFAULT_ACCOUNT_ID],
+    ).toMatchObject({ running: false, restartPending: false });
   });
 
   it("does not resolve channelRuntime until a channel starts", async () => {
