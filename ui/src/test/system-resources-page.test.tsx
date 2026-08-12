@@ -212,7 +212,7 @@ describe("SystemResources page", () => {
       expect(section).not.toHaveClass("rounded-lg", "bg-card", "border", "shadow-sm", "p-5");
     }
     expect(screen.getByRole("heading", { name: "Browser processes" })).toBeInTheDocument();
-    expect(screen.getByText("Agent connections")).toBeInTheDocument();
+    expect(screen.getByText("Agent browser use")).toBeInTheDocument();
     expect(screen.getByText(/Recent high peak at 86%/)).toBeInTheDocument();
     expect(screen.getByText("research")).toBeInTheDocument();
     expect(screen.getByText("512.0 MB")).toBeInTheDocument();
@@ -258,7 +258,7 @@ describe("SystemResources page", () => {
     expect(screen.getByText(/Managed-browser diagnostics are unavailable/)).toBeInTheDocument();
   });
 
-  it("shows a native managed browser as running without an agent connection", () => {
+  it("shows active direct-CDP agent use without calling it a warm session", () => {
     state.data = {
       ...resourcesState(),
       browser: {
@@ -271,8 +271,8 @@ describe("SystemResources page", () => {
             tabCount: 3,
             processCount: null,
             state: "running",
-            connectionCount: 0,
-            activeCalls: 0,
+            connectionCount: 1,
+            activeCalls: 1,
             idleMs: null,
           },
         ],
@@ -289,13 +289,129 @@ describe("SystemResources page", () => {
 
     expect(screen.getByText("Managed Chrome")).toBeInTheDocument();
     expect(screen.getByText("Running")).toBeInTheDocument();
-    expect(screen.getByText("0 warm · 0 in use")).toBeInTheDocument();
+    expect(screen.getByText("Agent browser use")).toBeInTheDocument();
+    expect(screen.getByText("1 active now")).toBeInTheDocument();
     const profileRow = screen.getByText("easy").closest("tr");
     expect(profileRow).toBeTruthy();
     expect(within(profileRow!).getByText("3 tabs")).toBeInTheDocument();
-    expect(within(profileRow!).getByText("Not attached")).toBeInTheDocument();
+    expect(within(profileRow!).getByText("Active now")).toBeInTheDocument();
     expect(within(profileRow!).getByText("Not measured")).toBeInTheDocument();
+    expect(within(profileRow!).queryByText("1 warm")).not.toBeInTheDocument();
     expect(screen.getByText("running · 3 tabs · processes not measured")).toBeInTheDocument();
+  });
+
+  it("shows an idle live direct-CDP transport as attached", () => {
+    state.data = {
+      ...resourcesState(),
+      browser: {
+        sessions: [],
+        recentReleases: [],
+        profiles: [
+          {
+            profile: "easy",
+            transport: "cdp",
+            tabCount: 3,
+            processCount: 9,
+            state: "running",
+            connectionCount: 1,
+            activeCalls: 0,
+            idleMs: 20_000,
+          },
+        ],
+        processes: {
+          available: true,
+          count: 9,
+          privateBytes: 180 * 1024 ** 2,
+          measuredCount: 9,
+        },
+      },
+    };
+
+    renderPage("/manage/system#browser-processes");
+
+    expect(screen.getByText("1 attached")).toBeInTheDocument();
+    const profileRow = screen.getByText("easy").closest("tr");
+    expect(profileRow).toBeTruthy();
+    expect(within(profileRow!).getByText("Agent attached")).toBeInTheDocument();
+  });
+
+  it("does not count a viewer-only direct-CDP browser as agent use", () => {
+    state.data = {
+      ...resourcesState(),
+      browser: {
+        sessions: [],
+        recentReleases: [],
+        profiles: [
+          {
+            profile: "easy",
+            transport: "cdp",
+            tabCount: 3,
+            processCount: 9,
+            state: "running",
+            connectionCount: 0,
+            activeCalls: 0,
+            idleMs: null,
+          },
+        ],
+        processes: {
+          available: true,
+          count: 9,
+          privateBytes: 180 * 1024 ** 2,
+          measuredCount: 9,
+        },
+      },
+    };
+
+    renderPage("/manage/system#browser-processes");
+
+    expect(screen.getByText("No agent activity")).toBeInTheDocument();
+    const profileRow = screen.getByText("easy").closest("tr");
+    expect(profileRow).toBeTruthy();
+    expect(within(profileRow!).getByText("No agent attached")).toBeInTheDocument();
+    expect(screen.getByText(/opening a viewer alone does not count/i)).toBeInTheDocument();
+  });
+
+  it("keeps idle Chrome-MCP sessions distinct as warm", () => {
+    state.data = {
+      ...resourcesState(),
+      browser: {
+        sessions: [
+          {
+            profile: "research",
+            transportPid: 202,
+            ageMs: 600_000,
+            idleMs: 90_000,
+            ready: true,
+            activeCalls: 0,
+            owned: true,
+          },
+        ],
+        recentReleases: [],
+        profiles: [
+          {
+            profile: "research",
+            transport: "chrome-mcp",
+            tabCount: null,
+            processCount: 5,
+            state: "running",
+            connectionCount: 1,
+            activeCalls: 0,
+            idleMs: 90_000,
+          },
+        ],
+        processes: {
+          available: true,
+          count: 5,
+          privateBytes: 140 * 1024 ** 2,
+          measuredCount: 5,
+        },
+      },
+    };
+
+    renderPage("/manage/system#browser-processes");
+
+    expect(screen.getAllByText("1 warm")).toHaveLength(2);
+    expect(screen.queryByText(/attached/)).not.toBeInTheDocument();
   });
 
   it("does not call unmatched owned browser processes a running profile", () => {

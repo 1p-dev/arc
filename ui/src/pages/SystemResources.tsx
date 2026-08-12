@@ -284,6 +284,25 @@ function browserProcessLabel(count: number): string {
   return `${count} ${count === 1 ? "process" : "processes"}`;
 }
 
+function browserProfileAgentUseLabel(
+  profile: NonNullable<BrowserResourceStatus["profiles"]>[number],
+): string {
+  if (profile.activeCalls > 0) {
+    return profile.transport === "cdp"
+      ? profile.activeCalls === 1
+        ? "Active now"
+        : `${profile.activeCalls} active now`
+      : `${profile.activeCalls} in use`;
+  }
+  if (profile.transport === "cdp") {
+    return profile.connectionCount > 0 ? "Agent attached" : "No agent attached";
+  }
+  if (profile.connectionCount === 0) {
+    return "No warm session";
+  }
+  return profile.connectionCount === 1 ? "1 warm" : `${profile.connectionCount} warm`;
+}
+
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
@@ -301,7 +320,7 @@ const SYSTEM_ASSIST_DEF = defineAssist({
   summary:
     "The Resources page: the machine's live resource monitor. Memory used against the machine's limit, " +
     "CPU, a pressure state (ok / elevated / high / critical), history graphs with pressure and restart " +
-    "markers, managed Chrome runtime and tab state, agent connections and the ownership-proved browser " +
+    "markers, managed Chrome runtime and tab state, agent use and the ownership-proved browser " +
     "process footprint, the processes using the most memory, Easy's own runtime split, protected command memory, " +
     "and disk usage with grower attribution. The header gauge links straight to each detailed section.",
   context:
@@ -419,14 +438,35 @@ export default function SystemResources() {
   const externalBrowserSessions = browser?.sessions.length
     ? browser.sessions.length - managedBrowserSessions.length
     : 0;
-  const activeBrowserSessions = (browser?.sessions ?? []).filter(
-    (session) => session.ready && session.activeCalls > 0,
-  ).length;
-  const warmBrowserSessions = (browser?.sessions ?? []).filter(
+  const warmBrowserSessions = managedBrowserSessions.filter(
     (session) => session.ready && session.activeCalls === 0,
   ).length;
-  const startingBrowserSessions = (browser?.sessions ?? []).filter((session) => !session.ready).length;
+  const startingBrowserSessions = managedBrowserSessions.filter((session) => !session.ready).length;
   const browserProfiles = browser?.profiles ?? [];
+  const attachedDirectBrowserCount = browserProfiles
+    .filter((profile) => profile.transport === "cdp" && profile.activeCalls === 0)
+    .reduce((total, profile) => total + profile.connectionCount, 0);
+  const activeDirectBrowserCallCount = browserProfiles
+    .filter((profile) => profile.transport === "cdp")
+    .reduce((total, profile) => total + profile.activeCalls, 0);
+  const activeChromeMcpCallCount =
+    browserProfiles.length > 0
+      ? browserProfiles
+          .filter((profile) => profile.transport === "chrome-mcp")
+          .reduce((total, profile) => total + profile.activeCalls, 0)
+      : managedBrowserSessions.reduce((total, session) => total + session.activeCalls, 0);
+  const agentBrowserUseLabel =
+    [
+      attachedDirectBrowserCount > 0 ? `${attachedDirectBrowserCount} attached` : null,
+      warmBrowserSessions > 0 ? `${warmBrowserSessions} warm` : null,
+      activeDirectBrowserCallCount > 0
+        ? `${activeDirectBrowserCallCount} active now`
+        : null,
+      activeChromeMcpCallCount > 0 ? `${activeChromeMcpCallCount} in use` : null,
+      startingBrowserSessions > 0 ? `${startingBrowserSessions} starting` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "No agent activity";
   const managedBrowserTabCount =
     browserProfiles.length > 0 &&
     browserProfiles.every(
@@ -991,8 +1031,9 @@ export default function SystemResources() {
               <h2 id="browser-processes-heading" className="text-sm font-semibold text-foreground">Browser processes</h2>
               <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">
                 Chrome can remain open between agent actions and splits one managed profile across
-                several processes. Easy counts only processes whose managed-profile ownership it can
-                prove. Private memory excludes shared browser mappings.
+                several processes. Agent use shows a live automation attachment or work happening
+                now; opening a viewer alone does not count. Easy counts only processes whose
+                managed-profile ownership it can prove. Private memory excludes shared browser mappings.
               </p>
             </div>
             <StatusPill
@@ -1023,11 +1064,10 @@ export default function SystemResources() {
                 </div>
                 <div className="rounded-lg bg-muted/45 px-3 py-2.5">
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Agent connections
+                    Agent browser use
                   </div>
                   <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
-                    {warmBrowserSessions} warm · {activeBrowserSessions} in use
-                    {startingBrowserSessions > 0 ? ` · ${startingBrowserSessions} starting` : ""}
+                    {agentBrowserUseLabel}
                   </div>
                 </div>
                 <div className="rounded-lg bg-muted/45 px-3 py-2.5">
@@ -1065,7 +1105,7 @@ export default function SystemResources() {
                         <th className="pb-3 text-left font-medium">Profile</th>
                         <th className="pb-3 text-left font-medium">State</th>
                         <th className="pb-3 text-left font-medium">Tabs</th>
-                        <th className="pb-3 text-left font-medium">Connection</th>
+                        <th className="pb-3 text-left font-medium">Agent use</th>
                         <th className="pb-3 text-right font-medium">Idle</th>
                         <th className="pb-3 text-right font-medium">Processes</th>
                       </tr>
@@ -1091,13 +1131,7 @@ export default function SystemResources() {
                               : "Not measured"}
                           </td>
                           <td className="py-2 text-sm text-muted-foreground">
-                            {profile.connectionCount === 0
-                              ? "Not attached"
-                              : profile.activeCalls > 0
-                                ? `${profile.activeCalls} in use`
-                                : profile.connectionCount === 1
-                                  ? "1 warm"
-                                  : `${profile.connectionCount} warm`}
+                            {browserProfileAgentUseLabel(profile)}
                           </td>
                           <td className="py-2 text-right text-sm tabular-nums text-muted-foreground">
                             {profile.idleMs === null ? "—" : formatElapsed(profile.idleMs)}

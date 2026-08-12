@@ -213,6 +213,7 @@ vi.mock("./common.js", async () => {
   };
 });
 
+import { isAgentBrowserExecution } from "../../browser/agent-activity.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
 import { CONFIG_DIR } from "../../utils.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
@@ -331,8 +332,29 @@ async function runSnapshotToolCall(params: {
 describe("browser tool managed profiles", () => {
   registerBrowserToolAfterEachReset();
 
+  it("establishes agent browser execution only for a session-owned tool", async () => {
+    const observed: boolean[] = [];
+    browserClientMocks.browserStatus.mockImplementation(async () => {
+      observed.push(isAgentBrowserExecution());
+      return {
+        ok: true,
+        running: true,
+        pid: 1,
+        cdpPort: 18792,
+        cdpUrl: "http://127.0.0.1:18792",
+      };
+    });
+
+    await createBrowserTool({ agentSessionKey: "agent:main:session" }).execute?.("call-1", {
+      action: "status",
+    });
+    await createBrowserTool().execute?.("call-2", { action: "status" });
+
+    expect(observed).toEqual([true, false]);
+  });
+
   it("states the complete model-facing handoff and preview sequence", () => {
-    const description = String(createBrowserTool().description);
+    const description = createBrowserTool().description;
 
     expect(description).toContain("load the browser-login skill before calling start_login");
     expect(description).toContain('tools_load({ tools: ["preview_url"] })');

@@ -10,6 +10,11 @@ import type {
 import { chromium } from "playwright-core";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
+import {
+  getActiveBrowserAgentProfile,
+  markBrowserAgentConnectionAttached,
+  markBrowserAgentConnectionDetached,
+} from "./agent-activity.js";
 import { withNoProxyForCdpUrl } from "./cdp-proxy-bypass.js";
 import {
   appendCdpPath,
@@ -384,6 +389,7 @@ async function ensureVisualBrowserAutomationAttached(connected: ConnectedBrowser
 
 async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
   const normalized = normalizeCdpUrl(cdpUrl);
+  const agentProfile = getActiveBrowserAgentProfile(normalized);
   const cached = cachedByCdpUrl.get(normalized);
   if (cached) {
     if (getVisualBrowserBackendForCdpUrl(normalized) && !cached.noDefaults) {
@@ -391,15 +397,23 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
       if (cached.onDisconnected && typeof cached.browser.off === "function") {
         cached.browser.off("disconnected", cached.onDisconnected);
       }
+      markBrowserAgentConnectionDetached(normalized);
       await cached.browser.close().catch(() => {});
       return await connectBrowser(normalized);
     }
     await ensureVisualBrowserAutomationAttached(cached);
+    if (agentProfile) {
+      markBrowserAgentConnectionAttached(agentProfile, normalized);
+    }
     return cached;
   }
   const connecting = connectingByCdpUrl.get(normalized);
   if (connecting) {
-    return await connecting;
+    const connected = await connecting;
+    if (agentProfile) {
+      markBrowserAgentConnectionAttached(agentProfile, normalized);
+    }
+    return connected;
   }
 
   const connectWithRetry = async (): Promise<ConnectedBrowser> => {
@@ -420,6 +434,7 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
           if (current?.browser === browser) {
             cachedByCdpUrl.delete(normalized);
           }
+          markBrowserAgentConnectionDetached(normalized);
         };
         const connected: ConnectedBrowser = {
           browser,
@@ -434,6 +449,9 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
           throw error;
         }
         cachedByCdpUrl.set(normalized, connected);
+        if (agentProfile) {
+          markBrowserAgentConnectionAttached(agentProfile, normalized);
+        }
         browser.on("disconnected", onDisconnected);
         observeBrowser(browser);
         return connected;
@@ -648,6 +666,7 @@ export async function closePlaywrightBrowserConnection(opts?: { cdpUrl?: string 
     if (cur.onDisconnected && typeof cur.browser.off === "function") {
       cur.browser.off("disconnected", cur.onDisconnected);
     }
+    markBrowserAgentConnectionDetached(normalized);
     await cur.browser.close().catch(() => {});
     return;
   }
@@ -659,6 +678,7 @@ export async function closePlaywrightBrowserConnection(opts?: { cdpUrl?: string 
     if (cur.onDisconnected && typeof cur.browser.off === "function") {
       cur.browser.off("disconnected", cur.onDisconnected);
     }
+    markBrowserAgentConnectionDetached(cur.cdpUrl);
     await cur.browser.close().catch(() => {});
   }
 }
@@ -771,6 +791,7 @@ export async function forceDisconnectPlaywrightForTarget(opts: {
     return;
   }
   cachedByCdpUrl.delete(normalized);
+  markBrowserAgentConnectionDetached(normalized);
   // Also clear the per-url in-flight connect so the next call does a fresh connectOverCDP
   // rather than awaiting a stale promise.
   connectingByCdpUrl.delete(normalized);

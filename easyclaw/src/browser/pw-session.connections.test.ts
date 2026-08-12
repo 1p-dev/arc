@@ -1,5 +1,11 @@
 import { chromium } from "playwright-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  __testing as agentActivityTesting,
+  getBrowserAgentActivity,
+  withAgentBrowserExecution,
+  withBrowserAgentCall,
+} from "./agent-activity.js";
 import * as chromeModule from "./chrome.js";
 import {
   closePlaywrightBrowserConnection,
@@ -17,6 +23,7 @@ const getChromeWebSocketUrlSpy = vi.spyOn(chromeModule, "getChromeWebSocketUrl")
 type BrowserMockBundle = {
   browser: import("playwright-core").Browser;
   browserClose: ReturnType<typeof vi.fn>;
+  browserOn: ReturnType<typeof vi.fn>;
   browserSessionDetach: ReturnType<typeof vi.fn>;
   browserSessionSend: ReturnType<typeof vi.fn>;
 };
@@ -24,6 +31,7 @@ type BrowserMockBundle = {
 function makeBrowser(targetId: string, url: string): BrowserMockBundle {
   let context: import("playwright-core").BrowserContext;
   const browserClose = vi.fn(async () => {});
+  const browserOn = vi.fn();
   const browserSessionDetach = vi.fn(async () => {});
   const browserSessionSend = vi.fn(async () => ({}));
   const page = {
@@ -46,7 +54,7 @@ function makeBrowser(targetId: string, url: string): BrowserMockBundle {
 
   const browser = {
     contexts: () => [context],
-    on: vi.fn(),
+    on: browserOn,
     off: vi.fn(),
     close: browserClose,
     newBrowserCDPSession: vi.fn(async () => ({
@@ -55,7 +63,7 @@ function makeBrowser(targetId: string, url: string): BrowserMockBundle {
     })),
   } as unknown as import("playwright-core").Browser;
 
-  return { browser, browserClose, browserSessionDetach, browserSessionSend };
+  return { browser, browserClose, browserOn, browserSessionDetach, browserSessionSend };
 }
 
 afterEach(async () => {
@@ -63,9 +71,40 @@ afterEach(async () => {
   getChromeWebSocketUrlSpy.mockReset();
   await closePlaywrightBrowserConnection().catch(() => {});
   resetVisualBrowserBackendsForTest();
+  agentActivityTesting.reset();
 });
 
 describe("pw-session connection scoping", () => {
+  it("attributes a cached probe transport only when an agent route later reuses it", async () => {
+    const browser = makeBrowser("A", "https://a.example");
+    connectOverCdpSpy.mockResolvedValue(browser.browser);
+    getChromeWebSocketUrlSpy.mockResolvedValue(null);
+
+    await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
+    expect(getBrowserAgentActivity("easy").connectionCount).toBe(0);
+
+    await withAgentBrowserExecution("agent:main:session", async () => {
+      await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
+      expect(getBrowserAgentActivity("easy").connectionCount).toBe(0);
+
+      await withBrowserAgentCall("easy", "http://127.0.0.1:9222", async () => {
+        await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
+        expect(getBrowserAgentActivity("easy")).toEqual({
+          connectionCount: 1,
+          activeCalls: 1,
+        });
+      });
+    });
+    expect(connectOverCdpSpy.mock.calls).toHaveLength(1);
+    expect(getBrowserAgentActivity("easy")).toEqual({ connectionCount: 1, activeCalls: 0 });
+
+    const disconnected = browser.browserOn.mock.calls.find(
+      ([event]) => event === "disconnected",
+    )?.[1] as (() => void) | undefined;
+    disconnected?.();
+    expect(getBrowserAgentActivity("easy").connectionCount).toBe(0);
+  });
+
   it("does not share in-flight connectOverCDP promises across different cdpUrls", async () => {
     const browserA = makeBrowser("A", "https://a.example");
     const browserB = makeBrowser("B", "https://b.example");

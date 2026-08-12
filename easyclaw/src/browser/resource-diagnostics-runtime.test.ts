@@ -1,4 +1,12 @@
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CONFIG_DIR } from "../utils.js";
+import {
+  __testing as agentActivityTesting,
+  markBrowserAgentConnectionAttached,
+  withAgentBrowserExecution,
+  withBrowserAgentCall,
+} from "./agent-activity.js";
 import {
   __testing as runtimeTesting,
   mergeBrowserRuntimeProfileStatuses,
@@ -40,6 +48,7 @@ function diagnostics(
 }
 
 afterEach(() => {
+  agentActivityTesting.reset();
   runtimeTesting.setProfileStatusReaderForTest(null);
   browserResourceTesting.setDepsForTest(null);
 });
@@ -133,6 +142,35 @@ describe("browser resource runtime profile enrichment", () => {
     expect(merged.payload.processes).toEqual(base.payload.processes);
   });
 
+  it("applies canonical activity once after renaming a legacy-only row", async () => {
+    await withAgentBrowserExecution("agent:main:session", async () => {
+      await withBrowserAgentCall("easy", "http://127.0.0.1:18800", async () => {
+        markBrowserAgentConnectionAttached("easy", "http://127.0.0.1:18800");
+      });
+    });
+    const base = diagnostics([
+      {
+        profile: "openclaw",
+        transport: "cdp",
+        processCount: 12,
+        state: "running",
+        connectionCount: 0,
+        activeCalls: 0,
+        idleMs: null,
+        tabCount: null,
+      },
+    ]);
+
+    const merged = mergeBrowserRuntimeProfileStatuses(base, [
+      profileStatus({ name: "openclaw", isDefault: false }),
+      profileStatus({ name: "easy" }),
+    ]);
+
+    expect(merged.payload.profiles).toEqual([
+      expect.objectContaining({ profile: "easy", connectionCount: 1, activeCalls: 0 }),
+    ]);
+  });
+
   it("reports a known running local profile while marking unmeasured totals unknown", () => {
     const merged = mergeBrowserRuntimeProfileStatuses(diagnostics(), [
       profileStatus({ tabCount: null }),
@@ -159,6 +197,71 @@ describe("browser resource runtime profile enrichment", () => {
     });
     expect(JSON.stringify(merged.payload)).not.toContain("127.0.0.1");
     expect(JSON.stringify(merged.payload)).not.toContain("18800");
+  });
+
+  it("adds direct-CDP agent activity to a runtime-only local profile", async () => {
+    await withAgentBrowserExecution("agent:main:session", async () => {
+      await withBrowserAgentCall("easy", "http://127.0.0.1:18800", async () => {
+        markBrowserAgentConnectionAttached("easy", "http://127.0.0.1:18800");
+      });
+    });
+
+    const merged = mergeBrowserRuntimeProfileStatuses(diagnostics(), [profileStatus()]);
+
+    expect(merged.payload.profiles).toEqual([
+      expect.objectContaining({ profile: "easy", connectionCount: 1, activeCalls: 0 }),
+    ]);
+  });
+
+  it("merges activity once for overlapping visual and configured evidence without stale caches", async () => {
+    const userDataDir = path.join(CONFIG_DIR, "browser", "easy", "user-data");
+    browserResourceTesting.setDepsForTest({
+      listChromeMcpSessions: (() => []) as never,
+      listRecentBrowserSessionReleases: (() => []) as never,
+      loadConfig: (() => ({
+        browser: {
+          defaultProfile: "easy",
+          profiles: { easy: { cdpPort: 18800, color: "#ff4500" } },
+        },
+      })) as never,
+      listVisualBrowserProcessOwners: (() => [
+        {
+          profile: "easy",
+          owner: { rootPid: 600, rootStartTimeTicks: "1000", userDataDir },
+        },
+      ]) as never,
+      readBrowserProcessSnapshot: (() => ({
+        available: true,
+        processes: [
+          { pid: 600, parentPid: 1, startTimeTicks: "1000", cmdline: ["/usr/bin/tini"] },
+          { pid: 601, parentPid: 600, cmdline: ["chrome", "--type=renderer"] },
+        ],
+      })) as never,
+    });
+    runtimeTesting.setProfileStatusReaderForTest(async () => [profileStatus({ tabCount: 4 })]);
+
+    expect(
+      (await readBrowserResourceDiagnosticsWithRuntime(10_000)).payload.profiles[0]
+        ?.connectionCount,
+    ).toBe(0);
+
+    await withAgentBrowserExecution("agent:main:session", async () => {
+      await withBrowserAgentCall("easy", "http://127.0.0.1:18800", async () => {
+        markBrowserAgentConnectionAttached("easy", "http://127.0.0.1:18800");
+        expect((await readBrowserResourceDiagnosticsWithRuntime(10_001)).payload.profiles).toEqual([
+          expect.objectContaining({
+            profile: "easy",
+            connectionCount: 1,
+            activeCalls: 1,
+            tabCount: 4,
+          }),
+        ]);
+      });
+    });
+
+    expect((await readBrowserResourceDiagnosticsWithRuntime(10_002)).payload.profiles).toEqual([
+      expect.objectContaining({ profile: "easy", connectionCount: 1, activeCalls: 0 }),
+    ]);
   });
 
   it("deduplicates simultaneous polls and lets a fresh agent read bypass the cache", async () => {

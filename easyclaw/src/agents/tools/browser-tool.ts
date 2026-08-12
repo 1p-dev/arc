@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import path from "node:path";
+import { withAgentBrowserExecution } from "../../browser/agent-activity.js";
 import { isInsideDirectory } from "../../browser/chrome-mcp-orphans.js";
 import { listChromeMcpSessions, type ChromeMcpSessionInfo } from "../../browser/chrome-mcp.js";
 import {
@@ -515,7 +516,7 @@ export function createBrowserTool(opts?: {
     opts?.allowHostControl === false
       ? "Host access is limited to this Project's managed profiles."
       : "Host target allowed.";
-  return {
+  const tool: AnyAgentTool = {
     label: "Browser",
     name: "browser",
     description: [
@@ -1094,4 +1095,8 @@ export function createBrowserTool(opts?: {
       }
     },
   };
+  const execute = tool.execute;
+  tool.execute = async (...args) =>
+    await withAgentBrowserExecution(opts?.agentSessionKey, async () => await execute(...args));
+  return tool;
 }

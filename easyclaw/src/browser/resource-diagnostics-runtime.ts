@@ -1,3 +1,4 @@
+import { getBrowserAgentActivity } from "./agent-activity.js";
 import { createBrowserControlContext, getBrowserControlState } from "./control-service.js";
 import {
   readBrowserResourceDiagnostics,
@@ -152,6 +153,14 @@ export function mergeBrowserRuntimeProfileStatuses(
     });
   }
 
+  for (const profile of profiles) {
+    if (profile.transport !== "cdp") {
+      continue;
+    }
+    const activity = getBrowserAgentActivity(profile.profile);
+    profile.connectionCount += activity.connectionCount;
+    profile.activeCalls += activity.activeCalls;
+  }
   profiles.sort((left, right) => left.profile.localeCompare(right.profile));
   return {
     ...diagnostics,
