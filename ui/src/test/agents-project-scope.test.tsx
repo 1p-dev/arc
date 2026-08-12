@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-let notifyResize: ResizeObserverCallback | null = null;
+let resizeCallbacks: ResizeObserverCallback[] = [];
 
 const state = vi.hoisted(() => ({
   projectsEnabled: true,
@@ -168,7 +168,7 @@ beforeEach(() => {
     "ResizeObserver",
     class {
       constructor(callback: ResizeObserverCallback) {
-        notifyResize = callback;
+        resizeCallbacks.push(callback);
       }
       observe() {}
       unobserve() {}
@@ -178,8 +178,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  notifyResize = null;
+  resizeCallbacks = [];
 });
 
 describe("Agents project scope", () => {
@@ -226,40 +227,83 @@ describe("Agents project scope", () => {
     expect(screen.queryByRole("img", { name: "Beta Agent" })).not.toBeInTheDocument();
   });
 
-  it("moves the non-All tabs into the ellipsis menu when they collide with scope", async () => {
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      callback(performance.now());
-      return 1;
+  it("keeps fitting tabs beside All and moves only the remainder into the ellipsis", async () => {
+    let viewportWidth = 1_000;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function () {
+      return this.firstElementChild?.hasAttribute("data-tab-header-tabs") ? viewportWidth : 0;
     });
-    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function () {
+      if (this.hasAttribute("data-agent-filter-leading")) return 50;
+      if (this.getAttribute("data-agent-filter-measure") === "Writing") return 72;
+      if (this.getAttribute("data-agent-filter-measure") === "Research") return 80;
+      return 0;
+    });
     renderPage("/agents?scope=all");
 
     const navigation = screen.getByRole("navigation", { name: "Agent filters" });
-    const tabs = navigation.querySelector<HTMLElement>("[data-tab-header-tabs]");
-    const actions = navigation.querySelector<HTMLElement>("[data-tab-header-actions]");
-    const persistentActions = navigation.querySelector<HTMLElement>(
-      "[data-tab-header-persistent-actions]",
-    );
-    expect(tabs).not.toBeNull();
-    expect(actions).not.toBeNull();
-    expect(persistentActions).not.toBeNull();
+    const viewport = navigation.querySelector<HTMLElement>("[data-tab-header-tabs]")?.parentElement;
+    const allTab = navigation.querySelector<HTMLElement>("[data-agent-filter-leading]");
+    const writingMeasure = document.querySelector<HTMLElement>("[data-agent-filter-measure='Writing']");
+    const researchMeasure = document.querySelector<HTMLElement>("[data-agent-filter-measure='Research']");
+    expect(viewport).not.toBeNull();
+    expect(allTab).not.toBeNull();
+    expect(writingMeasure).not.toBeNull();
+    expect(researchMeasure).not.toBeNull();
 
-    Object.defineProperty(navigation, "clientWidth", { configurable: true, value: 280 });
-    Object.defineProperty(tabs, "scrollWidth", { configurable: true, value: 50 });
-    Object.defineProperty(actions, "offsetWidth", { configurable: true, value: 260 });
-    Object.defineProperty(persistentActions, "offsetWidth", { configurable: true, value: 120 });
+    viewportWidth = 225;
+    expect(viewport?.clientWidth).toBe(225);
+    expect(allTab?.offsetWidth).toBe(50);
+    expect(writingMeasure?.offsetWidth).toBe(72);
+    expect(researchMeasure?.offsetWidth).toBe(80);
+    expect(resizeCallbacks.length).toBeGreaterThan(0);
 
-    act(() => notifyResize?.([], {} as ResizeObserver));
+    await act(async () => {
+      for (const callback of resizeCallbacks) callback([], {} as ResizeObserver);
+      await new Promise((resolve) => window.setTimeout(resolve, 75));
+    });
 
-    await waitFor(() => expect(navigation).toHaveAttribute("data-actions-collapsed", "true"));
     const moreFilters = await screen.findByRole("button", { name: "More agent filters" });
+    const allTabButton = screen.getByRole("button", { name: "All 2" });
+    const writingTab = screen.getByRole("button", { name: "Writing 2" });
+    const newAgent = screen.getByRole("button", { name: "New agent" });
+    const overflowIcon = moreFilters.querySelector("svg");
     expect(screen.getByRole("switch", { name: "All projects" })).toBeVisible();
+    expect(newAgent).toHaveClass("h-11", "w-11", "sm:h-8", "sm:w-auto");
+    expect(moreFilters).toHaveClass("h-11", "w-11", "sm:h-8", "sm:w-8");
+    expect(overflowIcon).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Research 1" })).not.toBeInTheDocument();
+    expect(
+      allTabButton.compareDocumentPosition(writingTab) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      writingTab.compareDocumentPosition(moreFilters) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      moreFilters.compareDocumentPosition(newAgent) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     fireEvent.click(moreFilters);
 
+    expect(await screen.findByRole("button", { name: "Research 1" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Writing 2" })).toHaveLength(1);
+
+    fireEvent.click(moreFilters);
+    const totalMobileHeaderWidth = 320;
+    const mobilePersistentRailAndPadding = 188;
+    viewportWidth = totalMobileHeaderWidth - mobilePersistentRailAndPadding;
+    await act(async () => {
+      for (const callback of resizeCallbacks) callback([], {} as ResizeObserver);
+      await new Promise((resolve) => window.setTimeout(resolve, 75));
+    });
+
+    expect(screen.queryByRole("button", { name: "Writing 2" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More agent filters" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "New agent" })).toBeVisible();
+    expect(screen.getByRole("switch", { name: "All projects" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "More agent filters" }));
     expect(await screen.findByRole("button", { name: "Writing 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Research 1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New agent" })).toBeInTheDocument();
   });
 
   it("does not expose global cards or counts before selected-project membership is authoritative", () => {

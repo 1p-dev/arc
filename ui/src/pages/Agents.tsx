@@ -2,7 +2,15 @@ import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, FolderOpen, Us
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -151,17 +159,21 @@ function TabPill({
   count,
   onClick,
   isDragging,
+  measureOnly,
 }: {
   active: boolean;
   label: string;
   count: number | null;
   onClick: () => void;
   isDragging?: boolean;
+  measureOnly?: boolean;
 }) {
   return (
     <ResponsiveTab
       active={active}
       aria-pressed={active}
+      aria-hidden={measureOnly || undefined}
+      tabIndex={measureOnly ? -1 : undefined}
       onClick={onClick}
       className={`-mb-px gap-1.5 px-0 py-3 text-sm sm:px-0 sm:py-3 sm:text-sm ${
         active
@@ -174,6 +186,213 @@ function TabPill({
         {count ?? "—"}
       </span>
     </ResponsiveTab>
+  );
+}
+
+type AgentFilterTab = {
+  id: string;
+  label: string;
+  count: number | null;
+  draggable: boolean;
+};
+
+const FILTER_RESIZE_DEBOUNCE_MS = 50;
+const FILTER_OVERFLOW_WIDTH_MOBILE_PX = 44;
+const FILTER_OVERFLOW_WIDTH_DESKTOP_PX = 32;
+const FILTER_GAP_FALLBACK_PX = 20;
+
+function AgentFilterTabs({
+  activeTab,
+  allCount,
+  tabs,
+  overflowOpen,
+  onOverflowOpenChange,
+  onSelect,
+}: {
+  activeTab: string;
+  allCount: number | null;
+  tabs: AgentFilterTab[];
+  overflowOpen: boolean;
+  onOverflowOpenChange: (open: boolean) => void;
+  onSelect: (tab: string) => void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const allTabRef = useRef<HTMLDivElement>(null);
+  const measurementRefs = useRef(new Map<string, HTMLDivElement>());
+  const [visibleCount, setVisibleCount] = useState(tabs.length);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const allTab = allTabRef.current;
+    const viewport = list?.closest<HTMLElement>("[data-tab-header-tabs]")?.parentElement;
+    if (!viewport || !list || !allTab) return;
+
+    const measure = () => {
+      const available = viewport.clientWidth;
+      if (available <= 0) {
+        setVisibleCount((current) => current === tabs.length ? current : tabs.length);
+        return;
+      }
+
+      const measuredGap = Number.parseFloat(window.getComputedStyle(list).columnGap);
+      const gap = Number.isFinite(measuredGap) ? measuredGap : FILTER_GAP_FALLBACK_PX;
+      const itemWidths = tabs.map((tab) => measurementRefs.current.get(tab.id)?.offsetWidth ?? 0);
+      const overflowWidth = window.matchMedia?.("(min-width: 640px)").matches
+        ? FILTER_OVERFLOW_WIDTH_DESKTOP_PX
+        : FILTER_OVERFLOW_WIDTH_MOBILE_PX;
+      const fullWidth = allTab.offsetWidth
+        + itemWidths.reduce((total, width) => total + width, 0)
+        + gap * tabs.length;
+
+      let nextVisibleCount = tabs.length;
+      if (fullWidth > available) {
+        nextVisibleCount = 0;
+        let used = allTab.offsetWidth + overflowWidth + gap;
+        for (const width of itemWidths) {
+          const nextUsed = used + width + gap;
+          if (nextUsed > available) break;
+          used = nextUsed;
+          nextVisibleCount += 1;
+        }
+      }
+
+      setVisibleCount((current) => current === nextVisibleCount ? current : nextVisibleCount);
+    };
+
+    let resizeTimer: number | undefined;
+    const scheduleMeasure = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(measure, FILTER_RESIZE_DEBOUNCE_MS);
+    };
+
+    measure();
+    const observer = new ResizeObserver(scheduleMeasure);
+    observer.observe(viewport);
+    observer.observe(allTab);
+    for (const element of measurementRefs.current.values()) observer.observe(element);
+
+    return () => {
+      window.clearTimeout(resizeTimer);
+      observer.disconnect();
+    };
+  }, [tabs]);
+
+  const visibleTabs = tabs.slice(0, visibleCount);
+  const overflowTabs = tabs.slice(visibleCount);
+  const visibleDraggableTabs = visibleTabs.filter((tab) => tab.draggable);
+  const visibleUntagged = visibleTabs.find((tab) => !tab.draggable);
+
+  useEffect(() => {
+    if (overflowTabs.length === 0 && overflowOpen) onOverflowOpenChange(false);
+  }, [onOverflowOpenChange, overflowOpen, overflowTabs.length]);
+
+  return (
+    <div ref={listRef} className="relative flex min-w-max items-stretch gap-5 sm:gap-8">
+      <div ref={allTabRef} data-agent-filter-leading>
+        <TabPill
+          active={activeTab === "All"}
+          label="All"
+          count={allCount}
+          onClick={() => onSelect("All")}
+        />
+      </div>
+
+      {visibleDraggableTabs.length > 0 ? (
+        <Droppable droppableId="tag-tabs" direction="horizontal">
+          {(provided) => (
+            <div
+              ref={provided.innerRef}
+              {...provided.droppableProps}
+              className="flex items-stretch gap-5 sm:gap-8"
+            >
+              {visibleDraggableTabs.map((tab, index) => (
+                <Draggable key={tab.id} draggableId={tab.id} index={index}>
+                  {(dragProvided, snapshot) => (
+                    <div
+                      ref={dragProvided.innerRef}
+                      {...dragProvided.draggableProps}
+                      {...dragProvided.dragHandleProps}
+                    >
+                      <TabPill
+                        active={activeTab === tab.id}
+                        label={tab.label}
+                        count={tab.count}
+                        onClick={() => onSelect(tab.id)}
+                        isDragging={snapshot.isDragging}
+                      />
+                    </div>
+                  )}
+                </Draggable>
+              ))}
+              {provided.placeholder}
+            </div>
+          )}
+        </Droppable>
+      ) : null}
+
+      {visibleUntagged ? (
+        <TabPill
+          active={activeTab === visibleUntagged.id}
+          label={visibleUntagged.label}
+          count={visibleUntagged.count}
+          onClick={() => onSelect(visibleUntagged.id)}
+        />
+      ) : null}
+
+      {overflowTabs.length > 0 ? (
+        <TabHeaderOverflow
+          label="More agent filters"
+          open={overflowOpen}
+          onOpenChange={onOverflowOpenChange}
+        >
+          <div className="space-y-1">
+            {overflowTabs.map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onSelect(tab.id)}
+                  className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                    selected
+                      ? "bg-accent font-semibold text-foreground"
+                      : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                  }`}
+                >
+                  <span className="min-w-0 flex-1 truncate">{tab.label}</span>
+                  <span className="shrink-0 text-xs tabular-nums">{tab.count ?? "—"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </TabHeaderOverflow>
+      ) : null}
+
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed left-0 top-0 invisible flex items-stretch gap-5 sm:gap-8"
+      >
+        {tabs.map((tab) => (
+          <div
+            key={tab.id}
+            ref={(element) => {
+              if (element) measurementRefs.current.set(tab.id, element);
+              else measurementRefs.current.delete(tab.id);
+            }}
+            data-agent-filter-measure={tab.id}
+          >
+            <TabPill
+              active={activeTab === tab.id}
+              label={tab.label}
+              count={tab.count}
+              onClick={() => undefined}
+              measureOnly
+            />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 // Main page
@@ -327,7 +546,20 @@ export default function Agents() {
     : allProjects
       ? "Manage AI agents across all projects — open chats, edit configuration, or build new agents."
       : `Manage AI agents in ${selectedProject?.name ?? "the selected project"} — open chats, edit configuration, or build new agents.`;
-  const hasSecondaryTabs = visibleTagTabs.length > 0 || untaggedCount > 0;
+  const filterTabs = useMemo<AgentFilterTab[]>(() => [
+    ...visibleTagTabs.map((tag) => ({
+      id: tag.tag,
+      label: tag.tag,
+      count: projectScopeReady ? (tagCountFromAgents.get(tag.tag) ?? 0) : null,
+      draggable: true,
+    })),
+    ...(untaggedCount > 0 ? [{
+      id: "Untagged",
+      label: "Untagged",
+      count: untaggedCount,
+      draggable: false,
+    }] : []),
+  ], [projectScopeReady, tagCountFromAgents, untaggedCount, visibleTagTabs]);
   const selectTab = (tab: string) => {
     setFilterOverflowOpen(false);
     setActiveTab(tab);
@@ -350,131 +582,31 @@ export default function Agents() {
             role="navigation"
             aria-label="Agent filters"
             data-assist-surface={`Agents › ${effectiveActiveTab}`}
-            actions={(
-              <>
-                {visibleTagTabs.length > 0 ? (
-                  <Droppable droppableId="tag-tabs" direction="horizontal">
-                    {(provided) => (
-                      <div
-                        ref={provided.innerRef}
-                        {...provided.droppableProps}
-                        className="flex items-center gap-5 sm:gap-8"
-                      >
-                        {visibleTagTabs.map((t, index) => (
-                          <Draggable key={t.tag} draggableId={t.tag} index={index}>
-                            {(dragProvided, snapshot) => (
-                              <div
-                                ref={dragProvided.innerRef}
-                                {...dragProvided.draggableProps}
-                                {...dragProvided.dragHandleProps}
-                              >
-                                <TabPill
-                                  active={effectiveActiveTab === t.tag}
-                                  label={t.tag}
-                                  count={projectScopeReady ? (tagCountFromAgents.get(t.tag) ?? 0) : null}
-                                  onClick={() => selectTab(t.tag)}
-                                  isDragging={snapshot.isDragging}
-                                />
-                              </div>
-                            )}
-                          </Draggable>
-                        ))}
-                        {provided.placeholder}
-                      </div>
-                    )}
-                  </Droppable>
-                ) : null}
-                {untaggedCount > 0 ? (
-                  <TabPill
-                    active={effectiveActiveTab === "Untagged"}
-                    label="Untagged"
-                    count={untaggedCount}
-                    onClick={() => selectTab("Untagged")}
-                  />
-                ) : null}
+            persistentActions={(
+              <div className="flex items-center gap-2">
                 <Button
                   type="button"
                   size="sm"
-                  className="ml-2 h-8 gap-1.5 px-3 text-xs"
+                  className="h-11 w-11 gap-1.5 px-0 text-xs sm:h-8 sm:w-auto sm:px-3"
                   onClick={() => void startNewAgent()}
+                  aria-label="New agent"
                 >
                   <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
-                  New agent
+                  <span className="hidden sm:inline">New agent</span>
                 </Button>
-              </>
+                {projectsEnabled ? (
+                  <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
+                ) : null}
+              </div>
             )}
-            collapsedActions={(
-              <TabHeaderOverflow
-                label="More agent filters"
-                open={filterOverflowOpen}
-                onOpenChange={setFilterOverflowOpen}
-              >
-                <div className="space-y-1">
-                  {visibleTagTabs.map((tag) => {
-                    const count = projectScopeReady
-                      ? (tagCountFromAgents.get(tag.tag) ?? 0)
-                      : null;
-                    const selected = effectiveActiveTab === tag.tag;
-                    return (
-                      <button
-                        key={tag.tag}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => selectTab(tag.tag)}
-                        className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                          selected
-                            ? "bg-accent font-semibold text-foreground"
-                            : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                        }`}
-                      >
-                        <span className="min-w-0 flex-1 truncate">{tag.tag}</span>
-                        <span className="shrink-0 text-xs tabular-nums">{count ?? "—"}</span>
-                      </button>
-                    );
-                  })}
-                  {untaggedCount > 0 ? (
-                    <button
-                      type="button"
-                      aria-pressed={effectiveActiveTab === "Untagged"}
-                      onClick={() => selectTab("Untagged")}
-                      className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                        effectiveActiveTab === "Untagged"
-                          ? "bg-accent font-semibold text-foreground"
-                          : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                      }`}
-                    >
-                      <span className="min-w-0 flex-1 truncate">Untagged</span>
-                      <span className="shrink-0 text-xs tabular-nums">{untaggedCount}</span>
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFilterOverflowOpen(false);
-                      void startNewAgent();
-                    }}
-                    className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent ${
-                      hasSecondaryTabs ? "mt-1 border-t border-border" : ""
-                    }`}
-                  >
-                    <Plus aria-hidden="true" className="h-4 w-4" />
-                    New agent
-                  </button>
-                </div>
-              </TabHeaderOverflow>
-            )}
-            onActionsCollapsedChange={(collapsed) => {
-              if (!collapsed) setFilterOverflowOpen(false);
-            }}
-            persistentActions={projectsEnabled ? (
-              <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
-            ) : undefined}
           >
-            <TabPill
-              active={effectiveActiveTab === "All"}
-              label="All"
-              count={projectScopeReady ? sorted.length : null}
-              onClick={() => selectTab("All")}
+            <AgentFilterTabs
+              activeTab={effectiveActiveTab}
+              allCount={projectScopeReady ? sorted.length : null}
+              tabs={filterTabs}
+              overflowOpen={filterOverflowOpen}
+              onOverflowOpenChange={setFilterOverflowOpen}
+              onSelect={selectTab}
             />
           </ResponsiveTabHeader>
         </DragDropContext>
