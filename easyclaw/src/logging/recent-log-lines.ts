@@ -51,6 +51,17 @@ type CollectedLogLine = RecentLogLine & {
   scanOrder: number;
 };
 
+type ReadBudget = {
+  remaining: number;
+  noteRead: (bytes: number) => void;
+};
+
+type TimestampProbe = {
+  timeMs: number;
+  lineStart: number;
+  lineEnd: number;
+};
+
 function isMissingFileError(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 }
@@ -137,6 +148,139 @@ function decodeLogLine(bytes: Buffer): string {
   return decoded.endsWith("\r") ? decoded.slice(0, -1) : decoded;
 }
 
+async function readBounded(
+  handle: Awaited<ReturnType<typeof fs.open>>,
+  position: number,
+  requestedBytes: number,
+  budget: ReadBudget,
+): Promise<Buffer> {
+  const length = Math.min(requestedBytes, budget.remaining);
+  if (length <= 0) return Buffer.alloc(0);
+  const buffer = Buffer.allocUnsafe(length);
+  let bytesRead = 0;
+  while (bytesRead < length) {
+    const read = await handle.read(buffer, bytesRead, length - bytesRead, position + bytesRead);
+    if (read.bytesRead === 0) break;
+    bytesRead += read.bytesRead;
+    budget.noteRead(read.bytesRead);
+  }
+  return buffer.subarray(0, bytesRead);
+}
+
+async function probeTimestampAtOrAfter(
+  handle: Awaited<ReturnType<typeof fs.open>>,
+  fileSize: number,
+  offset: number,
+  budget: ReadBudget,
+): Promise<TimestampProbe | null> {
+  const buffer = await readBounded(
+    handle,
+    offset,
+    Math.min(READ_CHUNK_BYTES, fileSize - offset),
+    budget,
+  );
+  if (buffer.length === 0) return null;
+
+  let lineStart = 0;
+  if (offset > 0) {
+    const firstNewline = buffer.indexOf(0x0a);
+    if (firstNewline < 0) return null;
+    lineStart = firstNewline + 1;
+  }
+
+  while (lineStart < buffer.length) {
+    const newline = buffer.indexOf(0x0a, lineStart);
+    if (newline < 0 && offset + buffer.length < fileSize) return null;
+    const lineEnd = newline >= 0 ? newline : buffer.length;
+    const parsed = parseLogLine(decodeLogLine(buffer.subarray(lineStart, lineEnd)));
+    const timeMs = parsed?.time ? Date.parse(parsed.time) : Number.NaN;
+    if (Number.isFinite(timeMs)) {
+      return {
+        timeMs,
+        lineStart: offset + lineStart,
+        lineEnd: offset + lineEnd + (newline >= 0 ? 1 : 0),
+      };
+    }
+    if (newline < 0) return null;
+    lineStart = newline + 1;
+  }
+  return null;
+}
+
+/**
+ * Locate the end of the half-open range without reading every newer record.
+ * EasyClaw JSONL files are append-ordered by timestamp, so a sparse binary
+ * probe followed by a short forward scan can seek a historical upper bound.
+ */
+async function findHistoricalReadEnd(
+  handle: Awaited<ReturnType<typeof fs.open>>,
+  fileSize: number,
+  untilMs: number,
+  budget: ReadBudget,
+): Promise<{ position: number; complete: boolean }> {
+  let low = 0;
+  let high = fileSize;
+  let bestEnd = 0;
+
+  for (let iteration = 0; iteration < 32 && low < high && budget.remaining > 0; iteration += 1) {
+    const midpoint = Math.floor((low + high) / 2);
+    const probe = await probeTimestampAtOrAfter(handle, fileSize, midpoint, budget);
+    if (!probe) {
+      high = midpoint;
+      continue;
+    }
+    if (probe.timeMs < untilMs) {
+      bestEnd = Math.max(bestEnd, probe.lineEnd);
+      low = Math.max(midpoint + 1, probe.lineEnd);
+    } else {
+      high = midpoint;
+    }
+  }
+
+  let readPosition = bestEnd;
+  let committedEnd = bestEnd;
+  let carry = Buffer.alloc(0);
+  while (readPosition < fileSize && budget.remaining > 0) {
+    const chunk = await readBounded(
+      handle,
+      readPosition,
+      Math.min(READ_CHUNK_BYTES, fileSize - readPosition),
+      budget,
+    );
+    if (chunk.length === 0) break;
+    const blockStart = readPosition - carry.length;
+    const block = Buffer.concat([carry, chunk]);
+    let cursor = 0;
+    let newline = block.indexOf(0x0a, cursor);
+    while (newline >= 0) {
+      const parsed = parseLogLine(decodeLogLine(block.subarray(cursor, newline)));
+      const timeMs = parsed?.time ? Date.parse(parsed.time) : Number.NaN;
+      if (Number.isFinite(timeMs)) {
+        if (timeMs >= untilMs) {
+          return { position: blockStart + cursor, complete: true };
+        }
+        committedEnd = blockStart + newline + 1;
+      }
+      cursor = newline + 1;
+      newline = block.indexOf(0x0a, cursor);
+    }
+    carry = Buffer.from(block.subarray(cursor));
+    readPosition += chunk.length;
+  }
+
+  if (readPosition >= fileSize && carry.length > 0) {
+    const parsed = parseLogLine(decodeLogLine(carry));
+    const timeMs = parsed?.time ? Date.parse(parsed.time) : Number.NaN;
+    if (Number.isFinite(timeMs)) {
+      if (timeMs >= untilMs) {
+        return { position: fileSize - carry.length, complete: true };
+      }
+      committedEnd = fileSize;
+    }
+  }
+  return { position: committedEnd, complete: readPosition >= fileSize };
+}
+
 export async function readRecentLogLines(
   params: ReadRecentLogLinesParams,
 ): Promise<ReadRecentLogLinesResult> {
@@ -180,9 +324,15 @@ export async function readRecentLogLines(
 
   const maxBytes = resolveBoundedLimit(params.maxBytes, DEFAULT_MAX_BYTES, MAX_BYTES);
   const maxLines = resolveBoundedLimit(params.maxLines, DEFAULT_MAX_LINES, MAX_LINES);
+  const budget: ReadBudget = {
+    remaining: maxBytes,
+    noteRead: (bytes) => {
+      budget.remaining -= bytes;
+      result.scannedBytes += bytes;
+    },
+  };
   const collected: CollectedLogLine[] = [];
   let scanOrder = 0;
-  let remainingBytes = maxBytes;
   let stoppedAtLineLimit = false;
 
   const collectLine = (bytes: Buffer): "continue" | "limit" | "before-range" => {
@@ -218,7 +368,7 @@ export async function readRecentLogLines(
     if (!candidate) {
       continue;
     }
-    if (remainingBytes <= 0 || collected.length >= maxLines) {
+    if (budget.remaining <= 0 || collected.length >= maxLines) {
       result.scanTruncated = true;
       break;
     }
@@ -237,25 +387,16 @@ export async function readRecentLogLines(
     let stoppedBeforeRange = false;
     try {
       position = (await handle.stat()).size;
-      while (position > 0 && remainingBytes > 0 && collected.length < maxLines) {
-        const readSize = Math.min(READ_CHUNK_BYTES, position, remainingBytes);
+      if (params.untilMs !== undefined) {
+        const seek = await findHistoricalReadEnd(handle, position, params.untilMs, budget);
+        position = seek.position;
+        if (!seek.complete) result.scanTruncated = true;
+      }
+      while (position > 0 && budget.remaining > 0 && collected.length < maxLines) {
+        const readSize = Math.min(READ_CHUNK_BYTES, position, budget.remaining);
         const readPosition = position - readSize;
-        const chunk = Buffer.allocUnsafe(readSize);
-        let bytesRead = 0;
-        while (bytesRead < readSize) {
-          const read = await handle.read(
-            chunk,
-            bytesRead,
-            readSize - bytesRead,
-            readPosition + bytesRead,
-          );
-          if (read.bytesRead === 0) {
-            throw new Error("log file changed while it was being read");
-          }
-          bytesRead += read.bytesRead;
-          result.scannedBytes += read.bytesRead;
-          remainingBytes -= read.bytesRead;
-        }
+        const chunk = await readBounded(handle, readPosition, readSize, budget);
+        if (chunk.length !== readSize) throw new Error("log file changed while it was being read");
         position = readPosition;
 
         const block = Buffer.concat([chunk, leadingFragment]);

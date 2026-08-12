@@ -342,7 +342,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
       try {
         source = await dependencies.readRecentLines({
           sinceMs,
-          untilMs,
+          untilMs: params.until === undefined ? undefined : untilMs,
           maxBytes: historicalRange ? HISTORICAL_SOURCE_MAX_BYTES : RECENT_SOURCE_MAX_BYTES,
           maxLines: SOURCE_MAX_LINES,
         });

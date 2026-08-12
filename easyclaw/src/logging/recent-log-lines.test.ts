@@ -118,6 +118,32 @@ describe("readRecentLogLines", () => {
     ]);
   });
 
+  it("seeks past newer data before applying the historical scan budget", async () => {
+    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const before = serializeLogLine("2026-08-12T01:59:59.000Z", "before");
+    const inside = serializeLogLine("2026-08-12T02:30:00.000Z", "inside");
+    const newer = Array.from({ length: 6_000 }, (_, index) =>
+      serializeLogLine("2026-08-12T04:00:00.000Z", `${index}-${"x".repeat(1_000)}`),
+    );
+    writeLog(rollingFile, [before, inside, ...newer]);
+    setLoggerOverride({ level: "info", file: rollingFile });
+
+    const result = await readRecentLogLines({
+      sinceMs: Date.parse("2026-08-12T02:00:00.000Z"),
+      untilMs: Date.parse("2026-08-12T03:00:00.000Z"),
+      maxBytes: 2_000_000,
+    });
+
+    expect(fs.statSync(rollingFile).size).toBeGreaterThan(2_000_000);
+    expect(result).toMatchObject({
+      scanTruncated: false,
+      rangeStartReached: true,
+    });
+    expect(result.lines).toEqual([
+      { time: "2026-08-12T02:30:00.000Z", line: inside },
+    ]);
+  });
+
   it("keeps the newest complete records within byte and line bounds", async () => {
     const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
     const oldLine = serializeLogLine("2026-08-12T10:00:00.000Z", "x".repeat(200));
