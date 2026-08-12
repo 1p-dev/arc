@@ -148,8 +148,9 @@ describe("logs_query", () => {
     expect(readRecentLines).toHaveBeenCalledWith({
       sinceMs: Date.parse("2026-08-11T12:00:00.000Z"),
       untilMs: Date.parse("2026-08-12T00:00:00.000Z"),
-      maxBytes: 20_000_000,
+      maxBytes: 200_000_000,
       maxLines: 20_000,
+      selectLine: expect.any(Function),
     });
     expect(payload).toMatchObject({
       since: "2026-08-11T12:00:00.000Z",

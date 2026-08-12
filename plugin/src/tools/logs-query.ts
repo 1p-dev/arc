@@ -9,7 +9,7 @@ const DEFAULT_SINCE = "1h";
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
 const RECENT_SOURCE_MAX_BYTES = 2_000_000;
-const HISTORICAL_SOURCE_MAX_BYTES = 20_000_000;
+const HISTORICAL_SOURCE_MAX_BYTES = 200_000_000;
 const SOURCE_MAX_LINES = 20_000;
 const MAX_RESULT_BYTES = 256 * 1024;
 const MAX_MESSAGE_CHARS = 4_096;
@@ -36,6 +36,7 @@ export type LogsQueryDependencies = {
     untilMs?: number;
     maxBytes?: number;
     maxLines?: number;
+    selectLine?: (line: { time: string; line: string }) => boolean;
   }) => Promise<RecentLogLinesResult>;
   now?: () => number | Date;
 };
@@ -337,6 +338,12 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
       };
       const limit = clampLimit(params.limit);
       const historicalRange = params.until !== undefined || nowMs - sinceMs > 2 * 60 * 60 * 1_000;
+      const selectLine = (item: { time: string; line: string }) => {
+        const parsed = parseOuterLine(item.line, item.time);
+        if (!parsed) return false;
+        const timestamp = Date.parse(parsed.ts);
+        return timestamp >= sinceMs && timestamp < untilMs && applyFilters(parsed, filters);
+      };
 
       let source: RecentLogLinesResult;
       try {
@@ -345,6 +352,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
           untilMs: params.until === undefined ? undefined : untilMs,
           maxBytes: historicalRange ? HISTORICAL_SOURCE_MAX_BYTES : RECENT_SOURCE_MAX_BYTES,
           maxLines: SOURCE_MAX_LINES,
+          selectLine,
         });
       } catch {
         return toolErrorResult(

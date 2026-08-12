@@ -144,6 +144,28 @@ describe("readRecentLogLines", () => {
     ]);
   });
 
+  it("applies the trusted selector before the matching-line limit", async () => {
+    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const before = serializeLogLine("2026-08-12T01:59:59.000Z", "before");
+    const target = serializeLogLine("2026-08-12T02:00:01.000Z", "target warning");
+    const noise = Array.from({ length: 100 }, (_, index) =>
+      serializeLogLine("2026-08-12T02:30:00.000Z", `noise ${index}`),
+    );
+    writeLog(rollingFile, [before, target, ...noise]);
+    setLoggerOverride({ level: "info", file: rollingFile });
+
+    const result = await readRecentLogLines({
+      sinceMs: Date.parse("2026-08-12T02:00:00.000Z"),
+      untilMs: Date.parse("2026-08-12T03:00:00.000Z"),
+      maxLines: 1,
+      selectLine: (item) => item.line.includes("target warning"),
+    });
+
+    expect(result.lines).toEqual([
+      { time: "2026-08-12T02:00:01.000Z", line: target },
+    ]);
+  });
+
   it("keeps the newest complete records within byte and line bounds", async () => {
     const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
     const oldLine = serializeLogLine("2026-08-12T10:00:00.000Z", "x".repeat(200));

@@ -6,7 +6,7 @@ import { parseLogLine } from "./parse-log-line.js";
 
 const ROLLING_LOG_RE = /^openclaw-\d{4}-\d{2}-\d{2}\.log$/;
 const DEFAULT_MAX_BYTES = 1_000_000;
-const MAX_BYTES = 20_000_000;
+const MAX_BYTES = 200_000_000;
 const DEFAULT_MAX_LINES = 500;
 const MAX_LINES = 20_000;
 const READ_CHUNK_BYTES = 64 * 1024;
@@ -21,6 +21,8 @@ export type ReadRecentLogLinesParams = {
   untilMs?: number;
   maxBytes?: number;
   maxLines?: number;
+  /** Trusted in-process selector; rejected records do not consume maxLines. */
+  selectLine?: (line: RecentLogLine) => boolean;
 };
 
 export type ReadRecentLogLinesResult = {
@@ -358,7 +360,11 @@ export async function readRecentLogLines(
     if (timeMs >= untilMs) {
       return "continue";
     }
-    collected.push({ time: parsed.time, line, timeMs, scanOrder });
+    const recentLine = { time: parsed.time, line };
+    if (params.selectLine && !params.selectLine(recentLine)) {
+      return "continue";
+    }
+    collected.push({ ...recentLine, timeMs, scanOrder });
     scanOrder += 1;
     return collected.length >= maxLines ? "limit" : "continue";
   };
