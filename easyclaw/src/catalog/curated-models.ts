@@ -958,6 +958,43 @@ const CODEX: CuratedModel[] = [
 // values mirror the extension's connection (api.x.ai/v1, openai-completions).
 const XAI: CuratedModel[] = [
   {
+    // grok-4.6 (public Aug 2026): a post-training upgrade of the 1.5T V9 base
+    // shared with grok-4.5 -- xAI reports a meaningful agentic-coding, reasoning
+    // and instruction-following gain over 4.5. Region-gated exactly like 4.5:
+    // the configured xAI account is EU-region, where grok-4.5 was still 403 "not
+    // available in your region" as of 2026-07-14, so 4.6 is expected to 403 here
+    // too until xAI's EU rollout. NOT recommended -- grok-4.3 stays the working
+    // xai default; promote 4.6 to `recommended` once a live api.x.ai/v1/models
+    // call confirms THIS account serves it.
+    // PROVISIONAL -- not first-party-probed against our key (launch reporting
+    // only; xAI docs/benchmarks were "following within days"). The id, the exact
+    // release date, the 500k context and the pricing below are from the public
+    // launch. Standard short-context rate is shown; xAI doubles input/output
+    // above a 200k-token long-context band, which the flat cost shape cannot
+    // express (models-runbook) -- reconcile all of this on the live probe.
+    id: "grok-4.6",
+    name: "Grok 4.6",
+    provider: "xai",
+    api: "openai-completions",
+    reasoning: true,
+    input: ["text", "image"],
+    cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
+    contextWindow: 500_000,
+    maxTokens: 64_000,
+    releasedAt: "2026-08-07",
+    tokenUsage: "average",
+    tagline: "NON-EU: xAI's latest Grok — a coding and agentic upgrade over 4.5",
+    description:
+      "Grok 4.6 (Aug 2026): xAI's latest Grok, a post-training upgrade of the same 1.5T-parameter V9 foundation as Grok 4.5, tuned for stronger agentic coding, reasoning and instruction following. 500k-token context and text-plus-image input, $2/$6 per 1M in/out at standard context (xAI doubles the rate above a 200k long-context band). Not yet available to the configured EU-region account; these specifics are provisional pending a live /v1/models probe.",
+    capabilities: { "tool-use": "native", coding: "native" },
+    effort: {
+      levels: ["low", "medium", "high"],
+      native: "high",
+      default: "medium",
+      toggles: { fast: true },
+    },
+  },
+  {
     id: "grok-4.5",
     name: "Grok 4.5",
     // NOT `recommended` yet: the configured xAI account is EU-region. xAI's

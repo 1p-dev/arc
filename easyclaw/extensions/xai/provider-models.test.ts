@@ -10,13 +10,21 @@ describe("xai provider models", () => {
   it("derives setup models and the default from the curated catalogue", () => {
     expect(XAI_DEFAULT_MODEL_ID).toBe("grok-4.3");
     const models = buildXaiCatalogModels();
-    expect(models.map((model) => model.id)).toEqual([
-      "grok-4.5",
-      "grok-4.3",
-      "grok-4.20-0309-reasoning",
-      "grok-4.20-0309-non-reasoning",
-      "grok-build-0.1",
-    ]);
+    // Derived from the curated xai catalogue -- assert membership + the derived
+    // default, not the exact ordered roster, so a routine prune/add can't break
+    // it (router-testing "Model references in tests").
+    const ids = models.map((model) => model.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "grok-4.6",
+        "grok-4.5",
+        "grok-4.3",
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-0309-non-reasoning",
+        "grok-build-0.1",
+      ]),
+    );
+    expect(ids).toContain(XAI_DEFAULT_MODEL_ID);
     expect(models.find((model) => model.id === XAI_DEFAULT_MODEL_ID)).toMatchObject({
       recommended: true,
       capabilities: { agentic: "native", "tool-use": "native" },
