@@ -23,6 +23,21 @@ const MODELSTUDIO_MODEL_CATALOG: ReadonlyArray<ModelDefinitionConfig> = [
     maxTokens: 65_536,
   },
   {
+    // Qwen3.8-Max (public 3 Aug 2026): Alibaba's 2.4T MoE flagship, text+image
+    // input and a thinking mode (reasoning_effort low/medium/xhigh). Context is
+    // set to the proven 262k served for the qwen-max line on this coding
+    // endpoint; the model serves ~1M on the standard endpoint, so raise it once
+    // a live /v1/models probe of the configured Model Studio key confirms the
+    // window here (no local key to probe with).
+    id: "qwen3.8-max",
+    name: "qwen3.8-max",
+    reasoning: true,
+    input: ["text", "image"],
+    cost: MODELSTUDIO_DEFAULT_COST,
+    contextWindow: 262_144,
+    maxTokens: 65_536,
+  },
+  {
     id: "qwen3-max-2026-01-23",
     name: "qwen3-max-2026-01-23",
     reasoning: false,
