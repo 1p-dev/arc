@@ -21,7 +21,7 @@ When projects are enabled, the global header shows the current project's avatar 
 |-------|-------|------------------------|
 | **Dashboard** | `/dashboard` | Landing dashboard: active work, recent agents and quick actions. The live Agents figure opens the Active agents monitor. |
 | **New chat** | `/` or `/chat/*` | The main conversation surface. Chats with an agent (default is the main agent, **Agency**). Recent sessions appear in the sidebar below; clicking one reopens the conversation. |
-| **Agents** | `/agents` | Grid of every agent (default team + forged). Shows avatar, name, role, model, and recent-activity indicator. Click an agent to open their detail page (`/agents/:name`). |
+| **Agents** | `/agents` | Gallery of the selected project's agents, with draggable non-empty tag tabs and matching project-specific counts; overflow tabs move into the **...** menu. **All projects** on the right of the first row adds `scope=all` and broadens both cards and counts; the title sits below. **New agent** still inherits the project selected in the global header. Click an agent to open their detail page (`/agents/:name`). |
 | **Automations** | `/automations` | Overview of active + recent automations. Expands to **Active** (`/automations`), **Flows** (`/manage/flows`), **Jobs** (`/jobs`), and **Scheduled** (`/cron`). Each list starts with the selected project and puts an **All projects** switch at the right of its first submenu/action row; the icon, title and description sit immediately below. `scope=all` is the explicit global link form. Cards link into the specific run/flow/job. |
 
 ### Manage (expander)

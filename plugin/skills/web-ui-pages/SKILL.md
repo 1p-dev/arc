@@ -35,7 +35,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/dashboard` | Dashboard | Landing dashboard: active work, recent agents and quick actions. The Agents figure in Live work opens the Active agents page. |
 | `/trash` | Trash | Deleted chats across all projects or the project selected in the global header. Preview, select, restore or permanently delete one chat, a selection or a complete project group. |
 | `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). Session paths always start with `agent/` and have ≥3 segments, so they never collide with the single-segment `/chat/<agentId>` form above. |
-| `/agents` | Agents | Grid of every agent (default team + forged). Click into one to open its detail. |
+| `/agents` | Agents | Browse the selected project's agents using non-empty tag tabs whose counts follow the same scope. Overflow tabs move into the **...** menu. **All projects** is off by default on the right of the first row; the title sits below. Click an agent to open its detail. |
+| `/agents?scope=all` | Agents: all projects | Browse every default and forged agent with global tag counts and **All projects** selected. **New agent** still inherits the project selected in the global header. |
 | `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
 | `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `projects`, `advanced`. Projects adds or removes an ordinary agent from projects. There is no Chat tab -- an old `/agents/<name>/chat` link redirects to the chat surface; to open a chat with the agent use `/chat/<agentId>`. |

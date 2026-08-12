@@ -19,14 +19,21 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
-import { ResponsiveTab, ResponsiveTabHeader, TabHeaderOverflow } from "@/components/ui/responsive-tab-header";
+import {
+  ResponsiveTab,
+  ResponsiveTabHeader,
+  TabHeaderOverflow,
+} from "@/components/ui/responsive-tab-header";
 import { AgentChatButton } from "@/components/AgentChatButton";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { startAgentForgeSession } from "@/lib/agent-forge-session";
 import { toast } from "sonner";
 import { canChatWithAgent } from "@/lib/agent-detail-policy";
+import AllProjectsSwitch from "@/components/AllProjectsSwitch";
+import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
+import { Button } from "@/components/ui/button";
 
 const AGENTS_ASSIST_DEF = defineAssist({
   id: "agents",
@@ -39,8 +46,8 @@ const AGENTS_ASSIST_DEF = defineAssist({
       "Forge or are done by the operator on that page.",
   },
   summary:
-    "The Agents gallery: the grid of every agent (the default team plus any the operator has built), " +
-    "filtered by tag and sorted by recent use. The '+' opens Forge to build a new agent. The assistant " +
+    "The Agents gallery: the selected project's agents by default, or every agent when All projects is " +
+    "on, filtered by tag and sorted by recent use. New agent opens Forge. The assistant " +
     "can build an agent here and help the operator find the right one; per-agent editing happens on the " +
     "agent's own detail page.",
   skills: ["ui-agents"],
@@ -147,13 +154,14 @@ function TabPill({
 }: {
   active: boolean;
   label: string;
-  count: number;
+  count: number | null;
   onClick: () => void;
   isDragging?: boolean;
 }) {
   return (
     <ResponsiveTab
       active={active}
+      aria-pressed={active}
       onClick={onClick}
       className={`-mb-px gap-1.5 px-0 py-3 text-sm sm:px-0 sm:py-3 sm:text-sm ${
         active
@@ -163,7 +171,7 @@ function TabPill({
     >
       {label}
       <span className={`text-[10px] tabular-nums ${active ? "text-brand-icon" : "text-muted-foreground/50"}`}>
-        {count}
+        {count ?? "—"}
       </span>
     </ResponsiveTab>
   );
@@ -177,14 +185,15 @@ export default function Agents() {
   const { resetChat } = useSession();
   const startAgentChat = useStartAgentChat();
   const { data, loading, error } = useAgentsMonitor();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const projectLinks = useProjectLinks("agent");
+  const { enabled: projectsEnabled, selectedProject, selectedProjectId } = useProject();
+  const { allProjects, setAllProjects } = useAllProjectsScope();
+  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("agent");
   const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
   const { tags: allTags, refetch: refetchTags } = useAllTags();
   const [activeTab, setActiveTab] = useState("All");
   const [page, setPage] = useState(0);
-  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
+  const [filterOverflowOpen, setFilterOverflowOpen] = useState(false);
   // Stops a context-menu-dismissing click from also opening the card's agent.
   const menuClosedAtRef = useRef(0);
 
@@ -192,10 +201,25 @@ export default function Agents() {
   // then unused agents alphabetically. Mirrors the chat agent selector so the
   // operator sees the same "who I actually work with" ordering everywhere.
   const { usage } = useAgentUsage();
+  const projectScopeReady = !projectsEnabled
+    || allProjects
+    || (projectLinksReady && projectLinks !== null);
+  const projectScopeLoading = projectsEnabled && !allProjects && !projectLinksReady;
+  const projectScopeUnavailable = projectsEnabled
+    && !allProjects
+    && projectLinksReady
+    && projectLinks === null;
   const sorted = useMemo(
-    () => rankAgentsByUsage(allAgents, usage, ["main", "general", "passthrough"])
-      .filter((agent) => !projectsEnabled || isEntityInProject(projectLinks, agent.id, selectedProjectId)),
-    [allAgents, projectLinks, projectsEnabled, selectedProjectId, usage],
+    () => {
+      if (!projectScopeReady) return [];
+      return rankAgentsByUsage(allAgents, usage, ["main", "general", "passthrough"])
+        .filter((agent) => (
+          !projectsEnabled
+          || allProjects
+          || isEntityInProject(projectLinks, agent.id, selectedProjectId)
+        ));
+    },
+    [allAgents, allProjects, projectLinks, projectScopeReady, projectsEnabled, selectedProjectId, usage],
   );
 
   // Count of untagged agents
@@ -218,12 +242,27 @@ export default function Agents() {
     return map;
   }, [sorted]);
 
+  const visibleTagTabs = useMemo(
+    () => projectScopeReady
+      ? allTags.filter((tag) => (tagCountFromAgents.get(tag.tag) ?? 0) > 0)
+      : allTags,
+    [allTags, projectScopeReady, tagCountFromAgents],
+  );
+  const activeTabAvailable = activeTab === "All"
+    || (activeTab === "Untagged"
+      ? !projectScopeReady || untaggedCount > 0
+      : allTags.some((tag) => tag.tag === activeTab)
+        && (!projectScopeReady || (tagCountFromAgents.get(activeTab) ?? 0) > 0));
+  const effectiveActiveTab = activeTabAvailable ? activeTab : "All";
+
   // Filter by active tab
   const visible = useMemo(() => {
-    if (activeTab === "All") return sorted;
-    if (activeTab === "Untagged") return sorted.filter((a) => !a.tags || a.tags.length === 0);
-    return sorted.filter((a) => a.tags?.includes(activeTab));
-  }, [sorted, activeTab]);
+    if (effectiveActiveTab === "All") return sorted;
+    if (effectiveActiveTab === "Untagged") {
+      return sorted.filter((a) => !a.tags || a.tags.length === 0);
+    }
+    return sorted.filter((a) => a.tags?.includes(effectiveActiveTab));
+  }, [effectiveActiveTab, sorted]);
 
   // Search + paginate
   const filtered = useMemo(() => {
@@ -240,24 +279,29 @@ export default function Agents() {
   );
 
   // Reset page when tab or query changes
-  useEffect(() => setPage(0), [activeTab, query, selectedProjectId]);
+  useEffect(() => setPage(0), [activeTab, allProjects, query, selectedProjectId]);
 
-  // If active tab no longer exists, fall back to All
+  // If the active tag disappears or has no agents in the effective project
+  // scope, remove the empty tab and return to All.
   useEffect(() => {
-    if (activeTab === "All" || activeTab === "Untagged") return;
-    if (!allTags.some((t) => t.tag === activeTab)) setActiveTab("All");
-  }, [allTags, activeTab]);
+    if (!activeTabAvailable) setActiveTab("All");
+  }, [activeTabAvailable]);
 
   // Drag reorder handler
   const handleTabDragEnd = useCallback(
     (result: DropResult) => {
       if (!result.destination) return;
-      const reordered = allTags.map((t) => t.tag);
-      const [moved] = reordered.splice(result.source.index, 1);
-      reordered.splice(result.destination.index, 0, moved);
+      const visibleOrder = visibleTagTabs.map((tag) => tag.tag);
+      const [moved] = visibleOrder.splice(result.source.index, 1);
+      visibleOrder.splice(result.destination.index, 0, moved);
+      const visibleTags = new Set(visibleOrder);
+      let visibleIndex = 0;
+      const reordered = allTags.map((tag) => (
+        visibleTags.has(tag.tag) ? visibleOrder[visibleIndex++] : tag.tag
+      ));
       reorderTagsRpc(gw, reordered).then(() => refetchTags()).catch(console.error);
     },
-    [allTags, gw, refetchTags],
+    [allTags, gw, refetchTags, visibleTagTabs],
   );
 
   const startNewAgent = useCallback(async () => {
@@ -278,111 +322,186 @@ export default function Agents() {
     }
   }, [gw, navigate, projectsEnabled, resetChat, selectedProjectId]);
 
+  const pageDescription = !projectsEnabled
+    ? "Manage AI agents on this instance — open chats, edit configuration, or build new agents."
+    : allProjects
+      ? "Manage AI agents across all projects — open chats, edit configuration, or build new agents."
+      : `Manage AI agents in ${selectedProject?.name ?? "the selected project"} — open chats, edit configuration, or build new agents.`;
+  const hasSecondaryTabs = visibleTagTabs.length > 0 || untaggedCount > 0;
+  const selectTab = (tab: string) => {
+    setFilterOverflowOpen(false);
+    setActiveTab(tab);
+  };
+
   return (
-    <PageShell maxWidth="full">
+    <PageShell
+      maxWidth="full"
+      fullBleedHeader
+      pageHeader={(
+        <PageHeader
+          icon={Users}
+          title="Agents"
+          description={pageDescription}
+        />
+      )}
+      stickyHeader={(
+        <DragDropContext onDragEnd={handleTabDragEnd}>
+          <ResponsiveTabHeader
+            role="navigation"
+            aria-label="Agent filters"
+            data-assist-surface={`Agents › ${effectiveActiveTab}`}
+            actions={(
+              <>
+                {visibleTagTabs.length > 0 ? (
+                  <Droppable droppableId="tag-tabs" direction="horizontal">
+                    {(provided) => (
+                      <div
+                        ref={provided.innerRef}
+                        {...provided.droppableProps}
+                        className="flex items-center gap-5 sm:gap-8"
+                      >
+                        {visibleTagTabs.map((t, index) => (
+                          <Draggable key={t.tag} draggableId={t.tag} index={index}>
+                            {(dragProvided, snapshot) => (
+                              <div
+                                ref={dragProvided.innerRef}
+                                {...dragProvided.draggableProps}
+                                {...dragProvided.dragHandleProps}
+                              >
+                                <TabPill
+                                  active={effectiveActiveTab === t.tag}
+                                  label={t.tag}
+                                  count={projectScopeReady ? (tagCountFromAgents.get(t.tag) ?? 0) : null}
+                                  onClick={() => selectTab(t.tag)}
+                                  isDragging={snapshot.isDragging}
+                                />
+                              </div>
+                            )}
+                          </Draggable>
+                        ))}
+                        {provided.placeholder}
+                      </div>
+                    )}
+                  </Droppable>
+                ) : null}
+                {untaggedCount > 0 ? (
+                  <TabPill
+                    active={effectiveActiveTab === "Untagged"}
+                    label="Untagged"
+                    count={untaggedCount}
+                    onClick={() => selectTab("Untagged")}
+                  />
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  className="ml-2 h-8 gap-1.5 px-3 text-xs"
+                  onClick={() => void startNewAgent()}
+                >
+                  <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
+                  New agent
+                </Button>
+              </>
+            )}
+            collapsedActions={(
+              <TabHeaderOverflow
+                label="More agent filters"
+                open={filterOverflowOpen}
+                onOpenChange={setFilterOverflowOpen}
+              >
+                <div className="space-y-1">
+                  {visibleTagTabs.map((tag) => {
+                    const count = projectScopeReady
+                      ? (tagCountFromAgents.get(tag.tag) ?? 0)
+                      : null;
+                    const selected = effectiveActiveTab === tag.tag;
+                    return (
+                      <button
+                        key={tag.tag}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => selectTab(tag.tag)}
+                        className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                          selected
+                            ? "bg-accent font-semibold text-foreground"
+                            : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1 truncate">{tag.tag}</span>
+                        <span className="shrink-0 text-xs tabular-nums">{count ?? "—"}</span>
+                      </button>
+                    );
+                  })}
+                  {untaggedCount > 0 ? (
+                    <button
+                      type="button"
+                      aria-pressed={effectiveActiveTab === "Untagged"}
+                      onClick={() => selectTab("Untagged")}
+                      className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                        effectiveActiveTab === "Untagged"
+                          ? "bg-accent font-semibold text-foreground"
+                          : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                      }`}
+                    >
+                      <span className="min-w-0 flex-1 truncate">Untagged</span>
+                      <span className="shrink-0 text-xs tabular-nums">{untaggedCount}</span>
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterOverflowOpen(false);
+                      void startNewAgent();
+                    }}
+                    className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent ${
+                      hasSecondaryTabs ? "mt-1 border-t border-border" : ""
+                    }`}
+                  >
+                    <Plus aria-hidden="true" className="h-4 w-4" />
+                    New agent
+                  </button>
+                </div>
+              </TabHeaderOverflow>
+            )}
+            onActionsCollapsedChange={(collapsed) => {
+              if (!collapsed) setFilterOverflowOpen(false);
+            }}
+            persistentActions={projectsEnabled ? (
+              <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
+            ) : undefined}
+          >
+            <TabPill
+              active={effectiveActiveTab === "All"}
+              label="All"
+              count={projectScopeReady ? sorted.length : null}
+              onClick={() => selectTab("All")}
+            />
+          </ResponsiveTabHeader>
+        </DragDropContext>
+      )}
+    >
       <div className="space-y-6">
 
-      <PageHeader
-        icon={Users}
-        title="Agents"
-        description="Manage your AI agents — open chats, edit configuration, or spin up new agents."
-      />
-
-      {/* Tab bar */}
-      <ResponsiveTabHeader
-        className="bg-transparent px-0 sm:px-0"
-        actions={(
-          <button
-            type="button"
-            onClick={() => void startNewAgent()}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-          >
-            <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-            New agent
-          </button>
-        )}
-        collapsedActions={(
-          <TabHeaderOverflow
-            label="Agent actions"
-            open={mobileActionsOpen}
-            onOpenChange={setMobileActionsOpen}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setMobileActionsOpen(false);
-                void startNewAgent();
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New agent
-            </button>
-          </TabHeaderOverflow>
-        )}
-        onActionsCollapsedChange={(collapsed) => {
-          if (!collapsed) setMobileActionsOpen(false);
-        }}
-      >
-        <DragDropContext onDragEnd={handleTabDragEnd}>
-          <div className="flex items-stretch gap-5 sm:gap-8">
-            {/* Fixed: All tab */}
-            <TabPill active={activeTab === "All"} label="All" count={sorted.length} onClick={() => setActiveTab("All")} />
-
-            {/* Draggable tag tabs */}
-            <Droppable droppableId="tag-tabs" direction="horizontal">
-              {(provided) => (
-                <div
-                  ref={provided.innerRef}
-                  {...provided.droppableProps}
-                  className="flex items-center gap-5 sm:gap-8"
-                >
-                  {allTags.map((t, index) => (
-                    <Draggable key={t.tag} draggableId={t.tag} index={index}>
-                      {(dragProvided, snapshot) => (
-                        <div
-                          ref={dragProvided.innerRef}
-                          {...dragProvided.draggableProps}
-                          {...dragProvided.dragHandleProps}
-                        >
-                          <TabPill
-                            active={activeTab === t.tag}
-                            label={t.tag}
-                            count={tagCountFromAgents.get(t.tag) ?? t.agentCount}
-                            onClick={() => setActiveTab(t.tag)}
-                            isDragging={snapshot.isDragging}
-                          />
-                        </div>
-                      )}
-                    </Draggable>
-                  ))}
-                  {provided.placeholder}
-                </div>
-              )}
-            </Droppable>
-
-            {/* Fixed: Untagged tab */}
-            {untaggedCount > 0 && (
-              <TabPill active={activeTab === "Untagged"} label="Untagged" count={untaggedCount} onClick={() => setActiveTab("Untagged")} />
-            )}
-          </div>
-        </DragDropContext>
-      </ResponsiveTabHeader>
-
-      {loading && agents.length === 0 && (
+      {(loading || projectScopeLoading) && agents.length === 0 && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-8 justify-center">
           <Loader2 className="w-4 h-4 animate-spin" />
-          Loading agents...
+          {projectScopeLoading ? "Loading project agents..." : "Loading agents..."}
         </div>
       )}
 
-      {error && allAgents.length === 0 && (
+      {!loading && projectScopeUnavailable && (
+        <div className="text-sm text-destructive py-8 text-center">
+          Could not load this project's agents. Try again shortly.
+        </div>
+      )}
+
+      {error && allAgents.length === 0 && !projectScopeUnavailable && (
         <div className="text-sm text-destructive py-8 text-center">
           Failed to load agents: {error}
         </div>
       )}
 
-      {!loading && !error && agents.length === 0 && query && (
+      {!loading && !error && projectScopeReady && agents.length === 0 && query && (
         <EmptyState
           icon={Users}
           title="No agents match"
@@ -390,16 +509,24 @@ export default function Agents() {
         />
       )}
 
-      {!loading && !error && agents.length === 0 && !query && activeTab !== "All" && (
+      {!loading && !error && projectScopeReady && agents.length === 0 && !query && effectiveActiveTab !== "All" && (
         <EmptyState
           icon={Users}
-          title={<>No agents in &ldquo;{activeTab}&rdquo;</>}
-          description={<>Tag an agent with &ldquo;{activeTab}&rdquo; or pick a different tab.</>}
+          title={<>No agents in &ldquo;{effectiveActiveTab}&rdquo;</>}
+          description={<>Tag an agent with &ldquo;{effectiveActiveTab}&rdquo; or pick a different tab.</>}
         />
       )}
 
-      {!loading && !error && agents.length === 0 && !query && activeTab === "All" && projectsEnabled && (
+      {!loading && !error && projectScopeReady && agents.length === 0 && !query && effectiveActiveTab === "All" && projectsEnabled && !allProjects && (
         <ProjectScopedEmptyState icon={Users} noun="agents" />
+      )}
+
+      {!loading && !error && projectScopeReady && agents.length === 0 && !query && effectiveActiveTab === "All" && (!projectsEnabled || allProjects) && (
+        <EmptyState
+          icon={Users}
+          title="No agents yet"
+          description="Build a new agent to add the first specialist to this instance."
+        />
       )}
 
       {/*
@@ -544,7 +671,6 @@ export default function Agents() {
         </div>
       )}
       </div>
-
     </PageShell>
   );
 }

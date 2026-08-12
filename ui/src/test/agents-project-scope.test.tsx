@@ -1,0 +1,290 @@
+/** @vitest-environment jsdom */
+
+import type { ReactNode } from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+let notifyResize: ResizeObserverCallback | null = null;
+
+const state = vi.hoisted(() => ({
+  projectsEnabled: true,
+  membershipReady: true,
+  membership: {
+    alpha: ["project-a"],
+    beta: ["project-b"],
+  } as Record<string, string[]> | null,
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({
+    enabled: state.projectsEnabled,
+    selectedProjectId: "project-a",
+    selectedProject: { id: "project-a", name: "Alpha Project" },
+    setSelectedProjectId: vi.fn(),
+  }),
+}));
+
+vi.mock("@/hooks/useProjectLinks", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/hooks/useProjectLinks")>();
+  return {
+    ...original,
+    useProjectLinksState: () => ({
+      membership: state.membership,
+      ready: state.membershipReady,
+    }),
+  };
+});
+
+vi.mock("@/monitors/hooks", () => ({
+  useAgentsMonitor: () => ({
+    data: {
+      agents: [
+        {
+          id: "alpha",
+          name: "Alpha Agent",
+          isDefault: false,
+          sessions: { count: 0 },
+          tags: ["Writing"],
+        },
+        {
+          id: "beta",
+          name: "Beta Agent",
+          isDefault: false,
+          sessions: { count: 0 },
+          tags: ["Writing", "Research"],
+        },
+      ],
+    },
+    loading: false,
+    error: null,
+  }),
+  useAllTags: () => ({
+    tags: [
+      { tag: "Writing", position: 0, agentCount: 2 },
+      { tag: "Research", position: 1, agentCount: 1 },
+    ],
+    loading: false,
+    refetch: vi.fn(),
+  }),
+  reorderTagsRpc: vi.fn(),
+}));
+
+vi.mock("@/hooks/useAgentUsage", () => ({
+  useAgentUsage: () => ({ usage: {} }),
+  rankAgentsByUsage: (agents: Array<Record<string, unknown>>) => agents,
+}));
+
+vi.mock("@hello-pangea/dnd", () => ({
+  DragDropContext: ({ children }: { children: ReactNode }) => <>{children}</>,
+  Droppable: ({ children }: {
+    children: (provided: Record<string, unknown>) => ReactNode;
+  }) => children({
+    innerRef: vi.fn(),
+    droppableProps: {},
+    placeholder: null,
+  }),
+  Draggable: ({ children }: {
+    children: (
+      provided: Record<string, unknown>,
+      snapshot: { isDragging: boolean },
+    ) => ReactNode;
+  }) => children({
+    innerRef: vi.fn(),
+    draggableProps: {},
+    dragHandleProps: {},
+  }, { isDragging: false }),
+}));
+
+vi.mock("@/contexts/HeaderSearchContext", () => ({
+  useHeaderSearch: () => ({ query: "" }),
+}));
+
+vi.mock("@/contexts/SessionContext", () => ({
+  useSession: () => ({ resetChat: vi.fn() }),
+}));
+
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+}));
+
+vi.mock("@/hooks/useStartAgentChat", () => ({
+  useStartAgentChat: () => vi.fn(),
+}));
+
+vi.mock("@/lib/agentAvatar", () => ({
+  getAgentAvatarUrl: (agent: { id: string }) => `/avatars/${agent.id}.png`,
+  handleAvatarError: vi.fn(),
+}));
+
+vi.mock("@/lib/agent-detail-policy", () => ({
+  canChatWithAgent: () => false,
+}));
+
+vi.mock("@/components/RowActionsMenu", () => ({
+  RowActionsContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
+vi.mock("@/components/ProjectScopedEmptyState", () => ({
+  ProjectScopedEmptyState: () => <div>No agents in this project</div>,
+}));
+
+import { GatewayContext } from "@/gateway/store";
+import Agents from "@/pages/Agents";
+
+const gateway = {
+  status: "connected",
+  request: vi.fn(),
+  on: vi.fn(() => () => undefined),
+  onStatus: vi.fn(() => () => undefined),
+};
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname}{location.search}</output>;
+}
+
+function renderPage(initialEntry = "/agents") {
+  return render(
+    <GatewayContext.Provider value={gateway as never}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <LocationProbe />
+        <Routes>
+          <Route path="/agents" element={<Agents />} />
+        </Routes>
+      </MemoryRouter>
+    </GatewayContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  state.projectsEnabled = true;
+  state.membershipReady = true;
+  state.membership = {
+    alpha: ["project-a"],
+    beta: ["project-b"],
+  };
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        notifyResize = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  notifyResize = null;
+});
+
+describe("Agents project scope", () => {
+  it("puts scoped tag tabs first and switches their cards and counts with scope=all", () => {
+    renderPage("/agents?view=cards");
+
+    const navigation = screen.getByRole("navigation", { name: "Agent filters" });
+    const heading = screen.getByRole("heading", { name: "Agents" });
+    const allProjects = screen.getByRole("switch", { name: "All projects" });
+
+    expect(navigation).toContainElement(allProjects);
+    expect(
+      navigation.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(allProjects).not.toBeChecked();
+    expect(screen.getByText(/Manage AI agents in Alpha Project/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Writing 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Research/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Alpha Agent" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Beta Agent" })).not.toBeInTheDocument();
+
+    fireEvent.click(allProjects);
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/agents?view=cards&scope=all");
+    expect(screen.getByRole("button", { name: "All 2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Writing 2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Research 1" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Alpha Agent" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Beta Agent" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Research 1" }));
+    expect(screen.queryByRole("img", { name: "Alpha Agent" })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Beta Agent" })).toBeInTheDocument();
+
+    fireEvent.click(allProjects);
+    expect(screen.getByTestId("location")).toHaveTextContent("/agents?view=cards");
+    expect(screen.queryByRole("button", { name: /Research/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All 1" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("img", { name: "Alpha Agent" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Beta Agent" })).not.toBeInTheDocument();
+  });
+
+  it("moves the non-All tabs into the ellipsis menu when they collide with scope", async () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(performance.now());
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    renderPage("/agents?scope=all");
+
+    const navigation = screen.getByRole("navigation", { name: "Agent filters" });
+    const tabs = navigation.querySelector<HTMLElement>("[data-tab-header-tabs]");
+    const actions = navigation.querySelector<HTMLElement>("[data-tab-header-actions]");
+    const persistentActions = navigation.querySelector<HTMLElement>(
+      "[data-tab-header-persistent-actions]",
+    );
+    expect(tabs).not.toBeNull();
+    expect(actions).not.toBeNull();
+    expect(persistentActions).not.toBeNull();
+
+    Object.defineProperty(navigation, "clientWidth", { configurable: true, value: 280 });
+    Object.defineProperty(tabs, "scrollWidth", { configurable: true, value: 50 });
+    Object.defineProperty(actions, "offsetWidth", { configurable: true, value: 260 });
+    Object.defineProperty(persistentActions, "offsetWidth", { configurable: true, value: 120 });
+
+    act(() => notifyResize?.([], {} as ResizeObserver));
+
+    await waitFor(() => expect(navigation).toHaveAttribute("data-actions-collapsed", "true"));
+    const moreFilters = await screen.findByRole("button", { name: "More agent filters" });
+    expect(screen.getByRole("switch", { name: "All projects" })).toBeVisible();
+
+    fireEvent.click(moreFilters);
+
+    expect(await screen.findByRole("button", { name: "Writing 2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Research 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New agent" })).toBeInTheDocument();
+  });
+
+  it("does not expose global cards or counts before selected-project membership is authoritative", () => {
+    state.membershipReady = false;
+    state.membership = null;
+
+    renderPage();
+
+    expect(screen.getByRole("button", { name: "All —" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Writing —" })).toBeInTheDocument();
+    expect(screen.getByText("Loading project agents...")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Alpha Agent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Beta Agent" })).not.toBeInTheDocument();
+  });
+
+  it("uses the legacy global gallery and hides the switch when Projects is unavailable", () => {
+    state.projectsEnabled = false;
+    state.membershipReady = true;
+    state.membership = null;
+
+    renderPage("/agents?scope=all");
+
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All 2" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Alpha Agent" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Beta Agent" })).toBeInTheDocument();
+  });
+});

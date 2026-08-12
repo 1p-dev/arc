@@ -1,6 +1,6 @@
 ---
 name: ui-agents
-description: "The Agents gallery (/agents): the grid of every agent (default team plus forged), how the operator finds and organises them by tag, and how to build a new one. Building runs through Forge -- the create-agent skill is the build router and the forge skill drives the panel. Per-agent editing lives on the agent's own detail page (no dedicated assist panel there; chatting with an agent happens on the main chat surface)."
+description: "The Agents gallery (/agents): project-scoped and all-project views of the default and forged team, how the operator finds and organises agents by tag, and how to build a new one. Building runs through Forge -- the create-agent skill is the build router and the forge skill drives the panel. Per-agent editing lives on the agent's own detail page (no dedicated assist panel there; chatting with an agent happens on the main chat surface)."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -10,13 +10,13 @@ disable-model-invocation: true
 
 # Agents gallery (/agents)
 
-The grid of every agent on the instance -- the default team and any the operator has built. Cards sort by recent use, filter by tag (draggable tag tabs), and search by name. Clicking a card opens that agent's detail page; the "+" opens Forge to build a new one. The grid is live, so an agent you create or change appears without a refresh.
+The gallery of the selected project's agents -- the default team and any the operator has built. Cards sort by recent use, filter by tag (draggable tag tabs), and search by name. Clicking a card opens that agent's detail page; **New agent** opens Forge to build one. The grid is live, so an agent you create or change appears without a refresh.
 
-**Project scope.** When Projects is switched on and a project is picked from the dark project-name selector in the header, this grid shows only that project's agents, and the empty state offers to add existing agents to the project or switch back to Default Project. Which project an agent belongs to is managed with the `projects` skill and its project tools.
+**Project scope.** The first row contains the draggable tag tabs on the left and **All projects** plus **New agent** on the right; the page title sits immediately below it. Zero-count tag tabs are omitted. When the remaining tabs and New agent no longer fit, they move together into the **...** menu while All and the project-scope switch remain visible. **All projects** is off by default. Turning it on adds `scope=all`, broadens the cards and every tab count to the whole instance, and preserves other query parameters. Until selected-project membership is known, counts show an unknown mark and no global cards leak into the project view. When Projects is unavailable, the switch is hidden and the legacy global gallery remains. The selected-project empty state offers to add existing agents or switch back to Default Project. Which project an agent belongs to is managed with the `projects` skill and its project tools.
 
 ## What you can do here
 
-- **Build a new agent.** This is the high-value action. The `create-agent` skill is the build router and safety checklist -- gather the whole shape (name, role, tools, skills) in one pass, then build, with the `forge` skill driving the chat-left / card-right panel the "+" opens. The operator watches the card fill in as you go.
+- **Build a new agent.** This is the high-value action. The `create-agent` skill is the build router and safety checklist -- gather the whole shape (name, role, tools, skills) in one pass, then build, with the `forge` skill driving the chat-left / card-right panel **New agent** opens. The operator watches the card fill in as you go. Even while browsing **All projects**, creation inherits the concrete project selected in the global header.
 - **Help them find the right agent.** The operator can see the grid, so do not recite it. Answer "which agent handles X" / "where's my Y agent", and point them at one by name (the `web-ui-pages` skill has the link rules).
 
 ## What lives elsewhere
