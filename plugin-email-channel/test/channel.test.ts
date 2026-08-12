@@ -74,6 +74,40 @@ describe("emailChannelPlugin — SDK shape", () => {
     expect(acc.resolvedSecrets.outboundPass).toBe("");
   });
 
+  it("does not retain invalid raw config in the public config error graph", () => {
+    const canary = "PRIVATE_EXEC_COMMAND";
+    const invalid = {
+      channels: {
+        email: {
+          accounts: {
+            support: {
+              address: "not-an-email",
+              outbound: {
+                smtp: {
+                  host: "smtp.example.com",
+                  user: "support@example.com",
+                  pass: { type: "exec", cmd: canary },
+                },
+                from: "Support <support@example.com>",
+              },
+            },
+          },
+        },
+      },
+    };
+
+    try {
+      emailChannelPlugin.config.resolveAccount(invalid as never, "support");
+      throw new Error("expected invalid email config to fail");
+    } catch (error) {
+      expect(error).toMatchObject({
+        message: "Email channel configuration is invalid. Check the account settings, then save again.",
+      });
+      expect(error).not.toHaveProperty("cause");
+      expect(String(error)).not.toContain(canary);
+    }
+  });
+
   it("config.defaultAccountId respects the cfg setting", () => {
     expect(emailChannelPlugin.config.defaultAccountId!(exampleCfg as never)).toBe("support");
   });
@@ -350,6 +384,28 @@ describe("gateway account lifecycle", () => {
     expect(stop).toHaveBeenCalledWith("support");
     expect(settled).toBe(true);
     expect(getEmailChannelRuntime()).not.toBeNull();
+  });
+
+  it("does not expose raw account-start errors through status or the thrown error graph", async () => {
+    process.env = { ...originalEnv, EMAIL_PASS: "pw" };
+    const canary = "PRIVATE_PROVIDER_RESPONSE";
+    const setStatus = vi.fn();
+    vi.spyOn(EmailChannelRuntime.prototype, "startAccount").mockRejectedValue(
+      new Error(canary),
+    );
+
+    const result = emailChannelPlugin.gateway!.startAccount!(
+      makeContext(new AbortController().signal, setStatus) as never,
+    );
+    await expect(result).rejects.toMatchObject({
+      message:
+        "Email account could not start. Check its configuration and credentials, then save or reconnect it.",
+    });
+    await result.catch((error: Error & { cause?: unknown }) => {
+      expect(error).not.toHaveProperty("cause");
+      expect(String(error)).not.toContain(canary);
+    });
+    expect(JSON.stringify(setStatus.mock.calls)).not.toContain(canary);
   });
 
   it("explicit stop is idempotent after the aborted owner cleaned up", async () => {

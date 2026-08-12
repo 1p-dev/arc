@@ -47,10 +47,9 @@ function readEmailConfig(cfg: unknown): EmailChannelConfig {
   // both live config and already-parsed objects.
   try {
     return parseEmailChannelConfig(raw);
-  } catch (err) {
+  } catch {
     throw new Error(
       "Email channel configuration is invalid. Check the account settings, then save again.",
-      { cause: err },
     );
   }
 }
@@ -400,7 +399,6 @@ export const emailChannelPlugin = {
         }
         const safeError = new Error(
           "Email account could not start. Check its configuration and credentials, then save or reconnect it.",
-          { cause: err },
         );
         ctx.setStatus({
           accountId: ctx.accountId,
