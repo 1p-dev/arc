@@ -137,6 +137,12 @@ export interface DevFakeModelDef {
   cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
   contextWindow: number;
   maxTokens: number;
+  // A non-empty capability grade so the fake provider counts as "curated" in
+  // capability-aware UI. The Images model selector treats a provider whose
+  // models carry NO capabilities as a raw endpoint and lists ALL its models as
+  // importable image candidates; these are text chat fixtures, so chat:"native"
+  // (and deliberately NO image:"native") keeps them out of that list.
+  capabilities: { chat: "native" };
 }
 
 /** Build the openclaw.json model definitions for all fake models. */
@@ -150,6 +156,7 @@ export function buildProviderModelDefs(): DevFakeModelDef[] {
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: m.contextWindow,
     maxTokens: m.maxTokens,
+    capabilities: { chat: "native" },
   }));
 }
 
