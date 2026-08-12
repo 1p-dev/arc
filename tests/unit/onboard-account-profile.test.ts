@@ -172,6 +172,11 @@ describe("fetchAnthropicAccount (Claude profile endpoint normalise)", () => {
     expect(account?.planLabel).toBe("Claude Free");
   });
 
+  it("rejects a malformed 2xx payload instead of replacing last-good metadata with Free", async () => {
+    stubFetch(async () => profileResponse({}));
+    expect(await fetchAnthropicAccount("tok")).toBeUndefined();
+  });
+
   it("returns undefined on a non-2xx response", async () => {
     stubFetch(async () => ({ ok: false, status: 404 }) as unknown as Response);
     expect(await fetchAnthropicAccount("tok")).toBeUndefined();

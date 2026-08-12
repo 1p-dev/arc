@@ -317,6 +317,8 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
   preferredProfileId?: string;
   credential: OAuthCredential; // secret-scan-ok
   account?: StoredProviderAccount;
+  /** Replace mutable provider snapshot fields while preserving stable identity. */
+  replaceAccountMetadata?: boolean;
   agentDir?: string;
 }): Promise<UpsertOAuthAccountProfileResult> {
   const runtimeCredential = resolveInlineOAuthCredential(params.credential);
@@ -360,13 +362,13 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
       applyAuthProfileUpdate(store, selectedProfileId, persistedCredential);
       if (accountUpdate) {
         const accounts = readStoredAccounts(store);
+        const currentAccount = params.replaceAccountMetadata
+          ? withoutRefreshableAccountMetadata(accounts[selectedProfileId])
+          : accounts[selectedProfileId];
         (store as AuthProfileStore & { accounts: Record<string, StoredProviderAccount> }).accounts =
           {
             ...accounts,
-            [selectedProfileId]: mergeStoredProviderAccount(
-              accounts[selectedProfileId],
-              accountUpdate,
-            ),
+            [selectedProfileId]: mergeStoredProviderAccount(currentAccount, accountUpdate),
           };
       }
       return true;
@@ -431,23 +433,83 @@ function mergeStoredProviderAccount(
   return merged;
 }
 
-/** Update non-secret account metadata without rewriting the store outside its lock. */
+/**
+ * Preserve stable identity and unknown extension fields while discarding the
+ * provider snapshot fields that a fresh authoritative response replaces. This
+ * lets a downgrade clear an absent rate tier/details without losing an account
+ * id when the provider temporarily omits it.
+ */
+function withoutRefreshableAccountMetadata(
+  current: StoredProviderAccount | undefined,
+): StoredProviderAccount | undefined {
+  if (!current) return undefined;
+  const {
+    name: _name,
+    plan: _plan,
+    planLabel: _planLabel,
+    rateTier: _rateTier,
+    orgName: _orgName,
+    fetchedAt: _fetchedAt,
+    credentialExpiresAt: _credentialExpiresAt,
+    tokenFingerprint: _tokenFingerprint,
+    details: _details,
+    ...stable
+  } = current;
+  return stable;
+}
+
+/**
+ * Update non-secret account metadata without rewriting the store outside its
+ * lock. When `expectedOAuthCredential` is supplied, resolve and compare the
+ * current access token and expiry while holding that same lock so metadata
+ * fetched with an older credential can never overwrite a newer rotation.
+ */
 export async function upsertAuthProfileAccount(params: {
   profileId: string;
   account: StoredProviderAccount;
+  /** Replace mutable provider snapshot fields while preserving stable identity. */
+  replaceAccountMetadata?: boolean;
+  expectedOAuthCredential?: {
+    access: string; // secret-scan-ok: in-process compare-and-set value
+    expires: number;
+  };
   agentDir?: string;
 }): Promise<AuthProfileStore | null> {
   let upserted = false;
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
-    updater: (store) => {
-      if (!store.profiles[params.profileId]) {
+    updater: async (store) => {
+      const credential = store.profiles[params.profileId]; // secret-scan-ok: stored shape
+      if (!credential) {
         return false;
       }
+      if (params.expectedOAuthCredential !== undefined) {
+        if (credential.type !== "oauth") {
+          return false;
+        }
+        let resolved: ResolvedOAuthCredential;
+        try {
+          resolved = await resolveOAuthCredential({
+            profileId: params.profileId,
+            credential,
+          });
+        } catch {
+          return false;
+        }
+        if (
+          resolved.access !== params.expectedOAuthCredential.access ||
+          resolved.expires !== params.expectedOAuthCredential.expires
+        ) {
+          return false;
+        }
+      }
       const accounts = readStoredAccounts(store);
+      const currentAccount = params.replaceAccountMetadata
+        ? withoutRefreshableAccountMetadata(accounts[params.profileId])
+        : accounts[params.profileId];
       const nextAccounts = {
         ...accounts,
-        [params.profileId]: mergeStoredProviderAccount(accounts[params.profileId], params.account),
+        [params.profileId]: mergeStoredProviderAccount(currentAccount, params.account),
       };
       (store as AuthProfileStore & { accounts: Record<string, StoredProviderAccount> }).accounts =
         nextAccounts;

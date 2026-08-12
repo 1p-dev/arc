@@ -55,6 +55,12 @@ export type StoredProviderAccount = {
   userId?: string;
   accountUserId?: string;
   fetchedAt?: number;
+  /**
+   * Public expiry of the OAuth credential used to collect this account record.
+   * Vault-backed profiles expose expiry but not token material, so this marker
+   * lets status detect rotations without resolving the secret on every poll.
+   */
+  credentialExpiresAt?: number;
   tokenFingerprint?: string;
   details?: Record<string, unknown>;
 };
