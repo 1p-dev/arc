@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResourceSnapshot, SystemResourcesState } from "@/monitors/system-resources";
@@ -208,9 +208,11 @@ describe("SystemResources page", () => {
       const section = document.getElementById(id);
       expect(section).toHaveAttribute("tabindex", "-1");
       expect(section).toHaveClass("border-t", "border-border", "pt-6");
+      expect(section).toHaveClass("outline-offset-[5px]");
       expect(section).not.toHaveClass("rounded-lg", "bg-card", "border", "shadow-sm", "p-5");
     }
     expect(screen.getByRole("heading", { name: "Browser processes" })).toBeInTheDocument();
+    expect(screen.getByText("Agent connections")).toBeInTheDocument();
     expect(screen.getByText(/Recent high peak at 86%/)).toBeInTheDocument();
     expect(screen.getByText("research")).toBeInTheDocument();
     expect(screen.getByText("512.0 MB")).toBeInTheDocument();
@@ -220,6 +222,26 @@ describe("SystemResources page", () => {
     expect(screen.getByRole("heading", { name: "Easy's own process" })).toBeInTheDocument();
     expect(screen.getByText("Managed command")).toBeInTheDocument();
     expect(screen.getByText(/1 active command reservation protects/)).toBeInTheDocument();
+  });
+
+  it("fades the offset fragment highlight without moving focus", () => {
+    vi.useFakeTimers();
+    const rendered = renderPage();
+    try {
+      act(() => vi.advanceTimersByTime(32));
+
+      const browserSection = document.getElementById("browser-processes");
+      expect(browserSection).toHaveClass("outline-ring", "outline-offset-[5px]", "duration-0");
+      expect(document.activeElement).toBe(browserSection);
+
+      act(() => vi.advanceTimersByTime(3_000));
+
+      expect(browserSection).toHaveClass("outline-transparent", "duration-700");
+      expect(document.activeElement).toBe(browserSection);
+    } finally {
+      rendered.unmount();
+      vi.useRealTimers();
+    }
   });
 
   it("keeps a formal browser area with an honest fallback for older gateways", () => {

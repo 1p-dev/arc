@@ -248,6 +248,14 @@ const RESOURCE_SECTION_IDS = new Set([
   "browser-processes",
   "top-processes",
 ]);
+const RESOURCE_SECTION_HIGHLIGHT_MS = 3_000;
+
+function resourceSectionClassName(id: string, highlightedId: string | null): string {
+  return [
+    "scroll-mt-6 border-t border-border pt-6 outline outline-2 outline-offset-[5px] transition-[outline-color] motion-reduce:transition-none",
+    highlightedId === id ? "outline-ring duration-0" : "outline-transparent duration-700",
+  ].join(" ");
+}
 
 function formatElapsed(ms: number): string {
   const safeMs = Math.max(0, ms);
@@ -312,6 +320,7 @@ export default function SystemResources() {
 
   const [samples, setSamples] = useState<HistorySample[]>([]);
   const [events, setEvents] = useState<ResourceEventRow[]>([]);
+  const [highlightedSectionId, setHighlightedSectionId] = useState<string | null>(null);
   // The window the charts' X axes span -- set together with the samples it
   // was fetched for, so axis and data always move as one.
   const [chartWindow, setChartWindow] = useState<{ fromMs: number; toMs: number } | null>(null);
@@ -375,6 +384,7 @@ export default function SystemResources() {
     if (!RESOURCE_SECTION_IDS.has(id)) return;
 
     let secondFrame = 0;
+    let highlightTimer = 0;
     const firstFrame = window.requestAnimationFrame(() => {
       secondFrame = window.requestAnimationFrame(() => {
         const target = document.getElementById(id);
@@ -382,11 +392,16 @@ export default function SystemResources() {
         const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
         target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
         target.focus({ preventScroll: true });
+        setHighlightedSectionId(id);
+        highlightTimer = window.setTimeout(() => {
+          setHighlightedSectionId((current) => (current === id ? null : current));
+        }, RESOURCE_SECTION_HIGHLIGHT_MS);
       });
     });
     return () => {
       window.cancelAnimationFrame(firstFrame);
       if (secondFrame) window.cancelAnimationFrame(secondFrame);
+      if (highlightTimer) window.clearTimeout(highlightTimer);
     };
   }, [location.hash, location.key, connected, capable, data?.available]);
 
@@ -597,7 +612,7 @@ export default function SystemResources() {
           id="memory"
           aria-labelledby="memory-heading"
           tabIndex={-1}
-          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+          className={resourceSectionClassName("memory", highlightedSectionId)}
         >
           <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
             <h2 id="memory-heading" className="text-sm font-semibold text-foreground">Memory (working set)</h2>
@@ -722,7 +737,7 @@ export default function SystemResources() {
           id="cpu"
           aria-labelledby="cpu-heading"
           tabIndex={-1}
-          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+          className={resourceSectionClassName("cpu", highlightedSectionId)}
         >
           <div className="flex items-center justify-between mb-4">
             <h2 id="cpu-heading" className="text-sm font-semibold text-foreground">CPU</h2>
@@ -809,7 +824,7 @@ export default function SystemResources() {
           id="disk"
           aria-labelledby="disk-heading"
           tabIndex={-1}
-          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+          className={resourceSectionClassName("disk", highlightedSectionId)}
         >
           <div className="flex items-center justify-between mb-4">
             <h2 id="disk-heading" className="text-sm font-semibold text-foreground">Disk</h2>
@@ -907,15 +922,15 @@ export default function SystemResources() {
           id="browser-processes"
           aria-labelledby="browser-processes-heading"
           tabIndex={-1}
-          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+          className={resourceSectionClassName("browser-processes", highlightedSectionId)}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 id="browser-processes-heading" className="text-sm font-semibold text-foreground">Browser processes</h2>
               <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">
-                A managed Chrome session uses several browser and transport processes. Easy counts
-                only processes whose managed profile ownership it can prove, and private memory uses
-                Linux anonymous RSS so shared browser mappings are not counted as private usage.
+                Chrome can remain open between agent actions and splits one managed profile across
+                several processes. Easy counts only processes whose managed-profile ownership it can
+                prove. Private memory excludes shared browser mappings.
               </p>
             </div>
             <StatusPill
@@ -952,7 +967,7 @@ export default function SystemResources() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-lg bg-muted/45 px-3 py-2.5">
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Managed sessions
+                    Agent connections
                   </div>
                   <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
                     {warmBrowserSessions} warm · {activeBrowserSessions} in use
@@ -987,7 +1002,8 @@ export default function SystemResources() {
 
               {managedBrowserSessions.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
-                  No managed browser session is warm. Easy starts one when an agent needs the browser.
+                  No agent browser connection is warm. A managed browser can remain open between
+                  agent actions, so owned processes may still be present.
                 </p>
               ) : (
                 <div className="overflow-x-auto">
@@ -1079,7 +1095,7 @@ export default function SystemResources() {
           id="top-processes"
           aria-labelledby="top-processes-heading"
           tabIndex={-1}
-          className="scroll-mt-6 border-t border-border pt-6 focus:outline-none focus:ring-2 focus:ring-ring"
+          className={resourceSectionClassName("top-processes", highlightedSectionId)}
         >
           <h2 id="top-processes-heading" className="text-sm font-semibold text-foreground">Top processes</h2>
           <p className="mt-1 mb-4 text-xs text-muted-foreground">
