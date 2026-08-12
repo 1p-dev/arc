@@ -150,6 +150,15 @@ const LOCAL_CREDENTIAL_ERROR_CODES = new Set([
   "MISSING_CREDENTIALS",
 ]);
 
+const SAFE_DIAGNOSTIC_CODES = new Set([
+  ...AUTHENTICATION_RESPONSE_CODES,
+  ...CONFIGURATION_RESPONSE_CODES,
+  ...MAILBOX_CONFIGURATION_RESPONSE_CODES,
+  ...TRANSIENT_RESPONSE_CODES,
+  ...TRANSIENT_ERROR_CODES,
+  ...LOCAL_CREDENTIAL_ERROR_CODES,
+]);
+
 const TRANSIENT_MESSAGES = [
   /\b(?:connection|socket|network)\b[^\n]*(?:closed|lost|reset|refused|unavailable|failed)/i,
   /\b(?:econnreset|econnrefused|ehostunreach|enetunreach|epipe|etimedout|etimeout)\b/i,
@@ -182,6 +191,17 @@ function text(value: unknown): string {
 function normaliseCode(value: unknown): string | undefined {
   const valueText = text(value).trim();
   return valueText ? valueText.toUpperCase().replace(/[\s-]+/g, "_") : undefined;
+}
+
+/**
+ * Error code fields are provider-controlled. Preserve only identifiers the
+ * classifier knows; collapsing everything else prevents arbitrary provider
+ * text from reaching structured diagnostics or logs.
+ */
+export function safeImapDiagnosticCode(value: unknown): string | undefined {
+  const code = normaliseCode(value);
+  if (!code) return undefined;
+  return SAFE_DIAGNOSTIC_CODES.has(code) ? code : "OTHER";
 }
 
 function errorChain(error: unknown): ErrorLike[] {

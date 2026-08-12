@@ -363,6 +363,8 @@ describe("ImapMonitor (fake client, polling path)", () => {
 
   it("logs one safe structured cooldown transition without provider text", async () => {
     const canary = "password=do-not-log\nINJECTED";
+    const codeCanary = "PRIVATE_SECRET_123";
+    const serverCodeCanary = "SERVER_PRIVATE_SECRET_456";
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     let stateCount = 0;
     const policy = {
@@ -377,7 +379,10 @@ describe("ImapMonitor (fake client, polling path)", () => {
       () => {
         const fake = new FakeImapClient();
         fake.connect = async () => {
-          throw Object.assign(new Error(canary), { code: "CONNECT_TIMEOUT" });
+          throw Object.assign(new Error(`Failed to establish connection: ${canary}`), {
+            code: codeCanary,
+            serverResponseCode: serverCodeCanary,
+          });
         };
         return fake;
       },
@@ -408,8 +413,12 @@ describe("ImapMonitor (fake client, polling path)", () => {
     expect(transitionLogs[0]).toContain("budget=2");
     expect(transitionLogs[0]).toContain("delayMs=1800000");
     expect(transitionLogs[0]).toContain("nextRetryAt=1970-01-01T00:30:01.000Z");
+    expect(transitionLogs[0]).toContain("code=OTHER");
+    expect(transitionLogs[0]).toContain("serverCode=OTHER");
     expect(transitionLogs[0]).not.toContain(canary);
     expect(transitionLogs[0]).not.toContain("do-not-log");
+    expect(transitionLogs[0]).not.toContain(codeCanary);
+    expect(transitionLogs[0]).not.toContain(serverCodeCanary);
     warn.mockRestore();
   });
 
