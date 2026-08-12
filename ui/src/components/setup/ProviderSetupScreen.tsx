@@ -79,7 +79,7 @@ interface ProviderDef {
 }
 
 /** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
-const SUBSCRIPTION_PROVIDER_IDS = new Set(["claude-code", "codex"]);
+const SUBSCRIPTION_PROVIDER_IDS = new Set(["claude-code", "codex", "kimi"]);
 
 const REDIRECT_WARNING_WORDS = ["When", "it", "FAILS,", "copy", "the", "URL"];
 
@@ -118,10 +118,30 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     auth: "browser-oauth",
     oauthProvider: "xai",
     // Short pre-connect note: a subscription with fuzzy limits, plus the
-    // sign-in quirk (the localhost redirect fails; copy the code).
+    // manual authorization-code handoff shown by xAI after sign-in.
     subscriptionWarning:
       "You need an X Premium or SuperGrok subscription. xAI doesn't publish exact usage limits, so they can vary.",
-    connectHint: "After allowing, X will say \"can't connect\". Just copy the code.",
+    connectHint:
+      "After allowing access, xAI will show an authorization code. Copy it and paste it below.",
+  },
+  {
+    // Kimi Code is Moonshot AI's coding-membership product. Its key comes from
+    // the Kimi Code console and spends membership allowance, not Kimi Open
+    // Platform credit. The two Kimi products' credentials are not interchangeable.
+    id: "kimi",
+    name: "Kimi Code",
+    description: "Subscription — uses your Kimi membership allowance",
+    color: "bg-teal-500/10 text-teal-600",
+    auth: "api-key",
+    placeholder: "Kimi Code API key",
+    connect: { type: "anthropic_compat" },
+    apiKeyWarning:
+      "Model availability and usage allowance depend on your Kimi membership tier.",
+    apiKeyHelp: {
+      url: "https://www.kimi.com/code/console",
+      linkText: "Create a Kimi Code API key",
+      hint: "Use the key from the Kimi Code console. Kimi API keys and credit are separate and will not work here.",
+    },
   },
 ];
 
@@ -207,45 +227,20 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     },
   },
   {
-    // Built-in Kimi Code provider -- Moonshot's CODING SUBSCRIPTION (plan-billed,
-    // like ChatGPT Codex). Connects through the centralised providers store
-    // (providers.connect); the gateway fills the Anthropic-compatible coding
-    // endpoint + curated catalogue from KNOWN_PROVIDERS.kimi (discovery off --
-    // the endpoint enforces a coding-agent client whitelist, so a /models scan
-    // is not reliable). Which models a key serves depends on the membership
-    // tier (kimi-for-coding on every plan; K3 needs Moderato+; K3-1M and
-    // HighSpeed need Allegretto+).
-    id: "kimi",
-    name: "Kimi Code (subscription)",
-    description: "Kimi coding subscription — plan-billed Kimi K3 + K2.7 Code",
-    color: "bg-teal-500/10 text-teal-600",
-    auth: "api-key",
-    placeholder: "Kimi Code API key",
-    connect: { type: "anthropic_compat" },
-    apiKeyWarning:
-      "Model availability depends on your Kimi membership tier: every plan serves Kimi for Coding; Kimi K3 needs Moderato or higher; K3 1M and HighSpeed need Allegretto or higher.",
-    apiKeyHelp: {
-      url: "https://www.kimi.com/code/console",
-      linkText: "Create a Kimi Code API key",
-      hint: "requires a Kimi membership; the key is shown once — copy it immediately.",
-    },
-  },
-  {
-    // Built-in Moonshot provider -- the per-token Kimi open platform
-    // (api.moonshot.ai). Connects through the centralised providers store so the
-    // gateway registers the CURATED Kimi catalogue (K3, K2.7 Code, K2.6) rather
-    // than the operator hand-typing a base URL.
+    // Kimi API is Moonshot AI's separate pay-as-you-go Open Platform product.
+    // Keep the internal `moonshot` id for compatibility, but use the product
+    // name in operator-facing copy.
     id: "moonshot",
-    name: "Moonshot AI (Kimi API)",
-    description: "Built-in Moonshot — curated Kimi models (K3, K2.7 Code, K2.6)",
+    name: "Kimi API",
+    description: "Pay as you go — billed by the Kimi Open Platform",
     color: "bg-teal-500/10 text-teal-600",
     auth: "api-key",
-    placeholder: "sk-...",
+    placeholder: "Kimi API key",
     connect: { type: "openai_compat" },
     apiKeyHelp: {
-      url: "https://platform.kimi.ai",
-      linkText: "Create a Moonshot AI account",
-      hint: "then create an API key under API Keys in the platform console.",
+      url: "https://platform.kimi.ai/console/api-keys",
+      linkText: "Create a Kimi API key",
+      hint: "This uses separate pay-as-you-go credit. Kimi Code keys and membership allowance will not work here.",
     },
   },
   {
@@ -475,7 +470,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   };
 
   const handleSelect = (provider: ProviderDef) => {
-    // No pre-screen: the subscription caveat + "can't connect" hint now render
+    // No pre-screen: the subscription caveat + authorization-code hint render
     // inline on the sign-in screen (oauth-flow phase) instead of a gate modal.
     proceedSelect(provider);
   };
@@ -511,33 +506,40 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     setPhase("saving");
     setErrorMsg(null);
 
+    let capturedRef: VaultRef | undefined;
+    let discardCapturedRef = false;
     try {
       const providerId = selected.connect.providerId ?? selected.id;
       const label = selected.connect.label ?? "default";
-      const credentialRef = await captureProviderCredential({
+      capturedRef = await captureProviderCredential({
         value: apiKey.trim(),
         provider: providerId,
         label,
         title: `${selected.name} credential`,
       });
-      setApiKey("");
       const connectRes = await gw.request("providers.connect", {
         provider: { id: providerId, type: selected.connect.type },
-        credentialRef,
+        credentialRef: capturedRef,
         projectId: selectedProjectId,
         ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
       });
       if (!connectRes.ok) {
+        // Only a pre-link validation rejection is guaranteed not to have
+        // committed the auth profile. Later structured failures and transport
+        // errors are ambiguous, so the gateway marks the safe case explicitly.
+        discardCapturedRef = connectRes.error?.details?.safeToDiscardCredentialRef === true;
         throw new Error(connectRes.error?.message ?? "Failed to connect provider");
       }
 
+      setApiKey("");
       await gw.request("models.flushCaches", {}).catch(() => {});
       setPhase("restarting");
     } catch (err) {
+      if (capturedRef && discardCapturedRef) await vault.delete(capturedRef).catch(() => {});
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [apiKey, canSaveKey, captureProviderCredential, gw, selected, selectedProjectId]);
+  }, [apiKey, canSaveKey, captureProviderCredential, gw, selected, selectedProjectId, vault]);
 
   // Save a custom provider connection and link only its captured vault ref.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0;
@@ -927,7 +929,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           {phase === "oauth-flow" && selected && oauthAuthUrl && (
             <div className="space-y-4">
               {/* Merged from the old pre-sign-in gate modal: the subscription
-                  caveat (grey) and the "can't connect" hint (red/bold) now render
+                  caveat and authorization-code guidance now render
                   inline on the sign-in screen itself. */}
               {selected.subscriptionWarning && (
                 <p className="text-sm text-muted-foreground leading-relaxed">
@@ -942,7 +944,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 </ol>
               )}
               {selected.connectHint && oauthFlowType !== "redirect" && (
-                <p className="text-sm font-semibold text-destructive leading-relaxed">
+                <p className="text-sm text-muted-foreground leading-relaxed">
                   {selected.connectHint}
                 </p>
               )}
@@ -1489,7 +1491,7 @@ function CostWarning() {
       <AlertTriangle className="w-4 h-4 text-[hsl(var(--status-warn))] shrink-0 mt-0.5" />
       <p className="text-xs text-amber-900 dark:text-amber-200/80 leading-relaxed">
         <span className="font-semibold text-amber-950 dark:text-[hsl(var(--status-warn))]">Agents burn through tokens fast.</span>{" "}
-        Subscription services like Claude Code, ChatGPT and xAI are subsidised by
+        Subscription services like Claude Code, ChatGPT, xAI and Kimi Code are subsidised by
         their providers and typically cost 5–10x less than direct API keys for the
         same models.
       </p>

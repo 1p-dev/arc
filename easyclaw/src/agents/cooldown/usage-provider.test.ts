@@ -82,6 +82,9 @@ describe("usageProviderFor (the meter gate)", () => {
   it("links a usage provider for meter providers and null for the rest", () => {
     expect(usageProviderFor("anthropic")).not.toBeNull();
     expect(usageProviderFor("openai-codex")).not.toBeNull();
+    expect(usageProviderFor("kimi")).not.toBeNull();
+    expect(usageProviderFor("kimi-code")).not.toBeNull();
+    expect(usageProviderFor("moonshot")).toBeNull();
     expect(usageProviderFor("openrouter")).toBeNull();
     expect(usageProviderFor("google")).toBeNull();
     expect(usageProviderFor("openai")).toBeNull();
@@ -110,6 +113,8 @@ describe("resolveAccountUsageProvider (per-account meter)", () => {
       profiles: {
         "anthropic:default": { type: "api_key", provider: "anthropic", key: "key-default" },
         "anthropic:work": { type: "api_key", provider: "anthropic", key: "key-work" },
+        "kimi:default": { type: "api_key", provider: "kimi", key: "kimi-key" },
+        "moonshot:default": { type: "api_key", provider: "moonshot", key: "moonshot-key" },
         "openrouter:default": { type: "api_key", provider: "openrouter", key: "or" },
       },
       usageStats: {},
@@ -124,6 +129,20 @@ describe("resolveAccountUsageProvider (per-account meter)", () => {
         store: makeStore(),
       }),
     ).toBeNull();
+    expect(
+      resolveAccountUsageProvider({
+        provider: "moonshot",
+        profileId: "moonshot:default",
+        store: makeStore(),
+      }),
+    ).toBeNull();
+    expect(
+      resolveAccountUsageProvider({
+        provider: "kimi",
+        profileId: "kimi:default",
+        store: makeStore(),
+      }),
+    ).not.toBeNull();
   });
 
   it("reads ONLY the failing account, supplying that account's own token as auth", async () => {

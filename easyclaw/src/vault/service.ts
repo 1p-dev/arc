@@ -1175,6 +1175,60 @@ export class VaultService {
     return item;
   }
 
+  /**
+   * Read one exact operator-managed credential for a server-owned validation
+   * step before an integration grant exists. This is deliberately narrower
+   * than the agent/use surfaces: it requires management authority, returns no
+   * metadata discovery surface, and records the validation read in the audit.
+   */
+  async readManagedMaterialForValidation(
+    context: VaultAuthorizationContext,
+    itemId: string,
+  ): Promise<Buffer> {
+    this.#requireOperator(context, "credential_validation_read", itemId);
+    const item = await this.#managedItemOrDeny(itemId, context, "credential_validation_read");
+    this.#requireManagement(context, "manage", this.#store.listGrants(item.id), item.id);
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "credential_validation_read", "allowed", item.id);
+    return value;
+  }
+
+  /**
+   * Adopt provider metadata only if the exact material version validated by the
+   * caller is still current. `replaceItem` performs the version compare in its
+   * transaction, closing the validation/link rotation race.
+   */
+  async updateItemMetadataIfVersion(
+    context: VaultAuthorizationContext,
+    itemId: string,
+    expectedVersion: number,
+    metadata: VaultItemMetadata,
+  ): Promise<VaultStoredItem> {
+    this.#requireOperator(context, "credential_validation_link", itemId);
+    const current = await this.#managedItemOrDeny(itemId, context, "credential_validation_link");
+    this.#requireManagement(context, "manage", this.#store.listGrants(current.id), current.id);
+    if (current.currentVersion !== expectedVersion) {
+      throw new Error("Vault item changed during provider credential validation");
+    }
+    const material = await this.#store.getMaterial(current.id);
+    let item: VaultStoredItem;
+    try {
+      item = await this.#store.replaceItem(current.id, {
+        metadata,
+        material,
+        expiresAt: current.expiresAt,
+        expectedCurrentVersion: expectedVersion,
+      });
+    } finally {
+      material.fill(0);
+    }
+    this.#indexItem(item);
+    this.#leases.invalidateItem(current.id);
+    this.#useSessions.invalidateItem(current.id);
+    this.#audit(context, "credential_validation_link", "allowed", current.id);
+    return item;
+  }
+
   async listItemsPage(
     context: VaultAuthorizationContext,
     input: VaultItemListInput = {},

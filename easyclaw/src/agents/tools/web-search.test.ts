@@ -30,7 +30,7 @@ const { resolveGrokApiKey, resolveGrokModel, resolveGrokInlineCitations, extract
 const { resolveKimiApiKey, resolveKimiModel, resolveKimiBaseUrl, extractKimiCitations } =
   moonshotTesting;
 
-const kimiApiKeyEnv = ["KIMI_API", "KEY"].join("_");
+const moonshotApiKeyEnv = ["MOONSHOT_API", "KEY"].join("_");
 const openRouterApiKeyEnv = ["OPENROUTER_API", "KEY"].join("_");
 const perplexityApiKeyEnv = ["PERPLEXITY_API", "KEY"].join("_");
 const openRouterPerplexityApiKey = ["sk", "or", "v1", "test"].join("-");
@@ -266,7 +266,7 @@ describe("web_search kimi config resolution", () => {
   });
 
   it("falls back to env apiKey", () => {
-    withEnv({ [kimiApiKeyEnv]: "kimi-env-key" }, () => {
+    withEnv({ [moonshotApiKeyEnv]: "kimi-env-key" }, () => {
       expect(resolveKimiApiKey({})).toBe("kimi-env-key");
     });
   });
@@ -276,7 +276,7 @@ describe("web_search kimi config resolution", () => {
   });
 
   it("falls back to default model", () => {
-    expect(resolveKimiModel({})).toBe("moonshot-v1-128k");
+    expect(resolveKimiModel({})).toBe("kimi-k2.6");
   });
 
   it("uses config baseUrl when provided", () => {

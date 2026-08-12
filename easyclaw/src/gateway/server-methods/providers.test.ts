@@ -3,13 +3,17 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  KimiCredentialValidationError,
+  KimiCredentialValidationUnavailableError,
+} from "../../agents/providers/kimi-credential-validation.js";
+import {
   closeProvidersStore,
   getProvider,
   readProviders,
   setProvidersDbPathForTests,
 } from "../../agents/providers/store.js";
 import { ErrorCodes } from "../protocol/index.js";
-import { providersHandlers } from "./providers.js";
+import { providerConnectErrorShape, providersHandlers } from "./providers.js";
 
 type RespondCall = [boolean, unknown?, { code: number; message: string }?];
 
@@ -259,5 +263,24 @@ describe("providers.* handlers", () => {
       expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
     }
     expect(readProviders()).toHaveLength(0);
+  });
+
+  it("marks only pre-link Kimi validation failures as safe to discard", () => {
+    expect(providerConnectErrorShape(new KimiCredentialValidationError("wrong surface"))).toEqual({
+      code: ErrorCodes.INVALID_REQUEST,
+      message: "wrong surface",
+      details: { safeToDiscardCredentialRef: true },
+    });
+    expect(
+      providerConnectErrorShape(new KimiCredentialValidationUnavailableError("probe unavailable")),
+    ).toEqual({
+      code: ErrorCodes.UNAVAILABLE,
+      message: "probe unavailable",
+      details: { safeToDiscardCredentialRef: true },
+    });
+    expect(providerConnectErrorShape(new Error("post-link failure"))).toEqual({
+      code: ErrorCodes.UNAVAILABLE,
+      message: "post-link failure",
+    });
   });
 });

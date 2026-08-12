@@ -64,7 +64,7 @@ export interface ResponseFrame {
     // Structured connect-error detail. `details.code` distinguishes e.g.
     // PAIRING_REQUIRED from DEVICE_REVOKED (a revoked device must force a fresh
     // login, not a silent retry).
-    details?: { code?: string; reason?: string };
+    details?: { code?: string; reason?: string; safeToDiscardCredentialRef?: boolean };
   };
 }
 

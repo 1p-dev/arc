@@ -4,6 +4,7 @@ import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-
 import { useAgentList } from "@/monitors/hooks";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldownState, useProviderHealth, clearAccountCooldown, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
 import {
+  formatProviderUsageBalance,
   formatProviderUsageFreshness,
   providerUsageAccountIssue,
   type ProviderAccountCooldown,
@@ -37,8 +38,9 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { useAlertAttention } from "@/hooks/use-alert-attention";
+import { useHaptic } from "@/hooks/use-haptic";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
-import MobileMenuSheet from "./mobile/MobileMenuSheet";
+import MobileSidebarDrawer from "./mobile/MobileSidebarDrawer";
 import { HeaderMenuScrim } from "./HeaderMenuScrim";
 import { ProjectSelector } from "./ProjectSelector";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
@@ -398,10 +400,20 @@ function accountForDropdown(
   return null;
 }
 
+type HeaderProviderFamily =
+  | "Claude"
+  | "ChatGPT"
+  | "Kimi Code"
+  | "Kimi API"
+  | "Ollama"
+  | "Grok";
+
 /** Provider ids (gateway provider strings) that back each header meter chip. */
-const CHIP_PROVIDER_IDS: Record<string, string[]> = {
+const CHIP_PROVIDER_IDS: Partial<Record<HeaderProviderFamily, string[]>> = {
   Claude: ["anthropic"],
   ChatGPT: ["openai-codex", "openai"],
+  "Kimi Code": ["kimi", "kimi-code", "kimi-coding"],
+  "Kimi API": ["moonshot"],
 };
 
 /** The active cooldown for a chip. Cooldown is per-ACCOUNT now (keyed by
@@ -433,7 +445,7 @@ export function formatRemaining(ms: number): string {
 export type HeaderChip = {
   key: string;
   /** Provider-family name -- drives the glyph, status link and cooldown lookup. */
-  family: "Claude" | "ChatGPT" | "Ollama" | "Grok";
+  family: HeaderProviderFamily;
   profileId?: string;
   provider: ProviderUsageSnapshot | null;
   percents: number[];
@@ -446,14 +458,16 @@ export type HeaderChip = {
 
 /**
  * Build the header usage chips: one per connected account for the OAuth
- * subscription families (Claude / ChatGPT) -- the gateway emits one usage
+ * subscription families (Claude / ChatGPT), plus provider-wide Kimi Code and
+ * Kimi API indicators. The gateway emits one OAuth usage
  * snapshot per account, each carrying a `profileId`. Each becomes a chip; the
  * chips are deliberately unlabelled (the account is shown in the dropdown), so
  * multiple accounts of one provider read as a tight cluster of usage numbers.
  * The cheap account projection owns immediate add/remove topology. An OAuth
  * subscription without a usage snapshot still gets a neutral placeholder until
- * the single rate-limit-sensitive usage read completes. API-key connections do
- * not gain a usage panel. Ollama / Grok stay a single token-aggregate chip each.
+ * the single rate-limit-sensitive usage read completes. Kimi Code is an
+ * API-key-authenticated subscription meter; Kimi API is a pay-as-you-go balance.
+ * Ollama / Grok stay a single token-aggregate chip each.
  *
  * Pure (no hooks) so the per-account fan-out can be unit-tested directly.
  */
@@ -533,6 +547,33 @@ export function buildHeaderChips(args: {
     return chips;
   };
 
+  const kimiChip = (family: "Kimi Code" | "Kimi API"): HeaderChip[] => {
+    const ids = CHIP_PROVIDER_IDS[family] ?? [];
+    const snap = providers.find((provider) => ids.includes(provider.provider.toLowerCase()));
+    const configured = (accounts?.providerIds ?? []).some((provider) =>
+      ids.includes(provider.toLowerCase()),
+    );
+    // Once onboard.status is available it is authoritative. Do not keep a
+    // removed provider visible from a stale usage snapshot.
+    if ((accounts && !configured) || (!accounts && !snap)) {
+      return [];
+    }
+    const percents = snap?.windows.length ? pickHeaderWindows(snap.windows) : [];
+    return [
+      {
+        key: family,
+        family,
+        provider: snap ?? null,
+        percents,
+        max: percents.length > 0 ? Math.max(...percents) : 0,
+        tokenUsage: null,
+        account: null,
+        usageUpdatedAt: updatedAt,
+        usageRefreshing: refreshing,
+      },
+    ];
+  };
+
   // Ollama / Grok have no rate-limit windows like Claude/ChatGPT. They show as a
   // standing indicator (24h token count, or "·" when idle) -- NOT gated on recent
   // activity -- but ONLY where the provider is actually configured on this
@@ -556,6 +597,8 @@ export function buildHeaderChips(args: {
   return [
     ...familyChips("Claude"),
     ...familyChips("ChatGPT"),
+    ...kimiChip("Kimi Code"),
+    ...kimiChip("Kimi API"),
     ...tokenChip("Ollama", "ollama", ollamaTokens),
     ...tokenChip("Grok", "xai", grokTokens),
   ];
@@ -600,6 +643,9 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
 /** The compact value shown beside the original provider glyph in a status tab. */
 export function formatHeaderChipValue(chip: HeaderChip): string {
   if (chip.provider?.error?.trim() === "Signed out") return "–";
+  if (chip.provider?.balance && chip.percents.length === 0) {
+    return formatProviderUsageBalance(chip.provider.balance);
+  }
   if (chip.tokenUsage) {
     return chip.tokenUsage.day.totalTokens > 0
       ? formatTokenCount(chip.tokenUsage.day.totalTokens)
@@ -620,6 +666,13 @@ function ProviderStatusGlyph({ family }: { family: HeaderChip["family"] }) {
     return (
       <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-white ring-1 ring-border/70">
         <img src="/ollama-logo.png" alt="" aria-hidden className="h-3 w-3 object-contain" />
+      </span>
+    );
+  }
+  if (family === "Kimi Code" || family === "Kimi API") {
+    return (
+      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-neutral-950">
+        <img src="/kimi-logo.svg" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
       </span>
     );
   }
@@ -824,6 +877,10 @@ function providerStatusId(chip: HeaderChip): string | undefined {
       ? "anthropic"
       : chip.family === "ChatGPT"
         ? "openai-codex"
+        : chip.family === "Kimi Code"
+          ? "kimi"
+          : chip.family === "Kimi API"
+            ? "moonshot"
         : chip.family === "Grok"
           ? "xai"
           : undefined)
@@ -1456,7 +1513,11 @@ function ProviderUsagePanel({
   const actionableIssue = providerUsageAccountIssue(provider);
   const legacyError = provider.refreshIssue ? null : provider.error;
 
-  if (provider.windows.length === 0 && (provider.refreshIssue || actionableIssue || legacyError)) {
+  if (
+    provider.windows.length === 0 &&
+    !provider.balance &&
+    (provider.refreshIssue || actionableIssue || legacyError)
+  ) {
     return (
       <div className="space-y-1 px-3 py-3">
         <p className="text-xs text-muted-foreground">
@@ -1493,6 +1554,16 @@ function ProviderUsagePanel({
           </div>
         );
       })}
+      {provider.balance ? (
+        <div
+          className={`${provider.windows.length > 0 ? "border-t border-border pt-2" : ""} flex items-center justify-between gap-3`}
+        >
+          <span className="text-xs font-medium text-foreground">{provider.balance.label}</span>
+          <span className="text-xs tabular-nums font-semibold text-foreground">
+            {formatProviderUsageBalance(provider.balance)}
+          </span>
+        </div>
+      ) : null}
       {freshness ? (
         <p className="border-t border-border pt-1 text-[10px] text-muted-foreground/70">
           {freshness}
@@ -1506,6 +1577,7 @@ function ProviderUsagePanel({
 export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const haptic = useHaptic();
   useLayoutEffect(() => {
     finishSidebarNavigation();
   }, [location.pathname]);
@@ -1527,10 +1599,21 @@ export default function Layout() {
   const voiceSessionActive = useAnyVoiceSessionActive();
   const hideBottomBar =
     offlineReadingMode || mobilePreviewActive || (isMobile && (keyboardOpen || voiceSessionActive));
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  // Continue-reading mode removes every navigation surface. Close an open
-  // mobile drawer during render so it cannot reappear when Easy recovers.
-  if (offlineReadingMode && mobileMenuOpen) setMobileMenuOpen(false);
+  const [mobileSidebarRouteKey, setMobileSidebarRouteKey] = useState<string | null>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
+  // Tie the drawer to the route where it was opened. Navigation closes it in
+  // the same render, including browser history and chat-list shortcuts that
+  // call navigate() directly.
+  const mobileSidebarOpen = mobileSidebarRouteKey === location.key;
+  if (
+    mobileSidebarRouteKey !== null
+    && (mobileSidebarRouteKey !== location.key || !isMobile || offlineReadingMode)
+  ) {
+    setMobileSidebarRouteKey(null);
+  }
+  const setMobileSidebarOpen = useCallback((open: boolean) => {
+    setMobileSidebarRouteKey(open ? location.key : null);
+  }, [location.key]);
 
   const agents = useAgentList();
   useJobHealthCheck();
@@ -1946,7 +2029,22 @@ export default function Layout() {
       >
         {offlineReadingMode ? null : (
           <div className="flex h-full min-w-0 -translate-x-1 shrink items-center md:w-[calc(var(--sidebar-user-width)_-_2.5rem)] md:-translate-x-3 md:shrink-0">
-            <ProjectSelector />
+            <button
+              ref={mobileMenuButtonRef}
+              type="button"
+              onClick={() => {
+                haptic("light");
+                setMobileSidebarOpen(true);
+              }}
+              aria-label="Menu"
+              aria-haspopup="dialog"
+              aria-expanded={mobileSidebarOpen}
+              aria-controls="mobile-navigation-drawer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[hsl(var(--topbar-icon-color))] transition-colors hover:bg-[hsl(var(--topbar-icon-color)/0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--topbar-icon-color))] md:hidden"
+            >
+              <MoreVertical className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <ProjectSelector showDashboardButton={!isMobile} />
           </div>
         )}
         <div ref={topbarLeftRef} className="flex min-w-0 items-center gap-2">
@@ -2074,8 +2172,8 @@ export default function Layout() {
           </div>
         </header>
         <HeaderMenuScrim />
-        {/* Bottom row: sidebar (left) + main content (right). The sidebar
-            is replaced by a BottomTabBar + MobileMenuSheet on phones (<md). */}
+        {/* Bottom row: sidebar (left) + main content (right). On phones the
+            same sidebar opens from the topbar's vertical Menu button. */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
           {!isMobile && !offlineReadingMode ? <Sidebar /> : null}
           <div className="flex-1 flex flex-col min-w-0 relative">
@@ -2181,14 +2279,20 @@ export default function Layout() {
         </main>
           </div>
         </div>
-        {/* Mobile-only shell: tab bar at the bottom + nav drawer for the
-            secondary nav, settings, and recent chats. */}
+        {/* Mobile-only shell: tab bar at the bottom + the main sidebar in a
+            modal left drawer. */}
         {isMobile && !offlineReadingMode ? (
           <>
             {/* Kept mounted while previewing so it can slide down (and bounce
                 back) rather than vanish. */}
-            <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} collapsed={hideBottomBar} />
-            <MobileMenuSheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} />
+            <BottomTabBar
+              collapsed={hideBottomBar}
+            />
+            <MobileSidebarDrawer
+              open={mobileSidebarOpen}
+              onOpenChange={setMobileSidebarOpen}
+              triggerRef={mobileMenuButtonRef}
+            />
           </>
         ) : null}
       </div>

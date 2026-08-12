@@ -1,3 +1,4 @@
+import { normalizeProviderId } from "../agents/provider-id.js";
 import type { ModelProviderConfig } from "../config/types.js";
 import type { ProviderCatalogContext, ProviderCatalogResult } from "./types.js";
 
@@ -28,15 +29,36 @@ export async function buildSingleProviderApiKeyCatalog(params: {
     return null;
   }
 
-  const explicitProvider = params.allowExplicitBaseUrl
-    ? params.ctx.config.models?.providers?.[params.providerId]
-    : undefined;
+  const builtProvider = await params.buildProvider();
+  const matchingProviders = params.allowExplicitBaseUrl
+    ? Object.entries(params.ctx.config.models?.providers ?? {}).filter(
+        ([id]) => normalizeProviderId(id) === normalizeProviderId(params.providerId),
+      )
+    : [];
+  const normalizedBaseUrls = new Set(
+    matchingProviders.map(([, provider]) => {
+      const candidate = provider.baseUrl?.trim() || builtProvider.baseUrl;
+      try {
+        const url = new URL(candidate);
+        url.hash = "";
+        url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+        return url.toString();
+      } catch {
+        return candidate;
+      }
+    }),
+  );
+  if (normalizedBaseUrls.size > 1) {
+    return null;
+  }
+  const explicitProvider =
+    matchingProviders.find(([id]) => id === params.providerId)?.[1] ?? matchingProviders[0]?.[1];
   const explicitBaseUrl =
     typeof explicitProvider?.baseUrl === "string" ? explicitProvider.baseUrl.trim() : "";
 
   return {
     provider: {
-      ...(await params.buildProvider()),
+      ...builtProvider,
       ...(explicitBaseUrl ? { baseUrl: explicitBaseUrl } : {}),
       apiKey,
     },

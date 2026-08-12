@@ -8,6 +8,14 @@ export type UsageWindow = {
   accountWide?: boolean;
 };
 
+export type ProviderUsageBalance = {
+  label: string;
+  /** Decimal amount in the provider currency. Kept as text to avoid money rounding. */
+  amount: string;
+  /** ISO 4217 currency code, for example USD or CNY. */
+  currency: string;
+};
+
 export type ProviderUsageRefreshIssue = {
   message: string;
   /** Time the failed refresh completed. */
@@ -22,6 +30,8 @@ export type ProviderUsageSnapshot = {
   provider: UsageProviderId;
   displayName: string;
   windows: UsageWindow[];
+  /** Monetary balance when the provider exposes spend rather than a quota percentage. */
+  balance?: ProviderUsageBalance;
   plan?: string;
   error?: string;
   /** Structured presentation of `error`; its reason comes from the router classifier. */
@@ -64,7 +74,9 @@ export type UsageProviderId =
   | "anthropic"
   | "github-copilot"
   | "google-gemini-cli"
+  | "kimi"
   | "minimax"
+  | "moonshot"
   | "openai-codex"
   | "xiaomi"
   | "zai";

@@ -35,7 +35,7 @@ describe("acp harness identity mapping", () => {
     expect(acpHarnessDisplayName("claude")).toBe("Claude Code");
     expect(acpHarnessDisplayName("codex")).toBe("Codex");
     expect(acpHarnessDisplayName("gemini")).toBe("Gemini CLI");
-    expect(acpHarnessDisplayName("kimi")).toBe("Kimi");
+    expect(acpHarnessDisplayName("kimi")).toBe("Kimi Code");
     expect(acpHarnessDisplayName("opencode")).toBe("OpenCode");
     expect(acpHarnessDisplayName("pi")).toBe("Pi");
     expect(acpHarnessDisplayName("some-future-harness")).toBe("some-future-harness");
@@ -45,7 +45,7 @@ describe("acp harness identity mapping", () => {
     expect(acpHarnessAvatarUrl("claude")).toBe("/claude-logo.png");
     expect(acpHarnessAvatarUrl("codex")).toBe("/chatgpt-logo.png");
     expect(acpHarnessAvatarUrl("gemini")).toBe("/google-logo.png");
-    expect(acpHarnessAvatarUrl("kimi")).toBeUndefined();
+    expect(acpHarnessAvatarUrl("kimi")).toBe("/kimi-logo.svg");
     expect(acpHarnessAvatarUrl("opencode")).toBeUndefined();
     expect(acpHarnessAvatarUrl("pi")).toBeUndefined();
   });
@@ -60,10 +60,11 @@ describe("avatar fallback harness mapping", () => {
   it("uses the bundled brand mark for harness ids", () => {
     expect(getAgentAvatarFallback({ id: "claude" })).toBe("/claude-logo.png");
     expect(getAgentAvatarFallback({ id: "codex" })).toBe("/chatgpt-logo.png");
+    expect(getAgentAvatarFallback({ id: "kimi" })).toBe("/kimi-logo.svg");
   });
 
   it("keeps the generated fallback for harnesses without a bundled asset", () => {
-    expect(getAgentAvatarFallback({ id: "kimi" })).toContain("dicebear.com");
+    expect(getAgentAvatarFallback({ id: "opencode" })).toContain("dicebear.com");
   });
 
   it("never overrides an uploaded custom avatar", () => {

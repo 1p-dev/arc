@@ -15,7 +15,13 @@
 import * as fs from "node:fs";
 import { resolveAuthStorePathForDisplay } from "openclaw/plugin-sdk/agent-runtime";
 
-const ALWAYS_SUBSCRIPTION = new Set(["openai-codex", "cloud-ollama", "kimi"]);
+const ALWAYS_SUBSCRIPTION = new Set([
+  "openai-codex",
+  "cloud-ollama",
+  "kimi",
+  "kimi-code",
+  "kimi-coding",
+]);
 const OAUTH_SUBSCRIPTION = new Set(["anthropic", "xai"]);
 
 function readProfileType(provider: string): string | undefined {

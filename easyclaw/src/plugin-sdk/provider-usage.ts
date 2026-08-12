@@ -1,6 +1,7 @@
 // Public usage fetch helpers for provider plugins.
 
 export type {
+  ProviderUsageBalance,
   ProviderUsageSnapshot,
   UsageProviderId,
   UsageWindow,
@@ -10,7 +11,9 @@ export {
   fetchClaudeUsage,
   fetchCodexUsage,
   fetchGeminiUsage,
+  fetchKimiCodeUsage,
   fetchMinimaxUsage,
+  fetchMoonshotUsage,
   fetchZaiUsage,
 } from "../infra/provider-usage.fetch.js";
 export {

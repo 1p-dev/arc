@@ -198,6 +198,98 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
     expect(onlyOllama.filter((c) => c.family === "Ollama")).toHaveLength(1);
     expect(onlyOllama.filter((c) => c.family === "Grok")).toHaveLength(0);
   });
+
+  it("shows Kimi Code quota and Kimi API balance as distinct indicators", () => {
+    const providers: ProviderUsageSnapshot[] = [
+      {
+        provider: "kimi",
+        displayName: "Kimi Code",
+        windows: [
+          { label: "5h", usedPercent: 32 },
+          { label: "Week", usedPercent: 61 },
+        ],
+      },
+      {
+        provider: "moonshot",
+        displayName: "Kimi API",
+        windows: [],
+        balance: { label: "Available balance", amount: "12.5", currency: "USD" },
+      },
+    ];
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {},
+      providerIds: ["kimi", "moonshot"],
+    };
+
+    const chips = buildHeaderChips({
+      providers,
+      accounts,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chips.map((chip) => chip.family)).toEqual(["Kimi Code", "Kimi API"]);
+    expect(chips[0]?.percents).toEqual([32, 61]);
+    expect(formatHeaderChipValue(chips[0])).toBe("32/61");
+    expect(chips[1]?.percents).toEqual([]);
+    expect(formatHeaderChipValue(chips[1])).toBe("$12.50");
+  });
+
+  it("keeps Kimi Code quota primary when extra-usage balance is also available", () => {
+    const [chip] = buildHeaderChips({
+      providers: [
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          windows: [
+            { label: "5h", usedPercent: 18 },
+            { label: "Week", usedPercent: 44 },
+          ],
+          balance: { label: "Extra Usage", amount: "8.25", currency: "USD" },
+        },
+      ],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(formatHeaderChipValue(chip)).toBe("18/44");
+  });
+
+  it("drops stale Kimi usage once the provider account list says it was removed", () => {
+    const chips = buildHeaderChips({
+      providers: [
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          windows: [{ label: "5h", usedPercent: 18 }],
+        },
+      ],
+      accounts: { byProvider: {}, byProfile: {}, providerIds: [] },
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chips.filter((chip) => chip.family === "Kimi Code")).toHaveLength(0);
+  });
+
+  it("keeps Kimi Code usage visible for a configured provider alias", () => {
+    const chips = buildHeaderChips({
+      providers: [
+        {
+          provider: "kimi",
+          displayName: "Kimi Code",
+          windows: [{ label: "5h", usedPercent: 18 }],
+        },
+      ],
+      accounts: { byProvider: {}, byProfile: {}, providerIds: ["kimi-coding"] },
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chips.filter((chip) => chip.family === "Kimi Code")).toHaveLength(1);
+  });
 });
 
 describe("consolidated header status", () => {

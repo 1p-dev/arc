@@ -122,7 +122,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   kimi: { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   "kimi-code": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   "kimi-coding": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
-  moonshot: { name: "Moonshot AI", color: "bg-teal-500/10 text-teal-600" },
+  moonshot: { name: "Kimi API", color: "bg-teal-500/10 text-teal-600" },
 };
 
 /** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */
@@ -142,12 +142,13 @@ const PROVIDER_TO_SETUP_ID: Record<string, string> = {
 };
 
 /** Subsidised subscriptions surfaced as one-tap chips in the empty state --
- *  the same three the cost warning calls out. `logo` is the ProviderLogo key;
+ *  the same four the cost warning calls out. `logo` is the ProviderLogo key;
  *  `setupId` is the ProviderSetupScreen def to open. */
 const QUICK_ADD_PROVIDERS: { setupId: string; name: string; logo: string }[] = [
   { setupId: "claude-code", name: "Claude", logo: "anthropic" },
   { setupId: "codex", name: "ChatGPT", logo: "openai-codex" },
   { setupId: "xai", name: "xAI", logo: "xai" },
+  { setupId: "kimi", name: "Kimi Code", logo: "kimi" },
 ];
 
 const PROVIDER_REFRESH_DEBOUNCE_MS = 150;

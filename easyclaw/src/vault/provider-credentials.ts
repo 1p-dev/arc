@@ -95,6 +95,51 @@ export interface StoredProviderVaultCredential {
   item: VaultStoredItem;
 }
 
+type ProviderVaultCredentialInput = {
+  provider: string;
+  label: string;
+  ref: unknown;
+  credentialType?: "api_key" | "token";
+  projectId?: string;
+};
+
+async function inspectProviderVaultCredential(input: {
+  provider: string;
+  ref: unknown;
+  projectId?: string;
+  service: VaultService;
+  context: VaultAuthorizationContext;
+}): Promise<{ ref: VaultRef; item: VaultStoredItem }> {
+  const ref = parseProviderVaultRef(input.ref);
+  const item = await input.service.getManagedItem(input.context, ref.id);
+  if (item.status !== "active") {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef must reference an active vault item",
+    );
+  }
+  if (item.expiresAt !== undefined) {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef must reference a permanent captured item, not a temporary secret entry",
+    );
+  }
+  const expectedProjectId = input.projectId?.trim() || input.context.projectId?.trim();
+  if (expectedProjectId && item.projectId && item.projectId !== expectedProjectId) {
+    throw new ProviderVaultCredentialInputError("credentialRef belongs to a different project");
+  }
+  const provenanceProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
+  if (provenanceProvider && provenanceProvider !== input.provider) {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef provenance belongs to a different provider",
+    );
+  }
+  if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
+    throw new ProviderVaultCredentialInputError(
+      "credentialRef must reference an API key or captured secret item",
+    );
+  }
+  return { ref, item };
+}
+
 function providerCredentialMetadata(input: {
   provider: string;
   label: string;
@@ -170,13 +215,7 @@ async function ensureProviderIntegrationGrant(input: {
  * this only adds provider metadata and the minimum server-side use grant.
  */
 export async function linkProviderVaultCredential(
-  input: {
-    provider: string;
-    label: string;
-    ref: unknown;
-    credentialType?: "api_key" | "token";
-    projectId?: string;
-  },
+  input: ProviderVaultCredentialInput,
   dependencies: {
     service?: VaultService;
     context?: VaultAuthorizationContext;
@@ -184,35 +223,15 @@ export async function linkProviderVaultCredential(
 ): Promise<StoredProviderVaultCredential> {
   const provider = normalizeProvider(input.provider);
   const label = normalizeLabel(input.label);
-  const ref = parseProviderVaultRef(input.ref);
   const context = dependencies.context ?? operatorContext(input.projectId);
   const service = dependencies.service ?? (await getVaultService());
-  const item = await service.getManagedItem(context, ref.id);
-  if (item.status !== "active") {
-    throw new ProviderVaultCredentialInputError(
-      "credentialRef must reference an active vault item",
-    );
-  }
-  if (item.expiresAt !== undefined) {
-    throw new ProviderVaultCredentialInputError(
-      "credentialRef must reference a permanent captured item, not a temporary secret entry",
-    );
-  }
-  const expectedProjectId = input.projectId?.trim() || context.projectId?.trim();
-  if (expectedProjectId && item.projectId && item.projectId !== expectedProjectId) {
-    throw new ProviderVaultCredentialInputError("credentialRef belongs to a different project");
-  }
-  const provenanceProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
-  if (provenanceProvider && provenanceProvider !== provider) {
-    throw new ProviderVaultCredentialInputError(
-      "credentialRef provenance belongs to a different provider",
-    );
-  }
-  if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
-    throw new ProviderVaultCredentialInputError(
-      "credentialRef must reference an API key or captured secret item",
-    );
-  }
+  const { ref, item } = await inspectProviderVaultCredential({
+    provider,
+    ref: input.ref,
+    projectId: input.projectId,
+    service,
+    context,
+  });
 
   const metadata = providerCredentialMetadata({
     provider,
@@ -237,15 +256,77 @@ export async function linkProviderVaultCredential(
   };
 }
 
+/**
+ * Validate a captured credential before adopting it for a provider. A failed
+ * validation leaves the item's metadata and grants unchanged; only a successful
+ * callback proceeds to the normal provider link. The version check prevents a
+ * concurrent rotation from linking material other than what was validated.
+ */
+export async function validateAndLinkProviderVaultCredential(
+  input: ProviderVaultCredentialInput,
+  validate: (credential: string) => Promise<void>,
+  dependencies: {
+    service?: VaultService;
+    context?: VaultAuthorizationContext;
+  } = {},
+): Promise<StoredProviderVaultCredential> {
+  const provider = normalizeProvider(input.provider);
+  const label = normalizeLabel(input.label);
+  const context = dependencies.context ?? operatorContext(input.projectId);
+  const service = dependencies.service ?? (await getVaultService());
+  const { ref, item } = await inspectProviderVaultCredential({
+    provider,
+    ref: input.ref,
+    projectId: input.projectId,
+    service,
+    context,
+  });
+
+  const material = await service.readManagedMaterialForValidation(context, item.id);
+  try {
+    await validate(material.toString("utf8"));
+  } finally {
+    material.fill(0);
+  }
+
+  const metadata = providerCredentialMetadata({
+    provider,
+    label,
+    credentialType: input.credentialType,
+    previous: item.metadata,
+  });
+  let linkedItem: VaultStoredItem;
+  try {
+    linkedItem = await service.updateItemMetadataIfVersion(
+      context,
+      item.id,
+      item.currentVersion,
+      metadata,
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("changed")) {
+      throw new ProviderVaultCredentialInputError(
+        "credentialRef changed while it was being validated; try connecting again",
+      );
+    }
+    throw error;
+  }
+  await ensureProviderIntegrationGrant({
+    service,
+    context,
+    itemId: linkedItem.id,
+    provider,
+  });
+  return {
+    sourceId: linkedItem.metadata.provenance?.sourceId ?? providerVaultSourceId(provider, label),
+    ref,
+    item: linkedItem,
+  };
+}
+
 export async function withProviderVaultCredential<T>(
-  input: {
-    provider: string;
-    label: string;
-    ref: unknown;
-    credentialType?: "api_key" | "token";
-    projectId?: string;
-  },
-  use: (credential: string) => Promise<T>,
+  input: ProviderVaultCredentialInput,
+  use: (credential: string, linked: StoredProviderVaultCredential) => Promise<T>,
   dependencies: {
     service?: VaultService;
     context?: VaultAuthorizationContext;
@@ -260,7 +341,7 @@ export async function withProviderVaultCredential<T>(
     linked.ref.id,
   );
   try {
-    return await use(material.toString("utf8"));
+    return await use(material.toString("utf8"), linked);
   } finally {
     material.fill(0);
   }

@@ -101,7 +101,7 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   },
   moonshot: {
     id: "moonshot",
-    displayName: "Moonshot AI (Kimi)",
+    displayName: "Kimi API",
     type: "openai_compat",
     api: "openai-completions",
     baseUrl: "https://api.moonshot.ai/v1",

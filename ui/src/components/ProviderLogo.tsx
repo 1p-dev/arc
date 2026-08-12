@@ -20,6 +20,10 @@ const PROVIDER_LOGOS: Record<string, { src: string; backgroundClassName?: string
   zai: { src: "/zai-logo.svg" },
   "z-ai": { src: "/zai-logo.svg" },
   fal: { src: "/fal-logo.svg" },
+  kimi: { src: "/kimi-logo.svg" },
+  "kimi-code": { src: "/kimi-logo.svg" },
+  "kimi-coding": { src: "/kimi-logo.svg" },
+  moonshot: { src: "/kimi-logo.svg" },
 };
 
 function providerInitials(name: string): string {

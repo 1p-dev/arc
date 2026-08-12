@@ -4,7 +4,8 @@ const resolveProviderUsageAuthWithPluginMock = vi.fn(
   async (..._args: unknown[]): Promise<unknown> => null,
 );
 
-vi.mock("../plugins/provider-runtime.js", () => ({
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
   resolveProviderUsageAuthWithPlugin: resolveProviderUsageAuthWithPluginMock,
 }));
 
@@ -32,6 +33,21 @@ describe("resolveProviderAuths plugin boundary", () => {
         provider: "zai",
         token: "plugin-zai-token",
       },
+    ]);
+  });
+
+  it("keeps the public plugin API-key resolver synchronous", async () => {
+    resolveProviderUsageAuthWithPluginMock.mockImplementationOnce(async (params: any) => {
+      const token = params.context.resolveApiKeyFromConfigAndStore({
+        envDirect: ["sync-plugin-token"],
+      });
+      expect(token).toBe("sync-plugin-token");
+      expect(token).not.toBeInstanceOf(Promise);
+      return { token };
+    });
+
+    await expect(resolveProviderAuths({ providers: ["zai"] })).resolves.toEqual([
+      { provider: "zai", token: "sync-plugin-token" },
     ]);
   });
 });

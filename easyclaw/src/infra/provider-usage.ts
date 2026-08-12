@@ -10,6 +10,7 @@ export {
 } from "./provider-usage.load.js";
 export { resolveUsageProviderId } from "./provider-usage.shared.js";
 export type {
+  ProviderUsageBalance,
   ProviderUsageRefreshIssue,
   ProviderUsageSnapshot,
   UsageProviderId,

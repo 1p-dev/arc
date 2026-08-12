@@ -86,4 +86,27 @@ describe("UsageCommandButton freshness", () => {
     view.rerender(<UsageCommandButton />);
     expect(screen.getByText("Updated 1m ago · retrying in 3m")).toBeInTheDocument();
   });
+
+  it("renders pay-as-you-go balances without inventing a usage percentage", () => {
+    state.usage = {
+      updatedAt: now,
+      providers: [
+        {
+          provider: "moonshot",
+          displayName: "Kimi API",
+          windows: [],
+          balance: { label: "Available balance", amount: "49.58894", currency: "USD" },
+          lastSuccessAt: now,
+        },
+      ],
+    };
+
+    render(<UsageCommandButton />);
+    fireEvent.click(screen.getByRole("button", { name: "Commands and usage" }));
+
+    expect(screen.getByText("Kimi API")).toBeInTheDocument();
+    expect(screen.getByText("Available balance")).toBeInTheDocument();
+    expect(screen.getByText("$49.59")).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+  });
 });

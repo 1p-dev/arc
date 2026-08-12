@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ProviderAuth } from "./provider-usage.auth.js";
 import {
+  PROVIDER_USAGE_POLICIES,
   ProviderUsageOrchestrator,
   type ProviderUsageInvalidationTarget,
 } from "./provider-usage.orchestrator.js";
@@ -37,6 +38,20 @@ function deferred<T>() {
 }
 
 describe("ProviderUsageOrchestrator", () => {
+  it.each(["kimi", "moonshot"] as const)(
+    "uses a five-minute, single-flight policy for %s",
+    (provider) => {
+      expect(PROVIDER_USAGE_POLICIES[provider]).toEqual({
+        enabled: true,
+        scheduled: true,
+        concurrency: 1,
+        minimumIntervalMs: 5 * minute,
+        normalIntervalMs: 5 * minute,
+        rateLimitBackoffMs: 5 * minute,
+      });
+    },
+  );
+
   it("keeps same-provider accounts separate", async () => {
     const orchestrator = new ProviderUsageOrchestrator();
     const first = anthropic("anthropic:first");

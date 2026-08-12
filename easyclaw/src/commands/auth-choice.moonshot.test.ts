@@ -71,7 +71,7 @@ describe("applyAuthChoice (moonshot)", () => {
     });
 
     expect(text).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Enter Moonshot API key (.cn)" }),
+      expect.objectContaining({ message: "Enter Kimi API key (.cn)" }),
     );
     expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
       "anthropic/claude-opus-4-5",

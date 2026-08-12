@@ -3,6 +3,7 @@ import { Slash, Brain, Hash, MessageSquare, Settings, Zap, Activity } from "luci
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProviderUsage } from "@/gateway/jobsApi";
 import {
+  formatProviderUsageBalance,
   formatProviderUsageFreshness,
   providerUsageAccountIssue,
 } from "@/gateway/providerUsage";
@@ -199,9 +200,13 @@ function ProviderUsageBars() {
 
   if (loading) {
     // Match skeleton count to previous data, or default to 1 provider with 3 bars
-    const skeletonGroups = data?.providers?.filter((p) => p.windows.length > 0).map((p) =>
-      p.windows.map(() => ({ w: "w-24", bar: "w-[15%]" })),
-    ) ?? [[{ w: "w-28", bar: "w-[30%]" }, { w: "w-24", bar: "w-[8%]" }, { w: "w-32", bar: "w-[2%]" }]];
+    const skeletonGroups = data?.providers
+      ?.filter((p) => p.windows.length > 0 || p.balance)
+      .map((p) =>
+        p.windows.length > 0
+          ? p.windows.map(() => ({ w: "w-24", bar: "w-[15%]" }))
+          : [{ w: "w-28", bar: "w-0" }],
+      ) ?? [[{ w: "w-28", bar: "w-[30%]" }, { w: "w-24", bar: "w-[8%]" }, { w: "w-32", bar: "w-[2%]" }]];
 
     return (
       <div className="px-3 py-3 space-y-3">
@@ -230,7 +235,9 @@ function ProviderUsageBars() {
   }
 
   const providers =
-    data?.providers?.filter((p) => p.windows.length > 0 || p.error || p.refreshIssue) ?? [];
+    data?.providers?.filter(
+      (p) => p.windows.length > 0 || p.balance || p.error || p.refreshIssue,
+    ) ?? [];
 
   if (providers.length === 0) {
     return (
@@ -284,7 +291,16 @@ function ProviderUsageBars() {
                 />
               ))}
             </div>
-          ) : p.error || p.refreshIssue ? (
+          ) : null}
+          {p.balance ? (
+            <div className={`${p.windows.length > 0 ? "mt-2 border-t border-border pt-2" : ""} flex items-center justify-between gap-3`}>
+              <span className="text-xs font-medium text-foreground">{p.balance.label}</span>
+              <span className="text-xs tabular-nums font-semibold text-foreground">
+                {formatProviderUsageBalance(p.balance)}
+              </span>
+            </div>
+          ) : null}
+          {p.windows.length === 0 && !p.balance && (p.error || p.refreshIssue) ? (
             <p className="text-xs text-muted-foreground">
               {actionableIssue?.message ??
                 p.refreshIssue?.issue?.message ??

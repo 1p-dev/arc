@@ -54,6 +54,46 @@ describe("provider-usage.format", () => {
     expect(summary).toBe("A 90% left · B 80% left");
   });
 
+  it("formats a balance-only snapshot without treating it as no data", () => {
+    const balance = {
+      label: "Available balance",
+      amount: "12.50",
+      currency: "USD",
+    };
+    const snapshot: ProviderUsageSnapshot = {
+      provider: "moonshot",
+      displayName: "Kimi API",
+      windows: [],
+      balance,
+    };
+    const summary: UsageSummary = { updatedAt: now, providers: [snapshot] };
+
+    expect(formatUsageWindowSummary(snapshot)).toBe("Available balance $12.50");
+    expect(formatUsageSummaryLine(summary)).toBe("📊 Usage: Kimi API Available balance $12.50");
+    expect(formatUsageReportLines(summary)).toEqual([
+      "Usage:",
+      "  Kimi API: Available balance $12.50",
+    ]);
+  });
+
+  it("appends Extra Usage balance to Kimi Code quota windows", () => {
+    const snapshot: ProviderUsageSnapshot = {
+      provider: "kimi",
+      displayName: "Kimi Code",
+      windows: [{ label: "5h", usedPercent: 25 }],
+      balance: { label: "Extra Usage", amount: "8.00", currency: "USD" },
+    };
+    const summary: UsageSummary = { updatedAt: now, providers: [snapshot] };
+
+    expect(formatUsageWindowSummary(snapshot)).toBe("5h 75% left · Extra Usage $8.00");
+    expect(formatUsageReportLines(summary)).toEqual([
+      "Usage:",
+      "  Kimi Code",
+      "    5h: 75% left",
+      "    Extra Usage $8.00",
+    ]);
+  });
+
   it("treats non-positive max windows as all windows and clamps overused percentages", () => {
     const summary = formatUsageWindowSummary(
       makeSnapshot([

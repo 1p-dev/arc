@@ -37,11 +37,11 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "google", label: "Gemini", providers: ["google", "gemini", "google-vertex"], logo: "/google-logo.png" },
   { id: "xai", label: "xAI", providers: ["xai"], logo: "/grok-logo.png" },
   { id: "zai", label: "Z.AI", providers: ["zai", "z-ai"], logo: "/zai-logo.svg" },
-  // Kimi is deliberately TWO families, mirroring the OpenAI split: the Kimi Code
-  // subscription (`kimi`, plan-billed) and the Moonshot open platform
-  // (`moonshot`, per-token) are different provider types.
-  { id: "kimi", label: "Kimi", providers: ["kimi", "kimi-code", "kimi-coding"] },
-  { id: "moonshot", label: "Moonshot", providers: ["moonshot"] },
+  // Kimi is deliberately TWO families, mirroring the OpenAI split: Kimi Code
+  // (`kimi`, membership allowance) and Kimi API (`moonshot`, pay as you go) are
+  // separate products with non-interchangeable credentials and balances.
+  { id: "kimi", label: "Kimi Code", providers: ["kimi", "kimi-code", "kimi-coding"], logo: "/kimi-logo.svg" },
+  { id: "moonshot", label: "Kimi API", providers: ["moonshot"], logo: "/kimi-logo.svg" },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
@@ -126,7 +126,13 @@ export function groupModelsByFamily<T extends { provider: string }>(
 //     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
 // Routing should STRONGLY prefer subscription-served models -- the same model
 // answer costs real dollars on an API key and nothing extra on a plan.
-const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set(["openai-codex", "cloud-ollama", "kimi"]);
+const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set([
+  "openai-codex",
+  "cloud-ollama",
+  "kimi",
+  "kimi-code",
+  "kimi-coding",
+]);
 const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
 
 export function isSubscriptionServed(provider: string, credentialType?: string): boolean {
@@ -144,6 +150,7 @@ export function providerAccountTypeLabel(provider: string, credentialType?: stri
   if (isSubscriptionServed(provider, credentialType)) return `${family.label} subscription`;
   if (credentialType === "api_key" || credentialType === "api-key") {
     // The subscription brand is Claude; direct usage is sold as the Anthropic API.
+    if (provider === "moonshot") return family.label;
     const apiLabel = provider === "anthropic" ? "Anthropic" : family.label;
     return `${apiLabel} API`;
   }

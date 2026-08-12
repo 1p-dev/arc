@@ -963,11 +963,23 @@ export class VaultStore {
 
   async replaceItem(
     id: string,
-    input: { metadata: VaultItemMetadata; material: Uint8Array; expiresAt?: number },
+    input: {
+      metadata: VaultItemMetadata;
+      material: Uint8Array;
+      expiresAt?: number;
+      /** Optional compare-and-swap guard supplied by validation/link callers. */
+      expectedCurrentVersion?: number;
+    },
   ): Promise<VaultStoredItem> {
     const current = await this.getItem(id);
     if (!current) {
       throw new Error("Vault item not found");
+    }
+    if (
+      input.expectedCurrentVersion !== undefined &&
+      current.currentVersion !== input.expectedCurrentVersion
+    ) {
+      throw new Error("Vault item changed during replacement");
     }
     const metadata = normalizeMetadata(input.metadata);
     const material = this.#validateMaterial(input.material);
@@ -984,7 +996,13 @@ export class VaultStore {
           `UPDATE vault_items SET current_version = ?, updated_at = ?, expires_at = ?
            WHERE id = ? AND current_version = ?`,
         )
-        .run(version, now, input.expiresAt ?? null, itemId, current.currentVersion);
+        .run(
+          version,
+          now,
+          input.expiresAt ?? null,
+          itemId,
+          input.expectedCurrentVersion ?? current.currentVersion,
+        );
       if (result.changes !== 1) {
         throw new Error("Vault item changed during replacement");
       }

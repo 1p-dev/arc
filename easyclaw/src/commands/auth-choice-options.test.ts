@@ -73,7 +73,7 @@ describe("buildAuthChoiceOptions", () => {
         choiceId: "moonshot-api-key",
         choiceLabel: "Kimi API key (.ai)",
         groupId: "moonshot",
-        groupLabel: "Moonshot AI (Kimi)",
+        groupLabel: "Kimi API",
       },
       {
         pluginId: "minimax",

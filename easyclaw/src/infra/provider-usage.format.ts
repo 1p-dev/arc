@@ -1,5 +1,20 @@
 import { clampPercent } from "./provider-usage.shared.js";
-import type { ProviderUsageSnapshot, UsageSummary, UsageWindow } from "./provider-usage.types.js";
+import type {
+  ProviderUsageBalance,
+  ProviderUsageSnapshot,
+  UsageSummary,
+  UsageWindow,
+} from "./provider-usage.types.js";
+
+function formatBalance(balance: ProviderUsageBalance): string {
+  const amount =
+    balance.currency === "USD"
+      ? `$${balance.amount}`
+      : balance.currency === "CNY"
+        ? `CN¥${balance.amount}`
+        : `${balance.currency} ${balance.amount}`;
+  return `${balance.label} ${amount}`;
+}
 
 function formatResetRemaining(targetMs?: number, now?: number): string | null {
   if (!targetMs) {
@@ -47,7 +62,7 @@ export function formatUsageWindowSummary(
   if (snapshot.error) {
     return null;
   }
-  if (snapshot.windows.length === 0) {
+  if (snapshot.windows.length === 0 && !snapshot.balance) {
     return null;
   }
   const now = opts?.now ?? Date.now();
@@ -63,6 +78,9 @@ export function formatUsageWindowSummary(
     const resetSuffix = reset ? ` ⏱${reset}` : "";
     return `${window.label} ${remaining.toFixed(0)}% left${resetSuffix}`;
   });
+  if (snapshot.balance) {
+    parts.push(formatBalance(snapshot.balance));
+  }
   return parts.join(" · ");
 }
 
@@ -71,17 +89,21 @@ export function formatUsageSummaryLine(
   opts?: { now?: number; maxProviders?: number },
 ): string | null {
   const providers = summary.providers
-    .filter((entry) => entry.windows.length > 0 && !entry.error)
+    .filter((entry) => (entry.windows.length > 0 || entry.balance) && !entry.error)
     .slice(0, opts?.maxProviders ?? summary.providers.length);
   if (providers.length === 0) {
     return null;
   }
 
   const parts = providers.map((entry) => {
+    if (entry.windows.length === 0 && entry.balance) {
+      return `${entry.displayName} ${formatBalance(entry.balance)}`;
+    }
     const window = entry.windows.reduce((best, next) =>
       next.usedPercent > best.usedPercent ? next : best,
     );
-    return `${entry.displayName} ${formatWindowShort(window, opts?.now)}`;
+    const balanceSuffix = entry.balance ? ` · ${formatBalance(entry.balance)}` : "";
+    return `${entry.displayName} ${formatWindowShort(window, opts?.now)}${balanceSuffix}`;
   });
   return `📊 Usage: ${parts.join(" · ")}`;
 }
@@ -98,6 +120,10 @@ export function formatUsageReportLines(summary: UsageSummary, opts?: { now?: num
       lines.push(`  ${entry.displayName}${planSuffix}: ${entry.error}`);
       continue;
     }
+    if (entry.windows.length === 0 && entry.balance) {
+      lines.push(`  ${entry.displayName}${planSuffix}: ${formatBalance(entry.balance)}`);
+      continue;
+    }
     if (entry.windows.length === 0) {
       lines.push(`  ${entry.displayName}${planSuffix}: no data`);
       continue;
@@ -108,6 +134,9 @@ export function formatUsageReportLines(summary: UsageSummary, opts?: { now?: num
       const reset = formatResetRemaining(window.resetAt, opts?.now);
       const resetSuffix = reset ? ` · resets ${reset}` : "";
       lines.push(`    ${window.label}: ${remaining.toFixed(0)}% left${resetSuffix}`);
+    }
+    if (entry.balance) {
+      lines.push(`    ${formatBalance(entry.balance)}`);
     }
   }
   return lines;

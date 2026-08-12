@@ -77,7 +77,7 @@ function resolveKimiConfig(searchConfig?: SearchConfigRecord): KimiConfig {
 function resolveKimiApiKey(kimi?: KimiConfig): string | undefined {
   return (
     readConfiguredSecretString(kimi?.apiKey, "tools.web.search.kimi.apiKey") ??
-    readProviderEnvValue(["KIMI_API_KEY", "MOONSHOT_API_KEY"])
+    readProviderEnvValue(["MOONSHOT_API_KEY"])
   );
 }
 
@@ -249,7 +249,7 @@ function createKimiToolDefinition(
 ): WebSearchProviderToolDefinition {
   return {
     description:
-      "Search the web using Kimi by Moonshot. Returns AI-synthesized answers with citations from native $web_search.",
+      "Search the web using Kimi API. Returns AI-synthesized answers with citations from native $web_search.",
     parameters: createKimiSchema(),
     execute: async (args) => {
       const params = args as Record<string, unknown>;
@@ -264,7 +264,7 @@ function createKimiToolDefinition(
         return {
           error: "missing_kimi_api_key",
           message:
-            "web_search (kimi) needs a Moonshot API key. Set KIMI_API_KEY or MOONSHOT_API_KEY in the Gateway environment, or configure tools.web.search.kimi.apiKey.",
+            "web_search (kimi) needs a pay-as-you-go Kimi API key. Set MOONSHOT_API_KEY in the Gateway environment, or configure tools.web.search.kimi.apiKey. Kimi Code subscription keys are not compatible.",
           docs: "https://docs.openclaw.ai/tools/web",
         };
       }
@@ -319,12 +319,12 @@ function createKimiToolDefinition(
 export function createKimiWebSearchProvider(): WebSearchProviderPlugin {
   return {
     id: "kimi",
-    label: "Kimi (Moonshot)",
-    hint: "Requires Moonshot / Kimi API key · Moonshot web search",
-    credentialLabel: "Moonshot / Kimi API key",
-    envVars: ["KIMI_API_KEY", "MOONSHOT_API_KEY"],
+    label: "Kimi API",
+    hint: "Requires a pay-as-you-go Kimi API key",
+    credentialLabel: "Kimi API key",
+    envVars: ["MOONSHOT_API_KEY"],
     placeholder: "sk-...",
-    signupUrl: "https://platform.moonshot.cn/",
+    signupUrl: "https://platform.kimi.ai/console/api-keys",
     docsUrl: "https://docs.openclaw.ai/tools/web",
     autoDetectOrder: 40,
     credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",

@@ -13,7 +13,7 @@
       "choiceLabel": "Kimi Code API key",
       "groupId": "kimi-code",
       "groupLabel": "Kimi Code",
-      "groupHint": "Dedicated coding endpoint",
+      "groupHint": "Kimi membership allowance",
       "optionKey": "kimiCodeApiKey",
       "cliFlag": "--kimi-code-api-key",
       "cliOption": "--kimi-code-api-key <key>",

@@ -46,7 +46,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "kimi",
-        envVars: ["KIMI_API_KEY", "MOONSHOT_API_KEY"],
+        envVars: ["MOONSHOT_API_KEY"],
         credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",
         getCredentialValue: getScoped("kimi"),
         getConfiguredCredentialValue: getConfigured("moonshot"),
@@ -97,7 +97,7 @@ vi.mock("../plugins/web-search-providers.js", () => {
       },
       {
         id: "kimi",
-        envVars: ["KIMI_API_KEY", "MOONSHOT_API_KEY"],
+        envVars: ["MOONSHOT_API_KEY"],
         credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",
         getCredentialValue: getScoped("kimi"),
         getConfiguredCredentialValue: getConfigured("moonshot"),
@@ -345,9 +345,9 @@ describe("web search provider auto-detection", () => {
     expect(resolveSearchProvider({})).toBe("firecrawl");
   });
 
-  it("auto-detects kimi when only KIMI_API_KEY is set", () => {
+  it("does not mistake a Kimi Code key for a Kimi API web-search key", () => {
     process.env.KIMI_API_KEY = "test-kimi-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("kimi");
+    expect(resolveSearchProvider({})).toBe("brave");
   });
 
   it("auto-detects perplexity when only PERPLEXITY_API_KEY is set", () => {
@@ -363,11 +363,6 @@ describe("web search provider auto-detection", () => {
   it("auto-detects grok when only XAI_API_KEY is set", () => {
     process.env.XAI_API_KEY = "test-xai-key"; // pragma: allowlist secret
     expect(resolveSearchProvider({})).toBe("grok");
-  });
-
-  it("auto-detects kimi when only KIMI_API_KEY is set", () => {
-    process.env.KIMI_API_KEY = "test-kimi-key"; // pragma: allowlist secret
-    expect(resolveSearchProvider({})).toBe("kimi");
   });
 
   it("auto-detects kimi when only MOONSHOT_API_KEY is set", () => {
@@ -392,7 +387,7 @@ describe("web search provider auto-detection", () => {
 
   it("grok wins over kimi and perplexity when brave and gemini unavailable", () => {
     process.env.XAI_API_KEY = "test-xai-key"; // pragma: allowlist secret
-    process.env.KIMI_API_KEY = "test-kimi-key"; // pragma: allowlist secret
+    process.env.MOONSHOT_API_KEY = "test-moonshot-key"; // pragma: allowlist secret
     process.env.PERPLEXITY_API_KEY = "test-perplexity-key"; // pragma: allowlist secret
     expect(resolveSearchProvider({})).toBe("grok");
   });

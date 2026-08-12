@@ -52,6 +52,12 @@ let loaderOverride: UsageSummaryLoader | null = null;
 const instances = new Map<UsageProviderId, UsageProvider>();
 /** Per-account projections, keyed `${usageId}:${profileId}`. */
 const accountInstances = new Map<string, UsageProvider>();
+const NON_METER_USAGE_PROVIDERS = new Set<UsageProviderId>(["moonshot"]);
+
+function resolveCooldownMeterId(providerType: string): UsageProviderId | undefined {
+  const usageId = resolveUsageProviderId(providerType);
+  return usageId && !NON_METER_USAGE_PROVIDERS.has(usageId) ? usageId : undefined;
+}
 
 export function setUsageLoaderForTests(load: UsageSummaryLoader | null): void {
   loaderOverride = load;
@@ -66,7 +72,7 @@ export function setUsageLoaderForTests(load: UsageSummaryLoader | null): void {
  * rebuilding the projection; request state belongs to the central orchestrator.
  */
 export function usageProviderFor(providerType: string): UsageProvider | null {
-  const usageId = resolveUsageProviderId(providerType);
+  const usageId = resolveCooldownMeterId(providerType);
   if (!usageId) {
     return null;
   }
@@ -176,7 +182,7 @@ export function resolveAccountUsageProvider(params: AccountUsageParams): UsagePr
   if (accountResolverOverride) {
     return accountResolverOverride(params);
   }
-  const usageId = resolveUsageProviderId(params.provider);
+  const usageId = resolveCooldownMeterId(params.provider);
   if (!usageId) {
     return null;
   }

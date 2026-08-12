@@ -17,6 +17,11 @@ import {
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
+import {
+  KimiCredentialValidationError,
+  KimiCredentialValidationUnavailableError,
+  validateKimiProviderCredential,
+} from "../../agents/providers/kimi-credential-validation.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
@@ -38,12 +43,14 @@ import {
   linkProviderVaultCredential,
   parseProviderVaultRef,
   ProviderVaultCredentialInputError,
+  validateAndLinkProviderVaultCredential,
   withProviderVaultCredential,
 } from "../../vault/provider-credentials.js";
 import type { VaultRef } from "../../vault/types.js";
 import {
   ErrorCodes,
   errorShape,
+  type ErrorShape,
   formatValidationErrors,
   validateProvidersDeleteParams,
   validateProvidersGetParams,
@@ -57,6 +64,20 @@ import {
   validateProvidersDiscoverParams,
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+export function providerConnectErrorShape(error: unknown): ErrorShape {
+  const safeToDiscardCredentialRef =
+    error instanceof KimiCredentialValidationError ||
+    error instanceof KimiCredentialValidationUnavailableError;
+  return errorShape(
+    error instanceof ProviderVaultCredentialInputError ||
+      error instanceof KimiCredentialValidationError
+      ? ErrorCodes.INVALID_REQUEST
+      : ErrorCodes.UNAVAILABLE,
+    error instanceof Error ? error.message : String(error),
+    safeToDiscardCredentialRef ? { details: { safeToDiscardCredentialRef: true } } : undefined,
+  );
+}
 
 // Providers store control plane. Provider CONNECTION lives in the gateway-owned
 // SQLite store (no config writes, no restarts): the connection overlay merges it
@@ -626,12 +647,22 @@ export const providersHandlers: GatewayRequestHandlers = {
       // 1) Existing encrypted item -> provider binding. The captured item keeps
       //    its owning project and source provenance. No plaintext is received or
       //    copied; the provider integration receives use-only access.
-      const storedCredential = await linkProviderVaultCredential({
+      const vaultInput = {
         provider: providerId,
         label,
         ref: credentialInput.credentialRef,
         projectId: credentialInput.projectId,
-      });
+      };
+      const storedCredential =
+        providerId === "kimi" || providerId === "moonshot"
+          ? await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
+              await validateKimiProviderCredential({
+                provider: providerId,
+                apiKey,
+                baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
+              });
+            })
+          : await linkProviderVaultCredential(vaultInput);
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
@@ -681,16 +712,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         undefined,
       );
     } catch (err) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          err instanceof ProviderVaultCredentialInputError
-            ? ErrorCodes.INVALID_REQUEST
-            : ErrorCodes.UNAVAILABLE,
-          err instanceof Error ? err.message : String(err),
-        ),
-      );
+      respond(false, undefined, providerConnectErrorShape(err));
     }
   },
 

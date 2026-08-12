@@ -360,7 +360,7 @@ describe("setupSearch", () => {
     await setupSearch(cfg, runtime, prompter);
     expect(prompter.text).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: "Moonshot / Kimi API key",
+        message: "Kimi API key",
       }),
     );
   });

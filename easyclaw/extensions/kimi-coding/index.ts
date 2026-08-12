@@ -1,20 +1,52 @@
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "openclaw/plugin-sdk/provider-auth";
+import { normalizeProviderId, type ModelProviderConfig } from "openclaw/plugin-sdk/provider-models";
+import { fetchKimiCodeUsage } from "openclaw/plugin-sdk/provider-usage";
 import { isRecord } from "openclaw/plugin-sdk/text-runtime";
 import { applyKimiCodeConfig, KIMI_CODING_MODEL_REF } from "./onboard.js";
-import { buildKimiCodingProvider } from "./provider-catalog.js";
+import { buildKimiCodingProvider, KIMI_BASE_URL } from "./provider-catalog.js";
 
 const PLUGIN_ID = "kimi";
 const PROVIDER_ID = "kimi";
 
+function normalizedBaseUrl(baseUrl: string | undefined): string {
+  const candidate = baseUrl?.trim() || KIMI_BASE_URL;
+  try {
+    const url = new URL(candidate);
+    url.hash = "";
+    url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+    return url.toString();
+  } catch {
+    return candidate;
+  }
+}
+
+function resolveConfiguredKimiProvider(
+  configProviders: Record<string, ModelProviderConfig> | undefined,
+): { ambiguous: boolean; provider?: ModelProviderConfig } {
+  if (!configProviders) {
+    return { ambiguous: false };
+  }
+  const matches = Object.entries(configProviders).filter(
+    ([id]) => normalizeProviderId(id) === PROVIDER_ID,
+  );
+  if (new Set(matches.map(([, provider]) => normalizedBaseUrl(provider.baseUrl))).size > 1) {
+    return { ambiguous: true };
+  }
+  return {
+    ambiguous: false,
+    provider: matches.find(([id]) => id === PROVIDER_ID)?.[1] ?? matches[0]?.[1],
+  };
+}
+
 export default definePluginEntry({
   id: PLUGIN_ID,
-  name: "Kimi Provider",
-  description: "Bundled Kimi provider plugin",
+  name: "Kimi Code Provider",
+  description: "Bundled Kimi Code membership provider plugin",
   register(api) {
     api.registerProvider({
       id: PROVIDER_ID,
-      label: "Kimi",
+      label: "Kimi Code",
       aliases: ["kimi-code", "kimi-coding"],
       docsPath: "/providers/moonshot",
       envVars: ["KIMI_API_KEY", "KIMICODE_API_KEY"],
@@ -22,26 +54,26 @@ export default definePluginEntry({
         createProviderApiKeyAuthMethod({
           providerId: PROVIDER_ID,
           methodId: "api-key",
-          label: "Kimi API key (subscription)",
-          hint: "Kimi K3 + K2.7 Code",
+          label: "Kimi Code API key",
+          hint: "Uses your Kimi membership allowance",
           optionKey: "kimiCodeApiKey",
           flagName: "--kimi-code-api-key",
           envVar: "KIMI_API_KEY",
-          promptMessage: "Enter Kimi API key",
+          promptMessage: "Enter Kimi Code API key",
           defaultModel: KIMI_CODING_MODEL_REF,
           expectedProviders: ["kimi", "kimi-code", "kimi-coding"],
           applyConfig: (cfg) => applyKimiCodeConfig(cfg),
           noteMessage: [
-            "Kimi uses a dedicated coding endpoint and API key.",
+            "Kimi Code uses a dedicated coding endpoint and membership API key.",
             "Create your API key at: https://www.kimi.com/code/console",
           ].join("\n"),
-          noteTitle: "Kimi",
+          noteTitle: "Kimi Code",
           wizard: {
             choiceId: "kimi-code-api-key",
-            choiceLabel: "Kimi API key (subscription)",
-            groupId: "moonshot",
-            groupLabel: "Moonshot AI (Kimi)",
-            groupHint: "Kimi K3 + K2.7 Code",
+            choiceLabel: "Kimi Code API key",
+            groupId: "kimi-code",
+            groupLabel: "Kimi Code",
+            groupHint: "Kimi membership allowance",
           },
         }),
       ],
@@ -56,10 +88,11 @@ export default definePluginEntry({
           // keys this plugin advertises -- an operator override written as
           // "kimi-code" / "kimi-coding" must not be silently ignored.
           const configProviders = ctx.config.models?.providers;
-          const explicitProvider =
-            configProviders?.[PROVIDER_ID] ??
-            configProviders?.["kimi-code"] ??
-            configProviders?.["kimi-coding"];
+          const configured = resolveConfiguredKimiProvider(configProviders);
+          if (configured.ambiguous) {
+            return null;
+          }
+          const explicitProvider = configured.provider;
           const builtInProvider = buildKimiCodingProvider();
           const explicitBaseUrl =
             typeof explicitProvider?.baseUrl === "string" ? explicitProvider.baseUrl.trim() : "";
@@ -82,6 +115,25 @@ export default definePluginEntry({
             },
           };
         },
+      },
+      resolveUsageAuth: (ctx) => {
+        const apiKey = ctx.resolveApiKeyFromConfigAndStore({
+          providerIds: [PROVIDER_ID, "kimi-code", "kimi-coding"],
+          envDirect: [ctx.env.KIMI_API_KEY, ctx.env.KIMICODE_API_KEY],
+        });
+        return apiKey ? { token: apiKey } : null;
+      },
+      fetchUsageSnapshot: async (ctx) => {
+        const configured = resolveConfiguredKimiProvider(ctx.config.models?.providers);
+        if (configured.ambiguous) {
+          return { provider: "kimi", displayName: "Kimi Code", windows: [] };
+        }
+        return await fetchKimiCodeUsage(
+          ctx.token,
+          configured.provider?.baseUrl,
+          ctx.timeoutMs,
+          ctx.fetchFn,
+        );
       },
       capabilities: {
         preserveAnthropicThinkingSignatures: false,

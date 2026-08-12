@@ -7,6 +7,14 @@ export type ProviderUsageWindow = {
   resetAt?: number;
 };
 
+export type ProviderUsageBalance = {
+  label: string;
+  /** Decimal amount as reported by the provider. Kept as a string on the wire. */
+  amount: string;
+  /** ISO 4217 currency code, for example USD or CNY. */
+  currency: string;
+};
+
 export type ProviderIssueReason =
   | "auth"
   | "auth_permanent"
@@ -49,6 +57,8 @@ export type ProviderUsageSnapshot = {
   provider: string;
   displayName: string;
   windows: ProviderUsageWindow[];
+  /** Provider-reported prepaid or extra-usage balance, when no quota denominator exists. */
+  balance?: ProviderUsageBalance;
   plan?: string;
   error?: string;
   issue?: ProviderIssue;
@@ -93,6 +103,24 @@ export type ProviderUsageSummary = {
   updatedAt: number;
   providers: ProviderUsageSnapshot[];
 };
+
+export function formatProviderUsageBalance(balance: ProviderUsageBalance): string {
+  const amount = Number(balance.amount);
+  const currency = balance.currency.trim().toUpperCase();
+  if (!Number.isFinite(amount) || !currency) {
+    return `${balance.amount} ${currency}`.trim();
+  }
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`;
+  }
+}
 
 export type ProviderAccountIssue = ProviderIssue & {
   profileId: string;

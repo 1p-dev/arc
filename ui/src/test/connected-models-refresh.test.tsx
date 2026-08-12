@@ -104,4 +104,34 @@ describe("useConnectedModels", () => {
     expect(await screen.findByText("responses-128k")).toBeInTheDocument();
     expect(state.gateway.request).not.toHaveBeenCalledWith("config.get", {});
   });
+
+  it("does not merge Kimi Code subscription models into a Kimi API connection", async () => {
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "models.list") {
+        return {
+          ok: true,
+          payload: {
+            models: [
+              { id: "kimi-k3", provider: "moonshot", connected: true },
+              { id: "kimi-k2.6", provider: "moonshot", connected: true },
+              { id: "kimi-for-coding", provider: "kimi", connected: false },
+              { id: "k3", provider: "kimi", connected: false },
+            ],
+          },
+        };
+      }
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: { providers: [{ provider: "moonshot", source: "profile" }] },
+        };
+      }
+      return { ok: false, error: { message: `Unexpected method: ${method}` } };
+    });
+
+    render(<ConnectedModelsProbe />);
+
+    expect(await screen.findByText("kimi-k3,kimi-k2.6")).toBeInTheDocument();
+    expect(screen.queryByText(/kimi-for-coding/)).not.toBeInTheDocument();
+  });
 });
