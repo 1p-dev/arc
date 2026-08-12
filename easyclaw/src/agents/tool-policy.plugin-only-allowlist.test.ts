@@ -53,4 +53,12 @@ describe("stripPluginOnlyAllowlist", () => {
     expect(policy.policy?.allow).toEqual(["read", "lobster"]);
     expect(policy.unknownAllowlist).toEqual(["lobster"]);
   });
+
+  it("keeps a restrictive allowlist for a shipped core tool absent from this runtime", () => {
+    const emptyPlugins: PluginToolGroups = { all: [], byPlugin: new Map() };
+    const policy = stripPluginOnlyAllowlist({ allow: ["apply_patch"] }, emptyPlugins, coreTools);
+    expect(policy.policy?.allow).toEqual(["apply_patch"]);
+    expect(policy.unknownAllowlist).toEqual([]);
+    expect(policy.strippedAllowlist).toBe(false);
+  });
 });

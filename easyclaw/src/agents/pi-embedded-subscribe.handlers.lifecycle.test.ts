@@ -1,12 +1,15 @@
+import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
 import { createInlineCodeState } from "../markdown/code-spans.js";
 import { makeAbortReason } from "./abort-reason.js";
-import { handleAgentEnd } from "./pi-embedded-subscribe.handlers.lifecycle.js";
+import { handleAgentEnd, handleAgentStart } from "./pi-embedded-subscribe.handlers.lifecycle.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 
 vi.mock("../infra/agent-events.js", () => ({
   emitAgentEvent: vi.fn(),
 }));
+
+type AgentEndEvent = Extract<AgentEvent, { type: "agent_end" }>;
 
 function createContext(
   lastAssistant: unknown,
@@ -43,8 +46,16 @@ function createContext(
   } as unknown as EmbeddedPiSubscribeContext;
 }
 
+function endContext(ctx: EmbeddedPiSubscribeContext, earlierMessages: unknown[] = []) {
+  const messages = [...earlierMessages];
+  if (ctx.state.lastAssistant !== undefined) {
+    messages.push(ctx.state.lastAssistant);
+  }
+  handleAgentEnd(ctx, { type: "agent_end", messages } as AgentEndEvent);
+}
+
 describe("handleAgentEnd", () => {
-  it("logs the resolved error message when run ends with assistant error", () => {
+  it("logs the resolved error message when an attempt ends with assistant error", () => {
     const onAgentEvent = vi.fn();
     const ctx = createContext(
       {
@@ -56,18 +67,23 @@ describe("handleAgentEnd", () => {
       { onAgentEvent },
     );
 
-    handleAgentEnd(ctx);
+    endContext(ctx);
 
     const warn = vi.mocked(ctx.log.warn);
+    const expectedLogMessage =
+      "embedded agent attempt failed: runId=run-1 outcome=failed stopReason=error provider=unknown/unknown turns=1 tools=0 error=LLM request failed: connection refused by the provider endpoint. rawError=connection refused";
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toBe("embedded run agent end");
+    expect(warn.mock.calls[0]?.[0]).toBe(expectedLogMessage);
     expect(warn.mock.calls[0]?.[1]).toMatchObject({
-      event: "embedded_run_agent_end",
+      event: "embedded_agent_attempt_failed",
       runId: "run-1",
+      outcome: "failed",
+      stopReason: "error",
+      assistantTurns: 1,
+      toolResults: 0,
       error: "LLM request failed: connection refused by the provider endpoint.",
       rawErrorPreview: "connection refused",
-      consoleMessage:
-        "embedded run agent end: runId=run-1 isError=true model=unknown provider=unknown error=LLM request failed: connection refused by the provider endpoint. rawError=connection refused",
+      consoleMessage: expectedLogMessage,
     });
     expect(onAgentEvent).toHaveBeenCalledWith({
       stream: "lifecycle",
@@ -88,19 +104,22 @@ describe("handleAgentEnd", () => {
       content: [{ type: "text", text: "" }],
     });
 
-    handleAgentEnd(ctx);
+    endContext(ctx);
 
     const warn = vi.mocked(ctx.log.warn);
+    const expectedLogMessage =
+      'embedded agent attempt failed: runId=run-1 outcome=failed stopReason=error provider=anthropic/claude-test turns=1 tools=0 error=The AI service is temporarily overloaded. Please try again in a moment. rawError={"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}';
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toBe("embedded run agent end");
+    expect(warn.mock.calls[0]?.[0]).toBe(expectedLogMessage);
     expect(warn.mock.calls[0]?.[1]).toMatchObject({
-      event: "embedded_run_agent_end",
+      event: "embedded_agent_attempt_failed",
       runId: "run-1",
+      outcome: "failed",
+      stopReason: "error",
       error: "The AI service is temporarily overloaded. Please try again in a moment.",
       failoverReason: "overloaded",
       providerErrorType: "overloaded_error",
-      consoleMessage:
-        'embedded run agent end: runId=run-1 isError=true model=claude-test provider=anthropic error=The AI service is temporarily overloaded. Please try again in a moment. rawError={"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+      consoleMessage: expectedLogMessage,
     });
   });
 
@@ -114,14 +133,15 @@ describe("handleAgentEnd", () => {
       content: [{ type: "text", text: "" }],
     });
 
-    handleAgentEnd(ctx);
+    endContext(ctx);
 
     const warn = vi.mocked(ctx.log.warn);
     const meta = warn.mock.calls[0]?.[1];
     expect(meta).toMatchObject({
       consoleMessage:
-        "embedded run agent end: runId=run-1 isError=true model=claude sonnet 4 provider=anthropic]8;;https://evil.test error=LLM request failed: connection refused by the provider endpoint. rawError=connection refused",
+        "embedded agent attempt failed: runId=run-1 outcome=failed stopReason=error provider=anthropic]8;;https://evil.test/claude sonnet 4 turns=1 tools=0 error=LLM request failed: connection refused by the provider endpoint. rawError=connection refused",
     });
+    expect(warn.mock.calls[0]?.[0]).toBe(meta?.consoleMessage);
     expect(meta?.consoleMessage).not.toContain("\n");
     expect(meta?.consoleMessage).not.toContain("\r");
     expect(meta?.consoleMessage).not.toContain("\t");
@@ -140,11 +160,11 @@ describe("handleAgentEnd", () => {
       { onAgentEvent },
     );
 
-    handleAgentEnd(ctx);
+    endContext(ctx);
 
     const warn = vi.mocked(ctx.log.warn);
     expect(warn.mock.calls[0]?.[1]).toMatchObject({
-      event: "embedded_run_agent_end",
+      event: "embedded_agent_attempt_failed",
       error: "x-api-key: ***",
       rawErrorPreview: "x-api-key: ***",
     });
@@ -157,13 +177,90 @@ describe("handleAgentEnd", () => {
     });
   });
 
-  it("keeps non-error run-end logging on debug only", () => {
-    const ctx = createContext(undefined);
+  it("logs a useful non-error attempt summary on debug only", () => {
+    const ctx = createContext({
+      role: "assistant",
+      stopReason: "stop",
+      provider: "anthropic",
+      model: "claude-test",
+      content: [{ type: "text", text: "done" }],
+    });
+    const expectedLogMessage =
+      "embedded agent attempt finished: runId=run-1 outcome=completed stopReason=stop provider=anthropic/claude-test turns=2 tools=1 durationMs=250";
 
-    handleAgentEnd(ctx);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000);
+      handleAgentStart(ctx);
+      vi.setSystemTime(1_250);
+      endContext(ctx, [
+        {
+          role: "assistant",
+          stopReason: "toolUse",
+          provider: "anthropic",
+          model: "claude-test",
+          content: [{ type: "toolCall", id: "tool-1", name: "read", arguments: {} }],
+        },
+        {
+          role: "toolResult",
+          toolCallId: "tool-1",
+          toolName: "read",
+          content: [{ type: "text", text: "ok" }],
+          isError: false,
+        },
+      ]);
+
+      expect(ctx.log.warn).not.toHaveBeenCalled();
+      expect(ctx.log.debug).toHaveBeenLastCalledWith(
+        expectedLogMessage,
+        expect.objectContaining({
+          event: "embedded_agent_attempt_finished",
+          outcome: "completed",
+          stopReason: "stop",
+          assistantTurns: 2,
+          toolResults: 1,
+          durationMs: 250,
+          consoleMessage: expectedLogMessage,
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("summarizes the current agent_end messages instead of stale subscriber state", () => {
+    const ctx = createContext({
+      role: "assistant",
+      stopReason: "error",
+      provider: "stale-provider",
+      model: "stale-model",
+      errorMessage: "stale error",
+      content: [{ type: "text", text: "" }],
+    });
+
+    handleAgentEnd(ctx, {
+      type: "agent_end",
+      messages: [
+        {
+          role: "assistant",
+          stopReason: "stop",
+          provider: "anthropic",
+          model: "claude-test",
+          content: [{ type: "text", text: "done" }],
+        },
+      ],
+    } as AgentEndEvent);
 
     expect(ctx.log.warn).not.toHaveBeenCalled();
-    expect(ctx.log.debug).toHaveBeenCalledWith("embedded run agent end: runId=run-1 isError=false");
+    expect(ctx.log.debug).toHaveBeenCalledWith(
+      expect.stringContaining("embedded agent attempt finished: "),
+      expect.objectContaining({
+        outcome: "completed",
+        stopReason: "stop",
+        provider: "anthropic",
+        model: "claude-test",
+      }),
+    );
   });
 
   it("keeps a no-fallback Pi retry non-terminal until a later successful agent end", () => {
@@ -180,13 +277,13 @@ describe("handleAgentEnd", () => {
       { onAgentEvent },
     );
 
-    handleAgentEnd(ctx);
+    endContext(ctx);
     ctx.state.lastAssistant = {
       role: "assistant",
       stopReason: "stop",
       content: [{ type: "text", text: "ok" }],
     } as EmbeddedPiSubscribeContext["state"]["lastAssistant"];
-    handleAgentEnd(ctx);
+    endContext(ctx);
 
     expect(onAgentEvent.mock.calls.map(([event]) => event)).toEqual([
       {
@@ -208,7 +305,16 @@ describe("handleAgentEnd", () => {
     ctx.params.runAbortSignal = controller.signal;
     ctx.params.deferAttemptTimeoutLifecycle = true;
 
-    handleAgentEnd(ctx);
+    endContext(ctx);
+
+    expect(ctx.log.debug).toHaveBeenCalledWith(
+      "embedded agent attempt timed out: runId=run-1 outcome=timeout stopReason=unknown provider=unknown/unknown turns=0 tools=0 abortReason=request_timeout terminal=false",
+      expect.objectContaining({
+        outcome: "timeout",
+        abortReason: "request_timeout",
+        terminal: false,
+      }),
+    );
 
     expect(onAgentEvent).toHaveBeenCalledWith({
       stream: "lifecycle",
@@ -229,7 +335,7 @@ describe("handleAgentEnd", () => {
     ctx.params.runAbortSignal = controller.signal;
     ctx.params.deferAttemptTimeoutLifecycle = true;
 
-    handleAgentEnd(ctx);
+    endContext(ctx);
 
     expect(onAgentEvent).toHaveBeenCalledWith({
       stream: "lifecycle",
@@ -242,7 +348,7 @@ describe("handleAgentEnd", () => {
     ctx.state.pendingToolMediaUrls = ["/tmp/reply.opus"];
     ctx.state.pendingToolAudioAsVoice = true;
 
-    handleAgentEnd(ctx);
+    endContext(ctx);
 
     expect(ctx.emitBlockReply).toHaveBeenCalledWith({
       mediaUrls: ["/tmp/reply.opus"],

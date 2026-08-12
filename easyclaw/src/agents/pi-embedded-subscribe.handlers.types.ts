@@ -74,6 +74,7 @@ export type EmbeddedPiSubscribeState = {
   compactionRetryReject?: (reason?: unknown) => void;
   compactionRetryPromise: Promise<void> | null;
   unsubscribed: boolean;
+  agentAttemptStartedAt?: number;
 
   messagingToolSentTexts: string[];
   messagingToolSentTextsNormalized: string[];

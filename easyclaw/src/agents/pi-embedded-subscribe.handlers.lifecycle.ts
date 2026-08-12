@@ -1,3 +1,4 @@
+import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
 import { readAbortReason } from "./abort-reason.js";
@@ -19,14 +20,84 @@ export {
   handleAutoCompactionStart,
 } from "./pi-embedded-subscribe.handlers.compaction.js";
 
+type AgentEndEvent = Extract<AgentEvent, { type: "agent_end" }>;
+type AgentAttemptOutcome =
+  | "completed"
+  | "max_tokens"
+  | "aborted"
+  | "failed"
+  | "timeout"
+  | "unknown";
+
+function resolveAttemptOutcome(
+  stopReason: string | undefined,
+): Exclude<AgentAttemptOutcome, "timeout"> {
+  switch (stopReason) {
+    case "stop":
+    case "toolUse":
+      return "completed";
+    case "length":
+      return "max_tokens";
+    case "aborted":
+      return "aborted";
+    case "error":
+      return "failed";
+    default:
+      return "unknown";
+  }
+}
+
+function summarizeAgentAttempt(
+  ctx: EmbeddedPiSubscribeContext,
+  event: AgentEndEvent,
+  endedAt: number,
+) {
+  const assistantMessages = event.messages.filter(isAssistantMessage);
+  const lastAssistant = assistantMessages.at(-1);
+  const stopReason = lastAssistant?.stopReason;
+  const durationMs =
+    ctx.state.agentAttemptStartedAt === undefined
+      ? undefined
+      : Math.max(0, endedAt - ctx.state.agentAttemptStartedAt);
+  ctx.state.agentAttemptStartedAt = undefined;
+  return {
+    lastAssistant,
+    stopReason,
+    outcome: resolveAttemptOutcome(stopReason),
+    assistantTurns: assistantMessages.length,
+    toolResults: event.messages.filter((message) => message.role === "toolResult").length,
+    durationMs,
+  };
+}
+
+function formatAttemptSummaryForConsole(
+  ctx: EmbeddedPiSubscribeContext,
+  summary: ReturnType<typeof summarizeAgentAttempt>,
+  outcome: AgentAttemptOutcome = summary.outcome,
+) {
+  const safeRunId = sanitizeForConsole(ctx.params.runId) ?? "-";
+  const safeStopReason = sanitizeForConsole(summary.stopReason) ?? "unknown";
+  const safeModel = sanitizeForConsole(summary.lastAssistant?.model) ?? "unknown";
+  const safeProvider = sanitizeForConsole(summary.lastAssistant?.provider) ?? "unknown";
+  const durationSuffix =
+    summary.durationMs === undefined ? "" : ` durationMs=${summary.durationMs}`;
+  return (
+    `runId=${safeRunId} outcome=${outcome} stopReason=${safeStopReason} ` +
+    `provider=${safeProvider}/${safeModel} turns=${summary.assistantTurns} ` +
+    `tools=${summary.toolResults}${durationSuffix}`
+  );
+}
+
 export function handleAgentStart(ctx: EmbeddedPiSubscribeContext) {
+  const startedAt = Date.now();
+  ctx.state.agentAttemptStartedAt = startedAt;
   ctx.log.debug(`embedded run agent start: runId=${ctx.params.runId}`);
   emitAgentEvent({
     runId: ctx.params.runId,
     stream: "lifecycle",
     data: {
       phase: "start",
-      startedAt: Date.now(),
+      startedAt,
     },
   });
   void ctx.params.onAgentEvent?.({
@@ -57,9 +128,11 @@ function emitAssistantAttemptErrorLifecycle(
   });
 }
 
-export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
-  const lastAssistant = ctx.state.lastAssistant;
-  const isError = isAssistantMessage(lastAssistant) && lastAssistant.stopReason === "error";
+export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext, event: AgentEndEvent) {
+  const endedAt = Date.now();
+  const summary = summarizeAgentAttempt(ctx, event, endedAt);
+  const { lastAssistant } = summary;
+  const isError = summary.outcome === "failed";
   const abortReason = readAbortReason(ctx.params.runAbortSignal?.reason);
   const deferTimeout =
     ctx.params.deferAttemptTimeoutLifecycle === true &&
@@ -80,26 +153,31 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
     const observedError = buildApiErrorObservationFields(rawError);
     const safeErrorText =
       buildTextObservationFields(errorText).textPreview ?? "LLM request failed.";
-    const safeRunId = sanitizeForConsole(ctx.params.runId) ?? "-";
-    const safeModel = sanitizeForConsole(lastAssistant.model) ?? "unknown";
-    const safeProvider = sanitizeForConsole(lastAssistant.provider) ?? "unknown";
     const safeRawErrorPreview = sanitizeForConsole(observedError.rawErrorPreview);
     const rawErrorConsoleSuffix = safeRawErrorPreview ? ` rawError=${safeRawErrorPreview}` : "";
-    ctx.log.warn("embedded run agent end", {
-      event: "embedded_run_agent_end",
+    const attemptSummary = formatAttemptSummaryForConsole(ctx, summary);
+    const logMessage =
+      `embedded agent attempt failed: ${attemptSummary} error=${safeErrorText}` +
+      rawErrorConsoleSuffix;
+    ctx.log.warn(logMessage, {
+      event: "embedded_agent_attempt_failed",
       tags: ["error_handling", "lifecycle", "agent_end", "assistant_error"],
       runId: ctx.params.runId,
-      isError: true,
+      outcome: summary.outcome,
+      stopReason: summary.stopReason,
+      assistantTurns: summary.assistantTurns,
+      toolResults: summary.toolResults,
+      durationMs: summary.durationMs,
       error: safeErrorText,
       failoverReason,
       model: lastAssistant.model,
       provider: lastAssistant.provider,
       ...observedError,
-      consoleMessage: `embedded run agent end: runId=${safeRunId} isError=true model=${safeModel} provider=${safeProvider} error=${safeErrorText}${rawErrorConsoleSuffix}`,
+      consoleMessage: logMessage,
     });
     const lifecycleError = {
       error: safeErrorText,
-      endedAt: Date.now(),
+      endedAt,
     };
     // An assistant `agent_end` belongs to one embedded attempt, not the whole
     // run. The runner may still retry in Pi, refresh OAuth, rotate accounts,
@@ -113,23 +191,51 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
       stopReason: "timeout",
       abortReason,
     } as const;
-    ctx.log.debug(
-      `embedded run agent end: runId=${ctx.params.runId} isError=false abortReason=${abortReason} terminal=false`,
-    );
+    const logMessage =
+      `embedded agent attempt timed out: ${formatAttemptSummaryForConsole(ctx, summary, "timeout")} ` +
+      `abortReason=${abortReason} terminal=false`;
+    ctx.log.debug(logMessage, {
+      event: "embedded_agent_attempt_timeout",
+      tags: ["lifecycle", "agent_end", "timeout"],
+      runId: ctx.params.runId,
+      outcome: "timeout",
+      stopReason: summary.stopReason,
+      abortReason,
+      terminal: false,
+      assistantTurns: summary.assistantTurns,
+      toolResults: summary.toolResults,
+      durationMs: summary.durationMs,
+      model: lastAssistant?.model,
+      provider: lastAssistant?.provider,
+      consoleMessage: logMessage,
+    });
     emitAgentEvent({
       runId: ctx.params.runId,
       stream: "lifecycle",
-      data: { ...data, endedAt: Date.now() },
+      data: { ...data, endedAt },
     });
     void ctx.params.onAgentEvent?.({ stream: "lifecycle", data });
   } else {
-    ctx.log.debug(`embedded run agent end: runId=${ctx.params.runId} isError=${isError}`);
+    const logMessage = `embedded agent attempt finished: ${formatAttemptSummaryForConsole(ctx, summary)}`;
+    ctx.log.debug(logMessage, {
+      event: "embedded_agent_attempt_finished",
+      tags: ["lifecycle", "agent_end", summary.outcome],
+      runId: ctx.params.runId,
+      outcome: summary.outcome,
+      stopReason: summary.stopReason,
+      assistantTurns: summary.assistantTurns,
+      toolResults: summary.toolResults,
+      durationMs: summary.durationMs,
+      model: lastAssistant?.model,
+      provider: lastAssistant?.provider,
+      consoleMessage: logMessage,
+    });
     emitAgentEvent({
       runId: ctx.params.runId,
       stream: "lifecycle",
       data: {
         phase: "end",
-        endedAt: Date.now(),
+        endedAt,
       },
     });
     void ctx.params.onAgentEvent?.({

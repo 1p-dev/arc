@@ -45,7 +45,7 @@ describe("tool-policy-pipeline", () => {
     expect(warnings[0]).toContain("unknown entries (wat)");
   });
 
-  test("warns gated core tools as unavailable instead of plugin-only unknowns", () => {
+  test("does not warn when known core tools are unavailable in this runtime", () => {
     const warnings: string[] = [];
     const tools = [{ name: "exec" }] as unknown as DummyTool[];
     applyToolPolicyPipeline({
@@ -56,18 +56,37 @@ describe("tool-policy-pipeline", () => {
       warn: (msg) => warnings.push(msg),
       steps: [
         {
-          policy: { allow: ["apply_patch"] },
+          policy: {
+            allow: ["apply_patch", "memory_search", "memory_get", "cron", "webhook"],
+          },
           label: "tools.profile (coding)",
           stripPluginOnlyAllowlist: true,
         },
       ],
     });
-    expect(warnings.length).toBe(1);
-    expect(warnings[0]).toContain("unknown entries (apply_patch)");
-    expect(warnings[0]).toContain(
-      "shipped core tools but unavailable in the current runtime/provider/model/config",
-    );
-    expect(warnings[0]).not.toContain("unless the plugin is enabled");
+    expect(warnings).toEqual([]);
+  });
+
+  test("reports only genuinely unknown entries when gated core tools are also absent", () => {
+    const warnings: string[] = [];
+    const tools = [{ name: "exec" }] as unknown as DummyTool[];
+    applyToolPolicyPipeline({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      tools: tools as any,
+      // oxlint-disable-next-line typescript/no-explicit-any
+      toolMeta: () => undefined,
+      warn: (msg) => warnings.push(msg),
+      steps: [
+        {
+          policy: { allow: ["apply_patch", "wat"] },
+          label: "agents.main.tools.allow",
+          stripPluginOnlyAllowlist: true,
+        },
+      ],
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("unknown entries (wat)");
+    expect(warnings[0]).not.toContain("apply_patch");
   });
 
   test("applies allowlist filtering when core tools are explicitly listed", () => {

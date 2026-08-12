@@ -1,3 +1,4 @@
+import { isKnownCoreToolId } from "./tool-catalog.js";
 import {
   expandToolGroups,
   normalizeToolList,
@@ -177,7 +178,10 @@ export function stripPluginOnlyAllowlist(
     const isPluginEntry =
       entry === "group:plugins" || pluginIds.has(entry) || pluginTools.has(entry);
     const expanded = expandToolGroups([entry]);
-    const isCoreEntry = expanded.some((tool) => coreTools.has(tool));
+    // Policies are portable capability declarations. A shipped core tool can be
+    // absent from this particular runtime after provider, model, authorization,
+    // or config gates, but it must still keep an explicit allowlist restrictive.
+    const isCoreEntry = expanded.some((tool) => coreTools.has(tool) || isKnownCoreToolId(tool));
     if (isCoreEntry) {
       hasCoreEntry = true;
     }
