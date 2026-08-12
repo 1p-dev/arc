@@ -3133,11 +3133,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   );
 }
 
-type NavGroup = NavItem & { children?: NavItem[] };
+type NavGroup = NavItem & {
+  children?: NavItem[];
+  hideInDrawer?: boolean;
+};
 
 const navItems: NavGroup[] = [
-  { to: "/", label: "New chat", icon: MessageSquare },
-  { to: "/dashboard", label: "Dashboard", icon: Home },
+  { to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true },
+  { to: "/dashboard", label: "Dashboard", icon: Home, hideInDrawer: true },
   { to: "/agents", label: "Agents", icon: MessageCircle },
   {
     to: "/automations",
@@ -3151,6 +3154,15 @@ const navItems: NavGroup[] = [
     ],
   },
 ];
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function sidebarNavItemsForPresentation(
+  presentation: "desktop" | "drawer",
+): readonly NavGroup[] {
+  return presentation === "drawer"
+    ? navItems.filter((item) => !item.hideInDrawer)
+    : navItems;
+}
 
 const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as const;
 
@@ -3403,7 +3415,8 @@ export default function Sidebar({
     (!avatarFailed ? uploadedAvatarSrc : undefined)
     ?? (!gravatarFailed ? derivedAvatarUrl : null)
     ?? null;
-  const visibleNavItems = navItems;
+  const visibleNavItems = sidebarNavItemsForPresentation(presentation);
+  const showPinnedNewChat = visibleNavItems.some((item) => item.to === "/");
 
   const emptyTrash = useCallback(async () => {
     setEmptyingTrash(true);
@@ -3896,7 +3909,7 @@ export default function Sidebar({
       </nav>
   );
 
-  // Pinned "New chat" row (expanded sidebar only): sits ABOVE the scroller so
+  // Pinned desktop "New chat" row (expanded sidebar only): sits ABOVE the scroller so
   // it stays at the top of the sidebar no matter how far the list below is
   // scrolled. Same behaviour as the old in-nav row: fresh chat for the scoped
   // agent, bare "/" for main.
@@ -3915,7 +3928,7 @@ export default function Sidebar({
             collapseMenus();
           },
         )}
-        className={`px-2.5 py-1.5 gap-2 rounded-l-full flex items-center text-sm font-normal ${drawer ? "pr-14" : ""} ${
+        className={`px-2.5 py-1.5 gap-2 rounded-l-full flex items-center text-sm font-normal ${
           isNewChatActive
             ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
             : "text-sidebar-foreground hover:bg-sidebar-accent"
@@ -3960,11 +3973,11 @@ export default function Sidebar({
         <div className="pt-2 shrink-0">
           {navSection}
         </div>
-      ) : (
+      ) : showPinnedNewChat ? (
         <div className="pt-2 pl-3 shrink-0 space-y-1">
           {newChatRow}
         </div>
-      )}
+      ) : null}
 
       {/* Recent chats -- fills remaining space. Kept mounted and merely
           hidden when collapsed (display:none via `hidden`, layout-

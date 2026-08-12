@@ -32,7 +32,7 @@ Before building new UI, look at what already exists. Match the patterns, spacing
 - **Spacing & sizing**: follow the existing Tailwind spacing scale. Look at sibling components for reference.
 - **Border radius**: the design uses `rounded-lg` / the custom `--radius` variable (0.625rem). Keep it consistent.
 - **Layout**: the app uses a sidebar + main content layout (`src/components/Layout.tsx`, `src/components/Sidebar.tsx`). New pages slot into this layout via React Router.
-- **Responsive**: mobile-first with Tailwind breakpoints. The desktop sidebar collapses; mobile opens that same sidebar from the header's vertical-dots button in a left drawer and keeps Chat, Home, Automation and Settings in the bottom bar. Check `use-mobile.tsx` for the breakpoint hook.
+- **Responsive**: mobile-first with Tailwind breakpoints. The desktop sidebar collapses; mobile opens that same sidebar from the header's vertical-dots button or an inset rightward edge swipe, and a leftward swipe closes it. Keep the backdrop transparent with a gentle drawer-edge shadow. The drawer omits New chat and Dashboard because Chat, Home, Automation and Settings already live in the bottom bar. Check `use-mobile.tsx` for the breakpoint hook.
 - **Dark mode**: all new UI must work in both light and dark themes. Use the semantic CSS variables, not raw colours.
 - **Agent avatars**: use the stable pastel palette and first-letter convention from the existing agent components.
 
