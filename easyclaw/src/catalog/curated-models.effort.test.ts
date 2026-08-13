@@ -12,6 +12,7 @@ import {
   curatedEffortSpec,
   EFFORT_LEVEL_ORDER,
   type EffortLevel,
+  type EffortSpec,
   effortSpecForModel,
   toModelEntry,
 } from "./curated-models.js";
@@ -128,7 +129,9 @@ describe("clampEffortLevel", () => {
   });
 
   it("snaps to the nearest ordinal without silently crossing into off", () => {
-    const grok = curatedEffortSpec("xai", "grok-4.3")!; // off, low, medium, high
+    // Inline off/low/medium/high spec (de-pinned from grok-4.3, now removed) --
+    // clamp behaviour, not a specific model, is what this checks.
+    const grok: EffortSpec = { levels: ["off", "low", "medium", "high"], native: "low", default: "medium" };
     expect(clampEffortLevel("xhigh", grok)).toBe("high");
     expect(clampEffortLevel("max", grok)).toBe("high");
     expect(clampEffortLevel("minimal", grok)).toBe("low"); // never off for a non-off request

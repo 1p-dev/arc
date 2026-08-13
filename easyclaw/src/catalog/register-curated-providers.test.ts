@@ -181,7 +181,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       expect.arrayContaining(["gemini-3.1-flash-image-preview", "gemini-3-pro-image-preview"]),
     );
 
-    expect(CURATED.xai.find((model) => model.id === "grok-4.3")?.cost?.cacheRead).toBe(0.2);
+    expect(CURATED.xai.find((model) => model.id === "grok-4.6")?.cost?.cacheRead).toBe(0.5);
     expect(CURATED.xai.find((model) => model.id === "grok-build-0.1")?.cost).toMatchObject({
       input: 1,
       output: 2,

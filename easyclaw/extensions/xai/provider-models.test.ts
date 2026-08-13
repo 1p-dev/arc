@@ -8,7 +8,7 @@ import { isModernXaiModel, resolveXaiForwardCompatModel } from "./provider-model
 
 describe("xai provider models", () => {
   it("derives setup models and the default from the curated catalogue", () => {
-    expect(XAI_DEFAULT_MODEL_ID).toBe("grok-4.3");
+    expect(XAI_DEFAULT_MODEL_ID).toBe("grok-4.6");
     const models = buildXaiCatalogModels();
     // Derived from the curated xai catalogue -- assert membership + the derived
     // default, not the exact ordered roster, so a routine prune/add can't break
@@ -18,7 +18,6 @@ describe("xai provider models", () => {
       expect.arrayContaining([
         "grok-4.6",
         "grok-4.5",
-        "grok-4.3",
         "grok-4.20-0309-reasoning",
         "grok-4.20-0309-non-reasoning",
         "grok-build-0.1",
@@ -29,11 +28,11 @@ describe("xai provider models", () => {
       recommended: true,
       capabilities: { agentic: "native", "tool-use": "native" },
     });
-    expect(resolveXaiCatalogEntry("grok-4.3")).toMatchObject({
+    expect(resolveXaiCatalogEntry("grok-4.6")).toMatchObject({
       reasoning: true,
       input: ["text", "image"],
-      contextWindow: 1_000_000,
-      cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
+      contextWindow: 500_000,
+      cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
     });
   });
 

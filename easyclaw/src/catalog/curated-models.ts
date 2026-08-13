@@ -964,11 +964,11 @@ const XAI: CuratedModel[] = [
     // public model docs (docs.x.ai/docs/models, 2026-08-12): 500k context, $2/$6
     // per 1M at standard context, doubling to $4/$12 above a 200k-token
     // long-context band (the flat cost shape holds the standard rate; the band
-    // is documented, not encodable -- models-runbook). NOT recommended by
-    // operator preference only: grok-4.3 stays the xai default; flip
-    // `recommended` to 4.6 (and drop it from 4.3) to make it the default.
+    // is documented, not encodable -- models-runbook). The recommended xai
+    // default as of 2026-08-12 (operator decision), replacing grok-4.3 (removed).
     id: "grok-4.6",
     name: "Grok 4.6",
+    recommended: true,
     provider: "xai",
     api: "openai-completions",
     reasoning: true,
@@ -992,10 +992,8 @@ const XAI: CuratedModel[] = [
   {
     id: "grok-4.5",
     name: "Grok 4.5",
-    // NOT recommended by operator preference only: grok-4.3 stays the xai default
-    // so routing chains keep pointing at a known-good model. grok-4.5 (and 4.6)
-    // are available and selectable; promote 4.6 (the newer flagship) or 4.5 to
-    // `recommended: true`, dropping it from 4.3, to change the default.
+    // Not the default -- grok-4.6 is the recommended xai flagship. grok-4.5 stays
+    // as a selectable sibling at the same 500k / $2/$6 tier, one release behind.
     provider: "xai",
     api: "openai-completions",
     reasoning: true,
@@ -1017,33 +1015,6 @@ const XAI: CuratedModel[] = [
     effort: {
       levels: ["low", "medium", "high"],
       native: "high",
-      default: "medium",
-      toggles: { fast: true },
-    },
-  },
-  {
-    id: "grok-4.3",
-    name: "Grok 4.3",
-    recommended: true,
-    provider: "xai",
-    api: "openai-completions",
-    reasoning: true,
-    input: ["text", "image"],
-    cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
-    contextWindow: 1_000_000,
-    maxTokens: 64_000,
-    releasedAt: "2026-05-06",
-    tokenUsage: "average",
-    tagline: "Fast, agentic xAI flagship with 1M context",
-    description:
-      "Grok 4.3 (6 May 2026): 1M-token context with adjustable reasoning (none/low/medium/high), topping leaderboards for agentic tool-calling and instruction following, with a December 2025 knowledge cutoff. Priced $1.25/$2.50.",
-    // A tool-calling leader (tops the agentic tool-use leaderboards) -> Tools tag.
-    capabilities: { "tool-use": "native" },
-    // Top-level reasoning_effort none|low|medium|high (xAI default: low).
-    // "fast" = xAI's per-request priority service tier.
-    effort: {
-      levels: ["off", "low", "medium", "high"],
-      native: "low",
       default: "medium",
       toggles: { fast: true },
     },
@@ -1112,7 +1083,8 @@ const XAI: CuratedModel[] = [
     // Build-focused model: a strong coder, but sluggish with tools and so
     // NOT an agentic driver here (operator-confirmed 2026-06-12).
     capabilities: { agentic: "limited", "tool-use": "limited", coding: "native" },
-    // Always-on baked-in reasoning; reasoning_effort is grok-4.3-only — never
+    // Always-on baked-in reasoning; reasoning_effort is for the reasoning grok
+    // chat models (4.5/4.6), not this build model — never
     // send the param here.
     effort: {
       levels: ["adaptive"],

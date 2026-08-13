@@ -120,7 +120,7 @@ const QIANFAN_DEFAULT_MODEL_ID = "deepseek-v3.2";
 const QIANFAN_DEFAULT_MODEL_REF = `qianfan/${QIANFAN_DEFAULT_MODEL_ID}`;
 
 const XAI_BASE_URL = "https://api.x.ai/v1";
-const XAI_DEFAULT_MODEL_ID = recommendedModelForProvider("xai") ?? "grok-4.3";
+const XAI_DEFAULT_MODEL_ID = recommendedModelForProvider("xai") ?? "grok-4.6";
 const XAI_DEFAULT_MODEL_REF = `xai/${XAI_DEFAULT_MODEL_ID}`;
 const XAI_DEFAULT_ROW = CURATED.xai.find((model) => model.id === XAI_DEFAULT_MODEL_ID);
 const XAI_DEFAULT_CONTEXT_WINDOW = XAI_DEFAULT_ROW?.contextWindow ?? 131072;

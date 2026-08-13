@@ -6,7 +6,7 @@ import {
 import type { ModelDefinitionConfig } from "openclaw/plugin-sdk/provider-models";
 
 export const XAI_BASE_URL = "https://api.x.ai/v1";
-export const XAI_DEFAULT_MODEL_ID = recommendedModelForProvider("xai") ?? "grok-4.3";
+export const XAI_DEFAULT_MODEL_ID = recommendedModelForProvider("xai") ?? "grok-4.6";
 export const XAI_DEFAULT_MODEL_REF = `xai/${XAI_DEFAULT_MODEL_ID}`;
 export const XAI_DEFAULT_CONTEXT_WINDOW = 256_000;
 export const XAI_LARGE_CONTEXT_WINDOW = 2_000_000;

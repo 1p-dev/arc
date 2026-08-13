@@ -650,7 +650,6 @@ describe("applyXaiProviderConfig", () => {
       expect.arrayContaining([
         "custom-model",
         "grok-4.5",
-        "grok-4.3",
         "grok-4.20-0309-reasoning",
         "grok-4.20-0309-non-reasoning",
         "grok-build-0.1",
