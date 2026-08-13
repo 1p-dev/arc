@@ -56,6 +56,7 @@ describe("sandbox explain helpers", () => {
       "memory_search",
       "memory_get",
       "read",
+      "summarise_file",
       "write",
       "edit",
       "apply_patch",
