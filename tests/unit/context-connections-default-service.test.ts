@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,6 +13,7 @@ vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
+import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
 import { getContextConnectionsService } from "../../plugin/src/context-connections/default-service.js";
@@ -22,11 +23,28 @@ import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../plugin/src/
 import { createProject, setGlobalLink, setProjectLink } from "../../plugin/src/projects.js";
 
 let directory: string;
+let previousStateDir: string | undefined;
+let previousConfigPath: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "context-connections-default-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
+  // The agent roster comes from the registration authority, and an unreadable
+  // one deliberately yields reserved system agents only, so main would not
+  // exist. Without an explicit state dir this resolved against the developer's
+  // own machine and passed or failed by accident of what was installed there.
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+  process.env.OPENCLAW_STATE_DIR = directory;
+  process.env.OPENCLAW_CONFIG_PATH = join(directory, "openclaw.json");
+  mkdirSync(join(directory, "agents", "main"), { recursive: true });
+  writeFileSync(
+    join(directory, "agents", "main", "agent.json"),
+    `${JSON.stringify({ schemaVersion: 1, agent: { id: "main" } })}\n`,
+  );
+  writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n");
+  clearAgentProfileCache();
 });
 
 afterEach(() => {
@@ -34,6 +52,11 @@ afterEach(() => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
+  clearAgentProfileCache();
+  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
+  else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
   rmSync(directory, { recursive: true, force: true });
 });
 

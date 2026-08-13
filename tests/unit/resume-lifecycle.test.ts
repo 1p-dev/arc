@@ -19,7 +19,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import { DEFAULT_PROJECT_ID, setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import { createRun, applyTransition, getRun, listEvents } from "../../plugin/src/flowRegistry.js";
 import { createWait, markMatched, listOpenWaits } from "../../plugin/src/runtime/runWaits.js";
 import { settleArtifactExit0 } from "../../plugin/src/flowArtifactRunner.js";
@@ -51,6 +51,7 @@ function newRun() {
     agentId: "main",
     sessionId: `sess_${Math.random().toString(36).slice(2, 8)}`,
     workspaceId: "ws_test",
+    projectId: DEFAULT_PROJECT_ID,
   });
 }
 
