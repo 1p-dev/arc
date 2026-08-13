@@ -16,8 +16,10 @@ vi.mock("../plugins/hook-runner-global.js", () => ({
   getGlobalHookRunner: () => hookMocks.runner,
 }));
 
-// Mock agent events (used by handlers)
-vi.mock("../infra/agent-events.js", () => ({
+// Mock agent events (used by handlers). Spread the real module: a wholesale factory
+// drops every export it does not list, and the plugin runtime also needs onAgentEvent.
+vi.mock("../infra/agent-events.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/agent-events.js")>()),
   emitAgentEvent: vi.fn(),
 }));
 

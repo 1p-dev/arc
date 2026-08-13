@@ -1,5 +1,6 @@
-import { hasAnyWhatsAppAuth } from "../../extensions/whatsapp/auth-presence.js";
 import { hasMeaningfulChannelConfig } from "../channels/config-presence.js";
+import { ensureChannelAuthPresenceBuiltinsRegistered } from "../channels/plugins/channel-auth-presence-builtins.js";
+import { hasChannelAuthPresence } from "../channels/plugins/channel-auth-presence.js";
 import { isRecord } from "../utils.js";
 import type { OpenClawConfig } from "./config.js";
 
@@ -128,7 +129,7 @@ function isStructuredChannelConfigured(
 }
 
 function isWhatsAppConfigured(cfg: OpenClawConfig): boolean {
-  if (hasAnyWhatsAppAuth(cfg)) {
+  if (hasChannelAuthPresence(cfg, "whatsapp")) {
     return true;
   }
   const entry = resolveChannelConfig(cfg, "whatsapp");
@@ -148,6 +149,7 @@ export function isChannelConfigured(
   channelId: string,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
+  ensureChannelAuthPresenceBuiltinsRegistered();
   if (channelId === "whatsapp") {
     return isWhatsAppConfigured(cfg);
   }

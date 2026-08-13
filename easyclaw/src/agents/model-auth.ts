@@ -13,7 +13,7 @@ import {
   normalizeSecretInput,
 } from "../utils/normalize-secret-input.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
-import { isVaultCutoverCredential } from "../vault/migration/auth-profiles.js";
+import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
 import {
   type AuthProfileStore,
   ensureAuthProfileStore,

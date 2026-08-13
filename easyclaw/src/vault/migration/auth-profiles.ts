@@ -15,13 +15,14 @@ import { resolveConfigSecretTargetByPath } from "../../secrets/target-registry.j
 import { buildVaultBackedOAuthCredential } from "../oauth-credentials.js";
 import type { VaultService } from "../service.js";
 import type { VaultAuthorizationContext, VaultRef } from "../types.js";
+import { VAULT_CUTOVER_MARKER } from "./cutover-marker.js";
 import {
   discoverProviderCredentialCandidates,
   type ProviderCredentialDiscoveryInput,
 } from "./provider-credentials.js";
 import type { VaultMigrationCandidate } from "./types.js";
 
-export const VAULT_CUTOVER_MARKER = "easy-vault-v1";
+export { isVaultCutoverCredential, VAULT_CUTOVER_MARKER } from "./cutover-marker.js";
 
 export interface VaultProfileCutoverRecord {
   sourceId: string;
@@ -483,8 +484,7 @@ export async function cutoverProviderEnvironmentMigration(
         config: input.config,
         candidates,
         refs,
-        cutoverMode:
-          input.generatedBy === "automatic-vault-boot-v1" ? "legacy-bridge" : "secure",
+        cutoverMode: input.generatedBy === "automatic-vault-boot-v1" ? "legacy-bridge" : "secure",
       });
       return applied.changed;
     },
@@ -539,21 +539,4 @@ export async function cutoverProviderEnvironmentMigration(
     changed: applied.changed || appliedSecrets.changed,
     applied: appliedSecrets,
   };
-}
-
-export function isVaultCutoverCredential(
-  credential: AuthProfileCredential /* secret-scan-ok */ | undefined,
-): boolean {
-  if (!credential) return false;
-  const ref =
-    credential.type === "api_key"
-      ? credential.keyRef
-      : credential.type === "token"
-        ? credential.tokenRef
-        : credential.oauthRef;
-  return (
-    credential.metadata?.vaultCutover === VAULT_CUTOVER_MARKER &&
-    ref?.source === "vault" &&
-    ref.provider === "easy"
-  );
 }

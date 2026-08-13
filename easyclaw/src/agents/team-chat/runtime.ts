@@ -28,9 +28,20 @@ import {
 import { findPairTeamChatThread } from "./thread-store.js";
 
 const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label"]);
-const gatewaySessionInput = createPluginRuntime({
-  allowGatewaySessionInputBinding: true,
-}).sessionInput;
+
+// Resolved on first use, never at module scope. `plugins/runtime/index.ts` reaches this
+// module through its own imports, so calling createPluginRuntime() while this module is
+// being evaluated re-entered that module before its lazy-runtime consts were initialised
+// and threw "Cannot access 'loadMediaUnderstandingRuntime' before initialization". The
+// binding is process-wide, so caching it keeps the previous single-instance behaviour.
+let cachedGatewaySessionInput: ReturnType<typeof createPluginRuntime>["sessionInput"] | null = null;
+
+function gatewaySessionInput(): ReturnType<typeof createPluginRuntime>["sessionInput"] {
+  cachedGatewaySessionInput ??= createPluginRuntime({
+    allowGatewaySessionInputBinding: true,
+  }).sessionInput;
+  return cachedGatewaySessionInput;
+}
 let agentProjectScopeResolver = resolveAgentProjectScope;
 
 function nextWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausalChain {
@@ -100,7 +111,7 @@ export function createAgentChatRuntime(
   const deps: TeamChatRuntimeDeps = {
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
     deliverSessionInput:
-      overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput.deliver(params)),
+      overrides?.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params)),
     inheritSessionProjectId: overrides?.inheritSessionProjectId ?? inheritSessionProjectId,
     resolveAgentProjectScope: overrides?.resolveAgentProjectScope ?? agentProjectScopeResolver,
   };

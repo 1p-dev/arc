@@ -17,16 +17,13 @@ export {
   normalizeOptionalAccountId,
 } from "../routing/session-key.js";
 export { normalizeE164, pathExists, resolveUserPath } from "../utils.js";
-export {
-  resolveDiscordAccount,
-  type ResolvedDiscordAccount,
-} from "../../extensions/discord/api.js";
-export { resolveSlackAccount, type ResolvedSlackAccount } from "../../extensions/slack/api.js";
-export {
-  resolveTelegramAccount,
-  type ResolvedTelegramAccount,
-} from "../../extensions/telegram/api.js";
-export { resolveSignalAccount, type ResolvedSignalAccount } from "../../extensions/signal/api.js";
+
+// Per-channel account resolvers deliberately do NOT live here. This is the generic
+// account barrel that every channel extension imports, so re-exporting
+// extensions/{discord,slack,telegram,signal}/api.js from it made loading any one of
+// them load all four -- and through discord, the agent command surface and the
+// embeddings stack. Import a channel's resolver from that channel's own module, or
+// from its scoped SDK barrel (openclaw/plugin-sdk/<channel>) when crossing the seam.
 
 /** Resolve an account by id, then fall back to the default account when the primary lacks credentials. */
 export function resolveAccountWithDefaultFallback<TAccount>(params: {

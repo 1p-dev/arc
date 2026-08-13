@@ -71,6 +71,7 @@ export {
   resolveTelegramPollActionGateState,
 } from "../../../extensions/telegram/api.js";
 export { inspectTelegramAccount } from "../../../extensions/telegram/api.js";
+export { resolveTelegramAccount } from "../../../extensions/telegram/api.js";
 export {
   looksLikeTelegramTargetId,
   normalizeTelegramMessagingTarget,
