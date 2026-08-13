@@ -6,6 +6,7 @@ import {
   queueJobCancellationTurn,
   queueJobCompletionTurn,
 } from "../../plugin/src/job-completion-turn.js";
+import { clearTerminalNotifications } from "../../plugin/src/job-safety.js";
 import type { Job } from "../../plugin/src/types.js";
 
 function completedJob(overrides: Partial<Job> = {}): Job {
@@ -30,6 +31,18 @@ function completedJob(overrides: Partial<Job> = {}): Job {
 
 function cancelledJob(overrides: Partial<Job> = {}): Job {
   return completedJob({ status: "cancelled", ...overrides });
+}
+
+/**
+ * Shaped like the gateway's `SessionInputTargetNotFoundError`. The plugin cannot
+ * import that class, so the permanent-failure check keys off `name` -- this
+ * fixture is deliberately a plain Error carrying that name, which is exactly
+ * what the check has to recognise.
+ */
+function targetNotFound(): Error {
+  const error = new Error("target chat does not exist");
+  error.name = "SessionInputTargetNotFoundError";
+  return error;
 }
 
 describe("job completion session input", () => {
@@ -82,6 +95,184 @@ describe("job completion session input", () => {
       queueJobCompletionTurn({ job, summary: "Done.", deliver }),
     ).resolves.toBe("retry");
     expect(job.orchestrator?.completionNotifiedAt).toBeUndefined();
+  });
+
+  it("abandons the completion callback when the target chat is permanently gone", async () => {
+    const job = completedJob();
+    const deliver = vi.fn().mockRejectedValue(targetNotFound());
+
+    await expect(
+      queueJobCompletionTurn({
+        job,
+        summary: "Done.",
+        deliver,
+        now: () => "2026-08-13T10:00:00.000Z",
+      }),
+    ).resolves.toBe("abandoned");
+
+    expect(job.orchestrator?.completionNotifyAbandonedAt).toBe("2026-08-13T10:00:00.000Z");
+    expect(job.orchestrator?.notifyAbandonedReason).toBe("target chat does not exist");
+    // Never claim a delivery that did not happen.
+    expect(job.orchestrator?.completionNotifiedAt).toBeUndefined();
+  });
+
+  it("does not re-attempt a completion callback it already abandoned", async () => {
+    const job = completedJob({
+      orchestrator: { completionNotifyAbandonedAt: "2026-08-13T10:00:00.000Z" },
+    });
+    const deliver = vi.fn();
+
+    await expect(
+      queueJobCompletionTurn({ job, summary: "Done.", deliver }),
+    ).resolves.toBe("skipped");
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("still propagates a transient delivery error so the sweep retries it", async () => {
+    const job = completedJob();
+    const deliver = vi.fn().mockRejectedValue(new Error("gateway busy"));
+
+    await expect(
+      queueJobCompletionTurn({ job, summary: "Done.", deliver }),
+    ).rejects.toThrow("gateway busy");
+    expect(job.orchestrator?.completionNotifyAbandonedAt).toBeUndefined();
+    expect(job.orchestrator?.completionNotifiedAt).toBeUndefined();
+  });
+
+  it("abandons the cancellation callback when the target chat is permanently gone", async () => {
+    const job = cancelledJob();
+    const deliver = vi.fn().mockRejectedValue(targetNotFound());
+
+    await expect(
+      queueJobCancellationTurn({
+        job,
+        reason: "Stopped by the operator.",
+        deliver,
+        now: () => "2026-08-13T10:00:00.000Z",
+      }),
+    ).resolves.toBe("abandoned");
+
+    expect(job.orchestrator).toMatchObject({
+      cancellationReason: "Stopped by the operator.",
+      cancellationNotifyAbandonedAt: "2026-08-13T10:00:00.000Z",
+      notifyAbandonedReason: "target chat does not exist",
+    });
+    expect(job.orchestrator?.cancellationNotifiedAt).toBeUndefined();
+  });
+
+  it("does not re-attempt a cancellation callback it already abandoned", async () => {
+    const job = cancelledJob({
+      orchestrator: { cancellationNotifyAbandonedAt: "2026-08-13T10:00:00.000Z" },
+    });
+    const deliver = vi.fn();
+
+    await expect(
+      queueJobCancellationTurn({ job, reason: "Stopped.", deliver }),
+    ).resolves.toBe("skipped");
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("scopes the idempotency key to the lifecycle so a resumed job is not deduped", () => {
+    // Live regression, job 9599bdc9 on 2026-08-13: the second completion reused
+    // the key `job-completion:<id>`, matched the 90-day receipt from the first
+    // completion, and was discarded as a duplicate. The stamp said "notified";
+    // the chat got nothing.
+    const first = buildJobCompletionTurn(completedJob(), "First pass.");
+    expect(first?.idempotencyKey).toBe("job-completion:job-123");
+
+    const resumed = buildJobCompletionTurn(
+      completedJob({ orchestrator: { notifyGeneration: 1 } }),
+      "Second pass.",
+    );
+    expect(resumed?.idempotencyKey).toBe("job-completion:job-123:g1");
+    expect(resumed?.idempotencyKey).not.toBe(first?.idempotencyKey);
+
+    // Cancellation side gets the same treatment.
+    expect(
+      buildJobCancellationTurn(cancelledJob({ orchestrator: { notifyGeneration: 2 } }), "Stopped.")
+        ?.idempotencyKey,
+    ).toBe("job-cancelled:job-123:g2");
+  });
+
+  it("bumps the notify generation on every reactivation", () => {
+    expect(clearTerminalNotifications(undefined).notifyGeneration).toBe(1);
+    expect(clearTerminalNotifications({ notifyGeneration: 1 }).notifyGeneration).toBe(2);
+    expect(
+      clearTerminalNotifications({ completionNotifiedAt: "x" }).completionNotifiedAt,
+    ).toBeUndefined();
+  });
+
+  it("reports a duplicate receipt without changing the outcome", async () => {
+    // The tripwire for the 2026-08-13 loss: a duplicate means the queue already
+    // holds this key while we believe the callback is outstanding. Still counts
+    // as delivered, but it must never again pass unobserved.
+    const job = completedJob({ orchestrator: { notifyGeneration: 2 } });
+    const deliver = vi.fn().mockResolvedValue({ deliveryId: "d-9", status: "duplicate" });
+    const onDuplicate = vi.fn();
+
+    await expect(
+      queueJobCompletionTurn({ job, summary: "Done.", deliver, onDuplicate }),
+    ).resolves.toBe("queued");
+
+    expect(onDuplicate).toHaveBeenCalledWith({
+      idempotencyKey: "job-completion:job-123:g2",
+      generation: 2,
+    });
+    expect(job.orchestrator?.completionNotifiedAt).toBeDefined();
+  });
+
+  it("stays silent when the queue accepts the callback normally", async () => {
+    const onDuplicate = vi.fn();
+    await queueJobCompletionTurn({
+      job: completedJob(),
+      summary: "Done.",
+      deliver: vi.fn().mockResolvedValue({ deliveryId: "d-10", status: "queued" }),
+      onDuplicate,
+    });
+    expect(onDuplicate).not.toHaveBeenCalled();
+  });
+
+  it("notifies again after a reactivated job reaches a second completion", async () => {
+    // Live regression, job 9599bdc9 on 2026-08-13: completed and notified, then
+    // resumed to add more work. The stale stamp silently suppressed the second
+    // completion callback, so the operator was never told it finished again.
+    const job = completedJob({
+      orchestrator: { completionNotifiedAt: "2026-08-13T10:59:07.177Z" },
+    });
+
+    job.orchestrator = clearTerminalNotifications(job.orchestrator);
+
+    const deliver = vi.fn().mockResolvedValue({ deliveryId: "d-2", status: "queued" });
+    await expect(
+      queueJobCompletionTurn({
+        job,
+        summary: "Fourth haiku added.",
+        deliver,
+        now: () => "2026-08-13T11:30:00.000Z",
+      }),
+    ).resolves.toBe("queued");
+
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(job.orchestrator?.completionNotifiedAt).toBe("2026-08-13T11:30:00.000Z");
+  });
+
+  it("re-tests delivery after reactivation even if the callback was abandoned", async () => {
+    const job = completedJob({
+      orchestrator: {
+        completionNotifyAbandonedAt: "2026-08-13T10:48:39.695Z",
+        notifyAbandonedReason: "target chat does not exist",
+      },
+    });
+
+    job.orchestrator = clearTerminalNotifications(job.orchestrator);
+    expect(job.orchestrator?.completionNotifyAbandonedAt).toBeUndefined();
+    expect(job.orchestrator?.notifyAbandonedReason).toBeUndefined();
+
+    const deliver = vi.fn().mockResolvedValue({ deliveryId: "d-3", status: "queued" });
+    await expect(
+      queueJobCompletionTurn({ job, summary: "Done.", deliver }),
+    ).resolves.toBe("queued");
+    expect(deliver).toHaveBeenCalledTimes(1);
   });
 
   it("builds a typed cancellation callback for the originating chat", () => {

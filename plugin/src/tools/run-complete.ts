@@ -17,6 +17,7 @@ import {
 } from "../job-safety.js";
 import {
   queueJobCompletionTurn,
+  type JobCompletionTurnResult,
   type SessionInputDeliver,
 } from "../job-completion-turn.js";
 
@@ -138,7 +139,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
 
       const { job, run, runs, unblockedRuns, allTerminal, cleanlyComplete, hasFailures } = result;
       const dirtyClose = allTerminal && hasFailures;
-      let completionTurn: "queued" | "retry" | "skipped" = "skipped";
+      let completionTurn: JobCompletionTurnResult = "skipped";
 
       if (cleanlyComplete && completionDeliver) {
         try {
@@ -147,7 +148,9 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
             summary,
             deliver: completionDeliver,
           });
-          if (completionTurn === "queued") {
+          // "abandoned" must persist too: the stamp is what stops the 30s
+          // orchestrator sweep retrying a callback that can never land.
+          if (completionTurn === "queued" || completionTurn === "abandoned") {
             job.updatedAt = new Date().toISOString();
             await saveJob(job);
           }

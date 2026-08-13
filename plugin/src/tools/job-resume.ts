@@ -6,6 +6,7 @@ import {
   saveJob,
   saveMessages,
 } from "../registry.js";
+import { clearTerminalNotifications } from "../job-safety.js";
 
 const JobResumeInput = {
   type: "object",
@@ -55,7 +56,9 @@ export function createJobResumeTool() {
         operatorAlertedAt: job.orchestrator?.operatorAlertedAt ?? null,
       };
       job.orchestrator = {
-        ...job.orchestrator,
+        // A resumed job starts a fresh lifecycle, so the previous terminal
+        // state's notification stamps must not suppress the next callback.
+        ...clearTerminalNotifications(job.orchestrator),
         needsResume: true,
         needsResumeReason: reason,
         needsResumeSince: now,

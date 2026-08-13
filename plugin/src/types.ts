@@ -311,6 +311,28 @@ export type OrchestratorState = {
   /** Durable reason used when a cancelled-job notification needs retrying. */
   cancellationReason?: string;
   /**
+   * Set when the completion callback can never be delivered -- the originating
+   * chat no longer exists, so there is nothing left to notify. Terminal: it
+   * stops the 30s orchestrator sweep from re-attempting a hopeless delivery
+   * forever. Distinct from `completionNotifiedAt`, which means the callback
+   * really did reach the chat.
+   */
+  completionNotifyAbandonedAt?: string;
+  /** Cancellation-side counterpart of `completionNotifyAbandonedAt`. */
+  cancellationNotifyAbandonedAt?: string;
+  /** Why the callback was abandoned, for operator-facing diagnosis. */
+  notifyAbandonedReason?: string;
+  /**
+   * Lifecycle counter, incremented every time the job is reactivated. It scopes
+   * the callback idempotency key so a resumed job's second completion is not
+   * deduplicated against the first one's delivery receipt.
+   *
+   * The key must stay STABLE within a lifecycle (that is what makes delivery
+   * retries idempotent) but must DIFFER across lifecycles. Absent/0 keeps the
+   * original unsuffixed key, so existing jobs and receipts are unaffected.
+   */
+  notifyGeneration?: number;
+  /**
    * Set when the orchestrator has alerted the operator about resume-attempt
    * exhaustion for this job. Prevents the same alert firing on every 30s
    * poll. Cleared by `startupRecovery` (gateway restart re-arms the bell).

@@ -50,6 +50,7 @@ describe("reactivateJobIfNeeded", () => {
         bailedOutAt: "2026-06-23T13:00:00.000Z",
         resumeAttempts: 3,
         completionNotifiedAt: "2026-06-23T13:33:00.000Z",
+        lastResumedAt: "2026-06-23T12:00:00.000Z",
       } as NonNullable<Job["orchestrator"]>,
     }));
 
@@ -62,8 +63,16 @@ describe("reactivateJobIfNeeded", () => {
     expect(after.orchestrator?.needsOperatorReason).toBeUndefined();
     expect(after.orchestrator?.bailedOutAt).toBeUndefined();
     expect(after.orchestrator?.resumeAttempts).toBe(0);
-    // unrelated orchestrator fields survive
-    expect(after.orchestrator?.completionNotifiedAt).toBe("2026-06-23T13:33:00.000Z");
+    // The terminal-notification stamp MUST be cleared: the reopened job starts a
+    // fresh lifecycle and has to be able to announce its next completion. This
+    // assertion previously expected the opposite, treating the field as merely
+    // "unrelated" -- but keeping it silently suppressed the second callback.
+    // Observed live on job 9599bdc9, 2026-08-13: completed and notified at
+    // 10:59:07Z, resumed, completed again at 11:20:22Z, and the operator was
+    // never told, because the stale stamp made queueJobCompletionTurn skip.
+    expect(after.orchestrator?.completionNotifiedAt).toBeUndefined();
+    // Genuinely unrelated orchestrator fields still survive.
+    expect(after.orchestrator?.lastResumedAt).toBe("2026-06-23T12:00:00.000Z");
   });
 
   it("is a no-op for an already-active job (does not touch its flags)", async () => {

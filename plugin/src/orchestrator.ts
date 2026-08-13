@@ -1254,13 +1254,35 @@ async function deliverCompletedJobTurn(
   const summary = [...runs].reverse().find((run) => run.status === "done")?.summary ??
     "Job completed.";
   try {
-    const result = await queueJobCompletionTurn({ job, summary, deliver });
+    const result = await queueJobCompletionTurn({
+      job,
+      summary,
+      deliver,
+      onDuplicate: ({ idempotencyKey, generation }) =>
+        log.warn(
+          { evt: "job-completion-turn-duplicate", job: job.id, idempotencyKey, generation },
+          "queue already held this callback key while the job looked un-notified; " +
+            "legitimate only if a previous attempt queued and the stamp never persisted",
+        ),
+    });
     if (result === "queued") {
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
       log.info(
         { evt: "job-completion-turn-queued", job: job.id, session: job.createdBySession },
         job.title,
+      );
+    } else if (result === "abandoned") {
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
+      log.warn(
+        {
+          evt: "job-completion-turn-abandoned",
+          job: job.id,
+          session: job.createdBySession,
+          reason: job.orchestrator?.notifyAbandonedReason,
+        },
+        "originating chat no longer exists; abandoning the completion callback (logged once)",
       );
     } else if (result === "retry") {
       log.warn(
@@ -1296,13 +1318,35 @@ async function deliverCancelledJobTurn(
     runReason ||
     "Cancelled by the operator.";
   try {
-    const result = await queueJobCancellationTurn({ job, reason, deliver });
+    const result = await queueJobCancellationTurn({
+      job,
+      reason,
+      deliver,
+      onDuplicate: ({ idempotencyKey, generation }) =>
+        log.warn(
+          { evt: "job-cancellation-turn-duplicate", job: job.id, idempotencyKey, generation },
+          "queue already held this callback key while the job looked un-notified; " +
+            "legitimate only if a previous attempt queued and the stamp never persisted",
+        ),
+    });
     if (result === "queued") {
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
       log.info(
         { evt: "job-cancellation-turn-queued", job: job.id, session: job.createdBySession },
         job.title,
+      );
+    } else if (result === "abandoned") {
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
+      log.warn(
+        {
+          evt: "job-cancellation-turn-abandoned",
+          job: job.id,
+          session: job.createdBySession,
+          reason: job.orchestrator?.notifyAbandonedReason,
+        },
+        "originating chat no longer exists; abandoning the cancellation callback (logged once)",
       );
     } else if (result === "retry") {
       log.warn(
@@ -1356,6 +1400,7 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
               job.status === "completed" &&
               job.createdBySession &&
               !job.orchestrator?.completionNotifiedAt &&
+              !job.orchestrator?.completionNotifyAbandonedAt &&
               deps.sessionInputDeliver
             ) {
               await deliverCompletedJobTurn(job, deps.sessionInputDeliver, log);
@@ -1365,6 +1410,7 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
               job.status === "cancelled" &&
               job.createdBySession &&
               !job.orchestrator?.cancellationNotifiedAt &&
+              !job.orchestrator?.cancellationNotifyAbandonedAt &&
               deps.sessionInputDeliver
             ) {
               await deliverCancelledJobTurn(job, deps.sessionInputDeliver, log);

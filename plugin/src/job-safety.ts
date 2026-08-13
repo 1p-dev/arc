@@ -59,6 +59,44 @@ export function clearOperatorAttention(orchestrator: Job["orchestrator"]): NonNu
   };
 }
 
+/**
+ * Clear the terminal-notification stamps so a job returning to `active` can
+ * notify its originating chat again when it next reaches a terminal state.
+ *
+ * `clearOperatorAttention` deliberately PRESERVES these, and that is right for a
+ * terminal transition -- a completed job must not re-announce itself on every
+ * sweep. It is wrong for reactivation. A resumed job starts a fresh lifecycle
+ * and will reach a fresh terminal state, which deserves its own callback.
+ *
+ * Without this, `queueJobCompletionTurn` sees the stale `completionNotifiedAt`,
+ * returns "skipped", and the operator is never told the resumed job finished.
+ * Observed live on 2026-08-13: job 9599bdc9 was completed and notified at
+ * 10:59:07Z, resumed at 11:19:15Z to add a fourth agent's haiku, and carried the
+ * old stamp into its second run.
+ *
+ * Also clears the `*NotifyAbandonedAt` stamps: if the originating chat was gone
+ * and the callback was abandoned, a reactivation is exactly the moment to
+ * re-test that -- the job may have been re-pointed at a live chat.
+ */
+export function clearTerminalNotifications(
+  orchestrator: Job["orchestrator"],
+): NonNullable<Job["orchestrator"]> {
+  return {
+    ...(orchestrator ?? {}),
+    completionNotifiedAt: undefined,
+    cancellationNotifiedAt: undefined,
+    completionNotifyAbandonedAt: undefined,
+    cancellationNotifyAbandonedAt: undefined,
+    notifyAbandonedReason: undefined,
+    // Bump the lifecycle counter so the next callback gets a fresh idempotency
+    // key. Clearing the stamps alone is not enough: the durable session-input
+    // queue retains delivery receipts for 90 days, so a re-sent callback with
+    // the old key is discarded as a duplicate and the operator is never told.
+    // Observed live on job 9599bdc9, 2026-08-13.
+    notifyGeneration: (orchestrator?.notifyGeneration ?? 0) + 1,
+  };
+}
+
 export type TerminalClassification = {
   /** Every item is in a terminal state (nothing still running/pending). */
   allTerminal: boolean;

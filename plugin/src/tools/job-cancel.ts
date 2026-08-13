@@ -15,6 +15,7 @@ import {
 import { listWorkerRuns, markWorkerTerminal } from "../worker-ledger.js";
 import {
   queueJobCancellationTurn,
+  type JobCancellationTurnResult,
   type SessionInputDeliver,
 } from "../job-completion-turn.js";
 
@@ -147,7 +148,7 @@ export function createJobCancelTool(
       });
       await saveMessages(jobId, messages);
 
-      let cancellationTurn: "queued" | "retry" | "skipped" = "skipped";
+      let cancellationTurn: JobCancellationTurnResult = "skipped";
       if (cancellationDeliver) {
         try {
           cancellationTurn = await queueJobCancellationTurn({
@@ -155,7 +156,9 @@ export function createJobCancelTool(
             reason,
             deliver: cancellationDeliver,
           });
-          if (cancellationTurn === "queued") {
+          // "abandoned" must persist too: the stamp is what stops the 30s
+          // orchestrator sweep retrying a callback that can never land.
+          if (cancellationTurn === "queued" || cancellationTurn === "abandoned") {
             job.updatedAt = new Date().toISOString();
             await saveJob(job);
           }
