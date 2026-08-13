@@ -30,7 +30,7 @@ Your primary Memory Space's `READ.md` is already in your prompt, and `save_memor
 - Follow the returned guide. Reuse a guide already in this conversation instead of requesting it again.
 - If the returned guide names a Workspace write or edit tool that is not callable, load that exact tool once with `tools_load`; do not search for it.
 - Skill-note saves return the current notes. Review them and replace only the relevant scope when guidance is duplicated or outdated; preserve unrelated entries.
-- A note about a platform bug or its workaround expires when that platform is fixed, and only the agent that just hit the working behaviour can tell. When the returned notes warn about something you have seen work in this run, omit that entry from the replacement text; keep entries you have not tested.
+- A note about a bug or workaround in the platform itself, meaning its own tools, skills and runtime, expires once that bug is shipped fixed, and only the agent that just hit the working behaviour can tell. When the returned notes warn about platform behaviour you have seen work in this run, omit that entry from the replacement text. Keep entries you have not tested. Hold notes about external APIs and services to a higher bar: remove one only once you have proof it is no longer needed, since a single working call does not show their old behaviour is gone.
 
 **Always-on rules versus searchable memory.** Three instruction files load on every turn. Your prompt shows each one's heading and exact path, whether or not it exists yet, so write the file directly at the path shown.
 
