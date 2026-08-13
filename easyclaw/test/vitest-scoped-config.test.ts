@@ -8,22 +8,33 @@ import { createGatewayVitestConfig } from "../vitest.gateway.config.ts";
 import { createScopedVitestConfig, resolveVitestIsolation } from "../vitest.scoped-config.ts";
 
 describe("resolveVitestIsolation", () => {
-  it("defaults shared scoped configs to non-isolated workers", () => {
-    expect(resolveVitestIsolation({})).toBe(false);
-  });
-
-  it("restores isolate mode when explicitly requested", () => {
+  it("isolates by default, because a shared worker invents failures", () => {
+    expect(resolveVitestIsolation({})).toBe(true);
     expect(resolveVitestIsolation({ OPENCLAW_TEST_ISOLATE: "1" })).toBe(true);
     expect(resolveVitestIsolation({ OPENCLAW_TEST_NO_ISOLATE: "0" })).toBe(true);
-    expect(resolveVitestIsolation({ OPENCLAW_TEST_NO_ISOLATE: "false" })).toBe(true);
+  });
+
+  it("drops isolation only when opted out deliberately", () => {
+    expect(resolveVitestIsolation({ OPENCLAW_TEST_NO_ISOLATE: "1" })).toBe(false);
+    expect(resolveVitestIsolation({ OPENCLAW_TEST_NO_ISOLATE: "true" })).toBe(false);
+    expect(resolveVitestIsolation({ OPENCLAW_TEST_ISOLATE: "0" })).toBe(false);
   });
 });
 
 describe("createScopedVitestConfig", () => {
-  it("applies non-isolated mode by default", () => {
+  it("applies isolate mode by default", () => {
     const config = createScopedVitestConfig(["src/example.test.ts"], { env: {} });
-    expect(config.test?.isolate).toBe(false);
+    expect(config.test?.isolate).toBe(true);
+    // The custom runner stays wired: it early-returns under isolate mode and
+    // only does its cleanup on the deliberate opt-out path.
     expect(config.test?.runner).toBe("./test/non-isolated-runner.ts");
+  });
+
+  it("still supports the non-isolated opt-out", () => {
+    const config = createScopedVitestConfig(["src/example.test.ts"], {
+      env: { OPENCLAW_TEST_NO_ISOLATE: "1" },
+    });
+    expect(config.test?.isolate).toBe(false);
   });
 
   it("passes through a scoped root dir when provided", () => {
@@ -52,8 +63,8 @@ describe("scoped vitest configs", () => {
   const defaultExtensionsConfig = createExtensionsVitestConfig({});
   const defaultGatewayConfig = createGatewayVitestConfig({});
 
-  it("defaults channel tests to non-isolated mode", () => {
-    expect(defaultChannelsConfig.test?.isolate).toBe(false);
+  it("isolates channel tests by default", () => {
+    expect(defaultChannelsConfig.test?.isolate).toBe(true);
   });
 
   it("loads channel include overrides from OPENCLAW_VITEST_INCLUDE_FILE", () => {
@@ -80,8 +91,8 @@ describe("scoped vitest configs", () => {
     }
   });
 
-  it("defaults extension tests to non-isolated mode", () => {
-    expect(defaultExtensionsConfig.test?.isolate).toBe(false);
+  it("isolates extension tests by default", () => {
+    expect(defaultExtensionsConfig.test?.isolate).toBe(true);
   });
 
   it("normalizes extension include patterns relative to the scoped dir", () => {

@@ -93,12 +93,17 @@ const isMacMiniProfile = testProfile === "macmini";
 // 2026-03-22, a direct full-unit threads run finished 1109/1110 green; the sole
 // correctness exception stayed on the manifest fork lane, so the wrapper now
 // defaults unit runs to threads while preserving explicit fork escapes.
-const forceIsolation =
-  process.env.OPENCLAW_TEST_ISOLATE === "1" || process.env.OPENCLAW_TEST_ISOLATE === "true";
+// Isolation is ON by default. A shared worker reports failures that are not
+// real: measured 2026-08-13 on src/agents, non-isolated gave 485 failures in
+// 141s against 209 in 1017s isolated, so 57% did not exist. Keep the mirror of
+// this decision in resolveVitestIsolation (vitest.scoped-config.ts) in step --
+// this lane passes --isolate=false on the command line, so the config default
+// alone does not govern it.
 const disableIsolation =
-  !forceIsolation &&
-  process.env.OPENCLAW_TEST_NO_ISOLATE !== "0" &&
-  process.env.OPENCLAW_TEST_NO_ISOLATE !== "false";
+  process.env.OPENCLAW_TEST_NO_ISOLATE === "1" ||
+  process.env.OPENCLAW_TEST_NO_ISOLATE === "true" ||
+  process.env.OPENCLAW_TEST_ISOLATE === "0" ||
+  process.env.OPENCLAW_TEST_ISOLATE === "false";
 const includeGatewaySuite = process.env.OPENCLAW_TEST_INCLUDE_GATEWAY === "1";
 const includeChannelsSuite = process.env.OPENCLAW_TEST_INCLUDE_CHANNELS === "1";
 const includeExtensionsSuite = process.env.OPENCLAW_TEST_INCLUDE_EXTENSIONS === "1";
