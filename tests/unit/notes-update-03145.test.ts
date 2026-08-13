@@ -4,10 +4,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const updatePath = path.join(repoRoot, "updates", "2026", "0.3.143.md");
-const helperPath = path.join(repoRoot, "updates", "2026", "0.3.143", "find-oversized-notes.mjs");
+const updatePath = path.join(repoRoot, "updates", "2026", "0.3.145.md");
+const helperPath = path.join(repoRoot, "updates", "2026", "0.3.145", "find-oversized-notes.mjs");
 
-describe("0.3.143 notes cleanup update", () => {
+describe("0.3.145 notes cleanup update", () => {
   it("ships a passing recursive discovery helper", () => {
     const result = JSON.parse(
       execFileSync(process.execPath, [helperPath, "--self-test"], {
