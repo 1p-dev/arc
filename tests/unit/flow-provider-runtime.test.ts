@@ -4,6 +4,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
+import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import { getRun, listRuns } from "../../plugin/src/flowRegistry.js";
 import { registerFlowProviderGateway } from "../../plugin/src/flowProviderRuntime.js";
@@ -49,12 +50,8 @@ beforeEach(() => {
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   insertWorkspace("ws_test", workspaceDir);
   // Provider dispatch is what these assert, not process isolation, which the
-  // gateway-level Linux tests own. Use the documented Windows development mode
-  // so these stay hermetic on hosts with no runtime-principal helper.
-  setFlowArtifactRuntimeDependenciesForTests({
-    platform: "win32",
-    installationProfile: "vault-native",
-  });
+  // gateway-level Linux tests own.
+  setFlowArtifactRuntimeDependenciesForTests(localLinuxFlowRuntimeOverrides());
   preparedProviderLaunches = [];
   issuedProviderCapabilities = [];
   revokedProviderCapabilities = [];

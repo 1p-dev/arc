@@ -18,6 +18,7 @@ import {
   setFlowArtifactRuntimeDependenciesForTests,
   startArtifactRun,
 } from "../../plugin/src/flowArtifactRunner.js";
+import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
@@ -34,13 +35,9 @@ beforeEach(() => {
   previousAppDataRoot = process.env.FLOWDOWN_APP_DATA_ROOT;
   process.env.FLOWDOWN_APP_DATA_ROOT = nodePath.join(tmpDir, "app-data");
   setDbPathForTests(tmpDb);
-  // Process isolation is exercised by gateway-level Linux tests. These unit
-  // tests deliberately use the documented Windows development mode so they
-  // remain hermetic on Linux CI hosts without provisioning runtime users.
-  setFlowArtifactRuntimeDependenciesForTests({
-    platform: "win32",
-    installationProfile: "vault-native",
-  });
+  // Run as the Linux host this actually is, through the real isolation
+  // decision, launching the artifact locally instead of over ssh.
+  setFlowArtifactRuntimeDependenciesForTests(localLinuxFlowRuntimeOverrides());
 });
 
 afterEach(() => {
@@ -473,7 +470,7 @@ describe("flow artifact runner", () => {
     process.env[sentinelName] = "legacy-flow-value";
     process.env.EASY_GATEWAY_TOKEN = "platform-control-value"; // secret-scan-ok
     setFlowArtifactRuntimeDependenciesForTests({
-      platform: "win32",
+      ...localLinuxFlowRuntimeOverrides(),
       installationProfile: "legacy-compatible",
     });
     const scriptPath = nodePath.join(tmpDir, "print-legacy-env.js");
@@ -514,7 +511,7 @@ describe("flow artifact runner", () => {
 
   it("strips compile-time vault definitions from a legacy acceptance child", async () => {
     setFlowArtifactRuntimeDependenciesForTests({
-      platform: "win32",
+      ...localLinuxFlowRuntimeOverrides(),
       installationProfile: "legacy-compatible",
     });
     const scriptPath = nodePath.join(tmpDir, "print-legacy-smoke-env.js");

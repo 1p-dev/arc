@@ -167,6 +167,14 @@ type FlowArtifactRuntimeDependencies = {
   ensurePrincipal: typeof ensureAgentRuntimePrincipal;
   getService: typeof getVaultService;
   broker?: ReturnType<typeof getVaultBrokerControl>;
+  /**
+   * Launch the artifact process. Linux mandates isolation, and an isolated
+   * artifact is reached over ssh as its provisioned runtime user, so a Linux
+   * host without a runtime principal cannot run one at all. Overriding this
+   * lets a test drive the real Linux isolation decision and still execute the
+   * artifact locally, instead of claiming to be a platform it is not.
+   */
+  spawnArtifactProcess: typeof spawnWithIsolation;
 };
 
 let runtimeDependencyOverrides: Partial<FlowArtifactRuntimeDependencies> | undefined;
@@ -186,6 +194,7 @@ function runtimeDependencies(): FlowArtifactRuntimeDependencies {
     ensurePrincipal: runtimeDependencyOverrides?.ensurePrincipal ?? ensureAgentRuntimePrincipal,
     getService: runtimeDependencyOverrides?.getService ?? getVaultService,
     broker: runtimeDependencyOverrides?.broker,
+    spawnArtifactProcess: runtimeDependencyOverrides?.spawnArtifactProcess ?? spawnWithIsolation,
   };
 }
 
@@ -1070,7 +1079,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       configPath: triggerConfigPath,
       vaultDescriptors: vaultInvocation.descriptors,
     });
-    child = spawnWithIsolation({
+    child = runtimeDependencies().spawnArtifactProcess({
       isolation,
       command: artifact.command,
       args: artifact.args ?? [],
@@ -1367,7 +1376,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
     const flowdownCliPath = resolveFlowdownCliPath();
     ensureExecutableIfPossible(flowdownCliPath);
-    child = spawnWithIsolation({
+    child = runtimeDependencies().spawnArtifactProcess({
       isolation,
       command: artifact.command,
       args: artifact.args ?? [],
@@ -1522,7 +1531,7 @@ export async function runIsolatedFlowCheck(params: {
     workspaceRoot: cwd,
     legacyCredentialAccess: false,
   });
-  const child = spawnWithIsolation({
+  const child = runtimeDependencies().spawnArtifactProcess({
     isolation,
     command: params.command,
     args: params.args ?? [],

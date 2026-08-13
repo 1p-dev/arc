@@ -10,6 +10,7 @@ import {
   setFlowTriggerState,
 } from "../../plugin/src/flowTriggerRegistry.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
+import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
@@ -49,12 +50,8 @@ beforeEach(() => {
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   insertWorkspace("ws_test", workspaceDir);
   // Trigger firing here is about routing, not process isolation, which the
-  // gateway-level Linux tests own. Use the documented Windows development mode
-  // so these stay hermetic on hosts with no runtime-principal helper.
-  setFlowArtifactRuntimeDependenciesForTests({
-    platform: "win32",
-    installationProfile: "vault-native",
-  });
+  // gateway-level Linux tests own.
+  setFlowArtifactRuntimeDependenciesForTests(localLinuxFlowRuntimeOverrides());
 });
 
 afterEach(() => {
