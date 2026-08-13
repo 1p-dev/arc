@@ -218,7 +218,12 @@ describe("host_site tool actions", () => {
       "GET /api/sidecar/bindings",
       "DELETE /api/sidecar/bindings/binding-1",
       "POST /api/sidecar/bindings",
-      "DELETE /api/sidecar/bindings/binding-2",
+      // Teardown stops the SITE rather than deleting its binding. Plan quota
+      // counts sites, the system binding minted with the site is not deletable
+      // (Easy Admin answers 400 "Stop the site instead"), and the old
+      // delete-only teardown freed nothing, so every hosted app leaked a site
+      // until the tenant hit its plan limit (#188, fixed in 48948409a).
+      "POST /api/sidecar/sites/5173/stop",
     ]);
     expect(calls.every((call) => call.authorization === "Bearer instance-token")).toBe(true);
   });
