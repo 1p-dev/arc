@@ -7,13 +7,13 @@ describe("createOpenClawCodingTools message provider policy", () => {
     (messageProvider) => {
       const tools = createOpenClawCodingTools({ messageProvider });
       const names = new Set(tools.map((tool) => tool.name));
-      expect(names.has("tts")).toBe(false);
+      expect(names.has("oc_tts")).toBe(false);
     },
   );
 
   it("keeps tts tool for non-voice providers", () => {
     const tools = createOpenClawCodingTools({ messageProvider: "discord" });
     const names = new Set(tools.map((tool) => tool.name));
-    expect(names.has("tts")).toBe(true);
+    expect(names.has("oc_tts")).toBe(true);
   });
 });

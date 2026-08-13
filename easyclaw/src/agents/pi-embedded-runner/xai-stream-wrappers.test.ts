@@ -211,7 +211,7 @@ describe("xai effort wrapper", () => {
   });
 
   it("defaults to the catalogue default when no level is set", () => {
-    expect(patchXaiPayload({ modelId: "grok-4.3" }).reasoning_effort).toBe("low");
+    expect(patchXaiPayload({ modelId: "grok-4.3" }).reasoning_effort).toBe("medium");
   });
 
   it("never sends the param to always-on grok-build (and strips strays)", () => {

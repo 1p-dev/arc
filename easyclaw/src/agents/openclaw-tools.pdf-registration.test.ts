@@ -27,7 +27,7 @@ describe("createOpenClawTools PDF registration", () => {
       };
 
       const tools = createOpenClawTools({ config: cfg, agentDir });
-      expect(tools.some((tool) => tool.name === "pdf")).toBe(true);
+      expect(tools.some((tool) => tool.name === "oc_pdf")).toBe(true);
     });
   });
 });
