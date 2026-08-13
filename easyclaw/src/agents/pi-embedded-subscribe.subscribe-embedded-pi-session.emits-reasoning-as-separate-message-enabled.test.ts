@@ -24,13 +24,10 @@ describe("subscribeEmbeddedPiSession", () => {
     return { emit, onBlockReply };
   }
 
-  function expectReasoningAndAnswerCalls(onBlockReply: ReturnType<typeof vi.fn>) {
-    await flushBlockReplies();
+  async function expectReasoningAndAnswerCalls(onBlockReply: ReturnType<typeof vi.fn>) {
     await flushBlockReplies();
     expect(onBlockReply).toHaveBeenCalledTimes(2);
-    await flushBlockReplies();
     expect(onBlockReply.mock.calls[0][0].text).toBe("Reasoning:\n_Because it helps_");
-    await flushBlockReplies();
     expect(onBlockReply.mock.calls[1][0].text).toBe("Final answer");
   }
 
@@ -41,11 +38,11 @@ describe("subscribeEmbeddedPiSession", () => {
 
     emit({ type: "message_end", message: assistantMessage });
 
-    expectReasoningAndAnswerCalls(onBlockReply);
+    await expectReasoningAndAnswerCalls(onBlockReply);
   });
   it.each(THINKING_TAG_CASES)(
     "promotes <%s> tags to thinking blocks at write-time",
-    ({ open, close }) => {
+    async ({ open, close }) => {
       const { emit, onBlockReply } = createReasoningBlockReplyHarness();
 
       const assistantMessage = {
@@ -60,7 +57,7 @@ describe("subscribeEmbeddedPiSession", () => {
 
       emit({ type: "message_end", message: assistantMessage });
 
-      expectReasoningAndAnswerCalls(onBlockReply);
+      await expectReasoningAndAnswerCalls(onBlockReply);
 
       expect(assistantMessage.content).toEqual([
         { type: "thinking", thinking: "Because it helps" },

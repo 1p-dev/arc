@@ -41,13 +41,11 @@ describe("subscribeEmbeddedPiSession", () => {
       content: "Hello world",
       expected: "Hello world",
     },
-  ])("$name", ({ delta, content, expected }) => {
+  ])("$name", async ({ delta, content, expected }) => {
     const { onBlockReply, subscription, emitDelta, emitTextEnd } = setupTextEndSubscription();
 
     emitDelta(delta);
     emitTextEnd(content);
-
-    await flushBlockReplies();
 
     await flushBlockReplies();
 
