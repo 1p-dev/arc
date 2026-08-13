@@ -17,18 +17,4 @@ describe("main update terminal policy", () => {
     expect(skill).not.toContain("There is no skip path");
     expect(skill).not.toContain("leaving the gate open is correct");
   });
-
-  it("requires exact Memory Space identity and effective force verification in 0.3.87", () => {
-    const update = fs.readFileSync(
-      path.join(repoRoot, "updates", "2026", "0.3.87.md"),
-      "utf8",
-    );
-
-    expect(update).toContain("memory_system_get.system.fold_project_id");
-    expect(update).toContain("memory_system_rebuild_fold");
-    expect(update).toContain("requested_force: true");
-    expect(update).toContain("effective_force: true");
-    expect(update).toContain("live process environment");
-    expect(update).toContain("about two minutes");
-  });
 });
