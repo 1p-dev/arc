@@ -233,7 +233,6 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
         // Synchronous + best-effort (the hook is sync; an async read would be
         // dropped). Any miss leaves the case undefined -> case-agnostic wording.
         let notFoundCase: NotFoundCase | undefined;
-        let canSelfGrant: boolean | undefined;
         if (isError) {
           const matchedTool = matchNotFoundTool(resultText);
           if (matchedTool) {
@@ -242,13 +241,12 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
             try {
               const classified = classifyNotFound({ agentId, toolName: nfTool });
               notFoundCase = classified.notFoundCase;
-              canSelfGrant = classified.canSelfGrant;
             } catch {
               /* best-effort: fall back to the case-agnostic STOP wording */
             }
           }
         }
-        recordToolCallOutcome({ sessionKey, toolName, isError, resultText, notFoundCase, canSelfGrant });
+        recordToolCallOutcome({ sessionKey, toolName, isError, resultText, notFoundCase });
 
         const failure = detectToolFailure({
           toolName,

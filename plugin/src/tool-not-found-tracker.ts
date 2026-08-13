@@ -57,10 +57,6 @@ interface FailureLoopEntry {
    * re-classification resets the streak.
    */
   notFoundCase?: NotFoundCase;
-  /** policy_denied only: the agent can widen its own tool policy (operator agent,
-   *  holds `site_admin`). Drives whether the STOP says "grant it yourself" vs
-   *  "ask the operator". */
-  canSelfGrant?: boolean;
   /** Consecutive failures with this exact fingerprint. */
   consecutive: number;
   /** Timestamp of the most recent failure (ms epoch). Drives TTL expiry. */
@@ -153,8 +149,6 @@ export function recordToolCallOutcome(params: {
   /** Classification of a not-found failure, from the result-channel classifier
    *  (classifyNotFound). Optional: absent -> the case-agnostic STOP wording. */
   notFoundCase?: NotFoundCase;
-  /** policy_denied only: agent can widen its own tool policy (see entry doc). */
-  canSelfGrant?: boolean;
 }): void {
   const { sessionKey } = params;
   if (!sessionKey) return;
@@ -196,7 +190,6 @@ export function recordToolCallOutcome(params: {
       toolName,
       kind,
       ...(kind === "not_found" && params.notFoundCase ? { notFoundCase: params.notFoundCase } : {}),
-      ...(kind === "not_found" && params.canSelfGrant ? { canSelfGrant: true } : {}),
       consecutive: 1,
       updatedAt: now,
     });
@@ -236,15 +229,14 @@ export function getInlineLoopStop(sessionKey: string): string | null {
     }
 
     // POLICY-DENIED: registered, but not in this agent's role. tools_load refuses
-    // it, so retrying/loading is futile. The operator (main) agent can grant it
-    // to itself with site_admin; every other agent asks the main agent. Shared
-    // wording via policyDeniedRemedy so this never drifts from the tools_load result.
+    // it, so retrying/loading is futile. Only the operator-managed Tools surface
+    // may change the policy. Shared wording keeps this aligned with tools_load.
     if (entry.notFoundCase === "policy_denied") {
       return [
         `⚠ **STOP. Tool \`${entry.toolName}\` is not in your role's tool policy (failed ${entry.consecutive}x in a row).**`,
         "",
         `\`tools_load\` will refuse it (\`unavailable_for_agent\`); retrying will not help. Do NOT call \`${entry.toolName}\` again. Either:`,
-        `  • ${policyDeniedRemedy(`\`${entry.toolName}\``, !!entry.canSelfGrant)}, or`,
+        `  • ${policyDeniedRemedy(`\`${entry.toolName}\``)}, or`,
         "  • achieve the goal a different way with the tools you already have, or",
         "  • stop and tell the user this needs a tool your role does not include.",
         "",
@@ -318,7 +310,7 @@ export function consumeNotFoundWarning(sessionKey: string): string | null {
   }
 
   if (entry.notFoundCase === "policy_denied") {
-    const remedy = policyDeniedRemedy(`\`${entry.toolName}\``, !!entry.canSelfGrant);
+    const remedy = policyDeniedRemedy(`\`${entry.toolName}\``);
     return [
       `## ⚠️ Tool "${entry.toolName}" is not in your role's policy (${entry.consecutive}x in a row)`,
       "",

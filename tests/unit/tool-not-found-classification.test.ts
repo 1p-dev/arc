@@ -20,23 +20,14 @@ describe("classifyNotFoundFromAllowlist", () => {
     expect(r.notFoundCase).toBe("policy_denied");
   });
 
-  it("canSelfGrant is true when the allowlist holds site_admin (operator agent)", () => {
+  it("does not treat site_admin as permission to self-grant policy", () => {
     const r = classifyNotFoundFromAllowlist({
       allowlist: new Set(["read", "site_admin"]),
       toolName: "oc_cron",
       registryHasTool: true,
     });
     expect(r.notFoundCase).toBe("policy_denied");
-    expect(r.canSelfGrant).toBe(true);
-  });
-
-  it("canSelfGrant is false for a non-operator agent", () => {
-    const r = classifyNotFoundFromAllowlist({
-      allowlist: new Set(["read", "edit"]),
-      toolName: "oc_cron",
-      registryHasTool: true,
-    });
-    expect(r.canSelfGrant).toBe(false);
+    expect(r).toEqual({ notFoundCase: "policy_denied" });
   });
 
   it("not_loaded when the allowlist is null but the registry has the tool (fail open)", () => {
@@ -79,7 +70,7 @@ describe("classifyNotFoundFromAllowlist", () => {
 describe("inline STOP is case-correct", () => {
   function drive(
     sessionKey: string,
-    opts: { notFoundCase?: NotFoundCase; canSelfGrant?: boolean },
+    opts: { notFoundCase?: NotFoundCase },
   ): string {
     resetFailureLoop(sessionKey);
     for (let i = 0; i < NOT_FOUND_THRESHOLD; i += 1) {
@@ -89,7 +80,6 @@ describe("inline STOP is case-correct", () => {
         isError: true,
         resultText: "Tool edit not found",
         notFoundCase: opts.notFoundCase,
-        canSelfGrant: opts.canSelfGrant,
       });
     }
     return getInlineLoopStop(sessionKey) ?? "";
@@ -98,7 +88,6 @@ describe("inline STOP is case-correct", () => {
   beforeEach(() => {
     resetFailureLoop("s-nl");
     resetFailureLoop("s-pd-op");
-    resetFailureLoop("s-pd-no");
     resetFailureLoop("s-unk");
     resetFailureLoop("s-fallback");
   });
@@ -109,18 +98,12 @@ describe("inline STOP is case-correct", () => {
     expect(s).toContain('load it first with `tools_load({ tools: ["edit"] })`');
   });
 
-  it("policy_denied (operator) offers self-grant via site_admin, not 'ask the main agent'", () => {
-    const s = drive("s-pd-op", { notFoundCase: "policy_denied", canSelfGrant: true });
+  it("policy_denied directs every agent to the operator-managed Tools page", () => {
+    const s = drive("s-pd-op", { notFoundCase: "policy_denied" });
     expect(s).toContain("not in your role's tool policy");
-    expect(s).toContain("the allowlist yourself with `site_admin`");
-    expect(s).not.toContain("ask the main agent");
-    expect(s).not.toContain("load it first with `tools_load");
-  });
-
-  it("policy_denied (non-operator) says ask the main agent and not to self-grant", () => {
-    const s = drive("s-pd-no", { notFoundCase: "policy_denied", canSelfGrant: false });
-    expect(s).toContain("ask the main agent");
-    expect(s).toContain("self-grant");
+    expect(s).toContain("Agents > Advanced > Tools");
+    expect(s).toContain("do not try to self-grant");
+    expect(s).not.toContain("allowlist yourself");
     expect(s).not.toContain("load it first with `tools_load");
   });
 

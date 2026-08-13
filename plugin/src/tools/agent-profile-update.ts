@@ -2,8 +2,9 @@
  * Tool: agent_profile_update — the sanctioned way to update an agent's
  * CAPABILITY PROFILE (the routing card the coordinator and context_search's
  * `agents` provider read: strengths, description, capabilities, antiPatterns,
- * searchKeywords). Identity and config fields (name, emoji, skills allowlist,
- * tools) stay with `site_admin(update_agent)`; this tool never touches
+ * searchKeywords). Identity and skills fields stay with
+ * `site_admin(update_agent)`; per-agent tool policy stays with the operator's
+ * Advanced > Tools surface (`agent.tools.set`). This tool never touches
  * openclaw.json.
  *
  * Merge semantics match the (fixed) `agent.profile.update` RPC: the existing
@@ -37,7 +38,7 @@ export function createAgentProfileUpdateTool() {
     name: "agent_profile_update",
     label: "Update Agent Profile",
     description:
-      "Update an agent's capability profile -- the routing card that context_search's agents provider and the coordinator read. Fields: strengths, description, capabilities, antiPatterns, searchKeywords. Only the fields you pass change; everything else on the profile is preserved. `searchKeywordsFromTemplate: \"<pack id>\"` copies that gallery pack's search aliases onto the agent verbatim (use when an agent was forged from a pack before aliases existed -- pick the pack, let the tool copy the words). Identity/config fields (name, emoji, skills allowlist, tools) belong to site_admin(update_agent), not here. Response includes the previous values of every field changed, for verification.",
+      "Update an agent's capability profile -- the routing card that context_search's agents provider and the coordinator read. Fields: strengths, description, capabilities, antiPatterns, searchKeywords. Only the fields you pass change; everything else on the profile is preserved. `searchKeywordsFromTemplate: \"<pack id>\"` copies that gallery pack's search aliases onto the agent verbatim (use when an agent was forged from a pack before aliases existed -- pick the pack, let the tool copy the words). Identity and skills fields belong to site_admin(update_agent); tool policy is operator-managed in Agents > Advanced > Tools. Response includes the previous values of every field changed, for verification.",
     parameters: {
       type: "object",
       required: ["agentId"],

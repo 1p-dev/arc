@@ -191,7 +191,7 @@ agents.list[].sandbox.docker / .browser         -- override defaults
 
 ## Tools per agent
 
-Most per-agent tool changes go in `agents.list[].tools` (not `tools.*`). See `config-tools` for the full tools section -- the same shape applies inside `agents.list[].tools`.
+Per-agent tool policy resolves into `agents.list[].tools`, but operators manage it through **Agents > Advanced > Tools** (or the `agent.tools.set` RPC), not through `site_admin` or raw agent config. See `config-tools` for the policy boundary and global `tools.*` settings.
 
 ## Common writes
 

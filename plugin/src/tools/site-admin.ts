@@ -110,7 +110,7 @@ const SiteAdminInput = {
     updates: {
       type: "object",
       description:
-        "Fields to update on the agent (for update_agent). Supports nested paths: identity.name, identity.emoji, identity.avatar, identity.theme, skills (array), tools.profile, tools.alsoAllow (array). Only provided fields are changed.",
+        "Identity, display, and skills fields to update on the agent (for update_agent). Per-agent tool policy is managed in Agents > Advanced > Tools and cannot be changed with site_admin.",
       properties: {
         name: { type: "string", description: "Display name for the agent." },
         "identity.name": { type: "string", description: "Identity name (shown in chat)." },
@@ -121,12 +121,6 @@ const SiteAdminInput = {
           type: "array",
           items: { type: "string" },
           description: "Provision skills list (replaces existing).",
-        },
-        "tools.profile": { type: "string", description: "Tools profile (e.g. coding)." },
-        "tools.alsoAllow": {
-          type: "array",
-          items: { type: "string" },
-          description: "Additional allowed tool groups.",
         },
       },
     },
@@ -339,8 +333,28 @@ const ALLOWED_AGENT_KEYS = new Set([
   "thinkingDefault", "reasoningDefault", "fastModeDefault",
   "skills", "memorySearch", "humanDelay", "heartbeat",
   "identity", "groupChat", "subagents", "sandbox",
-  "params", "tools", "runtime", "emoji",
+  "params", "runtime", "emoji",
 ]);
+
+const TOOL_POLICY_AUTHORITY_MESSAGE =
+  "Per-agent tool policy is operator-managed in Agents > Advanced > Tools. " +
+  "site_admin cannot change tools or tools.*; the canonical writer is agent.tools.set.";
+
+function agentToolPolicyUpdateKeys(updates: Record<string, any>): string[] {
+  return Object.keys(updates).filter((key) => key === "tools" || key.startsWith("tools."));
+}
+
+function toolPolicyAuthorityError(keys: string[]): {
+  ok: false;
+  error: "tool_policy_authority";
+  message: string;
+} {
+  return {
+    ok: false,
+    error: "tool_policy_authority",
+    message: `${TOOL_POLICY_AUTHORITY_MESSAGE} Refused field(s): ${keys.join(", ")}.`,
+  };
+}
 
 // Display/identity fields that the UI picks up live via an agents.updated nudge
 // (no gateway restart, no page refresh). Used to give the agent an accurate
@@ -384,7 +398,7 @@ function applyUpdates(agent: Record<string, any>, updates: Record<string, any>):
 }
 
 /** Apply an update_agent operation to the in-memory config. Returns a result summary. */
-function applyAgentOp(
+export function applyAgentOp(
   config: Record<string, any>,
   agentId: string,
   updates: Record<string, any>,
@@ -402,6 +416,13 @@ function applyAgentOp(
       message: "Engram's system identity, workspace, prompt and tool configuration are fixed. Set its model through Model Routing.",
     };
   }
+
+  // Per-agent tool policy has one authority: agent.tools.set (the Advanced >
+  // Tools UI). A dotted path is a wholesale array assignment here, so allowing
+  // even one tools.* field can silently erase the agent's complete role policy.
+  // Reject the whole operation before applying any otherwise-safe field.
+  const toolPolicyKeys = agentToolPolicyUpdateKeys(updates);
+  if (toolPolicyKeys.length > 0) return toolPolicyAuthorityError(toolPolicyKeys);
 
   const rejected: string[] = [];
   const safeUpdates: Record<string, any> = {};
@@ -606,7 +627,7 @@ export function createSiteAdminTool(sessionKey?: string) {
     name: "site_admin",
     label: "Site Administration",
     description:
-      "Manage site configuration: agents, identity, skills, and tools. Supports batch mode for multiple changes in a single validated write.",
+      "Manage site configuration, agent identity, and skills. Per-agent tool policy is operator-managed in Agents > Advanced > Tools and is not writable here. Supports batch mode for multiple changes in a single validated write.",
     parameters: SiteAdminInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as Action;
@@ -714,6 +735,19 @@ export function createSiteAdminTool(sessionKey?: string) {
         case "batch": {
           if (!Array.isArray(ops) || ops.length === 0) {
             return err("missing_param", "ops array is required for batch and must not be empty");
+          }
+
+          // Preflight protected policy fields before touching the in-memory
+          // snapshot so a later forbidden op cannot partially apply an earlier
+          // op, even transiently. The batch remains all-or-nothing.
+          for (let i = 0; i < ops.length; i++) {
+            const op = ops[i];
+            if (op.action !== "update_agent") continue;
+            const toolPolicyKeys = agentToolPolicyUpdateKeys(op.updates ?? {});
+            if (toolPolicyKeys.length > 0) {
+              const rejection = toolPolicyAuthorityError(toolPolicyKeys);
+              return err(rejection.error, `ops[${i}]: ${rejection.message}`);
+            }
           }
 
           // Apply all operations to the in-memory config before writing

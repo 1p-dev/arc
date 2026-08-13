@@ -1,6 +1,6 @@
 ---
 name: config-tools
-description: "Writing to `tools.*` -- global tool allowlists, exec policy, web search/fetch, media understanding (image/audio/video), links, subagents, sandbox, agent-to-agent, elevated, loop detection, filesystem, sessions visibility, message cross-context. Also covers per-agent overrides at `agents.list[].tools.*` (same shape). Read before changing what any agent can or cannot do."
+description: "Writing global `tools.*` configuration -- allowlists, exec policy, web search/fetch, media understanding, links, subagents, sandbox, agent-to-agent, elevated, loop detection, filesystem, sessions visibility and message cross-context. Also explains the operator-managed boundary for per-agent policy. Read before changing what any agent can or cannot do."
 parent: config-safety
 metadata:
   openclaw:
@@ -21,7 +21,7 @@ For any given tool call:
 6. `agents.list[].tools.alsoAllow` -- additive per agent
 7. `tools.byProvider.<provider>` -- per-channel/provider scope
 
-Per-agent `allow`/`deny`/`alsoAllow`/`profile` lives at `agents.list[].tools.*` with the same shape as `tools.*`.
+Per-agent `allow`/`deny`/`alsoAllow`/`profile` resolves into `agents.list[].tools.*`, but it is not a generic config-write surface. Operators change it in **Agents > Advanced > Tools**; programmatic operator clients use the `agent.tools.set` RPC. Never write per-agent `tools` or `tools.*` through `site_admin`, including inside a batch.
 
 ## Tool profile system
 
@@ -212,17 +212,9 @@ site_admin({
 })
 ```
 
-### Tighten an agent's tools
+### Change one agent's tools
 
-```
-site_admin({
-  action: "update_agent",
-  agentId: "designer",
-  updates: { tools: { deny: ["exec", "write"] } }
-})
-```
-
-Address agents by `id`, not by `agents.list[]` index -- `update_agent` finds the right entry by id and survives list reordering.
+Ask the operator to use **Agents > Advanced > Tools** for that agent. The UI writes the named group and explicit overrides through `agent.tools.set`, then reconciles the resolved policy. `site_admin(update_agent)` rejects both a whole `tools` object and dotted `tools.*` fields so a partial array cannot erase the rest of an agent's role policy.
 
 ## Restart impact
 

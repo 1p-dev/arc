@@ -23,9 +23,6 @@ If a required tool is absent from the live tool list or returns "Tool not found"
 
 If loading replies `owner_only`, stop retrying. A loaded name is not proof of dispatchability: only an owner turn can attach or call that tool. Achieve the goal another way or hand the owner-only work to the operator agent. Do not infer a registry, restart or transport fault.
 
-If loading replies `unavailable_for_agent` (the tool is registered but not in your role's tool policy), loading will not help until the policy changes. What to do depends on who you are:
-
-- **You are the `main` agent** -- you own tool policy: if you genuinely need the tool, add it to the allowlist with `site_admin` (you know how -- update the target agent's `tools.alsoAllow`), then retry. Grant only what is actually needed.
-- **Any other agent** (worker/coordinator/etc.) -- you cannot change your own policy: ask the `main` agent to add the tool to your policy (it has `site_admin`). Do NOT try to self-grant; meanwhile, achieve the goal another way if you can.
+If loading replies `unavailable_for_agent` (the tool is registered but not in your role's tool policy), loading will not help until the policy changes. Tool policy is operator-managed: ask the operator to add the tool in **Agents > Advanced > Tools**, or achieve the goal another way. No agent, including `main`, may self-grant through `site_admin` or a raw `tools.*` config write.
 
 Trust the result over this rule.

@@ -140,7 +140,6 @@ export function createToolsSearchTool(
         // unavailable_for_agent" loop at the source (belt; the policy-denied
         // STOP + honest tools_load result are the braces).
         const allowlist = aid ? await readAgentToolAllowlist(aid) : null;
-        const canSelfGrant = allowlist?.has("site_admin") ?? false;
         const isLoadable = (name: string) => !allowlist || allowlist.has(name);
         const visible = (name: string) => isLoadable(name) && !attached.has(name);
 
@@ -171,7 +170,7 @@ export function createToolsSearchTool(
               found: true,
               available: false,
               tool: trimEntry(entry, true, attached),
-              message: `\`${exactName}\` exists but is not in your role's tool policy, so you cannot load it. To use it, ${policyDeniedRemedy(exactName, canSelfGrant)}.`,
+              message: `\`${exactName}\` exists but is not in your role's tool policy, so you cannot load it. To use it, ${policyDeniedRemedy(exactName)}.`,
             });
           }
           return ok({ found: true, tool: trimEntry(entry, true, attached) });

@@ -256,10 +256,6 @@ export function createToolsLoadTool(
         // at call time with no way for the model to tell why -- filter here
         // and say so instead.
         const allowlist = await readAgentToolAllowlist(agentId);
-        // canSelfGrant: the agent holds `site_admin`, i.e. it is the operator
-        // (main) agent and can widen tool policy itself. Drives the remedy
-        // wording below (single source of truth: policyDeniedRemedy).
-        const canSelfGrant = allowlist?.has("site_admin") ?? false;
         let toLoad = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
         let unavailableTools: string[] = [];
         if (allowlist) {
@@ -270,7 +266,7 @@ export function createToolsLoadTool(
               "unavailable_for_agent",
               `Not available to this agent (tool policy): ${unavailableTools.join(", ")}. ` +
                 "These tools exist on the platform but your role's tool policy does not include them. " +
-                `To use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "), canSelfGrant)}.`,
+                `To use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`,
             );
           }
         }
@@ -319,7 +315,7 @@ export function createToolsLoadTool(
         // SHOW the agent exactly which tools were policy-denied and what to do,
         // so it doesn't keep blindly retrying a tool its role can't load.
         const unavailNote = unavailableTools.length
-          ? ` NOTE: ${unavailableTools.join(", ")} ${unavailableTools.length === 1 ? "is" : "are"} not in your role's tool policy and ${unavailableTools.length === 1 ? "was" : "were"} NOT loaded -- to use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "), canSelfGrant)}.`
+          ? ` NOTE: ${unavailableTools.join(", ")} ${unavailableTools.length === 1 ? "is" : "are"} not in your role's tool policy and ${unavailableTools.length === 1 ? "was" : "were"} NOT loaded -- to use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "))}.`
           : "";
 
         // No-op: nothing new. Skip the auto-bump so we don't burn a bump

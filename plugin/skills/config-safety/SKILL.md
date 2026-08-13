@@ -36,14 +36,14 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 
 ## How to actually write config
 
-The sanctioned writer is `site_admin`. It takes a per-request lock, validates against the strict schema, snapshots the live file into `config-backups/<ts>.bak.json`, atomically rewrites the target (resolving the state-dir symlink), and returns the before -> after diff. **Direct file writes to `openclaw.json` are blocked** at the tool layer (since v0.2.29).
+The sanctioned general config writer is `site_admin`. It takes a per-request lock, validates against the strict schema, snapshots the live file into `config-backups/<ts>.bak.json`, atomically rewrites the target (resolving the state-dir symlink), and returns the before -> after diff. Per-agent tool policy is the exception: operators manage it in **Agents > Advanced > Tools** through `agent.tools.set`, and `site_admin` rejects agent `tools` and `tools.*` fields. **Direct file writes to `openclaw.json` are blocked** at the tool layer (since v0.2.29).
 
 The actual config file path is shown in the System paths block of your system prompt -- you don't need to hardcode it, and it differs between k8s tenants (`OPENCLAW_STATE_DIR/openclaw.json`) and bare-metal installs (`~/.openclaw/openclaw.json`). Use `site_admin` actions and the gateway looks the file up correctly.
 
 | Surface | When | Validation | Notes |
 |---|---|---|---|
 | `site_admin` action `update_config` | The default. Any agent-side config write. | Schema + lock + atomic + diff + auto-backup | Pass `section` (top-level key) + `updates` (shallow-merged, key by key, into that section). Returns the diff. **Cannot delete** -- see below. |
-| `site_admin` action `update_agent` | Editing one agent's fields | Same as above, scoped to the matching `agents.list[]` entry | `agentId` + `updates` (e.g. `{name, "identity.emoji"}`) |
+| `site_admin` action `update_agent` | Editing one agent's identity, display or skills fields | Same as above, scoped to the matching `agents.list[]` entry | `agentId` + `updates` (e.g. `{name, "identity.emoji"}`). Per-agent tool policy is rejected; use Advanced > Tools. |
 | `site_admin` action `batch` | Several updates atomically | Same | Array of `update_agent` / `update_config` operations; all-or-nothing. |
 | Gateway `config.patch` RPC | Programmatic via WS (rare from agents) | Server-side; rate-limited 3/req; `acknowledged_skills_loaded: true` required | Root merge-patch (RFC 7386). Path-less. See "raw is a root merge-patch" below. |
 | `write` / `edit` / `apply_patch` on `openclaw.json` | **Blocked.** | n/a | The file path is in `tool-deny` since v0.2.29. Attempts return an error pointing back to `site_admin`. |

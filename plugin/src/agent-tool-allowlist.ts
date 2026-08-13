@@ -200,13 +200,6 @@ export type NotFoundCase = "unknown" | "not_loaded" | "policy_denied" | "owner_o
 
 export type NotFoundClassification = {
   notFoundCase: NotFoundCase;
-  /**
-   * True when this agent can widen its own tool policy (it holds `site_admin`,
-   * i.e. it is the operator-facing agent). For a policy-denied tool the guidance
-   * then tells it it MAY grant itself the tool rather than only "ask the
-   * operator". For every other agent self-granting is the wrong move.
-   */
-  canSelfGrant: boolean;
 };
 
 /**
@@ -240,17 +233,16 @@ export function classifyNotFoundFromAllowlist(params: {
   ownerOnly?: boolean;
 }): NotFoundClassification {
   const { allowlist, toolName, registryHasTool, ownerOnly } = params;
-  const canSelfGrant = allowlist?.has("site_admin") ?? false;
   if (allowlist && !allowlist.has(toolName)) {
-    return { notFoundCase: "policy_denied", canSelfGrant };
+    return { notFoundCase: "policy_denied" };
   }
   // Owner-only: in the role + the registry, but EasyClaw strips it for a
   // non-owner sender, so it returns "not found" at dispatch. tools_load cannot
   // attach it for a non-owner -> terminal, do NOT loop on tools_load.
   if (registryHasTool && ownerOnly) {
-    return { notFoundCase: "owner_only", canSelfGrant };
+    return { notFoundCase: "owner_only" };
   }
-  return { notFoundCase: registryHasTool ? "not_loaded" : "unknown", canSelfGrant };
+  return { notFoundCase: registryHasTool ? "not_loaded" : "unknown" };
 }
 
 export function classifyNotFound(params: {
@@ -266,20 +258,14 @@ export function classifyNotFound(params: {
 }
 
 /**
- * The remedy phrase for a policy-denied tool, forked on whether the agent can
- * change tool policy itself. Single source of truth so every surface that
- * reports a policy denial (tools_load result, the inline STOP, skills) tells
- * the agent the SAME thing and they cannot drift:
- *
- *   - operator (main) agent (canSelfGrant = holds `site_admin`): add it to the
- *     allowlist with `site_admin`, then retry. (It already knows how.)
- *   - any other agent: ask the main agent to widen its policy; never self-grant.
+ * The remedy phrase for a policy-denied tool. Per-agent policy is intentionally
+ * operator-managed through one authority; no runtime agent may self-grant with
+ * a generic config writer. Single source of truth keeps tools_load, search and
+ * loop-stop guidance aligned.
  *
  * Lowercase phrase so it embeds in a sentence or a bullet. `toolLabel` may be a
  * single name or a comma-joined list.
  */
-export function policyDeniedRemedy(toolLabel: string, canSelfGrant: boolean): string {
-  return canSelfGrant
-    ? `you can add ${toolLabel} to the allowlist yourself with \`site_admin\`, then retry (grant only what you genuinely need)`
-    : `ask the main agent to add ${toolLabel} to your tool policy (it has \`site_admin\`) -- do not retry or try to self-grant`;
+export function policyDeniedRemedy(toolLabel: string): string {
+  return `ask the operator to add ${toolLabel} in Agents > Advanced > Tools, then retry -- do not try to self-grant or change tools.* with \`site_admin\``;
 }

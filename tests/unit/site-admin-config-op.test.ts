@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { applyConfigOp } from "../../plugin/src/tools/site-admin.js";
+import {
+  applyAgentOp,
+  applyConfigOp,
+  createSiteAdminTool,
+} from "../../plugin/src/tools/site-admin.js";
 
 // `applyConfigOp` is the whole decision layer behind `site_admin update_config`
 // (and each `update_config` op inside a `batch`). It had no coverage at all until
@@ -15,6 +19,99 @@ function assertErr<T extends { ok: boolean }>(result: T): Extract<T, { ok: false
   expect(result.ok).toBe(false);
   return result as Extract<T, { ok: false }>;
 }
+
+const agentConfig = () => ({
+  agents: {
+    list: [
+      {
+        id: "main",
+        name: "Main",
+        skills: ["existing-skill"],
+        tools: {
+          profile: "full",
+          alsoAllow: ["tools_load", "teammate", "site_admin"],
+          deny: ["dangerous_tool"],
+        },
+      },
+    ],
+  },
+});
+
+describe("applyAgentOp tool-policy authority", () => {
+  it("rejects a dotted tools field without changing the policy", () => {
+    const config = agentConfig();
+    const before = structuredClone(config);
+
+    const result = assertErr(
+      applyAgentOp(config, "main", { "tools.alsoAllow": ["operator"] }),
+    );
+
+    expect(result.error).toBe("tool_policy_authority");
+    expect(result.message).toContain("Agents > Advanced > Tools");
+    expect(result.message).toContain("agent.tools.set");
+    expect(config).toEqual(before);
+  });
+
+  it("rejects a whole tools object without changing the policy", () => {
+    const config = agentConfig();
+    const before = structuredClone(config);
+
+    const result = assertErr(
+      applyAgentOp(config, "main", {
+        tools: { profile: "minimal", alsoAllow: ["operator"], deny: [] },
+      }),
+    );
+
+    expect(result.error).toBe("tool_policy_authority");
+    expect(config).toEqual(before);
+  });
+
+  it("rejects a mixed update atomically instead of applying its safe fields", () => {
+    const config = agentConfig();
+    const before = structuredClone(config);
+
+    const result = assertErr(
+      applyAgentOp(config, "main", {
+        name: "Changed name",
+        skills: ["changed-skill"],
+        "tools.profile": "minimal",
+      }),
+    );
+
+    expect(result.error).toBe("tool_policy_authority");
+    expect(config).toEqual(before);
+  });
+
+  it("still applies ordinary identity and skills updates", () => {
+    const config = agentConfig();
+
+    const result = assertOk(
+      applyAgentOp(config, "main", {
+        name: "Updated Main",
+        "identity.emoji": "🧭",
+        skills: ["new-skill"],
+      }),
+    );
+
+    expect(result.changed).toEqual(["name", "identity.emoji", "skills"]);
+    expect(config.agents.list[0]).toMatchObject({
+      name: "Updated Main",
+      identity: { emoji: "🧭" },
+      skills: ["new-skill"],
+      tools: agentConfig().agents.list[0].tools,
+    });
+  });
+
+  it("does not advertise per-agent tool policy fields in the tool schema", () => {
+    const schema = createSiteAdminTool().parameters as any;
+    const updateProperties = schema.properties.updates.properties;
+
+    expect(updateProperties).not.toHaveProperty("tools");
+    expect(updateProperties).not.toHaveProperty("tools.profile");
+    expect(updateProperties).not.toHaveProperty("tools.alsoAllow");
+    expect(schema.properties.updates.description).toContain("cannot be changed with site_admin");
+  });
+});
 
 describe("applyConfigOp parameter guards", () => {
   it("refuses a missing section", () => {
@@ -34,6 +131,13 @@ describe("applyConfigOp parameter guards", () => {
 });
 
 describe("applyConfigOp writes", () => {
+  it("keeps global tools configuration writable", () => {
+    const config: Record<string, any> = { tools: { deny: ["existing"] } };
+    const result = assertOk(applyConfigOp(config, "tools", { deny: ["existing", "blocked"] }));
+    expect(result.updated).toEqual(["deny"]);
+    expect(config.tools.deny).toEqual(["existing", "blocked"]);
+  });
+
   it("adds a key to an existing section and reports only that key", () => {
     const config: Record<string, any> = { channels: { whatsapp: { enabled: true } } };
     const result = assertOk(applyConfigOp(config, "channels", { telegram: { enabled: true } }));
