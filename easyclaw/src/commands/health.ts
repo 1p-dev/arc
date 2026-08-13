@@ -217,31 +217,40 @@ const resolveAgentOrder = (cfg: ReturnType<typeof loadConfig>) => {
   return { defaultAgentId, ordered };
 };
 
+/** Pseudo-keys the session store carries that are not real sessions. */
+const NON_SESSION_KEYS = ["global", "unknown"] as const;
+
+const RECENT_SESSION_LIMIT = 5;
+
 const buildSessionSummary = (storePath: string) => {
-  // Stream key+updatedAt instead of materialising (and cloning) the whole store:
-  // the health snapshot refreshes on a timer and a multi-MB clone dominated a
-  // gateway CPU profile. forEach is updated_at-DESC, so the first non-global/
-  // unknown rows are already the most-recent five.
-  let count = 0;
+  // The health snapshot refreshes on a 60s timer, so this must not scale with
+  // the store. An earlier revision streamed every row to derive these two
+  // values; that still deserialized every entry blob, and on a 6k-session store
+  // it parsed ~20 MB of JSON per refresh and blocked the event loop for 200-500ms.
+  // Take the count from SQL and deserialize only the rows actually shown.
+  const excluded = SessionStore.getMany(storePath, NON_SESSION_KEYS);
+  const count = Math.max(0, SessionStore.count(storePath) - excluded.size);
+  // "recent" is updated_at-DESC, so the newest rows come first. Over-fetch by
+  // the pseudo-keys so they cannot displace a real session from the five.
+  const page = SessionStore.listPage(storePath, {
+    limit: RECENT_SESSION_LIMIT + NON_SESSION_KEYS.length,
+    order: "recent",
+  });
   const recent: Array<{ key: string; updatedAt: number | null; age: number | null }> = [];
-  SessionStore.forEach(
-    storePath,
-    ({ sessionKey, entry }) => {
-      if (sessionKey === "global" || sessionKey === "unknown") {
-        return;
-      }
-      count += 1;
-      if (recent.length < 5) {
-        const updatedAt = entry?.updatedAt ?? 0;
-        recent.push({
-          key: sessionKey,
-          updatedAt: updatedAt || null,
-          age: updatedAt ? Date.now() - updatedAt : null,
-        });
-      }
-    },
-    { order: "recent" },
-  );
+  for (const { sessionKey, entry } of page.rows) {
+    if (recent.length >= RECENT_SESSION_LIMIT) {
+      break;
+    }
+    if (sessionKey === "global" || sessionKey === "unknown") {
+      continue;
+    }
+    const updatedAt = entry?.updatedAt ?? 0;
+    recent.push({
+      key: sessionKey,
+      updatedAt: updatedAt || null,
+      age: updatedAt ? Date.now() - updatedAt : null,
+    });
+  }
   return {
     path: storePath,
     count,

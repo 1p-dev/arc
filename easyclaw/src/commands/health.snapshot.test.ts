@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildTokenChannelStatusSummary,
-  probeTelegram,
+  type TelegramProbe,
   type ChannelPlugin as TelegramChannelPlugin,
 } from "../../extensions/telegram/runtime-api.js";
 import {
@@ -28,21 +28,41 @@ vi.mock("../config/config.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../config/sessions.js", () => ({
-  resolveStorePath: () => "/tmp/sessions.json",
-  resolveSessionFilePath: vi.fn(() => "/tmp/sessions.json"),
-  loadSessionStore: () => testStore,
-  saveSessionStore: vi.fn().mockResolvedValue(undefined),
-  readSessionUpdatedAt: vi.fn(() => undefined),
-  recordSessionMetaFromInbound: vi.fn().mockResolvedValue(undefined),
-  updateLastRoute: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock("../../extensions/telegram/src/fetch.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extensions/telegram/src/fetch.js")>();
+// Spread the real module: replacing it wholesale drops exports the code unde
+// test reaches through (notably `SessionStore`), and because a module mock is
+// hoisted per worker the missing export also breaks whichever other test file
+// happens to share this worker.
+vi.mock("../config/sessions.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/sessions.js")>();
   return {
     ...actual,
-    resolveTelegramFetch: () => fetch,
+    resolveStorePath: () => "/tmp/sessions.json",
+    resolveSessionFilePath: vi.fn(() => "/tmp/sessions.json"),
+    loadSessionStore: () => testStore,
+    saveSessionStore: vi.fn().mockResolvedValue(undefined),
+    readSessionUpdatedAt: vi.fn(() => undefined),
+    recordSessionMetaFromInbound: vi.fn().mockResolvedValue(undefined),
+    updateLastRoute: vi.fn().mockResolvedValue(undefined),
+    // Back the store primitives with `testStore` so the summary sees the same
+    // rows the old whole-store stream did: DESC by updatedAt, bounded by limit.
+    SessionStore: {
+      ...actual.SessionStore,
+      getMany: (_storePath: string, sessionKeys: readonly string[]) =>
+        new Map(
+          sessionKeys
+            .filter((key) => key in testStore)
+            .map((key) => [key, testStore[key] as never]),
+        ),
+      count: () => Object.keys(testStore).length,
+      listPage: (_storePath: string, opts: { limit?: number } = {}) => {
+        const sorted = Object.entries(testStore).toSorted(
+          ([, a], [, b]) => (b?.updatedAt ?? 0) - (a?.updatedAt ?? 0),
+        );
+        const rows = (opts.limit != null && opts.limit >= 0 ? sorted.slice(0, opts.limit) : sorted)
+          .map(([sessionKey, entry]) => ({ sessionKey, entry })) as never;
+        return { rows, corruptRows: [], scanned: (rows as unknown[]).length };
+      },
+    },
   };
 });
 
@@ -54,68 +74,51 @@ vi.mock("../../extensions/whatsapp/src/auth-store.js", () => ({
   logoutWeb: vi.fn(),
 }));
 
-function stubTelegramFetchOk(calls: string[]) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) => {
-      calls.push(url);
-      if (url.includes("/getMe")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            ok: true,
-            result: { id: 1, username: "bot" },
-          }),
-        } as unknown as Response;
-      }
-      if (url.includes("/getWebhookInfo")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            ok: true,
-            result: {
-              url: "https://example.com/h",
-              has_custom_certificate: false,
-            },
-          }),
-        } as unknown as Response;
-      }
-      return {
-        ok: false,
-        status: 404,
-        json: async () => ({ ok: false, description: "nope" }),
-      } as unknown as Response;
-    }),
-  );
-}
+/**
+ * The subject here is `getHealthSnapshot`: which accounts it decides to probe,
+ * and how it folds a plugin's probe result into the channel summary. The probe
+ * is therefore scripted rather than driven through Telegram's real network
+ * layer -- that layer (retries, 401 handling, timeout budget, fetcher
+ * resolution) is covered directly by `extensions/telegram/src/probe.test.ts`.
+ */
+let probeCalls: Array<{ token: string; timeoutMs: number; accountId: string }> = [];
+let nextProbe: TelegramProbe = { ok: true, status: 200, error: null, elapsedMs: 1 };
 
-async function runSuccessfulTelegramProbe(
+const successfulProbe = (): TelegramProbe => ({
+  ok: true,
+  status: 200,
+  error: null,
+  elapsedMs: 1,
+  bot: { id: 1, username: "bot" },
+  webhook: { url: "https://example.com/h", hasCustomCert: false },
+});
+
+async function runTelegramHealthSnapshot(
   config: Record<string, unknown>,
-  options?: { clearTokenEnv?: boolean },
+  options?: { clearTokenEnv?: boolean; probe?: TelegramProbe },
 ) {
   testConfig = config;
   testStore = {};
+  probeCalls = [];
+  nextProbe = options?.probe ?? successfulProbe();
   vi.stubEnv("DISCORD_BOT_TOKEN", "");
   if (options?.clearTokenEnv) {
     vi.stubEnv("TELEGRAM_BOT_TOKEN", "");
   }
-
-  const calls: string[] = [];
-  stubTelegramFetchOk(calls);
 
   const snap = await getHealthSnapshot({ timeoutMs: 25 });
   const telegram = snap.channels.telegram as {
     configured?: boolean;
     probe?: {
       ok?: boolean;
+      status?: number;
+      error?: string;
       bot?: { username?: string };
       webhook?: { url?: string };
     };
   };
 
-  return { calls, telegram };
+  return { probeCalls, telegram };
 }
 
 const telegramHealthPlugin: Pick<
@@ -130,12 +133,14 @@ const telegramHealthPlugin: Pick<
   },
   status: {
     buildChannelSummary: ({ snapshot }) => buildTokenChannelStatusSummary(snapshot),
-    probeAccount: async ({ account, timeoutMs }) =>
-      await probeTelegram(account.token, timeoutMs, {
-        proxyUrl: account.config.proxy,
-        network: account.config.network,
+    probeAccount: async ({ account, timeoutMs }) => {
+      probeCalls.push({
+        token: account.token ?? "",
+        timeoutMs,
         accountId: account.accountId,
-      }),
+      });
+      return nextProbe;
+    },
   },
 };
 
@@ -175,57 +180,47 @@ describe("getHealthSnapshot", () => {
     expect(snap.sessions.recent[0]?.key).toBe("foo");
   });
 
-  it("probes telegram getMe + webhook info when configured", async () => {
-    const { calls, telegram } = await runSuccessfulTelegramProbe({
+  it("probes the configured telegram account and surfaces its result", async () => {
+    const { probeCalls, telegram } = await runTelegramHealthSnapshot({
       channels: { telegram: { botToken: "t-1" } },
     });
     expect(telegram.configured).toBe(true);
     expect(telegram.probe?.ok).toBe(true);
     expect(telegram.probe?.bot?.username).toBe("bot");
     expect(telegram.probe?.webhook?.url).toMatch(/^https:/);
-    expect(calls.some((c) => c.includes("/getMe"))).toBe(true);
-    expect(calls.some((c) => c.includes("/getWebhookInfo"))).toBe(true);
+    expect(probeCalls).toHaveLength(1);
+    expect(probeCalls[0]?.token).toBe("t-1");
+    expect(probeCalls[0]?.accountId).toBe("default");
   });
 
   it("treats telegram.tokenFile as configured", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-health-"));
     const tokenFile = path.join(tmpDir, "telegram-token");
     fs.writeFileSync(tokenFile, "t-file\n", "utf-8");
-    const { calls, telegram } = await runSuccessfulTelegramProbe(
+    const { probeCalls, telegram } = await runTelegramHealthSnapshot(
       { channels: { telegram: { tokenFile } } },
       { clearTokenEnv: true },
     );
     expect(telegram.configured).toBe(true);
     expect(telegram.probe?.ok).toBe(true);
-    expect(calls.some((c) => c.includes("bott-file/getMe"))).toBe(true);
+    // The token the probe receives must come from the file, not the env.
+    expect(probeCalls[0]?.token).toBe("t-file");
 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("returns a structured telegram probe error when getMe fails", async () => {
-    testConfig = { channels: { telegram: { botToken: "bad-token" } } };
-    testStore = {};
-    vi.stubEnv("DISCORD_BOT_TOKEN", "");
-
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        if (url.includes("/getMe")) {
-          return {
-            ok: false,
-            status: 401,
-            json: async () => ({ ok: false, description: "unauthorized" }),
-          } as unknown as Response;
-        }
-        throw new Error("unexpected");
-      }),
+  it("surfaces a structured probe failure", async () => {
+    const { telegram } = await runTelegramHealthSnapshot(
+      { channels: { telegram: { botToken: "bad-token" } } },
+      {
+        probe: {
+          ok: false,
+          status: 401,
+          error: "getMe failed: unauthorized",
+          elapsedMs: 2,
+        },
+      },
     );
-
-    const snap = await getHealthSnapshot({ timeoutMs: 25 });
-    const telegram = snap.channels.telegram as {
-      configured?: boolean;
-      probe?: { ok?: boolean; status?: number; error?: string };
-    };
     expect(telegram.configured).toBe(true);
     expect(telegram.probe?.ok).toBe(false);
     expect(telegram.probe?.status).toBe(401);
@@ -235,13 +230,25 @@ describe("getHealthSnapshot", () => {
   it("captures unexpected probe exceptions as errors", async () => {
     testConfig = { channels: { telegram: { botToken: "t-err" } } };
     testStore = {};
+    probeCalls = [];
     vi.stubEnv("DISCORD_BOT_TOKEN", "");
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new Error("network down");
-      }),
+    setActivePluginRegistry(
+      createTestRegistry([
+        {
+          pluginId: "telegram",
+          plugin: {
+            ...telegramHealthPlugin,
+            status: {
+              ...telegramHealthPlugin.status,
+              probeAccount: async () => {
+                throw new Error("network down");
+              },
+            },
+          },
+          source: "test",
+        },
+      ]),
     );
 
     const snap = await getHealthSnapshot({ timeoutMs: 25 });
@@ -254,18 +261,20 @@ describe("getHealthSnapshot", () => {
     expect(telegram.probe?.error).toMatch(/network down/i);
   });
 
-  it("disables heartbeat for agents without heartbeat blocks", async () => {
+  it("disables the sentry heartbeat for agents without their own sentry block", async () => {
+    // Once any agent carries an explicit `sentry` block, only those agents are
+    // enabled -- `agents.defaults.sentry` no longer switches the rest on.
     testConfig = {
       agents: {
         defaults: {
-          heartbeat: {
+          sentry: {
             every: "30m",
             target: "last",
           },
         },
         list: [
           { id: "main", default: true },
-          { id: "ops", heartbeat: { every: "1h", target: "whatsapp" } },
+          { id: "ops", sentry: { every: "1h", target: "whatsapp" } },
         ],
       },
     };
