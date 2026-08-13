@@ -16,7 +16,7 @@ The shell that stays on screen around whatever page is open. It has no route of 
 |---|---|---|
 | Top bar | the `ui-header` skill | project identity and selector, search, provider status and Background services, live resources, notes and inbox shortcuts |
 | Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
-| Mobile bar | -- (here) | on a narrow screen the sidebar and profile collapse into the top bar; the same items, folded |
+| Mobile bar | -- (here) | on a phone, navigation moves to a bottom tab bar, and the full sidebar -- the same navigation, folders and recent chats -- opens as a slide-over drawer from it or with a horizontal swipe |
 
 ## Project selector
 

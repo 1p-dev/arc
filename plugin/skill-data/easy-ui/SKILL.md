@@ -62,7 +62,7 @@ Fold and LLM Endpoints are always available. Settings toggles reveal the additio
 |-------|-------|------------------------|
 | **Fold** | `/manage/fold` | Global overview across accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, **Index changes**, and confirmed full re-index. |
 | **LLM Endpoints** | `/manage/endpoints` | Private OpenAI-compatible endpoint and operator-managed keys for external apps. |
-| **System Logs** *(dev mode)* | `/debug/logs` | Live-tailing platform log viewer with filters. |
+| **System Logs** *(dev mode)* | `/debug/logs` | Live-tailing platform log viewer with filters and historical time ranges. |
 | **Voice** *(dev mode)* | `/voice` | Standalone voice-chat page. Regular voice usage sits inline in chat; this is the dedicated page for voice-only interaction and diagnostics. |
 | **Observe** *(development mode)* | `/manage/observe` | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts — plus a Conversations diagnostics view. |
 
