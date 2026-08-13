@@ -86,7 +86,9 @@ describe("Google Workspace skill contract", () => {
     expect(shared).toContain("same-chat guided setup");
     expect(shared).toContain("Reuse the exact stable `connectionRef`");
     expect(shared).toContain("Search is discovery, not validation");
-    expect(shared).toContain("version: 1.2.10");
+    // The shared skill carries a version; pinning the number here only breaks
+    // this suite on every bump without testing anything about the contract.
+    expect(shared).toMatch(/^version: \d+\.\d+\.\d+$/m);
     expect(shared).toContain("Follow the selected-service enablement and verification flow");
   });
 

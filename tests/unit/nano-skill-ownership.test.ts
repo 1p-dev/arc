@@ -31,7 +31,9 @@ describe("nano skill ownership", () => {
     expect(saving).toContain("load that exact tool once with `tools_load`");
     expect(saving).toContain("follow the `Saving changes:` line");
     expect(saving).toContain("future-facing guidance that could belong in the skill body");
-    expect(saving).toContain("Usage history, including who used the skill");
+    // The rule that job-specific detail is not skill content, in its current
+    // wording. Assert the rule, not the sentence it was once phrased in.
+    expect(saving).toContain("stay in the task or session record");
     expect(saving).toContain("Do not run `context_search`, `skills_search`, `skills_load` or load `agent-memory` first");
     expect(saving).toContain("it is agent-reported knowledge, not an operator preference");
     expect(saving).toContain("unless the operator confirms it directly");
