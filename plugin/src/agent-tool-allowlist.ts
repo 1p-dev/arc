@@ -122,11 +122,37 @@ export function allowlistFromConfig(
  * config with no policy for this agent.
  */
 export async function readAgentToolAllowlist(agentId: string): Promise<Set<string> | null> {
+  return (await readAgentToolAllowlistDetailed(agentId)).allowlist;
+}
+
+export type AgentToolAllowlistRead = {
+  /** The enforcement ceiling. Null is a readable config with no policy. */
+  allowlist: Set<string> | null;
+  /**
+   * Whether the policy authority could be read at all. An empty allowlist means
+   * "grants nothing" either way, but only a readable config makes that a real
+   * decision by the operator rather than an absent answer.
+   */
+  policyAvailable: boolean;
+};
+
+/**
+ * As `readAgentToolAllowlist`, but reports whether the ceiling came from a
+ * readable config. Enforcement still fails closed on an unreadable one; the
+ * distinction exists so a caller explaining itself to an agent can say the
+ * policy could not be read instead of asserting the agent lacks a tool.
+ */
+export async function readAgentToolAllowlistDetailed(
+  agentId: string,
+): Promise<AgentToolAllowlistRead> {
   try {
     const raw = await fsp.readFile(getConfigPath(), "utf-8");
-    return allowlistFromConfig(composeAgentsIntoConfig(JSON.parse(raw)) as ConfigShape, agentId);
+    return {
+      allowlist: allowlistFromConfig(composeAgentsIntoConfig(JSON.parse(raw)) as ConfigShape, agentId),
+      policyAvailable: true,
+    };
   } catch {
-    return new Set();
+    return { allowlist: new Set(), policyAvailable: false };
   }
 }
 

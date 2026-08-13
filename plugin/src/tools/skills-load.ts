@@ -31,7 +31,7 @@
  * lives in this turn's tool result and may be compacted away).
  */
 
-import { readAgentToolAllowlist } from "../agent-tool-allowlist.js";
+import { readAgentToolAllowlistDetailed } from "../agent-tool-allowlist.js";
 import {
   readCanonicalBundledSkill,
   searchSkills,
@@ -70,7 +70,7 @@ const MAX_OUTPUT_CHARS = 92_000;
 
 export type SkillChangeRoute =
   | { mode: "direct"; tool: "edit" | "project_skills_admin" }
-  | { mode: "notes"; reason: "system-managed" | "edit-tool-unavailable" }
+  | { mode: "notes"; reason: "system-managed" | "edit-tool-unavailable" | "policy-unreadable" }
   | { mode: "owner" };
 
 /**
@@ -84,15 +84,22 @@ export function classifySkillChangeRoute(params: {
   toolAllowlist: ReadonlySet<string> | null;
   bundledGlobal: boolean;
   sandbox: boolean;
+  /**
+   * False when the tool policy could not be read. Enforcement is unchanged --
+   * an unreadable policy still grants nothing -- but the caller is told why so
+   * it does not report a missing tool the agent may well have.
+   */
+  policyAvailable?: boolean;
 }): SkillChangeRoute {
   const { hit, toolAllowlist, bundledGlobal, sandbox } = params;
   if (sandbox) return { mode: "owner" };
 
+  const unavailable = params.policyAvailable === false ? "policy-unreadable" : "edit-tool-unavailable";
   const toolIsAvailable = (name: string) => toolAllowlist === null || toolAllowlist.has(name);
   if (hit.projectId) {
     return toolIsAvailable("project_skills_admin")
       ? { mode: "direct", tool: "project_skills_admin" }
-      : { mode: "notes", reason: "edit-tool-unavailable" };
+      : { mode: "notes", reason: unavailable };
   }
 
   const fileBodyIsMutable =
@@ -102,7 +109,7 @@ export function classifySkillChangeRoute(params: {
   if (fileBodyIsMutable) {
     return toolIsAvailable("edit")
       ? { mode: "direct", tool: "edit" }
-      : { mode: "notes", reason: "edit-tool-unavailable" };
+      : { mode: "notes", reason: unavailable };
   }
 
   return { mode: "notes", reason: "system-managed" };
@@ -147,7 +154,9 @@ function formatChangeGuidance(
   }
   const reason = route.reason === "system-managed"
     ? "This skill body is system-managed and must not be edited."
-    : "This agent does not have the skill's supported edit tool.";
+    : route.reason === "policy-unreadable"
+      ? "This agent's tool policy could not be read, so its supported edit tool cannot be confirmed."
+      : "This agent does not have the skill's supported edit tool.";
   const noteReview = notesAttached
     ? "Review every attached notes section first; update the correct note scope instead of duplicating or retaining outdated guidance, and preserve unrelated notes."
     : "No notes are currently attached.";
@@ -392,9 +401,10 @@ export function createSkillsLoadTool(
       // Eligibility belongs to the resolved skill, not its name. Project skills,
       // agent-workspace skills, instance custom skills and legacy global skills
       // can each have a different supported writer for this caller.
-      const toolAllowlist = !sandbox && agentId
-        ? await readAgentToolAllowlist(agentId)
-        : null;
+      const policy = !sandbox && agentId
+        ? await readAgentToolAllowlistDetailed(agentId)
+        : { allowlist: null, policyAvailable: true };
+      const toolAllowlist = policy.allowlist;
       const resolved = await Promise.all(
         names.map(async (name) => {
           const hit = await resolveOne(name, sessionKey);
@@ -416,6 +426,7 @@ export function createSkillsLoadTool(
             toolAllowlist,
             bundledGlobal,
             sandbox,
+            policyAvailable: policy.policyAvailable,
           });
           return { name, hit, notes, changeRoute };
         }),

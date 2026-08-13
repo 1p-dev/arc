@@ -41,6 +41,34 @@ describe("skills_load change routing", () => {
     })).toEqual({ mode: "notes", reason: "edit-tool-unavailable" });
   });
 
+  it("separates an unreadable tool policy from a policy that withholds the tool", () => {
+    // Both fail closed to notes. Only the reason differs, so the guidance does
+    // not tell an agent it lacks a tool when the policy was never readable.
+    expect(classifySkillChangeRoute({
+      hit: resolved("project/skills", "project-1"),
+      toolAllowlist: new Set(),
+      bundledGlobal: false,
+      sandbox: false,
+      policyAvailable: false,
+    })).toEqual({ mode: "notes", reason: "policy-unreadable" });
+
+    expect(classifySkillChangeRoute({
+      hit: resolved("workspace"),
+      toolAllowlist: new Set(),
+      bundledGlobal: false,
+      sandbox: false,
+      policyAvailable: false,
+    })).toEqual({ mode: "notes", reason: "policy-unreadable" });
+
+    expect(classifySkillChangeRoute({
+      hit: resolved("project/skills", "project-1"),
+      toolAllowlist: new Set(["save_memory"]),
+      bundledGlobal: false,
+      sandbox: false,
+      policyAvailable: true,
+    })).toEqual({ mode: "notes", reason: "edit-tool-unavailable" });
+  });
+
   it.each(["workspace", "custom", "global"])(
     "uses edit for a writable %s skill when available",
     (source) => {
