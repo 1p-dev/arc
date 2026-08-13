@@ -44,12 +44,32 @@ export function findGatewayRequest(method: string): GatewayRequest | undefined {
   return getGatewayRequests().find((request) => request.method === method);
 }
 
+/**
+ * Keep the requester registered in whatever config a suite supplies.
+ *
+ * subagent-spawn refuses with status "forbidden" unless
+ * isAuthorizedSessionAgent finds the requesting agent in the config roster,
+ * which became authoritative with the one-cached-registry work. These suites
+ * spawn from agent:test:main and only ever set the keys they are exercising, so
+ * without this every spawn is refused before the assertion under test runs.
+ */
+function withRegisteredSpawnAgents(next: SessionsSpawnTestConfig): SessionsSpawnTestConfig {
+  const agents = (next as { agents?: Record<string, unknown> }).agents ?? {};
+  if (Array.isArray((agents as { list?: unknown }).list)) {
+    return next;
+  }
+  return {
+    ...next,
+    agents: { ...agents, list: [{ id: "test" }, { id: "main" }] },
+  } as SessionsSpawnTestConfig;
+}
+
 export function resetSessionsSpawnConfigOverride(): void {
-  hoisted.state.configOverride = hoisted.defaultConfigOverride;
+  hoisted.state.configOverride = withRegisteredSpawnAgents(hoisted.defaultConfigOverride);
 }
 
 export function setSessionsSpawnConfigOverride(next: SessionsSpawnTestConfig): void {
-  hoisted.state.configOverride = next;
+  hoisted.state.configOverride = withRegisteredSpawnAgents(next);
 }
 
 export async function getSessionsSpawnTool(opts: CreateOpenClawToolsOpts) {
