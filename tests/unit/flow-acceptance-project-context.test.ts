@@ -64,6 +64,7 @@ import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/d
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createFlowBuild } from "../../plugin/src/flowBuildRegistry.js";
 import {
+  removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
 } from "../../plugin/src/flowBuildArtifacts.js";
@@ -103,7 +104,10 @@ beforeEach(() => {
 
 afterEach(() => {
   setFlowBuildArtifactRootForTests(null);
-  nodeFs.rmSync(artifactRoot, { recursive: true, force: true });
+  // Promoted snapshots are sealed read-only, directories included, so a plain
+  // recursive remove cannot unlink inside them. Unseal the tree the same way
+  // the runtime does.
+  removeFlowBuildArtifactDirectory(artifactRoot);
 });
 
 describe("Flowdown acceptance project context", () => {

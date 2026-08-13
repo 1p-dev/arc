@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { DEFAULT_PROJECT_ID, closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createRun, listRuns } from "../../plugin/src/flowRegistry.js";
 import type { FlowRunStatus } from "../../plugin/src/types.js";
 
@@ -73,6 +73,7 @@ function seed(id: string, startMinute: number, status: FlowRunStatus): void {
     agentId: "agent-test",
     sessionId: `session-${id}`,
     workspaceId: "ws-test",
+    projectId: DEFAULT_PROJECT_ID,
   });
   const startedAt = new Date(Date.UTC(2026, 0, 1, 0, startMinute, 0)).toISOString();
   getDb()

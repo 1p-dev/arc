@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
+import { DEFAULT_PROJECT_ID, setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
 import { createRun, clearRuns, listRuns, listEvents } from "../../plugin/src/flowRegistry.js";
 
 // #81: clearRuns deletes TERMINAL flow runs (+ their events/waits) only, never
@@ -30,6 +30,7 @@ function makeRun(opts: { status: string; workspaceId?: string; flowName?: string
     agentId: "main",
     sessionId: `s-${seq++}`,
     workspaceId: opts.workspaceId ?? "main",
+    projectId: DEFAULT_PROJECT_ID,
   });
   // createRun starts as "running"; force the desired status/timestamps directly.
   getDb()

@@ -9,7 +9,9 @@ import {
   recordFlowTriggerFire,
   setFlowTriggerState,
 } from "../../plugin/src/flowTriggerRegistry.js";
+import { setFlowArtifactRuntimeDependenciesForTests } from "../../plugin/src/flowArtifactRunner.js";
 import {
+  removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
 } from "../../plugin/src/flowBuildArtifacts.js";
@@ -46,6 +48,13 @@ beforeEach(() => {
   setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
   insertWorkspace("ws_test", workspaceDir);
+  // Trigger firing here is about routing, not process isolation, which the
+  // gateway-level Linux tests own. Use the documented Windows development mode
+  // so these stay hermetic on hosts with no runtime-principal helper.
+  setFlowArtifactRuntimeDependenciesForTests({
+    platform: "win32",
+    installationProfile: "vault-native",
+  });
 });
 
 afterEach(() => {
@@ -53,8 +62,10 @@ afterEach(() => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
+  setFlowArtifactRuntimeDependenciesForTests(null);
   setFlowBuildArtifactRootForTests(null);
   try {
+    removeFlowBuildArtifactDirectory(nodePath.join(tmpDir, "flowdown-builds"));
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
     /* best effort */

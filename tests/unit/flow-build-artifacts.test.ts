@@ -5,6 +5,7 @@ import * as nodePath from "node:path";
 import {
   assertFlowBuildArtifactIntegrity,
   computeFlowBuildArtifactHash,
+  removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
 } from "../../plugin/src/flowBuildArtifacts.js";
@@ -24,6 +25,10 @@ beforeEach(() => {
 
 afterEach(() => {
   setFlowBuildArtifactRootForTests(null);
+  // A retained snapshot is sealed read-only, directories included, so a plain
+  // recursive remove cannot unlink inside it. Unseal the tree the same way the
+  // runtime does before dropping the temp root.
+  removeFlowBuildArtifactDirectory(buildsRoot);
   nodeFs.rmSync(root, { recursive: true, force: true });
 });
 

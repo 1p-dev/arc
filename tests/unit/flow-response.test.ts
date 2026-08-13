@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import { DEFAULT_PROJECT_ID, setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import { createRun, getRunKey } from "../../plugin/src/flowRegistry.js";
 import { createAsk, getAskByCorrelationId } from "../../plugin/src/runtime/pendingAsks.js";
 import { createFlowResponseTool } from "../../plugin/src/runtime/flowResponseTool.js";
@@ -47,6 +47,7 @@ function seedRunWithOpenAsk() {
     agentId: "main",
     sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
     workspaceId: "ws_test",
+    projectId: DEFAULT_PROJECT_ID,
     shape: "agent",
   });
   const ask = createAsk({
@@ -115,6 +116,7 @@ describe("flow_response — run identity auth", () => {
       agentId: "main",
       sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
       workspaceId: "ws_test",
+      projectId: DEFAULT_PROJECT_ID,
     });
     const res: any = await tool.execute("t", {
       code: run.runCode,

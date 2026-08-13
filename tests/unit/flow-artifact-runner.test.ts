@@ -19,6 +19,7 @@ import {
   startArtifactRun,
 } from "../../plugin/src/flowArtifactRunner.js";
 import {
+  removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
 } from "../../plugin/src/flowBuildArtifacts.js";
@@ -51,6 +52,9 @@ afterEach(() => {
   if (previousAppDataRoot == null) delete process.env.FLOWDOWN_APP_DATA_ROOT;
   else process.env.FLOWDOWN_APP_DATA_ROOT = previousAppDataRoot;
   try {
+    // Sealed snapshots are read-only down to their directories; unseal them
+    // first or the temp tree survives every run.
+    removeFlowBuildArtifactDirectory(nodePath.join(tmpDir, "flowdown-builds"));
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
     /* best effort */
@@ -122,7 +126,9 @@ describe("flow artifact runner", () => {
       "flowdown-runtime",
       "flowdown-runtime.mjs",
     );
-    nodeFs.chmodSync(runtimePath, 0o644);
+    // Unlinking inside a sealed snapshot needs write on the containing
+    // directory, not on the file: unseal that directory to stage the tamper.
+    nodeFs.chmodSync(nodePath.dirname(runtimePath), 0o755);
     nodeFs.rmSync(runtimePath, { force: true });
 
     const started = await makeApi().call("flow.runs.start", {

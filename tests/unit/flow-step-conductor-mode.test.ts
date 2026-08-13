@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import { DEFAULT_PROJECT_ID, setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import { createRun } from "../../plugin/src/flowRegistry.js";
 import { createAsk, listAsks } from "../../plugin/src/runtime/pendingAsks.js";
 import { createFlowStepTool } from "../../plugin/src/tools/flow-step.js";
@@ -40,6 +40,7 @@ function newRun(shape: "llm-stepped" | "state-machine") {
     agentId: "main",
     sessionId: `sess_${Math.random().toString(36).slice(2, 8)}`,
     workspaceId: "ws_test",
+    projectId: DEFAULT_PROJECT_ID,
     shape,
   } as any);
 }
