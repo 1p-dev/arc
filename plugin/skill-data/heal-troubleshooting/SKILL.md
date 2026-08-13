@@ -118,7 +118,9 @@ Before reaching for admin-level action, check whether the symptom matches a know
 
 ## 5. Potential platform failures
 
-Inspect bounded gateway logs around the failure and identify the precise mechanism before assigning a cause. Until that evidence exists, say only that it *might* be a platform issue. Never tell the operator that it is a platform issue or platform fault merely because the service symptom is severe or the remaining cause is unknown.
+Inspect bounded gateway logs around the failure and identify the precise mechanism before assigning a cause. `logs_query` is that surface: it reads the same EasyClaw record stream as the System Logs page on every deployment type, so reach for it rather than a shell or a log path. Do it while the fault is fresh -- the rolling files are pruned after roughly a day and a container replacement loses them. A result carrying `truncated` or `rangeStartReached: false` means the scan never covered the window you asked for; that is missing evidence, not evidence of absence.
+
+Until that evidence exists, say only that it *might* be a platform issue. Never tell the operator that it is a platform issue or platform fault merely because the service symptom is severe or the remaining cause is unknown.
 
 **If the instance keeps restarting, or commands are refused for memory, load `resource-guard` before anything else.** It owns the memory decision and stops two wrong turns this section would otherwise invite: restarting the gateway does not reclaim memory on a hosted instance, and when Easy's own process holds the memory, cancelling the user's jobs costs work and frees nothing. Read `gatewayMemory.diagnosis` in `oc_resource_status` and follow its verdict. Repeated memory restarts can also leave the instance in a locked safe mode with background work held even after it comes back healthy -- the full-width red band above the top bar is the tell, and `resource-guard` carries the rules.
 

@@ -37,7 +37,7 @@ Once the scope gate confirms a possible Easy fault, make the operator's confirma
 
 Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
 
-Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded gateway logs around the exact event time when logs are accessible. Preserve that evidence when the fault still needs a person.
+Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded gateway logs around the exact event time when logs are accessible; `logs_query` is that surface. Preserve that evidence when the fault still needs a person.
 
 ## Privacy rule: useful, minimal and approved
 
@@ -121,7 +121,7 @@ Then, to attach: **paste it into the chat** (Ctrl+V on Windows, Cmd+V on Mac), *
 
 ## Technical evidence for tool and system failures
 
-Add a separate `Technical evidence` section whenever an Easy tool, service, connection, scheduled task, model route or system process failed. Preserve facts already returned by `heal` and facts visible in the current tool result or system entry. For service, channel and flow failures, include the narrow gateway-log check performed before this path was selected. If more evidence is genuinely needed and the agent has access, load `heal-scan-evidence` and use the smallest read-only surface that can identify the failure. Do not start a broad investigation from the report path.
+Add a separate `Technical evidence` section whenever an Easy tool, service, connection, scheduled task, model route or system process failed. Preserve facts already returned by `heal` and facts visible in the current tool result or system entry. For service, channel and flow failures, include the narrow gateway-log check performed before this path was selected. `logs_query` is the surface for that check: bound it to the failure time rather than reading a wide window, and collect it in this session, because the rolling log files are pruned after roughly a day and a container replacement loses them. If the result reports `truncated` or `rangeStartReached: false`, the window was never fully scanned, so record the logs as `Unavailable` rather than reporting that nothing was found. If more evidence is genuinely needed and the agent has access, load `heal-scan-evidence` and use the smallest read-only surface that can identify the failure. Do not start a broad investigation from the report path.
 
 Record:
 

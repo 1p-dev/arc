@@ -81,7 +81,7 @@ Never include health or medical information, payment or financial-account data, 
 
 ## Technical evidence examples
 
-For tool or system failures, include a separate `Technical evidence` section. Copy facts from visible tool results, system entries, the prompt's `Component versions` block or bounded read-only evidence. For service, channel and flow failures, check bounded gateway logs around the event before selecting the report path. Never infer missing values.
+For tool or system failures, include a separate `Technical evidence` section. Copy facts from visible tool results, system entries, the prompt's `Component versions` block or bounded read-only evidence. For service, channel and flow failures, check bounded gateway logs around the event with `logs_query` before selecting the report path. Never infer missing values.
 
 ```text
 Technical evidence:

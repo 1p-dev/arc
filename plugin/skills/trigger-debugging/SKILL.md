@@ -52,7 +52,9 @@ plugin. On each tick:
 
 A boot log line confirms: `[flow-cron] scheduler started (tick=30000ms)`.
 A fire log line says: `[flow-cron] firing <flowName> trigger <id>
-(schedule="..." tz=... slot=...)`.
+(schedule="..." tz=..., slot=...)`. A fire that threw or was refused
+logs `fire failed`, `fire threw` or `DISABLED trigger` under the same
+tag.
 
 If a cron trigger isn't firing:
 
@@ -60,7 +62,9 @@ If a cron trigger isn't firing:
 - Confirm the cron expression with `flow_trigger_state` filtered to
   the trigger id — `schedule` and `timezone` live in
   `subscription.declaration`.
-- Check the gateway journal for `[flow-cron]` lines.
+- Read the `[flow-cron]` lines with `logs_query`. It is the log
+  surface on every deployment type; container tenants have no
+  systemd, so `journalctl` is not available there.
 - Restart the gateway if you suspect the scheduler crashed.
 
 ### channel.message triggers
@@ -85,10 +89,14 @@ either.
 If a channel.message trigger isn't firing for what looks like a
 matching inbound, run the dispatcher debug:
 
-- Tail `journalctl --user -u openclaw-gateway` for
-  `[flowdown] no match:` lines — each non-matching subscription is
-  logged with the filter shape so you can spot the mismatch
-  (accountId, chatId, from, etc.).
+- Read the `[flowdown] message_received` lines with `logs_query`. A
+  hit logs `matched=<n> fired=<n>`. A near-miss logs the inbound's
+  `channel`, `chatId` and `senderId` with `matched=0 of <n> active
+  subscription(s)` — compare those three values against the
+  manifest's filter yourself, because the line reports the inbound
+  and the subscription count, not each subscription's filter shape.
+  Silence on both means the inbound never reached the hook, which is
+  a bridge problem rather than a filter mismatch.
 - Confirm the channel adapter delivered the inbound — look for
   `[telegram] [main] starting provider` at boot, then absence of
   errors when the bot polls.

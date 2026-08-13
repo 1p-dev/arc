@@ -506,9 +506,12 @@ Use an operator-owned client or `easy-vault curl -H 'Authorization: Bearer vault
 
 ### Check gateway logs for hook activity
 
-```bash
-grep -i "hook" ~/.openclaw/gateway.log | tail -20
-```
+Use `logs_query`. The ingress logs every call under the `[runtime
+webhook]` tag: `ingress mounted at ...` at boot, then per-call
+`publishEvent failed`, `fire failed` or `subscription lookup failed`
+when a hook arrives but goes nowhere. Silence across the delivery
+window means the request never reached the gateway, so check the
+sender's own delivery record and any reverse proxy in front.
 
 ### Verify GitHub delivery
 
