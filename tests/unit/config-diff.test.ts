@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { diffConfig, summariseConfigDiff } from "../../plugin/src/tools/config-diff.js";
+import {
+  diffConfig,
+  diffPersistedConfig,
+  summariseConfigDiff,
+  unpersistedAgentIds,
+  withoutGeneratedConfigMeta,
+} from "../../plugin/src/tools/config-diff.js";
 import { stripAgentsListForDisk } from "../../plugin/src/config-write.js";
 
 // #73: the config writer reports back what changed (the diff alert) on every
@@ -98,5 +104,142 @@ describe("#146 files-only agents.list is not a phantom diff", () => {
     const after = { agents: { list: [{ id: "main" }] } };
     const d = diffConfig(stripAgentsListForDisk(before), stripAgentsListForDisk(after));
     expect(d.changes.some((c) => c.path.startsWith("agents"))).toBe(true);
+  });
+});
+
+describe("file-backed agent result diffs", () => {
+  const root = { agents: { defaultAgentId: "main" }, gateway: { port: 18789 } };
+  const composed = (name: string, emoji = "🧭") => ({
+    ...root,
+    agents: {
+      ...root.agents,
+      list: [{ id: "main", name, identity: { emoji } }],
+    },
+  });
+
+  it("reports an agent-only write with an exact id-keyed path", () => {
+    const result = diffPersistedConfig({
+      beforeRoot: root,
+      beforeComposed: composed("Main"),
+      afterRoot: root,
+      afterComposed: composed("Updated Main"),
+    });
+
+    expect(result.configDiff.changeCount).toBe(0);
+    expect(result.agentDiff.changes).toContainEqual({
+      path: "agents.list.main.name",
+      kind: "changed",
+      before: "Main",
+      after: "Updated Main",
+    });
+    expect(result.diff.changes).toContainEqual({
+      path: "agents.list.main.name",
+      kind: "changed",
+      before: "Main",
+      after: "Updated Main",
+    });
+    expect(summariseConfigDiff(result.diff)).not.toBe("no changes");
+  });
+
+  it("combines root and agent changes without reporting the whole roster", () => {
+    const result = diffPersistedConfig({
+      beforeRoot: root,
+      beforeComposed: composed("Main"),
+      afterRoot: { ...root, gateway: { port: 18790 } },
+      afterComposed: {
+        ...composed("Updated Main"),
+        gateway: { port: 18790 },
+      },
+    });
+    const paths = result.diff.changes.map((change) => change.path);
+
+    expect(paths).toEqual(["agents.list.main.name", "gateway.port"]);
+    expect(paths).not.toContain("agents.list");
+  });
+
+  it("ignores roster order while retaining per-agent changes", () => {
+    const main = { id: "main", name: "Main" };
+    const worker = { id: "worker", name: "Worker" };
+    const result = diffPersistedConfig({
+      beforeRoot: root,
+      beforeComposed: { ...root, agents: { ...root.agents, list: [main, worker] } },
+      afterRoot: root,
+      afterComposed: { ...root, agents: { ...root.agents, list: [worker, main] } },
+    });
+
+    expect(result.diff.changeCount).toBe(0);
+    expect(result.agentDiff.changeCount).toBe(0);
+  });
+
+  it("keeps exact id paths when the first agent is added or last agent removed", () => {
+    const empty = { agents: { defaultAgentId: "main", list: [] as unknown[] } };
+    const populated = {
+      agents: { defaultAgentId: "main", list: [{ id: "worker", name: "Worker" }] },
+    };
+    const added = diffPersistedConfig({
+      beforeRoot: { agents: { defaultAgentId: "main" } },
+      beforeComposed: empty,
+      afterRoot: { agents: { defaultAgentId: "main" } },
+      afterComposed: populated,
+    });
+    const removed = diffPersistedConfig({
+      beforeRoot: { agents: { defaultAgentId: "main" } },
+      beforeComposed: populated,
+      afterRoot: { agents: { defaultAgentId: "main" } },
+      afterComposed: empty,
+    });
+
+    expect(added.diff.changes[0]?.path).toBe("agents.list.worker");
+    expect(removed.diff.changes[0]?.path).toBe("agents.list.worker");
+  });
+
+  it("detects a best-effort agent mirror that did not persist", () => {
+    expect(unpersistedAgentIds({
+      beforeComposed: composed("Main"),
+      expectedComposed: composed("Updated Main"),
+      actualComposed: composed("Main"),
+    })).toEqual(["main"]);
+  });
+
+  it("accepts a verified agent read-back", () => {
+    expect(unpersistedAgentIds({
+      beforeComposed: composed("Main"),
+      expectedComposed: composed("Updated Main"),
+      actualComposed: composed("Updated Main"),
+    })).toEqual([]);
+  });
+
+  it("ignores only gateway-generated write metadata during persistence checks", () => {
+    const expected = { gateway: { port: 18790 }, meta: { custom: "keep" } };
+    const actual = {
+      gateway: { port: 18790 },
+      meta: {
+        custom: "keep",
+        lastTouchedAt: "2026-08-13T08:00:00.000Z",
+        lastTouchedVersion: "0.3.143",
+      },
+    };
+
+    expect(diffConfig(
+      withoutGeneratedConfigMeta(expected),
+      withoutGeneratedConfigMeta(actual),
+    ).changeCount).toBe(0);
+  });
+
+  it("keeps the physical root shrink signal separate from large agent files", () => {
+    const largeRoot = { note: "x".repeat(2000) };
+    const tinyRoot = { note: "x" };
+    const roster = {
+      agents: { list: [{ id: "main", prompt: "y".repeat(6000) }] },
+    };
+    const result = diffPersistedConfig({
+      beforeRoot: largeRoot,
+      beforeComposed: { ...largeRoot, ...roster },
+      afterRoot: tinyRoot,
+      afterComposed: { ...tinyRoot, ...roster },
+    });
+
+    expect(result.configDiff.suspiciousShrink).toBe(true);
+    expect(result.diff.suspiciousShrink).toBe(false);
   });
 });

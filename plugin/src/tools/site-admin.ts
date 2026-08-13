@@ -4,7 +4,8 @@
  * Swiss-army knife for the main agent to manage site configuration:
  * list agents, update agent identity/skills, read config sections, etc.
  *
- * All operations read/write openclaw.json.
+ * Writes cover the canonical config state: openclaw.json plus file-backed
+ * per-agent registrations when that storage mode is active.
  */
 
 import * as fs from "fs/promises";
@@ -18,7 +19,15 @@ import {
 } from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
-import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.js";
+import {
+  diffConfig,
+  diffPersistedConfig,
+  persistedAgentsById,
+  summariseConfigDiff,
+  unpersistedAgentIds,
+  withoutGeneratedConfigMeta,
+  type ConfigDiff,
+} from "./config-diff.js";
 
 // The config path is resolved lazily through openclaw-paths so it honours
 // OPENCLAW_CONFIG_PATH and OPENCLAW_STATE_DIR (k8s tenants put the real file at
@@ -27,7 +36,13 @@ import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.
 // run yet when this module is first imported.
 import { getConfigPath, getStateDir } from "../openclaw-paths.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../agent-workspace.js";
-import { acquireConfigLock, composeAgentsIntoConfig, stripAgentsListForDisk } from "../config-write.js";
+import {
+  acquireConfigLock,
+  agentFilesMode,
+  composeAgentsIntoConfig,
+  readAgentEntryFile,
+  stripAgentsListForDisk,
+} from "../config-write.js";
 import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
 function configPath(): string { return getConfigPath(); }
 function backupDir(): string { return path.join(getStateDir(), "config-backups"); }
@@ -207,7 +222,56 @@ async function backupCurrentConfig(): Promise<string | null> {
   return dest;
 }
 
-export type WriteConfigResult = { backup: string | null; diff: ConfigDiff };
+export type WriteConfigResult = {
+  /** Combined persisted-state diff (openclaw.json plus per-agent files). */
+  diff: ConfigDiff;
+  /** Physical openclaw.json diff and size-loss signal. */
+  configDiff: ConfigDiff;
+  /** Logical per-agent registration diff (file-backed where enabled). */
+  agentDiff: ConfigDiff;
+  /** Backup of openclaw.json only; agent files are verified by read-back. */
+  backup: string | null;
+  backupScope: "openclaw.json" | null;
+};
+
+type WriteFailureDetails = {
+  persisted: boolean | "unknown";
+  liveApplied: boolean | "unknown";
+  diffUnavailable?: boolean;
+  backup?: string | null;
+  backupScope?: "openclaw.json" | null;
+  result?: WriteConfigResult;
+};
+
+class WriteConfigFailure extends Error {
+  constructor(message: string, readonly details: WriteFailureDetails) {
+    super(message);
+    this.name = "WriteConfigFailure";
+  }
+}
+
+type WriteFailurePayload = {
+  error: "write_failed";
+  message: string;
+  persisted?: boolean | "unknown";
+  liveApplied?: boolean | "unknown";
+  diffUnavailable?: boolean;
+  diff?: ConfigDiff;
+  configDiff?: ConfigDiff;
+  agentDiff?: ConfigDiff;
+  backup?: string | null;
+  backupScope?: "openclaw.json" | null;
+};
+
+function writeFailurePayload(error: unknown): WriteFailurePayload {
+  const payload: WriteFailurePayload = {
+    error: "write_failed",
+    message: error instanceof Error ? error.message : String(error),
+  };
+  if (!(error instanceof WriteConfigFailure)) return payload;
+  const { result, ...details } = error.details;
+  return { ...payload, ...details, ...(result ?? {}) };
+}
 
 /**
  * Write config safely (#73). Validates the candidate against the gateway's Zod
@@ -220,6 +284,7 @@ export type WriteConfigResult = { backup: string | null; diff: ConfigDiff };
 async function writeConfig(
   config: Record<string, any>,
   opts?: { confirmedDangerouslySkipValidation?: boolean },
+  baseConfig?: Record<string, any>,
 ): Promise<WriteConfigResult> {
   const issues = await validateConfig(config);
   if (issues && issues.length > 0) {
@@ -273,13 +338,44 @@ async function writeConfig(
       );
     }
 
-    // Diff the DISK PROJECTION, not the composed in-memory config. In files-only
-    // mode writeConfigFile persists no agents.list (entries live in per-agent
-    // files), so diffing the composed config reports the whole roster as a
-    // phantom +agents.list (~30KB) on every write and computes the size-drop
-    // alert on bytes that never hit disk. Strip both sides to what is persisted.
-    // See #146.
-    const diff = diffConfig(stripAgentsListForDisk(before), stripAgentsListForDisk(config));
+    const beforeComposed = composeAgentsIntoConfig(before);
+    if (baseConfig) {
+      const concurrent = diffPersistedConfig({
+        beforeRoot: withoutGeneratedConfigMeta(stripAgentsListForDisk(baseConfig)),
+        beforeComposed: baseConfig,
+        afterRoot: withoutGeneratedConfigMeta(stripAgentsListForDisk(before)),
+        afterComposed: beforeComposed,
+      });
+      if (concurrent.diff.changeCount > 0 || concurrent.configDiff.changeCount > 0) {
+        const result: WriteConfigResult = {
+          ...concurrent,
+          backup: null,
+          backupScope: null,
+        };
+        throw new WriteConfigFailure(
+          `concurrent_config_change: persisted state changed after site_admin read it; refusing to overwrite those changes. Retry from a fresh read. Changes since read: ${summariseWriteResult(result)}.`,
+          {
+            persisted: false,
+            liveApplied: false,
+            result,
+          },
+        );
+      }
+    }
+    const intended = diffPersistedConfig({
+      beforeRoot: stripAgentsListForDisk(before),
+      beforeComposed,
+      afterRoot: stripAgentsListForDisk(config),
+      afterComposed: config,
+    });
+    const intendedRootDiff = diffConfig(
+      withoutGeneratedConfigMeta(stripAgentsListForDisk(before)),
+      withoutGeneratedConfigMeta(stripAgentsListForDisk(config)),
+    );
+    if (intendedRootDiff.changeCount === 0 && intended.agentDiff.changeCount === 0) {
+      console.log("[site_admin] config unchanged; skipped backup and write");
+      return noWriteResult(beforeComposed);
+    }
     const backup = await backupCurrentConfig();
 
     // Persist via openclaw's writeConfigFile rather than a raw atomic write so
@@ -296,15 +392,132 @@ async function writeConfig(
     const { writeConfigFile } = await import(
       /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
     );
-    await writeConfigFile(config);
+    let writeError: unknown;
+    try {
+      await writeConfigFile(config);
+    } catch (error) {
+      writeError = error;
+    }
 
-    console.log(
-      `[site_admin] config written (${summariseConfigDiff(diff)})${backup ? ` backup=${path.basename(backup)}` : ""}`,
+    // Report the ACTUAL post-write state, not the requested candidate. In the
+    // default files-only layout, openclaw.json intentionally has no agents.list
+    // and the authoritative entries live under agents/<id>/agent.json. Reading
+    // both surfaces back is what makes an agent-only write visible in the diff,
+    // while keeping the root-file size-loss check that fixed #146.
+    let after: Record<string, any>;
+    try {
+      after = JSON.parse(await fs.readFile(configPath(), "utf-8"));
+    } catch (error) {
+      throw new WriteConfigFailure(
+        `post_write_verification_failed: could not read persisted config, so the actual diff is unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        {
+          persisted: "unknown",
+          liveApplied: writeError ? false : "unknown",
+          diffUnavailable: true,
+          backup,
+          backupScope: backup ? "openclaw.json" : null,
+        },
+      );
+    }
+    const afterComposed = composeAgentsIntoConfig(after);
+    const expectedRoot = stripAgentsListForDisk(config);
+    const actualRoot = stripAgentsListForDisk(after);
+    const rootMismatch = diffConfig(
+      withoutGeneratedConfigMeta(expectedRoot),
+      withoutGeneratedConfigMeta(actualRoot),
     );
-    return { backup, diff };
+    let unpersisted: string[];
+    if (agentFilesMode() === "off") {
+      unpersisted = unpersistedAgentIds({
+        beforeComposed,
+        expectedComposed: config,
+        actualComposed: afterComposed,
+      });
+    } else {
+      const beforeAgents = persistedAgentsById(beforeComposed);
+      const expectedAgents = persistedAgentsById(config);
+      const intendedAgentIds = new Set([
+        ...Object.keys(beforeAgents),
+        ...Object.keys(expectedAgents),
+      ]);
+      unpersisted = [...intendedAgentIds]
+        .filter((id) => diffConfig(beforeAgents[id], expectedAgents[id]).changeCount > 0)
+        .filter((id) =>
+          diffConfig(readAgentEntryFile(id), expectedAgents[id]).changeCount > 0)
+        .sort();
+    }
+    const persisted = diffPersistedConfig({
+      beforeRoot: stripAgentsListForDisk(before),
+      beforeComposed,
+      afterRoot: actualRoot,
+      afterComposed,
+    });
+    const result: WriteConfigResult = {
+      ...persisted,
+      backup,
+      backupScope: backup ? "openclaw.json" : null,
+    };
+    const failures: string[] = [];
+    if (writeError) {
+      failures.push(
+        `writeConfigFile failed after the write began: ${writeError instanceof Error ? writeError.message : String(writeError)}`,
+      );
+    }
+    if (rootMismatch.changeCount > 0) {
+      failures.push(
+        `openclaw.json did not retain the requested state (${summariseConfigDiff(rootMismatch)})`,
+      );
+    }
+    if (unpersisted.length > 0) {
+      failures.push(
+        `authoritative agent state did not retain the requested change for: ${unpersisted.join(", ")}`,
+      );
+    }
+    if (failures.length > 0) {
+      const didPersist =
+        result.diff.changeCount > 0 ||
+        result.configDiff.changeCount > 0 ||
+        result.agentDiff.changeCount > 0;
+      const failureKind = didPersist ? "partial_write" : "write_failed_without_persistence";
+      throw new WriteConfigFailure(
+        `${failureKind}: ${failures.join("; ")}. Actual persisted result: ${summariseWriteResult(result)}.`,
+        {
+          persisted: didPersist,
+          liveApplied: writeError ? false : "unknown",
+          result,
+        },
+      );
+    }
+
+    const persistedSummary = summariseWriteResult(result);
+    console.log(
+      `[site_admin] config written (${persistedSummary})${backup ? ` backup=${path.basename(backup)}` : ""}`,
+    );
+    return result;
   } finally {
     await release();
   }
+}
+
+function summariseWriteResult(result: Pick<WriteConfigResult, "diff" | "configDiff">): string {
+  if (!result.configDiff.suspiciousShrink) return summariseConfigDiff(result.diff);
+  const summary = summariseConfigDiff(
+    result.diff.suspiciousShrink
+      ? { ...result.diff, suspiciousShrink: false }
+      : result.diff,
+  );
+  return `${summary} ⚠️ openclaw.json size dropped ${result.configDiff.bytesBefore}→${result.configDiff.bytesAfter} bytes (possible data loss)`;
+}
+
+function noWriteResult(config: Record<string, any>): WriteConfigResult {
+  const root = stripAgentsListForDisk(config);
+  const persisted = diffPersistedConfig({
+    beforeRoot: root,
+    beforeComposed: config,
+    afterRoot: root,
+    afterComposed: config,
+  });
+  return { ...persisted, backup: null, backupScope: null };
 }
 
 function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | null {
@@ -381,13 +594,13 @@ function applyUpdates(agent: Record<string, any>, updates: Record<string, any>):
         target = target[parts[i]];
       }
       const leaf = parts[parts.length - 1];
-      if (target[leaf] !== value) {
+      if (!isDeepStrictEqual(target[leaf], value)) {
         target[leaf] = value;
         changed.push(key);
       }
     } else {
       // Top-level field
-      if (agent[key] !== value) {
+      if (!isDeepStrictEqual(agent[key], value)) {
         agent[key] = value;
         changed.push(key);
       }
@@ -441,10 +654,11 @@ export function applyAgentOp(
 /**
  * Apply an update_config operation to the in-memory config. Returns a result summary.
  *
- * `updated` lists only the keys this call actually wrote, and `skipped` the ones it
- * ignored. Reporting every supplied key as updated regardless of what happened let a
- * failed removal read as a success: a `{slack: null}` teardown returned `updated:
- * ["slack"]` with a zero-change diff while the key sat untouched on disk (2026-08-09).
+ * `updated` lists only keys whose values changed, `unchanged` keys already equal
+ * to the requested values, and `skipped` null/absent values this writer ignores.
+ * Reporting every supplied key as updated regardless of what happened let a failed
+ * removal read as a success: a `{slack: null}` teardown returned `updated: ["slack"]`
+ * with a zero-change diff while the key sat untouched on disk (2026-08-09).
  */
 export function applyConfigOp(
   config: Record<string, any>,
@@ -452,7 +666,7 @@ export function applyConfigOp(
   updates: Record<string, any>,
   replace = false,
 ):
-  | { ok: true; section: string; updated: string[]; skipped: string[] }
+  | { ok: true; section: string; updated: string[]; unchanged: string[]; skipped: string[] }
   | { ok: false; error: string; message: string } {
   if (!section) return { ok: false, error: "missing_param", message: "section is required" };
   if (!updates || Object.keys(updates).length === 0) {
@@ -461,8 +675,17 @@ export function applyConfigOp(
   if (section === "agents") {
     return { ok: false, error: "use_update_agent", message: "Use update_agent for agent changes, not update_config with section='agents'." };
   }
+  if (section === "meta") {
+    return {
+      ok: false,
+      error: "generated_config_metadata",
+      message:
+        "The gateway owns meta.lastTouchedAt and meta.lastTouchedVersion; they are stamped automatically on every real config write and cannot be set with site_admin.",
+    };
+  }
 
   const updated: string[] = [];
+  const unchanged: string[] = [];
   const skipped: string[] = [];
 
   const existing = config[section];
@@ -477,6 +700,10 @@ export function applyConfigOp(
         continue;
       }
       const prev = existing[key];
+      if (isDeepStrictEqual(prev, value)) {
+        unchanged.push(key);
+        continue;
+      }
       // Guard the silent footgun: assigning a PARTIAL object to a nested map
       // (env.vars, models.providers, ...) replaces it wholesale and drops every
       // key the new value omits. A {vars:{XAI_API_KEY}} update once wiped 21 of
@@ -524,7 +751,7 @@ export function applyConfigOp(
   // Every supplied value was null/absent, so the call asked for nothing this writer
   // can do -- almost always an attempted deletion. Refuse loudly instead of taking a
   // backup, writing an identical file and reporting success.
-  if (updated.length === 0) {
+  if (updated.length === 0 && unchanged.length === 0) {
     return {
       ok: false,
       error: "no_op_update",
@@ -541,7 +768,7 @@ export function applyConfigOp(
     };
   }
 
-  return { ok: true, section, updated, skipped };
+  return { ok: true, section, updated, unchanged, skipped };
 }
 
 /**
@@ -557,10 +784,11 @@ export async function updateAgentFieldsSafely(
 ): Promise<{ changed: string[]; rejected: string[] }> {
   const config = await readConfig();
   if (!config) throw new Error(`config_not_found: ${configPath()}`);
+  const baseConfig = structuredClone(config);
   const result = applyAgentOp(config, agentId, updates);
   if (!result.ok) throw new Error(`${result.error}: ${result.message}`);
   if (result.changed.length > 0) {
-    await writeConfig(config);
+    await writeConfig(config, undefined, baseConfig);
     notifyAgentsChanged({ action: "update_agent", agentId });
   }
   return { changed: result.changed, rejected: result.rejected };
@@ -578,23 +806,32 @@ export async function mutateConfigSafely(
   mutate: (config: Record<string, any>) => void,
   opts?: { confirmedDangerouslySkipValidation?: boolean },
 ): Promise<
-  | { ok: true; backup: string | null; diff: ConfigDiff }
+  | {
+      ok: true;
+      backup: string | null;
+      backupScope: "openclaw.json" | null;
+      diff: ConfigDiff;
+      configDiff: ConfigDiff;
+      agentDiff: ConfigDiff;
+    }
+  | ({ ok: false } & WriteFailurePayload)
   | { ok: false; error: string; message: string }
 > {
   const config = await readConfig();
   if (!config) {
     return { ok: false, error: "config_not_found", message: `Could not read ${configPath()}` };
   }
+  const baseConfig = structuredClone(config);
   try {
     mutate(config);
   } catch (e: any) {
     return { ok: false, error: "mutate_failed", message: e?.message ?? String(e) };
   }
   try {
-    const cw = await writeConfig(config, opts);
-    return { ok: true, backup: cw.backup, diff: cw.diff };
+    const cw = await writeConfig(config, opts, baseConfig);
+    return { ok: true, ...cw };
   } catch (e: any) {
-    return { ok: false, error: "write_failed", message: e?.message ?? String(e) };
+    return { ok: false, ...writeFailurePayload(e) };
   }
 }
 
@@ -618,8 +855,16 @@ function ok(data: any) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
 }
 
-function err(error: string, message?: string) {
-  return { content: [{ type: "text" as const, text: JSON.stringify({ error, message }) }] };
+function err(error: string, message?: string, details?: Record<string, unknown>) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify({ ...details, error, message }) }],
+  };
+}
+
+function writeErr(error: unknown) {
+  const payload = writeFailurePayload(error);
+  const { error: code, message, ...details } = payload;
+  return err(code, message, details);
 }
 
 export function createSiteAdminTool(sessionKey?: string) {
@@ -642,6 +887,7 @@ export function createSiteAdminTool(sessionKey?: string) {
 
       const config = await readConfig();
       if (!config) return err("config_not_found", `Could not read ${configPath()}`);
+      const baseConfig = structuredClone(config);
 
       switch (action) {
         case "list_agents": {
@@ -663,22 +909,37 @@ export function createSiteAdminTool(sessionKey?: string) {
           const result = applyAgentOp(config, agentId!, updates!);
           if (!result.ok) return err(result.error, result.message);
 
-          if (result.changed.length === 0 && result.rejected.length === 0) {
-            return ok({ agentId, changed: [], message: "No changes needed -- values already match." });
+          if (result.changed.length === 0) {
+            let noWrite: WriteConfigResult;
+            try {
+              noWrite = await writeConfig(config, writeOpts, baseConfig);
+            } catch (error) {
+              return writeErr(error);
+            }
+            const rejectedMessage = result.rejected.length > 0
+              ? ` Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`
+              : "";
+            return ok({
+              agentId,
+              changed: [],
+              rejected: result.rejected,
+              ...noWrite,
+              message: `No changes needed -- nothing was persisted.${rejectedMessage || " Values already match."}`,
+            });
           }
           let written: WriteConfigResult | null = null;
           if (result.changed.length > 0) {
             try {
-              written = await writeConfig(config, writeOpts);
+              written = await writeConfig(config, writeOpts, baseConfig);
             } catch (e: any) {
-              return err("write_failed", e.message);
+              return writeErr(e);
             }
             notifyAgentsChanged({ action: "update_agent", agentId });
           }
 
           const parts = [`Updated ${result.changed.length} field(s).`];
           if (result.rejected.length > 0) parts.push(`Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`);
-          if (written) parts.push(summariseConfigDiff(written.diff) + ".");
+          if (written) parts.push(summariseWriteResult(written) + ".");
           // Identity/display fields apply live (notifyAgentsChanged pushed an
           // agents.updated). Only tell the agent a restart might be needed when a
           // field that genuinely needs one (tools, skills, model, ...) changed --
@@ -695,7 +956,10 @@ export function createSiteAdminTool(sessionKey?: string) {
             changed: result.changed,
             rejected: result.rejected,
             diff: written?.diff,
+            configDiff: written?.configDiff,
+            agentDiff: written?.agentDiff,
             backup: written?.backup,
+            backupScope: written?.backupScope,
             message: parts.join(" "),
           });
         }
@@ -713,11 +977,30 @@ export function createSiteAdminTool(sessionKey?: string) {
           const result = applyConfigOp(config, section!, updates!, params.replace === true);
           if (!result.ok) return err(result.error, result.message);
 
+          if (result.updated.length === 0) {
+            let noWrite: WriteConfigResult;
+            try {
+              noWrite = await writeConfig(config, writeOpts, baseConfig);
+            } catch (error) {
+              return writeErr(error);
+            }
+            const skippedNote = result.skipped.length
+              ? ` Ignored ${result.skipped.length} null/absent value(s) (${result.skipped.join(", ")}); update_config cannot delete keys.`
+              : "";
+            return ok({
+              section,
+              updated: [],
+              unchanged: result.unchanged,
+              skipped: result.skipped,
+              ...noWrite,
+              message: `No changes needed -- '${section}' already matches the requested values.${skippedNote}`,
+            });
+          }
           let cw: WriteConfigResult;
           try {
-            cw = await writeConfig(config, writeOpts);
+            cw = await writeConfig(config, writeOpts, baseConfig);
           } catch (e: any) {
-            return err("write_failed", e.message);
+            return writeErr(e);
           }
           const skippedNote = result.skipped.length
             ? ` IGNORED ${result.skipped.length} null/absent value(s) (${result.skipped.join(", ")}) -- update_config cannot delete keys.`
@@ -725,10 +1008,14 @@ export function createSiteAdminTool(sessionKey?: string) {
           return ok({
             section,
             updated: result.updated,
+            unchanged: result.unchanged,
             skipped: result.skipped,
             diff: cw.diff,
+            configDiff: cw.configDiff,
+            agentDiff: cw.agentDiff,
             backup: cw.backup,
-            message: `Updated '${section}' config section. ${summariseConfigDiff(cw.diff)}.${skippedNote} Gateway restart may be needed for changes to take effect.`,
+            backupScope: cw.backupScope,
+            message: `Updated '${section}' config section. ${summariseWriteResult(cw)}.${skippedNote} Gateway restart may be needed for changes to take effect.`,
           });
         }
 
@@ -750,6 +1037,7 @@ export function createSiteAdminTool(sessionKey?: string) {
             }
           }
 
+          const batchBefore = structuredClone(config);
           // Apply all operations to the in-memory config before writing
           const results: Array<Record<string, any>> = [];
           for (let i = 0; i < ops.length; i++) {
@@ -765,29 +1053,92 @@ export function createSiteAdminTool(sessionKey?: string) {
               if (!result.ok) {
                 return err(result.error, `ops[${i}]: ${result.message}`);
               }
-              results.push({ action: "update_config", section: op.section, updated: result.updated, skipped: result.skipped });
+              results.push({
+                action: "update_config",
+                section: op.section,
+                updated: result.updated,
+                unchanged: result.unchanged,
+                skipped: result.skipped,
+              });
             } else {
               return err("invalid_op", `ops[${i}]: action must be "update_agent" or "update_config", got "${(op as any).action}"`);
             }
           }
 
-          // Single validated write for all operations
+          const batchIntended = diffPersistedConfig({
+            beforeRoot: stripAgentsListForDisk(batchBefore),
+            beforeComposed: batchBefore,
+            afterRoot: stripAgentsListForDisk(config),
+            afterComposed: config,
+          });
+          const batchRootDiff = diffConfig(
+            withoutGeneratedConfigMeta(stripAgentsListForDisk(batchBefore)),
+            withoutGeneratedConfigMeta(stripAgentsListForDisk(config)),
+          );
+          const netChange =
+            batchRootDiff.changeCount > 0 || batchIntended.agentDiff.changeCount > 0;
+          const changedAgent = results.some(
+            (result) => result.action === "update_agent" && result.changed.length > 0,
+          );
+          if (!netChange) {
+            let noWrite: WriteConfigResult;
+            try {
+              noWrite = await writeConfig(config, writeOpts, baseConfig);
+            } catch (error) {
+              return writeErr(error);
+            }
+            const cancelled = results.some((result) =>
+              result.action === "update_agent"
+                ? result.changed.length > 0
+                : result.updated.length > 0,
+            );
+            const rejectedCount = results.reduce(
+              (total, result) => total + (result.rejected?.length ?? 0),
+              0,
+            );
+            const noWriteResults = results.map((result) => ({
+              ...result,
+              persisted: false,
+            }));
+            const reason = cancelled
+              ? "The operations cancelled out to the original state; nothing was written."
+              : "All requested values already matched; nothing was written.";
+            const rejectedNote = rejectedCount > 0
+              ? ` ${rejectedCount} unknown field(s) were rejected; see results.`
+              : "";
+            return ok({
+              operations: results.length,
+              results: noWriteResults,
+              ...noWrite,
+              message: `No changes needed -- ${reason}${rejectedNote}`,
+            });
+          }
+
+          // Single validated write for every operation that changed state.
           let bw: WriteConfigResult;
           try {
-            bw = await writeConfig(config, writeOpts);
+            bw = await writeConfig(config, writeOpts, baseConfig);
           } catch (e: any) {
-            return err("write_failed", e.message);
+            return writeErr(e);
           }
-          if (ops.some((op) => op.action === "update_agent")) {
+          if (changedAgent) {
             notifyAgentsChanged({ action: "batch" });
           }
 
           return ok({
             operations: results.length,
-            results,
+            results: results.map((result) => ({
+              ...result,
+              persisted: result.action === "update_agent"
+                ? result.changed.length > 0
+                : result.updated.length > 0,
+            })),
             diff: bw.diff,
+            configDiff: bw.configDiff,
+            agentDiff: bw.agentDiff,
             backup: bw.backup,
-            message: `Applied ${results.length} operation(s) in a single write. ${summariseConfigDiff(bw.diff)}. Gateway restart may be needed for some changes to take effect.`,
+            backupScope: bw.backupScope,
+            message: `Applied ${results.length} operation(s) in a single write. ${summariseWriteResult(bw)}. Gateway restart may be needed for some changes to take effect.`,
           });
         }
 

@@ -102,6 +102,21 @@ describe("applyAgentOp tool-policy authority", () => {
     });
   });
 
+  it("treats equal structured fields as unchanged", () => {
+    const config = agentConfig();
+    const before = structuredClone(config);
+
+    const result = assertOk(
+      applyAgentOp(config, "main", {
+        skills: ["existing-skill"],
+        identity: undefined,
+      }),
+    );
+
+    expect(result.changed).toEqual([]);
+    expect(config).toEqual(before);
+  });
+
   it("does not advertise per-agent tool policy fields in the tool schema", () => {
     const schema = createSiteAdminTool().parameters as any;
     const updateProperties = schema.properties.updates.properties;
@@ -128,6 +143,17 @@ describe("applyConfigOp parameter guards", () => {
     const result = assertErr(applyConfigOp({ agents: { list: [] } }, "agents", { list: [] }));
     expect(result.error).toBe("use_update_agent");
   });
+
+  it("rejects gateway-generated config metadata", () => {
+    const config = { meta: { lastTouchedAt: "before" } };
+    const result = assertErr(
+      applyConfigOp(config, "meta", { lastTouchedAt: "requested" }),
+    );
+
+    expect(result.error).toBe("generated_config_metadata");
+    expect(result.message).toContain("stamped automatically");
+    expect(config).toEqual({ meta: { lastTouchedAt: "before" } });
+  });
 });
 
 describe("applyConfigOp writes", () => {
@@ -151,6 +177,31 @@ describe("applyConfigOp writes", () => {
     const result = assertOk(applyConfigOp(config, "gateway", { port: 18790 }));
     expect(result.updated).toEqual(["port"]);
     expect(config.gateway).toEqual({ port: 18790, bind: "lan" });
+  });
+
+  it("reports an equal scalar as unchanged instead of updated", () => {
+    const config: Record<string, any> = { gateway: { port: 18789, bind: "lan" } };
+    const result = assertOk(applyConfigOp(config, "gateway", { port: 18789 }));
+
+    expect(result.updated).toEqual([]);
+    expect(result.unchanged).toEqual(["port"]);
+    expect(result.skipped).toEqual([]);
+    expect(config.gateway).toEqual({ port: 18789, bind: "lan" });
+  });
+
+  it("reports an equal structured value as unchanged instead of updated", () => {
+    const config: Record<string, any> = {
+      tools: { deny: ["existing"], nested: { enabled: true } },
+    };
+    const result = assertOk(
+      applyConfigOp(config, "tools", {
+        deny: ["existing"],
+        nested: { enabled: true },
+      }),
+    );
+
+    expect(result.updated).toEqual([]);
+    expect(result.unchanged).toEqual(["deny", "nested"]);
   });
 
   it("creates a section that does not exist yet", () => {
@@ -277,7 +328,8 @@ describe("applyConfigOp would_drop_keys guard", () => {
     const result = assertOk(
       applyConfigOp(config, "channels", { whatsapp: { enabled: true } }, true),
     );
-    expect(result.updated).toEqual(["whatsapp"]);
+    expect(result.updated).toEqual([]);
+    expect(result.unchanged).toEqual(["whatsapp"]);
     expect(config.channels.slack).toEqual({ enabled: true, mode: "socket" });
     expect(Object.keys(config.channels).sort()).toEqual(["slack", "whatsapp"]);
   });
