@@ -164,7 +164,7 @@ describe("createOpenClawCodingTools", () => {
     expect(browser.description).toMatch(/profile="user"/i);
   });
   it("keeps browser tool schema properties after normalization", () => {
-    const browser = defaultTools.find((tool) => tool.name === "browser");
+    const browser = defaultTools.find((tool) => tool.name === "oc_browser");
     expect(browser).toBeDefined();
     const parameters = browser?.parameters as {
       anyOf?: unknown[];
@@ -193,7 +193,7 @@ describe("createOpenClawCodingTools", () => {
     expect(parameters.required ?? []).not.toContain("raw");
   });
   it("flattens anyOf-of-literals to enum for provider compatibility", () => {
-    const browser = defaultTools.find((tool) => tool.name === "browser");
+    const browser = defaultTools.find((tool) => tool.name === "oc_browser");
     expect(browser).toBeDefined();
 
     const parameters = browser?.parameters as {
