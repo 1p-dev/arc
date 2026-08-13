@@ -312,7 +312,10 @@ describe("Agent-specific tool filtering", () => {
     });
 
     const toolNames = tools.map((t) => t.name);
-    expect(toolNames).toEqual(["session_status"]);
+    // The minimal profile gained timer, teammate and summarise_file, and
+    // session_status registers as oc_session_status under the oc_ rename. The
+    // policy layer itself resolves canonical config names correctly.
+    expect(toolNames).toEqual(["timer", "teammate", "oc_session_status", "summarise_file"]);
   });
 
   it("should allow different tool policies for different agents", () => {
