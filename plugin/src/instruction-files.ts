@@ -15,6 +15,7 @@
  * from the state dir, a project name, a Workspace pointer or UI state.
  */
 
+import * as fs from "fs/promises";
 import * as nodePath from "path";
 import {
   AGENT_INSTRUCTIONS_FILENAME,
@@ -26,7 +27,6 @@ import {
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
 } from "./projects.js";
-import { readFileCached } from "./file-cache.js";
 
 /**
  * Render ceiling per scope. Writes through the gateway service are already
@@ -68,9 +68,26 @@ function truncateForPrompt(fileName: string, content: string): {
   };
 }
 
+/**
+ * Read one instruction file fresh on every turn, deliberately bypassing the
+ * shared prompt file cache.
+ *
+ * These three files are the operator's standing instructions, so a stale read
+ * silently drops a rule they just wrote. They are also written from outside any
+ * cache-invalidation path -- an agent's own `edit`/`write`, an SSH session, a
+ * restore -- so no flush-on-write hook could cover every writer, and a
+ * stat-validated cache still has a narrow hole when two writes land in the same
+ * timestamp tick at the same byte length. Three small reads per prompt build is
+ * a rounding error next to the skill and bootstrap reads that surround it, so
+ * correctness wins outright here.
+ */
 async function readScope(filePath: string, fileName: string): Promise<string | null> {
-  // Stat-validated cache: an edit is visible on the very next turn.
-  const raw = await readFileCached(filePath);
+  let raw: string | null;
+  try {
+    raw = await fs.readFile(filePath, "utf-8");
+  } catch {
+    return null;
+  }
   const trimmed = raw?.trim();
   if (!trimmed || !hasMeaningfulInstructionContent(fileName, trimmed)) return null;
   return trimmed;
@@ -105,28 +122,20 @@ export async function buildPersistentInstructionsSection(params: {
   workspaceDir: string;
   includeAgentScope: boolean;
 }): Promise<PersistentInstructionsResult> {
-  const blocks: string[] = [];
-  const scopes: InstructionScopeRender[] = [];
-
-  const push = (scope: InstructionScopeRender, content: string | null) => {
-    const { block, render } = renderScope(scope, content);
-    blocks.push(block);
-    scopes.push(render);
-  };
+  // Resolve every scope first, then read them in one concurrent batch. The
+  // three reads are independent, so serialising them would add two avoidable
+  // round-trips to the hot prompt-build path.
+  const specs: InstructionScopeRender[] = [];
 
   try {
-    const sitePath = resolveAllAgentsFilePath();
-    push(
-      {
-        fileName: ALL_AGENTS_FILENAME,
-        heading: `${ALL_AGENTS_FILENAME} — Site-wide instructions`,
-        scopeNote: "Applies to every agent on this Easy site.",
-        filePath: sitePath,
-        present: false,
-        truncated: false,
-      },
-      await readScope(sitePath, ALL_AGENTS_FILENAME),
-    );
+    specs.push({
+      fileName: ALL_AGENTS_FILENAME,
+      heading: `${ALL_AGENTS_FILENAME} — Site-wide instructions`,
+      scopeNote: "Applies to every agent on this Easy site.",
+      filePath: resolveAllAgentsFilePath(),
+      present: false,
+      truncated: false,
+    });
   } catch (err) {
     console.warn(`[instructions] site scope unavailable: ${(err as Error).message}`);
   }
@@ -134,19 +143,16 @@ export async function buildPersistentInstructionsSection(params: {
   if (params.sessionKey) {
     try {
       const projectId = getSessionProjectId(params.sessionKey);
-      const projectPath = resolveProjectAgentsFilePath(projectId);
+      const filePath = resolveProjectAgentsFilePath(projectId);
       const projectName = getProject(projectId)?.name ?? projectId;
-      push(
-        {
-          fileName: PROJECT_AGENTS_FILENAME,
-          heading: `${PROJECT_AGENTS_FILENAME} — Project instructions`,
-          scopeNote: `Applies to every agent and chat in the project "${projectName}".`,
-          filePath: projectPath,
-          present: false,
-          truncated: false,
-        },
-        await readScope(projectPath, PROJECT_AGENTS_FILENAME),
-      );
+      specs.push({
+        fileName: PROJECT_AGENTS_FILENAME,
+        heading: `${PROJECT_AGENTS_FILENAME} — Project instructions`,
+        scopeNote: `Applies to every agent and chat in the project "${projectName}".`,
+        filePath,
+        present: false,
+        truncated: false,
+      });
     } catch (err) {
       // Fail closed to site-only rather than leaking another Project's file.
       console.warn(`[instructions] project scope unavailable: ${(err as Error).message}`);
@@ -154,19 +160,23 @@ export async function buildPersistentInstructionsSection(params: {
   }
 
   if (params.includeAgentScope && params.workspaceDir) {
-    const agentPath = nodePath.join(params.workspaceDir, AGENT_INSTRUCTIONS_FILENAME);
-    push(
-      {
-        fileName: AGENT_INSTRUCTIONS_FILENAME,
-        heading: `${AGENT_INSTRUCTIONS_FILENAME} — Agent instructions`,
-        scopeNote: "Applies to you alone.",
-        filePath: agentPath,
-        present: false,
-        truncated: false,
-      },
-      await readScope(agentPath, AGENT_INSTRUCTIONS_FILENAME),
-    );
+    specs.push({
+      fileName: AGENT_INSTRUCTIONS_FILENAME,
+      heading: `${AGENT_INSTRUCTIONS_FILENAME} — Agent instructions`,
+      scopeNote: "Applies to you alone.",
+      filePath: nodePath.join(params.workspaceDir, AGENT_INSTRUCTIONS_FILENAME),
+      present: false,
+      truncated: false,
+    });
   }
 
-  return { text: blocks.join("\n\n"), scopes };
+  const contents = await Promise.all(
+    specs.map((spec) => readScope(spec.filePath, spec.fileName)),
+  );
+  const rendered = specs.map((spec, index) => renderScope(spec, contents[index] ?? null));
+
+  return {
+    text: rendered.map((entry) => entry.block).join("\n\n"),
+    scopes: rendered.map((entry) => entry.render),
+  };
 }

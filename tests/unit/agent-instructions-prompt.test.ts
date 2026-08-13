@@ -418,7 +418,7 @@ describe("project resolution", () => {
   });
 });
 
-describe("caching", () => {
+describe("freshness", () => {
   it("shows an edit on the very next turn", async () => {
     state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
     writeSiteFile("Original site rule.");
@@ -426,15 +426,58 @@ describe("caching", () => {
     const first = await buildFor("main", "agent:main:aa:1");
     expect(first).toContain("Original site rule.");
 
-    // Bump mtime past the cached stat: a same-second rewrite of the same length
-    // is exactly the case a naive cache would miss.
-    const sitePath = writeSiteFile("Replaced site rule!!");
-    const future = new Date(Date.now() + 2_000);
-    fs.utimesSync(sitePath, future, future);
+    writeSiteFile("Replaced site rule!!");
 
     const second = await buildFor("main", "agent:main:aa:1");
     expect(second).toContain("Replaced site rule!!");
     expect(second).not.toContain("Original site rule.");
+  });
+
+  it("shows a rewrite that keeps the same size and timestamp", async () => {
+    // The exact case a stat-validated cache misses: identical byte length and
+    // an mtime forced back to the previous value. These files are read fresh
+    // every turn precisely so an operator edit can never be swallowed here.
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    const sitePath = writeSiteFile("Rule AAAA");
+    const original = fs.statSync(sitePath);
+
+    expect(await buildFor("main", "agent:main:aa:1")).toContain("Rule AAAA");
+
+    writeSiteFile("Rule BBBB");
+    fs.utimesSync(sitePath, original.atime, original.mtime);
+    const rewritten = fs.statSync(sitePath);
+    expect(rewritten.size).toBe(original.size);
+    // utimes stores microsecond precision, so compare at the millisecond
+    // granularity a stat-validated cache would key on.
+    expect(Math.floor(rewritten.mtimeMs)).toBe(Math.floor(original.mtimeMs));
+
+    const second = await buildFor("main", "agent:main:aa:1");
+    expect(second).toContain("Rule BBBB");
+    expect(second).not.toContain("Rule AAAA");
+  });
+
+  it("picks up a file created after an earlier turn saw it missing", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+
+    const first = await buildFor("main", "agent:main:aa:1");
+    expect(first).toContain("not created yet");
+
+    writeSiteFile("Written after the first turn.");
+
+    const second = await buildFor("main", "agent:main:aa:1");
+    expect(second).toContain("Written after the first turn.");
+  });
+
+  it("drops back to the missing-file line when the file is deleted", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    const sitePath = writeSiteFile("Temporary rule.");
+    expect(await buildFor("main", "agent:main:aa:1")).toContain("Temporary rule.");
+
+    fs.rmSync(sitePath);
+
+    const second = await buildFor("main", "agent:main:aa:1");
+    expect(second).not.toContain("Temporary rule.");
+    expect(second).toContain("not created yet");
   });
 });
 
