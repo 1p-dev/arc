@@ -27,7 +27,9 @@ describe("subscribeEmbeddedPiSession", () => {
   async function expectReasoningAndAnswerCalls(onBlockReply: ReturnType<typeof vi.fn>) {
     await flushBlockReplies();
     expect(onBlockReply).toHaveBeenCalledTimes(2);
+    await flushBlockReplies();
     expect(onBlockReply.mock.calls[0][0].text).toBe("Reasoning:\n_Because it helps_");
+    await flushBlockReplies();
     expect(onBlockReply.mock.calls[1][0].text).toBe("Final answer");
   }
 

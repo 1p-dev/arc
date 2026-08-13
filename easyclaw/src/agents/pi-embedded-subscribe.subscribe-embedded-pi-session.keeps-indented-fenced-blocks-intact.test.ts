@@ -43,6 +43,7 @@ describe("subscribeEmbeddedPiSession", () => {
 
     emitAssistantTextDeltaAndEnd({ emit, text });
 
+    await flushBlockReplies();
     const payloadTexts = extractTextPayloads(onBlockReply.mock.calls);
     expect(payloadTexts.length).toBeGreaterThan(0);
     const combined = payloadTexts.join(" ").replace(/\s+/g, " ").trim();

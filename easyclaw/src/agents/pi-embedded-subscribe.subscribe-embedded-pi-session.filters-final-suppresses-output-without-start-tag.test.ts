@@ -119,6 +119,7 @@ describe("subscribeEmbeddedPiSession", () => {
     await flushBlockReplies();
 
     expect(onBlockReply).toHaveBeenCalled();
+    await flushBlockReplies();
     const payload = onBlockReply.mock.calls[0][0];
     expect(payload.text).toBe("Hello block");
   });

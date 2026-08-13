@@ -189,6 +189,7 @@ describe("subscribeEmbeddedPiSession", () => {
       // Block replies emit on a microtask; flush before asserting.
       await new Promise((resolve) => setTimeout(resolve, 0));
 
+      await flushBlockReplies();
       const payloadTexts = onBlockReply.mock.calls
         .map((call) => call[0]?.text)
         .filter((value): value is string => typeof value === "string");

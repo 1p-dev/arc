@@ -46,6 +46,7 @@ describe("subscribeEmbeddedPiSession reply tags", () => {
     await flushBlockReplies();
 
     expect(onBlockReply).toHaveBeenCalledTimes(1);
+    await flushBlockReplies();
     const payload = onBlockReply.mock.calls[0]?.[0];
     expect(payload?.text).toBe("Hello");
     expect(payload?.replyToCurrent).toBe(true);
