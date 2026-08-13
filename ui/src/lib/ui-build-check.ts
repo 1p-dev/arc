@@ -36,27 +36,44 @@ export function uiBuildKnownStale(): boolean {
 }
 
 /**
- * Asks the gateway which UI build it is currently serving and compares it to
- * the build this tab loaded. Resolves false on any doubt (dev server, fetch
- * failure, non-HTML response) so callers never offer a pointless reload.
+ * The three honest outcomes of the probe.
+ *
+ * `unknown` exists because the probe used to collapse "I could not tell" into
+ * "fresh". That answer is wrong in exactly the situation it matters: a gateway
+ * busy enough to time out a 5s request for `/` is also a gateway that has just
+ * been rolled, so the tab most likely IS stale and the operator was told
+ * nothing. Callers must treat `unknown` as doubt, not as an all-clear.
  */
-export async function checkUiBuildStale(): Promise<boolean> {
-  if (knownStale) return true;
-  if (bootAssetRefs.length === 0) return false;
+export type UiBuildStatus = "stale" | "fresh" | "unknown";
+
+/**
+ * Asks the gateway which UI build it is currently serving and compares it to
+ * the build this tab loaded.
+ *
+ * `fresh` is reported only when the comparison actually succeeded, or when the
+ * check is inert (a dev server has no hashed assets to compare). Every other
+ * dead end -- fetch failure, timeout, non-OK status, non-HTML body, an HTML
+ * body with no asset refs -- is `unknown`.
+ */
+export async function probeUiBuild(): Promise<UiBuildStatus> {
+  if (knownStale) return "stale";
+  // Dev server: nothing hashed to compare, so this is a settled "no reload to
+  // offer" rather than a failed probe.
+  if (bootAssetRefs.length === 0) return "fresh";
   try {
     const res = await fetch("/", {
       cache: "no-store",
       signal: AbortSignal.timeout(5_000),
     });
-    if (!res.ok) return false;
-    if (!(res.headers.get("content-type") ?? "").includes("text/html")) return false;
+    if (!res.ok) return "unknown";
+    if (!(res.headers.get("content-type") ?? "").includes("text/html")) return "unknown";
     const served = collectAssetRefs(
       new DOMParser().parseFromString(await res.text(), "text/html"),
     );
-    if (served.length === 0) return false;
+    if (served.length === 0) return "unknown";
     knownStale = served.join("\n") !== bootAssetRefs.join("\n");
-    return knownStale;
+    return knownStale ? "stale" : "fresh";
   } catch {
-    return false;
+    return "unknown";
   }
 }

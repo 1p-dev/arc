@@ -56,47 +56,72 @@ describe("ui-build-check", () => {
   it("is inert when the page has no hashed assets (dev server)", async () => {
     setBootHead(`<script type="module" src="/src/main.tsx"></script>`);
     const fetchMock = stubFetchHtml(NEW_BUILD_HTML);
-    const { checkUiBuildStale } = await importModule();
-    await expect(checkUiBuildStale()).resolves.toBe(false);
+    const { probeUiBuild } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("fresh");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("reports fresh when the served build matches the loaded one", async () => {
     setBootHead(BOOT_HEAD);
     stubFetchHtml(SAME_BUILD_HTML);
-    const { checkUiBuildStale, uiBuildKnownStale } = await importModule();
-    await expect(checkUiBuildStale()).resolves.toBe(false);
+    const { probeUiBuild, uiBuildKnownStale } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("fresh");
     expect(uiBuildKnownStale()).toBe(false);
   });
 
   it("ignores serve-time branding rewrites on the same build", async () => {
     setBootHead(BOOT_HEAD);
     stubFetchHtml(REBRANDED_SAME_BUILD_HTML);
-    const { checkUiBuildStale } = await importModule();
-    await expect(checkUiBuildStale()).resolves.toBe(false);
+    const { probeUiBuild } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("fresh");
   });
 
   it("reports stale when the served assets changed, and stays stale", async () => {
     setBootHead(BOOT_HEAD);
     const fetchMock = stubFetchHtml(NEW_BUILD_HTML);
-    const { checkUiBuildStale, uiBuildKnownStale } = await importModule();
-    await expect(checkUiBuildStale()).resolves.toBe(true);
+    const { probeUiBuild, uiBuildKnownStale } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("stale");
     expect(uiBuildKnownStale()).toBe(true);
     // Sticky: no re-probe once stale is known.
-    await expect(checkUiBuildStale()).resolves.toBe(true);
+    await expect(probeUiBuild()).resolves.toBe("stale");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("treats a fetch failure as fresh", async () => {
+  // The regression this module exists to prevent: a saturated gateway times out
+  // the probe, and the tab used to read that as "fresh" and say nothing while
+  // running a stale bundle.
+  it("reports unknown when the probe times out, never fresh", async () => {
+    setBootHead(BOOT_HEAD);
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new DOMException("The operation was aborted.", "TimeoutError");
+    }));
+    const { probeUiBuild, uiBuildKnownStale } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("unknown");
+    // Not sticky: the next reconnect must probe again rather than latch doubt.
+    expect(uiBuildKnownStale()).toBe(false);
+  });
+
+  it("reports unknown on a fetch failure", async () => {
     setBootHead(BOOT_HEAD);
     vi.stubGlobal("fetch", vi.fn(async () => {
       throw new Error("network down");
     }));
-    const { checkUiBuildStale } = await importModule();
-    await expect(checkUiBuildStale()).resolves.toBe(false);
+    const { probeUiBuild } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("unknown");
   });
 
-  it("treats a non-HTML response as fresh", async () => {
+  it("reports unknown on a non-OK response", async () => {
+    setBootHead(BOOT_HEAD);
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: false,
+      headers: { get: () => "text/html" },
+      text: async () => "<html></html>",
+    })));
+    const { probeUiBuild } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("unknown");
+  });
+
+  it("reports unknown on a non-HTML response", async () => {
     setBootHead(BOOT_HEAD);
     const fetchMock = vi.fn(async () => ({
       ok: true,
@@ -104,7 +129,14 @@ describe("ui-build-check", () => {
       text: async () => "{}",
     }));
     vi.stubGlobal("fetch", fetchMock);
-    const { checkUiBuildStale } = await importModule();
-    await expect(checkUiBuildStale()).resolves.toBe(false);
+    const { probeUiBuild } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("unknown");
+  });
+
+  it("reports unknown when the served HTML carries no asset refs", async () => {
+    setBootHead(BOOT_HEAD);
+    stubFetchHtml("<!doctype html><html><head></head><body></body></html>");
+    const { probeUiBuild } = await importModule();
+    await expect(probeUiBuild()).resolves.toBe("unknown");
   });
 });

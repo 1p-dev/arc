@@ -7,7 +7,7 @@ import { createEasyAuthApi } from "./easyAuthApi";
 import { markModelCatalogChanged } from "./modelCatalogRevision";
 import { refreshProvidersAfterConfigChange } from "./providerChanges";
 import { agentsMonitor } from "../monitors/instances";
-import { checkUiBuildStale, uiBuildKnownStale } from "../lib/ui-build-check";
+import { probeUiBuild, uiBuildKnownStale, type UiBuildStatus } from "../lib/ui-build-check";
 
 declare global {
   interface Window {
@@ -134,11 +134,18 @@ function hardReload(): void {
 // `restartConfirmed` picks the copy: a bootedAtMs-verified restart says
 // "restarted"; the no-marker fallback stays deliberately vague. A stale bundle
 // says so plainly and puts the reload on its action button.
+//
+// An `unknown` build status keeps the vague copy -- we have not earned the
+// right to announce a new version -- but still carries the Reload action. A
+// probe only fails when the gateway is unreachable or overloaded, which is
+// precisely when a roll is likely and when the operator most needs a way out;
+// staying silent there is what left a stale tab wedged on 2026-08-13.
 function showGatewayReconnectedToast(
   reconnectedAt: string,
-  uiStale: boolean,
+  uiBuild: UiBuildStatus,
   restartConfirmed: boolean,
 ): void {
+  const uiStale = uiBuild === "stale";
   const title = uiStale
     ? "A newer version is ready"
     : restartConfirmed
@@ -156,7 +163,7 @@ function showGatewayReconnectedToast(
     dismissible: true,
     closeButton: true,
     description,
-    ...(uiStale || restartConfirmed
+    ...(uiStale || uiBuild === "unknown" || restartConfirmed
       ? {
           action: {
             label: "Reload",
@@ -191,16 +198,30 @@ gatewayClient.onStatus((status) => {
       const reconnectedAt = nowLocalTime();
       const epoch = ++reconnectEpoch;
       if (restartConfirmed || markerMissing) {
-        showGatewayReconnectedToast(reconnectedAt, uiBuildKnownStale(), restartConfirmed);
+        // Not probed yet this episode, so the honest status is "unknown"
+        // unless a previous probe already settled it.
+        showGatewayReconnectedToast(
+          reconnectedAt,
+          uiBuildKnownStale() ? "stale" : "unknown",
+          restartConfirmed,
+        );
       }
       // Re-check the served UI build even when the boot marker says "same
       // process" (belt and braces -- a stale bundle must always offer the
       // reload). If it differs from the loaded bundle, redraw the toast with
       // the newer-version copy and its Reload action (same id, replaces in
       // place). Offered, never taken: nothing here reloads on its own.
-      void checkUiBuildStale().then((stale) => {
-        if (stale && epoch === reconnectEpoch) {
-          showGatewayReconnectedToast(reconnectedAt, true, restartConfirmed);
+      void probeUiBuild().then((status) => {
+        if (epoch !== reconnectEpoch) return;
+        if (status === "stale") {
+          showGatewayReconnectedToast(reconnectedAt, "stale", restartConfirmed);
+          return;
+        }
+        // Settle the copy of a toast that is already on screen. An
+        // inconclusive probe on a same-process reconnect must not invent one:
+        // that would nag on every flaky-connection blip.
+        if (restartConfirmed || markerMissing) {
+          showGatewayReconnectedToast(reconnectedAt, status, restartConfirmed);
         }
       });
     }
