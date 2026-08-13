@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  flushBlockReplies,
   createParagraphChunkedBlockReplyHarness,
   emitAssistantTextDeltaAndEnd,
   extractTextPayloads,
 } from "./pi-embedded-subscribe.e2e-harness.js";
 
 describe("subscribeEmbeddedPiSession", () => {
-  it("keeps indented fenced blocks intact", () => {
+  it("keeps indented fenced blocks intact", async () => {
     const onBlockReply = vi.fn();
     const { emit } = createParagraphChunkedBlockReplyHarness({
       onBlockReply,
@@ -20,10 +21,15 @@ describe("subscribeEmbeddedPiSession", () => {
 
     emitAssistantTextDeltaAndEnd({ emit, text });
 
+    await flushBlockReplies();
+
+    await flushBlockReplies();
+
     expect(onBlockReply).toHaveBeenCalledTimes(3);
+    await flushBlockReplies();
     expect(onBlockReply.mock.calls[1][0].text).toBe("  ```js\n  const x = 1;\n  ```");
   });
-  it("accepts longer fence markers for close", () => {
+  it("accepts longer fence markers for close", async () => {
     const onBlockReply = vi.fn();
     const { emit } = createParagraphChunkedBlockReplyHarness({
       onBlockReply,

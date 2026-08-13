@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  flushBlockReplies,
   createStubSessionHarness,
   emitAssistantTextDelta,
 } from "./pi-embedded-subscribe.e2e-harness.js";
 import { subscribeEmbeddedPiSession } from "./pi-embedded-subscribe.js";
 
 describe("subscribeEmbeddedPiSession", () => {
-  it("calls onBlockReplyFlush before tool_execution_start to preserve message boundaries", () => {
+  it("calls onBlockReplyFlush before tool_execution_start to preserve message boundaries", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onBlockReplyFlush = vi.fn();
@@ -28,6 +29,10 @@ describe("subscribeEmbeddedPiSession", () => {
 
     emitAssistantTextDelta({ emit, delta: "First message before tool." });
 
+    await flushBlockReplies();
+
+    await flushBlockReplies();
+
     expect(onBlockReplyFlush).not.toHaveBeenCalled();
 
     // Tool execution starts - should trigger flush
@@ -37,6 +42,8 @@ describe("subscribeEmbeddedPiSession", () => {
       toolCallId: "tool-flush-1",
       args: { command: "echo hello" },
     });
+
+    await flushBlockReplies();
 
     expect(onBlockReplyFlush).toHaveBeenCalledTimes(1);
 
@@ -48,9 +55,11 @@ describe("subscribeEmbeddedPiSession", () => {
       args: { path: "/tmp/test.txt" },
     });
 
+    await flushBlockReplies();
+
     expect(onBlockReplyFlush).toHaveBeenCalledTimes(2);
   });
-  it("flushes buffered block chunks before tool execution", () => {
+  it("flushes buffered block chunks before tool execution", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onBlockReply = vi.fn();
@@ -72,6 +81,8 @@ describe("subscribeEmbeddedPiSession", () => {
 
     emitAssistantTextDelta({ emit, delta: "Short chunk." });
 
+    await flushBlockReplies();
+
     expect(onBlockReply).not.toHaveBeenCalled();
 
     emit({
@@ -81,9 +92,14 @@ describe("subscribeEmbeddedPiSession", () => {
       args: { command: "echo flush" },
     });
 
+    await flushBlockReplies();
+
     expect(onBlockReply).toHaveBeenCalledTimes(1);
+    await flushBlockReplies();
     expect(onBlockReply.mock.calls[0]?.[0]?.text).toBe("Short chunk.");
+    await flushBlockReplies();
     expect(onBlockReplyFlush).toHaveBeenCalledTimes(1);
+    await flushBlockReplies();
     expect(onBlockReply.mock.invocationCallOrder[0]).toBeLessThan(
       onBlockReplyFlush.mock.invocationCallOrder[0],
     );

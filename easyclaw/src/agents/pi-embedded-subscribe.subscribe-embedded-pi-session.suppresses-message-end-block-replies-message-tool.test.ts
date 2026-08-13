@@ -1,6 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import {
+  flushBlockReplies,
   createStubSessionHarness,
   emitAssistantTextDelta,
   emitAssistantTextEnd,
@@ -75,6 +76,8 @@ describe("subscribeEmbeddedPiSession", () => {
     emitAssistantMessageEnd(emit, messageText);
     await Promise.resolve();
 
+    await flushBlockReplies();
+
     expect(onBlockReply).not.toHaveBeenCalled();
   });
   it("does not suppress message_end replies when message tool reports error", async () => {
@@ -90,6 +93,8 @@ describe("subscribeEmbeddedPiSession", () => {
     emitAssistantMessageEnd(emit, messageText);
     await Promise.resolve();
 
+    await flushBlockReplies();
+
     expect(onBlockReply).toHaveBeenCalledTimes(1);
   });
 
@@ -101,6 +106,8 @@ describe("subscribeEmbeddedPiSession", () => {
       model: "delivery-mirror",
     });
     await Promise.resolve();
+
+    await flushBlockReplies();
 
     expect(onBlockReply).not.toHaveBeenCalled();
   });
@@ -114,6 +121,8 @@ describe("subscribeEmbeddedPiSession", () => {
     });
     await Promise.resolve();
 
+    await flushBlockReplies();
+
     expect(onBlockReply).not.toHaveBeenCalled();
   });
 
@@ -121,11 +130,13 @@ describe("subscribeEmbeddedPiSession", () => {
     const { emit, onBlockReply } = createBlockReplyHarness("text_end");
     emitAssistantTextEndBlock(emit, "OK");
     await Promise.resolve();
+    await flushBlockReplies();
     expect(onBlockReply).toHaveBeenCalledTimes(1);
 
     // New assistant message with identical output should still emit.
     emitAssistantTextEndBlock(emit, "OK");
     await Promise.resolve();
+    await flushBlockReplies();
     expect(onBlockReply).toHaveBeenCalledTimes(2);
   });
 });

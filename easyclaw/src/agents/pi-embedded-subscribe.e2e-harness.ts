@@ -228,3 +228,17 @@ export function expectSingleAgentEventText(calls: Array<unknown[]>, text: string
   expect(payloads[0]?.text).toBe(text);
   expect(payloads[0]?.delta).toBe(text);
 }
+
+/**
+ * Let the block-reply callbacks run.
+ *
+ * onBlockReply is invoked from a promise chain in handleMessageUpdate, so it
+ * lands a microtask after the event that triggered it. A test that emits and
+ * asserts synchronously sees zero calls even though the subscription is
+ * behaving correctly. Await this between emitting and asserting.
+ */
+export async function flushBlockReplies(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}

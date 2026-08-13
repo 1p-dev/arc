@@ -1,6 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import {
+  flushBlockReplies,
   createStubSessionHarness,
   createTextEndBlockReplyHarness,
   emitAssistantTextDelta,
@@ -9,7 +10,7 @@ import {
 import { subscribeEmbeddedPiSession } from "./pi-embedded-subscribe.js";
 
 describe("subscribeEmbeddedPiSession", () => {
-  it("does not emit duplicate block replies when text_end repeats", () => {
+  it("does not emit duplicate block replies when text_end repeats", async () => {
     const onBlockReply = vi.fn();
     const { emit, subscription } = createTextEndBlockReplyHarness({ onBlockReply });
 
@@ -17,10 +18,14 @@ describe("subscribeEmbeddedPiSession", () => {
     emitAssistantTextEnd({ emit });
     emitAssistantTextEnd({ emit });
 
+    await flushBlockReplies();
+
+    await flushBlockReplies();
+
     expect(onBlockReply).toHaveBeenCalledTimes(1);
     expect(subscription.assistantTexts).toEqual(["Hello block"]);
   });
-  it("does not duplicate assistantTexts when message_end repeats", () => {
+  it("does not duplicate assistantTexts when message_end repeats", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const subscription = subscribeEmbeddedPiSession({
@@ -38,7 +43,7 @@ describe("subscribeEmbeddedPiSession", () => {
 
     expect(subscription.assistantTexts).toEqual(["Hello world"]);
   });
-  it("does not duplicate assistantTexts when message_end repeats with trailing whitespace changes", () => {
+  it("does not duplicate assistantTexts when message_end repeats with trailing whitespace changes", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const subscription = subscribeEmbeddedPiSession({
@@ -61,7 +66,7 @@ describe("subscribeEmbeddedPiSession", () => {
 
     expect(subscription.assistantTexts).toEqual(["Hello world"]);
   });
-  it("does not duplicate assistantTexts when message_end repeats with reasoning blocks", () => {
+  it("does not duplicate assistantTexts when message_end repeats with reasoning blocks", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const subscription = subscribeEmbeddedPiSession({
@@ -83,7 +88,7 @@ describe("subscribeEmbeddedPiSession", () => {
 
     expect(subscription.assistantTexts).toEqual(["Hello world"]);
   });
-  it("populates assistantTexts for non-streaming models with chunking enabled", () => {
+  it("populates assistantTexts for non-streaming models with chunking enabled", async () => {
     // Non-streaming models (e.g. zai/glm-4.7): no text_delta events; message_end
     // must still populate assistantTexts so providers can deliver a final reply.
     const { session, emit } = createStubSessionHarness();

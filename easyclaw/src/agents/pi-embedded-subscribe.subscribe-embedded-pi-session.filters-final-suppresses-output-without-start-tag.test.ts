@@ -1,6 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import {
+  flushBlockReplies,
   createStubSessionHarness,
   emitAssistantTextDelta,
   emitMessageStartAndEndForAssistantText,
@@ -9,7 +10,7 @@ import {
 import { subscribeEmbeddedPiSession } from "./pi-embedded-subscribe.js";
 
 describe("subscribeEmbeddedPiSession", () => {
-  it("filters to <final> and suppresses output without a start tag", () => {
+  it("filters to <final> and suppresses output without a start tag", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onPartialReply = vi.fn();
@@ -37,7 +38,7 @@ describe("subscribeEmbeddedPiSession", () => {
 
     expect(onPartialReply).not.toHaveBeenCalled();
   });
-  it("suppresses agent events on message_end without <final> tags when enforced", () => {
+  it("suppresses agent events on message_end without <final> tags when enforced", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onAgentEvent = vi.fn();
@@ -54,7 +55,7 @@ describe("subscribeEmbeddedPiSession", () => {
     const payloads = extractAgentEventPayloads(onAgentEvent.mock.calls);
     expect(payloads).toHaveLength(0);
   });
-  it("emits via streaming when <final> tags are present and enforcement is on", () => {
+  it("emits via streaming when <final> tags are present and enforcement is on", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onPartialReply = vi.fn();
@@ -78,7 +79,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(onPartialReply).toHaveBeenCalled();
     expect(onPartialReply.mock.calls[0][0].text).toBe("Hello world");
   });
-  it("does not require <final> when enforcement is off", () => {
+  it("does not require <final> when enforcement is off", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onPartialReply = vi.fn();
@@ -94,7 +95,7 @@ describe("subscribeEmbeddedPiSession", () => {
     const payload = onPartialReply.mock.calls[0][0];
     expect(payload.text).toBe("Hello world");
   });
-  it("emits block replies on message_end", () => {
+  it("emits block replies on message_end", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onBlockReply = vi.fn();
@@ -112,6 +113,10 @@ describe("subscribeEmbeddedPiSession", () => {
     } as AssistantMessage;
 
     emit({ type: "message_end", message: assistantMessage });
+
+    await flushBlockReplies();
+
+    await flushBlockReplies();
 
     expect(onBlockReply).toHaveBeenCalled();
     const payload = onBlockReply.mock.calls[0][0];

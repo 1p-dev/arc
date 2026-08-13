@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  flushBlockReplies,
   createTextEndBlockReplyHarness,
   emitAssistantTextDelta,
   emitAssistantTextEnd,
@@ -45,6 +46,10 @@ describe("subscribeEmbeddedPiSession", () => {
 
     emitDelta(delta);
     emitTextEnd(content);
+
+    await flushBlockReplies();
+
+    await flushBlockReplies();
 
     expect(onBlockReply).toHaveBeenCalledTimes(1);
     expect(subscription.assistantTexts).toEqual([expected]);

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  flushBlockReplies,
   createReasoningFinalAnswerMessage,
   createStubSessionHarness,
   emitAssistantTextDelta,
@@ -8,7 +9,7 @@ import {
 import { subscribeEmbeddedPiSession } from "./pi-embedded-subscribe.js";
 
 describe("subscribeEmbeddedPiSession", () => {
-  it("keeps assistantTexts to the final answer when block replies are disabled", () => {
+  it("keeps assistantTexts to the final answer when block replies are disabled", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const subscription = subscribeEmbeddedPiSession({
@@ -28,7 +29,7 @@ describe("subscribeEmbeddedPiSession", () => {
 
     expect(subscription.assistantTexts).toEqual(["Final answer"]);
   });
-  it("suppresses partial replies when reasoning is enabled and block replies are disabled", () => {
+  it("suppresses partial replies when reasoning is enabled and block replies are disabled", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onPartialReply = vi.fn();

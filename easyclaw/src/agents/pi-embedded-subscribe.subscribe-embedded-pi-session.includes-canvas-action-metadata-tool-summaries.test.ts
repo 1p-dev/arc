@@ -27,7 +27,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(payload.text).toContain("Canvas");
     expect(payload.text).toContain("/tmp/a2ui.jsonl");
   });
-  it("skips tool summaries when shouldEmitToolResult is false", () => {
+  it("skips tool summaries when shouldEmitToolResult is false", async () => {
     const onToolResult = vi.fn();
 
     const toolHarness = createSubscribedSessionHarness({

@@ -1,6 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import {
+  flushBlockReplies,
   THINKING_TAG_CASES,
   createStubSessionHarness,
   emitAssistantLifecycleErrorAndEnd,
@@ -138,7 +139,10 @@ describe("subscribeEmbeddedPiSession", () => {
       // asserting on them.
       await new Promise((resolve) => setTimeout(resolve, 0));
 
+      await flushBlockReplies();
+
       expect(onBlockReply).toHaveBeenCalledTimes(1);
+      await flushBlockReplies();
       expect(onBlockReply.mock.calls[0][0].text).toBe("Final answer");
 
       const streamTexts = onReasoningStream.mock.calls
@@ -171,6 +175,8 @@ describe("subscribeEmbeddedPiSession", () => {
       emit({ type: "message_start", message: { role: "assistant" } });
       emitAssistantTextDelta(emit, `${open}Reasoning chunk that should not leak`);
 
+      await flushBlockReplies();
+
       expect(onBlockReply).not.toHaveBeenCalled();
 
       emitAssistantTextDelta(emit, `${close}\n\nFinal answer`);
@@ -196,7 +202,7 @@ describe("subscribeEmbeddedPiSession", () => {
     },
   );
 
-  it("streams native thinking_delta events and signals reasoning end", () => {
+  it("streams native thinking_delta events and signals reasoning end", async () => {
     const onReasoningStream = vi.fn();
     const onReasoningEnd = vi.fn();
 
@@ -237,7 +243,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(onReasoningEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("emits reasoning end once when native and tagged reasoning end overlap", () => {
+  it("emits reasoning end once when native and tagged reasoning end overlap", async () => {
     const onReasoningEnd = vi.fn();
 
     const { emit } = createSubscribedHarness({
@@ -265,7 +271,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(onReasoningEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("emits delta chunks in agent events for streaming assistant text", () => {
+  it("emits delta chunks in agent events for streaming assistant text", async () => {
     const { emit, onAgentEvent } = createAgentEventHarness();
 
     emit({ type: "message_start", message: { role: "assistant" } });
@@ -287,7 +293,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(payloads[1]?.delta).toBe(" world");
   });
 
-  it("emits agent events on message_end for non-streaming assistant text", () => {
+  it("emits agent events on message_end for non-streaming assistant text", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onAgentEvent = vi.fn();
@@ -301,7 +307,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expectSingleAgentEventText(onAgentEvent.mock.calls, "Hello world");
   });
 
-  it("does not emit duplicate agent events when message_end repeats", () => {
+  it("does not emit duplicate agent events when message_end repeats", async () => {
     const { emit, onAgentEvent } = createAgentEventHarness();
 
     const assistantMessage = {
@@ -317,7 +323,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(payloads).toHaveLength(1);
   });
 
-  it("skips agent events when cleaned text rewinds mid-stream", () => {
+  it("skips agent events when cleaned text rewinds mid-stream", async () => {
     const { emit, onAgentEvent } = createAgentEventHarness();
 
     emit({ type: "message_start", message: { role: "assistant" } });
@@ -329,7 +335,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(payloads[0]?.text).toBe("MEDIA:");
   });
 
-  it("emits agent events when media arrives without text", () => {
+  it("emits agent events when media arrives without text", async () => {
     const { emit, onAgentEvent } = createAgentEventHarness();
 
     emit({ type: "message_start", message: { role: "assistant" } });
@@ -341,7 +347,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(payloads[0]?.mediaUrls).toEqual(["https://example.com/a.png"]);
   });
 
-  it("keeps unresolved mutating failure when an unrelated tool succeeds", () => {
+  it("keeps unresolved mutating failure when an unrelated tool succeeds", async () => {
     const { emit, subscription } = createWriteFailureHarness({
       runId: "run-tools-1",
       path: "/tmp/demo.txt",
@@ -360,7 +366,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(subscription.getLastToolError()?.toolName).toBe("write");
   });
 
-  it("clears unresolved mutating failure when the same action succeeds", () => {
+  it("clears unresolved mutating failure when the same action succeeds", async () => {
     const { emit, subscription } = createWriteFailureHarness({
       runId: "run-tools-2",
       path: "/tmp/demo.txt",
@@ -379,7 +385,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(subscription.getLastToolError()).toBeUndefined();
   });
 
-  it("keeps unresolved mutating failure when same tool succeeds on a different target", () => {
+  it("keeps unresolved mutating failure when same tool succeeds on a different target", async () => {
     const { emit, subscription } = createToolErrorHarness("run-tools-3");
 
     emitToolRun({
@@ -403,7 +409,7 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(subscription.getLastToolError()?.toolName).toBe("write");
   });
 
-  it("keeps unresolved session_status model-mutation failure on later read-only status success", () => {
+  it("keeps unresolved session_status model-mutation failure on later read-only status success", async () => {
     const { emit, subscription } = createToolErrorHarness("run-tools-4");
 
     emitToolRun({

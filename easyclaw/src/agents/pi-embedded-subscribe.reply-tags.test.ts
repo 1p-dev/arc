@@ -1,6 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import {
+  flushBlockReplies,
   createStubSessionHarness,
   emitAssistantTextDelta,
   emitAssistantTextEnd,
@@ -27,7 +28,7 @@ describe("subscribeEmbeddedPiSession reply tags", () => {
     return { emit, onBlockReply };
   }
 
-  it("carries reply_to_current across tag-only block chunks", () => {
+  it("carries reply_to_current across tag-only block chunks", async () => {
     const { emit, onBlockReply } = createBlockReplyHarness();
 
     emit({ type: "message_start", message: { role: "assistant" } });
@@ -40,6 +41,10 @@ describe("subscribeEmbeddedPiSession reply tags", () => {
     } as AssistantMessage;
     emit({ type: "message_end", message: assistantMessage });
 
+    await flushBlockReplies();
+
+    await flushBlockReplies();
+
     expect(onBlockReply).toHaveBeenCalledTimes(1);
     const payload = onBlockReply.mock.calls[0]?.[0];
     expect(payload?.text).toBe("Hello");
@@ -47,7 +52,7 @@ describe("subscribeEmbeddedPiSession reply tags", () => {
     expect(payload?.replyToTag).toBe(true);
   });
 
-  it("flushes trailing directive tails on stream end", () => {
+  it("flushes trailing directive tails on stream end", async () => {
     const { emit, onBlockReply } = createBlockReplyHarness();
 
     emit({ type: "message_start", message: { role: "assistant" } });
@@ -60,12 +65,16 @@ describe("subscribeEmbeddedPiSession reply tags", () => {
     } as AssistantMessage;
     emit({ type: "message_end", message: assistantMessage });
 
+    await flushBlockReplies();
+
     expect(onBlockReply).toHaveBeenCalledTimes(2);
+    await flushBlockReplies();
     expect(onBlockReply.mock.calls[0]?.[0]?.text).toBe("Hello");
+    await flushBlockReplies();
     expect(onBlockReply.mock.calls[1]?.[0]?.text).toBe("[[");
   });
 
-  it("streams partial replies past reply_to tags split across chunks", () => {
+  it("streams partial replies past reply_to tags split across chunks", async () => {
     const { session, emit } = createStubSessionHarness();
 
     const onPartialReply = vi.fn();
