@@ -78,9 +78,9 @@ export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
           subject: meta.subject ?? null,
           updatedAt: meta.updatedAt ? new Date(meta.updatedAt).toISOString() : null,
           note:
-            "Identity of THIS chat, for pointing a human at it. The operator's current page/URL is " +
-            "not here -- read the site-context marker on their latest message (see the ui-assistant skill). " +
-            "For the model + account this agent runs on, use whoami.",
+            "Identity of this chat. For its URL, use the web-ui-pages skill; your public URL is " +
+            "already in context. Use the latest message's site-context marker for the current " +
+            "page and whoami for the model and account.",
         });
       } catch (e) {
         return err("chat_info_failed", e instanceof Error ? e.message : String(e));
