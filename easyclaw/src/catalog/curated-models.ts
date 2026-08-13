@@ -960,20 +960,13 @@ const XAI: CuratedModel[] = [
   {
     // grok-4.6 (public Aug 2026): a post-training upgrade of the 1.5T V9 base
     // shared with grok-4.5 -- xAI reports a meaningful agentic-coding, reasoning
-    // and instruction-following gain over 4.5. Region-gated exactly like 4.5:
-    // the configured xAI account is EU-region, where grok-4.5 was still 403 "not
-    // available in your region" as of 2026-07-14, so 4.6 is expected to 403 here
-    // too until xAI's EU rollout. NOT recommended -- grok-4.3 stays the working
-    // xai default; promote 4.6 to `recommended` once a live api.x.ai/v1/models
-    // call confirms THIS account serves it.
-    // Specs CONFIRMED against x.ai's public model docs (docs.x.ai/docs/models,
-    // 2026-08-12): id grok-4.6, 500k context, $2/$6 per 1M at standard context,
-    // doubling to $4/$12 above a 200k-token long-context band (the flat cost
-    // shape holds the standard rate; the band is documented, not encodable --
-    // models-runbook). Still UNVERIFIED for us: whether this EU-region account
-    // can reach it (xAI is not even connected on our probe host, and grok-4.5 is
-    // still 403 here), plus the exact release date and cacheRead rate. Promote
-    // to recommended once a live /v1/models call on our key actually serves it.
+    // and instruction-following gain over 4.5. Specs confirmed against x.ai's
+    // public model docs (docs.x.ai/docs/models, 2026-08-12): 500k context, $2/$6
+    // per 1M at standard context, doubling to $4/$12 above a 200k-token
+    // long-context band (the flat cost shape holds the standard rate; the band
+    // is documented, not encodable -- models-runbook). NOT recommended by
+    // operator preference only: grok-4.3 stays the xai default; flip
+    // `recommended` to 4.6 (and drop it from 4.3) to make it the default.
     id: "grok-4.6",
     name: "Grok 4.6",
     provider: "xai",
@@ -985,9 +978,9 @@ const XAI: CuratedModel[] = [
     maxTokens: 64_000,
     releasedAt: "2026-08-07",
     tokenUsage: "average",
-    tagline: "NON-EU: xAI's latest Grok — a coding and agentic upgrade over 4.5",
+    tagline: "xAI's latest Grok — a coding and agentic upgrade over 4.5",
     description:
-      "Grok 4.6 (Aug 2026): xAI's latest Grok, a post-training upgrade of the same 1.5T-parameter V9 foundation as Grok 4.5, tuned for stronger agentic coding, reasoning and instruction following. 500k-token context and text-plus-image input, $2/$6 per 1M in/out at standard context (xAI doubles the rate above a 200k long-context band). Not yet available to the configured EU-region account; these specifics are provisional pending a live /v1/models probe.",
+      "Grok 4.6 (Aug 2026): xAI's latest Grok, a post-training upgrade of the same 1.5T-parameter V9 foundation as Grok 4.5, tuned for stronger agentic coding, reasoning and instruction following. 500k-token context and text-plus-image input, $2/$6 per 1M in/out at standard context (xAI doubles the rate above a 200k long-context band).",
     capabilities: { "tool-use": "native", coding: "native" },
     effort: {
       levels: ["low", "medium", "high"],
@@ -999,16 +992,10 @@ const XAI: CuratedModel[] = [
   {
     id: "grok-4.5",
     name: "Grok 4.5",
-    // NOT `recommended` yet: the configured xAI account is EU-region. xAI's
-    // launch post says EU availability is expected in mid-July, but a direct
-    // recheck on 2026-07-14 still omitted grok-4.5 from /v1/models and returned
-    // 403 permission-denied, "not available in your region", from both API
-    // transports. A same-key grok-4.3 request succeeded, ruling out billing.
-    // The exact API id IS `grok-4.5`; regional availability, not naming or
-    // catalogue deployment, is the blocker.
-    // grok-4.3 stays the recommended xai default so the route keeps working;
-    // promote 4.5 to `recommended: true` (and drop it from 4.3) once the account
-    // actually serves it -- re-check with the live /v1/models call.
+    // NOT recommended by operator preference only: grok-4.3 stays the xai default
+    // so routing chains keep pointing at a known-good model. grok-4.5 (and 4.6)
+    // are available and selectable; promote 4.6 (the newer flagship) or 4.5 to
+    // `recommended: true`, dropping it from 4.3, to change the default.
     provider: "xai",
     api: "openai-completions",
     reasoning: true,
@@ -1020,7 +1007,7 @@ const XAI: CuratedModel[] = [
     maxTokens: 64_000,
     releasedAt: "2026-07-08",
     tokenUsage: "average",
-    tagline: "NON-EU: xAI's Opus-class flagship: fastest, most intelligent Grok",
+    tagline: "xAI's Opus-class flagship: fastest, most intelligent Grok",
     description:
       "Grok 4.5 (8 Jul 2026): xAI's flagship for coding, agentic tasks and knowledge work. 500k-token context, text-plus-image input, $2/$6 in/out ($0.50 cached input). It unifies the frontier and Grok Build coding lines (aliases grok-4.5-latest and grok-build-latest) and is the default in Grok Build.",
     // Opus-class flagship and the coding successor to grok-build-0.1.
