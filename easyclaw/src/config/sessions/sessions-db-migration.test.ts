@@ -172,7 +172,14 @@ describe("sessions sqlite store", () => {
     expect(loaded["agent:main:database"]?.sessionId).toBe("database-only");
     expect(loaded["agent:main:legacy"]).toBeUndefined();
     expect(dbCountEntries(storePath)).toBe(1);
-    expect(dbReadEntry(storePath, "agent:main:database")).toEqual(databaseEntry);
+    // A stored row carries the title columns added when session titles moved
+    // into the sessions db; the fixture predates them.
+    expect(dbReadEntry(storePath, "agent:main:database")).toEqual({
+      ...databaseEntry,
+      title: null,
+      titleSource: null,
+      titleUpdatedAt: null,
+    });
     expect(dbGetMeta(migrationMarkerKey(storePath))).toBeUndefined();
     expect(fs.readFileSync(storePath)).toEqual(sourceBytes);
     expect(fs.existsSync(`${storePath}.premigration.bak`)).toBe(false);
@@ -268,7 +275,7 @@ describe("sessions sqlite store", () => {
     const ver = check
       .prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`)
       .get() as { value_json: string };
-    expect(Number(JSON.parse(ver.value_json))).toBe(3);
+    expect(Number(JSON.parse(ver.value_json))).toBe(4);
     check.close();
   });
 
