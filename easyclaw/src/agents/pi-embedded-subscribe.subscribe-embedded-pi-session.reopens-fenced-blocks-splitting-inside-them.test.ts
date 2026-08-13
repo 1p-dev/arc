@@ -19,6 +19,7 @@ describe("subscribeEmbeddedPiSession", () => {
 
     const text = `\`\`\`txt\n${"a".repeat(80)}\n\`\`\``;
     emitAssistantTextDeltaAndEnd({ emit, text });
+    await flushBlockReplies();
     expectFencedChunks(onBlockReply.mock.calls, "```txt");
   });
   it("avoids splitting inside tilde fences", async () => {

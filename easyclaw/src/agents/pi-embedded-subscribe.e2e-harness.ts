@@ -179,7 +179,7 @@ export function emitAssistantLifecycleErrorAndEnd(params: {
     ...(params.model ? { model: params.model } : {}),
   } as AssistantMessage;
   params.emit({ type: "message_update", message: assistantMessage });
-  params.emit({ type: "agent_end" });
+  params.emit({ type: "agent_end", messages: [] });
 }
 
 export function createReasoningFinalAnswerMessage(): AssistantMessage {

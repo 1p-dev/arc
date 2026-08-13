@@ -19,12 +19,12 @@ describe("subscribeEmbeddedPiSession", () => {
     await Promise.resolve();
     expect(resolved).toBe(false);
 
-    emit({ type: "agent_end" });
+    emit({ type: "agent_end", messages: [] });
 
     await Promise.resolve();
     expect(resolved).toBe(false);
 
-    emit({ type: "agent_end" });
+    emit({ type: "agent_end", messages: [] });
 
     await waitPromise;
     expect(resolved).toBe(true);
