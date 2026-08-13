@@ -28,13 +28,15 @@ describe("loadExtraBootstrapFiles", () => {
     const workspaceDir = await createWorkspaceDir("glob");
     const packageDir = path.join(workspaceDir, "packages", "core");
     await fs.mkdir(packageDir, { recursive: true });
-    await fs.writeFile(path.join(packageDir, "TOOLS.md"), "tools", "utf-8");
+    // TOOLS.md was dropped from VALID_BOOTSTRAP_NAMES in 26029f9cae and is no
+    // longer read; AGENTS.md is a currently recognised bootstrap file.
+    await fs.writeFile(path.join(packageDir, "AGENTS.md"), "tools", "utf-8");
     await fs.writeFile(path.join(packageDir, "README.md"), "not bootstrap", "utf-8");
 
     const files = await loadExtraBootstrapFiles(workspaceDir, ["packages/*/*"]);
 
     expect(files).toHaveLength(1);
-    expect(files[0]?.name).toBe("TOOLS.md");
+    expect(files[0]?.name).toBe("AGENTS.md");
     expect(files[0]?.content).toBe("tools");
   });
 

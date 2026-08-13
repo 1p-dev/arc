@@ -7,7 +7,8 @@ const defaultTools = createOpenClawCodingTools({ senderIsOwner: true });
 
 describe("createOpenClawCodingTools", () => {
   it("preserves action enums in normalized schemas", () => {
-    const toolNames = ["browser", "nodes", "cron", "gateway", "message"];
+    // gateway stays unprefixed; the rest carry the oc_ prefix createOpenClawCodingTools applies.
+    const toolNames = ["oc_browser", "oc_nodes", "oc_cron", "gateway", "oc_message"];
 
     const collectActionValues = (schema: unknown, values: Set<string>): void => {
       if (!schema || typeof schema !== "object") {
