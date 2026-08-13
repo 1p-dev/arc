@@ -1,7 +1,6 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
-import { RefreshCw } from "lucide-react";
-import { CUSTOM_TOAST_OPTIONS, ToastCard, toast } from "../components/ui/sonner";
+import { toast } from "../components/ui/sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getEasyAuthUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createEasyAuthApi } from "./easyAuthApi";
@@ -92,12 +91,8 @@ let gatewayConnectionDown = false;
 const nowLocalTime = (): string =>
   new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-// How long the auto-reload countdown runs once the gateway reports a newer UI
-// build / version change.
-const RELOAD_COUNTDOWN_SECONDS = 5;
-
-// Re-entry guard: a bubbled click (button -> card) or a near-simultaneous
-// countdown can call hardReload twice; only the first wins.
+// Re-entry guard: a bubbled click (button -> toast) can call hardReload twice;
+// only the first wins.
 let hardReloadStarted = false;
 
 /**
@@ -127,102 +122,48 @@ function hardReload(): void {
   }
 }
 
-// When the gateway comes back on a NEWER UI build, the running bundle is stale
-// (lazy chunks can 404 until the page pulls the fresh index.html). Count down
-// and reload automatically: a toast that animates "Reloading this page in N s"
-// with a depleting bar and an immediate "Reload now" button. The stale bundle
-// has to go, so EVERY exit reloads -- the ×, a click anywhere on the toast, the
-// button, and the countdown all reload; there is no cancel. A reload is safe:
-// the composer persists its draft to localStorage.
-function ReloadCountdownToast({ reconnectedAt }: { reconnectedAt: string }) {
-  const [secondsLeft, setSecondsLeft] = useState(RELOAD_COUNTDOWN_SECONDS);
-  // Smooth depleting bar: start full, then collapse to 0 over the whole
-  // countdown in one CSS transition (next frame, so the browser paints full
-  // first and then animates).
-  const [barCollapsed, setBarCollapsed] = useState(false);
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => setBarCollapsed(true));
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  useEffect(() => {
-    if (secondsLeft <= 0) {
-      hardReload();
-      return;
-    }
-    const t = setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
-    return () => clearTimeout(t);
-  }, [secondsLeft]);
-
-  return createElement(
-    ToastCard,
-    {
-      role: "status",
-      tone: "warning",
-      icon: createElement(RefreshCw),
-      title: "A newer version is ready",
-      description: createElement(
-        "span",
-        { className: "tabular-nums" },
-        secondsLeft > 0
-          ? `Reloading this page in ${secondsLeft} s · ${reconnectedAt}`
-          : `Reloading… · ${reconnectedAt}`,
-      ),
-      onClick: () => hardReload(),
-      action: {
-        label: "Reload now",
-        icon: createElement(RefreshCw),
-        onClick: () => hardReload(),
-        variant: "destructive",
-      },
-      // This is deliberately a close-shaped reload control, not a dismissal:
-      // the stale bundle must be replaced whichever way the user exits.
-      closeAction: { label: "Reload now", onClick: () => hardReload() },
-      progress: createElement("div", {
-        className: "absolute bottom-0 left-0 h-0.5 bg-destructive/70",
-        style: {
-          width: barCollapsed ? "0%" : "100%",
-          transition: `width ${RELOAD_COUNTDOWN_SECONDS}s linear`,
-        },
-      }),
-    },
-  );
-}
-
-// Ordinary restart notices use the shared Sonner surface. Only a stale UI build
-// needs the enhanced ToastCard variant for its action and progress indicator.
+// Reconnect notices are always an OFFER, never an action: the page reloads only
+// when the operator asks for it. A newer served UI build used to start a
+// five-second countdown and hard-reload the tab on its own, which tore the page
+// away mid-task -- on 2026-08-13 it destroyed an in-progress update walkthrough
+// seconds after the gate opened it. A stale bundle is a nuisance the operator
+// can clear when it suits them (and lazyWithRetry still force-reloads once if a
+// route chunk actually 404s), so it is not worth taking the page from under
+// them.
+//
 // `restartConfirmed` picks the copy: a bootedAtMs-verified restart says
-// "restarted"; the no-marker fallback stays deliberately vague.
+// "restarted"; the no-marker fallback stays deliberately vague. A stale bundle
+// says so plainly and puts the reload on its action button.
 function showGatewayReconnectedToast(
   reconnectedAt: string,
   uiStale: boolean,
   restartConfirmed: boolean,
 ): void {
-  if (!uiStale) {
-    toast.warning(restartConfirmed ? "Gateway restarted" : "Gateway reconnected", {
-      id: GATEWAY_CONN_TOAST,
-      duration: Number.POSITIVE_INFINITY,
-      dismissible: true,
-      closeButton: true,
-      description: restartConfirmed
-        ? `The gateway restarted and is back online. · ${reconnectedAt}`
-        : `The live connection is back. · ${reconnectedAt}`,
-      ...(restartConfirmed
-        ? {
-            action: {
-              label: "Reload",
-              onClick: hardReload,
-            },
-          }
-        : {}),
-    });
-    return;
-  }
+  const title = uiStale
+    ? "A newer version is ready"
+    : restartConfirmed
+      ? "Gateway restarted"
+      : "Gateway reconnected";
+  const description = uiStale
+    ? `Reload when you are ready to pick it up. · ${reconnectedAt}`
+    : restartConfirmed
+      ? `The gateway restarted and is back online. · ${reconnectedAt}`
+      : `The live connection is back. · ${reconnectedAt}`;
 
-  toast.custom(() => createElement(ReloadCountdownToast, { reconnectedAt }), {
-    ...CUSTOM_TOAST_OPTIONS,
+  toast.warning(title, {
     id: GATEWAY_CONN_TOAST,
     duration: Number.POSITIVE_INFINITY,
-    dismissible: false,
+    dismissible: true,
+    closeButton: true,
+    description,
+    ...(uiStale || restartConfirmed
+      ? {
+          action: {
+            label: "Reload",
+            onClick: hardReload,
+          },
+        }
+      : {}),
   });
 }
 
@@ -255,7 +196,8 @@ gatewayClient.onStatus((status) => {
       // Re-check the served UI build even when the boot marker says "same
       // process" (belt and braces -- a stale bundle must always offer the
       // reload). If it differs from the loaded bundle, redraw the toast with
-      // the red Reload affordance (same id, replaces in place).
+      // the newer-version copy and its Reload action (same id, replaces in
+      // place). Offered, never taken: nothing here reloads on its own.
       void checkUiBuildStale().then((stale) => {
         if (stale && epoch === reconnectEpoch) {
           showGatewayReconnectedToast(reconnectedAt, true, restartConfirmed);
