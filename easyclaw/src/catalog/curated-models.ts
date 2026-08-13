@@ -966,12 +966,14 @@ const XAI: CuratedModel[] = [
     // too until xAI's EU rollout. NOT recommended -- grok-4.3 stays the working
     // xai default; promote 4.6 to `recommended` once a live api.x.ai/v1/models
     // call confirms THIS account serves it.
-    // PROVISIONAL -- not first-party-probed against our key (launch reporting
-    // only; xAI docs/benchmarks were "following within days"). The id, the exact
-    // release date, the 500k context and the pricing below are from the public
-    // launch. Standard short-context rate is shown; xAI doubles input/output
-    // above a 200k-token long-context band, which the flat cost shape cannot
-    // express (models-runbook) -- reconcile all of this on the live probe.
+    // Specs CONFIRMED against x.ai's public model docs (docs.x.ai/docs/models,
+    // 2026-08-12): id grok-4.6, 500k context, $2/$6 per 1M at standard context,
+    // doubling to $4/$12 above a 200k-token long-context band (the flat cost
+    // shape holds the standard rate; the band is documented, not encodable --
+    // models-runbook). Still UNVERIFIED for us: whether this EU-region account
+    // can reach it (xAI is not even connected on our probe host, and grok-4.5 is
+    // still 403 here), plus the exact release date and cacheRead rate. Promote
+    // to recommended once a live /v1/models call on our key actually serves it.
     id: "grok-4.6",
     name: "Grok 4.6",
     provider: "xai",
