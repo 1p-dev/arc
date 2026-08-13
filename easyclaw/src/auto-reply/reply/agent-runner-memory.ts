@@ -98,7 +98,12 @@ export async function runMemoryReminderIfNeeded(params: {
   nowMs?: number;
 }): Promise<SessionEntry | undefined> {
   const settings = resolveMemoryReminderSettings();
-  if (params.isSentry || isCliProvider(params.provider, params.cfg) || !params.sessionKey) {
+  if (
+    params.isSentry ||
+    isCliProvider(params.provider, params.cfg) ||
+    !params.sessionKey ||
+    resolveAgentIdFromSessionKey(params.sessionKey) === "passthrough"
+  ) {
     return params.sessionEntry;
   }
 

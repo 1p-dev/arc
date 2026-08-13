@@ -2388,6 +2388,7 @@ export async function runEmbeddedAttempt(
     let removeReplyTimeContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     try {
+      await params.beforeSessionAccess?.();
       await repairSessionFileIfNeeded({
         sessionFile: params.sessionFile,
         warn: (message) => log.warn(message),

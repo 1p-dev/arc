@@ -352,6 +352,8 @@ export type CompactEmbeddedPiSessionParams = {
   extraSystemPrompt?: string;
   ownerNumbers?: string[];
   abortSignal?: AbortSignal;
+  /** Re-prove the generation inside the transcript lock before any access. */
+  beforeSessionAccess?: () => void | Promise<void>;
   /** Allow runtime plugins for this compaction to late-bind the gateway subagent. */
   allowGatewaySubagentBinding?: boolean;
 };
@@ -1304,6 +1306,7 @@ export async function compactEmbeddedPiSessionDirect(
       }),
     });
     try {
+      await params.beforeSessionAccess?.();
       await repairSessionFileIfNeeded({
         sessionFile: params.sessionFile,
         warn: (message) => log.warn(message),
@@ -1917,6 +1920,7 @@ export async function compactEmbeddedPiSession(
       }`;
       let durableEngineCompactionStarted = false;
       let durableEngineCompactionClosed = false;
+      let engineSessionLock: Awaited<ReturnType<typeof acquireSessionWriteLock>> | undefined;
       const writeDurableEngineCompactionStatus = (
         state: CompactionStatusState,
         reason?: string,
@@ -1962,6 +1966,10 @@ export async function compactEmbeddedPiSession(
         // Fire before_compaction / after_compaction hooks here so plugin subscribers
         // are notified regardless of which engine is active.
         const engineOwnsCompaction = contextEngine.info.ownsCompaction === true;
+        if (engineOwnsCompaction) {
+          engineSessionLock = await acquireSessionWriteLock({ sessionFile: params.sessionFile });
+          await params.beforeSessionAccess?.();
+        }
         const hookRunner = engineOwnsCompaction
           ? asCompactionHookRunner(
               resolveGenericPluginHookRunner({
@@ -2087,6 +2095,7 @@ export async function compactEmbeddedPiSession(
         }
         throw error;
       } finally {
+        await engineSessionLock?.release();
         await contextEngine.dispose?.();
       }
     }),

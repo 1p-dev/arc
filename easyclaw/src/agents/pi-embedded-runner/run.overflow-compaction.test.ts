@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   makeAttemptResult,
   makeCompactionSuccess,
@@ -68,6 +68,33 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
       reason: "no oversized tool results",
     });
     mockedGlobalHookRunner.hasHooks.mockImplementation(() => false);
+  });
+
+  it("carries the session-access assertion through both acquired lanes", async () => {
+    let acquiredLanes = 0;
+    const enqueue = async <T>(task: () => Promise<T> | T): Promise<T> => {
+      acquiredLanes += 1;
+      try {
+        return await task();
+      } finally {
+        acquiredLanes -= 1;
+      }
+    };
+    const beforeSessionAccess = vi.fn(async () => {
+      expect(acquiredLanes).toBe(2);
+    });
+    mockedRunEmbeddedAttempt.mockImplementationOnce(async (params) => {
+      await (params as { beforeSessionAccess?: () => Promise<void> }).beforeSessionAccess?.();
+      return makeAttemptResult({ promptError: null });
+    });
+
+    await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      enqueue,
+      beforeSessionAccess,
+    });
+
+    expect(beforeSessionAccess).toHaveBeenCalledTimes(1);
   });
 
   it("passes precomputed legacy before_agent_start result into the attempt", async () => {

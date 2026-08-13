@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
@@ -35,6 +36,21 @@ const SCHEMA_VERSION = 4;
 
 export type SessionDbRow = { sessionKey: string; entry: SessionEntry };
 export type SessionDbNamespacedRow = SessionDbRow & { namespace: string };
+export type SessionDbEntryReadResult =
+  | { state: "found"; entry: SessionEntry }
+  | { state: "missing" }
+  | { state: "corrupt"; updatedAt: number; identity: string }
+  | { state: "unavailable" };
+export type SessionDbCorruptRow = {
+  sessionKey: string;
+  updatedAt: number;
+  identity: string;
+};
+export type SessionDbListPage = {
+  rows: SessionDbRow[];
+  corruptRows: SessionDbCorruptRow[];
+  scanned: number;
+};
 
 export type SessionTitleSnapshot = {
   title: string | null;
@@ -334,6 +350,10 @@ type RawSessionDataRow = {
   titleSource: string | null;
   titleUpdatedAt: string | null;
 };
+
+function corruptEntryIdentity(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex");
+}
 
 function deserializeSessionRow(row: RawSessionDataRow): SessionEntry | undefined {
   const entry = deserializeEntry(row.data_json);
@@ -694,6 +714,39 @@ export function dbReadEntry(storePath: string, sessionKey: string): SessionEntry
 }
 
 /**
+ * Destructive maintenance needs to distinguish an authoritative miss from a
+ * database/query failure or an unreadable row. The ordinary point-read remains
+ * deliberately fail-open for hot runtime paths; this strict variant does not.
+ */
+export function dbReadEntryStrict(storePath: string, sessionKey: string): SessionDbEntryReadResult {
+  const s = open();
+  if (!s) {
+    return { state: "unavailable" };
+  }
+  try {
+    const ns = sessionStoreNamespace(storePath);
+    const row = stmt(
+      s,
+      `SELECT updated_at, data_json, title, titleSource, titleUpdatedAt
+         FROM sessions WHERE agent_id = ? AND session_key = ?`,
+    ).get(ns, sessionKey) as (RawSessionDataRow & { updated_at: number }) | undefined;
+    if (!row) {
+      return { state: "missing" };
+    }
+    const entry = deserializeSessionRow(row);
+    return entry
+      ? { state: "found", entry }
+      : {
+          state: "corrupt",
+          updatedAt: Number(row.updated_at),
+          identity: corruptEntryIdentity(row.data_json),
+        };
+  } catch {
+    return { state: "unavailable" };
+  }
+}
+
+/**
  * Resolve one entry by a case-insensitive key match, in SQLite. The scale-safe
  * replacement for `loadSessionStore` + a JS case-insensitive scan: SQLite scans the
  * key column (no per-row JSON.parse) and we deserialise only the single matched row.
@@ -833,10 +886,12 @@ export function dbReadEntriesByParent(
          AND agent_id IN (${placeholders})`,
     ];
     for (const query of relationshipQueries) {
-      const rows = stmt(s, query).all(parentKey, ...chunk) as Array<RawSessionDataRow & {
-        agent_id: string;
-        session_key: string;
-      }>;
+      const rows = stmt(s, query).all(parentKey, ...chunk) as Array<
+        RawSessionDataRow & {
+          agent_id: string;
+          session_key: string;
+        }
+      >;
       for (const row of rows) {
         const identity = `${row.agent_id}\u0000${row.session_key}`;
         if (seen.has(identity)) {
@@ -917,10 +972,7 @@ function readTitleRow(
 }
 
 /** Read only the dedicated title authority columns for one exact row. */
-export function dbReadTitle(
-  storePath: string,
-  sessionKey: string,
-): SessionTitleSnapshot | null {
+export function dbReadTitle(storePath: string, sessionKey: string): SessionTitleSnapshot | null {
   const s = open();
   if (!s) {
     return null;
@@ -1038,13 +1090,7 @@ export function dbImportTitleIfUntouched(params: {
         AND titleUpdatedAt IS NULL
         AND (title IS NULL OR TRIM(title) = '')
         AND titleSource IS NULL`,
-  ).run(
-    params.title,
-    params.titleSource,
-    timestamp,
-    namespace,
-    params.sessionKey,
-  );
+  ).run(params.title, params.titleSource, timestamp, namespace, params.sessionKey);
   if (Number(changed.changes ?? 0) === 0) {
     return { state: "unchanged", previous, current: previous };
   }
@@ -1136,6 +1182,42 @@ export function dbDeleteKeys(storePath: string, keys: readonly string[]): number
   return changed;
 }
 
+export type DeleteCorruptSessionDbEntryResult = "deleted" | "missing" | "conflict" | "unavailable";
+
+/** Exact-CAS deletion for a row whose serialized entry cannot be decoded. */
+export function dbDeleteCorruptEntryExact(params: {
+  storePath: string;
+  sessionKey: string;
+  updatedAt: number;
+  identity: string;
+}): DeleteCorruptSessionDbEntryResult {
+  const s = open();
+  if (!s) return "unavailable";
+  try {
+    const ns = sessionStoreNamespace(params.storePath);
+    const row = stmt(
+      s,
+      `SELECT updated_at, data_json FROM sessions WHERE agent_id = ? AND session_key = ?`,
+    ).get(ns, params.sessionKey) as { updated_at: number; data_json: string } | undefined;
+    if (!row) return "missing";
+    if (
+      Number(row.updated_at) !== params.updatedAt ||
+      corruptEntryIdentity(row.data_json) !== params.identity ||
+      deserializeEntry(row.data_json)
+    ) {
+      return "conflict";
+    }
+    const removed = stmt(
+      s,
+      `DELETE FROM sessions
+        WHERE agent_id = ? AND session_key = ? AND updated_at = ? AND data_json = ?`,
+    ).run(ns, params.sessionKey, params.updatedAt, row.data_json);
+    return Number(removed.changes ?? 0) === 1 ? "deleted" : "conflict";
+  } catch {
+    return "unavailable";
+  }
+}
+
 /**
  * Reconcile a full in-memory store map to the DB in one transaction: upsert
  * every present entry and delete any namespaced row not in `store`. Used by the
@@ -1199,28 +1281,45 @@ export type SessionListOptions = {
  * replacement for `loadSessionStore` on listing paths: a caller pages through
  * 100k+ sessions without ever materialising the whole map in memory.
  */
-export function dbListEntries(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {
+export function dbListEntriesPage(
+  storePath: string,
+  opts: SessionListOptions = {},
+): SessionDbListPage {
   const s = open();
   if (!s) {
-    return [];
+    return { rows: [], corruptRows: [], scanned: 0 };
   }
   const ns = sessionStoreNamespace(storePath);
   const dir = opts.order === "oldest" ? "ASC" : "DESC";
   const limit = opts.limit != null && opts.limit >= 0 ? opts.limit : -1; // -1 = no limit
   const offset = opts.offset != null && opts.offset > 0 ? opts.offset : 0;
   const out: SessionDbRow[] = [];
-  for (const row of stmt(
+  const corruptRows: SessionDbCorruptRow[] = [];
+  const rawRows = stmt(
     s,
-    `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
+    `SELECT session_key, updated_at, data_json, title, titleSource, titleUpdatedAt
        FROM sessions WHERE agent_id = ?
      ORDER BY updated_at ${dir}, session_key ${dir} LIMIT ? OFFSET ?`,
-  ).all(ns, limit, offset) as Array<RawSessionDataRow & { session_key: string }>) {
+  ).all(ns, limit, offset) as Array<
+    RawSessionDataRow & { session_key: string; updated_at: number }
+  >;
+  for (const row of rawRows) {
     const entry = deserializeSessionRow(row);
     if (entry) {
       out.push({ sessionKey: row.session_key, entry });
+    } else {
+      corruptRows.push({
+        sessionKey: row.session_key,
+        updatedAt: Number(row.updated_at),
+        identity: corruptEntryIdentity(row.data_json),
+      });
     }
   }
-  return out;
+  return { rows: out, corruptRows, scanned: rawRows.length };
+}
+
+export function dbListEntries(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {
+  return dbListEntriesPage(storePath, opts).rows;
 }
 
 /**
@@ -1254,16 +1353,16 @@ export function dbForEachEntry(
   const batchSize = Math.max(1, opts.batchSize ?? 500);
   let offset = 0;
   for (;;) {
-    const page = dbListEntries(storePath, { limit: batchSize, offset, order: opts.order });
-    for (const row of page) {
+    const page = dbListEntriesPage(storePath, { limit: batchSize, offset, order: opts.order });
+    for (const row of page.rows) {
       if (fn(row) === false) {
         return;
       }
     }
-    if (page.length < batchSize) {
+    if (page.scanned < batchSize) {
       return;
     }
-    offset += batchSize;
+    offset += page.scanned;
   }
 }
 

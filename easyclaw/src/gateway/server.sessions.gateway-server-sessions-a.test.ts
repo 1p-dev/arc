@@ -4,18 +4,25 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import {
   deleteChats,
   getChat,
   importChats,
   recordExternalUserActivity,
+  transitionChatSessionIdentity,
 } from "../chat-catalog/store.js";
-import { createSessionTranscriptHeader, loadSessionStore } from "../config/sessions.js";
+import {
+  createSessionTranscriptHeader,
+  loadSessionStore,
+  SessionStore,
+} from "../config/sessions.js";
 import { deleteTrashItems, getTrashItem, putTrashItem } from "../trash/store.js";
 import { captureChatTrashProof } from "./chat-trash-proof.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import { startGatewayServerHarness, type GatewayServerHarness } from "./server.e2e-ws-harness.js";
 import { createToolSummaryPreviewTranscriptLines } from "./session-preview.test-helpers.js";
+import { performGatewaySessionReset } from "./session-reset-service.js";
 import {
   connectOk,
   embeddedRunMock,
@@ -2762,6 +2769,330 @@ describe("gateway server sessions", () => {
     });
 
     ws.close();
+  });
+
+  test("passthrough reset moves the exact catalogue generation", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:passthrough:openai:reset-bound";
+    const oldSessionId = "passthrough-reset-old";
+    await writeSingleLineSession(dir, oldSessionId, "old passthrough turn");
+    await writeSessionStore({
+      storePath,
+      agentId: "passthrough",
+      entries: { [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() } },
+    });
+    const updatedAt = "2026-08-13T00:00:00.000Z";
+    importChats([
+      {
+        sessionKey,
+        sessionId: oldSessionId,
+        agentId: "passthrough",
+        title: "Keep passthrough reset metadata",
+        createdAt: updatedAt,
+        updatedAt,
+      },
+    ]);
+
+    const reset = await performGatewaySessionReset({
+      key: sessionKey,
+      reason: "reset",
+      commandSource: "test",
+    });
+
+    expect(reset.ok).toBe(true);
+    if (!reset.ok) return;
+    expect(reset.entry.sessionId).not.toBe(oldSessionId);
+    expect(getChat(sessionKey)).toMatchObject({
+      sessionId: reset.entry.sessionId,
+      agentId: "passthrough",
+      title: "Keep passthrough reset metadata",
+      updatedAt,
+    });
+    expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(reset.entry.sessionId);
+    expect(
+      (await fs.readdir(dir)).some((name) => name.startsWith(`${oldSessionId}.jsonl.reset.`)),
+    ).toBe(true);
+  });
+
+  test("passthrough reset tolerates a catalogue row missing before preflight", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:passthrough:openai:reset-preexisting-missing";
+    const oldSessionId = "passthrough-reset-without-catalogue";
+    await writeSingleLineSession(dir, oldSessionId, "old uncatalogued passthrough turn");
+    await writeSessionStore({
+      storePath,
+      agentId: "passthrough",
+      entries: { [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() } },
+    });
+
+    const reset = await performGatewaySessionReset({
+      key: sessionKey,
+      reason: "reset",
+      commandSource: "test",
+    });
+
+    expect(reset.ok).toBe(true);
+    if (!reset.ok) return;
+    expect(reset.entry.sessionId).not.toBe(oldSessionId);
+    expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(reset.entry.sessionId);
+    expect(getChat(sessionKey)).toBeNull();
+    expect(
+      (await fs.readdir(dir)).some((name) => name.startsWith(`${oldSessionId}.jsonl.reset.`)),
+    ).toBe(true);
+  });
+
+  test("passthrough reset rolls back runtime when catalogue has another generation", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:passthrough:openai:reset-conflict";
+    const oldSessionId = "passthrough-reset-runtime";
+    const competingSessionId = "passthrough-reset-catalogue";
+    await writeSingleLineSession(dir, oldSessionId, "keep this passthrough turn");
+    await writeSessionStore({
+      storePath,
+      agentId: "passthrough",
+      entries: { [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() } },
+    });
+    const updatedAt = new Date().toISOString();
+    importChats([
+      {
+        sessionKey,
+        sessionId: competingSessionId,
+        agentId: "passthrough",
+        createdAt: updatedAt,
+        updatedAt,
+      },
+    ]);
+
+    const reset = await performGatewaySessionReset({
+      key: sessionKey,
+      reason: "reset",
+      commandSource: "test",
+    });
+
+    expect(reset.ok).toBe(false);
+    expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(oldSessionId);
+    expect(getChat(sessionKey)?.sessionId).toBe(competingSessionId);
+    expect(await fs.readFile(path.join(dir, `${oldSessionId}.jsonl`), "utf8")).toContain(
+      "keep this passthrough turn",
+    );
+    expect(
+      (await fs.readdir(dir)).some((name) => name.startsWith(`${oldSessionId}.jsonl.reset.`)),
+    ).toBe(false);
+    expect(sessionHookMocks.triggerInternalHook).not.toHaveBeenCalled();
+    expect(sessionCleanupMocks.clearSessionQueues).not.toHaveBeenCalled();
+    expect(sessionCleanupMocks.stopSubagentsForRequester).not.toHaveBeenCalled();
+    expect(bootstrapCacheMocks.clearBootstrapSnapshot).not.toHaveBeenCalled();
+    expect(browserSessionTabMocks.closeTrackedBrowserTabsForSessions).not.toHaveBeenCalled();
+  });
+
+  test("passthrough reset treats a post-preflight missing catalogue row as deletion", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:passthrough:openai:reset-deleted-during-hook";
+    const oldSessionId = "passthrough-reset-before-delete";
+    await writeSingleLineSession(dir, oldSessionId, "keep this deleted-race turn");
+    await writeSessionStore({
+      storePath,
+      agentId: "passthrough",
+      entries: { [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() } },
+    });
+    const updatedAt = new Date().toISOString();
+    importChats([
+      {
+        sessionKey,
+        sessionId: oldSessionId,
+        agentId: "passthrough",
+        createdAt: updatedAt,
+        updatedAt,
+      },
+    ]);
+    sessionHookMocks.triggerInternalHook.mockImplementationOnce(async () => {
+      deleteChats([sessionKey]);
+    });
+
+    const reset = await performGatewaySessionReset({
+      key: sessionKey,
+      reason: "reset",
+      commandSource: "test",
+    });
+
+    expect(reset.ok).toBe(false);
+    expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(oldSessionId);
+    expect(getChat(sessionKey)).toBeNull();
+    expect(await fs.readFile(path.join(dir, `${oldSessionId}.jsonl`), "utf8")).toContain(
+      "keep this deleted-race turn",
+    );
+    expect(
+      (await fs.readdir(dir)).some((name) => name.startsWith(`${oldSessionId}.jsonl.reset.`)),
+    ).toBe(false);
+  });
+
+  test("passthrough reset refuses a transcript refresh after its Store preflight", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:passthrough:openai:reset-refreshed-after-preflight";
+    const sessionId = "passthrough-reset-before-refresh";
+    const refreshedSessionFile = path.join(dir, "passthrough-refreshed.jsonl");
+    await writeSingleLineSession(dir, sessionId, "keep the original generation");
+    await fs.writeFile(refreshedSessionFile, "refreshed transcript\n", "utf8");
+    await writeSessionStore({
+      storePath,
+      agentId: "passthrough",
+      entries: { [sessionKey]: { sessionId, updatedAt: 1 } },
+    });
+    const updatedAt = new Date().toISOString();
+    importChats([
+      {
+        sessionKey,
+        sessionId,
+        agentId: "passthrough",
+        createdAt: updatedAt,
+        updatedAt,
+      },
+    ]);
+    browserSessionTabMocks.closeTrackedBrowserTabsForSessions.mockImplementationOnce(async () => {
+      await SessionStore.update(storePath, sessionKey, async () => ({
+        sessionFile: refreshedSessionFile,
+      }));
+      return 0;
+    });
+
+    const reset = await performGatewaySessionReset({
+      key: sessionKey,
+      reason: "reset",
+      commandSource: "test",
+    });
+
+    expect(reset.ok).toBe(false);
+    if (reset.ok) return;
+    expect(reset.error.code).toBe("UNAVAILABLE");
+    expect(loadSessionStore(storePath)[sessionKey]).toMatchObject({
+      sessionId,
+      sessionFile: refreshedSessionFile,
+    });
+    expect(getChat(sessionKey)?.sessionId).toBe(sessionId);
+    expect(await fs.readFile(path.join(dir, `${sessionId}.jsonl`), "utf8")).toContain(
+      "keep the original generation",
+    );
+    expect(await fs.readFile(refreshedSessionFile, "utf8")).toContain("refreshed transcript");
+    expect((await fs.readdir(dir)).some((name) => name.includes(".reset."))).toBe(false);
+  });
+
+  test("passthrough reset never transitions or archives a generation replaced during cleanup", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:passthrough:openai:reset-replaced-during-cleanup";
+    const oldSessionId = "passthrough-reset-before-replacement";
+    const replacementSessionId = "passthrough-reset-live-replacement";
+    const replacementSessionFile = path.join(dir, `${replacementSessionId}.jsonl`);
+    await writeSingleLineSession(dir, oldSessionId, "keep the old generation too");
+    await writeSingleLineSession(dir, replacementSessionId, "live replacement generation");
+    await writeSessionStore({
+      storePath,
+      agentId: "passthrough",
+      entries: { [sessionKey]: { sessionId: oldSessionId, updatedAt: 1 } },
+    });
+    const updatedAt = new Date().toISOString();
+    importChats([
+      {
+        sessionKey,
+        sessionId: oldSessionId,
+        agentId: "passthrough",
+        createdAt: updatedAt,
+        updatedAt,
+      },
+    ]);
+    browserSessionTabMocks.closeTrackedBrowserTabsForSessions.mockImplementationOnce(async () => {
+      await SessionStore.update(storePath, sessionKey, async () => ({
+        sessionId: replacementSessionId,
+        sessionFile: replacementSessionFile,
+      }));
+      expect(
+        transitionChatSessionIdentity({
+          sessionKey,
+          expectedSessionId: oldSessionId,
+          nextSessionId: replacementSessionId,
+          agentId: "passthrough",
+        }),
+      ).toBe("transitioned");
+      return 0;
+    });
+
+    const reset = await performGatewaySessionReset({
+      key: sessionKey,
+      reason: "reset",
+      commandSource: "test",
+    });
+
+    expect(reset.ok).toBe(false);
+    if (reset.ok) return;
+    expect(reset.error.code).toBe("UNAVAILABLE");
+    expect(loadSessionStore(storePath)[sessionKey]).toMatchObject({
+      sessionId: replacementSessionId,
+      sessionFile: replacementSessionFile,
+    });
+    expect(getChat(sessionKey)?.sessionId).toBe(replacementSessionId);
+    expect(await fs.readFile(replacementSessionFile, "utf8")).toContain(
+      "live replacement generation",
+    );
+    expect(await fs.readFile(path.join(dir, `${oldSessionId}.jsonl`), "utf8")).toContain(
+      "keep the old generation too",
+    );
+    expect((await fs.readdir(dir)).some((name) => name.includes(".reset."))).toBe(false);
+  });
+
+  test("passthrough reset waits through the guard-to-active-run registration window", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const sessionKey = "agent:passthrough:openai:reset-pending-registration";
+    const sessionId = "passthrough-reset-pending-run";
+    const transcriptPath = path.join(dir, `${sessionId}.jsonl`);
+    await writeSingleLineSession(dir, sessionId, "pending attempt owns this transcript");
+    await writeSessionStore({
+      storePath,
+      agentId: "passthrough",
+      entries: { [sessionKey]: { sessionId, updatedAt: 1 } },
+    });
+    const updatedAt = new Date().toISOString();
+    importChats([
+      {
+        sessionKey,
+        sessionId,
+        agentId: "passthrough",
+        createdAt: updatedAt,
+        updatedAt,
+      },
+    ]);
+    const pendingAttemptLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
+    let resetSettled = false;
+
+    try {
+      const resetPromise = performGatewaySessionReset({
+        key: sessionKey,
+        reason: "reset",
+        commandSource: "test",
+      }).finally(() => {
+        resetSettled = true;
+      });
+
+      await vi.waitFor(() => {
+        expect(browserSessionTabMocks.closeTrackedBrowserTabsForSessions).toHaveBeenCalled();
+      });
+      embeddedRunMock.activeIds.add(sessionId);
+      await new Promise<void>((resolve) => setTimeout(resolve, 100));
+      expect(resetSettled).toBe(false);
+      expect(await fs.readFile(transcriptPath, "utf8")).toContain(
+        "pending attempt owns this transcript",
+      );
+      expect((await fs.readdir(dir)).some((name) => name.includes(".reset."))).toBe(false);
+
+      embeddedRunMock.activeIds.delete(sessionId);
+      await pendingAttemptLock.release();
+      const reset = await resetPromise;
+      expect(reset.ok).toBe(true);
+      expect(
+        (await fs.readdir(dir)).some((name) => name.startsWith(`${sessionId}.jsonl.reset.`)),
+      ).toBe(true);
+    } finally {
+      embeddedRunMock.activeIds.delete(sessionId);
+      await pendingAttemptLock.release();
+    }
   });
 
   test("sessions.reset closes ACP runtime handles for ACP sessions", async () => {

@@ -28,18 +28,21 @@ import {
   closeSessionsDb,
   dbCountEntries,
   dbCountEntriesNewerThan,
+  dbDeleteCorruptEntryExact,
   dbDeleteKeys,
   dbForEachEntry,
   dbGetMeta,
   dbImportTitleIfUntouched,
   dbIsLabelTaken,
   dbListEntries,
+  dbListEntriesPage,
   dbListKeys,
   dbListTitlesAfterCursor,
   dbReadAllEntries,
   dbReadEntriesByParent,
   dbReadEntriesByKeys,
   dbReadEntry,
+  dbReadEntryStrict,
   dbReadEntryCaseInsensitive,
   dbReadUpdatedAt,
   dbReplaceAllEntries,
@@ -51,6 +54,8 @@ import {
   migrationMarkerKey,
   sessionStoreNamespace,
   type SessionDbRow,
+  type SessionDbEntryReadResult,
+  type SessionDbListPage,
   type SessionListOptions,
   type SessionTitleWriteResult,
   sessionsDbReady,
@@ -743,6 +748,24 @@ export function getSessionEntry(storePath: string, sessionKey: string): SessionE
   }
 }
 
+/** Strict point-read for destructive maintenance. Never reports a failed read as missing. */
+export function getSessionEntryStrict(
+  storePath: string,
+  sessionKey: string,
+): SessionDbEntryReadResult {
+  const migration = ensureSessionStoreMigrated(storePath);
+  if (migration.migration === "failed" || migration.migration === "pending") {
+    return { state: "unavailable" };
+  }
+  const trimmed = sessionKey.trim();
+  const normalizedKey = normalizeStoreSessionKey(trimmed);
+  const primary = dbReadEntryStrict(storePath, normalizedKey);
+  if (primary.state !== "missing" || trimmed === normalizedKey) {
+    return primary;
+  }
+  return dbReadEntryStrict(storePath, trimmed);
+}
+
 /**
  * Authoritatively resolve one entry by key, exact-first then case-insensitive,
  * returning the actual stored key. The scale-safe replacement for
@@ -915,6 +938,18 @@ export function listSessionEntries(
   const offset = opts.offset != null && opts.offset > 0 ? opts.offset : 0;
   const end = opts.limit != null && opts.limit >= 0 ? offset + opts.limit : undefined;
   return rows.slice(offset, end);
+}
+
+/**
+ * Read a bounded page and report how many raw database rows were advanced over.
+ * `rows.length` can be smaller when corrupt blobs are skipped.
+ */
+export function listSessionEntriesPage(
+  storePath: string,
+  opts: SessionListOptions = {},
+): SessionDbListPage {
+  dbActiveFor(storePath);
+  return dbListEntriesPage(storePath, opts);
 }
 
 /**
@@ -1191,6 +1226,42 @@ export async function updateSessionStore<T>(
       allowDropSessionKeys: opts?.allowDropAcpMetaSessionKeys,
     });
     await saveSessionStoreUnlocked(storePath, store, opts);
+    return result;
+  });
+}
+
+/**
+ * Run one whole-store mutation and its synchronous commit check under the same
+ * session-store lock. If the check throws, restore the exact pre-mutation map
+ * before releasing the lock so no same-store writer can observe a partial
+ * cross-store transition.
+ */
+export async function updateSessionStoreWithCommit<T>(params: {
+  storePath: string;
+  mutate: (store: Record<string, SessionEntry>) => Promise<T> | T;
+  commit: (result: T) => void;
+  opts?: SaveSessionStoreOptions;
+}): Promise<T> {
+  return await withSessionStoreLock(params.storePath, async () => {
+    const store = loadSessionStore(params.storePath);
+    const before = structuredClone(store);
+    const previousAcpByKey = collectAcpMetadataSnapshot(store);
+    const result = await params.mutate(store);
+    preserveExistingAcpMetadata({
+      previousAcpByKey,
+      nextStore: store,
+      allowDropSessionKeys: params.opts?.allowDropAcpMetaSessionKeys,
+    });
+    await saveSessionStoreUnlocked(params.storePath, store, params.opts);
+    try {
+      params.commit(result);
+    } catch (error) {
+      await saveSessionStoreUnlocked(params.storePath, before, {
+        ...params.opts,
+        skipMaintenance: true,
+      });
+      throw error;
+    }
     return result;
   });
 }
@@ -1649,6 +1720,58 @@ export async function mutateSessionStoreEntry(params: {
 }
 
 /**
+ * Point-write one entry and run a synchronous cross-store commit check before
+ * releasing the session-store lock. If the check refuses the write, restore
+ * the exact previous entry (or remove a newly-created entry) under that same
+ * lock. This is the O(1) generation-transition counterpart to
+ * `updateSessionStoreWithCommit`.
+ */
+export async function mutateSessionStoreEntryWithCommit(params: {
+  storePath: string;
+  sessionKey: string;
+  mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined;
+  commit: (current: SessionEntry | null, previous: SessionEntry | undefined) => void;
+}): Promise<SessionEntry | null> {
+  const { storePath, sessionKey, mutate, commit } = params;
+  return await withSessionStoreLock(storePath, async () => {
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
+    const previous = resolved.existing ? structuredClone(resolved.existing) : undefined;
+    const next = mutate(resolved.existing);
+    const current = next
+      ? await persistResolvedSessionEntry({ storePath, resolved, next })
+      : (resolved.existing ?? null);
+    try {
+      commit(current, previous);
+    } catch (error) {
+      if (next) {
+        if (previous) {
+          await persistResolvedSessionEntry({
+            storePath,
+            resolved: { ...resolved, existing: current ?? undefined },
+            next: previous,
+            allowLoadStateShrink: true,
+          });
+        } else if (dbActiveFor(storePath)) {
+          dbDeleteKeys(storePath, [resolved.normalizedKey, ...resolved.legacyKeys]);
+        } else {
+          const store = loadSessionStore(storePath);
+          delete store[resolved.normalizedKey];
+          for (const legacyKey of resolved.legacyKeys) {
+            delete store[legacyKey];
+          }
+          await saveSessionStoreUnlocked(storePath, store, {
+            activeSessionKey: resolved.normalizedKey,
+            skipMaintenance: true,
+          });
+        }
+      }
+      throw error;
+    }
+    return current;
+  });
+}
+
+/**
  * Create or replace a single entry as a point write (O(1)). Use when the caller
  * already holds the complete next entry; for a read-modify-write use
  * `updateSessionStoreEntry`.
@@ -1755,8 +1878,10 @@ export async function deleteSessionStoreEntryIfSessionId(params: {
   storePath: string;
   sessionKey: string;
   sessionId: string;
+  expectedUpdatedAt?: number;
+  expectedSessionFile?: string | null;
 }): Promise<DeleteSessionStoreEntryIfSessionIdResult> {
-  const { storePath, sessionKey, sessionId } = params;
+  const { storePath, sessionKey, sessionId, expectedUpdatedAt, expectedSessionFile } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
     if (!resolved.existing) {
@@ -1765,8 +1890,31 @@ export async function deleteSessionStoreEntryIfSessionId(params: {
     if (resolved.existing.sessionId?.trim() !== sessionId.trim()) {
       return "conflict";
     }
+    if (
+      (expectedUpdatedAt !== undefined && resolved.existing.updatedAt !== expectedUpdatedAt) ||
+      (expectedSessionFile !== undefined &&
+        (resolved.existing.sessionFile?.trim() || null) !== expectedSessionFile)
+    ) {
+      return "conflict";
+    }
     const removed = dbDeleteKeys(storePath, [resolved.normalizedKey, ...resolved.legacyKeys]);
     return removed > 0 ? "deleted" : "missing";
+  });
+}
+
+/** Retire one stale unreadable row without treating broader DB failure as absence. */
+export async function deleteCorruptSessionStoreEntryExact(params: {
+  storePath: string;
+  sessionKey: string;
+  updatedAt: number;
+  identity: string;
+}): Promise<"deleted" | "missing" | "conflict" | "unavailable"> {
+  return await withSessionStoreLock(params.storePath, async () => {
+    const migration = ensureSessionStoreMigrated(params.storePath);
+    if (migration.migration === "failed" || migration.migration === "pending") {
+      return "unavailable";
+    }
+    return dbDeleteCorruptEntryExact(params);
   });
 }
 

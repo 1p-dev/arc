@@ -67,14 +67,11 @@ describe("shouldPromoteFallback", () => {
 
 describe("shouldFlagRouteCandidateUnavailable", () => {
   it("does not quarantine a route candidate when a hook dispatched a different model", () => {
-    const error = new FailoverError(
-      "Model not found: easy-test-harness/anthropic-64k",
-      {
-        reason: "model_not_found",
-        provider: "easy-test-harness",
-        model: "anthropic-64k",
-      },
-    );
+    const error = new FailoverError("Model not found: easy-test-harness/anthropic-64k", {
+      reason: "model_not_found",
+      provider: "easy-test-harness",
+      model: "anthropic-64k",
+    });
 
     expect(
       shouldFlagRouteCandidateUnavailable(
@@ -475,6 +472,28 @@ describe("runWithModelFallback", () => {
     expect(result.attempts).toHaveLength(1);
     expect(result.attempts[0].error).toBe("bad request");
     expect(result.attempts[0].reason).toBe("unknown");
+  });
+
+  it("stops fallback before dispatch when the caller generation guard fails", async () => {
+    const cfg = makeCfg();
+    const run = vi.fn().mockRejectedValueOnce(new Error("first candidate failed"));
+    const beforeCandidateDispatch = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("session generation changed"));
+
+    await expect(
+      runWithModelFallback({
+        cfg,
+        provider: "openai",
+        model: "gpt-4.1-mini",
+        run,
+        beforeCandidateDispatch,
+      }),
+    ).rejects.toThrow("session generation changed");
+
+    expect(beforeCandidateDispatch).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it("includes typed transition context when the caller requests it", async () => {

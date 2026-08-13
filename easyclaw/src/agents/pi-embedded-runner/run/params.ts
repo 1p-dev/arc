@@ -72,6 +72,11 @@ export type RunEmbeddedPiAgentParams = {
    * boundary to decide whether to continue or submit the original input.
    */
   onTurnPersisted?: () => void;
+  /**
+   * Pure authority check run after the session/global lanes and transcript
+   * write lock are acquired, immediately before transcript repair/open.
+   */
+  beforeSessionAccess?: () => void | Promise<void>;
   /** Fresh projected prompt occupancy, updated at both compaction monitor seams. */
   /** Authoritative prompt usage reported by a completed provider call. */
   onProviderPromptTokens?: (promptTokens: number) => void;

@@ -25,6 +25,8 @@ type DeferredTerminalEvent = {
 
 export type AgentRunContext = {
   sessionKey?: string;
+  /** Re-prove a generation inside a caller-owned transcript write lock. */
+  beforeTranscriptWrite?: () => void | Promise<void>;
   verboseLevel?: VerboseLevel;
   isSentry?: boolean;
   inputProvenance?: InputProvenance;
@@ -63,6 +65,9 @@ export function registerAgentRunContext(runId: string, context: AgentRunContext)
   }
   if (context.sessionKey && existing.sessionKey !== context.sessionKey) {
     existing.sessionKey = context.sessionKey;
+  }
+  if (context.beforeTranscriptWrite) {
+    existing.beforeTranscriptWrite = context.beforeTranscriptWrite;
   }
   if (context.verboseLevel && existing.verboseLevel !== context.verboseLevel) {
     existing.verboseLevel = context.verboseLevel;

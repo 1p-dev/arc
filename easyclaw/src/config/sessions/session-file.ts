@@ -1,6 +1,10 @@
 import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { resolveSessionFilePath } from "./paths.js";
-import { getSessionEntry, mutateSessionStoreEntry } from "./store.js";
+import {
+  getSessionEntry,
+  mutateSessionStoreEntry,
+  mutateSessionStoreEntryWithCommit,
+} from "./store.js";
 import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "./types.js";
 
 export async function resolveAndPersistSessionFile(params: {
@@ -15,6 +19,12 @@ export async function resolveAndPersistSessionFile(params: {
   activeSessionKey?: string;
   /** Generation that must still own the key; null means the key must still be absent. */
   expectedSessionId?: string | null;
+  /**
+   * Synchronous cross-store publication check. Runs after this entry is saved
+   * but before the session-store lock is released; a throw restores the prior
+   * entry.
+   */
+  commit?: (current: SessionEntry, previous: SessionEntry | undefined) => void;
 }): Promise<{ sessionFile: string; sessionEntry: SessionEntry }> {
   const { sessionId, sessionKey, sessionStore, storePath } = params;
   const existingEntry =
@@ -43,6 +53,62 @@ export async function resolveAndPersistSessionFile(params: {
     updatedAt: Date.now(),
     sessionFile,
   };
+  const mutateEntry = (existing: SessionEntry | undefined): SessionEntry | undefined => {
+    const actualSessionId = existing?.sessionId ?? null;
+    const alreadyApplied = actualSessionId === sessionId && existing?.sessionFile === sessionFile;
+    if (actualSessionId !== expectedSessionId && !alreadyApplied) {
+      throw new Error(
+        `session generation changed before transcript binding (${expectedSessionId ?? "missing"} -> ${actualSessionId ?? "missing"})`,
+      );
+    }
+    if (
+      !alreadyApplied &&
+      actualSessionId === expectedSessionId &&
+      expectedSessionId === sessionId &&
+      existingEntry &&
+      existing?.sessionFile !== existingEntry.sessionFile
+    ) {
+      throw new Error("session transcript changed before transcript binding");
+    }
+    if (alreadyApplied) {
+      return undefined;
+    }
+    // persistedEntry is built from a caller snapshot, so preserve the live
+    // loadedTools/loadedSkills (a tool may have loaded mid-run). See
+    // merge-load-state.ts.
+    return mergeSessionEntryPreservingLoadState(existing, persistedEntry);
+  };
+
+  if (params.commit) {
+    let previousBeforeCommit: SessionEntry | undefined;
+    let saved: SessionEntry | null;
+    try {
+      saved = await mutateSessionStoreEntryWithCommit({
+        storePath,
+        sessionKey,
+        mutate: mutateEntry,
+        commit: (current, previous) => {
+          previousBeforeCommit = previous;
+          if (!current) {
+            throw new Error("session generation disappeared before transcript binding");
+          }
+          params.commit?.(current, previous);
+        },
+      });
+    } catch (error) {
+      if (previousBeforeCommit) {
+        sessionStore[sessionKey] = previousBeforeCommit;
+      } else {
+        delete sessionStore[sessionKey];
+      }
+      throw error;
+    }
+    if (!saved) {
+      throw new Error("session generation disappeared before transcript binding");
+    }
+    sessionStore[sessionKey] = saved;
+    return { sessionFile, sessionEntry: saved };
+  }
   if (
     baseEntry.sessionId !== sessionId ||
     baseEntry.sessionFile !== sessionFile ||
@@ -55,29 +121,7 @@ export async function resolveAndPersistSessionFile(params: {
     const saved = await mutateSessionStoreEntry({
       storePath,
       sessionKey,
-      mutate: (existing) => {
-        const actualSessionId = existing?.sessionId ?? null;
-        const alreadyApplied =
-          actualSessionId === sessionId && existing?.sessionFile === sessionFile;
-        if (actualSessionId !== expectedSessionId && !alreadyApplied) {
-          throw new Error(
-            `session generation changed before transcript binding (${expectedSessionId ?? "missing"} -> ${actualSessionId ?? "missing"})`,
-          );
-        }
-        if (
-          !alreadyApplied &&
-          actualSessionId === expectedSessionId &&
-          expectedSessionId === sessionId &&
-          existingEntry &&
-          existing?.sessionFile !== existingEntry.sessionFile
-        ) {
-          throw new Error("session transcript changed before transcript binding");
-        }
-        // persistedEntry is built from a caller snapshot, so preserve the live
-        // loadedTools/loadedSkills (a tool may have loaded mid-run). See
-        // merge-load-state.ts.
-        return mergeSessionEntryPreservingLoadState(existing, persistedEntry);
-      },
+      mutate: mutateEntry,
     });
     const sessionEntry = saved ?? persistedEntry;
     sessionStore[sessionKey] = sessionEntry;

@@ -23,10 +23,12 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
-async function createFixture(entry: Omit<SessionEntry, "sessionId" | "sessionFile" | "updatedAt">) {
+async function createFixture(
+  entry: Omit<SessionEntry, "sessionId" | "sessionFile" | "updatedAt">,
+  sessionKey = "agent:main:test",
+) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-memory-reminder-"));
   tempDirs.push(dir);
-  const sessionKey = "agent:main:test";
   const sessionId = "memory-reminder-session";
   const sessionFile = "memory-reminder-session.jsonl";
   const transcriptPath = path.join(dir, sessionFile);
@@ -109,9 +111,7 @@ describe("runMemoryReminderIfNeeded", () => {
       },
     });
     const stored = loadSessionStore(fixture.storePath)[fixture.sessionKey];
-    expect(stored.memoryReminderNextAt).toBe(
-      nowMs + DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
-    );
+    expect(stored.memoryReminderNextAt).toBe(nowMs + DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS);
     expect(stored.memoryReminderReplyCount).toBe(0);
   });
 
@@ -141,6 +141,26 @@ describe("runMemoryReminderIfNeeded", () => {
     expect(loadSessionStore(fixture.storePath)[fixture.sessionKey].memoryReminderNextAt).toBe(
       nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
     );
+  });
+
+  it("skips conversation-memory reminders for passthrough sessions", async () => {
+    const nowMs = 3_500_000;
+    const fixture = await createFixture(
+      {
+        memoryReminderNextAt: nowMs,
+        memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
+      },
+      "agent:passthrough:openai:memory-reminder",
+    );
+
+    const result = await runReminder(fixture, { nowMs });
+
+    expect(result).toBe(fixture.sessionEntry);
+    expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
+    expect(loadSessionStore(fixture.storePath)[fixture.sessionKey]).toMatchObject({
+      memoryReminderNextAt: nowMs,
+      memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
+    });
   });
 
   it("counts completed replies without creating a transcript entry", async () => {

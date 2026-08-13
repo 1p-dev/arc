@@ -11,15 +11,19 @@ import {
   closeChatCatalogDbForTests,
   countChats,
   deleteChats,
+  ensureBoundChatSessionIdentity,
   getChat,
   getChatCatalogDb,
   importChats,
   listChats,
+  preflightChatSessionIdentityTransition,
   recordExternalUserActivity,
   recordEngramSessionContextChat,
   reconcileChatProjectMirror,
   setChatCatalogDbPathForTests,
+  transitionChatSessionIdentity,
   updateChat,
+  verifyChatSessionIdentity,
 } from "./store.js";
 import {
   createChatCompactionUsagePatch,
@@ -58,7 +62,11 @@ function chat(
   };
 }
 
-function trashItem(sessionKey: string, sessionId: string): TrashItemInput<"chat"> {
+function trashItem(
+  sessionKey: string,
+  sessionId: string,
+  agentId = "general",
+): TrashItemInput<"chat"> {
   return {
     entityType: CHAT_TRASH_TYPE,
     entityKey: sessionKey,
@@ -71,7 +79,7 @@ function trashItem(sessionKey: string, sessionId: string): TrashItemInput<"chat"
       version: 1,
       capturedAt: "2026-07-02T12:00:00.000Z",
       sessionKey,
-      agentId: "general",
+      agentId,
       currentSessionId: sessionId,
       parent: null,
       generationIds: [sessionId],
@@ -154,6 +162,96 @@ describe("gateway chat catalogue", () => {
     });
   });
 
+  it("inserts a neutral row already bound without refreshing an existing identity", () => {
+    const sessionKey = "agent:passthrough:openai:bound";
+    const createdAtMs = Date.parse("2026-07-25T12:01:00.000Z");
+
+    expect(
+      ensureBoundChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-one",
+        agentId: "passthrough",
+        createdAtMs,
+      }),
+    ).toBe("inserted_bound");
+    expect(
+      getChatCatalogDb()
+        .prepare(
+          `SELECT sessionId, agentId, lastExternalUserAt, createdAt, updatedAt
+             FROM session_index WHERE sessionKey = ?`,
+        )
+        .get(sessionKey),
+    ).toEqual({
+      sessionId: "generation-one",
+      agentId: "passthrough",
+      lastExternalUserAt: null,
+      createdAt: "2026-07-25T12:01:00.000Z",
+      updatedAt: "2026-07-25T12:01:00.000Z",
+    });
+
+    expect(
+      ensureBoundChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-two",
+        agentId: "different-agent",
+        createdAtMs: createdAtMs + 60_000,
+      }),
+    ).toBe("conflict");
+    expect(
+      getChatCatalogDb()
+        .prepare("SELECT agentId, updatedAt FROM session_index WHERE sessionKey = ?")
+        .get(sessionKey),
+    ).toEqual({ agentId: "passthrough", updatedAt: "2026-07-25T12:01:00.000Z" });
+
+    const trashedKey = "agent:passthrough:openai:trashed";
+    putTrashItem(trashItem(trashedKey, "new-generation"));
+    expect(
+      ensureBoundChatSessionIdentity({
+        sessionKey: trashedKey,
+        sessionId: "new-generation",
+        agentId: "passthrough",
+        createdAtMs,
+      }),
+    ).toBe("conflict");
+    expect(getChat(trashedKey)).toBeNull();
+  });
+
+  it("allows a newer live identity while protecting the exact Trash generation", () => {
+    const sessionKey = "agent:passthrough:openai:recreated";
+    putTrashItem(trashItem(sessionKey, "generation-one"));
+    recordExternalUserActivity({ sessionKey, agentId: "passthrough" });
+
+    expect(
+      ensureBoundChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("bound_blank");
+    expect(
+      verifyChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("same");
+
+    expect(
+      ensureBoundChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-one",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
+    expect(
+      verifyChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-one",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
+  });
+
   it("binds only a live blank identity without changing catalogue metadata", () => {
     const sessionKey = "agent:general:aa:blank-identity";
     importChats([chat(sessionKey, "provisional-generation")]);
@@ -218,6 +316,165 @@ describe("gateway chat catalogue", () => {
         agentId: "general",
       }),
     ).toBe("missing");
+  });
+
+  it("transitions only the exact live catalogue identity during reset", () => {
+    const sessionKey = "agent:passthrough:openai:reset";
+    importChats([
+      chat(sessionKey, "generation-one", {
+        agentId: "passthrough",
+        title: "Keep reset metadata",
+        isPinned: true,
+      }),
+    ]);
+    const before = getChat(sessionKey);
+
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey,
+        expectedSessionId: "generation-one",
+        nextSessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("transitioned");
+    expect(getChat(sessionKey)).toEqual({ ...before, sessionId: "generation-two" });
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey,
+        expectedSessionId: "generation-one",
+        nextSessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("same");
+    expect(
+      verifyChatSessionIdentity({
+        sessionKey,
+        sessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("same");
+
+    const blankKey = "agent:passthrough:openai:reset-blank";
+    recordExternalUserActivity({ sessionKey: blankKey, agentId: "passthrough" });
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey: blankKey,
+        expectedSessionId: "old-runtime-generation",
+        nextSessionId: "new-runtime-generation",
+        agentId: "passthrough",
+      }),
+    ).toBe("transitioned");
+    expect(getChat(blankKey)?.sessionId).toBe("new-runtime-generation");
+
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey: "agent:passthrough:openai:missing-reset",
+        expectedSessionId: null,
+        nextSessionId: "new-runtime-generation",
+        agentId: "passthrough",
+      }),
+    ).toBe("missing");
+
+    const conflictKey = "agent:passthrough:openai:reset-conflict";
+    importChats([chat(conflictKey, "competing-generation", { agentId: "passthrough" })]);
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey: conflictKey,
+        expectedSessionId: "expected-generation",
+        nextSessionId: "new-runtime-generation",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
+    expect(getChat(conflictKey)?.sessionId).toBe("competing-generation");
+
+    const foreignKey = "agent:passthrough:openai:reset-foreign";
+    importChats([chat(foreignKey, "generation-one", { agentId: "general" })]);
+    expect(
+      preflightChatSessionIdentityTransition({
+        sessionKey: foreignKey,
+        expectedSessionId: "generation-one",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey: foreignKey,
+        expectedSessionId: "generation-one",
+        nextSessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
+
+    const deletedKey = "agent:passthrough:openai:reset-deleted";
+    importChats([chat(deletedKey, "generation-one", { agentId: "passthrough" })]);
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET deletedAt = ? WHERE sessionKey = ?")
+      .run("2026-08-13T12:00:00.000Z", deletedKey);
+    expect(
+      preflightChatSessionIdentityTransition({
+        sessionKey: deletedKey,
+        expectedSessionId: "generation-one",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey: deletedKey,
+        expectedSessionId: "generation-one",
+        nextSessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
+
+    const oldTrashKey = "agent:passthrough:openai:reset-old-trash";
+    importChats([chat(oldTrashKey, "generation-one", { agentId: "passthrough" })]);
+    expect(putTrashItem(trashItem(oldTrashKey, "older-generation", "passthrough"))).toBe(true);
+    expect(
+      preflightChatSessionIdentityTransition({
+        sessionKey: oldTrashKey,
+        expectedSessionId: "generation-one",
+        agentId: "passthrough",
+      }),
+    ).toBe("same");
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey: oldTrashKey,
+        expectedSessionId: "generation-one",
+        nextSessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("transitioned");
+    expect(getChat(oldTrashKey)?.sessionId).toBe("generation-two");
+
+    const trashedKey = "agent:passthrough:openai:reset-trashed";
+    importChats([chat(trashedKey, "generation-one", { agentId: "passthrough" })]);
+    expect(putTrashItem(trashItem(trashedKey, "generation-one"))).toBe(true);
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey: trashedKey,
+        expectedSessionId: "generation-one",
+        nextSessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
+
+    const missingTrashedKey = "agent:passthrough:openai:reset-missing-trashed";
+    expect(putTrashItem(trashItem(missingTrashedKey, "generation-one", "passthrough"))).toBe(true);
+    expect(
+      preflightChatSessionIdentityTransition({
+        sessionKey: missingTrashedKey,
+        expectedSessionId: "generation-one",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
+    expect(
+      transitionChatSessionIdentity({
+        sessionKey: missingTrashedKey,
+        expectedSessionId: "generation-one",
+        nextSessionId: "generation-two",
+        agentId: "passthrough",
+      }),
+    ).toBe("conflict");
   });
 
   it("keeps a trashed generation immutable while allowing a newer generation", () => {

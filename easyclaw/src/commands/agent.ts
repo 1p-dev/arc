@@ -131,6 +131,10 @@ import {
 } from "../config/sessions.js";
 import { mergeSessionEntryPreservingLoadState } from "../config/sessions/merge-load-state.js";
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
+import {
+  assertPassthroughSessionGenerationIdentity,
+  establishPassthroughSessionGenerationIdentity,
+} from "../gateway/passthrough-session-identity.js";
 import { appendModelFitRefusalSystemEntry } from "../gateway/system-entry.js";
 import {
   clearAgentRunContext,
@@ -174,6 +178,24 @@ type PersistSessionEntryParams = {
 type SessionGenerationWriteGuard = {
   expectedSessionId: string | null;
 };
+
+async function ensurePassthroughGenerationForDispatch(params: {
+  sessionKey: string;
+  sessionId: string;
+  sessionAgentId: string;
+  storePath: string;
+  sessionFile: string;
+  sessionEntry: SessionEntry;
+}): Promise<void> {
+  await assertPassthroughSessionGenerationIdentity({
+    sessionKey: params.sessionKey,
+    sessionId: params.sessionId,
+    agentId: params.sessionAgentId,
+    storePath: params.storePath,
+    sessionFile: params.sessionFile,
+    sessionEntry: params.sessionEntry,
+  });
+}
 
 type OverrideFieldClearedByDelete =
   | "providerOverride"
@@ -425,6 +447,7 @@ function runAgentAttempt(params: {
    */
   resumeFailedTurn: boolean;
   onTurnPersisted?: () => void;
+  beforeSessionAccess?: () => void | Promise<void>;
   onProviderPromptTokens?: (promptTokens: number) => void;
   /** Requested model replaced before provider dispatch (routing/catalogue validation). */
   preDispatchFallbackTransition?: ModelFallbackTransition;
@@ -662,6 +685,7 @@ function runAgentAttempt(params: {
     isFallbackRetry: params.isFallbackRetry,
     resumeFailedTurn: params.resumeFailedTurn,
     onTurnPersisted: params.onTurnPersisted,
+    beforeSessionAccess: params.beforeSessionAccess,
     onProviderPromptTokens: params.onProviderPromptTokens, // secret-scan-ok -- token callback
     fallbackTransition: params.fallbackTransition,
     preDispatchFallbackTransition: params.preDispatchFallbackTransition,
@@ -990,6 +1014,31 @@ async function agentCommandInternalAdmitted(
   const sessionGenerationWriteGuard: SessionGenerationWriteGuard = {
     expectedSessionId,
   };
+  let sessionFile = "";
+  let passthroughGeneration: {
+    sessionKey: string;
+    sessionStore: Record<string, SessionEntry>;
+    sessionEntry: SessionEntry;
+  } | null = null;
+  let passthroughGenerationInvalidated = false;
+  const assertCurrentPassthroughGeneration = async (): Promise<void> => {
+    if (!passthroughGeneration) {
+      return;
+    }
+    try {
+      await ensurePassthroughGenerationForDispatch({
+        sessionKey: passthroughGeneration.sessionKey,
+        sessionId,
+        sessionAgentId,
+        storePath,
+        sessionFile,
+        sessionEntry: sessionEntry ?? passthroughGeneration.sessionEntry,
+      });
+    } catch (error) {
+      passthroughGenerationInvalidated = true;
+      throw error;
+    }
+  };
   const resolvedModelDirective =
     modelDirective.hasDirective && modelDirective.rawModel
       ? resolveModelRefFromString({
@@ -1017,6 +1066,45 @@ async function agentCommandInternalAdmitted(
       throw acpResolution.error;
     }
 
+    if (
+      sessionAgentId === "passthrough" &&
+      sessionKey?.startsWith("agent:passthrough:") === true &&
+      sessionStore &&
+      sessionEntry
+    ) {
+      const claimed = await resolveSessionTranscriptFile({
+        sessionId,
+        sessionKey,
+        sessionStore,
+        storePath,
+        sessionEntry,
+        agentId: sessionAgentId,
+        threadId: opts.threadId,
+        expectedSessionId: sessionGenerationWriteGuard.expectedSessionId,
+        commit: (current) => {
+          if (!current.sessionFile) {
+            throw new Error("passthrough transcript path disappeared during generation claim");
+          }
+          establishPassthroughSessionGenerationIdentity({
+            sessionKey,
+            sessionId,
+            expectedSessionId: sessionGenerationWriteGuard.expectedSessionId,
+            agentId: sessionAgentId,
+            storePath,
+            sessionFile: current.sessionFile,
+            sessionEntry: current,
+          });
+        },
+      });
+      sessionFile = claimed.sessionFile;
+      sessionEntry = claimed.sessionEntry;
+      if (!sessionEntry) {
+        throw new Error("passthrough generation disappeared after identity publication");
+      }
+      sessionGenerationWriteGuard.expectedSessionId = sessionId;
+      passthroughGeneration = { sessionKey, sessionStore, sessionEntry };
+    }
+
     if (resolvedModelDirective && sessionEntry && sessionKey) {
       const activeModel = resolveSessionActiveModelCandidate(sessionEntry);
       const fitCheck = assertSessionFitsCandidateModel({
@@ -1038,6 +1126,9 @@ async function agentCommandInternalAdmitted(
           sessionEntry,
           ...(storePath ? { storePath } : {}),
           agentId: sessionAgentId,
+          beforeTranscriptWrite: passthroughGeneration
+            ? assertCurrentPassthroughGeneration
+            : undefined,
         });
         if (!appended.ok) {
           throw new Error(`Failed to persist model refusal: ${appended.error}`);
@@ -1125,6 +1216,9 @@ async function agentCommandInternalAdmitted(
       const startedAt = Date.now();
       registerAgentRunContext(runId, {
         sessionKey,
+        beforeTranscriptWrite: passthroughGeneration
+          ? assertCurrentPassthroughGeneration
+          : undefined,
       });
       emitAgentEvent({
         runId,
@@ -1319,6 +1413,9 @@ async function agentCommandInternalAdmitted(
       const recoveryDeliveryAccountId = opts.replyAccountId ?? opts.accountId;
       registerAgentRunContext(runId, {
         sessionKey,
+        beforeTranscriptWrite: passthroughGeneration
+          ? assertCurrentPassthroughGeneration
+          : undefined,
         verboseLevel: resolvedVerboseLevel,
         ...(opts.inputSystemEntry ? { inputSystemEntry: opts.inputSystemEntry } : {}),
         delivery: {
@@ -1679,8 +1776,7 @@ async function agentCommandInternalAdmitted(
         });
       }
     }
-    let sessionFile: string | undefined;
-    if (sessionStore && sessionKey) {
+    if (!sessionFile && sessionStore && sessionKey) {
       const resolvedSessionFile = await resolveSessionTranscriptFile({
         sessionId,
         sessionKey,
@@ -1705,7 +1801,6 @@ async function agentCommandInternalAdmitted(
       sessionFile = resolvedSessionFile.sessionFile;
       sessionEntry = resolvedSessionFile.sessionEntry;
     }
-
     if (!opts.inputSystemEntry) {
       const entryBeforeReminder = sessionEntry;
       sessionEntry = await runMemoryReminderIfNeeded({
@@ -1722,6 +1817,16 @@ async function agentCommandInternalAdmitted(
       if (sessionEntryForRun === entryBeforeReminder) {
         sessionEntryForRun = sessionEntry;
       }
+    }
+    if (passthroughGeneration) {
+      await ensurePassthroughGenerationForDispatch({
+        sessionKey: passthroughGeneration.sessionKey,
+        sessionId,
+        sessionAgentId,
+        storePath,
+        sessionFile,
+        sessionEntry: sessionEntry ?? passthroughGeneration.sessionEntry,
+      });
     }
 
     const fallbackPromotionExpectedSelection = captureSessionSelectionSnapshot(sessionEntry);
@@ -1750,6 +1855,9 @@ async function agentCommandInternalAdmitted(
         inputProvenance: opts.inputProvenance,
         teamChat: opts.teamChat,
         idempotencyKey: runId,
+        beforeTranscriptWrite: passthroughGeneration
+          ? assertCurrentPassthroughGeneration
+          : undefined,
       });
       turnPersisted = true;
     };
@@ -1811,6 +1919,9 @@ async function agentCommandInternalAdmitted(
             lane: opts.lane,
             extraSystemPrompt: opts.extraSystemPrompt,
             abortSignal: opts.abortSignal,
+            beforeSessionAccess: passthroughGeneration
+              ? assertCurrentPassthroughGeneration
+              : undefined,
             allowGatewaySubagentBinding: opts.allowGatewaySubagentBinding,
           }),
       });
@@ -1830,6 +1941,9 @@ async function agentCommandInternalAdmitted(
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
         activeCandidate: resolveSessionActiveModelCandidate(sessionEntryForRun ?? sessionEntry),
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
+        beforeCandidateDispatch: passthroughGeneration
+          ? assertCurrentPassthroughGeneration
+          : undefined,
         run: (providerOverride, modelOverride, runOptions) => {
           // Dev-only: force a rate-limit failover for listed models so the
           // fallback chain can be tested without a live rate limit.
@@ -1858,6 +1972,9 @@ async function agentCommandInternalAdmitted(
             onTurnPersisted: () => {
               turnPersisted = true;
             },
+            beforeSessionAccess: passthroughGeneration
+              ? assertCurrentPassthroughGeneration
+              : undefined,
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             preDispatchFallbackTransition: isFirstDispatchedCandidate
               ? preDispatchFallbackTransition
@@ -1895,6 +2012,7 @@ async function agentCommandInternalAdmitted(
       result = fallbackResult.result;
       fallbackProvider = fallbackResult.provider;
       fallbackModel = fallbackResult.model;
+      await assertCurrentPassthroughGeneration();
       const resolvedTerminalFailure = !didAgentRunAnswerSuccessfully(result);
       if (terminalError.hasPending()) {
         if (resolvedTerminalFailure) {
@@ -1993,15 +2111,20 @@ async function agentCommandInternalAdmitted(
         });
       }
     } catch (err) {
-      try {
-        await ensureFailedTurnPersisted();
-      } catch (persistErr) {
-        log.warn(
-          `failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`,
-        );
+      if (!passthroughGenerationInvalidated) {
+        try {
+          await assertCurrentPassthroughGeneration();
+          await ensureFailedTurnPersisted();
+        } catch (persistErr) {
+          log.warn(
+            `failed to persist pre-prompt user turn before terminal event: ${String(persistErr)}`,
+          );
+        }
       }
-      const emittedDeferredError = terminalError.flush();
-      if (!emittedDeferredError && !lifecycleEnded) {
+      const emittedDeferredError = passthroughGenerationInvalidated
+        ? (terminalError.cancel(), false)
+        : terminalError.flush();
+      if (!passthroughGenerationInvalidated && !emittedDeferredError && !lifecycleEnded) {
         emitAgentEvent({
           runId,
           stream: "lifecycle",

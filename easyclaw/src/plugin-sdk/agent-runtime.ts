@@ -26,7 +26,9 @@ export * from "../agents/tools/web-shared.js";
 export * from "../agents/tools/web-fetch-utils.js";
 export * from "../agents/vllm-defaults.js";
 // Intentional public runtime surface: channel plugins use ingress agent helpers directly.
-export * from "../agents/agent-command.js";
+// Keep the command graph lazy so this broad SDK barrel does not create an eager
+// extension -> SDK -> command -> extension initialization cycle.
+export { agentCommand, agentCommandFromIngress } from "./agent-command.runtime.js";
 export * from "../tts/tts.js";
 
 export {

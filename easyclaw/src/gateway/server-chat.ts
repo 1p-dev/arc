@@ -23,7 +23,11 @@ import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
 import { markRunActive, markRunEnded } from "./active-runs.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
-import { appendSystemEntry } from "./system-entry.js";
+import {
+  appendSystemEntry,
+  appendSystemEntryInSessionLane,
+  type AppendSystemEntryParams,
+} from "./system-entry.js";
 import {
   normalizeMalformedToolCallLifecycleData,
   type MalformedToolCallLifecycleData,
@@ -47,6 +51,19 @@ const TEAM_CHAT_TOOL_NAMES = new Set([
   "teammate_message",
   "teammate_broadcast",
 ]);
+
+function appendRunBoundSystemEntry(
+  params: AppendSystemEntryParams,
+  beforeTranscriptWrite?: () => void | Promise<void>,
+): void {
+  if (!beforeTranscriptWrite) {
+    appendSystemEntry(params);
+    return;
+  }
+  void appendSystemEntryInSessionLane(params, { beforeTranscriptWrite }).catch(() => {
+    // The live lifecycle frame is already delivered; durable state is best-effort.
+  });
+}
 
 function readTeamChatToolMessages(data: Record<string, unknown>): TeamChatMessageDescriptor[] {
   const toolName = typeof data.name === "string" ? data.name.trim().toLowerCase() : "";
@@ -747,6 +764,7 @@ export function createAgentEventHandler({
     stopReason?: string,
     suppressDurableError = false,
     terminalData?: Record<string, unknown>,
+    beforeTranscriptWrite?: () => void | Promise<void>,
   ) => {
     const { text, shouldSuppressSilent } = resolveBufferedChatTextState(clientRunId, sourceRunId);
     // Flush any throttled delta so streaming clients receive the complete text
@@ -802,15 +820,18 @@ export function createAgentEventHandler({
               ? (terminalData.modelFailure as TerminalModelFailurePresentation)
               : undefined,
         });
-        appendSystemEntry({
-          sessionKey,
-          type: classified.type,
-          severity: classified.severity,
-          text: classified.text,
-          rollupKey: classified.rollupKey,
-          data: { ...classified.data, runId: clientRunId },
-          idempotencyKey: `${clientRunId}:system-error`,
-        });
+        appendRunBoundSystemEntry(
+          {
+            sessionKey,
+            type: classified.type,
+            severity: classified.severity,
+            text: classified.text,
+            rollupKey: classified.rollupKey,
+            data: { ...classified.data, runId: clientRunId },
+            idempotencyKey: `${clientRunId}:system-error`,
+          },
+          beforeTranscriptWrite,
+        );
       } catch {
         // live error frame already delivered; durable record is best-effort
       }
@@ -1048,15 +1069,18 @@ export function createAgentEventHandler({
         const reason = str(d.reasonSummary);
         const from = [fromProvider, fromModel].filter(Boolean).join("/") || "the selected model";
         const to = [toProvider, toModel].filter(Boolean).join("/") || "a fallback model";
-        appendSystemEntry({
-          sessionKey,
-          type: "model-fallback",
-          severity: "warn",
-          text: `Model fell back from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
-          rollupKey: `${fromProvider ?? "model"}:model-fallback`,
-          data: { fromProvider, fromModel, toProvider, toModel, reason, runId: clientRunId },
-          idempotencyKey: `${clientRunId}:model-fallback`,
-        });
+        appendRunBoundSystemEntry(
+          {
+            sessionKey,
+            type: "model-fallback",
+            severity: "warn",
+            text: `Model fell back from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
+            rollupKey: `${fromProvider ?? "model"}:model-fallback`,
+            data: { fromProvider, fromModel, toProvider, toModel, reason, runId: clientRunId },
+            idempotencyKey: `${clientRunId}:model-fallback`,
+          },
+          runContext?.beforeTranscriptWrite,
+        );
       } catch {
         // best-effort timeline record
       }
@@ -1089,6 +1113,7 @@ export function createAgentEventHandler({
             evtStopReason,
             malformedToolCallRecoveryQueued,
             evt.data,
+            runContext?.beforeTranscriptWrite,
           );
         } else {
           emitChatFinal(
@@ -1101,6 +1126,7 @@ export function createAgentEventHandler({
             evtStopReason,
             malformedToolCallRecoveryQueued,
             evt.data,
+            runContext?.beforeTranscriptWrite,
           );
         }
       } else if (isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {

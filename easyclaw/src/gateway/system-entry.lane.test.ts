@@ -259,6 +259,37 @@ describe("appendSystemEntryInSessionLane", () => {
     });
   });
 
+  it("does not recreate an old generation when model-fit persistence loses a reset race", async () => {
+    const sessionKey = `agent:passthrough:openai:model-refused-reset-${Date.now()}`;
+    const { transcriptPath: oldTranscriptPath } = createTranscript(sessionKey);
+    const replacement = createTranscript(`${sessionKey}:replacement`);
+    const archivedTranscriptPath = `${oldTranscriptPath}.archived`;
+
+    const result = await appendModelFitRefusalSystemEntry({
+      sessionKey,
+      refusal: {
+        kind: "MODEL_TOO_SMALL",
+        candidate: "openai/gpt-small",
+        candidateContextWindow: 128_000,
+        required: 180_000,
+      },
+      beforeTranscriptWrite: async () => {
+        fs.renameSync(oldTranscriptPath, archivedTranscriptPath);
+        const replacementState = sessionState.entries.get(`${sessionKey}:replacement`);
+        if (!replacementState) {
+          throw new Error("replacement fixture missing");
+        }
+        sessionState.entries.set(sessionKey, replacementState);
+        throw new Error("session generation changed");
+      },
+    });
+
+    expect(result).toEqual({ ok: false, error: "session generation changed" });
+    expect(fs.existsSync(oldTranscriptPath)).toBe(false);
+    expect(readMessageEntries(archivedTranscriptPath)).toHaveLength(2);
+    expect(readMessageEntries(replacement.transcriptPath)).toHaveLength(2);
+  });
+
   it("persists an inline-turn refusal without the rejected text", async () => {
     const sessionKey = `agent:main:inline-turn-rejected-${Date.now()}`;
     const { transcriptPath } = createTranscript(sessionKey);

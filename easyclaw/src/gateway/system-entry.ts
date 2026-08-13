@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import {
   ensureSessionTranscriptHeader,
   resolveAgentIdFromSessionKey,
@@ -283,10 +284,49 @@ export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystem
  */
 export function appendSystemEntryInSessionLane(
   params: AppendSystemEntryParams,
+  options?: { beforeTranscriptWrite?: () => void | Promise<void> },
 ): Promise<AppendSystemEntryResult> {
-  return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () =>
-    appendSystemEntry(params),
-  );
+  return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () => {
+    if (!options?.beforeTranscriptWrite) {
+      return appendSystemEntry(params);
+    }
+    const { storePath, entry } = loadSessionEntry(params.sessionKey);
+    const sessionId = entry?.sessionId;
+    if (!sessionId) {
+      return { ok: false, error: "session id not resolved" };
+    }
+    let transcriptPath: string;
+    try {
+      transcriptPath = resolveSessionFilePath(
+        sessionId,
+        entry?.sessionFile ? { sessionFile: entry.sessionFile } : undefined,
+        storePath ? { sessionsDir: path.dirname(storePath) } : undefined,
+      );
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+    const sessionLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
+    try {
+      await options.beforeTranscriptWrite();
+      return appendSystemEntryToTranscript({
+        transcriptPath,
+        type: params.type,
+        text: params.text,
+        ...(params.severity ? { severity: params.severity } : {}),
+        ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+        ...(params.modelContextLimit !== undefined
+          ? { modelContextLimit: params.modelContextLimit }
+          : {}),
+        ...(params.data ? { data: params.data } : {}),
+        ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+        ...(params.now !== undefined ? { now: params.now } : {}),
+      });
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      await sessionLock.release();
+    }
+  });
 }
 
 /** Persist a context-fit refusal in transcript order before the caller allows
@@ -298,6 +338,7 @@ export function appendModelFitRefusalSystemEntry(params: {
   sessionEntry?: SessionEntry;
   storePath?: string;
   agentId?: string;
+  beforeTranscriptWrite?: () => void | Promise<void>;
 }): Promise<AppendSystemEntryResult> {
   return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () => {
     const loaded = params.sessionEntry ? undefined : loadSessionEntry(params.sessionKey);
@@ -318,27 +359,35 @@ export function appendModelFitRefusalSystemEntry(params: {
         agentId: params.agentId ?? resolveAgentIdFromSessionKey(params.sessionKey),
       });
       transcriptPath = resolved.sessionFile;
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+
+    const sessionLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
+    try {
+      await params.beforeTranscriptWrite?.();
       await ensureSessionTranscriptHeader({
         sessionFile: transcriptPath,
         sessionId,
         easySessionVersion: entry.easySessionVersion,
       });
+      return appendSystemEntryToTranscript({
+        transcriptPath,
+        type: "model-refused",
+        text: formatModelFitRefusal(params.refusal),
+        severity: "warn",
+        rollupKey: `model-refused:${params.refusal.candidate}`,
+        data: {
+          candidate: params.refusal.candidate,
+          required: params.refusal.required,
+          candidateContextWindow: params.refusal.candidateContextWindow,
+        },
+        ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+      });
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      await sessionLock.release();
     }
-
-    return appendSystemEntryToTranscript({
-      transcriptPath,
-      type: "model-refused",
-      text: formatModelFitRefusal(params.refusal),
-      severity: "warn",
-      rollupKey: `model-refused:${params.refusal.candidate}`,
-      data: {
-        candidate: params.refusal.candidate,
-        required: params.refusal.required,
-        candidateContextWindow: params.refusal.candidateContextWindow,
-      },
-      ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
-    });
   });
 }

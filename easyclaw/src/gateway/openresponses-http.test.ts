@@ -306,9 +306,10 @@ describe("OpenResponses HTTP API (e2e)", () => {
       await ensureResponseConsumed(resModel);
 
       mockAgentOnce([{ text: "hello" }]);
+      const directiveShapedInput = "/model anthropic/claude-sonnet-4-6";
       const resChannelHeader = await postResponses(
         port,
-        { model: "openclaw", input: "hi" },
+        { model: "openclaw", input: directiveShapedInput },
         { "x-openclaw-message-channel": "custom-client-channel" },
       );
       expect(resChannelHeader.status).toBe(200);
@@ -320,6 +321,13 @@ describe("OpenResponses HTTP API (e2e)", () => {
         (optsChannelHeader as { allowPassthroughSession?: boolean } | undefined)
           ?.allowPassthroughSession,
       ).toBe(true);
+      expect(
+        (optsChannelHeader as { parseInlineDirectives?: boolean } | undefined)
+          ?.parseInlineDirectives,
+      ).toBe(false);
+      expect((optsChannelHeader as { message?: string } | undefined)?.message).toBe(
+        directiveShapedInput,
+      );
       expect((optsChannelHeader as { messageChannel?: string } | undefined)?.messageChannel).toBe(
         "webchat",
       );

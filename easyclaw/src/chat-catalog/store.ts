@@ -472,6 +472,45 @@ export type BindChatSessionIdentityInput = {
   agentId: string;
 };
 
+export type VerifyChatSessionIdentityResult = "same" | "missing" | "conflict";
+
+/** Read-only exact identity check used at the final dispatch boundary. */
+export function verifyChatSessionIdentity(
+  input: BindChatSessionIdentityInput,
+): VerifyChatSessionIdentityResult {
+  const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
+  const sessionId = requiredText(input.sessionId, "chat_session_id_required");
+  const agentId = requiredText(input.agentId, "chat_agent_id_required");
+  const current = getChatCatalogDb()
+    .prepare(
+      `SELECT session_index.sessionId,
+              session_index.agentId,
+              session_index.deletedAt,
+              EXISTS (
+                SELECT 1
+                  FROM trash_index
+                 WHERE entityType = ?
+                   AND entityKey = session_index.sessionKey
+                   AND snapshotVersion = 1
+                   AND json_extract(snapshotJson, '$.currentSessionId') = ?
+              ) AS isTrashed
+         FROM session_index
+        WHERE session_index.sessionKey = ?`,
+    )
+    .get(CHAT_TRASH_TYPE, sessionId, sessionKey) as
+    | { sessionId: string; agentId: string; deletedAt: string | null; isTrashed: number }
+    | undefined;
+  if (!current) {
+    return "missing";
+  }
+  return current.deletedAt === null &&
+    current.isTrashed === 0 &&
+    current.sessionId === sessionId &&
+    current.agentId === agentId
+    ? "same"
+    : "conflict";
+}
+
 /**
  * Bind one proven runtime generation to an existing live provisional row.
  * The compare-and-set is the authority: no other catalogue field is read,
@@ -532,6 +571,251 @@ export function bindChatSessionIdentity(
     return "conflict";
   }
   return current.sessionId === sessionId && current.agentId === agentId ? "same" : "conflict";
+}
+
+export type EnsureBoundChatSessionIdentityResult =
+  | "inserted_bound"
+  | "bound_blank"
+  | "same"
+  | "conflict";
+
+export type EnsureBoundChatSessionIdentityInput = BindChatSessionIdentityInput & {
+  createdAtMs?: number;
+};
+
+export type TransitionChatSessionIdentityResult = "transitioned" | "same" | "missing" | "conflict";
+
+export type TransitionChatSessionIdentityInput = {
+  sessionKey: string;
+  expectedSessionId: string | null;
+  nextSessionId: string;
+  agentId: string;
+};
+
+export type PreflightChatSessionIdentityTransitionResult =
+  | "same"
+  | "blank"
+  | "missing"
+  | "conflict";
+
+/** Read-only admission check for an authoritative session reset. */
+export function preflightChatSessionIdentityTransition(input: {
+  sessionKey: string;
+  expectedSessionId: string | null;
+  agentId: string;
+}): PreflightChatSessionIdentityTransitionResult {
+  const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
+  const expectedSessionId = input.expectedSessionId?.trim() || null;
+  const agentId = requiredText(input.agentId, "chat_agent_id_required");
+  const db = getChatCatalogDb();
+  const current = db
+    .prepare(
+      `SELECT session_index.sessionId,
+              session_index.agentId,
+              session_index.deletedAt,
+              EXISTS (
+                SELECT 1
+                  FROM trash_index
+                 WHERE entityType = ?
+                   AND entityKey = ?
+                   AND snapshotVersion = 1
+                   AND json_extract(snapshotJson, '$.currentSessionId') = ?
+              ) AS expectedIsTrashed
+         FROM (SELECT 1) AS singleton
+         LEFT JOIN session_index ON session_index.sessionKey = ?`,
+    )
+    .get(CHAT_TRASH_TYPE, sessionKey, expectedSessionId, sessionKey) as {
+    sessionId: string | null;
+    agentId: string | null;
+    deletedAt: string | null;
+    expectedIsTrashed: number;
+  };
+  if (current.expectedIsTrashed === 1) {
+    return "conflict";
+  }
+  if (current.sessionId === null) {
+    return "missing";
+  }
+  if (current.deletedAt !== null || current.agentId !== agentId) {
+    return "conflict";
+  }
+  if (current.sessionId === "") {
+    return "blank";
+  }
+  return current.sessionId === expectedSessionId ? "same" : "conflict";
+}
+
+/**
+ * Move one live catalogue projection to an authoritative reset generation.
+ * Only the identity column changes; every user-facing field and timestamp is
+ * preserved. A blank provisional row may move to the proven reset generation.
+ */
+export function transitionChatSessionIdentity(
+  input: TransitionChatSessionIdentityInput,
+): TransitionChatSessionIdentityResult {
+  const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
+  const expectedSessionId = input.expectedSessionId?.trim() || null;
+  const nextSessionId = requiredText(input.nextSessionId, "chat_session_id_required");
+  const agentId = requiredText(input.agentId, "chat_agent_id_required");
+  const db = getChatCatalogDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const current = db
+      .prepare(
+        `SELECT sessionId, agentId, deletedAt
+           FROM session_index
+          WHERE sessionKey = ?`,
+      )
+      .get(sessionKey) as
+      | { sessionId: string; agentId: string; deletedAt: string | null }
+      | undefined;
+    const protectedGeneration = db
+      .prepare(
+        `SELECT 1
+           FROM trash_index
+          WHERE entityType = ?
+            AND entityKey = ?
+            AND snapshotVersion = 1
+            AND json_extract(snapshotJson, '$.currentSessionId') IN (?, ?)`,
+      )
+      .get(CHAT_TRASH_TYPE, sessionKey, expectedSessionId, nextSessionId);
+    if (protectedGeneration) {
+      db.exec("COMMIT");
+      return "conflict";
+    }
+    if (!current) {
+      db.exec("COMMIT");
+      return "missing";
+    }
+    if (current.deletedAt !== null || current.agentId !== agentId) {
+      db.exec("COMMIT");
+      return "conflict";
+    }
+    if (current.sessionId === nextSessionId) {
+      db.exec("COMMIT");
+      return "same";
+    }
+    if (current.sessionId !== "" && current.sessionId !== expectedSessionId) {
+      db.exec("COMMIT");
+      return "conflict";
+    }
+
+    const updated = db
+      .prepare(
+        `UPDATE session_index
+            SET sessionId = ?
+          WHERE sessionKey = ?
+            AND agentId = ?
+            AND deletedAt IS NULL
+            AND sessionId = ?
+            AND NOT EXISTS (
+              SELECT 1
+                FROM trash_index
+               WHERE entityType = ?
+                 AND entityKey = ?
+                 AND snapshotVersion = 1
+                 AND json_extract(snapshotJson, '$.currentSessionId') IN (?, ?)
+            )`,
+      )
+      .run(
+        nextSessionId,
+        sessionKey,
+        agentId,
+        current.sessionId,
+        CHAT_TRASH_TYPE,
+        sessionKey,
+        expectedSessionId,
+        nextSessionId,
+      );
+    const result = Number(updated.changes ?? 0) === 1 ? "transitioned" : "conflict";
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/**
+ * Materialise one neutral catalogue row already bound to a proven runtime
+ * generation, or bind an existing neutral row. The write is one transaction
+ * and never leaves a new blank identity behind.
+ */
+export function ensureBoundChatSessionIdentity(
+  input: EnsureBoundChatSessionIdentityInput,
+): EnsureBoundChatSessionIdentityResult {
+  const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
+  const sessionId = requiredText(input.sessionId, "chat_session_id_required");
+  const agentId = requiredText(input.agentId, "chat_agent_id_required");
+  const createdAtMs = input.createdAtMs ?? Date.now();
+  if (!Number.isFinite(createdAtMs)) {
+    throw new Error("chat_bound_identity_time_invalid");
+  }
+  const createdAt = new Date(createdAtMs).toISOString();
+  const db = getChatCatalogDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const trashed = db
+      .prepare(
+        `SELECT 1
+           FROM trash_index
+          WHERE entityType = ?
+            AND entityKey = ?
+            AND snapshotVersion = 1
+            AND json_extract(snapshotJson, '$.currentSessionId') = ?`,
+      )
+      .get(CHAT_TRASH_TYPE, sessionKey, sessionId);
+    if (trashed) {
+      db.exec("COMMIT");
+      return "conflict";
+    }
+
+    const updated = db
+      .prepare(
+        `UPDATE session_index
+            SET sessionId = ?
+          WHERE sessionKey = ?
+            AND sessionId = ''
+            AND agentId = ?
+            AND deletedAt IS NULL`,
+      )
+      .run(sessionId, sessionKey, agentId);
+    if (Number(updated.changes ?? 0) === 1) {
+      db.exec("COMMIT");
+      return "bound_blank";
+    }
+
+    const inserted = db
+      .prepare(
+        `INSERT OR IGNORE INTO session_index
+         (sessionKey, sessionId, agentId, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(sessionKey, sessionId, agentId, createdAt, createdAt);
+    if (Number(inserted.changes ?? 0) === 1) {
+      db.exec("COMMIT");
+      return "inserted_bound";
+    }
+
+    const current = db
+      .prepare(
+        `SELECT sessionId, agentId, deletedAt
+           FROM session_index
+          WHERE sessionKey = ?`,
+      )
+      .get(sessionKey) as
+      | { sessionId: string; agentId: string; deletedAt: string | null }
+      | undefined;
+    const result =
+      current?.deletedAt === null && current.sessionId === sessionId && current.agentId === agentId
+        ? "same"
+        : "conflict";
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export type ExternalUserActivityInput = {

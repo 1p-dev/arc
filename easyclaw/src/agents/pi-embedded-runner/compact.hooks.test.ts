@@ -183,6 +183,28 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     unregisterApiProviders(getCustomApiRegistrySourceId("ollama"));
   });
 
+  it("checks the generation inside the transcript lock before direct transcript access", async () => {
+    const beforeSessionAccess = vi.fn(async () => {
+      throw new Error("session generation changed");
+    });
+
+    const result = await compactEmbeddedPiSessionDirect({
+      sessionId: TEST_SESSION_ID,
+      sessionKey: TEST_SESSION_KEY,
+      sessionFile: TEST_SESSION_FILE,
+      workspaceDir: TEST_WORKSPACE_DIR,
+      beforeSessionAccess,
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("generation changed"),
+    });
+    expect(beforeSessionAccess).toHaveBeenCalledOnce();
+    expect(sessionManagerRef.current).toBeUndefined();
+    expect(sessionCompactImpl).not.toHaveBeenCalled();
+  });
+
   it("bootstraps runtime plugins with the resolved workspace", async () => {
     // This assertion only cares about bootstrap wiring, so stop before the
     // rest of the compaction pipeline can pull in unrelated runtime surfaces.
@@ -1025,6 +1047,19 @@ describe("compactEmbeddedPiSession hooks (ownsCompaction engine)", () => {
       result: { summary: "engine-summary", tokensAfter: 50 },
     });
     mockResolvedModel();
+  });
+
+  it("checks the generation under the transcript lock before engine-owned compaction", async () => {
+    const beforeSessionAccess = vi.fn(async () => {
+      throw new Error("session generation changed");
+    });
+
+    await expect(
+      compactEmbeddedPiSession(wrappedCompactionArgs({ beforeSessionAccess })),
+    ).rejects.toThrow("session generation changed");
+
+    expect(beforeSessionAccess).toHaveBeenCalledOnce();
+    expect(contextEngineCompactMock).not.toHaveBeenCalled();
   });
 
   it("fires before_compaction with sentinel -1 and after_compaction on success", async () => {

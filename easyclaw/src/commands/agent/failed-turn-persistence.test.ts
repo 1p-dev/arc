@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { appendInjectedUserMessageToTranscript } from "../../gateway/server-methods/chat-transcript-inject.js";
 import { persistFailedUserTurn } from "./failed-turn-persistence.js";
 
@@ -78,5 +78,38 @@ describe("persistFailedUserTurn", () => {
         data: { runId: "run-1" },
       },
     });
+  });
+
+  it("re-proves the generation under the transcript lock before recreating a reset file", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-failed-turn-reset-"));
+    tempDirs.push(dir);
+    const sessionFile = path.join(dir, "generation-a.jsonl");
+    const archivedFile = path.join(dir, "generation-a.archived.jsonl");
+    const replacementFile = path.join(dir, "generation-b.jsonl");
+    await fs.writeFile(sessionFile, '{"type":"session","id":"generation-a"}\n', "utf8");
+    await fs.writeFile(replacementFile, '{"type":"session","id":"generation-b"}\n', "utf8");
+    const beforeTranscriptWrite = vi.fn(async () => {
+      await fs.rename(sessionFile, archivedFile);
+      throw new Error("session generation changed to generation-b");
+    });
+
+    await expect(
+      persistFailedUserTurn({
+        sessionFile,
+        sessionId: "generation-a",
+        sessionKey: "agent:passthrough:openai:reset",
+        sessionAgentId: "passthrough",
+        message: "must remain absent",
+        idempotencyKey: "run-reset",
+        beforeTranscriptWrite,
+      }),
+    ).rejects.toThrow("session generation changed");
+
+    expect(beforeTranscriptWrite).toHaveBeenCalledOnce();
+    await expect(fs.stat(sessionFile)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await fs.readFile(archivedFile, "utf8")).not.toContain("must remain absent");
+    expect(await fs.readFile(replacementFile, "utf8")).toBe(
+      '{"type":"session","id":"generation-b"}\n',
+    );
   });
 });

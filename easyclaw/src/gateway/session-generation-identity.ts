@@ -3,6 +3,8 @@ import path from "node:path";
 import {
   bindChatSessionIdentity,
   type BindChatSessionIdentityResult,
+  type EnsureBoundChatSessionIdentityResult,
+  type TransitionChatSessionIdentityResult,
 } from "../chat-catalog/store.js";
 import {
   createSessionTranscriptHeader,
@@ -47,7 +49,7 @@ function normalizedPathForComparison(value: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-function verifyRuntimeIdentity(
+export function verifyRuntimeIdentity(
   identity: SessionGenerationIdentity,
 ): { ok: true } | { ok: false; error: string } {
   let current: ReturnType<(typeof SessionStore)["get"]>;
@@ -99,6 +101,24 @@ function verifyRuntimeIdentity(
     };
   }
   return { ok: true };
+}
+
+/**
+ * Verify an existing generation without creating a transcript or changing the
+ * catalogue. The second runtime read closes the transcript-read race window.
+ */
+export function verifySessionGenerationIdentity(
+  identity: SessionGenerationIdentity,
+): { ok: true } | { ok: false; error: string } {
+  const before = verifyRuntimeIdentity(identity);
+  if (!before.ok) {
+    return before;
+  }
+  const transcript = verifySessionTranscriptIdentity(identity);
+  if (!transcript.ok) {
+    return transcript;
+  }
+  return verifyRuntimeIdentity(identity);
 }
 
 export function verifySessionTranscriptIdentity(params: {
@@ -186,8 +206,24 @@ function removeCreatedTranscriptBestEffort(identity: SessionGenerationIdentity):
 
 export function ensureAndBindSessionGeneration(
   identity: SessionGenerationIdentity,
-  options: { requireCatalogueRow?: boolean } = {},
-): { ok: true; binding: BindChatSessionIdentityResult } | { ok: false; error: string } {
+  options: {
+    requireCatalogueRow?: boolean;
+    bindCatalogueIdentity?: (
+      identity: SessionGenerationIdentity,
+    ) =>
+      | BindChatSessionIdentityResult
+      | EnsureBoundChatSessionIdentityResult
+      | TransitionChatSessionIdentityResult;
+  } = {},
+):
+  | {
+      ok: true;
+      binding:
+        | BindChatSessionIdentityResult
+        | EnsureBoundChatSessionIdentityResult
+        | TransitionChatSessionIdentityResult;
+    }
+  | { ok: false; error: string } {
   const before = verifyRuntimeIdentity(identity);
   if (!before.ok) {
     return before;
@@ -206,9 +242,12 @@ export function ensureAndBindSessionGeneration(
     return after;
   }
 
-  let binding: BindChatSessionIdentityResult;
+  let binding:
+    | BindChatSessionIdentityResult
+    | EnsureBoundChatSessionIdentityResult
+    | TransitionChatSessionIdentityResult;
   try {
-    binding = bindChatSessionIdentity(identity);
+    binding = (options.bindCatalogueIdentity ?? bindChatSessionIdentity)(identity);
   } catch (error) {
     if (ensured.created) {
       removeCreatedTranscriptBestEffort(identity);

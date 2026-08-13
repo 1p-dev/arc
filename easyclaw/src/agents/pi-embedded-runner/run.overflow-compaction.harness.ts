@@ -295,11 +295,14 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     formatUsageCooldownMessage: vi.fn(() => null),
     isProfileInCooldown: vi.fn(() => false),
     isProfileInUsageCooldown: vi.fn(() => false),
+    listProfilesForProvider: vi.fn(() => []),
     listActiveUsageCooldowns: vi.fn(() => []),
+    loadAuthProfileStoreForRuntime: vi.fn(() => ({ version: 1, profiles: {} })),
     markAuthProfileFailure: vi.fn(async () => {}),
     markAuthProfileGood: vi.fn(async () => {}),
     markAuthProfileUsed: vi.fn(async () => {}),
     resolveProfilesUnavailableReason: vi.fn(() => undefined),
+    selectAuthProfile: vi.fn(() => ({ profileId: undefined, allInCooldown: false })),
   }));
 
   vi.doMock("../usage.js", () => ({

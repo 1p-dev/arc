@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { SessionStore } from "./session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "./sessions-db.js";
 import { getActiveSessionMaintenanceWarning } from "./store-maintenance.js";
@@ -14,17 +15,23 @@ function agentStorePath(root: string, agentId: string): string {
   return path.join(dir, "sessions.json");
 }
 
-function entry(sessionId: string, updatedAt: number, extra: Partial<SessionEntry> = {}): SessionEntry {
+function entry(
+  sessionId: string,
+  updatedAt: number,
+  extra: Partial<SessionEntry> = {},
+): SessionEntry {
   return { sessionId, updatedAt, ...extra } as SessionEntry;
 }
 
 describe("SessionStore provider", () => {
   let root: string;
   let storePath: string;
+  let databasePath: string;
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "sess-provider-"));
-    setSessionsDbPathForTests(path.join(root, "sessions.db"));
+    databasePath = path.join(root, "sessions.db");
+    setSessionsDbPathForTests(databasePath);
     storePath = agentStorePath(root, "main");
   });
 
@@ -78,6 +85,52 @@ describe("SessionStore provider", () => {
     expect(seen.sort()).toEqual(["s0", "s1", "s2", "s3", "s4"]);
   });
 
+  it("reports corrupt rows strictly, advances raw pages past them, and deletes by exact CAS", async () => {
+    await SessionStore.upsert(storePath, "agent:main:valid-a", entry("valid-a", 1));
+    await SessionStore.upsert(storePath, "agent:main:corrupt", entry("corrupt", 2));
+    await SessionStore.upsert(storePath, "agent:main:valid-b", entry("valid-b", 3));
+    closeSessionsDb();
+    const { DatabaseSync } = requireNodeSqlite();
+    const database = new DatabaseSync(databasePath);
+    database
+      .prepare(
+        `UPDATE sessions SET data_json = ?
+          WHERE agent_id = ? AND session_key = ?`,
+      )
+      .run("[]", "main", "agent:main:corrupt");
+    database.close();
+
+    const strict = SessionStore.getStrict(storePath, "agent:main:corrupt");
+    expect(strict).toMatchObject({ state: "corrupt", updatedAt: 2 });
+    if (strict.state !== "corrupt") throw new Error("expected corrupt row");
+    const page = SessionStore.listPage(storePath, { order: "oldest", limit: 2 });
+    expect(page.scanned).toBe(2);
+    expect(page.rows.map((row) => row.sessionKey)).toEqual(["agent:main:valid-a"]);
+    expect(page.corruptRows.map((row) => row.sessionKey)).toEqual(["agent:main:corrupt"]);
+    const streamed: string[] = [];
+    SessionStore.forEach(
+      storePath,
+      (row) => {
+        streamed.push(row.sessionKey);
+      },
+      { batchSize: 2, order: "oldest" },
+    );
+    expect(streamed).toEqual(["agent:main:valid-a", "agent:main:valid-b"]);
+    expect(
+      await SessionStore.deleteCorrupt(storePath, "agent:main:corrupt", {
+        updatedAt: strict.updatedAt,
+        identity: "stale-identity",
+      }),
+    ).toBe("conflict");
+    expect(
+      await SessionStore.deleteCorrupt(storePath, "agent:main:corrupt", {
+        updatedAt: strict.updatedAt,
+        identity: strict.identity,
+      }),
+    ).toBe("deleted");
+    expect(SessionStore.getStrict(storePath, "agent:main:corrupt")).toEqual({ state: "missing" });
+  });
+
   it("stops a stream early when the callback returns false", async () => {
     for (let i = 0; i < 5; i++) {
       await SessionStore.upsert(storePath, `agent:main:s${i}`, entry(`s${i}`, i));
@@ -111,6 +164,114 @@ describe("SessionStore provider", () => {
     expect(SessionStore.get(storePath, key)?.sessionId).toBe("generation-two");
     expect(await SessionStore.deleteIfSessionId(storePath, key, "generation-two")).toBe("deleted");
     expect(await SessionStore.deleteIfSessionId(storePath, key, "generation-two")).toBe("missing");
+  });
+
+  it("preserves an expected generation when its retention identity changed", async () => {
+    const key = "agent:main:guarded-retention-delete";
+    await SessionStore.upsert(storePath, key, {
+      sessionId: "generation-one",
+      updatedAt: 2,
+      sessionFile: "/sessions/generation-one.jsonl",
+    });
+
+    expect(
+      await SessionStore.deleteIfSessionId(storePath, key, "generation-one", {
+        expectedUpdatedAt: 1,
+        expectedSessionFile: "/sessions/generation-one.jsonl",
+      }),
+    ).toBe("conflict");
+    expect(
+      await SessionStore.deleteIfSessionId(storePath, key, "generation-one", {
+        expectedUpdatedAt: 2,
+        expectedSessionFile: "/sessions/other.jsonl",
+      }),
+    ).toBe("conflict");
+    expect(SessionStore.get(storePath, key)?.sessionId).toBe("generation-one");
+    expect(
+      await SessionStore.deleteIfSessionId(storePath, key, "generation-one", {
+        expectedUpdatedAt: 2,
+        expectedSessionFile: "/sessions/generation-one.jsonl",
+      }),
+    ).toBe("deleted");
+  });
+
+  it("holds competing writers until a failed commit check restores the previous store", async () => {
+    const key = "agent:main:commit-rollback-race";
+    await SessionStore.upsert(storePath, key, entry("generation-one", 1));
+    let competingWrite: Promise<SessionEntry | null> | undefined;
+    let competingWriterSessionId: string | undefined;
+
+    await expect(
+      SessionStore.updateWithCommit({
+        storePath,
+        mutate: (store) => {
+          store[key] = entry("generation-two", 2);
+          return store[key];
+        },
+        commit: () => {
+          competingWrite = SessionStore.update(storePath, key, async (current) => {
+            competingWriterSessionId = current.sessionId;
+            return { label: "competing writer ran after rollback" };
+          });
+          throw new Error("commit check failed");
+        },
+      }),
+    ).rejects.toThrow("commit check failed");
+
+    await competingWrite;
+    expect(competingWriterSessionId).toBe("generation-one");
+    expect(SessionStore.get(storePath, key)).toMatchObject({
+      sessionId: "generation-one",
+      label: "competing writer ran after rollback",
+    });
+  });
+
+  it("point-commits one generation and restores its previous row on refusal", async () => {
+    const key = "agent:main:point-commit-rollback";
+    await SessionStore.upsert(storePath, key, entry("generation-one", 1, { label: "before" }));
+    let observedDuringCommit: string | undefined;
+
+    await expect(
+      SessionStore.mutateWithCommit({
+        storePath,
+        sessionKey: key,
+        mutate: (existing) => ({
+          ...existing,
+          sessionId: "generation-two",
+          updatedAt: 2,
+          label: "during",
+        }),
+        commit: (current, previous) => {
+          observedDuringCommit = current?.sessionId;
+          expect(previous).toMatchObject({ sessionId: "generation-one", label: "before" });
+          throw new Error("catalogue conflict");
+        },
+      }),
+    ).rejects.toThrow("catalogue conflict");
+
+    expect(observedDuringCommit).toBe("generation-two");
+    expect(SessionStore.get(storePath, key)).toMatchObject({
+      sessionId: "generation-one",
+      updatedAt: 1,
+      label: "before",
+    });
+  });
+
+  it("removes a newly-created point claim when its commit is refused", async () => {
+    const key = "agent:main:new-point-commit-rollback";
+
+    await expect(
+      SessionStore.mutateWithCommit({
+        storePath,
+        sessionKey: key,
+        mutate: () => entry("new-generation", 1),
+        commit: () => {
+          throw new Error("catalogue conflict");
+        },
+      }),
+    ).rejects.toThrow("catalogue conflict");
+
+    expect(SessionStore.get(storePath, key)).toBeUndefined();
   });
 
   // SAFETY GATE for the passthrough reaper: deletes are namespaced by the

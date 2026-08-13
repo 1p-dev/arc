@@ -1,19 +1,28 @@
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
-import type { SessionDbRow, SessionListOptions } from "./sessions-db.js";
+import type {
+  SessionDbEntryReadResult,
+  SessionDbListPage,
+  SessionDbRow,
+  SessionListOptions,
+} from "./sessions-db.js";
 import {
   countSessionEntries,
+  deleteCorruptSessionStoreEntryExact,
   deleteSessionStoreEntryIfSessionId,
   deleteSessionStoreEntries,
   findSessionEntriesByParent,
   forEachSessionEntry,
   getManySessionEntries,
   getSessionEntry,
+  getSessionEntryStrict,
   isSessionLabelTaken,
   listSessionEntries,
+  listSessionEntriesPage,
   listSessionKeys,
   loadSessionStore,
   mutateSessionStoreEntry,
+  mutateSessionStoreEntryWithCommit,
   readSessionUpdatedAt,
   refreshSessionTitleCache,
   reconcileSessionStoreTitle,
@@ -21,6 +30,7 @@ import {
   setSessionStoreTitle,
   updateLastRoute,
   updateSessionStoreEntry,
+  updateSessionStoreWithCommit,
   upsertSessionStoreEntry,
 } from "./store.js";
 import type { GroupKeyResolution, SessionEntry, SessionTitleSource } from "./types.js";
@@ -47,6 +57,11 @@ export const SessionStore = {
   /** Point-query one entry by key (O(1)). */
   get(storePath: string, sessionKey: string): SessionEntry | undefined {
     return getSessionEntry(storePath, sessionKey);
+  },
+
+  /** Strict point-read: failed/unreadable authority is never reported as missing. */
+  getStrict(storePath: string, sessionKey: string): SessionDbEntryReadResult {
+    return getSessionEntryStrict(storePath, sessionKey);
   },
 
   /**
@@ -136,6 +151,25 @@ export const SessionStore = {
     return mutateSessionStoreEntry({ storePath, sessionKey, mutate });
   },
 
+  /** Point-write one entry and synchronously commit or restore it under one lock. */
+  mutateWithCommit(params: {
+    storePath: string;
+    sessionKey: string;
+    mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined;
+    commit: (current: SessionEntry | null, previous: SessionEntry | undefined) => void;
+  }): Promise<SessionEntry | null> {
+    return mutateSessionStoreEntryWithCommit(params);
+  },
+
+  /** Persist a whole-store mutation and run its commit check under one lock. */
+  updateWithCommit<T>(params: {
+    storePath: string;
+    mutate: (store: Record<string, SessionEntry>) => Promise<T> | T;
+    commit: (result: T) => void;
+  }): Promise<T> {
+    return updateSessionStoreWithCommit(params);
+  },
+
   /** Delete one or more entries by key. Returns the number removed. */
   delete(storePath: string, sessionKeys: readonly string[]): Promise<number> {
     return deleteSessionStoreEntries({ storePath, sessionKeys });
@@ -146,13 +180,33 @@ export const SessionStore = {
     storePath: string,
     sessionKey: string,
     sessionId: string,
+    expectation?: { expectedUpdatedAt?: number; expectedSessionFile?: string | null },
   ): ReturnType<typeof deleteSessionStoreEntryIfSessionId> {
-    return deleteSessionStoreEntryIfSessionId({ storePath, sessionKey, sessionId });
+    return deleteSessionStoreEntryIfSessionId({
+      storePath,
+      sessionKey,
+      sessionId,
+      ...expectation,
+    });
+  },
+
+  /** Exact-CAS deletion of one unreadable row identified by a strict read/page. */
+  deleteCorrupt(
+    storePath: string,
+    sessionKey: string,
+    expectation: { updatedAt: number; identity: string },
+  ): ReturnType<typeof deleteCorruptSessionStoreEntryExact> {
+    return deleteCorruptSessionStoreEntryExact({ storePath, sessionKey, ...expectation });
   },
 
   /** One page of entries (key + entry), newest-first by default. */
   list(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {
     return listSessionEntries(storePath, opts);
+  },
+
+  /** One page plus the raw row count consumed, including skipped corrupt rows. */
+  listPage(storePath: string, opts: SessionListOptions = {}): SessionDbListPage {
+    return listSessionEntriesPage(storePath, opts);
   },
 
   /** Stream every entry in bounded pages; return `false` from `fn` to stop. */

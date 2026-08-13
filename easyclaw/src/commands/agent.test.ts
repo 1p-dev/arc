@@ -27,6 +27,15 @@ import {
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import * as workspaceModule from "../agents/workspace.js";
+import * as memoryReminderModule from "../auto-reply/reply/agent-runner-memory.js";
+import {
+  closeChatCatalogDbForTests,
+  ensureBoundChatSessionIdentity,
+  getChat,
+  getChatCatalogDb,
+  setChatCatalogDbPathForTests,
+  transitionChatSessionIdentity,
+} from "../chat-catalog/store.js";
 import * as commandSecretGatewayModule from "../cli/command-secret-gateway.js";
 import type { OpenClawConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
@@ -34,6 +43,7 @@ import {
   clearSessionStoreCacheForTest,
   loadSessionStore,
   mutateSessionStoreEntry,
+  type SessionEntry,
 } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
 import { ensureSessionTranscriptHeader } from "../config/sessions/transcript.js";
@@ -46,6 +56,7 @@ import {
   importLegacyEngramSettings,
   prepareEngramLaunch,
 } from "../engram/store.js";
+import { ensurePassthroughSessionGenerationIdentity } from "../gateway/passthrough-session-identity.js";
 import {
   appendInjectedAssistantMessageToTranscript,
   appendInjectedUserMessageToTranscript,
@@ -53,6 +64,7 @@ import {
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import {
   emitAgentEvent,
+  getAgentRunContext,
   onAgentEvent,
   resetAgentEventsForTest,
   resetAgentRunContextForTest,
@@ -98,6 +110,15 @@ vi.mock("../agents/workspace.js", () => {
     DEFAULT_AGENTS_FILENAME: "AGENTS.md",
     resolveDefaultAgentWorkspaceDir,
     ensureAgentWorkspace: vi.fn(async ({ dir }: { dir: string }) => ({ dir })),
+  };
+});
+
+vi.mock("../auto-reply/reply/agent-runner-memory.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../auto-reply/reply/agent-runner-memory.js")>();
+  return {
+    ...actual,
+    runMemoryReminderIfNeeded: vi.fn(actual.runMemoryReminderIfNeeded),
   };
 });
 
@@ -716,6 +737,473 @@ describe("agentCommand", () => {
       expect(entry?.sessionId).toBe(runSessionId);
       expect(entry?.sessionFile).toBe(run?.sessionFile);
       expect(path.basename(entry?.sessionFile ?? "")).toContain(runSessionId);
+    });
+  });
+
+  it("binds a fresh passthrough catalogue generation before model output", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:fresh-request";
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      mockConfig(home, store);
+      try {
+        await agentCommandFromIngress(
+          {
+            message: "hi",
+            sessionKey,
+            senderIsOwner: true,
+            allowModelOverride: true,
+            allowPassthroughSession: true,
+            parseInlineDirectives: false,
+          },
+          runtime,
+        );
+
+        const run = getLastEmbeddedCall();
+        const entry = readSessionStore<{ sessionId?: string; sessionFile?: string }>(store)[
+          sessionKey
+        ];
+        const header = JSON.parse(
+          fs.readFileSync(entry?.sessionFile ?? "", "utf8").split("\n", 1)[0] ?? "{}",
+        ) as { id?: string };
+        expect(getChat(sessionKey)).toMatchObject({
+          sessionId: run?.sessionId,
+          agentId: "passthrough",
+        });
+        expect(
+          getChatCatalogDb()
+            .prepare("SELECT lastExternalUserAt FROM session_index WHERE sessionKey = ?")
+            .get(sessionKey),
+        ).toEqual({ lastExternalUserAt: null });
+        expect(entry?.sessionId).toBe(run?.sessionId);
+        expect(header.id).toBe(run?.sessionId);
+      } finally {
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
+    });
+  });
+
+  it("transitions a stale passthrough generation before dispatch", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:stale-rollover";
+      const previousSessionId = "stale-generation";
+      const previousSessionFile = path.join(home, "sessions", `${previousSessionId}.jsonl`);
+      fs.mkdirSync(path.dirname(previousSessionFile), { recursive: true });
+      fs.writeFileSync(
+        previousSessionFile,
+        `${JSON.stringify({ type: "session", id: previousSessionId })}\n`,
+      );
+      writeSessionStoreSeed(store, {
+        [sessionKey]: {
+          sessionId: previousSessionId,
+          sessionFile: previousSessionFile,
+          updatedAt: 1,
+        },
+      });
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      const cfg = mockConfig(home, store);
+      cfg.session = { ...cfg.session, reset: { mode: "idle", idleMinutes: 1 } };
+      try {
+        expect(
+          ensureBoundChatSessionIdentity({
+            sessionKey,
+            sessionId: previousSessionId,
+            agentId: "passthrough",
+          }),
+        ).toBe("inserted_bound");
+
+        await agentCommandFromIngress(
+          {
+            message: "hi",
+            sessionKey,
+            senderIsOwner: true,
+            allowModelOverride: true,
+            allowPassthroughSession: true,
+            parseInlineDirectives: false,
+          },
+          runtime,
+        );
+
+        const run = getLastEmbeddedCall();
+        const entry = readSessionStore<SessionEntry>(store)[sessionKey];
+        expect(run?.sessionId).not.toBe(previousSessionId);
+        expect(entry?.sessionId).toBe(run?.sessionId);
+        expect(getChat(sessionKey)?.sessionId).toBe(run?.sessionId);
+      } finally {
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
+    });
+  });
+
+  it("restores a stale passthrough runtime generation when catalogue transition conflicts", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:stale-rollover-conflict";
+      const previousSessionId = "stale-runtime-generation";
+      const competingSessionId = "competing-catalogue-generation";
+      writeSessionStoreSeed(store, {
+        [sessionKey]: {
+          sessionId: previousSessionId,
+          updatedAt: 1,
+          label: "preserve me",
+        },
+      });
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      const cfg = mockConfig(home, store);
+      cfg.session = { ...cfg.session, reset: { mode: "idle", idleMinutes: 1 } };
+      try {
+        expect(
+          ensureBoundChatSessionIdentity({
+            sessionKey,
+            sessionId: competingSessionId,
+            agentId: "passthrough",
+          }),
+        ).toBe("inserted_bound");
+
+        await expect(
+          agentCommandFromIngress(
+            {
+              message: "hi",
+              sessionKey,
+              senderIsOwner: true,
+              allowModelOverride: true,
+              allowPassthroughSession: true,
+              parseInlineDirectives: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow("chat catalogue generation conflicts");
+
+        expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+        expect(readSessionStore<SessionEntry>(store)[sessionKey]).toMatchObject({
+          sessionId: previousSessionId,
+          updatedAt: 1,
+          label: "preserve me",
+        });
+        expect(getChat(sessionKey)?.sessionId).toBe(competingSessionId);
+      } finally {
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
+    });
+  });
+
+  it("binds a literal passthrough directive without dispatching a model", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:literal-directive";
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      mockConfig(home, store);
+      try {
+        await agentCommandFromIngress(
+          {
+            message: "/model anthropic/claude-opus-4-5",
+            sessionKey,
+            senderIsOwner: true,
+            allowModelOverride: true,
+            allowPassthroughSession: true,
+          },
+          runtime,
+        );
+
+        const entry = readSessionStore<SessionEntry>(store)[sessionKey];
+        expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+        expect(entry?.sessionId).toBeTruthy();
+        expect(getChat(sessionKey)?.sessionId).toBe(entry?.sessionId);
+      } finally {
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
+    });
+  });
+
+  it("keeps passthrough identity bound when model catalogue loading fails", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:catalogue-load-failure";
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      mockConfig(home, store);
+      vi.mocked(loadModelCatalog).mockRejectedValueOnce(new Error("catalogue unavailable"));
+      try {
+        await expect(
+          agentCommandFromIngress(
+            {
+              message: "hi",
+              sessionKey,
+              senderIsOwner: true,
+              allowModelOverride: true,
+              allowPassthroughSession: true,
+              parseInlineDirectives: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow("catalogue unavailable");
+
+        const entry = readSessionStore<SessionEntry>(store)[sessionKey];
+        expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+        expect(entry?.sessionId).toBeTruthy();
+        expect(getChat(sessionKey)?.sessionId).toBe(entry?.sessionId);
+      } finally {
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
+    });
+  });
+
+  it("keeps the passthrough catalogue generation bound when every model attempt fails", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:failed-request";
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      mockConfig(home, store);
+      vi.mocked(runEmbeddedPiAgent).mockImplementation(async (params) => {
+        expect(getChat(sessionKey)?.sessionId).toBe(params.sessionId);
+        throw new FailoverError("provider is cooling down", {
+          reason: "rate_limit",
+          provider: "anthropic",
+          status: 429,
+        });
+      });
+      try {
+        await expect(
+          agentCommandFromIngress(
+            {
+              message: "hi",
+              sessionKey,
+              senderIsOwner: true,
+              allowModelOverride: true,
+              allowPassthroughSession: true,
+              parseInlineDirectives: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow();
+
+        const entry = readSessionStore<{ sessionId?: string }>(store)[sessionKey];
+        expect(entry?.sessionId).toBeTruthy();
+        expect(getChat(sessionKey)?.sessionId).toBe(entry?.sessionId);
+      } finally {
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
+    });
+  });
+
+  it("does not create a blank passthrough catalogue row when generation proof fails", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:bad-header";
+      const sessionId = "expected-generation";
+      const sessionFile = path.join(home, "sessions", `${sessionId}.jsonl`);
+      fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
+      fs.writeFileSync(
+        sessionFile,
+        `${JSON.stringify({
+          type: "session",
+          id: "different-generation",
+          timestamp: "2026-08-13T00:00:00.000Z",
+        })}\n`,
+      );
+      writeSessionStoreSeed(store, {
+        [sessionKey]: { sessionId, sessionFile, updatedAt: Date.now() },
+      });
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      mockConfig(home, store);
+      try {
+        const sessionEntry = readSessionStore<SessionEntry>(store)[sessionKey]!;
+        await expect(
+          ensurePassthroughSessionGenerationIdentity({
+            sessionKey,
+            sessionId,
+            agentId: "passthrough",
+            storePath: store,
+            sessionFile,
+            sessionEntry,
+          }),
+        ).rejects.toThrow("chat session transcript generation changed");
+        expect(getChat(sessionKey)).toBeNull();
+      } finally {
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
+    });
+  });
+
+  it("preserves a competing passthrough catalogue generation before dispatch", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:catalogue-conflict";
+      const competingSessionId = "competing-catalogue-generation";
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      mockConfig(home, store);
+      try {
+        expect(
+          ensureBoundChatSessionIdentity({
+            sessionKey,
+            sessionId: competingSessionId,
+            agentId: "passthrough",
+          }),
+        ).toBe("inserted_bound");
+
+        await expect(
+          agentCommandFromIngress(
+            {
+              message: "hi",
+              sessionKey,
+              senderIsOwner: true,
+              allowModelOverride: true,
+              allowPassthroughSession: true,
+              parseInlineDirectives: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow("chat catalogue generation conflicts");
+
+        expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+        expect(getChat(sessionKey)?.sessionId).toBe(competingSessionId);
+        expect(readSessionStore(store)[sessionKey]).toBeUndefined();
+      } finally {
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
+    });
+  });
+
+  it("refuses a passthrough reset during reminder persistence before dispatch", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:reminder-reset";
+      const competingSessionId = "reminder-reset-generation";
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      mockConfig(home, store);
+      vi.mocked(memoryReminderModule.runMemoryReminderIfNeeded).mockImplementationOnce(
+        async (params) => {
+          const previousSessionId = params.sessionEntry?.sessionId;
+          const competing = await mutateSessionStoreEntry({
+            storePath: store,
+            sessionKey,
+            mutate: (existing) => ({
+              ...existing,
+              sessionId: competingSessionId,
+              sessionFile: undefined,
+              updatedAt: Date.now(),
+            }),
+          });
+          expect(
+            transitionChatSessionIdentity({
+              sessionKey,
+              expectedSessionId: previousSessionId ?? null,
+              nextSessionId: competingSessionId,
+              agentId: "passthrough",
+            }),
+          ).toBe("transitioned");
+          return competing ?? params.sessionEntry;
+        },
+      );
+      try {
+        await expect(
+          agentCommandFromIngress(
+            {
+              message: "hi",
+              sessionKey,
+              senderIsOwner: true,
+              allowModelOverride: true,
+              allowPassthroughSession: true,
+              parseInlineDirectives: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(`changed from`);
+
+        expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+        expect(readSessionStore<{ sessionId?: string }>(store)[sessionKey]).toMatchObject({
+          sessionId: competingSessionId,
+        });
+        expect(getChat(sessionKey)?.sessionId).toBe(competingSessionId);
+      } finally {
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
+    });
+  });
+
+  it("does not persist a failed turn after the dispatched generation is reset", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:passthrough:openai:reset-during-attempt";
+      const runId = "reset-during-attempt-run";
+      const replacementSessionId = "replacement-during-attempt";
+      let originalSessionFile = "";
+      const staleTerminalEvents: Array<Record<string, unknown>> = [];
+      const stopEvents = onAgentEvent((event) => {
+        if (
+          event.runId === runId &&
+          event.stream === "lifecycle" &&
+          event.data?.phase === "error"
+        ) {
+          staleTerminalEvents.push(event.data);
+        }
+      });
+      setChatCatalogDbPathForTests(path.join(home, "easy.db"));
+      mockConfig(home, store);
+      vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
+        expect(getAgentRunContext(params.runId)?.beforeTranscriptWrite).toEqual(
+          expect.any(Function),
+        );
+        originalSessionFile = params.sessionFile;
+        const previousSessionId = params.sessionId;
+        await mutateSessionStoreEntry({
+          storePath: store,
+          sessionKey,
+          mutate: (existing) => ({
+            ...existing,
+            sessionId: replacementSessionId,
+            sessionFile: undefined,
+            updatedAt: Date.now(),
+          }),
+        });
+        expect(
+          transitionChatSessionIdentity({
+            sessionKey,
+            expectedSessionId: previousSessionId,
+            nextSessionId: replacementSessionId,
+            agentId: "passthrough",
+          }),
+        ).toBe("transitioned");
+        throw new Error("attempt failed after reset");
+      });
+      try {
+        await expect(
+          agentCommandFromIngress(
+            {
+              message: "must not be written to the old generation",
+              sessionKey,
+              runId,
+              senderIsOwner: true,
+              allowModelOverride: true,
+              allowPassthroughSession: true,
+              parseInlineDirectives: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow();
+
+        expect(readSessionStore<{ sessionId?: string }>(store)[sessionKey]?.sessionId).toBe(
+          replacementSessionId,
+        );
+        expect(getChat(sessionKey)?.sessionId).toBe(replacementSessionId);
+        expect(
+          fs.readFileSync(originalSessionFile, "utf8").split(/\r?\n/).filter(Boolean),
+        ).toHaveLength(1);
+        expect(staleTerminalEvents).toEqual([]);
+      } finally {
+        stopEvents();
+        closeChatCatalogDbForTests();
+        setChatCatalogDbPathForTests(null);
+      }
     });
   });
 

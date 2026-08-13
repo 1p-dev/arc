@@ -3,15 +3,24 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { clearBootstrapSnapshot } from "../agents/bootstrap-cache.js";
 import { abortEmbeddedPiRun, waitForEmbeddedPiRunEnd } from "../agents/pi-embedded.js";
+import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { stopSubagentsForRequester } from "../auto-reply/reply/abort.js";
 import { clearSessionQueues } from "../auto-reply/reply/queue.js";
 import { closeTrackedBrowserTabsForSessions } from "../browser/session-tab-registry.js";
+import {
+  preflightChatSessionIdentityTransition,
+  transitionChatSessionIdentity,
+  type PreflightChatSessionIdentityTransitionResult,
+} from "../chat-catalog/store.js";
 import { loadConfig } from "../config/config.js";
 import {
   CURRENT_EASY_SESSION_VERSION,
   snapshotSessionOrigin,
   type SessionEntry,
+  resolveSessionFilePath,
+  resolveSessionFilePathOptions,
   updateSessionStore,
+  updateSessionStoreWithCommit,
 } from "../config/sessions.js";
 import { logVerbose } from "../globals.js";
 import { createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
@@ -34,7 +43,48 @@ import {
 } from "./session-utils.js";
 
 const ACP_RUNTIME_CLEANUP_TIMEOUT_MS = 15_000;
+const PASSTHROUGH_SESSION_PREFIX = "agent:passthrough:";
+const PASSTHROUGH_TRANSCRIPT_LOCK_TIMEOUT_MS = 15_000;
 let cachedChannelRuntime: ReturnType<typeof createPluginRuntime>["channel"] | undefined;
+
+type PassthroughResetStoreSnapshot = {
+  present: boolean;
+  sessionId: string | null;
+  updatedAt: number | null;
+  sessionFile: string | null;
+};
+
+class PassthroughResetSafetyError extends Error {}
+
+function capturePassthroughResetStoreSnapshot(
+  entry: SessionEntry | undefined,
+): PassthroughResetStoreSnapshot {
+  return {
+    present: entry !== undefined,
+    sessionId: entry?.sessionId ?? null,
+    updatedAt: entry?.updatedAt ?? null,
+    sessionFile: entry?.sessionFile ?? null,
+  };
+}
+
+function matchesPassthroughResetStoreSnapshot(
+  entry: SessionEntry | undefined,
+  snapshot: PassthroughResetStoreSnapshot,
+): boolean {
+  return (
+    (entry !== undefined) === snapshot.present &&
+    (entry?.sessionId ?? null) === snapshot.sessionId &&
+    (entry?.updatedAt ?? null) === snapshot.updatedAt &&
+    (entry?.sessionFile ?? null) === snapshot.sessionFile
+  );
+}
+
+function passthroughResetUnavailable(message: string) {
+  return {
+    ok: false as const,
+    error: errorShape(ErrorCodes.UNAVAILABLE, message),
+  };
+}
 
 function getChannelRuntime() {
   cachedChannelRuntime ??= createPluginRuntime().channel;
@@ -289,6 +339,46 @@ export async function performGatewaySessionReset(params: {
   })();
   const { entry, legacyKey, canonicalKey } = loadSessionEntry(params.key);
   const hadExistingEntry = Boolean(entry);
+  const initialResetSessionKey = target.canonicalKey ?? canonicalKey ?? params.key;
+  const isPassthroughReset =
+    target.agentId === "passthrough" &&
+    initialResetSessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX);
+  const passthroughStoreSnapshot = isPassthroughReset
+    ? capturePassthroughResetStoreSnapshot(entry)
+    : undefined;
+  let passthroughTranscriptFile: string | undefined;
+  let cataloguePreflight: PreflightChatSessionIdentityTransitionResult | undefined;
+  if (isPassthroughReset) {
+    try {
+      if (entry?.sessionId) {
+        passthroughTranscriptFile = resolveSessionFilePath(
+          entry.sessionId,
+          entry,
+          resolveSessionFilePathOptions({
+            agentId: target.agentId,
+            storePath,
+          }),
+        );
+      }
+      cataloguePreflight = preflightChatSessionIdentityTransition({
+        sessionKey: initialResetSessionKey,
+        expectedSessionId: passthroughStoreSnapshot?.sessionId ?? null,
+        agentId: "passthrough",
+      });
+    } catch (error) {
+      logVerbose(
+        `sessions.${params.reason}: passthrough catalogue preflight failed for ${initialResetSessionKey}: ${String(error)}`,
+      );
+      return passthroughResetUnavailable(
+        "Session reset could not safely verify chat identity; try again.",
+      );
+    }
+    if (cataloguePreflight === "conflict") {
+      return passthroughResetUnavailable(
+        "Session reset could not safely verify chat identity; try again.",
+      );
+    }
+  }
   const hookEvent = createInternalHookEvent(
     "command",
     params.reason,
@@ -316,19 +406,35 @@ export async function performGatewaySessionReset(params: {
 
   let oldSessionId: string | undefined;
   let oldSessionFile: string | undefined;
-  const next = await updateSessionStore(storePath, (store) => {
+  let resetSessionKey = target.canonicalKey ?? params.key;
+  let resetAgentId = target.agentId;
+  const mutateResetStore = (store: Record<string, SessionEntry>): SessionEntry => {
     const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
       cfg,
       key: params.key,
       store,
     });
     const currentEntry = store[primaryKey];
+    if (
+      passthroughStoreSnapshot &&
+      !matchesPassthroughResetStoreSnapshot(currentEntry, passthroughStoreSnapshot)
+    ) {
+      throw new PassthroughResetSafetyError(
+        `passthrough reset store snapshot changed for ${primaryKey}`,
+      );
+    }
+    resetSessionKey = primaryKey;
     const resetEntry = stripRuntimeModelState(currentEntry);
     const parsed = parseAgentSessionKey(primaryKey);
     const sessionAgentId = normalizeAgentId(parsed?.agentId ?? resolveDefaultAgentId(cfg));
+    resetAgentId = sessionAgentId;
     const resolvedModel = resolveSessionModelRef(cfg, resetEntry, sessionAgentId);
-    oldSessionId = currentEntry?.sessionId;
-    oldSessionFile = currentEntry?.sessionFile;
+    oldSessionId = passthroughStoreSnapshot
+      ? (passthroughStoreSnapshot.sessionId ?? undefined)
+      : currentEntry?.sessionId;
+    oldSessionFile = passthroughStoreSnapshot
+      ? (passthroughStoreSnapshot.sessionFile ?? undefined)
+      : currentEntry?.sessionFile;
     const now = Date.now();
     const nextEntry: SessionEntry = {
       sessionId: randomUUID(),
@@ -361,15 +467,95 @@ export async function performGatewaySessionReset(params: {
     };
     store[primaryKey] = nextEntry;
     return nextEntry;
-  });
+  };
 
-  archiveSessionTranscriptsForSession({
-    sessionId: oldSessionId,
-    storePath,
-    sessionFile: oldSessionFile,
-    agentId: target.agentId,
-    reason: "reset",
-  });
+  let catalogueTransitionAttempted = false;
+  let next: SessionEntry;
+  let passthroughTranscriptArchived = false;
+  if (isPassthroughReset) {
+    let transcriptLock: Awaited<ReturnType<typeof acquireSessionWriteLock>> | undefined;
+    let passthroughTransitionCommitted = false;
+    try {
+      if (passthroughTranscriptFile) {
+        try {
+          transcriptLock = await acquireSessionWriteLock({
+            sessionFile: passthroughTranscriptFile,
+            timeoutMs: PASSTHROUGH_TRANSCRIPT_LOCK_TIMEOUT_MS,
+            allowReentrant: false,
+          });
+        } catch (error) {
+          throw new PassthroughResetSafetyError(
+            `passthrough reset could not lock transcript: ${String(error)}`,
+          );
+        }
+      }
+      next = await updateSessionStoreWithCommit({
+        storePath,
+        mutate: mutateResetStore,
+        commit: (resetEntry) => {
+          catalogueTransitionAttempted = true;
+          if (
+            resetAgentId !== "passthrough" ||
+            !resetSessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX)
+          ) {
+            throw new PassthroughResetSafetyError(
+              `passthrough reset target changed namespace to ${resetSessionKey}`,
+            );
+          }
+          const transition = transitionChatSessionIdentity({
+            sessionKey: resetSessionKey,
+            expectedSessionId: oldSessionId ?? null,
+            nextSessionId: resetEntry.sessionId,
+            agentId: "passthrough",
+          });
+          if (
+            transition === "conflict" ||
+            (transition === "missing" && cataloguePreflight !== "missing")
+          ) {
+            throw new PassthroughResetSafetyError(
+              `passthrough catalogue transition returned ${transition}`,
+            );
+          }
+        },
+      });
+      passthroughTransitionCommitted = true;
+      archiveSessionTranscriptsForSession({
+        sessionId: oldSessionId,
+        storePath,
+        sessionFile: oldSessionFile,
+        agentId: target.agentId,
+        reason: "reset",
+      });
+      passthroughTranscriptArchived = true;
+    } catch (error) {
+      if (passthroughTransitionCommitted) {
+        throw error;
+      }
+      if (!(error instanceof PassthroughResetSafetyError) && !catalogueTransitionAttempted) {
+        throw error;
+      }
+      logVerbose(
+        `sessions.${params.reason}: passthrough catalogue transition failed for ${resetSessionKey}: ${String(error)}`,
+      );
+      return passthroughResetUnavailable(
+        "Session reset could not safely update chat identity; try again.",
+      );
+    } finally {
+      await transcriptLock?.release();
+    }
+  } else {
+    next = await updateSessionStore(storePath, mutateResetStore);
+  }
+
+  if (!passthroughTranscriptArchived) {
+    archiveSessionTranscriptsForSession({
+      sessionId: oldSessionId,
+      storePath,
+      sessionFile: oldSessionFile,
+      agentId: target.agentId,
+      reason: "reset",
+    });
+  }
   if (hadExistingEntry) {
     await emitSessionUnboundLifecycleEvent({
       targetSessionKey: target.canonicalKey ?? params.key,

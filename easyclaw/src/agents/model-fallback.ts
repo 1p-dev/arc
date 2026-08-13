@@ -894,6 +894,8 @@ export async function runWithModelFallback<T>(params: {
   beforeUndersizedCandidate?: (
     candidate: BeforeUndersizedCandidateParams,
   ) => Promise<BeforeUndersizedCandidateResult>;
+  /** Final caller-owned generation guard, outside candidate error recovery. */
+  beforeCandidateDispatch?: (candidate: ModelCandidate) => Promise<void> | void;
   /** Include the attempted model change in the fallback candidate's run options. */
   includeFallbackTransition?: boolean;
   run: ModelFallbackRunFn<T>;
@@ -1113,6 +1115,7 @@ export async function runWithModelFallback<T>(params: {
       let fits = candidatePhysicallyFits({ requiredTokens, candidateContextWindow });
       let compactionError: unknown;
       if (!fits && params.beforeUndersizedCandidate && candidateContextWindow) {
+        await params.beforeCandidateDispatch?.(candidate);
         try {
           const compaction = await params.beforeUndersizedCandidate({
             provider: candidate.provider,
@@ -1167,6 +1170,8 @@ export async function runWithModelFallback<T>(params: {
         continue;
       }
     }
+
+    await params.beforeCandidateDispatch?.(candidate);
 
     // Per-candidate wall-clock bound for non-primary candidates (#43). The loop
     // owns the timer so it can distinguish its own timeout-abort (retryable,

@@ -409,6 +409,8 @@ async function runResponsesAgentCommand(params: {
       senderIsOwner: true,
       allowModelOverride: true,
       allowPassthroughSession: true,
+      // API input is data, even when it happens to look like a slash command.
+      parseInlineDirectives: false,
     },
     defaultRuntime,
     params.deps,
