@@ -1,0 +1,258 @@
+/**
+ * Persistent operator instruction files.
+ *
+ * Three scopes are loaded into every ordinary agent prompt, in this order:
+ *
+ *   1. `ALL-AGENTS.md`      -- every agent on this Easy site
+ *   2. `PROJECT-AGENTS.md`  -- every agent and chat in one Project
+ *   3. `AGENTS.md`          -- one agent (its workspace file, owned elsewhere)
+ *
+ * This module owns the exact locations of the first two, plus the guarded
+ * read/write service the gateway RPCs use. Nothing else may rebuild these
+ * paths: the site file follows the resolved state dir (NOT `$HOME`), and the
+ * project file follows the immutable project id under the existing project
+ * content root, so renaming a Project or repointing its default Workspace
+ * changes nothing.
+ */
+
+import fsSync from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { resolveStateDir } from "../config/paths.js";
+import { writeTextAtomic } from "../infra/json-files.js";
+import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
+import { resolveProjectContentRoot } from "../projects/skills-store.js";
+import { isPathInside } from "../security/scan-paths.js";
+
+export const ALL_AGENTS_FILENAME = "ALL-AGENTS.md";
+export const PROJECT_AGENTS_FILENAME = "PROJECT-AGENTS.md";
+export const AGENT_INSTRUCTIONS_FILENAME = "AGENTS.md";
+
+/**
+ * Shared write ceiling for an always-loaded instruction file.
+ *
+ * This is a safety ceiling, not a writing target: every byte here is spent on
+ * every turn of every agent in scope. It matches the per-file bootstrap cap
+ * (`DEFAULT_BOOTSTRAP_MAX_CHARS`) so a file that passes this guard can never
+ * blow the injected-context budget on its own.
+ */
+export const INSTRUCTION_FILE_MAX_BYTES = 20_000;
+
+export const INSTRUCTION_SCOPES = ["site", "project"] as const;
+export type InstructionScope = (typeof INSTRUCTION_SCOPES)[number];
+
+export type InstructionFileTarget = {
+  scope: InstructionScope;
+  /** Required for the project scope; ignored for the site scope. */
+  projectId?: string;
+};
+
+export type InstructionFileContent = {
+  scope: InstructionScope;
+  projectId: string | null;
+  fileName: string;
+  filePath: string;
+  exists: boolean;
+  content: string;
+  bytes: number;
+  /** Content hash callers pass back as `expectedRevision` on write. */
+  revision: string | null;
+  maxBytes: number;
+};
+
+export type WriteInstructionFileInput = InstructionFileTarget & {
+  content: string;
+  /**
+   * The `revision` from the read this edit was based on. `null` asserts the
+   * file did not exist. Omit only for a deliberate unconditional replace.
+   */
+  expectedRevision?: string | null;
+};
+
+const writeQueue = new KeyedAsyncQueue();
+
+function assertInstructionScope(value: unknown): InstructionScope {
+  if (value === "site" || value === "project") return value;
+  throw new Error("invalid_instruction_scope");
+}
+
+function lstatSyncOrNull(filePath: string): fsSync.Stats | null {
+  try {
+    return fsSync.lstatSync(filePath);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reject anything that is not a plain regular file: a symlink, hardlink,
+ * directory or device at the target would let a write escape its scope root
+ * or clobber an unrelated file.
+ */
+function assertPlainInstructionFile(filePath: string): void {
+  const stat = lstatSyncOrNull(filePath);
+  if (!stat) return;
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error("instruction_file_path_escape");
+  }
+  if (stat.nlink > 1) {
+    throw new Error("instruction_file_path_escape");
+  }
+}
+
+function resolveSiteRoot(): string {
+  const stateRootPath = path.resolve(resolveStateDir());
+  return fsSync.existsSync(stateRootPath) ? fsSync.realpathSync(stateRootPath) : stateRootPath;
+}
+
+/** Exact location of the site-wide instruction file. */
+export function resolveAllAgentsFilePath(): string {
+  const root = resolveSiteRoot();
+  const filePath = path.resolve(root, ALL_AGENTS_FILENAME);
+  if (!isPathInside(root, filePath)) {
+    throw new Error("instruction_file_path_escape");
+  }
+  assertPlainInstructionFile(filePath);
+  return filePath;
+}
+
+/**
+ * Exact location of one Project's instruction file. Keyed by the immutable
+ * project id: `resolveProjectContentRoot` validates the id, checks the project
+ * is registered, and rejects containment or symlink escapes.
+ */
+export function resolveProjectAgentsFilePath(projectIdValue: string): string {
+  const projectRoot = resolveProjectContentRoot(projectIdValue);
+  const filePath = path.resolve(projectRoot, PROJECT_AGENTS_FILENAME);
+  if (!isPathInside(projectRoot, filePath)) {
+    throw new Error("instruction_file_path_escape");
+  }
+  assertPlainInstructionFile(filePath);
+  return filePath;
+}
+
+export function resolveInstructionFilePath(target: InstructionFileTarget): string {
+  const scope = assertInstructionScope(target?.scope);
+  if (scope === "site") return resolveAllAgentsFilePath();
+  const projectId = typeof target?.projectId === "string" ? target.projectId.trim() : "";
+  if (!projectId) throw new Error("project_id_required");
+  return resolveProjectAgentsFilePath(projectId);
+}
+
+export function instructionFileName(scope: InstructionScope): string {
+  return scope === "site" ? ALL_AGENTS_FILENAME : PROJECT_AGENTS_FILENAME;
+}
+
+function revisionOf(content: string): string {
+  return createHash("sha256").update(content, "utf8").digest("hex").slice(0, 32);
+}
+
+/** Normalise to the repository-wide storage contract: UTF-8, LF endings. */
+export function normalizeInstructionContent(value: unknown): string {
+  if (typeof value !== "string") throw new Error("instruction_content_required");
+  return value.replace(/\r\n?/g, "\n");
+}
+
+/**
+ * Content that only carries HTML comments or a title heading adds nothing to a
+ * prompt. Callers treat such a file as absent so an empty template costs
+ * nothing per turn.
+ */
+export function hasMeaningfulInstructionContent(fileName: string, raw: string): boolean {
+  const withoutComments = raw.replace(/<!--[\s\S]*?-->/g, "");
+  const baseName = fileName.replace(/\.md$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const withoutTitle = withoutComments.replace(new RegExp(`^#\\s+${baseName}\\b.*$`, "mi"), "");
+  return withoutTitle.trim().length > 0;
+}
+
+export async function readInstructionFile(
+  target: InstructionFileTarget,
+): Promise<InstructionFileContent> {
+  const scope = assertInstructionScope(target?.scope);
+  const filePath = resolveInstructionFilePath(target);
+  const projectId = scope === "project" ? (target.projectId?.trim() ?? null) : null;
+  let content = "";
+  let exists = false;
+  try {
+    content = normalizeInstructionContent(await fs.readFile(filePath, "utf8"));
+    exists = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  return {
+    scope,
+    projectId,
+    fileName: instructionFileName(scope),
+    filePath,
+    exists,
+    content,
+    bytes: Buffer.byteLength(content, "utf8"),
+    revision: exists ? revisionOf(content) : null,
+    maxBytes: INSTRUCTION_FILE_MAX_BYTES,
+  };
+}
+
+export async function writeInstructionFile(
+  input: WriteInstructionFileInput,
+): Promise<InstructionFileContent> {
+  const scope = assertInstructionScope(input?.scope);
+  const content = normalizeInstructionContent(input?.content);
+  const bytes = Buffer.byteLength(content, "utf8");
+  if (bytes > INSTRUCTION_FILE_MAX_BYTES) {
+    throw new Error(
+      `instruction_file_too_large: ${bytes} bytes exceeds the ${INSTRUCTION_FILE_MAX_BYTES} byte limit for an always-loaded instruction file`,
+    );
+  }
+  const filePath = resolveInstructionFilePath(input);
+  return await writeQueue.enqueue(filePath, async () => {
+    if (input.expectedRevision !== undefined) {
+      const current = await readInstructionFile(input);
+      if (current.revision !== input.expectedRevision) {
+        throw new Error("instruction_file_revision_conflict");
+      }
+    }
+    // Re-check immediately before the write: the target may have been replaced
+    // by a link since the path was resolved.
+    assertPlainInstructionFile(filePath);
+    if (content.trim().length === 0) {
+      await fs.rm(filePath, { force: true });
+      await fs.rmdir(path.dirname(filePath)).catch(() => undefined);
+    } else {
+      await writeTextAtomic(filePath, content, { mode: 0o600, appendTrailingNewline: true });
+    }
+    return await readInstructionFile(input);
+  });
+}
+
+/**
+ * Clear a Project's instruction file ahead of a confirmed Project deletion.
+ *
+ * Only acts when the instruction file is the sole remaining entry in the
+ * Project's content root, so the caller's skill-content guard still refuses a
+ * Project that holds skills, and no operator content is discarded for a
+ * deletion that then fails. Prunes the emptied directory so no orphan is left.
+ */
+export function prepareProjectInstructionsForDeleteSync(projectIdValue: string): boolean {
+  let filePath: string;
+  try {
+    filePath = resolveProjectAgentsFilePath(projectIdValue);
+  } catch {
+    return false;
+  }
+  const projectRoot = path.dirname(filePath);
+  let entries: string[];
+  try {
+    entries = fsSync.readdirSync(projectRoot);
+  } catch {
+    return false;
+  }
+  if (entries.length !== 1 || entries[0] !== PROJECT_AGENTS_FILENAME) return false;
+  fsSync.rmSync(filePath, { force: true });
+  try {
+    fsSync.rmdirSync(projectRoot);
+  } catch {
+    // Raced with another writer; the skill store prunes its own leftovers.
+  }
+  return true;
+}

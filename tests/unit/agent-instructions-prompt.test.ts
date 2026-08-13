@@ -1,0 +1,531 @@
+import fs from "node:fs";
+import os from "node:os";
+import nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * End-to-end coverage for the persistent instruction hierarchy in the real
+ * prompt builder: site (`ALL-AGENTS.md`) -> project (`PROJECT-AGENTS.md`) ->
+ * agent (`AGENTS.md`), rendered through the real `instruction-files.ts` and the
+ * real stat-validated file cache against real files on disk.
+ *
+ * Only the gateway seam is mocked (path resolvers + the chat-to-project
+ * relation), so heading text, ordering, missing-file behaviour, caching and
+ * role coverage are all exercised for real.
+ */
+
+const state = vi.hoisted(() => ({
+  stateDir: "",
+  workspacesDir: "",
+  sessionProjects: new Map<string, string>(),
+  projectNames: new Map<string, string>(),
+  projectLookupThrows: false,
+  suppressBasePrompt: false,
+  sandboxed: false,
+  basePromptMode: "custom" as "custom" | "legacy",
+  agentsFileEnabled: true,
+}));
+
+vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+  getConfigPath: () => nodePath.join(state.stateDir, "openclaw.json"),
+  getStateDir: () => state.stateDir,
+  getWorkspacesDir: () => state.workspacesDir,
+}));
+
+vi.mock("../../plugin/src/projects.js", () => ({
+  ALL_AGENTS_FILENAME: "ALL-AGENTS.md",
+  PROJECT_AGENTS_FILENAME: "PROJECT-AGENTS.md",
+  AGENT_INSTRUCTIONS_FILENAME: "AGENTS.md",
+  INSTRUCTION_FILE_MAX_BYTES: 20_000,
+  hasMeaningfulInstructionContent: (fileName: string, raw: string) => {
+    const noComments = raw.replace(/<!--[\s\S]*?-->/g, "");
+    const base = fileName.replace(/\.md$/i, "");
+    return noComments.replace(new RegExp(`^#\\s+${base}\\b.*$`, "mi"), "").trim().length > 0;
+  },
+  resolveAllAgentsFilePath: () => nodePath.join(state.stateDir, "ALL-AGENTS.md"),
+  resolveProjectAgentsFilePath: (projectId: string) =>
+    nodePath.join(state.stateDir, "projects", projectId, "PROJECT-AGENTS.md"),
+  getSessionProjectId: (sessionKey: string) => {
+    if (state.projectLookupThrows) throw new Error("easy_db_unavailable");
+    return state.sessionProjects.get(sessionKey) ?? "default";
+  },
+  getProject: (projectId: string) =>
+    state.projectNames.has(projectId)
+      ? { id: projectId, name: state.projectNames.get(projectId) }
+      : null,
+}));
+
+vi.mock("../../plugin/src/prompt-config.js", () => ({
+  STANDARD_BOOTSTRAP_FILES: ["AGENTS.md", "ROLE.md"],
+  FORCE_DISABLED_FILES: [],
+  getPromptConfigCached: async () => ({
+    basePrompt: { mode: state.basePromptMode },
+    plugin: { appendText: "", jobContext: false, prependText: "", skillPreload: false },
+  }),
+  getEnabledCustomFiles: () => [],
+  isBootstrapFileEnabled: (_config: unknown, name: string) =>
+    name === "AGENTS.md" ? state.agentsFileEnabled : true,
+  shouldSuppressBasePrompt: () => state.suppressBasePrompt,
+  getCustomBasePrompt: () => "",
+  arePromptCataloguesHidden: () => false,
+  getCacheSharedSkillNames: () => ({ forceLoaded: new Set(), hinted: new Set() }),
+}));
+
+vi.mock("../../plugin/src/role-resolvers.js", () => ({ resolveRoleHint: () => "general" }));
+vi.mock("../../plugin/src/agent-workspace.js", () => ({
+  resolveAgentWorkspaceDirSync: (agentId: string) =>
+    nodePath.join(state.workspacesDir, agentId),
+  resolveDefaultAgentId: () => "main",
+}));
+vi.mock("../../plugin/src/skills-visibility.js", () => ({
+  resolveSkillVisibility: async () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
+}));
+vi.mock("../../plugin/src/skill-resolution.js", () => ({
+  resolveSkillWithContext: async () => undefined,
+}));
+vi.mock("../../plugin/src/tools-visibility.js", () => ({
+  resolveToolVisibility: () => ({ forceLoaded: [], hinted: [], discoverable: [] }),
+}));
+vi.mock("../../plugin/src/agent-sandbox.js", () => ({
+  isAgentSandboxed: () => state.sandboxed,
+}));
+vi.mock("../../plugin/src/config-write.js", () => ({ readAgentEntryFile: () => undefined }));
+vi.mock("../../plugin/src/tools-prompt-builder.js", () => ({
+  buildHintedToolsSection: () => "",
+  buildToolsetsSection: () => "",
+}));
+vi.mock("../../plugin/src/skills-prompt-builder.js", () => ({
+  buildCacheOrderedSkillSections: () => ({ shared: "", roleSpecific: "", agentSpecific: "" }),
+  buildForceLoadedSection: () => "",
+}));
+vi.mock("../../plugin/src/primary-memory-prompt.js", () => ({
+  buildPrimaryMemoryReadSection: async () => "",
+}));
+vi.mock("../../plugin/src/disk-safeguard-seam.js", () => ({
+  readCachedDiskSafeguardStatus: async () => null,
+}));
+vi.mock("../../plugin/src/prompt-source.js", () => ({ detectPromptSource: () => "webchat" }));
+vi.mock("../../plugin/src/session-key-channel.js", () => ({
+  resolveGatewayChannelForPrompt: () => "webchat",
+}));
+vi.mock("../../plugin/src/surface-presence.js", () => ({
+  buildSurfaceContext: () => "",
+  hasDynamicSurface: () => false,
+}));
+vi.mock("../../plugin/src/conversation-modes.js", () => ({
+  buildConversationModeContext: () => "",
+}));
+vi.mock("../../plugin/src/forge-directive.js", () => ({
+  buildForgeSessionDirective: () => "",
+  isForgeSession: () => false,
+}));
+vi.mock("../../plugin/src/flow-editor-directive.js", () => ({
+  buildFlowEditorDirective: () => "",
+  isFlowEditorSession: () => false,
+}));
+vi.mock("../../plugin/src/tool-not-found-tracker.js", () => ({
+  consumeNotFoundWarning: () => null,
+}));
+vi.mock("../../plugin/src/large-upload-tracker.js", () => ({
+  hasPendingLargeUploads: () => false,
+  getPendingLargeUploadsForDir: () => [],
+  renderLargeUploadSection: () => "",
+}));
+vi.mock("../../plugin/src/runtime/promptHook.js", () => ({
+  renderPendingAsksSection: () => "",
+}));
+vi.mock("../../plugin/src/agent-registry.js", () => ({ getPreloadSkills: () => [] }));
+vi.mock("../../plugin/src/update-gate.js", () => ({ buildMainUpdateDirective: async () => "" }));
+vi.mock("../../plugin/src/build-info.js", () => ({ getBuildInfo: () => ({ version: "test" }) }));
+vi.mock("../../plugin/src/component-versions.js", () => ({
+  buildComponentVersionsSection: () => "",
+}));
+vi.mock("../../plugin/src/tool-schemas.js", () => ({
+  isCoordinatorAgent: () => false,
+  isOrchestrationAgent: () => false,
+}));
+vi.mock("../../plugin/src/registry.js", () => ({
+  listJobs: async () => [],
+  listRuns: async () => [],
+  listTasks: async () => [],
+  saveJob: async () => undefined,
+  updateRun: async () => undefined,
+}));
+vi.mock("../../plugin/src/job-prompt.js", () => ({ buildJobSystemPrompt: async () => "" }));
+vi.mock("../../plugin/src/coordination-context.js", () => ({
+  buildCoordinatorContext: () => "",
+  buildTaskWorkerContext: async () => "",
+  ensureJobWorkspace: async () => undefined,
+  ensureJobWorkspaceSelection: async () => ({ workspaces: [] }),
+  escapeRegex: (value: string) => value,
+  isActiveJob: () => false,
+  readPlanFile: async () => "",
+}));
+vi.mock("../../plugin/src/sandbox.js", () => ({ buildSandboxStatusLine: () => "" }));
+vi.mock("../../plugin/src/turn-timing.js", () => ({
+  recordPromptBuildPhase: () => undefined,
+  turnTimingEnabled: () => false,
+}));
+
+import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
+
+type PromptResult = {
+  systemPrompt?: string;
+  appendSystemContext?: string;
+  appendFinalSystemContext?: string;
+};
+type PromptHandler = (
+  event: Record<string, unknown>,
+  context: Record<string, unknown>,
+) => Promise<PromptResult>;
+
+function installPromptHandler(): PromptHandler {
+  let handler: PromptHandler | undefined;
+  installPromptBuilderHook({
+    on: vi.fn((name: string, candidate: PromptHandler) => {
+      if (name === "before_prompt_build") handler = candidate;
+    }),
+  } as never);
+  if (!handler) throw new Error("before_prompt_build hook was not installed");
+  return handler;
+}
+
+const SITE_HEADING = "## ALL-AGENTS.md — Site-wide instructions";
+const PROJECT_HEADING = "## PROJECT-AGENTS.md — Project instructions";
+const AGENT_HEADING = "## AGENTS.md — Agent instructions";
+
+let fixtureRoot = "";
+
+function writeSiteFile(content: string): string {
+  const filePath = nodePath.join(state.stateDir, "ALL-AGENTS.md");
+  fs.mkdirSync(nodePath.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, content);
+  return filePath;
+}
+
+function writeProjectFile(projectId: string, content: string): string {
+  const filePath = nodePath.join(
+    state.stateDir,
+    "projects",
+    projectId,
+    "PROJECT-AGENTS.md",
+  );
+  fs.mkdirSync(nodePath.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, content);
+  return filePath;
+}
+
+function writeAgentFile(agentId: string, content: string): string {
+  const filePath = nodePath.join(state.workspacesDir, agentId, "AGENTS.md");
+  fs.mkdirSync(nodePath.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, content);
+  return filePath;
+}
+
+async function buildFor(
+  agentId: string,
+  sessionKey: string,
+  extra: Record<string, unknown> = {},
+): Promise<string> {
+  const result = await installPromptHandler()(
+    { messages: [{ role: "user", content: "Hello" }] },
+    { agentId, sessionKey, ...extra },
+  );
+  return [
+    result.systemPrompt ?? "",
+    result.appendSystemContext ?? "",
+    result.appendFinalSystemContext ?? "",
+  ].join("\n\n");
+}
+
+beforeEach(() => {
+  fixtureRoot = fs.mkdtempSync(nodePath.join(os.tmpdir(), "instruction-prompt-"));
+  state.stateDir = nodePath.join(fixtureRoot, "state");
+  state.workspacesDir = nodePath.join(fixtureRoot, "workspaces");
+  fs.mkdirSync(state.stateDir, { recursive: true });
+  fs.mkdirSync(state.workspacesDir, { recursive: true });
+  state.sessionProjects = new Map();
+  state.projectNames = new Map([
+    ["default", "Default Project"],
+    ["proj-alpha", "Alpha"],
+    ["proj-beta", "Beta"],
+  ]);
+  state.projectLookupThrows = false;
+  state.suppressBasePrompt = false;
+  state.sandboxed = false;
+  state.basePromptMode = "custom";
+  state.agentsFileEnabled = true;
+  // The prompt file cache lives on globalThis and outlives a test file.
+  delete (globalThis as Record<string, unknown>).__easyPromptFileCache;
+});
+
+afterEach(() => {
+  fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  delete (globalThis as Record<string, unknown>).__easyPromptFileCache;
+});
+
+describe("instruction hierarchy ordering and headings", () => {
+  it("renders site, then project, then agent, each under its own scope heading", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    writeSiteFile("Site rule: answer in British English.");
+    writeProjectFile("proj-alpha", "Project rule: cite the Alpha runbook.");
+    writeAgentFile("main", "Agent rule: sign off as Main.");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    const siteAt = prompt.indexOf(SITE_HEADING);
+    const projectAt = prompt.indexOf(PROJECT_HEADING);
+    const agentAt = prompt.indexOf(AGENT_HEADING);
+    expect(siteAt).toBeGreaterThan(-1);
+    expect(projectAt).toBeGreaterThan(siteAt);
+    expect(agentAt).toBeGreaterThan(projectAt);
+
+    expect(prompt).toContain("Applies to every agent on this Easy site.");
+    expect(prompt).toContain('Applies to every agent and chat in the project "Alpha".');
+    expect(prompt).toContain("Applies to you alone.");
+    expect(prompt).toContain("Site rule: answer in British English.");
+    expect(prompt).toContain("Project rule: cite the Alpha runbook.");
+    expect(prompt).toContain("Agent rule: sign off as Main.");
+  });
+
+  it("shows each scope's resolved path", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    const sitePath = writeSiteFile("Site rule.");
+    const projectPath = writeProjectFile("proj-alpha", "Project rule.");
+    const agentPath = writeAgentFile("main", "Agent rule.");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    expect(prompt).toContain(`File: \`${sitePath}\``);
+    expect(prompt).toContain(`File: \`${projectPath}\``);
+    expect(prompt).toContain(`File: \`${agentPath}\``);
+  });
+
+  it("keeps the heading and path for a missing file and injects no content", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    expect(prompt).toContain(SITE_HEADING);
+    expect(prompt).toContain(PROJECT_HEADING);
+    expect(prompt).toContain(AGENT_HEADING);
+    expect(prompt).toContain("not created yet");
+    expect(prompt).toContain(nodePath.join(state.stateDir, "ALL-AGENTS.md"));
+  });
+
+  it("treats a comment-only or title-only file as absent", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    writeSiteFile("<!-- put site rules here -->\n");
+    writeProjectFile("proj-alpha", "# PROJECT-AGENTS\n");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    expect(prompt).toContain("not created yet");
+    expect(prompt).not.toContain("put site rules here");
+    const notCreated = prompt.split("not created yet").length - 1;
+    expect(notCreated).toBe(3);
+  });
+
+  it("truncates an oversized file with an explicit marker", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    writeSiteFile("A".repeat(25_000));
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    expect(prompt).toContain("truncated ALL-AGENTS.md");
+    expect(prompt).toContain("shorten the file");
+  });
+
+  it("omits the agent scope when its bootstrap toggle is off", async () => {
+    state.agentsFileEnabled = false;
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    writeAgentFile("main", "Agent rule.");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    expect(prompt).toContain(SITE_HEADING);
+    expect(prompt).not.toContain(AGENT_HEADING);
+    expect(prompt).not.toContain("Agent rule.");
+  });
+
+  it("injects AGENTS.md exactly once", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    writeAgentFile("main", "Agent rule: sign off as Main.");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    expect(prompt.split("Agent rule: sign off as Main.").length - 1).toBe(1);
+  });
+});
+
+describe("project resolution", () => {
+  it("uses the authoritative chat-to-project relation, not the agent id", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-beta");
+    writeProjectFile("proj-alpha", "Alpha rule.");
+    writeProjectFile("proj-beta", "Beta rule.");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    expect(prompt).toContain("Beta rule.");
+    expect(prompt).not.toContain("Alpha rule.");
+  });
+
+  it("loads the destination project's file on the next turn after a move", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    writeProjectFile("proj-alpha", "Alpha rule.");
+    writeProjectFile("proj-beta", "Beta rule.");
+
+    const before = await buildFor("main", "agent:main:aa:1");
+    expect(before).toContain("Alpha rule.");
+
+    state.sessionProjects.set("agent:main:aa:1", "proj-beta");
+    const after = await buildFor("main", "agent:main:aa:1");
+    expect(after).toContain("Beta rule.");
+    expect(after).not.toContain("Alpha rule.");
+  });
+
+  it("falls back to Default Project for an unassigned keyed session", async () => {
+    writeProjectFile("default", "Default project rule.");
+
+    const prompt = await buildFor("main", "agent:main:aa:unassigned");
+
+    expect(prompt).toContain('Applies to every agent and chat in the project "Default Project".');
+    expect(prompt).toContain("Default project rule.");
+  });
+
+  it("loads the site file only when there is no session key", async () => {
+    writeSiteFile("Site rule.");
+    writeProjectFile("default", "Default project rule.");
+
+    const prompt = await buildFor("main", "");
+
+    expect(prompt).toContain(SITE_HEADING);
+    expect(prompt).toContain("Site rule.");
+    expect(prompt).not.toContain(PROJECT_HEADING);
+    expect(prompt).not.toContain("Default project rule.");
+  });
+
+  it("fails closed to site-only when the project lookup is broken", async () => {
+    state.projectLookupThrows = true;
+    writeSiteFile("Site rule.");
+    writeProjectFile("proj-alpha", "Alpha rule.");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    expect(prompt).toContain("Site rule.");
+    expect(prompt).not.toContain(PROJECT_HEADING);
+    expect(prompt).not.toContain("Alpha rule.");
+  });
+});
+
+describe("caching", () => {
+  it("shows an edit on the very next turn", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    writeSiteFile("Original site rule.");
+
+    const first = await buildFor("main", "agent:main:aa:1");
+    expect(first).toContain("Original site rule.");
+
+    // Bump mtime past the cached stat: a same-second rewrite of the same length
+    // is exactly the case a naive cache would miss.
+    const sitePath = writeSiteFile("Replaced site rule!!");
+    const future = new Date(Date.now() + 2_000);
+    fs.utimesSync(sitePath, future, future);
+
+    const second = await buildFor("main", "agent:main:aa:1");
+    expect(second).toContain("Replaced site rule!!");
+    expect(second).not.toContain("Original site rule.");
+  });
+});
+
+describe("role coverage", () => {
+  const roles = [
+    ["main", "agent:main:aa:1"],
+    ["coordinator", "agent:coordinator:subagent:job-1-run-1"],
+    ["coder", "agent:coder:subagent:task-9"],
+    ["general", "agent:general:aa:2"],
+    ["custom-helper", "agent:custom-helper:aa:3"],
+    ["cron-runner", "cron:nightly:agent:cron-runner"],
+  ] as const;
+
+  it.each(roles)("includes the hierarchy for %s", async (agentId, sessionKey) => {
+    state.sessionProjects.set(sessionKey, "proj-alpha");
+    writeSiteFile("Site rule.");
+    writeProjectFile("proj-alpha", "Project rule.");
+
+    const prompt = await buildFor(agentId, sessionKey);
+
+    expect(prompt).toContain(SITE_HEADING);
+    expect(prompt).toContain(PROJECT_HEADING);
+    expect(prompt).toContain(AGENT_HEADING);
+    expect(prompt).toContain("Site rule.");
+    expect(prompt).toContain("Project rule.");
+  });
+
+  it("excludes a sandboxed agent, which keeps only its own AGENTS.md", async () => {
+    state.sandboxed = true;
+    state.sessionProjects.set("agent:jailbot:aa:1", "proj-alpha");
+    writeSiteFile("Site rule.");
+    writeProjectFile("proj-alpha", "Project rule.");
+    writeAgentFile("jailbot", "Jail rule: stay in your lane.");
+
+    const prompt = await buildFor("jailbot", "agent:jailbot:aa:1");
+
+    expect(prompt).not.toContain(SITE_HEADING);
+    expect(prompt).not.toContain(PROJECT_HEADING);
+    expect(prompt).not.toContain(AGENT_HEADING);
+    expect(prompt).not.toContain("Site rule.");
+    expect(prompt).not.toContain("Project rule.");
+    expect(prompt).not.toContain(nodePath.join(state.stateDir, "ALL-AGENTS.md"));
+    // Its own workspace file still reaches the prompt, once, as plain bootstrap.
+    expect(prompt).toContain("## AGENTS.md");
+    expect(prompt.split("Jail rule: stay in your lane.").length - 1).toBe(1);
+  });
+
+  it("still renders the hierarchy under the legacy base-prompt mode", async () => {
+    state.basePromptMode = "legacy";
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    writeSiteFile("Site rule.");
+    writeProjectFile("proj-alpha", "Project rule.");
+    writeAgentFile("main", "Agent rule.");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    const siteAt = prompt.indexOf(SITE_HEADING);
+    const projectAt = prompt.indexOf(PROJECT_HEADING);
+    const agentAt = prompt.indexOf(AGENT_HEADING);
+    expect(siteAt).toBeGreaterThan(-1);
+    expect(projectAt).toBeGreaterThan(siteAt);
+    expect(agentAt).toBeGreaterThan(projectAt);
+  });
+
+  it("excludes the engram agent, which owns a gateway-side prompt boundary", async () => {
+    state.sessionProjects.set("agent:engram:aa:1", "proj-alpha");
+    writeSiteFile("Site rule.");
+    writeProjectFile("proj-alpha", "Project rule.");
+    writeAgentFile("engram", "Engram-only rule.");
+
+    const prompt = await buildFor("engram", "agent:engram:aa:1");
+
+    expect(prompt).not.toContain(SITE_HEADING);
+    expect(prompt).not.toContain(PROJECT_HEADING);
+    expect(prompt).not.toContain(AGENT_HEADING);
+    expect(prompt).not.toContain("Site rule.");
+    expect(prompt).not.toContain("Project rule.");
+    expect(prompt).toContain("Engram-only rule.");
+  });
+
+  it("excludes passthrough, whose base prompt stays suppressed", async () => {
+    state.suppressBasePrompt = true;
+    state.sessionProjects.set("agent:passthrough:aa:1", "proj-alpha");
+    writeSiteFile("Site rule.");
+
+    const result = await installPromptHandler()(
+      { messages: [{ role: "user", content: "Hello" }] },
+      { agentId: "passthrough", sessionKey: "agent:passthrough:aa:1" },
+    );
+
+    expect(result.systemPrompt).toBe(".");
+    expect(result.appendFinalSystemContext).toBeUndefined();
+  });
+});

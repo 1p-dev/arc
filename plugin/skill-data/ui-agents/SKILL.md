@@ -1,6 +1,6 @@
 ---
 name: ui-agents
-description: "The Agents gallery (/agents): project-scoped and all-project views of the default and forged team, how the operator finds and organises agents by tag, and how to build a new one. Building runs through Forge -- the create-agent skill is the build router and the forge skill drives the panel. Per-agent editing lives on the agent's own detail page (no dedicated assist panel there; chatting with an agent happens on the main chat surface)."
+description: "The Agents gallery (/agents) and the All agents tab (/agents/all): project-scoped and all-project views of the default and forged team, how the operator finds and organises agents by tag, how to build a new one, and the site-wide ALL-AGENTS.md instruction file. Building runs through Forge -- the create-agent skill is the build router and the forge skill drives the panel. Per-agent editing lives on the agent's own detail page (no dedicated assist panel there; chatting with an agent happens on the main chat surface)."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -13,6 +13,10 @@ disable-model-invocation: true
 The gallery of the selected project's agents -- the default team and any the operator has built. Cards sort by recent use, filter by tag (draggable tag tabs), and search by name. Clicking a card opens that agent's detail page; **New agent** opens Forge to build one. The grid is live, so an agent you create or change appears without a refresh.
 
 **Project scope.** The first row contains the draggable tag tabs on the left and **All projects** plus **New agent** on the right; the page title sits immediately below it. Zero-count tag tabs are omitted. When the tabs no longer fit, the visible prefix stays beside **All** and only the overflowing suffix moves into the **...** menu; the compact **New agent** action and project-scope switch remain on the right. **All projects** is off by default. Turning it on adds `scope=all`, broadens the cards and every tab count to the whole instance, and preserves other query parameters. Until selected-project membership is known, counts show an unknown mark and no global cards leak into the project view. When Projects is unavailable, the switch is hidden and the legacy global gallery remains. The selected-project empty state offers to add existing agents or switch back to Default Project. Which project an agent belongs to is managed with the `projects` skill and its project tools.
+
+## All agents (`/agents/all`)
+
+The second top-level tab beside the gallery. It edits `ALL-AGENTS.md`, the instruction file loaded into **every** agent's prompt on this site, ahead of the project's `PROJECT-AGENTS.md` and the agent's own `AGENTS.md`. Every agent prompt already carries the resolved path of all three files, so an agent can write the right one itself; use the narrowest scope that fits, and tell the operator before a shared-scope write that it costs recurring prompt tokens on every future turn in that scope. The `nano-saving-memory` skill carries the full scope rule.
 
 ## What you can do here
 

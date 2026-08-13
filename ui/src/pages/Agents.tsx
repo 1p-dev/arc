@@ -42,6 +42,7 @@ import { canChatWithAgent } from "@/lib/agent-detail-policy";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { Button } from "@/components/ui/button";
+import AgentsTopTabs from "./agents/AgentsTopTabs";
 
 const AGENTS_ASSIST_DEF = defineAssist({
   id: "agents",
@@ -577,6 +578,8 @@ export default function Agents() {
         />
       )}
       stickyHeader={(
+        <>
+        <AgentsTopTabs active="gallery" />
         <DragDropContext onDragEnd={handleTabDragEnd}>
           <ResponsiveTabHeader
             role="navigation"
@@ -610,6 +613,7 @@ export default function Agents() {
             />
           </ResponsiveTabHeader>
         </DragDropContext>
+        </>
       )}
     >
       <div className="space-y-6">

@@ -68,6 +68,8 @@ import { buildSandboxStatusLine } from "../sandbox.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
 import { readFileCached } from "../file-cache.js";
 import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
+import { buildPersistentInstructionsSection } from "../instruction-files.js";
+import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
 
 const DISK_SAFEGUARD_SKILL = "heal-diskspace";
 const DISK_SAFEGUARD_DIRECTIVE_LINES = [
@@ -649,6 +651,13 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       const noTitleH1 = noComments.replace(new RegExp(`^#\\s+${baseName}\\b.*$`, "mi"), "");
       return noTitleH1.trim().length > 0;
     };
+    // Which agents get the site -> project -> agent instruction hierarchy.
+    // Sandboxed (jailed) agents keep the sandbox kernel as their whole
+    // operating contract and never see host-side instructions or their paths;
+    // engram owns a gateway-side prompt boundary. Both still render their own
+    // workspace AGENTS.md through the ordinary bootstrap block below.
+    const rendersInstructionHierarchy = !sandboxed && agentId !== ENGRAM_AGENT_ID;
+
     const tBootstrap = Date.now();
     const bootstrapBlock = await (async () => {
       const parts: string[] = [];
@@ -660,6 +669,13 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       // before (readFileCached returns null).
       for (const filename of STANDARD_BOOTSTRAP_FILES) {
         if ((FORCE_DISABLED_FILES as readonly string[]).includes(filename)) continue;
+        // AGENTS.md is the third persistent instruction scope. For agents that
+        // get the hierarchy it is rendered by the instruction section below,
+        // right after the site and project files, so all three keep their
+        // locked order under their own scope headings; rendering it here too
+        // would inject it twice. Sandbox and engram agents skip the hierarchy
+        // and keep their own AGENTS.md here, which is all they ever see.
+        if (filename === "AGENTS.md" && rendersInstructionHierarchy) continue;
         if (!isBootstrapFileEnabled(promptConfig, filename)) continue;
         const content = await readFileCached(nodePath.join(workspaceDir, filename));
         const trimmed = content?.trim();
@@ -677,6 +693,24 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       return parts.join("\n\n");
     })();
     subStages.push(`bootstrap=${Date.now() - tBootstrap}ms`);
+
+    // --- Persistent operator instructions: site -> project -> agent -------
+    // Every included agent sees all three headings with their resolved paths,
+    // present or not, so it can write the right file when the operator asks
+    // for a standing rule. Excluded roles are handled above: sandbox and
+    // engram keep only their own AGENTS.md, and passthrough already returned a
+    // suppressed prompt further up.
+    const tInstructions = Date.now();
+    const instructionsBlock = rendersInstructionHierarchy
+      ? (
+          await buildPersistentInstructionsSection({
+            sessionKey,
+            workspaceDir,
+            includeAgentScope: isBootstrapFileEnabled(promptConfig, "AGENTS.md"),
+          })
+        ).text
+      : "";
+    subStages.push(`instructions=${Date.now() - tInstructions}ms`);
 
     // --- Compact runtime footer (replaces EasyClaw's verbose ## Runtime).
     // One line. Full status is available via oc_session_status / /status.
@@ -757,7 +791,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         forgeSessionDirective,
         flowEditorDirective,
         toolsPrompt, // ## Available Tools (hinted tier)
-        bootstrapBlock, // ROLE.md, USER.md, AGENTS.md, memory dumps
+        instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
+        bootstrapBlock, // ROLE.md, USER.md, memory dumps
         systemPathSections.agentSpecific,
         surfaceContext,
         conversationModeContext,
@@ -797,6 +832,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         conversationModeContext,
         updatesDirective,
         toolsPrompt,
+        instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
         systemPathSections.agentSpecific,
         preloadDirective,
         customAppend,
@@ -1015,6 +1051,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       surfaceContext,
       conversationModeContext,
       updatesDirective,
+      instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
       systemPathSections.agentSpecific,
       preloadDirective,
       sandboxKnowledge,

@@ -42,6 +42,7 @@ const Activity = lazyWithRetry(() => import("./pages/Activity"));
 const ActiveAgents = lazyWithRetry(() => import("./pages/ActiveAgents"));
 const AgentDetail = lazyWithRetry(() => import("./pages/AgentDetail"));
 const Agents = lazyWithRetry(() => import("./pages/Agents"));
+const AllAgentsInstructions = lazyWithRetry(() => import("./pages/agents/AllAgentsInstructions"));
 const DashboardPage = lazyWithRetry(() => import("./pages/Dashboard"));
 const Index = lazyWithRetry(() => import("./pages/Index"));
 const JobSelector = lazyWithRetry(() => import("./pages/JobSelector"));
@@ -153,6 +154,9 @@ const App = () => (
                     <Route path="/dashboard" element={<DashboardPage />} />
                     <Route path="/chat/*" element={<Index />} />
                     <Route path="/agents" element={<Agents />} />
+                    {/* Static before the :name splat so `all` is the site-wide
+                        instructions tab, never an agent id. */}
+                    <Route path="/agents/all" element={<AllAgentsInstructions />} />
                     <Route path="/agents/:name/*" element={<AgentDetail />} />
                     <Route path="/activity" element={<Activity />} />
                     <Route path="/jobs" element={<JobSelector />} />

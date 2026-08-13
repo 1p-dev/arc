@@ -153,6 +153,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // them explicitly so read-only operator clients can use project-scoped UI.
     "project.list",
     "project.get",
+    // Persistent operator instruction files. Reading is a plain file read;
+    // instructions.set below gates on WRITE.
+    "instructions.get",
+    "instructions.limits",
     "project.links.list",
     "project.members.list",
     "project.membership.get",
@@ -225,6 +229,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.preview",
     "backup.import.apply",
     "backup.import.cancel",
+    "instructions.set",
     "project.create",
     "project.setup.create",
     "project.update",

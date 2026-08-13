@@ -146,3 +146,25 @@ export {
   type ResolvedProjectSkill,
   type RestoreTrashedProjectSkillInput,
 } from "../projects/skills-store.js";
+// Persistent operator instruction files. The project scope lives under the
+// project content root above; the site scope sits at the state-dir root and
+// travels with it so prompt code never rebuilds either path.
+export {
+  AGENT_INSTRUCTIONS_FILENAME,
+  ALL_AGENTS_FILENAME,
+  INSTRUCTION_FILE_MAX_BYTES,
+  PROJECT_AGENTS_FILENAME,
+  hasMeaningfulInstructionContent,
+  instructionFileName,
+  normalizeInstructionContent,
+  prepareProjectInstructionsForDeleteSync,
+  readInstructionFile,
+  resolveAllAgentsFilePath,
+  resolveInstructionFilePath,
+  resolveProjectAgentsFilePath,
+  writeInstructionFile,
+  type InstructionFileContent,
+  type InstructionFileTarget,
+  type InstructionScope,
+  type WriteInstructionFileInput,
+} from "../instructions/store.js";

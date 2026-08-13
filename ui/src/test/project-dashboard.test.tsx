@@ -406,6 +406,51 @@ describe("ProjectDashboard", () => {
     );
   });
 
+  it("shows the project instruction file on its own route-backed tab", async () => {
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method !== "instructions.get") return { ok: true, payload: {} };
+      return {
+        ok: true,
+        payload: {
+          scope: "project",
+          projectId: project.id,
+          fileName: "PROJECT-AGENTS.md",
+          filePath: `/data/state/projects/${project.id}/PROJECT-AGENTS.md`,
+          exists: false,
+          content: "",
+          bytes: 0,
+          revision: null,
+          maxBytes: 20000,
+        },
+      };
+    });
+
+    renderDashboard("/project/instructions");
+
+    expect(await screen.findByText("PROJECT-AGENTS.md")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `/data/state/projects/${project.id}/PROJECT-AGENTS.md`,
+      ),
+    ).toBeInTheDocument();
+    expect(state.gateway.request).toHaveBeenCalledWith("instructions.get", {
+      scope: "project",
+      projectId: project.id,
+    });
+  });
+
+  it("navigates to the Instructions tab from the tab strip", async () => {
+    renderDashboard();
+
+    fireEvent.click(screen.getByRole("button", { name: "Instructions" }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        "/project/instructions",
+      ),
+    );
+  });
+
   it("opens a logged assistant review before project deletion", async () => {
     renderDashboard("/project/advanced");
 
@@ -477,6 +522,7 @@ describe("ProjectDashboard", () => {
     "/project/knowledge",
     "/project/knowledge/workspaces",
     "/project/knowledge/fold-sources",
+    "/project/instructions",
     "/project/advanced",
   ])(
     "keeps project editing controls off %s",
@@ -504,6 +550,7 @@ describe("ProjectDashboard", () => {
     "/project/knowledge",
     "/project/knowledge/workspaces",
     "/project/knowledge/fold-sources",
+    "/project/instructions",
     "/project/advanced",
   ])("hides the project identity block on %s", (route) => {
     renderDashboard(route);

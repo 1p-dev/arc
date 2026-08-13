@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
+import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
 import { DEFAULT_AGENT_ID, parseAgentSessionKey } from "../routing/session-key.js";
 import { emitProjectsChanged } from "./events.js";
 import { assertProjectSkillRootEmpty } from "./skills-store.js";
@@ -635,6 +636,12 @@ export function deleteProject(projectIdValue: string): void {
   if (projectId === DEFAULT_PROJECT_ID) throw new Error("cannot_delete_default_project");
   const db = getEasyDb();
   requireProject(db, projectId);
+  // The Project's own instruction file lives in the same content root as its
+  // skills. Deletion is already confirmed and itemised by the time we get here,
+  // so clear it -- but only when nothing else remains, so the skill-content
+  // guard below still refuses a Project holding skills and no operator content
+  // is discarded for a deletion that then fails.
+  prepareProjectInstructionsForDeleteSync(projectId);
   assertProjectSkillRootEmpty(projectId);
   const affected = db
     .prepare("SELECT entity_type, entity_id FROM project_links WHERE project_id = ?")

@@ -31,6 +31,12 @@ Your primary Memory Space's `READ.md` is already in your prompt, and `save_memor
 - If the returned guide names a Workspace write or edit tool that is not callable, load that exact tool once with `tools_load`; do not search for it.
 - Skill-note saves return the current notes. Review them and replace only the relevant scope when guidance is duplicated or outdated; preserve unrelated entries.
 
-**Always-on rules versus searchable memory.** A fact you must apply EVERY turn -- a hard always-on rule ("owner is vegetarian; never suggest meat") -- goes in your own `AGENTS.md`, which loads every turn: keep it lean and, on every write, trim anything now stale. Everything else durable goes to a memory system, recalled via `context_search` when it's relevant -- default here; `AGENTS.md` is the rare exception, not a dumping ground.
+**Always-on rules versus searchable memory.** Three instruction files load on every turn. Your prompt shows each one's heading and exact path, whether or not it exists yet, so write the file directly at the path shown.
+
+- `ALL-AGENTS.md` -- only an explicit operator instruction meant for every agent on this site.
+- `PROJECT-AGENTS.md` -- only an explicit operator instruction meant for every agent and chat in the current project.
+- `AGENTS.md` -- an explicit instruction meant for you alone.
+
+Use the narrowest valid scope, and ask when the requested scope is ambiguous. Never promote an inferred preference, a teammate's report or an ordinary fact into a broader scope. Before writing a shared scope, tell the operator it applies to every future turn in that scope and permanently adds prompt tokens to every one of them. Keep all three extremely lean: consolidate instead of appending, drop stale, duplicated or superseded rules on every edit, and never unilaterally increase recurring token use. If you cannot write the file the change belongs in, hand it to the operator rather than saving it in a scope that fits worse. Everything else durable goes to a memory system, recalled via `context_search` when it's relevant -- these three files are the rare exception, not a dumping ground.
 
 Ordinary project knowledge belongs in the current project's writable Memory Space when one fits. Personal, cross-project or role-specific knowledge belongs in your primary Space. Use the audience and purpose returned by `save_memory`; do not guess a slug or raw path. Never claim to have remembered something until the write succeeded.

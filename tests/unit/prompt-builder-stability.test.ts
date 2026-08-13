@@ -192,6 +192,13 @@ vi.mock("../../plugin/src/file-cache.js", () => ({
   readFileCached: async () => null,
 }));
 
+// The instruction hierarchy has its own end-to-end coverage in
+// agent-instructions-prompt.test.ts; stub it here so this file keeps asserting
+// only the cache-ordered section layout.
+vi.mock("../../plugin/src/instruction-files.js", () => ({
+  buildPersistentInstructionsSection: async () => ({ text: "", scopes: [] }),
+}));
+
 import { installPromptBuilderHook } from "../../plugin/src/hooks/prompt-builder.js";
 
 type PromptResult = { systemPrompt: string; appendFinalSystemContext?: string };

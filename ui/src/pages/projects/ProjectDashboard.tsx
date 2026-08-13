@@ -63,6 +63,7 @@ import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { buildProjectDeletionPrompt } from "@/lib/project-deletion";
 import {
   PROJECT_ADVANCED_ROUTE,
+  PROJECT_INSTRUCTIONS_ROUTE,
   PROJECT_AGENTS_ROUTE,
   PROJECT_AUTOMATIONS_ROUTE,
   PROJECT_KNOWLEDGE_ROUTE,
@@ -93,6 +94,7 @@ import {
   type ProjectEntityType,
 } from "@/monitors/projects";
 import { defineAssist } from "@/site-assist/schema";
+import InstructionsEditor from "@/components/InstructionsEditor";
 import {
   useAssistDefinitions,
   useSiteAssist,
@@ -112,6 +114,7 @@ type DashboardTab =
   | "automations"
   | "manage"
   | "knowledge"
+  | "instructions"
   | "advanced";
 type MembershipEntityType = Exclude<
   ProjectEntityType,
@@ -372,6 +375,38 @@ const PROJECT_ASSIST_DEFS = [
     skills: ["ui-projects"],
   }),
   defineAssist({
+    id: "project-instructions",
+    title: "Project instructions",
+    coverage: {
+      level: "full",
+      notes:
+        "The operator edits PROJECT-AGENTS.md here; agents can also write the same file directly, because " +
+        "every agent prompt carries its resolved path.",
+    },
+    summary:
+      "Instructions loaded for every agent and chat in this project, after the site-wide ALL-AGENTS.md " +
+      "and before each agent's own AGENTS.md. Every line costs recurring prompt tokens on every turn in " +
+      "this project, so the file stays short and is consolidated rather than appended to.",
+    skills: ["ui-projects"],
+    prompts: [
+      {
+        id: "review-project-instructions",
+        label: "Review these instructions",
+        prompt:
+          "Read this project's PROJECT-AGENTS.md and tell me whether every line still needs to apply to " +
+          "every agent and chat in the project, and what could be removed or moved to a narrower scope.",
+      },
+      {
+        id: "add-project-rule",
+        label: "Add a project rule",
+        mode: "draft",
+        prompt:
+          "I want a rule that applies to every agent and chat in this project. Ask me what it is, confirm " +
+          "it belongs at project scope rather than one agent, then add it as briefly as possible.",
+      },
+    ],
+  }),
+  defineAssist({
     id: "project-advanced",
     title: "Manage Project: Advanced",
     coverage: {
@@ -425,7 +460,9 @@ export function ProjectDashboard({ project }: { project: Project }) {
             ? "automations"
             : routeSegments[0] === "knowledge"
               ? "knowledge"
-              : routeSegments[0] === "advanced"
+              : routeSegments[0] === "instructions"
+                ? "instructions"
+                : routeSegments[0] === "advanced"
                 ? "advanced"
                 : routeSegments[0] === "manage"
                   ? "manage"
@@ -475,7 +512,9 @@ export function ProjectDashboard({ project }: { project: Project }) {
               ? "Overview"
               : activeTab === "agents"
                 ? "Agents"
-                : "Advanced"
+                : activeTab === "instructions"
+                  ? "Instructions"
+                  : "Advanced"
           }`;
   const canonicalRoute =
     activeTab === "overview"
@@ -490,6 +529,8 @@ export function ProjectDashboard({ project }: { project: Project }) {
         ? projectKnowledgeRoute(activeKnowledgeSection).slice(
             PROJECT_ROUTE.length + 1,
           )
+        : activeTab === "instructions"
+          ? "instructions"
         : activeTab === "advanced"
           ? "advanced"
           : activeSection === "contact_list"
@@ -515,6 +556,8 @@ export function ProjectDashboard({ project }: { project: Project }) {
             ? projectAutomationRoute(activeAutomationSection)
         : activeTab === "knowledge"
           ? projectKnowledgeRoute(activeKnowledgeSection)
+          : activeTab === "instructions"
+            ? PROJECT_INSTRUCTIONS_ROUTE
           : activeTab === "advanced"
             ? PROJECT_ADVANCED_ROUTE
             : projectManageRoute(activeSection),
@@ -653,6 +696,11 @@ export function ProjectDashboard({ project }: { project: Project }) {
     },
     { id: "manage", label: "Resources", route: PROJECT_MANAGE_ROUTE },
     { id: "knowledge", label: "Knowledge", route: PROJECT_KNOWLEDGE_ROUTE },
+    {
+      id: "instructions",
+      label: "Instructions",
+      route: PROJECT_INSTRUCTIONS_ROUTE,
+    },
     { id: "advanced", label: "Advanced", route: PROJECT_ADVANCED_ROUTE },
   ];
   const stickyHeader = (
@@ -773,6 +821,13 @@ export function ProjectDashboard({ project }: { project: Project }) {
               }
             />
           </Suspense>
+        ) : activeTab === "instructions" ? (
+          <InstructionsEditor
+            key={project.id}
+            target={{ scope: "project", projectId: project.id }}
+            surfaceLabel={assistSurfaceLabel}
+            description={`Instructions in PROJECT-AGENTS.md are loaded for every agent and chat in "${project.name}", on every turn.`}
+          />
         ) : (
           <ProjectAdvanced
             project={project}

@@ -1,0 +1,238 @@
+import fs from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { createProject, deleteProject, getProject, updateProject } from "../projects/store.js";
+import { createProjectSkill, resolveProjectContentRoot } from "../projects/skills-store.js";
+import {
+  ALL_AGENTS_FILENAME,
+  INSTRUCTION_FILE_MAX_BYTES,
+  PROJECT_AGENTS_FILENAME,
+  hasMeaningfulInstructionContent,
+  readInstructionFile,
+  resolveAllAgentsFilePath,
+  resolveProjectAgentsFilePath,
+  writeInstructionFile,
+} from "./store.js";
+
+let fixtureRoot = "";
+let stateDir = "";
+let previousStateDir: string | undefined;
+
+beforeEach(async () => {
+  fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "instruction-store-"));
+  stateDir = path.join(fixtureRoot, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = stateDir;
+  setEasyDbPathForTests(path.join(fixtureRoot, "easy.db"));
+});
+
+afterEach(async () => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  await rm(fixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
+});
+
+describe("instruction file paths", () => {
+  it("resolves ALL-AGENTS.md against the overridden state dir", () => {
+    expect(resolveAllAgentsFilePath()).toBe(
+      path.join(fs.realpathSync(stateDir), ALL_AGENTS_FILENAME),
+    );
+  });
+
+  it("keys the project file on the immutable id and survives a rename", () => {
+    const project = createProject({ name: "Alpha" });
+    const before = resolveProjectAgentsFilePath(project.id);
+    expect(before).toBe(
+      path.join(fs.realpathSync(stateDir), "projects", project.id, PROJECT_AGENTS_FILENAME),
+    );
+
+    updateProject(project.id, { name: "Renamed after the fact" });
+    expect(resolveProjectAgentsFilePath(project.id)).toBe(before);
+  });
+
+  it("rejects unregistered and structurally invalid project ids", () => {
+    expect(() => resolveProjectAgentsFilePath("not-a-real-project")).toThrow("project_not_found");
+    expect(() => resolveProjectAgentsFilePath("../escape")).toThrow("invalid_project_id");
+    expect(() => resolveProjectAgentsFilePath("")).toThrow("invalid_project_id");
+  });
+
+  it("rejects a symlinked project content root", () => {
+    const project = createProject({ name: "Linked" });
+    const projectsRoot = path.join(fs.realpathSync(stateDir), "projects");
+    fs.mkdirSync(projectsRoot, { recursive: true });
+    const outside = path.join(fixtureRoot, "outside");
+    fs.mkdirSync(outside, { recursive: true });
+    fs.symlinkSync(outside, path.join(projectsRoot, project.id), "dir");
+
+    expect(() => resolveProjectAgentsFilePath(project.id)).toThrow("project_skill_path_escape");
+  });
+
+  it("rejects a symlinked instruction file", () => {
+    const outside = path.join(fixtureRoot, "elsewhere.md");
+    fs.writeFileSync(outside, "# elsewhere\n");
+    fs.symlinkSync(outside, path.join(fs.realpathSync(stateDir), ALL_AGENTS_FILENAME));
+
+    expect(() => resolveAllAgentsFilePath()).toThrow("instruction_file_path_escape");
+  });
+
+  it("rejects a hardlinked instruction file", () => {
+    const outside = path.join(fixtureRoot, "shared.md");
+    fs.writeFileSync(outside, "# shared\n");
+    fs.linkSync(outside, path.join(fs.realpathSync(stateDir), ALL_AGENTS_FILENAME));
+
+    expect(() => resolveAllAgentsFilePath()).toThrow("instruction_file_path_escape");
+  });
+});
+
+describe("instruction file read and write", () => {
+  it("reports a missing file without creating it", async () => {
+    const result = await readInstructionFile({ scope: "site" });
+    expect(result.exists).toBe(false);
+    expect(result.content).toBe("");
+    expect(result.revision).toBeNull();
+    expect(fs.existsSync(result.filePath)).toBe(false);
+  });
+
+  it("creates the file atomically with LF endings and no temp files left behind", async () => {
+    const written = await writeInstructionFile({
+      scope: "site",
+      content: "# Site\r\n\r\nAlways answer in British English.\r\n",
+      expectedRevision: null,
+    });
+
+    expect(written.exists).toBe(true);
+    expect(written.content).toBe("# Site\n\nAlways answer in British English.\n");
+    expect(await readFile(written.filePath, "utf8")).not.toContain("\r");
+    expect(
+      fs.readdirSync(path.dirname(written.filePath)).filter((n) => n.endsWith(".tmp")),
+    ).toHaveLength(0);
+  });
+
+  it("refuses a stale revision and accepts the current one", async () => {
+    const first = await writeInstructionFile({
+      scope: "site",
+      content: "one",
+      expectedRevision: null,
+    });
+    await expect(
+      writeInstructionFile({ scope: "site", content: "two", expectedRevision: null }),
+    ).rejects.toThrow("instruction_file_revision_conflict");
+
+    const second = await writeInstructionFile({
+      scope: "site",
+      content: "two",
+      expectedRevision: first.revision,
+    });
+    expect(second.content).toBe("two\n");
+  });
+
+  it("refuses content over the shared size guard", async () => {
+    await expect(
+      writeInstructionFile({
+        scope: "site",
+        content: "x".repeat(INSTRUCTION_FILE_MAX_BYTES + 1),
+      }),
+    ).rejects.toThrow("instruction_file_too_large");
+    expect(fs.existsSync(resolveAllAgentsFilePath())).toBe(false);
+  });
+
+  it("removes the file when the content is cleared", async () => {
+    const written = await writeInstructionFile({ scope: "site", content: "temporary rule" });
+    expect(fs.existsSync(written.filePath)).toBe(true);
+
+    const cleared = await writeInstructionFile({ scope: "site", content: "   \n\n" });
+    expect(cleared.exists).toBe(false);
+    expect(fs.existsSync(written.filePath)).toBe(false);
+  });
+
+  it("keeps project scopes isolated from each other and from the site file", async () => {
+    const alpha = createProject({ name: "Alpha" });
+    const beta = createProject({ name: "Beta" });
+    await writeInstructionFile({ scope: "site", content: "site rule" });
+    await writeInstructionFile({ scope: "project", projectId: alpha.id, content: "alpha rule" });
+
+    const alphaFile = await readInstructionFile({ scope: "project", projectId: alpha.id });
+    const betaFile = await readInstructionFile({ scope: "project", projectId: beta.id });
+    const siteFile = await readInstructionFile({ scope: "site" });
+
+    expect(alphaFile.content).toBe("alpha rule\n");
+    expect(betaFile.exists).toBe(false);
+    expect(betaFile.content).toBe("");
+    expect(siteFile.content).toBe("site rule\n");
+  });
+
+  it("requires a project id for the project scope and rejects unknown scopes", async () => {
+    await expect(readInstructionFile({ scope: "project" })).rejects.toThrow("project_id_required");
+    await expect(
+      readInstructionFile({ scope: "agent" } as unknown as { scope: "site" }),
+    ).rejects.toThrow("invalid_instruction_scope");
+  });
+
+  it("treats a comment-only or title-only file as adding nothing", () => {
+    expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "<!-- notes -->")).toBe(false);
+    expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "# ALL-AGENTS")).toBe(false);
+    expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "# ALL-AGENTS\n\nA rule.")).toBe(
+      true,
+    );
+  });
+});
+
+describe("project deletion", () => {
+  it("removes the instruction file and prunes the emptied content root", async () => {
+    const project = createProject({ name: "Instructions only" });
+    await writeInstructionFile({
+      scope: "project",
+      projectId: project.id,
+      content: "project rule",
+    });
+    const contentRoot = resolveProjectContentRoot(project.id);
+    expect(fs.existsSync(path.join(contentRoot, PROJECT_AGENTS_FILENAME))).toBe(true);
+
+    deleteProject(project.id);
+
+    expect(getProject(project.id)).toBeNull();
+    expect(fs.existsSync(contentRoot)).toBe(false);
+  });
+
+  it("keeps the instruction file when skill content blocks the deletion", async () => {
+    const project = createProject({ name: "Skills and instructions" });
+    await writeInstructionFile({
+      scope: "project",
+      projectId: project.id,
+      content: "project rule",
+    });
+    await createProjectSkill({
+      projectId: project.id,
+      library: "skills",
+      name: "release-notes",
+      files: [
+        {
+          filePath: "SKILL.md",
+          content: "---\nname: release-notes\ndescription: Project notes\n---\n\n# release-notes\n",
+        },
+      ],
+    });
+
+    expect(() => deleteProject(project.id)).toThrow("project_skill_content_remaining");
+    expect(getProject(project.id)).not.toBeNull();
+    const kept = await readInstructionFile({ scope: "project", projectId: project.id });
+    expect(kept.exists).toBe(true);
+    expect(kept.content).toBe("project rule\n");
+  });
+
+  it("leaves other project content untouched", async () => {
+    const project = createProject({ name: "Unknown content" });
+    const contentRoot = resolveProjectContentRoot(project.id);
+    fs.mkdirSync(contentRoot, { recursive: true });
+    await writeFile(path.join(contentRoot, "notes.md"), "operator note");
+
+    expect(() => deleteProject(project.id)).toThrow("project_skill_content_remaining");
+    expect(fs.existsSync(path.join(contentRoot, "notes.md"))).toBe(true);
+  });
+});

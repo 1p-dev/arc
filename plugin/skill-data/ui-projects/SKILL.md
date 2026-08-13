@@ -1,6 +1,6 @@
 ---
 name: ui-projects
-description: "The Manage Project page (/project): a project groups one initiative's work, including agents, workspaces, memories, jobs, flows, scheduled tasks, contact lists, project-owned skills and context connections, and the selected project scopes the whole app. The page has Overview, Agents, Automations, Resources, Knowledge and Advanced tabs. Switching, pinning and creating projects is done from the global header project selector. Feature-gated: it may be off on a gateway."
+description: "The Manage Project page (/project): a project groups one initiative's work, including agents, workspaces, memories, jobs, flows, scheduled tasks, contact lists, project-owned skills and context connections, and the selected project scopes the whole app. The page has Overview, Agents, Automations, Resources, Knowledge, Instructions and Advanced tabs. Switching, pinning and creating projects is done from the global header project selector. Feature-gated: it may be off on a gateway."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -16,13 +16,14 @@ A project is the box round one initiative's work, with everything that belongs t
 
 Creating a Project provisions its default Workspace, selects the Project, then opens a fresh main-agent chat already assigned to it. A hidden `setup-project` kickoff offers Agents, shared Knowledge, standalone Workspaces, related chats and Automations as explicit choices. It does not move existing work without confirmation.
 
-**`/project` manages the *currently selected* project** -- there is no separate all-projects list, and no per-project URL. It has six top-level tabs, each with its own route:
+**`/project` manages the *currently selected* project** -- there is no separate all-projects list, and no per-project URL. It has seven top-level tabs, each with its own route:
 
 - **Overview** (`/project`) -- the project's editable name, description and avatar, headline counts (chats, agents, jobs, automations), recent chats, and a list of each kind of item with its count. The large avatar opens a picker for an uploaded logo/image, a searchable business icon, generated initials, or the regular project icon.
 - **Agents** (`/project/agents`) -- adds or removes ordinary agents from this project. Adding an agent also brings its primary Memory Space and canonical Workspace. Required `main` and System agents are locked; `general` starts attached and may be removed.
 - **Automations** (`/project/automations`) -- Jobs, Flows and Scheduled Tasks in flat sub-tabs. Search and bulk-add or bulk-remove items. Jobs and scheduled tasks use **Move here**, since each belongs to one project at a time. Flows are at `/project/automations/flows`; scheduled tasks are at `/project/automations/scheduled-tasks`.
 - **Resources** (`/project/manage`) -- Contact Lists and project Skills. The nested **Project skills** route (`/project/manage/skills`) shows names, source library and visibility for skills owned by this project. File bodies load only when the operator opens a preview. **Always loaded** adds the full body to each project prompt; **Hinted** adds metadata until needed; **Searchable** stays out of the prompt; **Routed only** is an exact-name child used through another skill.
 - **Knowledge** (`/project/knowledge`) -- manages shared **Memory Spaces** by default, standalone **Workspaces** at `/project/knowledge/workspaces`, and manually added **Fold Sources** at `/project/knowledge/fold-sources`. Adding a shared Memory Space or standalone Workspace asks whether the project may **Use as knowledge** (`use`) or **Use and update** (`manage`). For a Workspace this grants file access; semantic search also requires an intentional Fold attachment. Project defaults remain ordinary unbound working areas unless the operator chooses otherwise. Agent-owned Memory Spaces and Workspaces follow their owner and are managed with that agent. A Memory-Space-owned Workspace follows its Memory Space. Global Memory is managed from the Memory Space's Access page.
+- **Instructions** (`/project/instructions`) -- the project's `PROJECT-AGENTS.md`. It is loaded into the prompt of every agent and chat in this project, after the site-wide `ALL-AGENTS.md` and before each agent's own `AGENTS.md`. Every line costs recurring prompt tokens on every turn in the project, so keep it short and consolidate rather than append. Agents can write the file themselves: each prompt carries its resolved path. Deleting the project removes it.
 - **Advanced** (`/project/advanced`) -- deletion safety. It shows the current impact, asks for a proposed migration destination, and starts a logged Site Assist review. The assistant inventories every chat and resource, proposes migrate/unlink/permanently-delete actions, and must get explicit confirmation before any write. The project itself is deleted last.
 
 Talk to the operator about "your projects" and "the work in this one", not links and entity ids.
@@ -53,6 +54,7 @@ Selecting a project scopes these lists, so they are the common destinations from
 - Project Knowledge / Memory Spaces -- `/project/knowledge`
 - Project Workspaces -- `/project/knowledge/workspaces`
 - Project Fold Sources -- `/project/knowledge/fold-sources`
+- Project Instructions -- `/project/instructions`
 - Jobs -- `/jobs`
 - Active conversations in this project -- `/manage/active-agents/by-project/<projectId>`
 

@@ -99,6 +99,27 @@ describe("method scope resolution", () => {
   });
 
   it.each([
+    ["instructions.get", ["operator.read"]],
+    ["instructions.limits", ["operator.read"]],
+    ["instructions.set", ["operator.write"]],
+  ])("classifies persistent instruction method %s", (method, expected) => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
+  });
+
+  it("lets a read-only operator read instruction files but never write them", () => {
+    expect(authorizeOperatorScopesForMethod("instructions.get", ["operator.read"])).toEqual({
+      allowed: true,
+    });
+    expect(authorizeOperatorScopesForMethod("instructions.set", ["operator.read"])).toEqual({
+      allowed: false,
+      missingScope: "operator.write",
+    });
+    expect(authorizeOperatorScopesForMethod("instructions.set", ["operator.write"])).toEqual({
+      allowed: true,
+    });
+  });
+
+  it.each([
     ["fold_sources.list", ["operator.read"]],
     ["fold_sources.create", ["operator.write"]],
     ["fold_sources.update", ["operator.write"]],

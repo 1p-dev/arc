@@ -10,6 +10,7 @@ export const PROJECT_KNOWLEDGE_ROUTE = `${PROJECT_ROUTE}/knowledge`;
 export const PROJECT_KNOWLEDGE_MEMORY_SPACES_ROUTE = PROJECT_KNOWLEDGE_ROUTE;
 export const PROJECT_KNOWLEDGE_WORKSPACES_ROUTE = `${PROJECT_KNOWLEDGE_ROUTE}/workspaces`;
 export const PROJECT_KNOWLEDGE_FOLD_SOURCES_ROUTE = `${PROJECT_KNOWLEDGE_ROUTE}/fold-sources`;
+export const PROJECT_INSTRUCTIONS_ROUTE = `${PROJECT_ROUTE}/instructions`;
 export const PROJECT_ADVANCED_ROUTE = `${PROJECT_ROUTE}/advanced`;
 
 export type ProjectKnowledgeSection =
