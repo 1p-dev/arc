@@ -102,13 +102,21 @@ describe("Project-scoped context_search compaction reports", () => {
       },
       expect.objectContaining({ timeoutMs: expect.any(Number) }),
     );
+    // Citations name the chat rather than reprinting a routable session key,
+    // so a worker cannot mistake provenance for a reply destination.
+    const chatRef = "chat:main/project-report-session";
     const expectedPaths = [
-      `session:${sessionKey}@anchor-one (compaction_report)`,
-      `session:${sessionKey}@anchor-two (compaction_report)`,
-      `session:${sessionKey}@anchor-three (compaction_report)`,
+      `${chatRef}@anchor-one (compaction_report)`,
+      `${chatRef}@anchor-two (compaction_report)`,
+      `${chatRef}@anchor-three (compaction_report)`,
     ];
     expect(result.hits.map((hit) => hit.path)).toEqual(expectedPaths);
-    for (const path of expectedPaths) expect(result.text).toContain(path);
+    // The rendered text groups matches under one chat heading rather than
+    // repeating a full path per anchor, so assert the heading plus each anchor.
+    expect(result.text).toContain(`chat: ${chatRef}`);
+    for (const anchor of ["anchor-one", "anchor-two", "anchor-three"]) {
+      expect(result.text).toContain(`aroundEntry=${anchor}`);
+    }
     expect(result.text).not.toContain("outside-anchor");
   });
 });

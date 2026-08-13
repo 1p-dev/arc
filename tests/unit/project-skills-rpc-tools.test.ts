@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,6 +23,15 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-skills-rpc-"));
   previousStateDir = process.env.OPENCLAW_STATE_DIR;
   process.env.OPENCLAW_STATE_DIR = join(directory, "state");
+  // The skill change route reads the agent's tool ceiling from the config, and
+  // an unreadable config fails closed to "no tools at all" -- which reads as an
+  // agent that cannot edit anything. `main` here carries no tool policy, which
+  // is what an ordinary agent with no ceiling looks like.
+  mkdirSync(join(directory, "state"), { recursive: true });
+  writeFileSync(
+    join(directory, "state", "openclaw.json"),
+    JSON.stringify({ agents: { list: [{ id: "main" }] } }),
+  );
   setEasyDbPathForTests(join(directory, "easy.db"));
 });
 

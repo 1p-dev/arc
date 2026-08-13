@@ -24,7 +24,7 @@ vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
   },
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { systemForwardingPolicy } from "../../easyclaw/src/sessions/system-entry.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createProject, getSessionProjectId } from "../../plugin/src/projects.js";
@@ -67,7 +67,10 @@ describe("session project changes", () => {
     expect(getSessionProjectId(sessionKey)).toBe(project.id);
     expect(mocks.appendSystemEntry).not.toHaveBeenCalled();
 
-    getDb().prepare(
+    // session_index lives in easy.db. The plugin database carries a table of
+    // the same name that nothing reads, so the started-guard never sees a row
+    // stamped through getDb().
+    getEasyDb().prepare(
       "UPDATE session_index SET messageCount = 1, firstText = 'started' WHERE sessionKey = ?",
     ).run(sessionKey);
     expect(assignInitialSessionProject(sessionKey, project.id).changed).toBe(false);

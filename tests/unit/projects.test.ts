@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeEasyDb,
+  getEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
 
@@ -44,6 +45,7 @@ import {
   sessionIndexList,
   sessionIndexProjectMembershipSet,
   sessionIndexSetProjectId,
+  sessionIndexSetProjectIds,
 } from "../../plugin/src/session-index.js";
 import { clearJobs, deleteJob, listJobsPaged, listJobsView } from "../../plugin/src/registry.js";
 import { filterSearchHitsForProject } from "../../plugin/src/rpc/search-events.js";
@@ -231,6 +233,9 @@ describe("project schema and data layer", () => {
     expect(bulkMembership("agent")).toEqual({
       "agent-1": [DEFAULT_PROJECT_ID],
       "agent-2": [DEFAULT_PROJECT_ID],
+      // engram and passthrough are both reserved System agents. engram is
+      // derived into Default Project only, passthrough into every Project.
+      engram: [DEFAULT_PROJECT_ID],
       general: [DEFAULT_PROJECT_ID],
       main: [DEFAULT_PROJECT_ID],
       passthrough: [DEFAULT_PROJECT_ID],
@@ -381,7 +386,10 @@ describe("project-scoped sessions", () => {
 
   it("combines project, agent, pinned, deleted, and search filters without count drift", () => {
     const project = createProject({ name: "Combined" });
-    const db = getDb();
+    // session_index is owned by easy.db: the plugin database carries a table of
+    // the same name that nothing reads, so seeding through getDb() here writes
+    // rows the session-index readers never see.
+    const db = getEasyDb();
     const now = "2026-07-10T10:00:00.000Z";
     for (const [key, agentId, pinned, deletedAt, title] of [
       ["agent:main:aa:keep", "main", 1, null, "Project needle"],
@@ -395,6 +403,18 @@ describe("project-scoped sessions", () => {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(key, key, agentId, project.id, title, pinned, now, now, deletedAt);
     }
+    // session_projects is the authority for chat membership: an insert trigger
+    // rewrites session_index.projectId from it, so seeding the column directly
+    // lands every row back in Default Project.
+    sessionIndexSetProjectIds(
+      [
+        "agent:main:aa:keep",
+        "agent:main:aa:unpinned",
+        "agent:other:aa:other",
+        "agent:main:aa:deleted",
+      ],
+      project.id,
+    );
 
     const filters = { projectId: project.id, agentId: "main", isPinned: true };
     expect(sessionIndexList(filters).map((row) => row.sessionKey)).toEqual(["agent:main:aa:keep"]);

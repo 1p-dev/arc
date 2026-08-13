@@ -26,7 +26,7 @@ describe("organize-projects skill", () => {
 
   it("preserves owner-bound context and verifies resource rights", () => {
     expect(skill).toContain("primary Memory Space and canonical Workspace");
-    expect(skill).toContain("`use` for read/search or `manage` for write/edit");
+    expect(skill).toContain("`use` for read access or `manage` for write/edit access");
     expect(skill).toContain("preview the affected Agents' effective context");
   });
 });

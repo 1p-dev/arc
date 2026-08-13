@@ -19,7 +19,7 @@ describe("delete-project skill", () => {
     expect(skill).toContain("`project_membership`");
     expect(skill).toContain("`project_sessions`");
     expect(skill).toContain("`project_admin`");
-    expect(skill).toContain("Delete the empty project container last");
+    expect(skill).toContain("Delete the empty Project container with `project_admin` only after");
   });
 
   it("forbids direct database and filesystem deletion workarounds", () => {
