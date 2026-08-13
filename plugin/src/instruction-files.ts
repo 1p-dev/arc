@@ -81,30 +81,37 @@ function truncateForPrompt(fileName: string, content: string): {
  * a rounding error next to the skill and bootstrap reads that surround it, so
  * correctness wins outright here.
  */
-async function readScope(filePath: string, fileName: string): Promise<string | null> {
-  let raw: string | null;
+type ScopeRead = { exists: boolean; content: string | null };
+
+async function readScope(filePath: string, fileName: string): Promise<ScopeRead> {
+  let raw: string;
   try {
     raw = await fs.readFile(filePath, "utf-8");
   } catch {
-    return null;
+    return { exists: false, content: null };
   }
-  const trimmed = raw?.trim();
-  if (!trimmed || !hasMeaningfulInstructionContent(fileName, trimmed)) return null;
-  return trimmed;
+  const trimmed = raw.trim();
+  const meaningful = trimmed.length > 0 && hasMeaningfulInstructionContent(fileName, trimmed);
+  return { exists: true, content: meaningful ? trimmed : null };
 }
 
 function renderScope(
   scope: InstructionScopeRender,
-  content: string | null,
+  read: ScopeRead,
 ): { block: string; render: InstructionScopeRender } {
   const lines = [`## ${scope.heading}`, "", scope.scopeNote];
-  if (content) {
-    const { content: rendered, truncated } = truncateForPrompt(scope.fileName, content);
+  if (read.content) {
+    const { content: rendered, truncated } = truncateForPrompt(scope.fileName, read.content);
     lines.push(`File: \`${scope.filePath}\``, "", rendered);
     return { block: lines.join("\n"), render: { ...scope, present: true, truncated } };
   }
+  // A file that exists but holds only comments or its own title adds nothing to
+  // the prompt, so say it is empty rather than claiming it does not exist.
+  const state = read.exists
+    ? "currently empty"
+    : "not created yet";
   lines.push(
-    `File: \`${scope.filePath}\` — not created yet. Create it only for a standing rule this whole scope needs on every turn.`,
+    `File: \`${scope.filePath}\` — ${state}. Write to it only for a standing rule this whole scope needs on every turn.`,
   );
   return { block: lines.join("\n"), render: { ...scope, present: false, truncated: false } };
 }
@@ -173,7 +180,9 @@ export async function buildPersistentInstructionsSection(params: {
   const contents = await Promise.all(
     specs.map((spec) => readScope(spec.filePath, spec.fileName)),
   );
-  const rendered = specs.map((spec, index) => renderScope(spec, contents[index] ?? null));
+  const rendered = specs.map((spec, index) =>
+    renderScope(spec, contents[index] ?? { exists: false, content: null }),
+  );
 
   return {
     text: rendered.map((entry) => entry.block).join("\n\n"),

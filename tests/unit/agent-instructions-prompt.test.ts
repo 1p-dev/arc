@@ -313,17 +313,17 @@ describe("instruction hierarchy ordering and headings", () => {
     expect(prompt).toContain(nodePath.join(state.stateDir, "ALL-AGENTS.md"));
   });
 
-  it("treats a comment-only or title-only file as absent", async () => {
+  it("treats a comment-only or title-only file as adding nothing, and says it is empty", async () => {
     state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
     writeSiteFile("<!-- put site rules here -->\n");
     writeProjectFile("proj-alpha", "# PROJECT-AGENTS\n");
 
     const prompt = await buildFor("main", "agent:main:aa:1");
 
-    expect(prompt).toContain("not created yet");
     expect(prompt).not.toContain("put site rules here");
-    const notCreated = prompt.split("not created yet").length - 1;
-    expect(notCreated).toBe(3);
+    // Site and project exist but hold nothing; the agent file is absent.
+    expect(prompt.split("currently empty").length - 1).toBe(2);
+    expect(prompt.split("not created yet").length - 1).toBe(1);
   });
 
   it("truncates an oversized file with an explicit marker", async () => {
