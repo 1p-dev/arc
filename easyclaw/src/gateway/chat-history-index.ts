@@ -528,7 +528,10 @@ function classifyLine(text: string): ClassifiedLine | null {
  *  Re-parses the line only for the rare "compaction" kind. Fail-open, no
  *  events -- a missed write here is caught by the next rebuild, append, or
  *  background sweep slice. */
-function writeThroughCompactionReportBestEffort(sessionKey: string | undefined, text: string): void {
+function writeThroughCompactionReportBestEffort(
+  sessionKey: string | undefined,
+  text: string,
+): void {
   if (!sessionKey) return;
   try {
     upsertCompactionReportFromEntry(sessionKey, JSON.parse(text) as unknown);
@@ -1977,6 +1980,51 @@ function ensureFresh(
     }
     throw error;
   }
+}
+
+export type SessionTranscriptStats = {
+  /** Current transcript size from the validated locator snapshot. */
+  transcriptBytes: number;
+  /** Rows that occupy a chat-history sequence slot. */
+  itemCount: number;
+  messageCount: number;
+  compactionCount: number;
+};
+
+/**
+ * Return current transcript statistics without materialising transcript content.
+ * A current locator is an indexed point read. Missing or stale locators rebuild
+ * through the existing fixed-chunk streaming path before these counts return.
+ */
+export function getSessionTranscriptStats(params: {
+  sessionId: string;
+  transcriptPath: string;
+  sessionKey?: string;
+  easySessionVersion?: number;
+}): SessionTranscriptStats {
+  const header = ensureFresh(
+    params.sessionId,
+    params.transcriptPath,
+    params.easySessionVersion,
+    params.sessionKey,
+  );
+  const rows = getEasyDb()
+    .prepare(
+      `SELECT kind, COUNT(*) AS count
+         FROM chat_history_offsets
+        WHERE sessionId = ?
+        GROUP BY kind`,
+    )
+    .all(...sqlParams(params.sessionId)) as Array<{ kind: unknown; count: unknown }>;
+  const countByKind = new Map(
+    rows.map((row) => [String(row.kind ?? ""), Math.max(0, Number(row.count ?? 0))]),
+  );
+  return {
+    transcriptBytes: header.fileSize,
+    itemCount: header.itemCount,
+    messageCount: countByKind.get("message") ?? 0,
+    compactionCount: countByKind.get("compaction") ?? 0,
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,30 +1,44 @@
 /**
  * chat_info -- let an agent see the IDENTITY of the chat/session it is running
- * in: the session key + session id (the pointers a developer or support uses to
- * locate this exact conversation), the channel/surface it is on, and its label.
+ * in: durable identity, catalogue state, and bounded transcript statistics.
  *
  * This is the gap whoami does not fill. whoami reports the runtime *model +
  * account* identity; chat_info reports *which chat this is*. The session id in
  * particular is not visible to the agent any other way -- it is assigned by the
  * gateway and lives in the session store, not in the transcript the agent sees.
  *
- * What this deliberately does NOT return: the operator's current PAGE/URL. On
- * webchat/site-assist that travels as a hidden `site-context` marker on the
- * operator's latest message (the agent already sees it -- read it per the
- * `ui-assistant` skill), not as something a tool can fetch mid-turn. On other
- * channels there is no page at all.
- *
- * Thin wrapper over the same session-store read the debug tools use
- * (loadSessionMeta) -- no reimplementation.
+ * All metadata reads are point lookups. Transcript statistics use the gateway's
+ * byte-offset index, whose stale-index fallback streams in fixed chunks.
  */
 
-import { loadSessionMeta, parseAgentIdFromKey } from "./debug-utils.js";
+import { getSessionTranscriptStats } from "openclaw/plugin-sdk/session-transcript";
+import { sessionIndexGet } from "../session-index.js";
+import {
+  loadSessionMetaPoint,
+  parseAgentIdFromKey,
+  resolveSessionFile,
+  type SessionMeta,
+} from "./debug-utils.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
 }
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
+}
+
+function isoTimestamp(value: unknown): string | null {
+  if (typeof value === "string" && value.trim() && Number.isFinite(Date.parse(value))) {
+    return new Date(value).toISOString();
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return new Date(value).toISOString();
+  }
+  return null;
+}
+
+function nonNegativeInteger(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
@@ -34,7 +48,7 @@ export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
     name: "chat_info",
     label: "Current chat info",
     description:
-      "Identify the CURRENT chat/session this agent is running in: the session key + session id (the pointers a developer or support uses to find this exact conversation), the channel/surface it is on (webchat, telegram, whatsapp, ...), and its label. Use when filing a bug report, or whenever you need to tell someone precisely which chat something happened in -- the session id is not visible to you any other way. NOT the operator's current page/URL (that is in the site-context marker on their latest message), and NOT the model/account identity (use whoami for that). No params.",
+      "Identify the CURRENT chat/session this agent is running in. Returns its session key and id, title, project and pin/archive state, channel metadata, timestamps, message and compaction counts, and transcript size. Use when filing a bug report or pointing someone to this exact chat. For the model and account, use whoami. No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {
@@ -47,40 +61,76 @@ export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
           );
         }
 
-        const agentId = parseAgentIdFromKey(sessionKey) ?? null;
-        const meta = await loadSessionMeta(sessionKey);
-
-        if (!meta) {
-          // The store row may not be flushed yet (very new chat), but the
-          // session key alone is still a usable pointer for debug_session_read.
-          return ok({
-            sessionKey,
-            sessionId: null,
-            agentId,
-            channel: null,
-            label: null,
-            displayName: null,
-            note:
-              "This chat is not in the session store yet, so its session id is not resolved. " +
-              "The sessionKey above still identifies it -- a developer can pass it to debug_session_read.",
-          });
+        let indexed: ReturnType<typeof sessionIndexGet> = null;
+        try {
+          indexed = sessionIndexGet(sessionKey);
+        } catch {
+          // The catalogue is disposable; identity must still be returned.
         }
+        const agentId = parseAgentIdFromKey(sessionKey) ?? indexed?.agentId ?? null;
+        let meta: SessionMeta | undefined;
+        try {
+          meta = loadSessionMetaPoint(sessionKey, agentId ?? undefined);
+        } catch {
+          // The known session key remains a valid chat pointer.
+        }
+        const sessionId = meta?.sessionId || null;
+
+        let transcriptStats: ReturnType<typeof getSessionTranscriptStats> | null = null;
+        if (sessionId) {
+          const transcriptMeta: SessionMeta = meta ?? {
+            sessionId,
+            updatedAt: 0,
+          };
+          try {
+            const transcriptPath = await resolveSessionFile(transcriptMeta, sessionKey);
+            if (transcriptPath) {
+              transcriptStats = getSessionTranscriptStats({
+                sessionId,
+                transcriptPath,
+                sessionKey,
+              });
+            }
+          } catch {
+            // Transcript metrics are useful but cannot hide the chat identity.
+          }
+        }
+
+        const title = meta?.title !== undefined ? meta.title : (indexed?.title ?? null);
+        const titleSource =
+          meta?.titleSource !== undefined ? meta.titleSource : (indexed?.titleSource ?? null);
+        const compactionCount =
+          nonNegativeInteger(meta?.compactionCount) ?? transcriptStats?.compactionCount ?? null;
 
         return ok({
           sessionKey,
           // The durable id a developer hands to debug_session_read / the session
           // viewer to open this exact conversation.
-          sessionId: meta.sessionId ?? null,
+          sessionId,
           agentId,
-          channel: meta.channel ?? null, // webchat | telegram | whatsapp | ...
-          label: meta.label ?? null,
-          displayName: meta.displayName ?? null,
-          subject: meta.subject ?? null,
-          updatedAt: meta.updatedAt ? new Date(meta.updatedAt).toISOString() : null,
+          title,
+          titleSource,
+          projectId: indexed?.projectId ?? null,
+          isPinned: indexed?.isPinned ?? null,
+          pinLabel: indexed?.pinLabel ?? null,
+          isArchived: indexed?.isArchived ?? null,
+          kind: indexed?.kind ?? null,
+          channel: meta?.channel ?? null, // webchat | telegram | whatsapp | ...
+          label: meta?.label ?? null,
+          displayName: meta?.displayName ?? null,
+          subject: meta?.subject ?? null,
+          parentSessionKey: meta?.parentSessionKey ?? meta?.spawnedBy ?? null,
+          spawnDepth: nonNegativeInteger(meta?.spawnDepth),
+          messageCount: transcriptStats?.messageCount ?? indexed?.messageCount ?? null,
+          compactionCount,
+          transcriptItemCount: transcriptStats?.itemCount ?? null,
+          transcriptBytes: transcriptStats?.transcriptBytes ?? null,
+          createdAt: isoTimestamp(indexed?.createdAt),
+          updatedAt: isoTimestamp(meta?.updatedAt) ?? isoTimestamp(indexed?.updatedAt),
+          lastTextAt: isoTimestamp(indexed?.lastTextAt),
           note:
-            "Identity of this chat. For its URL, use the web-ui-pages skill; your public URL is " +
-            "already in context. Use the latest message's site-context marker for the current " +
-            "page and whoami for the model and account.",
+            "Identity of this chat. Use the web-ui-pages skill to link the returned sessionKey; " +
+            "your public URL is already in context. Use whoami for the model and account.",
         });
       } catch (e) {
         return err("chat_info_failed", e instanceof Error ? e.message : String(e));

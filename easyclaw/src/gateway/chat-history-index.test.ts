@@ -10,6 +10,7 @@ import {
   findRecordedTranscriptTruncation,
   getIndexHeadersBySessionIds,
   getMessageOffsetIndexCacheStatsForTests,
+  getSessionTranscriptStats,
   listIndexHeaders,
   readHistoryPage,
   recordSessionTranscriptMutation,
@@ -148,6 +149,35 @@ function roles(messages: unknown[]): string[] {
 }
 
 describe("gateway chat history index seq-equivalence with readSessionMessages", () => {
+  it("returns transcript statistics from the memory-bounded locator index", () => {
+    writeTranscript([
+      sessionHeader(),
+      msg("e1", null, "user", "hello"),
+      msg("e2", "e1", "assistant", "hi"),
+      { type: "session_info", note: "not a history item" },
+      {
+        type: "compaction",
+        id: "c1",
+        timestamp: "2026-06-01T10:01:00.000Z",
+        summary: "checkpoint",
+      },
+      msg("e3", "c1", "assistant", "after compaction"),
+    ]);
+
+    expect(
+      getSessionTranscriptStats({
+        sessionId: SESSION,
+        transcriptPath,
+        sessionKey: "agent:main:aa:stats",
+      }),
+    ).toEqual({
+      transcriptBytes: nodeFs.statSync(transcriptPath).size,
+      itemCount: 4,
+      messageCount: 3,
+      compactionCount: 1,
+    });
+  });
+
   it("numbers items 1..N, skipping blank and non-item lines, counting compaction", () => {
     writeTranscript([
       msg("e1", null, "user", "hello"),
