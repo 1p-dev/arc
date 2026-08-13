@@ -50,3 +50,4 @@ Boundary examples:
 - Give an agent a TOOL — author / wrap / connect a capability as a custom tool, rotate a tool key, "the bot can't use its tool", install a CLI, MCP → `tools-router`.
 - Remember / recall something, or set up / query / assign a memory space (multiple memory systems exist) → `memory-router`.
 - Set up or change voice, or place a call → `voice-setup`.
+- You have a logs_query tool, if you're trying to diagnose a platform issue.
