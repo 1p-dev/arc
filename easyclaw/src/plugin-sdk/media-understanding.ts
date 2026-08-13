@@ -25,5 +25,10 @@ export {
   postTranscriptionRequest,
   requireTranscriptionText,
 } from "../media-understanding/shared.js";
-export { deepgramMediaUnderstandingProvider } from "../../extensions/deepgram/media-understanding-provider.js";
-export { groqMediaUnderstandingProvider } from "../../extensions/groq/media-understanding-provider.js";
+// Deliberately NOT re-exported here: deepgramMediaUnderstandingProvider and
+// groqMediaUnderstandingProvider. This barrel is imported by provider plugins
+// for the two image helpers above, and re-exporting another extension from it
+// pulls that whole extension -- and its native dependencies -- into every one
+// of them. The only consumers import those providers directly from
+// ../../extensions/<id>/media-understanding-provider.js, which is where an
+// extension-owned symbol belongs.
