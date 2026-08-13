@@ -167,7 +167,9 @@ describe("skills_load notes load limit", () => {
     expect(output).not.toContain(omittedTail);
     expect(output).not.toContain("�");
     expect(output).toContain("This excerpt is incomplete");
+    expect(output).toContain("the file cannot grow");
     expect(output).toContain("before any bulk replacement");
+    expect(output).toContain('notes: "<full distilled text>"');
     expect(output).not.toContain('notes: "<full text to keep>"');
     expect(readFileSync(notesPath, "utf8")).toBe(notes);
     expect(readFileSync(skillPath, "utf8")).toContain(skillTail);

@@ -169,8 +169,8 @@ function formatNotesSection(
     : null;
   const upkeep = limited.truncated
     ? ownerOnly
-      ? `_This excerpt is incomplete. Only the owner may review or clean the complete ${label} notes; include any proposed correction in \`suggestion_record\`._`
-      : `_This excerpt is incomplete. Add a distinct lesson with \`save_memory({ skill: "${name}"${scopeArg}, lesson: "..." })\`; obtain and review the complete ${label} NOTES.md before any bulk replacement._`
+      ? `_This excerpt is incomplete and the file cannot grow. Only the owner may obtain and review the complete ${label} notes before consolidating them; include any proposed correction in \`suggestion_record\`._`
+      : `_This excerpt is incomplete and the file cannot grow. Obtain and review the complete ${label} NOTES.md before any bulk replacement, then consolidate it with \`save_memory({ skill: "${name}"${scopeArg}, notes: "<full distilled text>" })\`; do not replace it from this excerpt._`
     : ownerOnly
       ? `_Only the owner may clean these ${label} notes; include any proposed cleanup in \`suggestion_record\`._`
       : `_Clean only these ${label} notes with \`save_memory({ skill: "${name}"${scopeArg}, notes: "<full text to keep>" })\`; preserve unrelated entries._`;
