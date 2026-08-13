@@ -60,9 +60,11 @@ function getNodesTool(options?: { modelHasVision?: boolean; allowMediaInvokeComm
   if (options?.allowMediaInvokeCommands !== undefined) {
     toolOptions.allowMediaInvokeCommands = options.allowMediaInvokeCommands;
   }
-  const tool = createOpenClawTools(toolOptions).find((candidate) => candidate.name === "nodes");
+  // createOpenClawTools prefixes every tool outside its keep list with `oc_`,
+  // so the registered name is oc_nodes even though the factory declares "nodes".
+  const tool = createOpenClawTools(toolOptions).find((candidate) => candidate.name === "oc_nodes");
   if (!tool) {
-    throw new Error("missing nodes tool");
+    throw new Error("missing oc_nodes tool");
   }
   return tool;
 }

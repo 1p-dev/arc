@@ -24,7 +24,7 @@ function getSessionsHistoryTool(options?: { sandboxed?: boolean }) {
   const tool = createOpenClawTools({
     agentSessionKey: "main",
     sandboxed: options?.sandboxed,
-  }).find((candidate) => candidate.name === "sessions_history");
+  }).find((candidate) => candidate.name === "oc_sessions_history");
   expect(tool).toBeDefined();
   if (!tool) {
     throw new Error("missing sessions_history tool");

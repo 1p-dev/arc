@@ -39,7 +39,8 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../gateway/call.js", () => ({
+vi.mock("../gateway/call.js", async () => ({
+  ...(await vi.importActual("../gateway/call.js")),
   callGateway: (opts: unknown) => callGatewayMock(opts),
 }));
 
@@ -60,7 +61,8 @@ vi.mock("../config/config.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../agents/model-catalog.js", () => ({
+vi.mock("../agents/model-catalog.js", async () => ({
+  ...(await vi.importActual("../agents/model-catalog.js")),
   loadModelCatalog: async () => [
     {
       provider: "anthropic",
@@ -77,19 +79,24 @@ vi.mock("../agents/model-catalog.js", () => ({
   ],
 }));
 
-vi.mock("../agents/auth-profiles.js", () => ({
+// Spread the actual module: a wholesale factory drops every export it does not
+// list, and this one hid markAuthProfileFailure from anything sharing the graph.
+vi.mock("../agents/auth-profiles.js", async () => ({
+  ...(await vi.importActual("../agents/auth-profiles.js")),
   ensureAuthProfileStore: () => ({ profiles: {} }),
   resolveAuthProfileDisplayLabel: () => undefined,
   resolveAuthProfileOrder: () => [],
 }));
 
-vi.mock("../agents/model-auth.js", () => ({
+vi.mock("../agents/model-auth.js", async () => ({
+  ...(await vi.importActual("../agents/model-auth.js")),
   resolveEnvApiKey: () => null,
   resolveUsableCustomProviderApiKey: () => null,
   resolveModelAuthMode: () => "api-key",
 }));
 
-vi.mock("../infra/provider-usage.js", () => ({
+vi.mock("../infra/provider-usage.js", async () => ({
+  ...(await vi.importActual("../infra/provider-usage.js")),
   resolveUsageProviderId: () => undefined,
   loadProviderUsageSummary: async () => ({
     updatedAt: Date.now(),
@@ -163,7 +170,7 @@ function getSessionStatusTool(agentSessionKey = "main", options?: { sandboxed?: 
   const tool = createOpenClawTools({
     agentSessionKey,
     sandboxed: options?.sandboxed,
-  }).find((candidate) => candidate.name === "session_status");
+  }).find((candidate) => candidate.name === "oc_session_status");
   expect(tool).toBeDefined();
   if (!tool) {
     throw new Error("missing session_status tool");
