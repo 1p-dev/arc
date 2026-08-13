@@ -104,7 +104,7 @@ type DispatchCronDeliveryParams = {
 
 export type DispatchCronDeliveryState = {
   result?: RunCronAgentTurnResult;
-  delivered: boolean;
+  delivered?: boolean;
   deliveryAttempted: boolean;
   summary?: string;
   outputText?: string;
@@ -308,7 +308,7 @@ export async function dispatchCronDelivery(
   // Shared callers can treat a matching message-tool send as the completed
   // delivery path. Cron-owned callers keep this false so direct cron delivery
   // remains the only source of delivered state.
-  let delivered = skipMessagingToolDelivery;
+  let delivered: boolean | undefined = skipMessagingToolDelivery ? true : undefined;
   let deliveryAttempted = skipMessagingToolDelivery;
   const failDeliveryTarget = (error: string) =>
     params.withRunSession({

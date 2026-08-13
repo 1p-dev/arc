@@ -133,7 +133,7 @@ An `agentTurn` payload can pin a specific model via `payload.model` (and a think
 
 These are **two independent axes**, both persisted to the job state and to each run-log row:
 
-- **Run status** (`ok` / `error` / `skipped`) -- did the agent turn produce a result.
+- **Run status** (`ok` / `error` / `skipped`) -- did the agent turn complete the scheduled task. The runner tells the agent to start its final response with `TASK FAILED: <brief reason>` when any required outcome remains incomplete; that declaration records an `error` and activates normal failure handling even though the model turn itself ended normally.
 - **Delivery status** (`delivered` / `not-delivered` / `unknown` / `not-requested`) -- did that output reach its target.
 
 A run whose agent succeeded but whose message did not land is `status: "ok"` + `deliveryStatus: "not-delivered"` -- a delivery miss does not fail the generation, and `deliveryError` carries the detail. The one exception is a delivery-**target** failure (the output had nowhere valid to go -- see the `announce` rule above): that is `status: "error"` with `errorKind: "delivery-target"`, because there was no destination at all. Use this distinction when reading run history (`oc_cron action:"runs"`, which filters by `status` and `deliveryStatus`) before telling a user a task "failed".

@@ -254,6 +254,11 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain("sessions_send: Deprecated compatibility alias; use teammate");
   });
 
+  it("does not advertise the removed canvas agent tool", () => {
+    const prompt = buildAgentSystemPrompt({ workspaceDir: "/tmp/openclaw" });
+    expect(prompt).not.toContain("- canvas:");
+  });
+
   it("documents ACP sessions_spawn agent targeting requirements", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",

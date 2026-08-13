@@ -28,4 +28,9 @@ describe("tool-catalog", () => {
     );
     expect(resolveCoreToolProfilePolicy("coding")?.allow).not.toContain("chat_folders");
   });
+
+  it("does not catalogue the removed canvas agent tool", () => {
+    const ui = listCoreToolSections().find((section) => section.id === "ui");
+    expect(ui?.tools.map((tool) => tool.id)).not.toContain("canvas");
+  });
 });

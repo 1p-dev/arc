@@ -1,0 +1,398 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+import { resolveTools, type ToolGroup } from "../../plugin/src/agent-groups.js";
+import { listTools } from "../../plugin/src/tool-registry.js";
+import { listToolsets } from "../../plugin/src/toolsets.js";
+
+const testDirectory = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(testDirectory, "../..");
+
+const STATIC_REGISTRATION_FILES = [
+  "plugin/src/register-agent-tools.ts",
+  "plugin/index.ts",
+] as const;
+
+const DYNAMIC_REGISTRATION_FILES = ["plugin/src/dynamic-tools/registrar.ts"] as const;
+
+const ROLE_GROUPS = [
+  "main",
+  "coordinator",
+  "worker",
+  "support",
+] as const satisfies readonly ToolGroup[];
+
+/**
+ * Registered tools which deliberately are not granted to an agent role.
+ *
+ * Every entry must remain both registered and unreachable. If either side of
+ * that contract changes, the relevance assertion below forces this exception
+ * to be removed or reconsidered instead of becoming permanent test debris.
+ */
+const REGISTERED_NON_AGENT_EXCEPTIONS: Readonly<Record<string, string>> = {
+  env_info:
+    "Compatibility alias target; agents use consented support pointers instead of loading it directly.",
+  flow_instantiate:
+    "Flow mutation policy is intentionally unchanged pending a separate safety decision.",
+  flow_patch: "Flow mutation policy is intentionally unchanged pending a separate safety decision.",
+  flow_response:
+    "Direct run response policy is intentionally unchanged pending a separate safety decision.",
+  flow_runs_clear:
+    "Destructive run-history cleanup remains ungranted pending a separate safety decision.",
+  flow_step: "Inline flow driving remains ungranted pending session-binding hardening.",
+  oc_vault_manage: "Operator-UI-only Vault surface; owner chat must not load it.",
+  teammate_broadcast:
+    "Deprecated compatibility registration hidden behind the canonical teammate surface.",
+  teammate_message:
+    "Deprecated compatibility registration hidden behind the canonical teammate surface.",
+  tool_sandbox_migrate:
+    "Retained migration utility, deliberately not exposed to an agent role for now.",
+};
+
+/** Toolset members intentionally advertised but currently clamped from every role. */
+const TOOLSET_REACHABILITY_EXCEPTIONS: Readonly<Record<string, string>> = {
+  flow_response:
+    "Direct run response policy is intentionally unchanged pending a separate safety decision.",
+  flow_runs_clear:
+    "Destructive run-history cleanup remains ungranted pending a separate safety decision.",
+  flow_step: "Inline flow driving remains ungranted pending session-binding hardening.",
+};
+
+/** Native policy names whose runtime construction or aliasing is not a static registry entry. */
+const NATIVE_DISCOVERY_EXCEPTIONS: Readonly<Record<string, string>> = {
+  apply_patch: "Conditionally constructed only for supported model/runtime combinations.",
+  browser: "Legacy runtime alias for the discoverable oc_browser name.",
+  oc_gateway: "Legacy policy alias for the discoverable gateway name.",
+};
+
+const EXTERNAL_FACTORY_NAMES: Readonly<Record<string, readonly string[]>> = {
+  "openclaw/plugin-sdk/engram#createEngramStatusTool": ["engram_status"],
+};
+
+type ImportBinding = {
+  importedName: string;
+  moduleSpecifier: string;
+};
+
+function parseSource(filePath: string): ts.SourceFile {
+  return ts.createSourceFile(
+    filePath,
+    fs.readFileSync(filePath, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+    filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+}
+
+function collectImportBindings(sourceFile: ts.SourceFile): Map<string, ImportBinding> {
+  const bindings = new Map<string, ImportBinding>();
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      !statement.importClause
+    ) {
+      continue;
+    }
+    const moduleSpecifier = statement.moduleSpecifier.text;
+    const namedBindings = statement.importClause.namedBindings;
+    if (namedBindings && ts.isNamedImports(namedBindings)) {
+      for (const element of namedBindings.elements) {
+        bindings.set(element.name.text, {
+          importedName: (element.propertyName ?? element.name).text,
+          moduleSpecifier,
+        });
+      }
+    }
+  }
+  return bindings;
+}
+
+function resolveSourceModule(fromFile: string, moduleSpecifier: string): string | undefined {
+  if (!moduleSpecifier.startsWith(".")) return undefined;
+  const unresolved = path.resolve(path.dirname(fromFile), moduleSpecifier);
+  const candidates = [
+    unresolved,
+    unresolved.replace(/\.js$/, ".ts"),
+    unresolved.replace(/\.mjs$/, ".mts"),
+    path.join(unresolved, "index.ts"),
+  ];
+  return candidates.find((candidate) => fs.existsSync(candidate));
+}
+
+function topLevelInitializers(sourceFile: ts.SourceFile): Map<string, ts.Expression> {
+  const initializers = new Map<string, ts.Expression>();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name) && declaration.initializer) {
+        initializers.set(declaration.name.text, declaration.initializer);
+      }
+    }
+  }
+  return initializers;
+}
+
+function staticStrings(
+  expression: ts.Expression,
+  initializers: ReadonlyMap<string, ts.Expression>,
+  seen: ReadonlySet<string> = new Set(),
+): string[] {
+  if (ts.isStringLiteralLike(expression)) return [expression.text];
+  if (ts.isConditionalExpression(expression)) {
+    return [
+      ...staticStrings(expression.whenTrue, initializers, seen),
+      ...staticStrings(expression.whenFalse, initializers, seen),
+    ];
+  }
+  if (
+    ts.isIdentifier(expression) &&
+    initializers.has(expression.text) &&
+    !seen.has(expression.text)
+  ) {
+    const nextSeen = new Set(seen).add(expression.text);
+    return staticStrings(initializers.get(expression.text)!, initializers, nextSeen);
+  }
+  return [];
+}
+
+function findFactoryNode(sourceFile: ts.SourceFile, factoryName: string): ts.Node | undefined {
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name?.text === factoryName) {
+      return statement;
+    }
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name) && declaration.name.text === factoryName) {
+        return declaration.initializer;
+      }
+    }
+  }
+  return undefined;
+}
+
+function staticToolNamesFromFactory(modulePath: string, factoryName: string): string[] {
+  const sourceFile = parseSource(modulePath);
+  const factory = findFactoryNode(sourceFile, factoryName);
+  if (!factory) {
+    throw new Error(
+      `Static tool factory ${factoryName} was not found in ${path.relative(repoRoot, modulePath)}`,
+    );
+  }
+
+  const initializers = topLevelInitializers(sourceFile);
+  const names = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node)) {
+      const propertyName =
+        ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : undefined;
+      if (propertyName === "name") {
+        for (const name of staticStrings(node.initializer, initializers)) names.add(name);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(factory);
+
+  if (names.size === 0) {
+    throw new Error(
+      `Static tool factory ${factoryName} in ${path.relative(repoRoot, modulePath)} has no resolvable name`,
+    );
+  }
+  return [...names];
+}
+
+function staticRegisteredPluginToolNames(): Set<string> {
+  const names = new Set<string>();
+
+  for (const relativePath of STATIC_REGISTRATION_FILES) {
+    const registrationPath = path.join(repoRoot, relativePath);
+    const sourceFile = parseSource(registrationPath);
+    const imports = collectImportBindings(sourceFile);
+
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "registerTool"
+      ) {
+        const registrationFactory = node.arguments[0];
+        const creatorNames = new Set<string>();
+        const findCreator = (candidate: ts.Node): void => {
+          if (
+            ts.isCallExpression(candidate) &&
+            ts.isIdentifier(candidate.expression) &&
+            candidate.expression.text.startsWith("create") &&
+            imports.has(candidate.expression.text)
+          ) {
+            creatorNames.add(candidate.expression.text);
+          }
+          ts.forEachChild(candidate, findCreator);
+        };
+        if (registrationFactory) findCreator(registrationFactory);
+
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        if (creatorNames.size !== 1) {
+          throw new Error(
+            `${relativePath}:${line} must statically register exactly one imported create* factory; found ${
+              [...creatorNames].join(", ") || "none"
+            }`,
+          );
+        }
+
+        const localFactoryName = [...creatorNames][0];
+        const binding = imports.get(localFactoryName)!;
+        const externalKey = `${binding.moduleSpecifier}#${binding.importedName}`;
+        const externalNames = EXTERNAL_FACTORY_NAMES[externalKey];
+        if (externalNames) {
+          for (const name of externalNames) names.add(name);
+        } else {
+          const modulePath = resolveSourceModule(registrationPath, binding.moduleSpecifier);
+          if (!modulePath) {
+            throw new Error(
+              `${relativePath}:${line} imports ${binding.importedName} from unhandled module ${binding.moduleSpecifier}`,
+            );
+          }
+          for (const name of staticToolNamesFromFactory(modulePath, binding.importedName)) {
+            names.add(name);
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  }
+
+  return names;
+}
+
+function registrationSourceFiles(): string[] {
+  const pluginRoot = path.join(repoRoot, "plugin");
+  const candidates: string[] = [];
+  const visitDirectory = (directory: string): void => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const entryPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        visitDirectory(entryPath);
+      } else if (entry.isFile() && entry.name.endsWith(".ts")) {
+        const source = fs.readFileSync(entryPath, "utf8");
+        if (/\.\s*registerTool\s*\(/.test(source)) candidates.push(entryPath);
+      }
+    }
+  };
+  visitDirectory(pluginRoot);
+
+  return candidates
+    .filter((filePath) => {
+      const sourceFile = parseSource(filePath);
+      let found = false;
+      const visit = (node: ts.Node): void => {
+        if (
+          ts.isCallExpression(node) &&
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === "registerTool"
+        ) {
+          found = true;
+          return;
+        }
+        if (!found) ts.forEachChild(node, visit);
+      };
+      visit(sourceFile);
+      return found;
+    })
+    .map((filePath) => path.relative(repoRoot, filePath).replaceAll(path.sep, "/"))
+    .sort();
+}
+
+function expandedRolePolicyNames(): Set<string> {
+  const names = new Set<string>();
+  for (const group of ROLE_GROUPS) {
+    const policy = resolveTools(group);
+    for (const name of policy.allow ?? []) names.add(name);
+    for (const name of policy.alsoAllow ?? []) names.add(name);
+    for (const name of policy.sandbox?.tools?.allow ?? []) names.add(name);
+  }
+  return names;
+}
+
+function deferredRolePolicyNames(): Set<string> {
+  const names = new Set<string>();
+  for (const group of ROLE_GROUPS) {
+    const policy = resolveTools(group);
+    for (const name of policy.allow ?? []) names.add(name);
+    for (const name of policy.alsoAllow ?? []) names.add(name);
+  }
+  return names;
+}
+
+function expectExceptionsRemainRelevant(
+  exceptions: Readonly<Record<string, string>>,
+  present: ReadonlySet<string>,
+  reachable: ReadonlySet<string>,
+): void {
+  const stale = Object.keys(exceptions).filter((name) => !present.has(name) || reachable.has(name));
+  expect(stale, "remove exceptions which are no longer present and unreachable").toEqual([]);
+}
+
+describe("agent tool reachability inventory", () => {
+  const registeredPluginTools = staticRegisteredPluginToolNames();
+  const reachableByAnyRole = expandedRolePolicyNames();
+
+  it("keeps every non-dynamic plugin registration source in the static inventory", () => {
+    expect(registrationSourceFiles()).toEqual(
+      [...STATIC_REGISTRATION_FILES, ...DYNAMIC_REGISTRATION_FILES].sort(),
+    );
+  });
+
+  it("keeps every statically registered plugin tool role-reachable or explicitly excepted", () => {
+    expectExceptionsRemainRelevant(
+      REGISTERED_NON_AGENT_EXCEPTIONS,
+      registeredPluginTools,
+      reachableByAnyRole,
+    );
+    const unreachable = [...registeredPluginTools]
+      .filter(
+        (name) =>
+          !reachableByAnyRole.has(name) && !Object.hasOwn(REGISTERED_NON_AGENT_EXCEPTIONS, name),
+      )
+      .sort();
+    expect(unreachable).toEqual([]);
+  });
+
+  it("does not advertise a toolset member which every intended role will clamp", () => {
+    const advertised = new Set(listToolsets().flatMap((toolset) => toolset.tools));
+    expectExceptionsRemainRelevant(TOOLSET_REACHABILITY_EXCEPTIONS, advertised, reachableByAnyRole);
+    const unreachable = [...advertised]
+      .filter(
+        (name) =>
+          !reachableByAnyRole.has(name) && !Object.hasOwn(TOOLSET_REACHABILITY_EXCEPTIONS, name),
+      )
+      .sort();
+    expect(unreachable).toEqual([]);
+  });
+
+  it("keeps deferred native policy names in manual discovery unless conditional or compatible", () => {
+    const deferredPolicy = deferredRolePolicyNames();
+    const manualNativeNames = new Set(
+      listTools()
+        .filter((tool) => tool.source === "openclaw")
+        .map((tool) => tool.name),
+    );
+    const nativePolicyNames = new Set(
+      [...deferredPolicy].filter((name) => !registeredPluginTools.has(name)),
+    );
+    expectExceptionsRemainRelevant(
+      NATIVE_DISCOVERY_EXCEPTIONS,
+      nativePolicyNames,
+      manualNativeNames,
+    );
+    const undiscoverable = [...nativePolicyNames]
+      .filter(
+        (name) => !manualNativeNames.has(name) && !Object.hasOwn(NATIVE_DISCOVERY_EXCEPTIONS, name),
+      )
+      .sort();
+    expect(undiscoverable).toEqual([]);
+  });
+});

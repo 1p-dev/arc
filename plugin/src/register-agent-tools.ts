@@ -490,14 +490,14 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createSearchIndexStatusTool());
   api.registerTool((_ctx: any) => createSearchReindexTool());
 
-  // --- Debug / session inspection (available to all agents) ---
+  // --- Debug / session inspection (registration only; role policy decides reachability) ---
   api.registerTool((_ctx: any) => createDebugSessionListTool());
   api.registerTool((_ctx: any) => createDebugSessionReadTool());
   // Identity of the CURRENT chat (session key + id, channel) -- the session id
   // is not visible to the agent any other way. Passes ctx.sessionKey like whoami.
   api.registerTool((ctx: any) => createChatInfoTool({ sessionKey: ctx?.sessionKey }));
-  // Safe, non-secret instance/environment facts (public URL, instance id/domain/
-  // plan, build version) -- the "where did this happen" half of a bug report.
+  // Safe, non-secret instance/environment facts retained as a narrowed dynamic-
+  // alias target. Direct agent discovery/loading is intentionally not granted.
   api.registerTool((_ctx: any) => createEnvInfoTool());
   api.registerTool((_ctx: any) => createDebugJobTraceTool());
   api.registerTool((_ctx: any) =>

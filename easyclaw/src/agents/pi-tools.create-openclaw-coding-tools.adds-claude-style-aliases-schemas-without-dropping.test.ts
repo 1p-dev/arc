@@ -297,7 +297,6 @@ describe("createOpenClawCodingTools", () => {
     const tools = createOpenClawTools();
     const coreTools = new Set([
       "browser",
-      "canvas",
       "nodes",
       "cron",
       "message",

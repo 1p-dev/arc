@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getTool, searchTools } from "../../plugin/src/tool-registry.js";
+import { getTool, isOwnerOnlyTool, searchTools } from "../../plugin/src/tool-registry.js";
 
 describe("tool registry", () => {
   it("advertises bounded session-history navigation in discovery results", () => {
@@ -14,5 +14,17 @@ describe("tool registry", () => {
     expect(entry?.description).toContain("context_search");
     expect(entry?.description).toContain("session:...@entryId");
     expect(searchTools("aroundEntry")).toContainEqual(entry);
+  });
+
+  it("advertises canonical webhook discovery as owner-only", () => {
+    const entry = getTool("webhook");
+
+    expect(entry).toMatchObject({
+      name: "webhook",
+      source: "openclaw",
+      ownerOnly: true,
+    });
+    expect(searchTools("persistent inbound webhook endpoints")).toContainEqual(entry);
+    expect(isOwnerOnlyTool("webhook")).toBe(true);
   });
 });

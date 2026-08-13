@@ -1,9 +1,9 @@
 /**
  * env_info -- a debug tool that surfaces the SAFE, non-secret environment of
  * this gateway instance: its public URL (which reveals the tenant), the
- * PaaS-provided instance metadata when present, and the build version. Pairs
- * with `chat_info` (current chat identity) to give a support/bug report its
- * "where did this happen" context without the agent needing client-side state.
+ * PaaS-provided instance metadata when present, and the build version. It is
+ * retained as an approved target for explicitly narrowed dynamic aliases; role
+ * policy intentionally does not expose it as a direct agent tool.
  *
  * SECURITY -- read before adding a field. This returns a STRICT, hardcoded
  * allowlist of non-sensitive values. It must NEVER read or echo arbitrary
@@ -38,7 +38,7 @@ export function createEnvInfoTool() {
     name: "env_info",
     label: "Instance / environment info",
     description:
-      "Report SAFE, non-secret facts about this gateway instance: its public URL (which identifies the tenant), the PaaS instance id / domain / plan when those are set, and the build version. Use to fill the instance fields of a support/bug report, or to confirm which deployment you're on. Returns ONLY a fixed allowlist of non-sensitive values -- never secrets, tokens, keys, or arbitrary environment. No params.",
+      "Internal alias target returning a fixed allowlist of instance facts: public URL, PaaS instance id/domain/plan when set, and build version. Not intended for direct agent loading. Never returns secrets, tokens, keys, or arbitrary environment. No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>) {
       try {

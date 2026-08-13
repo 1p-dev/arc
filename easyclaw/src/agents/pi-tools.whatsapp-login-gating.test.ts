@@ -33,12 +33,6 @@ describe("owner-only tool gating", () => {
     expect(toolNames).toContain("nodes");
   });
 
-  it("keeps canvas available to unauthorized senders by current trust model", () => {
-    const tools = createOpenClawCodingTools({ senderIsOwner: false });
-    const toolNames = tools.map((tool) => tool.name);
-    expect(toolNames).toContain("canvas");
-  });
-
   it("defaults to removing owner-only tools when owner status is unknown", () => {
     const tools = createOpenClawCodingTools();
     const toolNames = tools.map((tool) => tool.name);
@@ -46,6 +40,5 @@ describe("owner-only tool gating", () => {
     expect(toolNames).not.toContain("cron");
     expect(toolNames).not.toContain("gateway");
     expect(toolNames).not.toContain("nodes");
-    expect(toolNames).toContain("canvas");
   });
 });

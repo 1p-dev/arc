@@ -39,6 +39,19 @@ describe("resolveCronPayloadOutcome", () => {
     expect(result.summary).toBe("Write completed successfully.");
   });
 
+  it("does not let an appended tool warning override a successful assistant result", () => {
+    const result = resolveCronPayloadOutcome({
+      payloads: [
+        { text: "The report is ready." },
+        { text: "⚠️ Message failed: invalid_auth", isError: true },
+      ],
+    });
+
+    expect(result.hasFatalErrorPayload).toBe(false);
+    expect(result.summary).toBe("The report is ready.");
+    expect(result.embeddedRunError).toBeUndefined();
+  });
+
   it("keeps error payloads fatal when the run also reported a run-level error", () => {
     const result = resolveCronPayloadOutcome({
       payloads: [
@@ -49,7 +62,33 @@ describe("resolveCronPayloadOutcome", () => {
     });
 
     expect(result.hasFatalErrorPayload).toBe(true);
-    expect(result.embeddedRunError).toContain("Model context overflow");
+    expect(result.embeddedRunError).toBe("exceeded context window");
+  });
+
+  it("keeps a run-level error fatal when no error payload was emitted", () => {
+    const result = resolveCronPayloadOutcome({
+      payloads: [{ text: "Partial assistant text before error" }],
+      runLevelError: { kind: "context_overflow", message: "exceeded context window" },
+    });
+
+    expect(result.hasFatalErrorPayload).toBe(true);
+    expect(result.embeddedRunError).toBe("exceeded context window");
+  });
+
+  it("recognizes only the exact first-line scheduled-task failure marker", () => {
+    const declared = resolveCronPayloadOutcome({
+      payloads: [{ text: "TASK FAILED: workspace is read-only\nNo file was written." }],
+    });
+    const legacy = resolveCronPayloadOutcome({
+      payloads: [{ text: "FAILED: workspace is read-only" }],
+    });
+    const later = resolveCronPayloadOutcome({
+      payloads: [{ text: "Report\nTASK FAILED: quoted example" }],
+    });
+
+    expect(declared.declaredTaskFailure).toBe("workspace is read-only");
+    expect(legacy.declaredTaskFailure).toBeUndefined();
+    expect(later.declaredTaskFailure).toBeUndefined();
   });
 
   it("truncates long summaries", () => {

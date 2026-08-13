@@ -14,6 +14,7 @@ describe("createOpenClawTools owner authorization", () => {
     expect(tools.get("oc_nodes")?.ownerOnly).toBe(true);
     expect(tools.get("connections")?.ownerOnly).toBe(true);
     expect(tools.get("channel_pairing")?.ownerOnly).toBe(true);
+    expect(tools.get("webhook")?.ownerOnly).toBe(true);
     expect(tools.has("oc_connections")).toBe(false);
   });
 
@@ -51,9 +52,9 @@ describe("createOpenClawTools owner authorization", () => {
     expect(tools.has("channel_pairing")).toBe(false);
   });
 
-  it("keeps canvas non-owner-only in raw registration", () => {
+  it("does not register the removed canvas tool", () => {
     const tools = readToolByName();
-    expect(tools.get("oc_canvas")).toBeDefined();
-    expect(tools.get("oc_canvas")?.ownerOnly).not.toBe(true);
+    expect(tools.has("canvas")).toBe(false);
+    expect(tools.has("oc_canvas")).toBe(false);
   });
 });

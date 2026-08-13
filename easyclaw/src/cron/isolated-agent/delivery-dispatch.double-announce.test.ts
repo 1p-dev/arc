@@ -401,6 +401,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
 
     expect(deliverOutboundPayloads).not.toHaveBeenCalled();
     expect(state.deliveryAttempted).toBe(false);
+    expect(state.delivered).toBeUndefined();
   });
 
   it("text delivery always bypasses the write-ahead queue", async () => {

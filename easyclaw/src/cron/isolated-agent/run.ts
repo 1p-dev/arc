@@ -82,7 +82,9 @@ import {
 } from "./delivery-dispatch.js";
 import { resolveDeliveryTarget } from "./delivery-target.js";
 import {
+  CRON_TASK_FAILURE_PREFIX,
   isSentryOnlyResponse,
+  resolveDeclaredCronTaskFailure,
   resolveCronPayloadOutcome,
   resolveSentryAckMaxChars,
 } from "./helpers.js";
@@ -433,6 +435,7 @@ export async function runCronIsolatedAgentTurn(params: {
   commandBody = [
     commandBody,
     "Scheduled-task rule: do not defer shell-command completion to exec's interactive callback. Keep this run active until every command has finished, using a bounded process poll when needed, and return the final result through this scheduled run.",
+    `Scheduled-task outcome rule: if any required outcome remains incomplete when you finish, begin the first line of your final response with "${CRON_TASK_FAILURE_PREFIX} " followed by a brief reason. Do not use this marker for an intermediate error that you fully recovered from.`,
   ].join("\n\n");
   commandBody = appendCronDeliveryInstruction({ commandBody, deliveryRequested });
 
@@ -897,6 +900,7 @@ export async function runCronIsolatedAgentTurn(params: {
     summary,
     outputText,
     synthesizedText,
+    declaredTaskFailure,
     deliveryPayloads,
     deliveryPayloadHasStructuredContent,
     hasFatalErrorPayload,
@@ -906,11 +910,19 @@ export async function runCronIsolatedAgentTurn(params: {
     runLevelError: finalRunResult.meta?.error,
   });
   const deliveryBestEffort = resolveCronDeliveryBestEffort(params.job);
-  const resolveRunOutcome = (params?: { delivered?: boolean; deliveryAttempted?: boolean }) =>
-    withRunSession({
-      status: hasFatalErrorPayload ? "error" : "ok",
-      ...(hasFatalErrorPayload
-        ? { error: embeddedRunError ?? "cron isolated run returned an error payload" }
+  const resolveRunOutcome = (params?: { delivered?: boolean; deliveryAttempted?: boolean }) => {
+    const finalDeclaredTaskFailure =
+      resolveDeclaredCronTaskFailure(outputText) ?? declaredTaskFailure;
+    const runFailed = hasFatalErrorPayload || finalDeclaredTaskFailure !== undefined;
+    return withRunSession({
+      status: runFailed ? "error" : "ok",
+      ...(runFailed
+        ? {
+            error:
+              finalDeclaredTaskFailure ??
+              embeddedRunError ??
+              "cron isolated run returned an error payload",
+          }
         : {}),
       summary,
       outputText,
@@ -918,6 +930,7 @@ export async function runCronIsolatedAgentTurn(params: {
       deliveryAttempted: params?.deliveryAttempted,
       ...telemetry,
     });
+  };
 
   // Skip delivery for sentry-only responses (HEARTBEAT_OK with no real content).
   const ackMaxChars = resolveSentryAckMaxChars(agentCfg);
@@ -966,7 +979,12 @@ export async function runCronIsolatedAgentTurn(params: {
       deliveryAttempted:
         deliveryResult.result.deliveryAttempted ?? deliveryResult.deliveryAttempted,
     };
-    if (!hasFatalErrorPayload || deliveryResult.result.status !== "ok") {
+    summary = resultWithDeliveryMeta.summary ?? summary;
+    outputText = resultWithDeliveryMeta.outputText ?? outputText;
+    const finalDeclaredTaskFailure =
+      resolveDeclaredCronTaskFailure(outputText) ?? declaredTaskFailure;
+    const runFailed = hasFatalErrorPayload || finalDeclaredTaskFailure !== undefined;
+    if (!runFailed || deliveryResult.result.status !== "ok") {
       return resultWithDeliveryMeta;
     }
     return resolveRunOutcome({

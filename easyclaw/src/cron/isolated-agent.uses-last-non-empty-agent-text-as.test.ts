@@ -221,6 +221,19 @@ describe("runCronIsolatedAgentTurn", () => {
         "do not defer shell-command completion to exec's interactive callback",
       );
       expect(call?.prompt).toContain("return the final result through this scheduled run");
+      expect(call?.prompt).toContain("TASK FAILED: ");
+    });
+  });
+
+  it("maps a declared scheduled-task failure to the run error status", async () => {
+    await withTempHome(async (home) => {
+      const { res } = await runCronTurn(home, {
+        mockTexts: ["TASK FAILED: MTI workspace is read-only\nNo source document was written."],
+      });
+
+      expect(res.status).toBe("error");
+      expect(res.error).toBe("MTI workspace is read-only");
+      expect(res.summary).toContain("No source document was written.");
     });
   });
 

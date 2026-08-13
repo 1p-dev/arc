@@ -13,12 +13,39 @@ export type CronPayloadOutcome = {
   summary?: string;
   outputText?: string;
   synthesizedText?: string;
+  declaredTaskFailure?: string;
   deliveryPayload?: DeliveryPayload;
   deliveryPayloads: DeliveryPayload[];
   deliveryPayloadHasStructuredContent: boolean;
   hasFatalErrorPayload: boolean;
   embeddedRunError?: string;
 };
+
+export const CRON_TASK_FAILURE_PREFIX = "TASK FAILED:";
+
+export function resolveDeclaredCronTaskFailure(text: string | undefined): string | undefined {
+  const firstLine = (text ?? "").trimStart().split(/\r?\n/, 1)[0]?.trim();
+  if (!firstLine?.startsWith(CRON_TASK_FAILURE_PREFIX)) {
+    return undefined;
+  }
+  return (
+    firstLine.slice(CRON_TASK_FAILURE_PREFIX.length).trim() || "scheduled task reported failure"
+  );
+}
+
+function resolveRunLevelErrorMessage(error: unknown): string | undefined {
+  if (typeof error === "string") {
+    return error.trim() || undefined;
+  }
+  if (error instanceof Error) {
+    return error.message.trim() || undefined;
+  }
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    return typeof message === "string" ? message.trim() || undefined : undefined;
+  }
+  return undefined;
+}
 
 export function pickSummaryFromOutput(text: string | undefined) {
   const clean = (text ?? "").trim();
@@ -114,6 +141,7 @@ export function resolveCronPayloadOutcome(params: {
   const summary = pickSummaryFromPayloads(params.payloads) ?? pickSummaryFromOutput(firstText);
   const outputText = pickLastNonEmptyTextFromPayloads(params.payloads);
   const synthesizedText = outputText?.trim() || summary?.trim() || undefined;
+  const declaredTaskFailure = resolveDeclaredCronTaskFailure(outputText);
   const deliveryPayload = pickLastDeliverablePayload(params.payloads);
   const deliveryPayloads =
     deliveryPayload !== undefined
@@ -127,16 +155,9 @@ export function resolveCronPayloadOutcome(params: {
     (deliveryPayload?.interactive?.blocks?.length ?? 0) > 0 ||
     Object.keys(deliveryPayload?.channelData ?? {}).length > 0;
   const hasErrorPayload = params.payloads.some((payload) => payload?.isError === true);
-  const lastErrorPayloadIndex = params.payloads.findLastIndex(
-    (payload) => payload?.isError === true,
-  );
-  const hasSuccessfulPayloadAfterLastError =
-    !params.runLevelError &&
-    lastErrorPayloadIndex >= 0 &&
-    params.payloads
-      .slice(lastErrorPayloadIndex + 1)
-      .some((payload) => payload?.isError !== true && Boolean(payload?.text?.trim()));
-  const hasFatalErrorPayload = hasErrorPayload && !hasSuccessfulPayloadAfterLastError;
+  const hasSuccessfulPayload = deliveryPayload !== undefined && deliveryPayload.isError !== true;
+  const hasRunLevelError = params.runLevelError !== undefined && params.runLevelError !== null;
+  const hasFatalErrorPayload = hasRunLevelError || (hasErrorPayload && !hasSuccessfulPayload);
   const lastErrorPayloadText = [...params.payloads]
     .toReversed()
     .find((payload) => payload?.isError === true && Boolean(payload?.text?.trim()))
@@ -145,12 +166,15 @@ export function resolveCronPayloadOutcome(params: {
     summary,
     outputText,
     synthesizedText,
+    declaredTaskFailure,
     deliveryPayload,
     deliveryPayloads,
     deliveryPayloadHasStructuredContent,
     hasFatalErrorPayload,
     embeddedRunError: hasFatalErrorPayload
-      ? (lastErrorPayloadText ?? "cron isolated run returned an error payload")
+      ? (resolveRunLevelErrorMessage(params.runLevelError) ??
+        lastErrorPayloadText ??
+        "cron isolated run returned an error payload")
       : undefined,
   };
 }

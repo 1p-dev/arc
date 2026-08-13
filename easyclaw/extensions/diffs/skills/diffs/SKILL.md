@@ -7,7 +7,7 @@ When you need to show edits as a real diff, prefer the `diffs` tool instead of w
 
 The `diffs` tool accepts either `before` + `after` text, or a unified `patch` string.
 
-Use `mode=view` when you want an interactive gateway-hosted viewer. After the tool returns, use `details.viewerUrl` with the canvas tool via `canvas present` or `canvas navigate`.
+Use `mode=view` when you want an interactive gateway-hosted viewer. After the tool returns, open `details.viewerUrl` with `preview_url({ url: details.viewerUrl, mode: "wide" })` when that tool is available; otherwise share the returned URL.
 
 Use `mode=file` when you need a rendered file artifact. Set `fileFormat=png` (default) or `fileFormat=pdf`. The tool result includes `details.filePath`.
 

@@ -36,11 +36,14 @@ import {
   TOOLS_SESSIONS,
   TOOLS_ACP_HARNESS,
   TOOLS_OC_SESSION_INSPECT,
+  TOOLS_OC_MEDIA,
   TOOLS_TIER_MANAGEMENT,
   TOOLS_EXEC_RECOVERY,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
   TOOLS_MANAGEMENT,
+  TOOLS_FLOW_RUN_INSPECT,
+  TOOLS_DYNAMIC_AUTHORING,
 } from "../../plugin/src/agent-tool-groups";
 import { getTool } from "../../plugin/src/tool-registry";
 import { getToolset } from "../../plugin/src/toolsets";
@@ -98,6 +101,60 @@ describe("agent tool allowlists", () => {
   });
 
   describe("discovery and trusted operator surfaces", () => {
+    it("makes current-chat identity loadable by trusted active roles", () => {
+      expect(TOOLS_ANY_ACTIVE).toContain("chat_info");
+      expect(MAIN_EXTRA_TOOLS).toContain("chat_info");
+      expect(COORDINATOR_TOOLS).toContain("chat_info");
+      expect(WORKER_TOOLS).toContain("chat_info");
+      expect(SUPPORT_TOOLS).not.toContain("chat_info");
+      expect(SANDBOX_BUILTINS).not.toContain("chat_info");
+    });
+
+    it("keeps trusted run diagnostics loadable by internal roles only", () => {
+      for (const tool of ["oc_active_runs", "oc_subagent_runs"]) {
+        expect(TOOLS_OC_SESSION_INSPECT).toContain(tool);
+        expect(MAIN_EXTRA_TOOLS).toContain(tool);
+        expect(COORDINATOR_TOOLS).toContain(tool);
+        expect(WORKER_TOOLS).toContain(tool);
+        expect(SUPPORT_TOOLS).not.toContain(tool);
+        expect(SANDBOX_BUILTINS).not.toContain(tool);
+      }
+    });
+
+    it("keeps read-only Flow run listing on main and coordinator only", () => {
+      expect(TOOLS_FLOW_RUN_INSPECT).toEqual(["flow_runs_list"]);
+      expect(MAIN_EXTRA_TOOLS).toContain("flow_runs_list");
+      expect(COORDINATOR_TOOLS).toContain("flow_runs_list");
+      expect(WORKER_TOOLS).not.toContain("flow_runs_list");
+      expect(SUPPORT_TOOLS).not.toContain("flow_runs_list");
+      expect(SANDBOX_BUILTINS).not.toContain("flow_runs_list");
+    });
+
+    it("keeps dynamic-tool reachability checks on main only", () => {
+      expect(TOOLS_DYNAMIC_AUTHORING).toContain("tool_reachable");
+      expect(MAIN_EXTRA_TOOLS).toContain("tool_reachable");
+      expect(COORDINATOR_TOOLS).not.toContain("tool_reachable");
+      expect(WORKER_TOOLS).not.toContain("tool_reachable");
+      expect(SUPPORT_TOOLS).not.toContain("tool_reachable");
+      expect(SANDBOX_BUILTINS).not.toContain("tool_reachable");
+    });
+
+    it("removes obsolete canvas policy without widening other media tools", () => {
+      expect(TOOLS_OC_MEDIA).not.toContain("oc_canvas");
+      expect(MAIN_EXTRA_TOOLS).not.toContain("oc_canvas");
+      expect(COORDINATOR_TOOLS).not.toContain("oc_canvas");
+      expect(WORKER_TOOLS).not.toContain("oc_canvas");
+      expect(SUPPORT_TOOLS).not.toContain("oc_canvas");
+      expect(SANDBOX_BUILTINS).not.toContain("oc_canvas");
+    });
+
+    it("does not advertise direct environment inspection in job debugging", () => {
+      const jobDebug = getToolset("job-debug");
+      expect(jobDebug?.tools).toContain("chat_info");
+      expect(jobDebug?.tools).not.toContain("env_info");
+      expect(jobDebug?.description).not.toContain("env_info");
+    });
+
     it("makes read-only Engram diagnostics available to ordinary roles only", () => {
       expect(TOOLS_ANY_ACTIVE).toContain("engram_status");
       expect(MAIN_EXTRA_TOOLS).toContain("engram_status");

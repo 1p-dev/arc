@@ -13,7 +13,6 @@ import type { ToolFsPolicy } from "./tool-fs-policy.js";
 import { createAgentChatTool } from "./tools/agent-chat-tool.js";
 import { createAgentsListTool } from "./tools/agents-list-tool.js";
 import { createBrowserTool } from "./tools/browser-tool.js";
-import { createCanvasTool } from "./tools/canvas-tool.js";
 import { createChannelPairingTool } from "./tools/channel-pairing-tool.js";
 import { createChatFoldersTool } from "./tools/chat-folders-tool.js";
 import type { AnyAgentTool } from "./tools/common.js";
@@ -230,7 +229,6 @@ export function createOpenClawTools(
       allowHostControl: options?.allowHostBrowserControl,
       agentSessionKey: options?.agentSessionKey,
     }),
-    createCanvasTool({ config: options?.config }),
     createNodesTool({
       agentSessionKey: options?.agentSessionKey,
       agentChannel: options?.agentChannel,

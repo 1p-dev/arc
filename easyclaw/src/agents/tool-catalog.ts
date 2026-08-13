@@ -203,14 +203,6 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     includeInOpenClawGroup: true,
   },
   {
-    id: "canvas",
-    label: "canvas",
-    description: "Control canvases",
-    sectionId: "ui",
-    profiles: [],
-    includeInOpenClawGroup: true,
-  },
-  {
     id: "chat_folders",
     label: "chat_folders",
     description: "Organise Project chats into nested sidebar folders",

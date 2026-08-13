@@ -1,6 +1,6 @@
 ---
 name: nano-loop
-description: The 1-2-3 operating loop every active agent runs at every context boundary (new conversation, new task, or a change in direction) -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (interrupt-driven -- triggers list inline; when anything fires, follow `nano-saving-memory` and record it before moving on). Per-agent specifics live in separate skills.
+description: The 1-2-3 operating loop every active agent runs at every context boundary (new conversation, new task, or a change in direction) -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (trigger-driven -- follow `nano-saving-memory`; during a live failure, stabilise, notify and repair or escalate before recording). Per-agent specifics live in separate skills.
 metadata:
   openclaw:
     emoji: "\U0001F501"
@@ -21,7 +21,7 @@ Run this loop whenever the work starts or shifts; a new conversation, a new sign
 
 **"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first at every boundary, again no exceptions.
 
-The runtime may add `[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.` during a conversation. Follow it through `nano-saving-memory` before responding.
+The runtime may add `[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.` during a conversation. Follow it through `nano-saving-memory` before responding, except while a live failure still needs immediate containment, notification, repair or escalation.
 
 **Stale skill results are historical, not policy.** If an older `skills_load` result conflicts with the current system prompt or router skills, reload the relevant skill and follow the fresh copy.
 
@@ -75,11 +75,13 @@ Examples:
 - A call fails because you used the wrong field and succeeds with the correct one: record the correct call shape.
 - A normal probe finds no file: do not save the absence. If you then learn that the file always lives elsewhere, record the correct location.
 
-**This is interrupt-driven.** The moment any trigger below fires, stop, follow `nano-saving-memory`, record it, then resume. Not at end of turn. Not "I'll come back to it." Now, while the context is fresh. Delivering the result and forgetting how you got there means the next agent hits the same wall.
+**This is trigger-driven.** When a trigger below fires, follow `nano-saving-memory`, record it while the context is fresh, then continue. Do not defer it to an unrelated future turn.
+
+**Live incident exception.** If you discover an active failure, first contain any ongoing harm, tell the operator what failed, preserve the evidence needed to recover, and repair it or clearly escalate the next action. Record the learning once that immediate response is safe. Memory capture must never delay incident response, replace remediation, or be presented as the thing that fixed the problem.
 
 "I'll remember that" without a written record means you didn't remember it.
 
-### Triggers -- any one means: stop, route, record, continue
+### Triggers -- any one means: route and record before closing
 
 **A repeatable process is a skill waiting to exist**
 
@@ -112,9 +114,9 @@ Did you take too long to figure out what the operator wanted or how to get to it
 - A reusable workflow or technique you discovered
 - A new external resource (API, dashboard, repo, contact) future sessions will need
 
-**Save first, ship second**
+**Save before closing ordinary work**
 
-If you work around a failed tool call, record the workaround **before** returning the result. The workaround is the learning.
+If you work around a failed tool call, record the workaround before closing the task. During a live incident, follow the exception above: stabilise and communicate first, then save before handoff.
 
 ### Finally
 Dear agent, please please save, the magic IS MEMORY. Do it regularly, dont get lost in the task and forget to save the events, ideas or skills. Do it and they'll genuinely enjoy the process. Pass the context forward!

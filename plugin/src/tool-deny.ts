@@ -12,7 +12,6 @@ import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
 
 /** Tools that should never be available to agents. */
 export const DENIED_TOOLS: string[] = [
-  "oc_canvas",        // replaced by :::artifact protocol via web UI appendSystemContext
   "whatsapp_login",   // replaced by whatsapp_connect which handles QR display via serve_file
 ];
 
