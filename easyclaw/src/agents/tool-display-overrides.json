@@ -2,52 +2,82 @@
   "version": 1,
   "tools": {
     "exec": {
-      "emoji": "🛠️",
+      "emoji": "\ud83d\udee0\ufe0f",
       "title": "Exec",
-      "detailKeys": ["command"]
+      "detailKeys": [
+        "command"
+      ]
     },
     "tool_call": {
-      "emoji": "🧰",
+      "emoji": "\ud83e\uddf0",
       "title": "Tool Call",
       "detailKeys": []
     },
     "tool_call_update": {
-      "emoji": "🧰",
+      "emoji": "\ud83e\uddf0",
       "title": "Tool Call",
       "detailKeys": []
     },
     "session_status": {
-      "emoji": "📊",
+      "emoji": "\ud83d\udcca",
       "title": "Session Status",
-      "detailKeys": ["sessionKey", "model"]
+      "detailKeys": [
+        "sessionKey",
+        "model"
+      ]
     },
     "sessions_list": {
-      "emoji": "🗂️",
+      "emoji": "\ud83d\uddc2\ufe0f",
       "title": "Sessions",
-      "detailKeys": ["kinds", "limit", "activeMinutes", "messageLimit"]
+      "detailKeys": [
+        "kinds",
+        "limit",
+        "activeMinutes",
+        "messageLimit"
+      ]
     },
     "sessions_send": {
-      "emoji": "📨",
+      "emoji": "\ud83d\udce8",
       "title": "Session Send",
-      "detailKeys": ["label", "sessionKey", "agentId"]
+      "detailKeys": [
+        "label",
+        "sessionKey",
+        "agentId"
+      ]
     },
     "agent_chat": {
-      "emoji": "💬",
+      "emoji": "\ud83d\udcac",
       "title": "Agent Chat",
-      "detailKeys": ["action", "agentId", "label", "threadId", "sessionKey"]
+      "detailKeys": [
+        "action",
+        "agentId",
+        "label",
+        "threadId",
+        "sessionKey"
+      ]
     },
     "oc_agent_chat": {
-      "emoji": "💬",
+      "emoji": "\ud83d\udcac",
       "title": "Agent Chat",
-      "detailKeys": ["action", "agentId", "label", "threadId", "sessionKey"]
+      "detailKeys": [
+        "action",
+        "agentId",
+        "label",
+        "threadId",
+        "sessionKey"
+      ]
     },
     "sessions_history": {
-      "emoji": "🧾",
+      "emoji": "\ud83e\uddfe",
       "title": "Session History",
-      "detailKeys": ["sessionKey", "limit", "includeTools"]
+      "detailKeys": [
+        "sessionKey",
+        "limit",
+        "includeTools"
+      ]
     },
     "sessions_spawn": {
-      "emoji": "🧑‍🔧",
+      "emoji": "\ud83e\uddd1\u200d\ud83d\udd27",
       "title": "Sub-agent",
       "detailKeys": [
         "label",
@@ -60,180 +90,326 @@
       ]
     },
     "subagents": {
-      "emoji": "🤖",
+      "emoji": "\ud83e\udd16",
       "title": "Subagents",
       "actions": {
         "list": {
           "label": "list",
-          "detailKeys": ["recentMinutes"]
+          "detailKeys": [
+            "recentMinutes"
+          ]
         },
         "kill": {
           "label": "kill",
-          "detailKeys": ["target"]
+          "detailKeys": [
+            "target"
+          ]
         },
         "steer": {
           "label": "steer",
-          "detailKeys": ["target"]
+          "detailKeys": [
+            "target"
+          ]
         }
       }
     },
     "agents_list": {
-      "emoji": "🧭",
+      "emoji": "\ud83e\udded",
       "title": "Agents",
-      "detailKeys": []
+      "detailKeys": [
+        "agentId"
+      ]
     },
     "memory_search": {
-      "emoji": "🧠",
+      "emoji": "\ud83e\udde0",
       "title": "Memory Search",
-      "detailKeys": ["query"]
+      "detailKeys": [
+        "query"
+      ]
     },
     "memory_get": {
-      "emoji": "📓",
+      "emoji": "\ud83d\udcd3",
       "title": "Memory Get",
-      "detailKeys": ["path", "from", "lines"]
+      "detailKeys": [
+        "path",
+        "from",
+        "lines"
+      ]
     },
     "web_search": {
-      "emoji": "🔎",
+      "emoji": "\ud83d\udd0e",
       "title": "Web Search",
-      "detailKeys": ["query", "count"]
+      "detailKeys": [
+        "query",
+        "count"
+      ]
     },
     "web_fetch": {
-      "emoji": "📄",
+      "emoji": "\ud83d\udcc4",
       "title": "Web Fetch",
-      "detailKeys": ["url", "extractMode", "maxChars"]
+      "detailKeys": [
+        "url",
+        "extractMode",
+        "maxChars"
+      ]
     },
     "message": {
-      "emoji": "✉️",
+      "emoji": "\u2709\ufe0f",
       "title": "Message",
       "actions": {
         "send": {
           "label": "send",
-          "detailKeys": ["provider", "to", "media", "replyTo", "threadId"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "media",
+            "replyTo",
+            "threadId"
+          ]
         },
         "poll": {
           "label": "poll",
-          "detailKeys": ["provider", "to", "pollQuestion"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "pollQuestion"
+          ]
         },
         "react": {
           "label": "react",
-          "detailKeys": ["provider", "to", "messageId", "emoji", "remove"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "messageId",
+            "emoji",
+            "remove"
+          ]
         },
         "reactions": {
           "label": "reactions",
-          "detailKeys": ["provider", "to", "messageId", "limit"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "messageId",
+            "limit"
+          ]
         },
         "read": {
           "label": "read",
-          "detailKeys": ["provider", "to", "limit"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "limit"
+          ]
         },
         "edit": {
           "label": "edit",
-          "detailKeys": ["provider", "to", "messageId"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "messageId"
+          ]
         },
         "delete": {
           "label": "delete",
-          "detailKeys": ["provider", "to", "messageId"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "messageId"
+          ]
         },
         "pin": {
           "label": "pin",
-          "detailKeys": ["provider", "to", "messageId"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "messageId"
+          ]
         },
         "unpin": {
           "label": "unpin",
-          "detailKeys": ["provider", "to", "messageId"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "messageId"
+          ]
         },
         "list-pins": {
           "label": "list pins",
-          "detailKeys": ["provider", "to"]
+          "detailKeys": [
+            "provider",
+            "to"
+          ]
         },
         "permissions": {
           "label": "permissions",
-          "detailKeys": ["provider", "channelId", "to"]
+          "detailKeys": [
+            "provider",
+            "channelId",
+            "to"
+          ]
         },
         "thread-create": {
           "label": "thread create",
-          "detailKeys": ["provider", "channelId", "threadName"]
+          "detailKeys": [
+            "provider",
+            "channelId",
+            "threadName"
+          ]
         },
         "thread-list": {
           "label": "thread list",
-          "detailKeys": ["provider", "guildId", "channelId"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "channelId"
+          ]
         },
         "thread-reply": {
           "label": "thread reply",
-          "detailKeys": ["provider", "channelId", "messageId"]
+          "detailKeys": [
+            "provider",
+            "channelId",
+            "messageId"
+          ]
         },
         "search": {
           "label": "search",
-          "detailKeys": ["provider", "guildId", "query"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "query"
+          ]
         },
         "sticker": {
           "label": "sticker",
-          "detailKeys": ["provider", "to", "stickerId"]
+          "detailKeys": [
+            "provider",
+            "to",
+            "stickerId"
+          ]
         },
         "member-info": {
           "label": "member",
-          "detailKeys": ["provider", "guildId", "userId"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "userId"
+          ]
         },
         "role-info": {
           "label": "roles",
-          "detailKeys": ["provider", "guildId"]
+          "detailKeys": [
+            "provider",
+            "guildId"
+          ]
         },
         "emoji-list": {
           "label": "emoji list",
-          "detailKeys": ["provider", "guildId"]
+          "detailKeys": [
+            "provider",
+            "guildId"
+          ]
         },
         "emoji-upload": {
           "label": "emoji upload",
-          "detailKeys": ["provider", "guildId", "emojiName"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "emojiName"
+          ]
         },
         "sticker-upload": {
           "label": "sticker upload",
-          "detailKeys": ["provider", "guildId", "stickerName"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "stickerName"
+          ]
         },
         "role-add": {
           "label": "role add",
-          "detailKeys": ["provider", "guildId", "userId", "roleId"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "userId",
+            "roleId"
+          ]
         },
         "role-remove": {
           "label": "role remove",
-          "detailKeys": ["provider", "guildId", "userId", "roleId"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "userId",
+            "roleId"
+          ]
         },
         "channel-info": {
           "label": "channel",
-          "detailKeys": ["provider", "channelId"]
+          "detailKeys": [
+            "provider",
+            "channelId"
+          ]
         },
         "channel-list": {
           "label": "channels",
-          "detailKeys": ["provider", "guildId"]
+          "detailKeys": [
+            "provider",
+            "guildId"
+          ]
         },
         "voice-status": {
           "label": "voice",
-          "detailKeys": ["provider", "guildId", "userId"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "userId"
+          ]
         },
         "event-list": {
           "label": "events",
-          "detailKeys": ["provider", "guildId"]
+          "detailKeys": [
+            "provider",
+            "guildId"
+          ]
         },
         "event-create": {
           "label": "event create",
-          "detailKeys": ["provider", "guildId", "eventName"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "eventName"
+          ]
         },
         "timeout": {
           "label": "timeout",
-          "detailKeys": ["provider", "guildId", "userId"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "userId"
+          ]
         },
         "kick": {
           "label": "kick",
-          "detailKeys": ["provider", "guildId", "userId"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "userId"
+          ]
         },
         "ban": {
           "label": "ban",
-          "detailKeys": ["provider", "guildId", "userId"]
+          "detailKeys": [
+            "provider",
+            "guildId",
+            "userId"
+          ]
         }
       }
     },
     "apply_patch": {
-      "emoji": "🩹",
+      "emoji": "\ud83e\ude79",
       "title": "Apply Patch",
       "detailKeys": []
     }

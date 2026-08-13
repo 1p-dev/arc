@@ -1,0 +1,337 @@
+// The agent registry: one cached map of "which agents exist on this instance
+// and what are they", joining the registration authority with each agent's
+// capability profile.
+//
+// Registration comes ONLY from the composed `agents.list` (agent-scope's
+// listAgentEntries). Profiles enrich a registered agent; they never manufacture
+// one. A stale or orphaned profile.json stays inert, which is the same
+// invariant agent-scope and the plugin's registry already enforce.
+//
+// Why this exists: profiles used to live in a module-scoped Map inside the
+// plugin, hydrated once at boot. An agent created out of process -- by another
+// writer, a restore, an import -- never entered that Map, so every
+// profile-backed surface (the coordinator's agent-selection block, the
+// context_search `agents` provider) reported it as non-existent until the next
+// gateway restart, while agents_list (which re-reads config each call) listed
+// it correctly. Reading profiles here, validated against the file on every
+// call, removes the drift by construction.
+//
+// Caching: each profile is kept keyed on its absolute path and revalidated
+// with a single stat per read (mtime, size, ctime, inode), mirroring the
+// config snapshot cache in config/io.ts. Any write invalidates it
+// automatically, including writes from another process -- the case that caused
+// the original bug. clearAgentProfileCache() is the explicit reset for
+// in-process writes and test isolation.
+//
+// DELIBERATELY NOT A WATCHER. Do not "optimise" this into fs.watch/inotify: a
+// watch per agent per state dir consumes an inotify instance and watch
+// descriptor each, and this gateway has already been taken down once by
+// inotify exhaustion (the config-watcher ENOSPC incident). Stat-on-read costs
+// one syscall, holds no kernel resource, needs no teardown, and cannot leak
+// when an agent is deleted. This module opens no handles, creates no files and
+// allocates no inodes -- it only stats and reads. The cache is bounded by
+// (agents x state dirs), and entries are dropped as soon as a file goes away.
+
+import fs from "node:fs";
+import path from "node:path";
+import type { OpenClawConfig } from "../config/config.js";
+// Type-only import: erased at compile time, so it cannot reintroduce the
+// runtime cycle that agent-files' invalidation call would otherwise create.
+import type { AgentEntry } from "../config/agent-files.js";
+import { resolveStateDir } from "../config/paths.js";
+import { normalizeAgentId } from "../routing/session-key.js";
+import { isRegisteredAgentId, listAgentEntries, listAgentIds } from "./agent-scope.js";
+
+export const AGENT_PROFILE_BASENAME = "profile.json";
+
+/** The routing card an agent carries, as written by the plugin's
+ *  persistAgentProfile. Every field is optional here: this module reads files
+ *  other code owns, so a partial or hand-edited profile must degrade rather
+ *  than throw. */
+export type AgentProfileRecord = {
+  agentId: string;
+  name?: string;
+  domain?: string;
+  role?: string;
+  capabilities?: string[];
+  strengths?: string;
+  antiPatterns?: string[];
+  searchKeywords?: string[];
+  preloadSkills?: string[];
+  description?: string;
+  emoji?: string;
+  avatarAsset?: string;
+};
+
+export type AgentRegistryRecord = {
+  agentId: string;
+  /** The registration entry from the composed agents.list. Always present --
+   *  the map is keyed by registered agents. */
+  entry: AgentEntry;
+  /** The agent's profile.json, or null when it carries none. */
+  profile: AgentProfileRecord | null;
+  name: string;
+  /** Profile role, or undefined when the agent carries no profile. Callers use
+   *  this to keep non-worker agents out of dispatch routing. */
+  role?: string;
+  domain?: string;
+  sandbox: boolean;
+  /** One-line summary for listings. Empty when the agent carries no profile. */
+  brief: string;
+};
+
+type ProfileCacheEntry = {
+  agentId: string;
+  mtimeMs: number;
+  sizeBytes: number;
+  ctimeMs: number;
+  ino: number;
+  profile: AgentProfileRecord | null;
+};
+
+/** Keyed by absolute profile path, NOT agent id: the path is env-derived, so
+ *  two state dirs (multi-tenant, a migration, a restore-verify) hold the same
+ *  agent ids and would otherwise serve each other's profiles. */
+const profileCache = new Map<string, ProfileCacheEntry>();
+
+/** Profiles live beside the registration file at
+ *  `<state>/agents/<id>/profile.json`, derived here exactly as the plugin's
+ *  persistAgentProfile derives it. An `agents.list[].agentDir` override moves
+ *  the registration file only; the profile path is deliberately not derived
+ *  from it, so reader and writer cannot disagree.
+ *
+ *  Built from resolveStateDir rather than agent-files' resolveAgentsDir so
+ *  that agent-files can invalidate this cache on delete without an import
+ *  cycle. */
+export function agentProfilePath(agentId: string, env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(
+    resolveStateDir(env),
+    "agents",
+    normalizeAgentId(agentId),
+    AGENT_PROFILE_BASENAME,
+  );
+}
+
+/**
+ * Read one agent's profile, served from cache when the file is byte-stable.
+ *
+ * Costs a single stat on every call. That stat is the point: it is what makes
+ * an out-of-process write visible immediately instead of at the next restart.
+ */
+export function readAgentProfile(
+  agentId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): AgentProfileRecord | null {
+  const id = normalizeAgentId(agentId);
+  const filePath = agentProfilePath(id, env);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+  } catch (err) {
+    // ENOENT is the ordinary "this agent has no profile" case (built-ins,
+    // freshly created agents). Anything else -- EACCES, EMFILE under fd
+    // pressure -- must NOT be reported as "no profile": that silently strips
+    // role, domain and description from the roster and fails open into
+    // "no role" for dispatch routing. Serve the last good read instead.
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+      profileCache.delete(filePath);
+      return null;
+    }
+    return profileCache.get(filePath)?.profile ?? null;
+  }
+
+  const cached = profileCache.get(filePath);
+  if (
+    cached &&
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.sizeBytes === stat.size &&
+    // ctime and inode catch the writes mtime+size miss: a same-length field
+    // edit on a 1s-granularity mount, and any mtime-preserving restore
+    // (rsync -a, cp -p, tar -x, a snapshot restore), which all move ctime.
+    cached.ctimeMs === stat.ctimeMs &&
+    cached.ino === stat.ino
+  ) {
+    return cached.profile;
+  }
+
+  let profile: AgentProfileRecord | null = null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf-8")) as unknown;
+    if (parsed && typeof parsed === "object") {
+      const candidate = parsed as AgentProfileRecord;
+      // A profile that disagrees with its directory is not this agent's card.
+      // Treat it as absent rather than letting it describe the wrong agent.
+      if (!candidate.agentId || normalizeAgentId(candidate.agentId) === id) {
+        profile = { ...candidate, agentId: id };
+      }
+    }
+  } catch {
+    // Malformed or unreadable profile: the agent still exists, it just has no
+    // card. Caching the null keeps a broken file from being re-parsed on
+    // every call while its mtime is unchanged.
+    profile = null;
+  }
+
+  profileCache.set(filePath, {
+    agentId: id,
+    mtimeMs: stat.mtimeMs,
+    sizeBytes: stat.size,
+    ctimeMs: stat.ctimeMs,
+    ino: stat.ino,
+    profile,
+  });
+  return profile;
+}
+
+/** Drop cached profiles. Pass an agentId for a single agent, omit it to clear
+ *  everything. Call after an in-process write; external writes are caught by
+ *  the per-read stat without this. Clears the agent across every state dir,
+ *  since the cache is path-keyed. */
+export function clearAgentProfileCache(agentId?: string): void {
+  if (agentId === undefined) {
+    profileCache.clear();
+    return;
+  }
+  const id = normalizeAgentId(agentId);
+  for (const [filePath, entry] of profileCache) {
+    if (entry.agentId === id) profileCache.delete(filePath);
+  }
+}
+
+/** Abbreviations that end in a full stop mid-sentence. Without these, prose
+ *  like "Handles U.S. tax filings" truncates to "Handles U.S." -- and profile
+ *  strengths routinely carry e.g. / i.e. / vs. / Dr. / Inc. */
+const SENTENCE_SAFE_ABBREVIATIONS = new Set([
+  "e.g",
+  "i.e",
+  "etc",
+  "vs",
+  "approx",
+  "dr",
+  "mr",
+  "mrs",
+  "ms",
+  "st",
+  "inc",
+  "ltd",
+  "co",
+  "no",
+  "fig",
+  "al",
+]);
+
+/** True when the full stop at `index` closes a sentence rather than an
+ *  abbreviation or an initial. */
+function isSentenceBoundary(text: string, index: number): boolean {
+  if (text[index] !== ".") return true; // "!" and "?" never abbreviate here
+  const preceding = text.slice(0, index);
+  const lastWord = (preceding.match(/[^\s]+$/)?.[0] ?? "").toLowerCase();
+  // "U.S." / "A." -- a trailing single letter, optionally dotted.
+  if (/(^|\.)[a-z]$/.test(lastWord)) return false;
+  if (SENTENCE_SAFE_ABBREVIATIONS.has(lastWord.replace(/^\W+/, ""))) return false;
+  return true;
+}
+
+/** First sentence of an agent's strengths, capped, for one-line listings.
+ *  Profiles carry multi-paragraph prose; a roster must not. */
+export function briefFromProfile(profile: AgentProfileRecord | null, maxChars = 140): string {
+  // `||` not `??`: persistAgentProfile declares `strengths` required, so an
+  // agent forged without strengths text stores "" rather than undefined and
+  // would never fall through to description.
+  const source = (profile?.strengths || profile?.description || "").replace(/\s+/g, " ").trim();
+  if (!source) return "";
+
+  let firstSentence = source;
+  const terminator = /[.!?](\s|$)/g;
+  let match: RegExpExecArray | null;
+  while ((match = terminator.exec(source)) !== null) {
+    if (isSentenceBoundary(source, match.index)) {
+      firstSentence = source.slice(0, match.index + 1);
+      break;
+    }
+  }
+
+  if (firstSentence.length <= maxChars) return firstSentence;
+  // Cap the RESULT at maxChars, ellipsis included, so callers can size a
+  // column against it.
+  const budget = Math.max(1, maxChars - 3);
+  const truncated = firstSentence.slice(0, budget);
+  const lastSpace = truncated.lastIndexOf(" ");
+  const cut = lastSpace > budget / 2 ? truncated.slice(0, lastSpace) : truncated;
+  // Never split a surrogate pair: a lone high surrogate renders as a tofu box.
+  const safe = /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+  return `${safe.trimEnd()}...`;
+}
+
+/** Resolve the registration entry backing an id, matching listAgentIds'
+ *  first-wins rule. Returns a minimal entry for the platform's bootstrap
+ *  `main`, which listAgentIds admits with no array row behind it. */
+function entryForRegisteredId(cfg: OpenClawConfig, agentId: string): AgentEntry {
+  for (const entry of listAgentEntries(cfg)) {
+    if (entry?.id && normalizeAgentId(entry.id) === agentId) return entry;
+  }
+  return { id: agentId } as AgentEntry;
+}
+
+/** Reserved system agents whose role is fixed by what they ARE, not by an
+ *  operator-editable card. Passthrough's card has been seen carrying
+ *  `role: worker`, which advertises the relay endpoint as an ordinary
+ *  teammate; engram's is likewise not a worker. */
+const RESERVED_AGENT_ROLES: Record<string, string> = {
+  passthrough: "passthrough",
+  engram: "engram",
+};
+
+function buildRecord(
+  cfg: OpenClawConfig,
+  agentId: string,
+  env: NodeJS.ProcessEnv,
+): AgentRegistryRecord {
+  const entry = entryForRegisteredId(cfg, agentId);
+  const profile = readAgentProfile(agentId, env);
+  return {
+    agentId,
+    entry,
+    profile,
+    name: entry.name?.trim() || profile?.name?.trim() || agentId,
+    role: RESERVED_AGENT_ROLES[agentId] ?? profile?.role,
+    domain: profile?.domain,
+    sandbox: !!entry.sandbox,
+    brief: briefFromProfile(profile),
+  };
+}
+
+/**
+ * The registry map: every registered agent, with its profile attached.
+ *
+ * Keyed off listAgentIds -- the platform's admission projection -- NOT the raw
+ * array. That matters: a malformed row (no `id`, or a non-canonical one like
+ * "Wanda") normalises to `main` and would otherwise overwrite the real main's
+ * record with another agent's name, workspace and tools. Order follows
+ * listAgentIds so callers keep configuration order.
+ */
+export function loadAgentRegistry(
+  cfg: OpenClawConfig,
+  opts: { env?: NodeJS.ProcessEnv } = {},
+): Map<string, AgentRegistryRecord> {
+  const env = opts.env ?? process.env;
+  const registry = new Map<string, AgentRegistryRecord>();
+  for (const agentId of listAgentIds(cfg)) {
+    registry.set(agentId, buildRecord(cfg, agentId, env));
+  }
+  return registry;
+}
+
+/** Single-agent lookup with the same join as loadAgentRegistry, without
+ *  building the whole map (one stat, not one per registered agent). Returns
+ *  null for an unregistered id, so profile metadata can never admit an
+ *  agent. */
+export function getAgentRegistryRecord(
+  cfg: OpenClawConfig,
+  agentId: string,
+  opts: { env?: NodeJS.ProcessEnv } = {},
+): AgentRegistryRecord | null {
+  const id = normalizeAgentId(agentId);
+  if (!isRegisteredAgentId(cfg, id)) return null;
+  return buildRecord(cfg, id, opts.env ?? process.env);
+}

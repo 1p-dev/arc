@@ -307,7 +307,7 @@ describe("buildAgentSystemPrompt", () => {
       '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Easy agent chat.',
     );
     expect(prompt).toContain(
-      "- agents_list: List Easy agent ids available for teammate messaging and task dispatch",
+      "- agents_list: Authoritative roster of Easy agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
     );
   });
 

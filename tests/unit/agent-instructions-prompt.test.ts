@@ -447,9 +447,11 @@ describe("freshness", () => {
     fs.utimesSync(sitePath, original.atime, original.mtime);
     const rewritten = fs.statSync(sitePath);
     expect(rewritten.size).toBe(original.size);
-    // utimes stores microsecond precision, so compare at the millisecond
-    // granularity a stat-validated cache would key on.
-    expect(Math.floor(rewritten.mtimeMs)).toBe(Math.floor(original.mtimeMs));
+    // utimesSync stores the Date at microsecond precision, so the read-back
+    // can land either side of a millisecond boundary -- flooring both sides
+    // only agrees when they round the same way. Assert indistinguishable at
+    // the granularity a stat-validated cache keys on instead.
+    expect(Math.abs(rewritten.mtimeMs - original.mtimeMs)).toBeLessThan(2);
 
     const second = await buildFor("main", "agent:main:aa:1");
     expect(second).toContain("Rule BBBB");

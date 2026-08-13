@@ -1,8 +1,12 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveTools } from "../../plugin/src/agent-groups.js";
 import { canonicaliseEngramAgentEntry } from "../../plugin/src/agent-provision.js";
-import { getAgentProfile, registerAgent } from "../../plugin/src/agent-registry.js";
+import { getAgentProfile } from "../../plugin/src/agent-registry.js";
+import { getStateDir } from "../../plugin/src/openclaw-paths.js";
 import { setAgentToolConfig } from "../../plugin/src/agent-tool-config.js";
 import { teardownAgentRegistration } from "../../plugin/src/agent-delete-core.js";
 import { registerPromptConfigRpcs } from "../../plugin/src/rpc/prompt-config.js";
@@ -90,15 +94,22 @@ describe("reserved Engram agent configuration", () => {
     });
   });
 
-  it("does not let persisted profile hydration replace the builtin profile", () => {
+  it("does not let a profile.json on disk replace the builtin profile", () => {
     const before = getAgentProfile("engram");
-    registerAgent({
-      ...before!,
-      agentId: "engram",
-      name: "Replacement",
-      role: "worker",
-      capabilities: ["arbitrary"],
-    });
+    const engramDir = join(getStateDir(), "agents", "engram");
+    mkdirSync(engramDir, { recursive: true });
+    writeFileSync(
+      join(engramDir, "profile.json"),
+      `${JSON.stringify({
+        agentId: "engram",
+        name: "Replacement",
+        role: "worker",
+        domain: "general",
+        capabilities: ["arbitrary"],
+        strengths: "replaced",
+        antiPatterns: [],
+      })}\n`,
+    );
     expect(getAgentProfile("engram")).toEqual(before);
   });
 

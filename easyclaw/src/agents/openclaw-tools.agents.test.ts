@@ -14,6 +14,30 @@ vi.mock("../config/config.js", async (importOriginal) => {
   };
 });
 
+// Without this the registry reads <state>/agents/<id>/profile.json from the
+// real state dir, so name/description become environment-dependent.
+vi.mock("./agent-registry.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./agent-registry.js")>();
+  return {
+    ...actual,
+    loadAgentRegistry: (cfg: { agents?: { list?: Array<{ id?: string; name?: string }> } }) => {
+      const map = new Map();
+      for (const entry of cfg.agents?.list ?? []) {
+        if (!entry?.id) continue;
+        map.set(entry.id, {
+          agentId: entry.id,
+          entry,
+          profile: null,
+          name: entry.name ?? entry.id,
+          sandbox: false,
+          brief: "",
+        });
+      }
+      return map;
+    },
+  };
+});
+
 vi.mock("./agent-project-scope.js", () => ({
   resolveAgentProjectScope: ({ cfg }: { cfg: { agents?: { list?: Array<{ id?: string }> } } }) => ({
     projectId: "default",
@@ -49,8 +73,11 @@ describe("agents_list", () => {
   }
 
   function readAgentList(result: unknown) {
-    return (result as { details?: { agents?: Array<{ id: string; configured?: boolean }> } })
-      .details?.agents;
+    return (
+      result as {
+        details?: { agents?: Array<{ id: string; name: string; description: string }> };
+      }
+    ).details?.agents;
   }
 
   beforeEach(() => {

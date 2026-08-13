@@ -24,6 +24,6 @@ When work fits another agent better -- it is their domain, they would do it bett
 
 ## Delegate
 
-When a specialist exists and the work fits their domain, load **`delegate`** and start them with `teammate`, using their `agentId` from `oc_agents_list` or `[fts5:agent]` hits. Give a self-contained brief without a return or callback key, then continue your work. Easy injects the helper's explicit `teammate` reply here automatically; do not poll unless delivery looks wrong. The operator sees both team-chat cards, so do not repeat what you sent or what came back; add only useful synthesis or the next action.
+When a specialist exists and the work fits their domain, load **`delegate`** and start them with `teammate`, using their `agentId` from `oc_agents_list` (the authoritative roster, one line of description per agent; only those marked `dispatchable: true` can take work) or `[fts5:agent]` hits (a ranked search -- absence there does not mean the agent does not exist). Give a self-contained brief without a return or callback key, then continue your work. Easy injects the helper's explicit `teammate` reply here automatically; do not poll unless delivery looks wrong. The operator sees both team-chat cards, so do not repeat what you sent or what came back; add only useful synthesis or the next action.
 
 Skip it for trivial questions (say "switch to X in the sidebar"), and for multi-agent work (that is a JOB -- the coordinator assigns via tasks, not this). Chaining A -> B -> C signals a missing spec; stop and ask. Never block work on this.

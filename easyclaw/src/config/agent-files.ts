@@ -22,6 +22,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { agentProfilePath, clearAgentProfileCache } from "../agents/agent-registry.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { OpenClawConfig } from "./config.js";
 import { resolveStateDir } from "./paths.js";
@@ -89,6 +90,40 @@ export function stripAgentsListForDisk(
 
 export function resolveAgentsDir(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(resolveStateDir(env), "agents");
+}
+
+/**
+ * Cheap change-detector for the agent-files layer, for callers that cache a
+ * COMPOSED config (see configSnapshotCache in io.ts).
+ *
+ * The composed `agents.list` depends on `<state>/agents/<id>/agent.json`, but a
+ * config-file cache keyed on openclaw.json alone cannot see those: creating or
+ * deleting an agent leaves openclaw.json byte-stable, so a cached snapshot
+ * keeps serving the old roster until something else happens to touch the config
+ * -- which is how a newly created agent stays invisible to a running gateway.
+ *
+ * Creating or removing an agent adds or removes `<state>/agents/<id>/`, which
+ * moves the AGENTS DIRECTORY's own mtime. Statting that one directory therefore
+ * catches every add and remove for a single extra syscall per config read. In-
+ * place edits of an existing agent.json do not move it, and do not need to:
+ * those go through writeAgentEntryFileIfChanged, which is in-process and
+ * already invalidates the config caches on the write path.
+ */
+export function agentsDirFingerprint(
+  env: NodeJS.ProcessEnv = process.env,
+  statSync: (p: string) => { mtimeMs: number; size: number } = fs.statSync,
+): string | null {
+  if (!agentFilesEnabled(env)) {
+    return null;
+  }
+  try {
+    const st = statSync(resolveAgentsDir(env));
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    // No agents dir yet (fresh install). Stable sentinel: it becomes a real
+    // fingerprint as soon as the directory appears, which invalidates.
+    return "absent";
+  }
 }
 
 export function agentFilePath(agentId: string, env: NodeJS.ProcessEnv = process.env): string {
@@ -352,6 +387,22 @@ export function deleteAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = p
   } catch {
     // best-effort: a missing tombstone only re-opens the (narrow) stale-write race
   }
+  // Remove the agent's capability card alongside its registration. Both are
+  // per-agent files under <state>/agents/<id>/, and a surviving profile.json
+  // is inherited wholesale -- role, domain, strengths, search keywords -- by
+  // the next agent created with the same id. resolveAgentDir points at
+  // <state>/agents/<id>/agent, one level below this file, so callers that trash
+  // the agent dir do NOT remove it.
+  try {
+    fs.unlinkSync(agentProfilePath(id, env));
+  } catch {
+    // no card (built-ins, or already gone) -- fine
+  }
+  // Drop any cached profile for the deleted agent. The registry revalidates by
+  // stat on every read, so this is belt-and-braces -- it closes the window
+  // where a recreated agent lands on the same path within one mtime tick at an
+  // identical size.
+  clearAgentProfileCache(id);
 }
 
 /**

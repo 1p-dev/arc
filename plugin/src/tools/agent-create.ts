@@ -95,7 +95,6 @@ import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
 import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "./workspace-manager.js";
 import { getDb } from "../db.js";
-import { registerAgent } from "../agent-registry.js";
 import { persistPreloadSkills, persistAgentProfile } from "./debug-utils.js";
 import { setAgentOwner } from "../agent-ownership.js";
 import { deleteLinksForEntity, ensureEntityLinked } from "../projects.js";
@@ -359,19 +358,9 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // orphaned oc-<id> user + sshd drop-in around.
       try {
 
-      // --- b) Register in the capability registry ---
-      registerAgent({
-        agentId: normalised,
-        name,
-        domain,
-        role: "worker",
-        capabilities: [`${domain}-specialist`],
-        strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
-        antiPatterns: [],
-        ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
-        preloadSkills: resolvedPreloadSkills,
-      });
-
+      // --- b) Write the capability profile ---
+      // profile.json IS the registry: the gateway reads it per call and
+      // revalidates by stat, so there is nothing to register in memory.
       // Persist profile + preloadSkills to plugin-state.json (NOT openclaw.json -- validator rejects unknown keys)
       await persistAgentProfile({
         agentId: normalised,

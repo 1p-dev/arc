@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { registerAgent, unregisterAgent } from "../../plugin/src/agent-registry.js";
+import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 import { buildJobSystemPrompt } from "../../plugin/src/job-prompt.js";
@@ -47,7 +47,9 @@ function registerTestAgent(agentId: string): void {
     strengths: `${agentId} strength marker`,
     antiPatterns: [],
   };
-  registerAgent(profile);
+  // profile.json IS the registry -- the gateway reads it per call.
+  writeFileSync(join(agentDir, "profile.json"), `${JSON.stringify(profile)}\n`);
+  clearAgentProfileCache(agentId);
 }
 
 function makeJob(jobId: string, runId: string, coordinatorSessionKey: string): {
@@ -128,8 +130,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  unregisterAgent(PROJECT_AGENT);
-  unregisterAgent(OTHER_PROJECT_AGENT);
+  clearAgentProfileCache();
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);

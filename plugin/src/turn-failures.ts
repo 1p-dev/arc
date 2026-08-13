@@ -186,7 +186,7 @@ function isNonLearnableTransientTransport(value: unknown): boolean {
 
 const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   // Resource probes: file/path doesn't exist, search returned nothing.
-  // workspace_read_file / workspace_search / context_search / agent_inspect
+  // workspace_read_file / workspace_search / context_search / agents_list
   // / job_status (job-id probes) / flowdown_check_capabilities all return
   // this for "checked, not there" which is a legitimate exploratory outcome.
   "not_found",

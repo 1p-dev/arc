@@ -45,9 +45,12 @@ import { isOwnerOnlyTool } from "../tool-registry.js";
  *     caller-context tool (chat_info, whoami) would return the OWNER's
  *     context, not the caller's -- misleading at best, an owner-pointer leak
  *     at worst. AND
- *   - CALLER CANNOT PIVOT THE OUTPUT to another principal. agent_inspect is
- *     excluded: its agentId arg lets a jailed caller read ANY agent's
- *     ROLE.md / AGENTS.md / tools config as owner (cross-boundary read).
+ *   - CALLER CANNOT PIVOT THE OUTPUT to another principal. Any tool taking an
+ *     agentId/sessionId argument is excluded: it would let a jailed caller
+ *     read ANOTHER agent's private config as owner (cross-boundary read).
+ *     agents_list is the current example -- its `agentId` and `all` arguments
+ *     are scoped to the CALLER, and the loopback would resolve them as the
+ *     owner instead.
  * Growing this list is an explicit operator decision -- add the name here
  * with a line on why it meets ALL three, and ship a plugin deploy.
  */
@@ -73,7 +76,7 @@ const NEVER_ALIASABLE: ReadonlySet<string> = new Set([
   ...TOOLS_PROVISIONING,
   ...TOOLS_CHANNEL_ADMIN,
   ...TOOLS_OC_GATEWAY_OPS,
-  ...TOOLS_DEBUG_OPS, // agent_inspect/debug_session_* -- caller can pivot to any agent/session's private data as owner
+  ...TOOLS_DEBUG_OPS, // logs_query/debug_session_* -- caller can pivot to any agent/session's private data as owner
 
   "serve_file", // arbitrary absolute host path (proven /etc/passwd leak)
   "cli_mirror", // exec-equivalent

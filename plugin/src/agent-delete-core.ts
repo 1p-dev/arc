@@ -180,13 +180,14 @@ export async function teardownAgentRegistration(params: {
     record("plugin_db_rows", false, String(err));
   }
 
-  // 7) In-memory registry + persisted profile.json. Without BOTH, boot
-  //    hydration re-registers the ghost from profile.json ("disk is the
-  //    single source of truth") and the coordinator keeps delegating to it.
+  // 7) Persisted profile.json. Disk is the only source of truth now -- there
+  //    is no in-memory registry to unregister from -- but drop the gateway's
+  //    cached copy too so a recreated agent on the same id cannot inherit the
+  //    dead agent's role, domain and strengths.
   try {
-    const { unregisterAgent } = await import("./agent-registry.js");
-    unregisterAgent(agentId);
+    const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
     await fs.unlink(statePath("agents", agentId, "profile.json")).catch(() => {});
+    clearAgentProfileCache(agentId);
     record("registry_and_profile", true);
   } catch (err) {
     record("registry_and_profile", false, String(err));

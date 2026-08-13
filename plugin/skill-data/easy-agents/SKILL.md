@@ -114,7 +114,14 @@ Tune via the Memories UI Sleep tab or the `memory_system_settings_set` tool. Lea
 
 ### Inspecting an agent
 
-To see everything about a specific agent — role, title, sandbox status, identity, model, preload skills, ROLE.md body — call **`agent_inspect`** with the agent's id. Pass no id to get a one-line summary of every agent on the instance.
+**`agents_list`** is the authoritative roster. Called plain it returns the agents you can dispatch to in the current Project, each with `id`, `name`, `role`, `domain`, `sandbox` and a one-line `description`.
+
+- Every entry carries `dispatchable`. When it is `false` the agent exists but cannot be started as a teammate or given job work, and `notDispatchableReason` explains why — the `passthrough` relay (no tools, skills or memory), `engram` (reserved for memory maintenance), and sandboxed customer-facing agents.
+- `agents_list({ agentId: "<id>" })` narrows to one agent.
+- `agents_list({ detail: true })` adds capabilities, anti-patterns, search keywords, full strengths, workspace path, model, tools and skills.
+- `agents_list({ all: true })` — main only — lists every agent on the instance, including those outside this Project.
+
+It does not return ROLE.md or AGENTS.md bodies. Read those from the agent's `workspace` path (in `detail`) with the ordinary workspace tools when you actually need the personality text.
 
 ## Cron jobs (scheduled agent nudges)
 

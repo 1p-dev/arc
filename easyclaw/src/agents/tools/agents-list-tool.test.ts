@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
+import type { AgentRegistryRecord } from "../agent-registry.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
 
 function readJsonResult(result: unknown): Record<string, unknown> {
@@ -7,6 +8,33 @@ function readJsonResult(result: unknown): Record<string, unknown> {
   const text = content.find((entry) => entry.type === "text")?.text;
   if (!text) throw new Error("agents_list returned no JSON text");
   return JSON.parse(text) as Record<string, unknown>;
+}
+
+/** Stand-in registry so tests never touch the developer's real state dir. */
+function registryOf(
+  cfg: OpenClawConfig,
+  profiles: Record<string, Partial<AgentRegistryRecord>> = {},
+): () => Map<string, AgentRegistryRecord> {
+  return () => {
+    const map = new Map<string, AgentRegistryRecord>();
+    for (const entry of cfg.agents?.list ?? []) {
+      const id = entry.id as string;
+      map.set(id, {
+        agentId: id,
+        entry,
+        profile: null,
+        name: entry.name ?? id,
+        sandbox: !!entry.sandbox,
+        brief: "",
+        ...profiles[id],
+      } as AgentRegistryRecord);
+    }
+    return map;
+  };
+}
+
+function idsOf(payload: Record<string, unknown>): string[] {
+  return (payload.agents as Array<{ id: string }>).map((agent) => agent.id);
 }
 
 describe("agents_list Project scope", () => {
@@ -25,6 +53,9 @@ describe("agents_list Project scope", () => {
       { agentSessionKey: "agent:coordinator:subagent:job-project-run" },
       {
         loadConfig: () => cfg,
+        loadAgentRegistry: registryOf(cfg, {
+          "project-worker": { role: "worker", domain: "travel", brief: "Plans trips." },
+        }),
         getSessionProjectId: () => "project-a",
         projectMembershipSet: (projectId, entityType) => {
           expect(projectId).toBe("project-a");
@@ -38,9 +69,18 @@ describe("agents_list Project scope", () => {
 
     expect(payload.projectId).toBe("project-a");
     expect(payload.requester).toBe("coordinator");
+    expect(payload.scope).toBe("project");
     expect(payload.agents).toEqual([
-      { id: "coordinator", name: "Coordinator", configured: true },
-      { id: "project-worker", name: "Project worker", configured: true },
+      { id: "coordinator", name: "Coordinator", description: "", sandbox: false, dispatchable: true },
+      {
+        id: "project-worker",
+        name: "Project worker",
+        description: "Plans trips.",
+        sandbox: false,
+        dispatchable: true,
+        role: "worker",
+        domain: "travel",
+      },
     ]);
   });
 
@@ -57,6 +97,7 @@ describe("agents_list Project scope", () => {
       { agentSessionKey: "agent:coordinator:subagent:job-project-run" },
       {
         loadConfig: () => cfg,
+        loadAgentRegistry: registryOf(cfg),
         getSessionProjectId: () => "project-a",
         projectMembershipSet: () => new Set(["coordinator", "project-worker", "ghost"]),
       },
@@ -64,9 +105,332 @@ describe("agents_list Project scope", () => {
 
     const payload = readJsonResult(await tool.execute("test", {}));
 
-    expect((payload.agents as Array<{ id: string }>).map((agent) => agent.id)).toEqual([
-      "coordinator",
-      "project-worker",
+    expect(idsOf(payload)).toEqual(["coordinator", "project-worker"]);
+  });
+});
+
+describe("agents_list detail", () => {
+  const cfg = {
+    agents: {
+      defaults: { subagents: { allowAgents: ["*"] } },
+      list: [
+        { id: "main", default: true },
+        {
+          id: "wanda",
+          name: "Wanda",
+          workspace: "/state/workspaces/wanda",
+          model: "claude-sonnet-5",
+          skills: ["travel-core"],
+        },
+      ],
+    },
+  } as OpenClawConfig;
+
+  const deps = {
+    loadConfig: () => cfg,
+    loadAgentRegistry: registryOf(cfg, {
+      wanda: {
+        role: "worker",
+        domain: "travel",
+        brief: "Plans trips end to end.",
+        profile: {
+          agentId: "wanda",
+          capabilities: ["travel-specialist"],
+          antiPatterns: [],
+          searchKeywords: ["trip planning"],
+          preloadSkills: ["job-worker-travel"],
+          strengths: "Plans trips end to end. Books nothing without asking.",
+        },
+      },
+    }),
+    getSessionProjectId: () => "project-a",
+    projectMembershipSet: () => new Set(["main", "wanda"]),
+  };
+
+  it("omits the detail block by default", async () => {
+    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+
+    const payload = readJsonResult(await tool.execute("test", {}));
+
+    expect(payload.agents).toEqual([
+      { id: "main", name: "main", description: "", sandbox: false, dispatchable: true },
+      {
+        id: "wanda",
+        name: "Wanda",
+        description: "Plans trips end to end.",
+        sandbox: false,
+        dispatchable: true,
+        role: "worker",
+        domain: "travel",
+      },
     ]);
+  });
+
+  it("returns the full record when detail is set", async () => {
+    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+
+    const payload = readJsonResult(await tool.execute("test", { detail: true, agentId: "wanda" }));
+
+    expect(idsOf(payload)).toEqual(["wanda"]);
+    expect((payload.agents as Array<{ detail: Record<string, unknown> }>)[0].detail).toMatchObject({
+      capabilities: ["travel-specialist"],
+      preloadSkills: ["job-worker-travel"],
+      strengths: "Plans trips end to end. Books nothing without asking.",
+      workspace: "/state/workspaces/wanda",
+      model: "claude-sonnet-5",
+      skills: ["travel-core"],
+    });
+  });
+
+  it("reports a registered agent that the caller cannot reach", async () => {
+    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, {
+      ...deps,
+      projectMembershipSet: () => new Set(["main"]),
+    });
+
+    const payload = readJsonResult(await tool.execute("test", { agentId: "wanda" }));
+
+    expect(payload.error).toBe("not_found");
+    expect(payload.message).toContain('No agent "wanda" is available to you');
+  });
+
+  it("distinguishes an unregistered id", async () => {
+    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+
+    const payload = readJsonResult(await tool.execute("test", { agentId: "nobody" }));
+
+    expect(payload.error).toBe("not_found");
+    expect(payload.message).toContain('No agent "nobody" is available to you');
+  });
+});
+
+describe("agents_list instance scope", () => {
+  const cfg = {
+    agents: {
+      defaults: { subagents: { allowAgents: ["*"] } },
+      list: [
+        { id: "main", default: true },
+        { id: "wanda", name: "Wanda" },
+        { id: "concierge", name: "Concierge", sandbox: true },
+      ],
+    },
+  } as OpenClawConfig;
+
+  const deps = {
+    loadConfig: () => cfg,
+    loadAgentRegistry: registryOf(cfg),
+    getSessionProjectId: () => "project-a",
+    // Only main is linked to the Project, and the sandboxed agent never is.
+    projectMembershipSet: () => new Set(["main"]),
+  };
+
+  it("lets main see every registered agent, sandboxed included", async () => {
+    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+
+    const payload = readJsonResult(await tool.execute("test", { all: true }));
+
+    expect(payload.scope).toBe("instance");
+    expect(idsOf(payload).toSorted()).toEqual(["concierge", "main", "wanda"]);
+    expect(
+      (payload.agents as Array<{ id: string; sandbox: boolean }>).find(
+        (agent) => agent.id === "concierge",
+      )?.sandbox,
+    ).toBe(true);
+  });
+
+  it("refuses the instance view for any other agent", async () => {
+    const tool = createAgentsListTool(
+      { agentSessionKey: "agent:coordinator:subagent:job-1" },
+      deps,
+    );
+
+    const payload = readJsonResult(await tool.execute("test", { all: true }));
+
+    expect(payload.error).toBe("forbidden");
+    // Empty array, not absent: a consumer doing result.agents.map(...) must
+    // not throw on a refusal.
+    expect(payload.agents).toEqual([]);
+  });
+
+  it("still applies Project scope when all is not set", async () => {
+    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+
+    const payload = readJsonResult(await tool.execute("test", {}));
+
+    expect(idsOf(payload)).toEqual(["main"]);
+  });
+
+  it("reports allowAny only for the dispatch-scoped listing", async () => {
+    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+
+    expect(readJsonResult(await tool.execute("test", {})).allowAny).toBe(true);
+    // Under `all` the listed agents are not derived from allowAny and may not
+    // be dispatchable at all, so reporting it would be actively misleading.
+    expect(readJsonResult(await tool.execute("test", { all: true }))).not.toHaveProperty(
+      "allowAny",
+    );
+  });
+});
+
+describe("agents_list instance-view authorisation", () => {
+  // `main` is deliberately NOT first, and another agent carries default:true.
+  // The gate must follow the literal main agent, not array order and not the
+  // default flag: in the default file-per-agent storage mode agents.list is
+  // composed sorted by id, so array order is alphabetical.
+  const cfg = {
+    agents: {
+      defaults: { subagents: { allowAgents: ["*"] } },
+      list: [{ id: "aardvark", default: true }, { id: "main" }, { id: "wanda" }],
+    },
+  } as OpenClawConfig;
+
+  const deps = {
+    loadConfig: () => cfg,
+    loadAgentRegistry: registryOf(cfg),
+    getSessionProjectId: () => "project-a",
+    projectMembershipSet: () => new Set(["main", "aardvark", "wanda"]),
+  };
+
+  async function instanceScopeFor(opts: Parameters<typeof createAgentsListTool>[0]) {
+    return readJsonResult(await createAgentsListTool(opts, deps).execute("test", { all: true }));
+  }
+
+  it("grants the main agent's own session", async () => {
+    expect((await instanceScopeFor({ agentSessionKey: "agent:main:aa:1" })).scope).toBe("instance");
+  });
+
+  it("refuses the agent that merely sorts first or carries default:true", async () => {
+    const payload = await instanceScopeFor({ agentSessionKey: "agent:aardvark:aa:1" });
+
+    expect(payload.error).toBe("forbidden");
+    expect(payload.agents).toEqual([]);
+  });
+
+  it("refuses a caller whose principal was never identified", async () => {
+    // An absent or unparseable session key falls back to `main` for ordinary
+    // scoping. tools-invoke-http takes sessionKey from the request body, so
+    // that fallback must never satisfy the privileged check.
+    for (const agentSessionKey of [undefined, "", "garbage", "cron:nightly:run:1", "agent:wanda"]) {
+      const payload = await instanceScopeFor(agentSessionKey ? { agentSessionKey } : {});
+      expect(payload.error, `key: ${String(agentSessionKey)}`).toBe("forbidden");
+    }
+    expect((await instanceScopeFor(undefined)).error).toBe("forbidden");
+  });
+
+  it("refuses a subagent of main", async () => {
+    // Subagent keys carry the parent's id, so main's subagents resolve to
+    // "main" -- including sandboxed orchestrator subagents.
+    for (const agentSessionKey of [
+      "agent:main:subagent:job-1",
+      "agent:main:subagent:a:subagent:b",
+    ]) {
+      expect((await instanceScopeFor({ agentSessionKey })).error).toBe("forbidden");
+    }
+  });
+
+  it("honours a trusted requesterAgentIdOverride in both directions", async () => {
+    // The override is a resolved runtime value, not model-reachable.
+    expect(
+      (await instanceScopeFor({ agentSessionKey: "cron:x:run:1", requesterAgentIdOverride: "main" }))
+        .scope,
+    ).toBe("instance");
+    expect(
+      (
+        await instanceScopeFor({
+          agentSessionKey: "agent:main:aa:1",
+          requesterAgentIdOverride: "wanda",
+        })
+      ).error,
+    ).toBe("forbidden");
+  });
+
+  it("gives the same not_found message whether or not the agent exists", async () => {
+    // Otherwise agentId is an oracle that enumerates the instance namespace.
+    const tool = createAgentsListTool({ agentSessionKey: "agent:wanda:aa:1" }, {
+      ...deps,
+      projectMembershipSet: () => new Set(["wanda"]),
+    });
+
+    const existing = readJsonResult(await tool.execute("test", { agentId: "aardvark" }));
+    const missing = readJsonResult(await tool.execute("test", { agentId: "nope" }));
+
+    expect(existing.error).toBe("not_found");
+    expect(missing.error).toBe("not_found");
+    expect(existing.message).toBe(
+      String(missing.message).replace('"nope"', '"aardvark"'),
+    );
+  });
+});
+
+describe("agents_list dispatchability", () => {
+  const cfg = {
+    agents: {
+      defaults: { subagents: { allowAgents: ["*"] } },
+      list: [
+        { id: "main", default: true },
+        { id: "wanda", name: "Wanda" },
+        { id: "passthrough", name: "Passthrough" },
+        { id: "engram", name: "Engram" },
+        { id: "concierge", name: "Concierge", sandbox: true },
+      ],
+    },
+  } as OpenClawConfig;
+
+  const deps = {
+    loadConfig: () => cfg,
+    // The relay's card has been seen carrying role: worker, so the flag must
+    // not be derived from the profile.
+    loadAgentRegistry: registryOf(cfg, { passthrough: { role: "worker", domain: "general" } }),
+    getSessionProjectId: () => "project-a",
+    projectMembershipSet: () =>
+      new Set(["main", "wanda", "passthrough", "engram", "concierge"]),
+  };
+
+  async function entries() {
+    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+    const payload = readJsonResult(await tool.execute("test", {}));
+    return payload.agents as Array<{
+      id: string;
+      dispatchable: boolean;
+      notDispatchableReason?: string;
+    }>;
+  }
+
+  it("marks the relay endpoint as not dispatchable, whatever its card says", async () => {
+    const passthrough = (await entries()).find((a) => a.id === "passthrough");
+
+    expect(passthrough?.dispatchable).toBe(false);
+    expect(passthrough?.notDispatchableReason).toContain("no tools");
+  });
+
+  it("marks the reserved memory agent as not dispatchable", async () => {
+    const engram = (await entries()).find((a) => a.id === "engram");
+
+    expect(engram?.dispatchable).toBe(false);
+    expect(engram?.notDispatchableReason).toContain("memory-maintenance");
+  });
+
+  it("marks sandboxed agents as not dispatchable", async () => {
+    const concierge = (await entries()).find((a) => a.id === "concierge");
+
+    expect(concierge?.dispatchable).toBe(false);
+    expect(concierge?.notDispatchableReason).toContain("Sandboxed");
+  });
+
+  it("still lists them, so callers do not conclude they are missing", async () => {
+    expect((await entries()).map((a) => a.id).toSorted()).toEqual([
+      "concierge",
+      "engram",
+      "main",
+      "passthrough",
+      "wanda",
+    ]);
+  });
+
+  it("leaves ordinary workers dispatchable", async () => {
+    const listed = await entries();
+
+    expect(listed.find((a) => a.id === "wanda")?.dispatchable).toBe(true);
+    expect(listed.find((a) => a.id === "wanda")?.notDispatchableReason).toBeUndefined();
   });
 });

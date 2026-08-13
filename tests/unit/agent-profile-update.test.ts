@@ -30,10 +30,10 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-  const { unregisterAgent } = await import("../../plugin/src/agent-registry.js");
-  for (const agentId of ["marco-test", "trav-2", "e-1", "pinned"]) {
-    unregisterAgent(agentId);
-  }
+  const { clearAgentProfileCache } = await import(
+    "../../easyclaw/src/agents/agent-registry.js"
+  );
+  clearAgentProfileCache();
   for (const [k, v] of Object.entries(savedEnv)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
@@ -43,7 +43,10 @@ afterAll(async () => {
 });
 
 async function setup() {
-  const { registerAgent, getAgentProfile } = await import("../../plugin/src/agent-registry.js");
+  const { getAgentProfile } = await import("../../plugin/src/agent-registry.js");
+  const { clearAgentProfileCache } = await import(
+    "../../easyclaw/src/agents/agent-registry.js"
+  );
   const { createAgentProfileUpdateTool } = await import("../../plugin/src/tools/agent-profile-update.js");
   const registerTestAgent = (profile: { agentId: string } & Record<string, unknown>) => {
     const agentDir = path.join(stateDir, "agents", profile.agentId);
@@ -52,7 +55,9 @@ async function setup() {
       path.join(agentDir, "agent.json"),
       `${JSON.stringify({ schemaVersion: 1, agent: { id: profile.agentId } })}\n`,
     );
-    registerAgent(profile as any);
+    // profile.json IS the registry now; there is nothing to register in memory.
+    fs.writeFileSync(path.join(agentDir, "profile.json"), `${JSON.stringify(profile)}\n`);
+    clearAgentProfileCache(profile.agentId);
   };
   return {
     registerAgent: registerTestAgent,

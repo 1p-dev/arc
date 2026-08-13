@@ -77,12 +77,12 @@ better.
 
 How to pick:
 
-1. Call `agent_inspect` with no `agentId`. It returns every agent on
-   this instance with `agentId`, `domain`, `role`, and `strengths`.
-   Scan that list once; don't fetch full ROLE.md bodies (the summary
-   is enough to choose).
-2. For each task, match the work against `strengths` and `domain` and
-   pick the best-fit agent's `agentId` (e.g. `general`,
+1. Call `agents_list`. It returns every agent you can dispatch to in
+   this Project with `id`, `name`, `role`, `domain` and a one-line
+   `description`. Scan that list once; add `detail: true` only if the
+   one-liners genuinely do not separate two candidates.
+2. For each task, match the work against `description` and `domain` and
+   pick the best-fit agent's `id` (e.g. `general`,
    `flowdown-compiler`, `researcher`). Prefer specialists over
    `general` only when the match is clear.
 3. **Default to `general`** when no specialist obviously fits.

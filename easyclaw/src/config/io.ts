@@ -18,6 +18,7 @@ import { sanitizeTerminalText } from "../terminal/safe-text.js";
 import { VERSION } from "../version.js";
 import { DuplicateAgentDirError, findDuplicateAgentDirs } from "./agent-dirs.js";
 import {
+  agentsDirFingerprint,
   composeAgentsListFromFiles,
   stripAgentsListForDisk,
   syncAgentEntryFilesBestEffort,
@@ -1016,16 +1017,22 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     const snapshotCacheEnabled =
       !deps.env.OPENCLAW_DISABLE_CONFIG_CACHE?.trim() && typeof deps.fs.statSync === "function";
     let statForCache: { mtimeMs: number; size: number } | null = null;
+    let agentsFingerprintForCache: string | null = null;
     if (snapshotCacheEnabled) {
       try {
         const st = deps.fs.statSync(configPath);
         statForCache = { mtimeMs: st.mtimeMs, size: st.size };
+        agentsFingerprintForCache = agentsDirFingerprint(
+          deps.env,
+          deps.fs.statSync as (p: string) => { mtimeMs: number; size: number },
+        );
         const cached = configSnapshotCache;
         if (
           cached &&
           cached.configPath === configPath &&
           cached.mtimeMs === st.mtimeMs &&
-          cached.size === st.size
+          cached.size === st.size &&
+          cached.agentsFingerprint === agentsFingerprintForCache
         ) {
           const clone = cloneSnapshotResult(cached.result);
           if (clone) {
@@ -1221,6 +1228,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             configPath,
             mtimeMs: statForCache.mtimeMs,
             size: statForCache.size,
+            agentsFingerprint: agentsFingerprintForCache,
             result: stored,
           };
         }
@@ -1597,6 +1605,9 @@ let configSnapshotCache: {
   configPath: string;
   mtimeMs: number;
   size: number;
+  /** Change-detector for <state>/agents/<id>/agent.json, which the composed
+   *  agents.list depends on but openclaw.json's stat cannot see. */
+  agentsFingerprint: string | null;
   result: ReadConfigFileSnapshotInternalResult;
 } | null = null;
 

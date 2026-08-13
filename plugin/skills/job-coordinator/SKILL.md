@@ -396,20 +396,28 @@ no further activity for 15 min), then `task_retry` is the right move
 - **Never assign worker tasks to `main`.** `main` is the operator chat agent;
   it loads tools and chats instead of producing the deliverable. Excluded
   from worker routing entirely.
-- **Never assign worker tasks to a sandboxed / customer-facing agent.**
-  These show up in `agent_inspect` with `sandbox: true` -- they are
-  public/jailed (concierge, support, channel-only bots) and run with a
-  tight exclusive allowlist (no shell, no workspace browse, no agent
-  control). Assigning them to internal work produces an immediate fail
-  with no tools to do anything. `context_search` action=`agents` already
-  filters them out of routing results; `agent_inspect`'s full list still
-  shows them so you can recognise them -- check the `sandbox` flag before
-  picking.
+- **Only assign work to agents `agents_list` marks `dispatchable: true`.**
+  An entry with `dispatchable: false` exists but cannot take team or job
+  work, and `notDispatchableReason` says why. Today that covers sandboxed
+  customer-facing agents (public/jailed concierge, support and channel-only
+  bots, which run on a tight exclusive allowlist and fail immediately on
+  internal work), the `passthrough` relay endpoint (no tools, skills or
+  memory -- it cannot claim a task, report completion or reply), and
+  `engram` (reserved for memory maintenance). Do not try to route around
+  it: dispatching to one of these fails at the spawn, not at the task.
 - Call `skills_search` for the work; include the matching skill in the spawn
   prompt: "Read the `<skill>` skill before starting." Skills compound; skip
   them and the worker spends tokens rediscovering basics.
 - Match task → agent strength from the agent selection block in your system
   prompt. Prefer specialists over `general`.
+- **`agents_list` is the authority, and the selection block is a snapshot.**
+  The block was built when this job started. Before you report that a named
+  agent does not exist, is not eligible, or has no match, call `agents_list`
+  -- it reads the live roster and returns a one-line description per agent.
+  `context_search` action=`agents` is a RANKED search, not an enumeration: it
+  returns what scores against your query, so an agent missing from its results
+  has not been shown to be absent. Never escalate "no such agent" to the
+  operator on the strength of a search alone.
 - If no agent fits the domain, use `general` + domain context in the prompt.
   If the gap is big enough to warrant a new specialist, ask the operator;
   don't create agents mid-job yourself.

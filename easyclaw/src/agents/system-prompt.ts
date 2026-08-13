@@ -233,7 +233,8 @@ export function buildAgentSystemPrompt(params: {
     cron: "Manage cron jobs and wake events (use for reminders; when scheduling a reminder, write the systemEvent text as something that will read like a reminder when it fires, and mention that it is a reminder depending on the time gap between setting and firing; include recent context in reminder text if appropriate)",
     message: "Send messages and channel actions",
     gateway: "Restart, apply config, or run updates on the running OpenClaw process",
-    agents_list: "List Easy agent ids available for teammate messaging and task dispatch",
+    agents_list:
+      "Authoritative roster of Easy agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
     sessions_list: "List other sessions (incl. sub-agents) with filters/last",
     sessions_history: "Fetch history for another session/sub-agent",
     sessions_send: "Deprecated compatibility alias; use teammate",

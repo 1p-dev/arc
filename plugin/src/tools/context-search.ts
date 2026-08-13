@@ -1638,6 +1638,7 @@ async function searchAgentsProvider(
 ): Promise<UnifiedResult[]> {
   const { tokenise, SYNONYMS, scoreAgent } = await import("../forge-templates.js");
   const { isAgentSandboxed } = await import("../agent-sandbox.js");
+  const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("../system-agent-policy.js");
   const profiles = getAllAgentProfiles();
   if (profiles.length === 0) return [];
 
@@ -1649,11 +1650,18 @@ async function searchAgentsProvider(
     if (projectScope && !projectScope.agents.has(p.agentId)) continue;
     // Don't surface coordinators/orchestrators as work targets.
     if (p.role === "coordinator" || p.role === "orchestrator") continue;
+    // Nor the reserved system agents. The relay endpoint has no tools,
+    // skills or memory and cannot claim a task, report completion or reply;
+    // engram is reserved for memory maintenance. Both are listed by
+    // agents_list with `dispatchable: false`, and a routing search that
+    // still offered them would contradict that roster -- which is exactly
+    // how a coordinator ends up escalating a dispatch it cannot make.
+    if (p.agentId === PASSTHROUGH_AGENT_ID || p.agentId === ENGRAM_AGENT_ID) continue;
     // Don't surface sandboxed (public/customer-facing) agents as work
     // targets either. They run with a tight exclusive allowlist (no
     // shell, no workspace browse) -- assigning them produces an
-    // immediate fail. The signal is still visible in `agent_inspect`
-    // (full profile) so the operator can configure them, but routing
+    // immediate fail. Every agents_list entry still carries a `sandbox`
+    // flag so the operator can find and configure them, but routing
     // searches treat them as "not an option".
     if (isAgentSandboxed(p.agentId)) continue;
     const score = scoreAgent(p, tokens, SYNONYMS);

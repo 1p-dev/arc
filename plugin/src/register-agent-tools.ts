@@ -40,7 +40,6 @@ import { createAgentDeleteTool } from "./tools/agent-delete.js";
 import { createAgentProfileUpdateTool } from "./tools/agent-profile-update.js";
 import { createAgentForgeTool } from "./tools/agent-forge.js";
 import { createForgePackOpenTool } from "./tools/forge-pack-open.js";
-import { createAgentInspectTool } from "./tools/agent-inspect.js";
 import { createWhoamiTool, createProvidersInfoTool } from "./tools/whoami.js";
 import { createModelsTool } from "./tools/models.js";
 import { createRoutingTool } from "./tools/routing.js";
@@ -321,7 +320,6 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createAgentProfileUpdateTool());
   api.registerTool((ctx: any) => createAgentForgeTool(ctx.sessionKey));
   api.registerTool((_ctx: any) => createForgePackOpenTool());
-  api.registerTool(() => createAgentInspectTool());
   // Avatar self-serve: the caller's agentId makes avatar_set default to
   // "change MY avatar" and gates cross-agent changes to main (in-tool).
   api.registerTool((ctx: any) => createAvatarSetTool(ctx?.agentId));

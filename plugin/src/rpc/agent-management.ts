@@ -125,7 +125,8 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       return;
     }
 
-    const { getAgentProfile, registerAgent: regAgent } = await import("../agent-registry.js");
+    const { getAgentProfile } = await import("../agent-registry.js");
+    const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
     const { persistAgentProfile, persistPreloadSkills } = await import("../tools/debug-utils.js");
     const existing = getAgentProfile(agentId);
     if (!existing) {
@@ -149,9 +150,6 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       preloadSkills: preloadSkills ?? existing.preloadSkills ?? [],
     };
 
-    // Update in-memory registry
-    regAgent(merged);
-
     // Persist profile.json -- WITHOUT `model`: boot/init applies the
     // openclaw.json model.primary override in-memory only ("runtime only,
     // not persisted"), so writing it here would leave a stale pin in
@@ -159,6 +157,9 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const { model: _runtimeOnlyModel, ...persistable } = merged;
     try {
       await persistAgentProfile(persistable);
+      // profile.json is the registry; drop the cached copy so the next read
+      // reflects this immediately.
+      clearAgentProfileCache(agentId);
     } catch (err) {
       api.logger.warn(`agent.profile.update: failed to persist profile: ${err}`);
     }

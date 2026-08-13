@@ -66,7 +66,8 @@ export function createAgentProfileUpdateTool() {
         return err("protected_system_agent", "Engram's system profile is fixed.");
       }
 
-      const { getAgentProfile, registerAgent } = await import("../agent-registry.js");
+      const { getAgentProfile } = await import("../agent-registry.js");
+      const { clearAgentProfileCache } = await import("openclaw/plugin-sdk/agent-runtime");
       const { persistAgentProfile } = await import("./debug-utils.js");
       const existing = getAgentProfile(agentId);
       if (!existing) return err("not_found", `no agent profile registered for '${agentId}'`);
@@ -110,8 +111,6 @@ export function createAgentProfileUpdateTool() {
       if (antiPatterns) setField("antiPatterns", antiPatterns);
       if (searchKeywords) setField("searchKeywords", searchKeywords);
 
-      registerAgent(merged as any);
-
       // Persist WITHOUT `model`: boot applies the openclaw.json model.primary
       // override in-memory only ("runtime only, not persisted"); writing it
       // here would leave a stale pin in profile.json. Same rule as the
@@ -123,9 +122,12 @@ export function createAgentProfileUpdateTool() {
         return jsonText({
           updated: false,
           error: "persist_failed",
-          message: `Profile updated in memory but writing profile.json failed (${e}). Retry; if it keeps failing the change will not survive a restart.`,
+          message: `Writing profile.json failed (${e}), so nothing changed. Retry.`,
         });
       }
+      // profile.json is the registry; drop the gateway's cached copy so the
+      // next read reflects this without waiting on a stat tick.
+      clearAgentProfileCache(agentId);
 
       try {
         emitAgentsUpdated({ action: "profile_update", agentId });

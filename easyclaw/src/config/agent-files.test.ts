@@ -11,6 +11,7 @@ import {
   clearAgentDeletionTombstone,
   hasAgentDeletionTombstone,
   writeAgentDeletionTombstone,
+  agentsDirFingerprint,
   composeAgentsListFromFiles,
   deleteAgentEntryFile,
   listAgentEntryFiles,
@@ -430,5 +431,69 @@ describe("deletion tombstone", () => {
     expect(hasAgentDeletionTombstone("helper", env)).toBe(false);
     syncAgentEntryFilesBestEffort(baseConfig(), { env });
     expect(fs.existsSync(agentFilePath("helper", env))).toBe(true);
+  });
+});
+
+describe("agentsDirFingerprint", () => {
+  it("changes when an agent is created or removed", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-fingerprint-"));
+    const env = { OPENCLAW_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
+    try {
+      fs.mkdirSync(path.join(dir, "agents"), { recursive: true });
+      const empty = agentsDirFingerprint(env);
+
+      fs.mkdirSync(path.join(dir, "agents", "wanda"), { recursive: true });
+      const created = agentsDirFingerprint(env);
+      expect(created).not.toBe(empty);
+
+      fs.rmSync(path.join(dir, "agents", "wanda"), { recursive: true, force: true });
+      const removed = agentsDirFingerprint(env);
+      expect(removed).not.toBe(created);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("is null when the agent-files layer is off", () => {
+    expect(agentsDirFingerprint({ OPENCLAW_AGENT_FILES: "off" })).toBeNull();
+  });
+});
+
+describe("deleteAgentEntryFile removes the capability card", () => {
+  it("deletes profile.json so a recreated agent cannot inherit it", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-card-"));
+    const env = { OPENCLAW_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
+    try {
+      const agentDir = path.join(dir, "agents", "wanda");
+      fs.mkdirSync(agentDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(agentDir, "agent.json"),
+        `${JSON.stringify({ schemaVersion: 1, agent: { id: "wanda" } })}\n`,
+      );
+      fs.writeFileSync(
+        path.join(agentDir, "profile.json"),
+        `${JSON.stringify({ agentId: "wanda", domain: "travel", role: "worker" })}\n`,
+      );
+
+      deleteAgentEntryFile("wanda", env);
+
+      expect(fs.existsSync(path.join(agentDir, "agent.json"))).toBe(false);
+      expect(fs.existsSync(path.join(agentDir, "profile.json"))).toBe(false);
+      // The tombstone stays: it is what stops a stale write resurrecting it.
+      expect(fs.existsSync(path.join(agentDir, ".deleted"))).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("is a no-op when the agent carries no card", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-nocard-"));
+    const env = { OPENCLAW_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
+    try {
+      fs.mkdirSync(path.join(dir, "agents", "wanda"), { recursive: true });
+      expect(() => deleteAgentEntryFile("wanda", env)).not.toThrow();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

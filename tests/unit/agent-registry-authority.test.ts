@@ -6,10 +6,9 @@ import {
   profilesForRegisteredAgents,
   getAllAgentProfiles,
   getAgentProfile,
-  registerAgent,
-  unregisterAgent,
   type AgentProfile,
 } from "../../plugin/src/agent-registry.js";
+import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
 import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 
 function profile(agentId: string): AgentProfile {
@@ -44,6 +43,17 @@ function writeRegistered(ids: string[]): void {
   fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH!, "{}\n");
 }
 
+/** Drop a profile.json on disk for an agent, registered or not. Profiles are
+ *  the metadata layer -- they must never admit an agent on their own. */
+function writeProfileFile(agentId: string): void {
+  const agentDir = path.join(directory, "agents", agentId);
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(agentDir, "profile.json"),
+    `${JSON.stringify(profile(agentId))}\n`,
+  );
+}
+
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-registry-authority-"));
   previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
@@ -54,6 +64,7 @@ beforeEach(() => {
   setStateDir(directory);
   process.env.OPENCLAW_CONFIG_PATH = path.join(directory, "openclaw.json");
   process.env.OPENCLAW_AGENT_FILES = "only";
+  clearAgentProfileCache();
 });
 
 afterEach(() => {
@@ -64,6 +75,7 @@ afterEach(() => {
   if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
   else process.env.OPENCLAW_STATE_DIR = previousStateDir;
   setStateDir(previousResolvedStateDir);
+  clearAgentProfileCache();
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
@@ -87,14 +99,12 @@ describe("agent profile registration authority", () => {
     ]);
   });
 
-  it("does not let runtime profile registration establish existence", () => {
+  it("does not let a profile file on disk establish existence", () => {
     writeRegistered(["main"]);
-    registerAgent(profile("ghost"));
+    writeProfileFile("ghost");
 
     expect(getAgentProfile("ghost")).toBeUndefined();
     expect(getAllAgentProfiles().some((entry) => entry.agentId === "ghost")).toBe(false);
-
-    unregisterAgent("ghost");
   });
 
   it("fails closed before the registration authority can be read", () => {
@@ -106,14 +116,12 @@ describe("agent profile registration authority", () => {
 
   it("does not reuse a stale registration roster after the authority becomes unreadable", () => {
     writeRegistered(["main", "scout"]);
-    registerAgent(profile("scout"));
+    writeProfileFile("scout");
     expect(getAgentProfile("scout")?.agentId).toBe("scout");
 
     fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH!, "{not-json\n");
 
     expect(getAgentProfile("scout")).toBeUndefined();
     expect(getAllAgentProfiles().map((entry) => entry.agentId)).toEqual(["passthrough", "engram"]);
-
-    unregisterAgent("scout");
   });
 });
