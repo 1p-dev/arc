@@ -1,3 +1,11 @@
+// The auth single-store auto-detects ON from the dev box's real
+// ~/.openclaw auth-profiles.json, so a test using a temp agentDir silently
+// reads and writes the canonical HOME store: seeded profiles never resolve and
+// the real store accumulates leaks. The decision is memoised per process, so
+// this must run before the first path resolution -- module scope, above the
+// imports.
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
