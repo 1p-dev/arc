@@ -522,11 +522,14 @@ export async function workspaceList(): Promise<Workspace[]> {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Looks up a workspace by id, with a slug fallback when the input is not a UUID.
-// Agents and chat-rendered `workspace://...` links sometimes carry the workspace
-// slug (e.g. "main") instead of the UUID; resolving here keeps a slip from
-// surfacing as a "Workspace X not found" page to the operator. The prompt-side
-// contract still requires UUIDs -- this is a safety net, not the documented shape.
+// Looks up a workspace by id, with slug and owning-agent fallbacks when the input
+// is not a UUID. Agents and chat-rendered `workspace://...` links sometimes carry
+// the workspace slug or, more often, the agent id (`workspace://main/...`, where
+// the agent's workspace is actually named "Agency") instead of the UUID; resolving
+// here keeps a slip from surfacing as a "Workspace X not found" page to the
+// operator. The prompt-side contract still requires UUIDs -- this is a safety net,
+// not the documented shape. Exact id wins, then slug, then the owning agent id, so
+// a real workspace is never shadowed by an agent that happens to share its name.
 export async function workspaceGet(idOrSlug: string): Promise<Workspace | null> {
   const db = getDb();
   if (UUID_RE.test(idOrSlug)) {
@@ -534,8 +537,13 @@ export async function workspaceGet(idOrSlug: string): Promise<Workspace | null> 
     return row ? rowToWorkspace(row) : null;
   }
   const row = db
-    .prepare("SELECT * FROM workspaces WHERE id = ? OR slug = ? LIMIT 1")
-    .get(idOrSlug, idOrSlug) as Record<string, unknown> | undefined;
+    .prepare(
+      `SELECT * FROM workspaces
+        WHERE id = ? OR slug = ? OR agentId = ?
+        ORDER BY CASE WHEN id = ? THEN 0 WHEN slug = ? THEN 1 ELSE 2 END, createdAt ASC
+        LIMIT 1`,
+    )
+    .get(...sqlParams(idOrSlug, idOrSlug, idOrSlug, idOrSlug, idOrSlug)) as Record<string, unknown> | undefined;
   return row ? rowToWorkspace(row) : null;
 }
 
