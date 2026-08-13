@@ -33,7 +33,15 @@ export function runExtraParamsCase<
   const baseStreamFn: StreamFn = (model, _context, options) => {
     captured.headers = options?.headers;
     options?.onPayload?.(params.payload, model);
-    return {} as ReturnType<StreamFn>;
+    // Provider wrappers wrap the returned stream -- the xai one binds
+    // stream.result -- so an empty object throws before the payload assertion
+    // this helper exists to make.
+    return {
+      result: async () => ({}),
+      [Symbol.asyncIterator]: () => ({
+        next: async () => ({ done: true as const, value: undefined }),
+      }),
+    } as unknown as ReturnType<StreamFn>;
   };
   const agent = { streamFn: baseStreamFn };
 

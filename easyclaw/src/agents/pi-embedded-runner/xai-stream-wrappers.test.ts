@@ -156,19 +156,19 @@ function patchXaiPayload(params: {
 }
 
 describe("xai effort wrapper", () => {
-  it("sends reasoning_effort per level on grok-4.3", () => {
-    expect(patchXaiPayload({ modelId: "grok-4.3", thinkingLevel: "high" }).reasoning_effort).toBe(
+  // grok-4.3 was removed from the catalogue; grok-4.6 is the adjustable row now,
+  // and no xai row still offers an "off"/"none" effort level, so that case is
+  // gone rather than moved.
+  it("sends reasoning_effort per level on grok-4.6", () => {
+    expect(patchXaiPayload({ modelId: "grok-4.6", thinkingLevel: "high" }).reasoning_effort).toBe(
       "high",
     );
-    expect(patchXaiPayload({ modelId: "grok-4.3", thinkingLevel: "off" }).reasoning_effort).toBe(
-      "none",
-    );
     // xhigh/max clamp to the model's ceiling; minimal never crosses into off.
-    expect(patchXaiPayload({ modelId: "grok-4.3", thinkingLevel: "max" }).reasoning_effort).toBe(
+    expect(patchXaiPayload({ modelId: "grok-4.6", thinkingLevel: "max" }).reasoning_effort).toBe(
       "high",
     );
     expect(
-      patchXaiPayload({ modelId: "grok-4.3", thinkingLevel: "minimal" }).reasoning_effort,
+      patchXaiPayload({ modelId: "grok-4.6", thinkingLevel: "minimal" }).reasoning_effort,
     ).toBe("low");
   });
 
@@ -197,21 +197,18 @@ describe("xai effort wrapper", () => {
   // Siblings are unaffected -- the fix keys on the model's own effort surface,
   // never on an id substring. The 4.20 REASONING variant is always-on adaptive
   // (levels ["adaptive"]), so it correctly sends no param either; the model
-  // that must still receive one is a genuinely adjustable row like grok-4.3.
+  // that must still receive one is a genuinely adjustable row like grok-4.6.
   it("leaves the other Grok variants' payloads unchanged", () => {
     expect(
       patchXaiPayload({ modelId: "grok-4.20-0309-reasoning", thinkingLevel: "high" }),
     ).not.toHaveProperty("reasoning_effort");
-    expect(patchXaiPayload({ modelId: "grok-4.3", thinkingLevel: "high" }).reasoning_effort).toBe(
+    expect(patchXaiPayload({ modelId: "grok-4.6", thinkingLevel: "high" }).reasoning_effort).toBe(
       "high",
-    );
-    expect(patchXaiPayload({ modelId: "grok-4.3", thinkingLevel: "off" }).reasoning_effort).toBe(
-      "none",
     );
   });
 
   it("defaults to the catalogue default when no level is set", () => {
-    expect(patchXaiPayload({ modelId: "grok-4.3" }).reasoning_effort).toBe("medium");
+    expect(patchXaiPayload({ modelId: "grok-4.6" }).reasoning_effort).toBe("medium");
   });
 
   it("never sends the param to always-on grok-build (and strips strays)", () => {
