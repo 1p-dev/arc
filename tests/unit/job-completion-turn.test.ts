@@ -202,10 +202,27 @@ describe("job completion session input", () => {
     ).toBeUndefined();
   });
 
-  it("reports a duplicate receipt without changing the outcome", async () => {
-    // The tripwire for the 2026-08-13 loss: a duplicate means the queue already
-    // holds this key while we believe the callback is outstanding. Still counts
-    // as delivered, but it must never again pass unobserved.
+  it("reports a retained-receipt hit, which is how the 2026-08-13 loss presented", async () => {
+    // The gateway has two dedup paths and they return DIFFERENT values. A
+    // retained receipt replays its original outcome verbatim, so the real
+    // failure came back as "processed", not "duplicate". A tripwire watching
+    // only for "duplicate" would have missed the actual bug entirely.
+    const job = completedJob({ orchestrator: { notifyGeneration: 2 } });
+    const deliver = vi.fn().mockResolvedValue({ deliveryId: "d-8", status: "processed" });
+    const onDuplicate = vi.fn();
+
+    await expect(
+      queueJobCompletionTurn({ job, summary: "Done.", deliver, onDuplicate }),
+    ).resolves.toBe("queued");
+
+    expect(onDuplicate).toHaveBeenCalledWith({
+      idempotencyKey: "job-completion:job-123:g2",
+      generation: 2,
+      receiptStatus: "processed",
+    });
+  });
+
+  it("reports a pending-queue duplicate without changing the outcome", async () => {
     const job = completedJob({ orchestrator: { notifyGeneration: 2 } });
     const deliver = vi.fn().mockResolvedValue({ deliveryId: "d-9", status: "duplicate" });
     const onDuplicate = vi.fn();
@@ -217,6 +234,7 @@ describe("job completion session input", () => {
     expect(onDuplicate).toHaveBeenCalledWith({
       idempotencyKey: "job-completion:job-123:g2",
       generation: 2,
+      receiptStatus: "duplicate",
     });
     expect(job.orchestrator?.completionNotifiedAt).toBeDefined();
   });

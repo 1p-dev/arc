@@ -1258,11 +1258,17 @@ async function deliverCompletedJobTurn(
       job,
       summary,
       deliver,
-      onDuplicate: ({ idempotencyKey, generation }) =>
+      onDuplicate: ({ idempotencyKey, generation, receiptStatus }) =>
         log.warn(
-          { evt: "job-completion-turn-duplicate", job: job.id, idempotencyKey, generation },
-          "queue already held this callback key while the job looked un-notified; " +
-            "legitimate only if a previous attempt queued and the stamp never persisted",
+          {
+            evt: "job-completion-turn-duplicate",
+            job: job.id,
+            idempotencyKey,
+            generation,
+            receiptStatus,
+          },
+          "queue already knew this callback key while the job looked un-notified; " +
+            "legitimate only if a previous attempt enqueued and the stamp never persisted",
         ),
     });
     if (result === "queued") {
@@ -1322,11 +1328,17 @@ async function deliverCancelledJobTurn(
       job,
       reason,
       deliver,
-      onDuplicate: ({ idempotencyKey, generation }) =>
+      onDuplicate: ({ idempotencyKey, generation, receiptStatus }) =>
         log.warn(
-          { evt: "job-cancellation-turn-duplicate", job: job.id, idempotencyKey, generation },
-          "queue already held this callback key while the job looked un-notified; " +
-            "legitimate only if a previous attempt queued and the stamp never persisted",
+          {
+            evt: "job-cancellation-turn-duplicate",
+            job: job.id,
+            idempotencyKey,
+            generation,
+            receiptStatus,
+          },
+          "queue already knew this callback key while the job looked un-notified; " +
+            "legitimate only if a previous attempt enqueued and the stamp never persisted",
         ),
     });
     if (result === "queued") {

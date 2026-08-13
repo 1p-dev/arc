@@ -40,22 +40,31 @@ function abandonReason(error: unknown): string {
   return detail.trim() || "target chat does not exist";
 }
 
-/** Reported when the durable queue says it has already seen this callback. */
+/** Reported when the durable queue had already seen this callback's key. */
 export type DuplicateCallbackInfo = {
   idempotencyKey: string;
   generation: number;
+  /** The receipt status the queue returned instead of "queued". */
+  receiptStatus: string;
 };
 
 /**
- * Observability seam for a `"duplicate"` receipt.
+ * Observability seam for a callback the queue had already seen.
  *
- * We only reach `deliver()` when the job has no notification stamp, so a
- * duplicate means the queue already holds this exact key while we believe the
- * callback is outstanding. With lifecycle-scoped keys that is legitimate but
- * rare -- a previous attempt queued and the process died before the stamp
- * persisted. It is also the ONLY signal that the key scoping has been bypassed
- * and a callback is being silently swallowed, which is what hid the 2026-08-13
- * data loss for three rounds of live testing. Cheap to log, so log it.
+ * We only reach `deliver()` when the job carries no notification stamp, so a
+ * fresh enqueue must come back `"queued"`. Anything else means the key was
+ * already known, and the gateway has TWO such paths that return different
+ * values (`session-input/store.ts`):
+ *
+ * - a retained receipt returns that receipt's ORIGINAL outcome verbatim, so a
+ *   previously delivered callback comes back as `"processed"`;
+ * - a still-pending queue row returns `"duplicate"`.
+ *
+ * The 2026-08-13 data loss took the first path: the second completion matched
+ * the 90 day receipt from the first and returned `"processed"`, which fell
+ * through as success. Watching only for `"duplicate"` would have missed it
+ * entirely, so this reports every non-`"queued"` status. `"dropped"` is handled
+ * as a retry before we get here.
  */
 export type DuplicateCallbackReporter = (info: DuplicateCallbackInfo) => void;
 
@@ -65,10 +74,11 @@ function reportDuplicate(
   job: Job,
   onDuplicate?: DuplicateCallbackReporter,
 ): void {
-  if (receiptStatus !== "duplicate") return;
+  if (receiptStatus === "queued") return;
   onDuplicate?.({
     idempotencyKey,
     generation: job.orchestrator?.notifyGeneration ?? 0,
+    receiptStatus,
   });
 }
 
