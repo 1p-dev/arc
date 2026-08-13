@@ -46,7 +46,12 @@ import {
   type ResolvedSkill,
 } from "../skill-resolution.js";
 import { readProjectSkillsConfig } from "../projects.js";
-import { readSkillNoteSources, type SkillNoteSources } from "../skill-notes.js";
+import {
+  limitSkillNoteForLoad,
+  readSkillNoteSources,
+  type LimitedSkillNote,
+  type SkillNoteSources,
+} from "../skill-notes.js";
 import { loadSkill } from "../skills-visibility.js";
 import { formatResolvedSkillSource } from "../skill-output.js";
 
@@ -158,17 +163,47 @@ function formatNotesSection(
 ): string {
   const scopeArg = scope === "project" ? "" : `, scope: "${scope}"`;
   const label = scope === "project" ? "project" : scope === "agent" ? "agent-workspace" : "shared";
-  const upkeep = ownerOnly
-    ? `_Only the owner may clean these ${label} notes; include any proposed cleanup in \`suggestion_record\`._`
-    : `_Clean only these ${label} notes with \`save_memory({ skill: "${name}"${scopeArg}, notes: "<full text to keep>" })\`; preserve unrelated entries._`;
-  return [
+  const limited = limitSkillNoteForLoad(content);
+  const warning = limited.truncated
+    ? `> ⚠️ Skill notes truncated for this load [skill=${name}; scope=${scope}; sourceBytes=${limited.sourceBytes}; loadedBytes=${limited.loadedBytes}; omittedBytes=${limited.omittedBytes}; limitBytes=${limited.limitBytes}]. Showing the newest UTF-8-safe prefix only; the stored NOTES.md was not changed. Do not use this excerpt as full replacement text because that would delete the omitted tail.`
+    : null;
+  const upkeep = limited.truncated
+    ? ownerOnly
+      ? `_This excerpt is incomplete. Only the owner may review or clean the complete ${label} notes; include any proposed correction in \`suggestion_record\`._`
+      : `_This excerpt is incomplete. Add a distinct lesson with \`save_memory({ skill: "${name}"${scopeArg}, lesson: "..." })\`; obtain and review the complete ${label} NOTES.md before any bulk replacement._`
+    : ownerOnly
+      ? `_Only the owner may clean these ${label} notes; include any proposed cleanup in \`suggestion_record\`._`
+      : `_Clean only these ${label} notes with \`save_memory({ skill: "${name}"${scopeArg}, notes: "<full text to keep>" })\`; preserve unrelated entries._`;
+  const lines = [
     `## ${heading}`,
     "",
-    content.trim(),
+  ];
+  if (warning) lines.push(warning, "");
+  lines.push(
+    limited.content.trim(),
     "",
     upkeep,
     "",
-  ].join("\n");
+  );
+  return lines.join("\n");
+}
+
+function formatPreviewNotesLimitWarnings(
+  name: string,
+  notes: SkillNoteSources | null,
+): string {
+  if (!notes) return "";
+  const sources: Array<["project" | "agent" | "shared", string | null]> = [
+    ["project", notes.project],
+    ["agent", notes.user],
+    ["shared", notes.shared],
+  ];
+  return sources.flatMap(([scope, content]) => {
+    if (!content) return [];
+    const limited: LimitedSkillNote = limitSkillNoteForLoad(content);
+    if (!limited.truncated) return [];
+    return [`> ⚠️ Attached skill notes exceed the full-load limit [skill=${name}; scope=${scope}; sourceBytes=${limited.sourceBytes}; limitBytes=${limited.limitBytes}]. Preview does not include note bodies; a full load will show a bounded excerpt.`];
+  }).join("\n");
 }
 
 function formatHit(
@@ -213,7 +248,9 @@ function formatPreview(
   const bodyLines = lines.slice(bodyStart).filter((l, i, arr) => l.trim() !== "" || (i > 0 && arr[i-1].trim() !== ""));
   const previewBody = bodyLines.slice(0, 12).join("\n");
   const truncatedMarker = bodyLines.length > 12 ? `\n\n_… preview truncated (${bodyLines.length - 12} more body lines; call skills_load without preview to see full). Skill is ${content.length.toLocaleString()} chars._` : "";
-  return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}\n${formatChangeGuidance(name, changeRoute, notes, true)}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
+  const notesLimitWarnings = formatPreviewNotesLimitWarnings(name, notes);
+  const notesLimitSection = notesLimitWarnings ? `\n\n${notesLimitWarnings}` : "";
+  return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}\n${formatChangeGuidance(name, changeRoute, notes, true)}${notesLimitSection}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
 }
 
 function collectNames(params: Record<string, unknown>): string[] {

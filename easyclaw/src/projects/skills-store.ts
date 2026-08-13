@@ -10,6 +10,7 @@ import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { isPathInside } from "../security/scan-paths.js";
 import { scanDirectoryWithSummary, type SkillScanSummary } from "../security/skill-scanner.js";
 import { emitProjectsChanged } from "./events.js";
+import { checkSkillNotesLimit, type SkillNotesLimitExceeded } from "./skill-notes-limit.js";
 
 export const PROJECT_SKILL_LIBRARIES = ["skills", "skill-data"] as const;
 export const PROJECT_SKILL_VISIBILITIES = ["force", "hint", "search", "routed"] as const;
@@ -66,19 +67,39 @@ export type ProjectSkillNoteAppendInput = ProjectSkillRef & {
   entry: string;
 };
 
-export type ProjectSkillNoteAppendResult = {
-  written: boolean;
-  reason?: "duplicate_lesson_recent";
-};
+export type ProjectSkillNoteAppendResult =
+  | { written: true }
+  | { written: false; reason: "duplicate_lesson_recent" }
+  | ({ written: false; reason: "skill_notes_limit_exceeded" } & SkillNotesLimitExceeded);
 
 export type ProjectSkillNotesReplaceInput = ProjectSkillRef & {
   content: string;
 };
 
-export type ProjectSkillNotesReplaceResult = {
-  written: boolean;
-  cleared: boolean;
-};
+export type ProjectSkillNotesReplaceResult =
+  | { written: true; cleared: boolean }
+  | ({
+      written: false;
+      cleared: false;
+      reason: "skill_notes_limit_exceeded";
+    } & SkillNotesLimitExceeded);
+
+export class ProjectSkillNotesLimitError extends Error implements SkillNotesLimitExceeded {
+  readonly code = "project_skill_notes_limit_exceeded";
+  readonly currentBytes: number;
+  readonly proposedBytes: number;
+  readonly limitBytes: number;
+
+  constructor(details: SkillNotesLimitExceeded) {
+    super(
+      `project_skill_notes_limit_exceeded: current=${details.currentBytes} proposed=${details.proposedBytes} limit=${details.limitBytes}`,
+    );
+    this.name = "ProjectSkillNotesLimitError";
+    this.currentBytes = details.currentBytes;
+    this.proposedBytes = details.proposedBytes;
+    this.limitBytes = details.limitBytes;
+  }
+}
 
 export type ProjectSkillTrashRecord = {
   trashId: string;
@@ -798,6 +819,30 @@ async function stageWriteInput(input: ProjectSkillWriteInput): Promise<{
   }
 }
 
+async function readRootSkillNotes(directoryPath: string): Promise<Buffer | null> {
+  return await fs
+    .readFile(path.join(directoryPath, "NOTES.md"))
+    .catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+}
+
+async function assertStagedSkillNotesLimit(
+  bundlePath: string,
+  currentBundlePath?: string,
+): Promise<void> {
+  const [currentContent, proposedContent] = await Promise.all([
+    currentBundlePath ? readRootSkillNotes(currentBundlePath) : Promise.resolve(null),
+    readRootSkillNotes(bundlePath),
+  ]);
+  if (!proposedContent) return;
+  const limitExceeded = checkSkillNotesLimit(currentContent, proposedContent, {
+    allowOversizedShrink: currentBundlePath !== undefined,
+  });
+  if (limitExceeded) throw new ProjectSkillNotesLimitError(limitExceeded);
+}
+
 async function refExists(ref: ProjectSkillRef): Promise<boolean> {
   return (await lstatOrNull(resolveProjectSkillDirectory(ref))) !== null;
 }
@@ -889,6 +934,7 @@ export async function createProjectSkill(
     const staged = await stageWriteInput({ ...ref, files: inputValue.files });
     let committed = false;
     try {
+      await assertStagedSkillNotesLimit(staged.bundlePath);
       await commitStagedBundle(staged.bundlePath, ref, false);
       committed = true;
       const metadata = await getProjectSkill(ref);
@@ -924,6 +970,7 @@ export async function updateProjectSkill(
     const staged = await stageWriteInput({ ...ref, files: inputValue.files });
     let rollbackPath: string | null = null;
     try {
+      await assertStagedSkillNotesLimit(staged.bundlePath, resolveProjectSkillDirectory(ref));
       rollbackPath = await commitStagedBundle(staged.bundlePath, ref, true);
       const metadata = await getProjectSkill(ref);
       if (!metadata) throw new Error("project_skill_update_failed");
@@ -965,15 +1012,25 @@ export async function appendProjectSkillNote(
     let rollbackPath: string | null = null;
     try {
       const notesPath = path.join(staged.bundlePath, "NOTES.md");
-      const existing = await fs.readFile(notesPath, "utf8").catch((error: NodeJS.ErrnoException) => {
+      const existingContent = await fs.readFile(notesPath).catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return null;
         throw error;
       });
+      const existing = existingContent?.toString("utf8") ?? null;
       if (isDuplicateProjectSkillLesson(entry, existing)) {
         return { written: false, reason: "duplicate_lesson_recent" };
       }
       const body = (existing ?? "").trimStart();
-      await writeTextAtomic(notesPath, body ? `${entry}\n${body}` : `${entry}\n`, {
+      const proposedContent = body ? `${entry}\n${body}` : `${entry}\n`;
+      const limitExceeded = checkSkillNotesLimit(existingContent, proposedContent);
+      if (limitExceeded) {
+        return {
+          written: false,
+          reason: "skill_notes_limit_exceeded",
+          ...limitExceeded,
+        };
+      }
+      await writeTextAtomic(notesPath, proposedContent, {
         mode: 0o600,
       });
       const inspection = await inspectProjectSkillBundle(staged.bundlePath);
@@ -1012,16 +1069,32 @@ export async function replaceProjectSkillNotes(
   return await withMutation(async () => {
     const ref = normalizeProjectSkillRef(inputValue);
     const content = typeof inputValue.content === "string" ? inputValue.content : "";
-    if (content.length > 32_768 || content.includes("\0")) {
+    if (content.includes("\0")) {
       throw new Error("invalid_project_skill_notes_content");
     }
     const staged = await stageExistingBundle(ref, "note");
     let rollbackPath: string | null = null;
     try {
       const notesPath = path.join(staged.bundlePath, "NOTES.md");
+      const currentContent = await fs.readFile(notesPath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
       const text = content.trim();
+      const proposedContent = text ? `${text}\n` : "";
+      const limitExceeded = checkSkillNotesLimit(currentContent, proposedContent, {
+        allowOversizedShrink: true,
+      });
+      if (limitExceeded) {
+        return {
+          written: false,
+          cleared: false,
+          reason: "skill_notes_limit_exceeded",
+          ...limitExceeded,
+        };
+      }
       if (text) {
-        await writeTextAtomic(notesPath, `${text}\n`, { mode: 0o600 });
+        await writeTextAtomic(notesPath, proposedContent, { mode: 0o600 });
       } else {
         await fs.rm(notesPath, { force: true });
       }

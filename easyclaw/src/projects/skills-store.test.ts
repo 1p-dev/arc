@@ -5,8 +5,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { onProjectsChanged } from "./events.js";
+import { SKILL_NOTES_MAX_BYTES } from "./skill-notes-limit.js";
 import {
   PROJECT_SKILL_BUNDLE_LIMITS,
+  ProjectSkillNotesLimitError,
   appendProjectSkillNote,
   copyProjectSkill,
   createProjectSkill,
@@ -203,6 +205,65 @@ describe("project skill store", () => {
     expect(await getProjectSkill(ref)).toMatchObject({ visibility: "search" });
   });
 
+  it("guards root NOTES.md in managed bundle creates and updates", async () => {
+    const project = createProject({ name: "Managed notes limit" });
+    const createRef = { projectId: project.id, library: "skills", name: "create-notes" } as const;
+    const createContent = "é".repeat(SKILL_NOTES_MAX_BYTES / 2 + 1);
+
+    const createError = await createProjectSkill(
+      writeInput(createRef, skillMarkdown(createRef.name), [
+        { filePath: "NOTES.md", content: createContent },
+      ]),
+    ).catch((error: unknown) => error);
+    expect(createError).toBeInstanceOf(ProjectSkillNotesLimitError);
+    expect(createError).toMatchObject({
+      code: "project_skill_notes_limit_exceeded",
+      currentBytes: 0,
+      proposedBytes: Buffer.byteLength(createContent, "utf8"),
+      limitBytes: SKILL_NOTES_MAX_BYTES,
+    });
+    expect(await getProjectSkill(createRef)).toBeNull();
+
+    const updateRef = { projectId: project.id, library: "skills", name: "update-notes" } as const;
+    await createProjectSkill(
+      writeInput(updateRef, skillMarkdown(updateRef.name, "original"), [
+        { filePath: "NOTES.md", content: "n".repeat(SKILL_NOTES_MAX_BYTES) },
+      ]),
+    );
+    const notesPath = path.join(resolveProjectSkillDirectory(updateRef), "NOTES.md");
+    const exactBoundary = await readFile(notesPath);
+
+    const overflowContent = "n".repeat(SKILL_NOTES_MAX_BYTES + 1);
+    const updateError = await updateProjectSkill(
+      writeInput(updateRef, skillMarkdown(updateRef.name, "replacement"), [
+        { filePath: "NOTES.md", content: overflowContent },
+      ]),
+    ).catch((error: unknown) => error);
+    expect(updateError).toBeInstanceOf(ProjectSkillNotesLimitError);
+    expect(updateError).toMatchObject({
+      code: "project_skill_notes_limit_exceeded",
+      currentBytes: SKILL_NOTES_MAX_BYTES,
+      proposedBytes: SKILL_NOTES_MAX_BYTES + 1,
+      limitBytes: SKILL_NOTES_MAX_BYTES,
+    });
+    expect(await readFile(notesPath)).toEqual(exactBoundary);
+    expect(
+      (await readProjectSkillFile({ ...updateRef, filePath: "SKILL.md" })).toString("utf8"),
+    ).toContain("original");
+
+    const legacyContent = "l".repeat(SKILL_NOTES_MAX_BYTES + 500);
+    await writeFile(notesPath, legacyContent);
+    const smallerLegacyContent = "s".repeat(SKILL_NOTES_MAX_BYTES + 100);
+    await expect(
+      updateProjectSkill(
+        writeInput(updateRef, skillMarkdown(updateRef.name, "legacy shrink"), [
+          { filePath: "NOTES.md", content: smallerLegacyContent },
+        ]),
+      ),
+    ).resolves.toMatchObject(updateRef);
+    expect(await readFile(notesPath, "utf8")).toBe(smallerLegacyContent);
+  });
+
   it("keeps the previous bundle when a staged update fails and serializes concurrent writes", async () => {
     const project = createProject({ name: "Atomic" });
     const ref = { projectId: project.id, library: "skills", name: "atomic-skill" } as const;
@@ -269,6 +330,64 @@ describe("project skill store", () => {
     expect(actions).toEqual(["create", "note"]);
   });
 
+  it("accepts an exact-boundary append, deduplicates before checking size, and preserves rejected notes", async () => {
+    const project = createProject({ name: "Notes append limit" });
+    const ref = { projectId: project.id, library: "skills", name: "append-limit" } as const;
+    const entry = "- Exact boundary lesson uses stable unique words.";
+    const prefixBytes = Buffer.byteLength(`${entry}\n`, "utf8");
+    const existing = "x".repeat(SKILL_NOTES_MAX_BYTES - prefixBytes - 1);
+    await createProjectSkill(writeInput(ref));
+    await replaceProjectSkillNotes({ ...ref, content: existing });
+
+    await expect(appendProjectSkillNote({ ...ref, entry })).resolves.toEqual({ written: true });
+    const notesPath = path.join(resolveProjectSkillDirectory(ref), "NOTES.md");
+    const exactBoundary = await readFile(notesPath);
+    expect(exactBoundary.byteLength).toBe(SKILL_NOTES_MAX_BYTES);
+
+    await expect(appendProjectSkillNote({ ...ref, entry })).resolves.toEqual({
+      written: false,
+      reason: "duplicate_lesson_recent",
+    });
+
+    const overflowEntry = "- A different overflow lesson has unrelated terms.";
+    const proposed = `${overflowEntry}\n${exactBoundary.toString("utf8")}`;
+    await expect(appendProjectSkillNote({ ...ref, entry: overflowEntry })).resolves.toEqual({
+      written: false,
+      reason: "skill_notes_limit_exceeded",
+      currentBytes: SKILL_NOTES_MAX_BYTES,
+      proposedBytes: Buffer.byteLength(proposed, "utf8"),
+      limitBytes: SKILL_NOTES_MAX_BYTES,
+    });
+    expect(await readFile(notesPath)).toEqual(exactBoundary);
+  });
+
+  it("measures replacement limits in persisted UTF-8 bytes including the final newline", async () => {
+    const project = createProject({ name: "Notes UTF-8 limit" });
+    const ref = { projectId: project.id, library: "skills", name: "unicode-limit" } as const;
+    const exactContent = `${"é".repeat(2_047)}a`;
+    await createProjectSkill(writeInput(ref));
+
+    await expect(replaceProjectSkillNotes({ ...ref, content: exactContent })).resolves.toEqual({
+      written: true,
+      cleared: false,
+    });
+    const notesPath = path.join(resolveProjectSkillDirectory(ref), "NOTES.md");
+    const exactBoundary = await readFile(notesPath);
+    expect(exactBoundary.byteLength).toBe(SKILL_NOTES_MAX_BYTES);
+    expect(exactBoundary.toString("utf8")).toBe(`${exactContent}\n`);
+
+    const overflowContent = "é".repeat(2_048);
+    await expect(replaceProjectSkillNotes({ ...ref, content: overflowContent })).resolves.toEqual({
+      written: false,
+      cleared: false,
+      reason: "skill_notes_limit_exceeded",
+      currentBytes: SKILL_NOTES_MAX_BYTES,
+      proposedBytes: SKILL_NOTES_MAX_BYTES + 1,
+      limitBytes: SKILL_NOTES_MAX_BYTES,
+    });
+    expect(await readFile(notesPath)).toEqual(exactBoundary);
+  });
+
   it("replaces and clears project notes wholesale through the audited lifecycle", async () => {
     const project = createProject({ name: "Notes replace" });
     const ref = { projectId: project.id, library: "skills", name: "replace-skill" } as const;
@@ -285,15 +404,62 @@ describe("project skill store", () => {
     expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8"))
       .toBe("- Jul 31st 2026 [workflow] The only entry kept.\n");
 
+    await expect(replaceProjectSkillNotes({ ...ref, content: "invalid\0content" }))
+      .rejects.toThrow("invalid_project_skill_notes_content");
+    expect((await readProjectSkillFile({ ...ref, filePath: "NOTES.md" })).toString("utf8"))
+      .toBe("- Jul 31st 2026 [workflow] The only entry kept.\n");
+
     await expect(replaceProjectSkillNotes({ ...ref, content: "" }))
       .resolves.toEqual({ written: true, cleared: true });
     const notesPath = path.join(resolveProjectSkillDirectory(ref), "NOTES.md");
     await expect(readFile(notesPath, "utf8")).rejects.toThrow();
+  });
 
-    await expect(replaceProjectSkillNotes({
-      ...ref,
-      content: `- ${"x".repeat(40_000)}`,
-    })).rejects.toThrow("invalid_project_skill_notes_content");
+  it("allows legacy oversized notes to shrink or clear while rejecting appends and growth", async () => {
+    const project = createProject({ name: "Legacy notes limit" });
+    const ref = { projectId: project.id, library: "skills", name: "legacy-limit" } as const;
+    await createProjectSkill(writeInput(ref));
+    const notesPath = path.join(resolveProjectSkillDirectory(ref), "NOTES.md");
+    const legacyContent = `  \n\t\n- ${"x".repeat(SKILL_NOTES_MAX_BYTES + 900)}\n`;
+    await writeFile(notesPath, legacyContent);
+    const original = await readFile(notesPath);
+
+    const appendEntry = "- A new lesson cannot grow legacy oversized notes.";
+    await expect(appendProjectSkillNote({ ...ref, entry: appendEntry })).resolves.toEqual({
+      written: false,
+      reason: "skill_notes_limit_exceeded",
+      currentBytes: original.byteLength,
+      proposedBytes: Buffer.byteLength(`${appendEntry}\n${legacyContent.trimStart()}`, "utf8"),
+      limitBytes: SKILL_NOTES_MAX_BYTES,
+    });
+    expect(await readFile(notesPath)).toEqual(original);
+
+    const smallerContent = `- ${"y".repeat(SKILL_NOTES_MAX_BYTES + 100)}`;
+    await expect(replaceProjectSkillNotes({ ...ref, content: smallerContent })).resolves.toEqual({
+      written: true,
+      cleared: false,
+    });
+    const smaller = await readFile(notesPath);
+    expect(smaller.toString("utf8")).toBe(`${smallerContent}\n`);
+    expect(smaller.byteLength).toBeGreaterThan(SKILL_NOTES_MAX_BYTES);
+    expect(smaller.byteLength).toBeLessThan(original.byteLength);
+
+    const growthContent = `- ${"z".repeat(SKILL_NOTES_MAX_BYTES + 200)}`;
+    await expect(replaceProjectSkillNotes({ ...ref, content: growthContent })).resolves.toEqual({
+      written: false,
+      cleared: false,
+      reason: "skill_notes_limit_exceeded",
+      currentBytes: smaller.byteLength,
+      proposedBytes: Buffer.byteLength(`${growthContent}\n`, "utf8"),
+      limitBytes: SKILL_NOTES_MAX_BYTES,
+    });
+    expect(await readFile(notesPath)).toEqual(smaller);
+
+    await expect(replaceProjectSkillNotes({ ...ref, content: "" })).resolves.toEqual({
+      written: true,
+      cleared: true,
+    });
+    await expect(readFile(notesPath)).rejects.toThrow();
   });
 
   it("validates and persists disjoint force/hint visibility only for searchable skills", async () => {

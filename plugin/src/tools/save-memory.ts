@@ -74,6 +74,31 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
+type SkillNotesLimitResult = {
+  written: false;
+  reason: "skill_notes_limit_exceeded";
+  path?: string;
+  currentBytes: number;
+  proposedBytes: number;
+  limitBytes: number;
+};
+
+function isSkillNotesLimitResult(value: unknown): value is SkillNotesLimitResult {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<SkillNotesLimitResult>;
+  return candidate.written === false &&
+    candidate.reason === "skill_notes_limit_exceeded" &&
+    typeof candidate.currentBytes === "number" &&
+    typeof candidate.proposedBytes === "number" &&
+    typeof candidate.limitBytes === "number";
+}
+
+function skillNotesResultPath(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const candidate = value as { path?: unknown };
+  return typeof candidate.path === "string" ? candidate.path : undefined;
+}
+
 type MemoryWorkspaceTarget = {
   workspaceId: string;
   basePath?: string;
@@ -353,7 +378,7 @@ export function createSaveMemoryTool(
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Save a learning. Call this directly when a save trigger fires; no memory search or memory skill load is required first. Two destinations:\n" +
+      "Save a learning. Call this directly when a save trigger fires; no memory search or memory skill load is required first. Skill notes hold only a concise reusable rule that changes future use of the skill; job facts, outputs, paths, IDs, dates and status stay in the task or session record, and durable user or project facts belong in a Memory Space. Each NOTES.md is capped at 4 KiB persisted UTF-8; consolidate rather than splitting material across notes, scopes or skills. Two destinations:\n" +
       "- `{ skill, lesson }`: appends one future-facing correction or addition to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope. The response includes the file's current text so you can spot stale or duplicated entries.\n" +
       "- `{ skill, notes }`: bulk edit — replaces that skill's NOTES.md for the resolved scope with exactly this text. Send the entries to keep (edited as needed); anything omitted is deleted, and an empty string clears the file.\n" +
       "- `{ target_slug }`: returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +
@@ -375,7 +400,7 @@ export function createSaveMemoryTool(
         lesson: {
           type: "string",
           description:
-            "One clear, future-facing correction or addition that could belong in the skill body. Distil incidents into reusable guidance. Usage history stays in the task or session record; independently durable user or project facts use a Memory Space. Required for the skill-notes route (`skill` + `lesson`). Max 1200 chars. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
+            "One clear, future-facing correction or addition that could belong in the skill body. Distil incidents into reusable guidance. Usage history stays in the task or session record; independently durable user or project facts use a Memory Space. Required for the skill-notes route (`skill` + `lesson`). Max 1200 chars, and the resulting NOTES.md must fit the 4 KiB persisted UTF-8 file limit. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
         },
         kind: {
           type: "string",
@@ -385,7 +410,7 @@ export function createSaveMemoryTool(
         notes: {
           type: "string",
           description:
-            "Skill notes only, with `skill`. Bulk edit: replaces the skill's NOTES.md for the resolved scope with exactly this text. Start from the `current_notes` a previous save returned, keep the entries that are still true (edit or merge freely), drop the rest. An empty string clears the file. Mutually exclusive with `lesson`.",
+            "Skill notes only, with `skill`. Bulk edit: replaces the skill's NOTES.md for the resolved scope with exactly this text. Start from the complete `current_notes` a previous save returned, keep only concise reusable rules that are still true, and merge or drop the rest. The replacement plus its stored final newline must fit the 4 KiB persisted UTF-8 file limit. An empty string clears the file. Mutually exclusive with `lesson`.",
         },
         scope: {
           type: "string",
@@ -463,7 +488,7 @@ export function createSaveMemoryTool(
               return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
             }
           } else if (notesEdit.length > 32_000 || notesEdit.includes("\0")) {
-            return err("invalid_notes", "notes replacement too large (max 32000 chars) or contains a NUL byte. Trim the text and retry.");
+            return err("invalid_notes", "notes replacement is above the 32000-character request ceiling or contains a NUL byte. Distil it to the 4 KiB persisted NOTES.md limit and retry.");
           }
           if (scopeRaw && !["shared", "agent", "project"].includes(scopeRaw)) {
             return err("invalid_scope", `scope must be "shared", "agent" or "project" (got "${scopeRaw}").`);
@@ -530,10 +555,28 @@ export function createSaveMemoryTool(
             return reveal;
           };
           const bulkEditHint =
-            `To clean up, call save_memory({ skill: "${skillName}", notes: "<full replacement text>" }) — it rewrites the ${scope} NOTES.md with exactly that text (edit or drop entries freely; an empty string clears the file).`;
+            `To clean up, call save_memory({ skill: "${skillName}", notes: "<full distilled text>" }) — it rewrites the ${scope} NOTES.md with exactly that text. Keep the persisted result at or below 4,096 UTF-8 bytes; an empty string clears the file.`;
+          const limitError = async (
+            result: SkillNotesLimitResult,
+            target: "skill_notes" | "skill_notes_edit",
+          ) => ({
+            status: "error",
+            error: "skill_notes_limit_exceeded",
+            saved: false,
+            target,
+            skill: skillName,
+            scope,
+            ...(result.path ? { path: result.path } : {}),
+            current_bytes: result.currentBytes,
+            proposed_bytes: result.proposedBytes,
+            limit_bytes: result.limitBytes,
+            current_notes: await revealNotes(),
+            message:
+              `Not saved: the proposed ${scope} NOTES.md would use ${result.proposedBytes.toLocaleString()} persisted UTF-8 bytes; the limit is ${result.limitBytes.toLocaleString()} bytes (current file: ${result.currentBytes.toLocaleString()} bytes). Existing notes are unchanged. Distil the complete notes and replace this same file with save_memory({ skill: "${skillName}", notes: "<full distilled text>" }). Do not spill them into another scope or skill. If current_notes is marked truncated, obtain the complete NOTES.md before replacing it.`,
+          });
 
           if (notesEdit !== undefined) {
-            const editResult: { cleared: boolean; path?: string } = scope === "project"
+            const editResult = scope === "project"
               ? await replaceProjectSkillNotes({
                   projectId: resolved.projectId!,
                   library: resolved.projectLibrary!,
@@ -542,13 +585,18 @@ export function createSaveMemoryTool(
                 })
               : await replaceSkillNotes(destDir, notesEdit);
             if (sessionKey) clearFailures(sessionKey);
+            if (isSkillNotesLimitResult(editResult)) {
+              console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${editResult.reason} current_bytes=${editResult.currentBytes} proposed_bytes=${editResult.proposedBytes}`);
+              return await limitError(editResult, "skill_notes_edit");
+            }
+            const editPath = skillNotesResultPath(editResult);
             console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} notes_replaced cleared=${editResult.cleared}`);
             return {
               saved: true,
               target: "skill_notes_edit",
               skill: skillName,
               scope,
-              ...(editResult.path ? { path: editResult.path } : {}),
+              ...(editPath ? { path: editPath } : {}),
               cleared: editResult.cleared,
               current_notes: await revealNotes(),
               message: editResult.cleared
@@ -558,7 +606,7 @@ export function createSaveMemoryTool(
           }
 
           const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
-          const result: { written: boolean; reason?: string; path?: string } = scope === "project"
+          const result = scope === "project"
             ? await appendProjectSkillNote({
                 projectId: resolved.projectId!,
                 library: resolved.projectLibrary!,
@@ -575,14 +623,18 @@ export function createSaveMemoryTool(
                 ]);
               })();
           if (sessionKey) clearFailures(sessionKey);
+          const resultPath = skillNotesResultPath(result);
           if (!result.written) {
             console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${result.reason}`);
+            if (isSkillNotesLimitResult(result)) {
+              return await limitError(result, "skill_notes");
+            }
             return {
               saved: false,
               target: "skill_notes",
               skill: skillName,
               scope,
-              ...(result.path ? { path: result.path } : {}),
+              ...(resultPath ? { path: resultPath } : {}),
               entry: skillEntry,
               current_notes: await revealNotes(),
               message: `Skipped: a near-identical lesson is already in ${skillName}'s applicable notes (see current_notes). If you meant to record a distinct lesson, phrase it differently (dedup compares lesson tokens, not exact strings). ${bulkEditHint}`,
@@ -594,7 +646,7 @@ export function createSaveMemoryTool(
             target: "skill_notes",
             skill: skillName,
             scope,
-            ...(result.path ? { path: result.path } : {}),
+            ...(resultPath ? { path: resultPath } : {}),
             entry: skillEntry,
             current_notes: await revealNotes(),
             message: `Saved to ${skillName}/NOTES.md in ${scopeLabel}. Future skills_load calls for '${skillName}' will surface this lesson under the skill-notes sections. Review current_notes for entries that are now stale, wrong or duplicated. ${bulkEditHint}`,

@@ -236,12 +236,9 @@ If you cannot proceed, choose the most specific path:
   you have plus a note about what remains. The coordinator decides
   whether to spawn a follow-up.
 
-## After `task_complete`: save what you learned
+## Saving task learnings
 
-If you hit something the next worker would waste time on -- a tool quirk, a
-workaround, an environment detail, a wrong skill instruction -- save it right
-after you close. You already know how; saving is part of your base operating
-loop, so call `save_memory` directly before the session ends.
+Ordinary job closure is not a save trigger. Save only a concise reusable rule when the task exposed a genuine correction, constraint, edge case, workaround or better method; the job record owns its facts, outputs, paths, IDs, dates and status.
 
 ## Router skills
 

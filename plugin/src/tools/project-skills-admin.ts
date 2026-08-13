@@ -99,7 +99,7 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
               encoding: { type: "string", enum: ["utf8", "base64"] },
             },
           },
-          description: "Complete replacement bundle for create/update. Must include SKILL.md.",
+          description: "Complete replacement bundle for create/update. Must include SKILL.md. A root NOTES.md holds only concise reusable guidance and is capped at 4 KiB persisted UTF-8; keep job facts and history in the task/session record.",
         },
         visibility: { type: "string", enum: ["force", "hint", "search", "routed"] },
         destination_project: { type: "string" },

@@ -93,10 +93,18 @@ export {
 } from "../projects/memory-connections.js";
 export { onProjectsChanged, type ProjectsChangedEvent } from "../projects/events.js";
 export {
+  SKILL_NOTES_MAX_BYTES,
+  checkSkillNotesLimit,
+  type CheckSkillNotesLimitOptions,
+  type SkillNotesContent,
+  type SkillNotesLimitExceeded,
+} from "../projects/skill-notes-limit.js";
+export {
   PROJECT_SKILL_BUNDLE_LIMITS,
   PROJECT_SKILL_LIBRARIES,
   PROJECT_SKILL_VISIBILITIES,
   PROJECT_SKILLS_CONFIG_VERSION,
+  ProjectSkillNotesLimitError,
   assertProjectSkillName,
   assertProjectSkillRootEmpty,
   appendProjectSkillNote,

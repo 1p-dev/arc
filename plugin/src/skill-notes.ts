@@ -28,6 +28,13 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
+import { StringDecoder } from "node:string_decoder";
+import {
+  SKILL_NOTES_MAX_BYTES,
+  checkSkillNotesLimit,
+  type SkillNotesLimitExceeded,
+} from "openclaw/plugin-sdk/projects";
+import { writeFileAtomic } from "./atomic-write.js";
 import { getCustomSkillsDir, statePath } from "./openclaw-paths.js";
 
 /** Notes read from the applicable homes. A project body is exclusive. */
@@ -39,6 +46,58 @@ export interface SkillNoteSources {
   /** Notes from the instance-shared custom-skills folder. */
   shared: string | null;
 }
+
+export interface LimitedSkillNote {
+  content: string;
+  truncated: boolean;
+  sourceBytes: number;
+  loadedBytes: number;
+  omittedBytes: number;
+  limitBytes: number;
+}
+
+/**
+ * Bound one NOTES.md source at the model-output boundary without changing the
+ * stored file. Skill notes are newest-first, so the prefix retains the most
+ * recent guidance. StringDecoder withholds an incomplete trailing UTF-8 code
+ * point instead of inserting a replacement character.
+ */
+export function limitSkillNoteForLoad(
+  content: string,
+  limitBytes = SKILL_NOTES_MAX_BYTES,
+): LimitedSkillNote {
+  const source = Buffer.from(content, "utf8");
+  if (source.byteLength <= limitBytes) {
+    return {
+      content,
+      truncated: false,
+      sourceBytes: source.byteLength,
+      loadedBytes: source.byteLength,
+      omittedBytes: 0,
+      limitBytes,
+    };
+  }
+  const decoder = new StringDecoder("utf8");
+  const limited = decoder.write(source.subarray(0, limitBytes));
+  const loadedBytes = Buffer.byteLength(limited, "utf8");
+  return {
+    content: limited,
+    truncated: true,
+    sourceBytes: source.byteLength,
+    loadedBytes,
+    omittedBytes: source.byteLength - loadedBytes,
+    limitBytes,
+  };
+}
+
+export type SkillNoteWriteResult =
+  | { written: true; path: string }
+  | { written: false; reason: "duplicate_lesson_recent"; path: string }
+  | ({ written: false; reason: "skill_notes_limit_exceeded"; path: string } & SkillNotesLimitExceeded);
+
+export type SkillNotesReplaceResult =
+  | { written: true; path: string; cleared: boolean }
+  | ({ written: false; reason: "skill_notes_limit_exceeded"; path: string; cleared: false } & SkillNotesLimitExceeded);
 
 async function readIfExists(p: string): Promise<string | null> {
   try {
@@ -174,17 +233,25 @@ export async function appendSkillNote(
   dir: string,
   entry: string,
   dedupAgainst: Array<string | null> = [],
-): Promise<{ written: boolean; reason?: string; path: string }> {
+): Promise<SkillNoteWriteResult> {
   const notesPath = path.join(dir, "NOTES.md");
   return withFileLock(notesPath, async () => {
     const existing = await readIfExists(notesPath);
     if (isDuplicateLesson(entry, [existing, ...dedupAgainst])) {
       return { written: false, reason: "duplicate_lesson_recent", path: notesPath };
     }
-    await fs.mkdir(dir, { recursive: true });
     const body = (existing ?? "").trimStart();
     const next = body ? `${entry}\n${body}` : `${entry}\n`;
-    await fs.writeFile(notesPath, next, "utf-8");
+    const limit = checkSkillNotesLimit(existing ?? "", next);
+    if (limit) {
+      return {
+        written: false,
+        reason: "skill_notes_limit_exceeded",
+        path: notesPath,
+        ...limit,
+      };
+    }
+    await writeFileAtomic(notesPath, next);
     return { written: true, path: notesPath };
   });
 }
@@ -200,17 +267,30 @@ export async function appendSkillNote(
 export async function replaceSkillNotes(
   dir: string,
   content: string,
-): Promise<{ path: string; cleared: boolean }> {
+): Promise<SkillNotesReplaceResult> {
   const notesPath = path.join(dir, "NOTES.md");
   return withFileLock(notesPath, async () => {
+    const existing = await readIfExists(notesPath);
     const text = content.trim();
     if (!text) {
       await fs.rm(notesPath, { force: true });
-      return { path: notesPath, cleared: true };
+      return { written: true, path: notesPath, cleared: true };
     }
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(notesPath, `${text}\n`, "utf-8");
-    return { path: notesPath, cleared: false };
+    const next = `${text}\n`;
+    const limit = checkSkillNotesLimit(existing ?? "", next, {
+      allowOversizedShrink: true,
+    });
+    if (limit) {
+      return {
+        written: false,
+        reason: "skill_notes_limit_exceeded",
+        path: notesPath,
+        cleared: false,
+        ...limit,
+      };
+    }
+    await writeFileAtomic(notesPath, next);
+    return { written: true, path: notesPath, cleared: false };
   });
 }
 

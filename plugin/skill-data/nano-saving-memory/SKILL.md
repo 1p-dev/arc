@@ -12,7 +12,9 @@ disable-model-invocation: true
 
 When `nano-loop` says to save, continue the current work without starting a discovery detour:
 
-Use the skill route only for future-facing guidance that could belong in the skill body: a reusable correction, missing step, constraint, edge case, workaround or better method. Distil an incident into the rule a capable agent needs next time. Usage history, including who used the skill, what they did or produced, dates and status, stays in the task or session record. Independently durable user or project facts go to the relevant Memory Space.
+Use the skill route only for concise, future-facing guidance that could belong in the skill body: a reusable correction, missing step, constraint, edge case, workaround or better method. Distil an incident into the rule a capable agent needs next time. Job facts, outputs, paths, IDs, dates and status stay in the task or session record. Independently durable user or project facts go to the relevant Memory Space.
+
+Each `NOTES.md` has a hard 4 KiB persisted UTF-8 limit. If `save_memory` rejects a skill-note write at that limit, consolidate the returned current notes and replace that same file with a shorter set through the `notes` form; do not spill the material into another note scope or skill.
 
 - If the learning changes a skill already loaded in this conversation, follow the `Saving changes:` line directly under that skill's `Source:` line. If it says to edit the skill, that edit is the complete save; do not also create a note. If it says to write notes, call the shown `save_memory` form.
 - If you already know the exact name of an existing skill but it is not loaded or its route is uncertain, use `save_memory({ skill: "<name>", lesson: "..." })` rather than searching merely to classify it. Never invent or infer a skill name.
