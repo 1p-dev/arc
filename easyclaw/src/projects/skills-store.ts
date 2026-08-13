@@ -325,7 +325,11 @@ async function assertRelativePathHasNoLinks(rootPath: string, relativePath: stri
   for (const segment of relativePath.split(path.sep)) {
     currentPath = path.join(currentPath, segment);
     const stat = await fs.lstat(currentPath);
-    if (stat.isSymbolicLink() || stat.nlink > 1) {
+    // Only a regular file with extra links is suspect. A directory's link count
+    // counts itself plus every child directory, so it is at or above two on any
+    // POSIX filesystem -- testing it here rejected every path with a directory
+    // segment on ext4, while POSIX forbids hard links to directories anyway.
+    if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1)) {
       throw new Error("project_skill_links_not_allowed");
     }
   }
