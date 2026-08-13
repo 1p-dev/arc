@@ -135,10 +135,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
           backgroundSize: '32px 32px',
         }} />
         <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <LoginLogo
-            className="h-[35px] mt-3"
-            fallbackClassName="h-[35px] -ml-[3px] mt-3"
-          />
+          <LoginLogo className="h-[35px] mt-3" />
 
           <div className="space-y-6 max-w-sm">
             <h2 className="text-3xl font-bold leading-tight tracking-tight">
@@ -157,13 +154,9 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
       {/* Right form panel — light split-panel on lg+, full dark slate on mobile */}
       <div className="flex-1 flex flex-col">
-        {/* Mobile logo — tenant marks sit on the brand surface as-is; the
-            login-only Easy fallback blends into the same slate surface. */}
+        {/* Mobile logo — the same white mark on the same slate surface. */}
         <div className="lg:hidden flex justify-center pt-12 pb-2">
-          <LoginLogo
-            className="h-7"
-            fallbackClassName="h-7"
-          />
+          <LoginLogo className="h-7" />
         </div>
 
         <div className="flex-1 flex items-center justify-center px-6 pb-10 sm:px-12 lg:p-12">
