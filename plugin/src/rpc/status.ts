@@ -38,7 +38,9 @@ function isDevUpdatePreviewEnabled(): boolean {
  *   - onboarding.kickoff — idempotently start or recover the fixed onboarding
  *     chat through a durable typed system-entry turn
  *   - update.status — read update-db.json off disk so the UI can render a
- *     blocking modal. Never mutates.
+ *     blocking modal. The only write it can make is minting this release's
+ *     canonical walkthrough session on first use; that is idempotent and the
+ *     gate check itself never re-runs here.
  *   - update.clear — explicit operator exit from the reduced update site.
  *     Records a deferred terminal outcome before releasing the gate.
  *   - update.skip — durable UI deferral. Prepends the continuation reminder
@@ -100,10 +102,11 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
     }
   });
 
-  // --- Update gate status (read-only; never re-runs the gate check) ---
-  // The boot-time drop happens exactly once per gateway process. This RPC
-  // just reads UPDATE.md + update-db.json off disk so the UI can render a
-  // blocking modal without triggering any mutation.
+  // --- Update gate status (never re-runs the gate check) ---
+  // The boot-time drop happens exactly once per gateway process. This RPC just
+  // reads update-db.json off disk so the UI can render a blocking modal; the
+  // sole mutation it can make is minting the canonical walkthrough session for
+  // a pending release, once.
   api.registerGatewayMethod("update.status", async ({ respond }: any) => {
     try {
       const preview = devPreview();
@@ -116,6 +119,9 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
           clearedOutcome: preview.pending ? null : "operator-deferred",
           disabledReason: null,
           pendingVersions: [preview.toVersion],
+          // The preview never mounts a real chat, so it has no canonical
+          // walkthrough session to hand the UI.
+          walkthroughSessionKey: null,
           inProgress: null,
           devPreview: true,
         });

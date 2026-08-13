@@ -31,6 +31,12 @@ vi.mock("@/components/settings/ProvidersSection", () => ({
   },
 }));
 
+/** The canonical walkthrough session the gateway records for 1.1.0. */
+const CANONICAL_SESSION_KEY = "agent:main:aa:11111111-2222-4333-8444-555555555555";
+
+const WALKTHROUGH_MESSAGE = "The platform has been updated -- please walk me through the release notes.";
+const TAKEOVER_MESSAGE = "The update walkthrough in my other window isn't finishing -- please take over and run the update here.";
+
 function pendingStatus() {
   return {
     ok: true,
@@ -40,9 +46,20 @@ function pendingStatus() {
       currentVersion: "1.1.0",
       clearedReason: null,
       disabledReason: null,
+      walkthroughSessionKey: CANONICAL_SESSION_KEY,
       inProgress: null,
     },
   };
+}
+
+/** A gateway whose session lookups report the walkthrough chat as not yet
+ *  created, i.e. a first visit rather than a reload. */
+function gatewayWith(handler: (method: string, params?: Record<string, unknown>) => unknown) {
+  const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "session_index.get") return { ok: true, payload: { session: null } };
+    return handler(method, params);
+  });
+  return { gateway: { request, status: "connected" } as never, request };
 }
 
 function deferred<T>() {
@@ -68,7 +85,7 @@ describe("UpdateGate Project assignment", () => {
   });
 
   it("warns before skipping and records the durable deferred outcome", async () => {
-    const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
+    const { gateway, request } = gatewayWith((method) => {
       if (method === "update.status") return pendingStatus();
       if (method === "session_index.assignInitial") return { ok: true, payload: { ok: true } };
       if (method === "update.skip") {
@@ -81,7 +98,7 @@ describe("UpdateGate Project assignment", () => {
     });
 
     render(
-      <GatewayContext.Provider value={{ request } as never}>
+      <GatewayContext.Provider value={gateway}>
         <UpdateGate><div>Application</div></UpdateGate>
       </GatewayContext.Provider>,
     );
@@ -103,7 +120,7 @@ describe("UpdateGate Project assignment", () => {
   });
 
   it("keeps the update open when the skip reminder cannot be saved", async () => {
-    const request = vi.fn(async (method: string) => {
+    const { gateway } = gatewayWith((method) => {
       if (method === "update.status") return pendingStatus();
       if (method === "session_index.assignInitial") return { ok: true, payload: { ok: true } };
       if (method === "update.skip") return { ok: false, error: { message: "Workspace is busy" } };
@@ -111,7 +128,7 @@ describe("UpdateGate Project assignment", () => {
     });
 
     render(
-      <GatewayContext.Provider value={{ request } as never}>
+      <GatewayContext.Provider value={gateway}>
         <UpdateGate><div>Application</div></UpdateGate>
       </GatewayContext.Provider>,
     );
@@ -126,12 +143,11 @@ describe("UpdateGate Project assignment", () => {
 
   it("assigns a fresh update session to Default Project before mounting its auto-sending chat", async () => {
     const assignment = deferred<{ ok: true; payload: { ok: true } }>();
-    const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
+    const { gateway, request } = gatewayWith((method) => {
       if (method === "update.status") return pendingStatus();
       if (method === "session_index.assignInitial") return assignment.promise;
       throw new Error(`Unexpected RPC: ${method}`);
     });
-    const gateway = { request } as never;
 
     render(
       <GatewayContext.Provider value={gateway}>
@@ -152,41 +168,103 @@ describe("UpdateGate Project assignment", () => {
 
     const chat = await screen.findByTestId("update-chat");
     const assignmentCall = request.mock.calls.find(([method]) => method === "session_index.assignInitial");
-    const sessionKey = (assignmentCall?.[1] as { sessionKey: string }).sessionKey;
-    expect(sessionKey).toMatch(/^agent:main:aa:/);
-    expect(chat).toHaveAttribute("data-session-key", sessionKey);
+    // The gateway's canonical session is what gets prepared and mounted — not a
+    // key minted per page load, which is what made a reload look like a rival
+    // walkthrough and offer to take itself over.
+    expect((assignmentCall?.[1] as { sessionKey: string }).sessionKey).toBe(CANONICAL_SESSION_KEY);
+    expect(chat).toHaveAttribute("data-session-key", CANONICAL_SESSION_KEY);
     expect(mocks.chatProps.at(-1)).toMatchObject({
       agentName: "main",
-      sessionKey,
-      autoSendMessage: "The platform has been updated -- please walk me through the release notes.",
+      sessionKey: CANONICAL_SESSION_KEY,
+      // onlyWhenEmpty is what makes the session resumable: a reload loads the
+      // transcript instead of asking for the walkthrough a second time.
+      autoSendMessage: { text: WALKTHROUGH_MESSAGE, onlyWhenEmpty: true },
     });
   });
 
-  it("renders an isolated dev preview without creating or messaging a real chat", async () => {
-    const request = vi.fn(async (method: string) => {
+  it("resumes the canonical session on reload without re-preparing or re-asking", async () => {
+    const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "update.status") return pendingStatus();
+      if (method === "session_index.get") {
+        expect(params).toMatchObject({ sessionKey: CANONICAL_SESSION_KEY });
+        // The walkthrough chat already exists — this is a reload.
+        return { ok: true, payload: { session: { sessionKey: CANONICAL_SESSION_KEY, messageCount: 4 } } };
+      }
+      throw new Error(`Unexpected RPC: ${method}`);
+    });
+
+    render(
+      <GatewayContext.Provider value={{ request, status: "connected" } as never}>
+        <UpdateGate><div>Application</div></UpdateGate>
+      </GatewayContext.Provider>,
+    );
+
+    const chat = await screen.findByTestId("update-chat");
+    expect(chat).toHaveAttribute("data-session-key", CANONICAL_SESSION_KEY);
+    // assignInitial refuses a started session, so re-issuing it on every reload
+    // would strand the operator on the preparation error screen.
+    expect(request).not.toHaveBeenCalledWith("session_index.assignInitial", expect.anything());
+    expect(mocks.chatProps.at(-1)?.autoSendMessage).toMatchObject({ onlyWhenEmpty: true });
+  });
+
+  it("treats a lock held by the canonical session as this window's own walkthrough", async () => {
+    const { gateway } = gatewayWith((method) => {
       if (method === "update.status") {
         return {
-          ...pendingStatus(),
-          payload: { ...pendingStatus().payload, devPreview: true },
+          ok: true,
+          payload: {
+            ...pendingStatus().payload,
+            inProgress: {
+              sessionKey: CANONICAL_SESSION_KEY,
+              startedAt: "2026-07-22T08:00:00.000Z",
+              lastSeenAt: "2026-07-22T08:01:00.000Z",
+            },
+          },
+        };
+      }
+      if (method === "session_index.assignInitial") return { ok: true, payload: { ok: true } };
+      throw new Error(`Unexpected RPC: ${method}`);
+    });
+
+    render(
+      <GatewayContext.Provider value={gateway}>
+        <UpdateGate><div>Application</div></UpdateGate>
+      </GatewayContext.Provider>,
+    );
+
+    await screen.findByTestId("update-chat");
+    expect(screen.queryByRole("button", { name: "Continue here instead" })).not.toBeInTheDocument();
+    expect(mocks.chatProps.at(-1)?.autoSendMessage).toMatchObject({ text: WALKTHROUGH_MESSAGE });
+  });
+
+  it("renders an isolated dev preview without creating or messaging a real chat", async () => {
+    const { gateway, request } = gatewayWith((method) => {
+      if (method === "update.status") {
+        return {
+          ok: true,
+          // The fixture never mounts a real chat, so it carries no canonical
+          // session and the gate falls back to a per-load key.
+          payload: { ...pendingStatus().payload, walkthroughSessionKey: null, devPreview: true },
         };
       }
       throw new Error(`Unexpected RPC: ${method}`);
     });
 
     render(
-      <GatewayContext.Provider value={{ request } as never}>
+      <GatewayContext.Provider value={gateway}>
         <UpdateGate><div>Application</div></UpdateGate>
       </GatewayContext.Provider>,
     );
 
-    await screen.findByTestId("update-chat");
+    const chat = await screen.findByTestId("update-chat");
+    expect(chat.getAttribute("data-session-key")).toMatch(/^agent:main:aa:/);
     expect(request).not.toHaveBeenCalledWith("session_index.assignInitial", expect.anything());
     expect(mocks.chatProps.at(-1)?.autoSendMessage).toBeUndefined();
   });
 
   it("fails closed and retries the same Default Project assignment", async () => {
     let assignmentAttempts = 0;
-    const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
+    const { gateway, request } = gatewayWith((method) => {
       if (method === "update.status") return pendingStatus();
       if (method === "session_index.assignInitial") {
         assignmentAttempts += 1;
@@ -199,7 +277,7 @@ describe("UpdateGate Project assignment", () => {
     });
 
     render(
-      <GatewayContext.Provider value={{ request } as never}>
+      <GatewayContext.Provider value={gateway}>
         <UpdateGate><div>Application</div></UpdateGate>
       </GatewayContext.Provider>,
     );
@@ -219,10 +297,12 @@ describe("UpdateGate Project assignment", () => {
   });
 
   it("prepares takeover conversations in Default Project before sending the takeover message", async () => {
-    const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
+    // A genuinely foreign conversation holds the lock — the operator ran the
+    // update from a normal chat rather than through the gate.
+    const { gateway, request } = gatewayWith((method) => {
       if (method === "update.status") {
         return {
-          ...pendingStatus(),
+          ok: true,
           payload: {
             ...pendingStatus().payload,
             inProgress: {
@@ -240,7 +320,7 @@ describe("UpdateGate Project assignment", () => {
     });
 
     render(
-      <GatewayContext.Provider value={{ request } as never}>
+      <GatewayContext.Provider value={gateway}>
         <UpdateGate><div>Application</div></UpdateGate>
       </GatewayContext.Provider>,
     );
@@ -257,7 +337,7 @@ describe("UpdateGate Project assignment", () => {
       expect.objectContaining({ projectId: DEFAULT_PROJECT_ID }),
     );
     expect(mocks.chatProps.at(-1)).toMatchObject({
-      autoSendMessage: "The update walkthrough in my other window isn't finishing -- please take over and run the update here.",
+      autoSendMessage: { text: TAKEOVER_MESSAGE, onlyWhenEmpty: true },
     });
   });
 });

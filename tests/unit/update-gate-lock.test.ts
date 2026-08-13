@@ -512,3 +512,110 @@ describe("readUpdateStatus inProgress", () => {
     expect(status.inProgress).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Canonical walkthrough session — the identity that makes a reload resume the
+// operator's walkthrough instead of opening an empty chat that then reads as a
+// rival one and offers to take over itself.
+// ---------------------------------------------------------------------------
+
+describe("canonical walkthrough session", () => {
+  beforeEach(() => {
+    fs.mkdirSync(path.join(shippedUpdatesDir, "2098"), { recursive: true });
+    fs.writeFileSync(path.join(shippedUpdatesDir, "2098", "0.2.18.md"), "test update\n");
+  });
+
+  it("mints once and returns the same key to every later read", async () => {
+    writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
+
+    const first = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    expect(first.pending).toBe(true);
+    expect(first.walkthroughSessionKey).toMatch(/^agent:main:aa:[0-9a-f-]{36}$/);
+
+    const second = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    expect(second.walkthroughSessionKey).toBe(first.walkthroughSessionKey);
+    expect(readDb().walkthroughSession.targetVersion).toBe(TARGET_VERSION);
+  });
+
+  it("preserves the rest of the db when it mints", async () => {
+    writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0), clearedReason: "prior-run" });
+    await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    const db = readDb();
+    expect(db.lastVersion).toBe("0.1.4");
+    expect(db.clearedReason).toBe("prior-run");
+  });
+
+  it("gives each release its own session", async () => {
+    writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
+    const first = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+
+    fs.writeFileSync(path.join(shippedUpdatesDir, "2098", "0.2.19.md"), "next update\n");
+    const next = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: "0.2.19" });
+
+    expect(next.walkthroughSessionKey).not.toBe(first.walkthroughSessionKey);
+    expect(readDb().walkthroughSession.targetVersion).toBe("0.2.19");
+  });
+
+  it("retires the session when the walkthrough records a terminal result", async () => {
+    writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
+    await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    expect(readDb().walkthroughSession).toBeDefined();
+
+    await clearUpdateGate({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    expect(readDb().walkthroughSession).toBeUndefined();
+  });
+
+  it("mints nothing while no update is pending", async () => {
+    writeDb({ lastVersion: TARGET_VERSION, updatedAt: isoAgo(0) });
+    const status = await readUpdateStatus({ mainWorkspace: tmpDir, currentVersion: TARGET_VERSION });
+    expect(status.pending).toBe(false);
+    expect(status.walkthroughSessionKey).toBeNull();
+    expect(readDb().walkthroughSession).toBeUndefined();
+  });
+
+  it("reports the lock under the canonical key once that session claims it", async () => {
+    // The round trip that removes the takeover prompt on reload: the UI mounts
+    // the canonical session, main claims the lock from inside it, and the next
+    // status read shows a lock whose session key is the one the UI already has.
+    writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
+    const { walkthroughSessionKey } = await readUpdateStatus({
+      mainWorkspace: tmpDir,
+      currentVersion: TARGET_VERSION,
+    });
+
+    const claim = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: walkthroughSessionKey!,
+      targetVersion: TARGET_VERSION,
+    });
+    expect(claim.acquired).toBe(true);
+
+    const afterReload = await readUpdateStatus({
+      mainWorkspace: tmpDir,
+      currentVersion: TARGET_VERSION,
+    });
+    expect(afterReload.walkthroughSessionKey).toBe(walkthroughSessionKey);
+    expect(afterReload.inProgress?.sessionKey).toBe(walkthroughSessionKey);
+  });
+
+  it("re-claims as its own when the same session begins again after a reload", async () => {
+    writeDb({ lastVersion: "0.1.4", updatedAt: isoAgo(0) });
+    const { walkthroughSessionKey } = await readUpdateStatus({
+      mainWorkspace: tmpDir,
+      currentVersion: TARGET_VERSION,
+    });
+    await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: walkthroughSessionKey!,
+      targetVersion: TARGET_VERSION,
+    });
+
+    const again = await beginUpdateWalkthrough({
+      mainWorkspace: tmpDir,
+      sessionKey: walkthroughSessionKey!,
+      targetVersion: TARGET_VERSION,
+    });
+    expect(again.acquired).toBe(true);
+    if (again.acquired) expect(again.tookOver).toBe("own");
+  });
+});

@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Plug2, RefreshCw, SkipForward, X } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { loadSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { createChatKickoffSessionKey } from "@/lib/chatKickoff";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { assignInitialSessionProject, DEFAULT_PROJECT_ID } from "@/monitors/projects";
@@ -31,6 +32,12 @@ const ProvidersSection = lazyWithRetry(() =>
 // update.status RPC -- the gate itself is boot-time in the plugin; this UI
 // only reads persistent state (update-db.json) and renders a full-page chat
 // with the main agent when an update is pending.
+//
+// The walkthrough runs in the canonical session the gateway records against the
+// target version, so a reload resumes the operator's existing thread rather than
+// opening an empty chat that then reads as a rival walkthrough and offers to
+// take over itself. Each release gets its own session; the previous one stays in
+// history.
 //
 // The chat path runs the main-update skill, which records every terminal result
 // before releasing the gate. Operators can also explicitly skip the update;
@@ -58,6 +65,12 @@ interface UpdateStatus {
   clearedReason: string | null;
   clearedOutcome?: "complete" | "partial" | "operator-deferred" | null;
   disabledReason: string | null;
+  /** The one conversation that owns this release's walkthrough, minted and
+   *  persisted server-side against the target version. Mounting it means a
+   *  reload resumes the operator's actual thread instead of opening an empty
+   *  chat that then looks like a second walkthrough. Null when the mint failed
+   *  or the gateway predates it — we fall back to a per-load key. */
+  walkthroughSessionKey?: string | null;
   /** Fresh walkthrough lock (another conversation is mid-walkthrough), or
    *  null. Staleness is computed server-side: a quiet/crashed walkthrough
    *  stops reporting here by itself, so this screen can never stick. */
@@ -89,7 +102,9 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   // it even once update.status starts reporting the lock (held by our own
   // embedded session). A tab that arrives to find a walkthrough already
   // running elsewhere gets the waiting screen instead of auto-starting a
-  // second one (the double-run observed live on 2026-07-06).
+  // second one (the double-run observed live on 2026-07-06). The canonical
+  // session key identifies our own walkthrough across reloads; this latch is
+  // what still covers the case where the server could not mint one.
   const [startedHere, setStartedHere] = useState(false);
   // takeover: the operator explicitly clicked "Continue here instead" on the
   // waiting screen — mount the chat with the takeover message.
@@ -167,10 +182,20 @@ export function UpdateGate({ children }: { children: ReactNode }) {
     if (pending) setHasShownGate(true);
   }, [pending]);
 
-  // Another conversation is actively mid-walkthrough and this tab didn't
-  // start one. Server-side freshness means a dead walkthrough drops out of
+  // The lock is held by the canonical walkthrough session — i.e. by the very
+  // chat this gate mounts. That is us, not "another window", so a reload must
+  // resume it rather than offering a takeover of our own conversation.
+  const lockIsCanonicalSession =
+    !!snapshot?.inProgress &&
+    !!snapshot?.walkthroughSessionKey &&
+    snapshot.inProgress.sessionKey === snapshot.walkthroughSessionKey;
+
+  // A genuinely different conversation is mid-walkthrough (e.g. the operator
+  // asked main to run the update from a normal chat) and this tab didn't start
+  // one. Server-side freshness means a dead walkthrough drops out of
   // update.status by itself, flipping this back to false within the poll.
-  const inProgressElsewhere = pending && !!snapshot?.inProgress && !startedHere && !takeover;
+  const inProgressElsewhere =
+    pending && !!snapshot?.inProgress && !lockIsCanonicalSession && !startedHere && !takeover;
 
   // Latch startedHere the moment this tab is the one mounting the chat —
   // i.e. pending with no foreign walkthrough running. From then on our own
@@ -344,7 +369,14 @@ function UpdateChat({
 }) {
   const gw = useContext(GatewayContext);
   const [providersOpen, setProvidersOpen] = useState(false);
-  const [sessionKey] = useState(() => createChatKickoffSessionKey("main"));
+  // The canonical session for this release, so a reload lands back in the
+  // walkthrough already in progress. Captured once: the key ships in the same
+  // update.status payload that made the gate pending, and a mid-life change
+  // would remount the chat under the operator. A per-load key is the fallback
+  // for an older gateway or a failed mint (the pre-canonical behaviour).
+  const [sessionKey] = useState(
+    () => snapshot?.walkthroughSessionKey ?? createChatKickoffSessionKey("main"),
+  );
   const [preparationAttempt, setPreparationAttempt] = useState(0);
   const [sessionState, setSessionState] = useState<"preparing" | "ready" | "error">(
     snapshot?.devPreview ? "ready" : "preparing",
@@ -352,9 +384,27 @@ function UpdateChat({
   const from = snapshot?.lastVersion ?? "?";
   const to = snapshot?.currentVersion ?? "?";
 
+  // onlyWhenEmpty is what makes the canonical session resumable: the kickoff
+  // fires once, on the genuinely empty session, and a later reload of the same
+  // conversation loads its history instead of asking for the walkthrough again.
+  // Memoised because a fresh object identity between arming and firing would
+  // cancel the auto-send timer (see AgentRuntimeProvider's consumed-ref note).
+  const autoSend = useMemo(
+    () =>
+      snapshot?.devPreview
+        ? undefined
+        : { text: autoSendMessage, displayText: autoSendMessage, onlyWhenEmpty: true as const },
+    [autoSendMessage, snapshot?.devPreview],
+  );
+
   // Update walkthroughs are system-wide maintenance conversations. Prepare a
   // fixed session in Default Project before mounting the chat so its automatic
   // first message cannot race the operator's currently selected Project.
+  //
+  // Resuming the canonical session skips the assignment: a session that already
+  // exists was stamped when it was created, and assignInitial deliberately
+  // refuses a started session, so re-issuing it would strand the operator on the
+  // preparation error screen instead of returning them to their walkthrough.
   useEffect(() => {
     if (snapshot?.devPreview) {
       setSessionState("ready");
@@ -362,14 +412,17 @@ function UpdateChat({
     }
     let cancelled = false;
     setSessionState("preparing");
-    void assignInitialSessionProject(gw, sessionKey, DEFAULT_PROJECT_ID).then(
-      () => {
-        if (!cancelled) setSessionState("ready");
-      },
-      () => {
-        if (!cancelled) setSessionState("error");
-      },
-    );
+    void loadSessionIndexEntry(gw, sessionKey)
+      .catch(() => null)
+      .then((entry) => (entry ? null : assignInitialSessionProject(gw, sessionKey, DEFAULT_PROJECT_ID)))
+      .then(
+        () => {
+          if (!cancelled) setSessionState("ready");
+        },
+        () => {
+          if (!cancelled) setSessionState("error");
+        },
+      );
     return () => {
       cancelled = true;
     };
@@ -389,7 +442,7 @@ function UpdateChat({
             <ChatArtifactWorkspace
               agentName="main"
               sessionKey={sessionKey}
-              autoSendMessage={snapshot?.devPreview ? undefined : autoSendMessage}
+              autoSendMessage={autoSend}
               placeholder="Type a message..."
               centerOnEmpty
               hideAttachments
@@ -605,7 +658,9 @@ function UpdateCompleteScreen({
           </div>
           <div>
             <h2 className="text-lg font-semibold text-foreground">
-              {needsFollowUp ? "Easy is ready to use" : "You&apos;re up to date"}
+              {/* A plain apostrophe: this is a JS string, not JSX text, so an
+                  HTML entity here would render verbatim rather than decode. */}
+              {needsFollowUp ? "Easy is ready to use" : "You're up to date"}
             </h2>
             {needsFollowUp ? (
               <p className="text-sm text-muted-foreground mt-2">
