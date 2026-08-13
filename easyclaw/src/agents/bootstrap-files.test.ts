@@ -101,7 +101,9 @@ describe("resolveBootstrapContextForRun", () => {
 
   it("uses sentry-only bootstrap files in lightweight sentry mode", async () => {
     const workspaceDir = await makeTempWorkspace("openclaw-bootstrap-");
-    await fs.writeFile(path.join(workspaceDir, "HEARTBEAT.md"), "check inbox", "utf8");
+    // HEARTBEAT.md is LEGACY_SENTRY_FILENAME and is no longer in
+    // VALID_BOOTSTRAP_NAMES; SENTRY.md replaced it.
+    await fs.writeFile(path.join(workspaceDir, "SENTRY.md"), "check inbox", "utf8");
     await fs.writeFile(path.join(workspaceDir, "SOUL.md"), "persona", "utf8");
 
     const files = await resolveBootstrapFilesForRun({
@@ -111,7 +113,7 @@ describe("resolveBootstrapContextForRun", () => {
     });
 
     expect(files.length).toBeGreaterThan(0);
-    expect(files.every((file) => file.name === "HEARTBEAT.md")).toBe(true);
+    expect(files.every((file) => file.name === "SENTRY.md")).toBe(true);
   });
 
   it("keeps bootstrap context empty in lightweight cron mode", async () => {
