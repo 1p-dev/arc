@@ -64,6 +64,7 @@ import {
 import {
   getCoveredRangeForEntry,
   repairSessionReports,
+  runSessionCompactionReportPruneSlice,
   runSessionCompactionReportRepairSlice,
   upsertCompactionReportFromEntry,
 } from "./compaction-reports-store.js";
@@ -3067,6 +3068,16 @@ export function runSessionLocatorCatchupSliceForTests(): SessionLocatorCatchupSl
 }
 
 function runReportRepairWorkerSlice(): boolean {
+  // Reclaim first. A seeded prune is the tail of a permanent deletion, and it
+  // both frees rows and releases the session back to the repair sweep, so
+  // draining it keeps repair from queueing behind removed chats.
+  const prune = runSessionCompactionReportPruneSlice();
+  if (prune.status !== "idle") {
+    const pruneStats = locatorCatchupRuntime().stats;
+    if (prune.status === "failed") pruneStats.reportFailed += 1;
+    else pruneStats.reportSlices += 1;
+    return true;
+  }
   const result = runSessionCompactionReportRepairSlice();
   if (result.status === "idle") return false;
   const stats = locatorCatchupRuntime().stats;

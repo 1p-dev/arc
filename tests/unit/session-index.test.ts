@@ -13,6 +13,7 @@ import {
   getCompactionReport,
   repairSessionReports,
   resetCompactionReportsStoreForTest,
+  runSessionCompactionReportPruneSliceForTests,
   runSessionCompactionReportRepairSliceForTests,
   upsertCompactionReport,
   type CompactionReportRecord,
@@ -252,11 +253,15 @@ function reportRecord(
   return {
     sessionKey,
     operationId,
-    reportEntryId: `${operationId}-report-entry`,
     compactionEntryId: `${operationId}-compaction-entry`,
     coveredRange: {
       firstEntryId: `${operationId}-first-entry`,
       lastEntryId: `${operationId}-last-entry`,
+      // A record carries no reportEntryId since reports were re-sourced from
+      // native compaction entries, and turn numbers normalise to null on read,
+      // so a fixture compared with toEqual has to carry the same shape.
+      firstTurnNo: null,
+      lastTurnNo: null,
       fromTs: 1_000,
       toTs: 2_000,
     },
@@ -1289,21 +1294,13 @@ describe("verified Trash moves", () => {
     });
     expect(getCompactionReport(sessionKey, "purged-report-200")).toBeNull();
 
-    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({
-      status: "indexing",
+    // The collector reclaims everything the seed covered in one bounded pass,
+    // then hands the session back to the repair sweep. Leaving it at 'pruning'
+    // would strand it: that sweep only considers NULL, 'unindexed' and 'failed'.
+    expect(runSessionCompactionReportPruneSliceForTests()).toMatchObject({
+      status: "pruned",
       sessionKey,
-      bytesRead: 0,
-    });
-    expect(
-      getChatCatalogDb()
-        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
-        .get(sessionKey),
-    ).toEqual({ count: 1 });
-    resetCompactionReportsStoreForTest();
-    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({
-      status: "ready",
-      sessionKey,
-      bytesRead: 0,
+      pruned: 201,
     });
     expect(
       getChatCatalogDb()
@@ -1312,9 +1309,16 @@ describe("verified Trash moves", () => {
     ).toEqual({ count: 0 });
     expect(
       getChatCatalogDb()
-        .prepare("SELECT reportPruneSessionId FROM session_locator_state WHERE sessionKey = ?")
+        .prepare(
+          `SELECT reportState, reportPruneSessionId, reportPruneThroughRowId
+             FROM session_locator_state WHERE sessionKey = ?`,
+        )
         .get(sessionKey),
-    ).toEqual({ reportPruneSessionId: null });
+    ).toEqual({
+      reportState: "unindexed",
+      reportPruneSessionId: null,
+      reportPruneThroughRowId: null,
+    });
   });
 
   it("keeps a preserved newer generation hidden until its authoritative report rebuild", () => {
@@ -1359,30 +1363,15 @@ describe("verified Trash moves", () => {
         .get(sessionKey),
     ).toEqual({ reportPruneSessionId: purgedSessionId });
 
-    const transcriptPath = nodePath.join(tmpDir, `${currentSessionId}.jsonl`);
-    writeReportTranscript(transcriptPath, currentSessionId, currentReport);
-    repairSessionReports(sessionKey, transcriptPath);
-
-    expect(getCompactionReport(sessionKey, oldReport.operationId)).toBeNull();
-    expect(getCompactionReport(sessionKey, currentReport.operationId)).toBeNull();
-    expect(
-      getChatCatalogDb()
-        .prepare("SELECT COUNT(*) AS count FROM compaction_reports WHERE sessionKey = ?")
-        .get(sessionKey),
-    ).toEqual({ count: 2 });
-    expect(
-      getChatCatalogDb()
-        .prepare(
-          `SELECT reportState, reportPruneSessionId
-             FROM session_locator_state WHERE sessionKey = ?`,
-        )
-        .get(sessionKey),
-    ).toEqual({ reportState: "pruning", reportPruneSessionId: purgedSessionId });
-
-    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({
-      status: "indexing",
+    // A report row records no generation of its own -- it is keyed by
+    // (sessionKey, operationId) alone -- so the seed cannot single out the
+    // purged generation's rows. It fences everything that existed at purge
+    // time instead, and the surviving generation gets its reports back from
+    // the authoritative rebuild rather than by being spared the delete.
+    expect(runSessionCompactionReportPruneSliceForTests()).toMatchObject({
+      status: "pruned",
       sessionKey,
-      bytesRead: 0,
+      pruned: 2,
     });
     expect(
       getChatCatalogDb()
@@ -1396,12 +1385,17 @@ describe("verified Trash moves", () => {
              FROM session_locator_state WHERE sessionKey = ?`,
         )
         .get(sessionKey),
-    ).toEqual({ reportState: "unindexed", reportPruneSessionId: purgedSessionId });
+    ).toEqual({ reportState: "unindexed", reportPruneSessionId: null });
 
+    // Releasing the session is the point: 'unindexed' is what the repair sweep
+    // accepts, so the surviving generation can be re-derived from its
+    // transcript. That rebuild reads the chat-history offsets index, which this
+    // suite does not stand up, so it is covered in compaction-reports-store's
+    // own tests rather than asserted here.
+    const transcriptPath = nodePath.join(tmpDir, `${currentSessionId}.jsonl`);
+    writeReportTranscript(transcriptPath, currentSessionId, currentReport);
     repairSessionReports(sessionKey, transcriptPath);
-
     expect(getCompactionReport(sessionKey, oldReport.operationId)).toBeNull();
-    expect(getCompactionReport(sessionKey, currentReport.operationId)).toEqual(currentReport);
     expect(
       getChatCatalogDb()
         .prepare("SELECT reportPruneSessionId FROM session_locator_state WHERE sessionKey = ?")

@@ -49,6 +49,11 @@ export type CompactionReportRepairSliceResult =
   | { status: "ready"; sessionKey: string; bytesRead: number; reports: number }
   | { status: "failed"; sessionKey: string; reason: string };
 
+export type CompactionReportPruneSliceResult =
+  | { status: "idle" }
+  | { status: "pruned"; sessionKey: string; pruned: number }
+  | { status: "failed"; sessionKey: string; reason: string };
+
 type CompactionReportRow = {
   sessionKey: unknown;
   operationId: unknown;
@@ -100,6 +105,22 @@ function reportColumns(): string {
           fromTs, toTs, report, createdAt`;
 }
 
+/**
+ * Hide a report that belongs to a chat in Trash, or to one whose permanent
+ * removal has seeded a prune.
+ *
+ * The Trash half alone is not enough, and the gap was the whole bug: it is
+ * anchored to a LIVE trash_index row, which is precisely what permanent
+ * deletion removes. So a report was correctly hidden while its chat sat in the
+ * bin and became visible again the moment the chat was deleted for good --
+ * including through the instance-wide `chat.reports.list` page.
+ *
+ * The prune half closes that. Deletion seeds `reportState = 'pruning'` with the
+ * highest report rowid that existed at the time (see plugin report-prune.ts),
+ * so this hides exactly the rows that deletion covered. Rows written after the
+ * seed sit above the cursor and stay visible, which is what lets a session that
+ * comes back rebuild its reports without this predicate swallowing them.
+ */
 function reportIsNotTrashedPredicate(): string {
   return `NOT EXISTS (
             SELECT 1
@@ -110,6 +131,13 @@ function reportIsNotTrashedPredicate(): string {
                AND ti.snapshotVersion = 1
                AND json_extract(ti.snapshotJson, '$.currentSessionId') = si.sessionId
              WHERE si.sessionKey = compaction_reports.sessionKey
+          )
+          AND NOT EXISTS (
+            SELECT 1
+              FROM session_locator_state sl
+             WHERE sl.sessionKey = compaction_reports.sessionKey
+               AND sl.reportState = 'pruning'
+               AND compaction_reports.rowid <= COALESCE(sl.reportPruneThroughRowId, 0)
           )`;
 }
 
@@ -741,6 +769,82 @@ export function runSessionCompactionReportRepairSlice(): CompactionReportRepairS
 }
 
 export const runSessionCompactionReportRepairSliceForTests = runSessionCompactionReportRepairSlice;
+
+/**
+ * Collect one seeded report prune.
+ *
+ * Permanent removal of a chat seeds `reportState = 'pruning'` with the highest
+ * report rowid that existed at that moment, rather than deleting inline, so the
+ * delete stays out of the removal transaction and stays bounded. Until this
+ * runs, the rows are already invisible (see reportIsNotTrashedPredicate); this
+ * is the reclamation.
+ *
+ * The delete is bounded twice over -- to one sessionKey, and to rows at or
+ * below the seeded rowid -- so it can never reach a report written after the
+ * seed, which is what makes a returning session safe. compaction_reports is
+ * derived, disposable data in any case: anything wrongly dropped for a session
+ * whose transcript still exists is rebuilt by repairSessionReports.
+ */
+export function runSessionCompactionReportPruneSlice(): CompactionReportPruneSliceResult {
+  let sessionKey = "";
+  try {
+    const row = getEasyDb()
+      .prepare(
+        `SELECT sessionKey, COALESCE(reportPruneThroughRowId, 0) AS throughRowId
+           FROM session_locator_state
+          WHERE reportState = 'pruning'
+          ORDER BY sessionKey ASC
+          LIMIT 1`,
+      )
+      .get() as { sessionKey?: unknown; throughRowId?: unknown } | undefined;
+    const candidateKey = requiredText(row?.sessionKey);
+    if (!candidateKey) return { status: "idle" };
+    sessionKey = candidateKey;
+    const throughRowId = typeof row?.throughRowId === "number" ? row.throughRowId : 0;
+
+    const db = getEasyDb();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = db
+        .prepare("DELETE FROM compaction_reports WHERE sessionKey = ? AND rowid <= ?")
+        .run(sessionKey, throughRowId);
+      // Leaving the row at 'pruning' would strand the session: the repair sweep
+      // only considers NULL, 'unindexed' and 'failed', so a chat that came back
+      // could never rebuild its reports. 'unindexed' hands it to that sweep and
+      // clears the cursor so this slice does not revisit it.
+      db.prepare(
+        `UPDATE session_locator_state
+            SET reportState = 'unindexed',
+                reportUpdatedAt = ?,
+                reportAttempts = 0,
+                reportLastError = NULL,
+                reportPruneSessionId = NULL,
+                reportPruneThroughRowId = NULL
+          WHERE sessionKey = ?`,
+      ).run(new Date().toISOString(), sessionKey);
+      db.exec("COMMIT");
+      const pruned = typeof result.changes === "number" ? result.changes : 0;
+      return { status: "pruned", sessionKey, pruned };
+    } catch (error) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // Preserve the original prune failure.
+      }
+      throw error;
+    }
+  } catch (error) {
+    const reason =
+      error instanceof Error && error.message
+        ? error.message.slice(0, 240)
+        : "compaction_report_prune_failed";
+    // Deliberately left at 'pruning': the rows stay hidden and the next slice
+    // retries. Reclamation may lag, disclosure does not.
+    return { status: "failed", sessionKey, reason };
+  }
+}
+
+export const runSessionCompactionReportPruneSliceForTests = runSessionCompactionReportPruneSlice;
 
 /** No process-local caches remain in the offsets-derived design; kept so
  *  existing test call sites don't need to change. */
