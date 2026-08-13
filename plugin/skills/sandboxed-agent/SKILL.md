@@ -377,7 +377,7 @@ in `create-agent` Step 5.7):
    identity file, CLI recreate wiping metadata). The `sudo` is required:
    unprivileged, the check cannot read agent homes and reports a healthy
    agent as "home dir missing".
-2. **Toolset** -- `agents_list({ agentId, detail: true })`: the resolved tools are
+2. **Toolset** -- `agents_list({ agentId, tools: true })`: the resolved tools are
    exactly the jail floor + your `sandbox_` tools, nothing broader.
    `tool_reachable` per dynamic tool.
 3. **Live round-trip** -- one real customer-shaped question; the reply

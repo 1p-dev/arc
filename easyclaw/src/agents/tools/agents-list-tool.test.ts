@@ -180,6 +180,9 @@ describe("agents_list detail", () => {
       model: "claude-sonnet-5",
       skills: ["travel-core"],
     });
+    expect(
+      (payload.agents as Array<{ detail: Record<string, unknown> }>)[0].detail,
+    ).not.toHaveProperty("tools");
   });
 
   it("reports a registered agent that the caller cannot reach", async () => {
@@ -432,5 +435,55 @@ describe("agents_list dispatchability", () => {
 
     expect(listed.find((a) => a.id === "wanda")?.dispatchable).toBe(true);
     expect(listed.find((a) => a.id === "wanda")?.notDispatchableReason).toBeUndefined();
+  });
+});
+
+describe("agents_list tool policy is opt-in", () => {
+  const cfg = {
+    agents: {
+      defaults: { subagents: { allowAgents: ["*"] } },
+      list: [
+        { id: "main", default: true },
+        { id: "wanda", name: "Wanda", tools: { profile: "coding", alsoAllow: ["exec", "browser"] } },
+      ],
+    },
+  } as OpenClawConfig;
+
+  const deps = {
+    loadConfig: () => cfg,
+    loadAgentRegistry: registryOf(cfg),
+    getSessionProjectId: () => "project-a",
+    projectMembershipSet: () => new Set(["main", "wanda"]),
+  };
+
+  async function wanda(args: Record<string, unknown>) {
+    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+    const payload = readJsonResult(await tool.execute("test", { agentId: "wanda", ...args }));
+    return (payload.agents as Array<Record<string, unknown>>)[0];
+  }
+
+  it("omits the tool policy from the brief roster", async () => {
+    expect(await wanda({})).not.toHaveProperty("tools");
+  });
+
+  it("omits it from detail too, since allow lists swamp the response", async () => {
+    const entry = await wanda({ detail: true });
+
+    expect(entry).not.toHaveProperty("tools");
+    expect(entry.detail).not.toHaveProperty("tools");
+  });
+
+  it("returns it when asked for explicitly", async () => {
+    expect((await wanda({ tools: true })).tools).toEqual({
+      profile: "coding",
+      alsoAllow: ["exec", "browser"],
+    });
+  });
+
+  it("can be combined with detail", async () => {
+    const entry = await wanda({ detail: true, tools: true });
+
+    expect(entry.tools).toMatchObject({ profile: "coding" });
+    expect(entry.detail).toMatchObject({ model: null });
   });
 });

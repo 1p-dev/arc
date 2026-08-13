@@ -28,6 +28,12 @@ const AgentsListToolSchema = Type.Object({
         "Include the full record per agent (capabilities, anti-patterns, search keywords, full strengths, workspace, model, tools, skills). Default false returns the brief roster.",
     }),
   ),
+  tools: Type.Optional(
+    Type.Boolean({
+      description:
+        "The agent's resolved tool policy. Large, so pair it with `agentId` rather than requesting it for the whole roster.",
+    }),
+  ),
   all: Type.Optional(
     Type.Boolean({
       description:
@@ -49,6 +55,7 @@ type AgentListEntry = {
   dispatchable: boolean;
   notDispatchableReason?: string;
   detail?: Record<string, unknown>;
+  tools?: unknown;
 };
 
 /**
@@ -76,6 +83,9 @@ export type AgentsListToolDependencies = {
   loadAgentRegistry: typeof loadAgentRegistry;
 } & AgentProjectScopeDependencies;
 
+/** Everything except the tool policy, which is requested separately: a
+ *  resolved allow list runs to hundreds of entries per agent and would
+ *  dominate a roster response. */
 function buildDetail(record: AgentRegistryRecord): Record<string, unknown> {
   const { entry, profile } = record;
   return {
@@ -92,7 +102,6 @@ function buildDetail(record: AgentRegistryRecord): Record<string, unknown> {
     agentDir: entry.agentDir ?? null,
     model: entry.model ?? null,
     skills: entry.skills ?? [],
-    tools: entry.tools ?? null,
     // `sentry` is the current name for what older configs called `heartbeat`.
     sentry: entry.sentry ?? null,
     subagents: entry.subagents ?? null,
@@ -111,7 +120,7 @@ export function createAgentsListTool(
     label: "Agents",
     name: "agents_list",
     description:
-      "The authoritative roster of Easy agents. Lists the agent ids in the current Project, each with a one-line description and a `dispatchable` flag: false means the agent exists but cannot be started as a teammate or given task work (the relay endpoint, sandboxed customer-facing agents), with `notDispatchableReason` saying why. Pass detail for a full record, agentId for one agent. Call this before concluding that a named agent does not exist.",
+      "The authoritative roster of Easy agents. Lists the agent ids in the current Project, each with a one-line description and a `dispatchable` flag: false means the agent exists but cannot be started as a teammate or given task work (the relay endpoint, sandboxed customer-facing agents), with `notDispatchableReason` saying why. Pass detail for a full record, agentId for one agent, and tools for that agent's tool policy. Call this before concluding that a named agent does not exist.",
     parameters: AgentsListToolSchema,
     execute: async (_id, rawParams) => {
       const params = (rawParams ?? {}) as Record<string, unknown>;
@@ -148,6 +157,7 @@ export function createAgentsListTool(
 
       const wantAll = params.all === true;
       const wantDetail = params.detail === true;
+      const wantTools = params.tools === true;
       const onlyAgentId =
         typeof params.agentId === "string" && params.agentId.trim()
           ? normalizeAgentId(params.agentId)
@@ -235,6 +245,7 @@ export function createAgentsListTool(
         if (record?.role) listed.role = record.role;
         if (record?.domain) listed.domain = record.domain;
         if (wantDetail && record) listed.detail = buildDetail(record);
+        if (wantTools && record) listed.tools = record.entry.tools ?? null;
         return listed;
       });
 
