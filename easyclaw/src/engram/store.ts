@@ -830,6 +830,21 @@ export function recordEngramSuspiciousFailure(
   return transition;
 }
 
+/**
+ * Operator clears the safety cooldown: the next run may start now, as probation.
+ *
+ * Below the circuit limit this also resets the failure streak, because no other
+ * operator control can. The streak previously only fell back to zero on a
+ * probationary success, so an operator who fixed the cause and cleared the
+ * cooldown was left with a permanent non-zero streak and a dashboard warning
+ * they had no way to clear (seen live on mai at two failures).
+ *
+ * When the circuit IS disabled the streak survives on purpose: escaping a
+ * safety lock has to go through `reenableEngramCircuit`, which is the explicit
+ * "I have reviewed this" gate. Resetting here would let a cooldown clear walk
+ * around it. The probation window is armed either way, so the next run is still
+ * a lone probation check and a fresh failure re-arms the cooldown immediately.
+ */
 export function clearEngramCircuitCooldown(
   now = Date.now(),
   db: DatabaseSync = getEasyDb(),
@@ -841,7 +856,10 @@ export function clearEngramCircuitCooldown(
     const updated = db
       .prepare(
         `UPDATE engram_coordinator_settings
-            SET cooldown_until = NULL, probation_after_at = ?, updated_at = ?
+            SET cooldown_until = NULL,
+                consecutive_failures =
+                  CASE WHEN circuit_disabled_at IS NULL THEN 0 ELSE consecutive_failures END,
+                probation_after_at = ?, updated_at = ?
           WHERE id = 1`,
       )
       .run(clearedAt, updatedAt);

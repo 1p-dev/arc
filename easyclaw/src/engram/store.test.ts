@@ -819,6 +819,8 @@ describe("Engram coordinator store", () => {
       circuitDisabledReason: "Failure 7",
     });
 
+    // A safety-locked circuit keeps its streak through a cooldown clear, so the
+    // lock can only be escaped through the explicit re-enable below.
     expect(clearEngramCircuitCooldown(BASE_TIME + 10, db)).toMatchObject({
       enabled: false,
       consecutiveFailures: 7,
@@ -861,7 +863,10 @@ describe("Engram coordinator store", () => {
     expect(
       recordEngramProbationarySuccess({ runStartedAt: BASE_TIME - 1, now: BASE_TIME + 1_000 }, db),
     ).toMatchObject({ accepted: false, settings: { consecutiveFailures: 1 } });
-    expect(clearEngramCircuitCooldown(BASE_TIME + 1_100, db).consecutiveFailures).toBe(1);
+    // Below the circuit limit an operator clear also settles the streak: it is
+    // the only control that can, and leaving it non-zero stranded a warning the
+    // operator could not clear.
+    expect(clearEngramCircuitCooldown(BASE_TIME + 1_100, db).consecutiveFailures).toBe(0);
     expect(
       recordEngramProbationarySuccess(
         { runStartedAt: BASE_TIME + 1_100, now: BASE_TIME + 1_200 },

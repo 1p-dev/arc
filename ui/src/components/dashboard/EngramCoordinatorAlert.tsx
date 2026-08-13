@@ -32,14 +32,17 @@ export function EngramCoordinatorAlert() {
   const runtimeUnavailable = pause.code === "runtime_unavailable";
   const cooldown = pause.code === "cooldown" ||
     (settings.cooldownUntil !== null && settings.cooldownUntil > Date.now());
-  const failurePending = settings.consecutiveFailures > 0;
-  if (
-    !circuitDisabled &&
-    settings.enabled &&
-    !runtimeUnavailable &&
-    !cooldown &&
-    !failurePending
-  ) return null;
+  // A non-zero failure streak is NOT on its own a dashboard alert. Every
+  // suspicious failure arms a cooldown, so the cooldown branch already covers a
+  // fresh failure. Once that cooldown lapses -- or the operator clears it,
+  // which deliberately does NOT reset the streak ("Clear cooldown" says so in
+  // as many words) -- Engram is enabled and armed for a probationary run, and
+  // there is nothing left for the operator to do from here. Alerting on the
+  // streak alone left an un-dismissable "Engram needs attention" banner sitting
+  // there after the operator had already acted, with no control that could
+  // clear it. The streak stays visible on the Engram page, where it is
+  // actionable and in context.
+  if (!circuitDisabled && settings.enabled && !runtimeUnavailable && !cooldown) return null;
 
   const title = circuitDisabled
     ? "Engram is safety-locked"
@@ -47,18 +50,14 @@ export function EngramCoordinatorAlert() {
       ? "Engram is switched off"
       : runtimeUnavailable
         ? "Engram runtime is unavailable"
-      : cooldown
-        ? "Engram is in safety cooldown"
-        : "Engram needs attention";
+        : "Engram is in safety cooldown";
   const description = circuitDisabled
     ? "Seven consecutive Engram runs failed. Review the history, then explicitly re-enable Engram."
     : !settings.enabled
       ? "No new Memory Space sleep runs will start until an operator switches Engram on."
       : runtimeUnavailable
         ? "The coordinator cannot verify or start sleep runs. Review Engram before relying on scheduled memory processing."
-      : cooldown
-        ? `New sleep runs are paused until ${formatEngramTime(settings.cooldownUntil)}. The next run will start alone as a probation check.`
-        : `${settings.consecutiveFailures} consecutive failed run${settings.consecutiveFailures === 1 ? "" : "s"} recorded. Review the run history before the next attempt.`;
+        : `New sleep runs are paused until ${formatEngramTime(settings.cooldownUntil)}. The next run will start alone as a probation check.`;
   const destructive = circuitDisabled;
   const muted = !settings.enabled && !circuitDisabled;
   const Icon = circuitDisabled ? ShieldAlert : muted ? CirclePause : AlertTriangle;

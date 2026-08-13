@@ -421,8 +421,8 @@ function SafetyControls({
                 <AlertDialogHeader>
                   <AlertDialogTitle>Clear the safety cooldown?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This allows one probationary run to start early. It does not reset the failure
-                    streak, and another unverified run will stop Engram again.
+                    This resets the failure streak and allows one probationary run to start early.
+                    That run starts alone, and another unverified run will stop Engram again.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>

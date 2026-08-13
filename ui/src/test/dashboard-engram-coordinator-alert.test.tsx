@@ -89,6 +89,32 @@ describe("EngramCoordinatorAlert", () => {
     expect(screen.getByRole("link")).toHaveAttribute("href", "/manage/engram");
   });
 
+  // Clearing the cooldown deliberately keeps the failure streak ("It does not
+  // reset the failure streak", per the confirm dialog), so the streak must not
+  // be what raises the banner -- otherwise the operator clears the cooldown and
+  // is left with an un-dismissable "Engram needs attention" and no control that
+  // can clear it. Observed live on mai: enabled, no cooldown, no circuit lock,
+  // consecutive_failures = 2.
+  it("clears once the operator clears the cooldown, even with a failure streak", () => {
+    state.data = snapshot({
+      cooldownUntil: null,
+      consecutiveFailures: 2,
+      lastFailureReason: "Engram run missed its health-check deadline",
+    });
+    const { container } = render(<MemoryRouter><EngramCoordinatorAlert /></MemoryRouter>);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("still surfaces a lapsed cooldown that the coordinator reports as paused", () => {
+    state.data = {
+      ...snapshot({ cooldownUntil: null, consecutiveFailures: 2 }),
+      pause: { paused: true, code: "cooldown", reason: "Safety cooldown" },
+    };
+    render(<MemoryRouter><EngramCoordinatorAlert /></MemoryRouter>);
+    expect(screen.getByRole("alert", { name: "Engram coordinator status" }))
+      .toHaveTextContent("Engram is in safety cooldown");
+  });
+
   it("surfaces a runtime-unavailable pause and its inventory failure reason", () => {
     state.data = {
       ...snapshot(),
