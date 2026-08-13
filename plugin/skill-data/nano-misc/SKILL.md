@@ -64,3 +64,5 @@ disable-model-invocation: true
 - NEVER supply an easy platform link to a user unless you have confirmed the path is correct. `web-ui-pages` is the skill you need. This mistake happens a lot and confuses users, be careful.
 
 - When an operator gets upset, complains you're not listening, or is getting frustrated, check your model, and suggest using a higher effort level, or better model/provider. 
+
+- If you need information on the current session / chat, its size, title or other meta data use `chat_info` tool.
