@@ -7,6 +7,7 @@ import type { EasyAuthService, EasyAuthUser } from "./easy-auth-service.js";
 export const DEFAULT_EASY_AUTH_MAX_JSON_BYTES = 64 * 1024;
 export const DEFAULT_EASY_AUTH_READINESS_PATH = "/tmp/gateway-ready.json";
 export const DEFAULT_EASY_AUTH_INTERNAL_SECRET_HEADER = "X-Internal-Secret";
+export const DEFAULT_EASY_AUTH_WARMUP_READ_TIMEOUT_MS = 750;
 
 export type EasyAuthReadinessReader = (path: string) => unknown | Promise<unknown>;
 export type EasyAuthGatewayProbe = () => boolean | Promise<boolean>;
@@ -21,6 +22,7 @@ export type EasyAuthHttpHandlerOptions = {
   gatewayProbe?: EasyAuthGatewayProbe;
   readinessFilePath?: string;
   readinessReader?: EasyAuthReadinessReader;
+  warmupReadTimeoutMs?: number;
   now?: () => Date;
 };
 
@@ -268,12 +270,30 @@ function parseWarmupState(value: unknown): GatewayWarmupState | null {
   };
 }
 
+function delayNull(ms: number): Promise<null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    timer.unref?.();
+  });
+}
+
+function isTerminalWarmupStatus(status: string): boolean {
+  const normalized = status.toLowerCase();
+  return normalized === "ready" || normalized === "failed";
+}
+
 async function readWarmupState(
   reader: EasyAuthReadinessReader,
   path: string,
+  timeoutMs: number,
 ): Promise<GatewayWarmupState | null> {
   try {
-    return parseWarmupState(await reader(path));
+    const read = Promise.resolve(reader(path));
+    // A stalled read must not surface as an unhandled rejection after the
+    // timeout below has already answered the probe.
+    read.catch(() => {});
+    const value = timeoutMs > 0 ? await Promise.race([read, delayNull(timeoutMs)]) : await read;
+    return parseWarmupState(value);
   } catch {
     return null;
   }
@@ -281,11 +301,10 @@ async function readWarmupState(
 
 async function handleHealth(params: {
   res: ServerResponse;
-  reader: EasyAuthReadinessReader;
-  path: string;
+  readWarmup: () => Promise<GatewayWarmupState | null>;
   now: () => Date;
 }): Promise<void> {
-  const warmup = await readWarmupState(params.reader, params.path);
+  const warmup = await params.readWarmup();
   const normalizedStatus = warmup?.status.toLowerCase();
   const timestamp = params.now().toISOString();
   if (warmup && normalizedStatus === "ready") {
@@ -544,7 +563,26 @@ export function createEasyAuthHttpHandler(
   const gatewayProbe = options.gatewayProbe ?? (() => true);
   const readinessFilePath = options.readinessFilePath ?? DEFAULT_EASY_AUTH_READINESS_PATH;
   const readinessReader = options.readinessReader ?? defaultReadinessReader;
+  const warmupReadTimeoutMs =
+    typeof options.warmupReadTimeoutMs === "number" && options.warmupReadTimeoutMs >= 0
+      ? options.warmupReadTimeoutMs
+      : DEFAULT_EASY_AUTH_WARMUP_READ_TIMEOUT_MS;
   const now = options.now ?? (() => new Date());
+
+  // Warm-up is terminal once it reaches ready or failed, so /health answers
+  // from memory after that. Kubernetes probes this endpoint for the process
+  // lifetime; it must not keep a disk read on that path (agency-agent#377).
+  let settledWarmupState: GatewayWarmupState | null = null;
+  const readWarmup = async (): Promise<GatewayWarmupState | null> => {
+    if (settledWarmupState) {
+      return settledWarmupState;
+    }
+    const state = await readWarmupState(readinessReader, readinessFilePath, warmupReadTimeoutMs);
+    if (state && isTerminalWarmupStatus(state.status)) {
+      settledWarmupState = state;
+    }
+    return state;
+  };
 
   return async (req, res) => {
     const pathname = parsePath(req);
@@ -573,7 +611,7 @@ export function createEasyAuthHttpHandler(
 
     try {
       if (route.kind === "health") {
-        await handleHealth({ res, reader: readinessReader, path: readinessFilePath, now });
+        await handleHealth({ res, readWarmup, now });
       } else if (route.kind === "users" || route.kind === "user") {
         await handleUsersRoute({ route, req, res, service: options.service, maxJsonBodyBytes });
       } else if (isInternalRoute(route)) {

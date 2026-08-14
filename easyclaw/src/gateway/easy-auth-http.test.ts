@@ -340,14 +340,16 @@ describe("easy auth HTTP handler", () => {
 
   it("maps ready, starting, and failed gateway warmup health", async () => {
     const service = await createService();
-    let warmup: unknown = { status: "ready", elapsedMs: 1234 };
-    const handler = createEasyAuthHttpHandler({
-      service,
-      readinessReader: async () => warmup,
-      now: () => new Date("2026-07-16T12:00:00.000Z"),
-    });
+    const handlerFor = (warmup: unknown) =>
+      createEasyAuthHttpHandler({
+        service,
+        readinessReader: async () => warmup,
+        now: () => new Date("2026-07-16T12:00:00.000Z"),
+      });
 
-    const ready = await dispatch(handler, { path: "/health" });
+    const ready = await dispatch(handlerFor({ status: "ready", elapsedMs: 1234 }), {
+      path: "/health",
+    });
     expect(ready.status).toBe(200);
     expect(parseJson(ready)).toEqual({
       ready: true,
@@ -358,8 +360,7 @@ describe("easy auth HTTP handler", () => {
       timestamp: "2026-07-16T12:00:00.000Z",
     });
 
-    warmup = null;
-    const starting = await dispatch(handler, { path: "/health" });
+    const starting = await dispatch(handlerFor(null), { path: "/health" });
     expect(starting.status).toBe(503);
     expect(parseJson(starting)).toEqual({
       ready: false,
@@ -370,8 +371,10 @@ describe("easy auth HTTP handler", () => {
       timestamp: "2026-07-16T12:00:00.000Z",
     });
 
-    warmup = { status: "failed", error: "warmup failed", elapsedMs: 42 };
-    const failed = await dispatch(handler, { path: "/health" });
+    const failed = await dispatch(
+      handlerFor({ status: "failed", error: "warmup failed", elapsedMs: 42 }),
+      { path: "/health" },
+    );
     expect(failed.status).toBe(503);
     expect(parseJson(failed)).toEqual({
       ready: false,
@@ -382,5 +385,69 @@ describe("easy auth HTTP handler", () => {
       elapsedMs: 42,
       timestamp: "2026-07-16T12:00:00.000Z",
     });
+  });
+
+  it("stops reading the warmup file once a terminal state is observed", async () => {
+    const service = await createService();
+    let reads = 0;
+    let warmup: unknown = null;
+    const handler = createEasyAuthHttpHandler({
+      service,
+      readinessReader: async () => {
+        reads += 1;
+        if (warmup instanceof Error) {
+          throw warmup;
+        }
+        return warmup;
+      },
+      now: () => new Date("2026-07-16T12:00:00.000Z"),
+    });
+
+    // Not yet terminal: every probe re-reads.
+    expect((await dispatch(handler, { path: "/health" })).status).toBe(503);
+    expect((await dispatch(handler, { path: "/health" })).status).toBe(503);
+    expect(reads).toBe(2);
+
+    warmup = { status: "ready", elapsedMs: 90 };
+    expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+    expect(reads).toBe(3);
+
+    // Terminal state cached: later probes answer from memory even if the
+    // file becomes unreadable.
+    warmup = new Error("disk gone");
+    const cached = await dispatch(handler, { path: "/health" });
+    expect(cached.status).toBe(200);
+    expect((parseJson(cached) as { warmup: string }).warmup).toBe("ready");
+    expect(reads).toBe(3);
+  });
+
+  it("treats a failed warmup as terminal and keeps reporting it", async () => {
+    const service = await createService();
+    let warmup: unknown = { status: "failed", error: "boom", elapsedMs: 7 };
+    const handler = createEasyAuthHttpHandler({
+      service,
+      readinessReader: async () => warmup,
+      now: () => new Date("2026-07-16T12:00:00.000Z"),
+    });
+
+    expect((await dispatch(handler, { path: "/health" })).status).toBe(503);
+    warmup = { status: "ready", elapsedMs: 8 };
+    const stillFailed = await dispatch(handler, { path: "/health" });
+    expect(stillFailed.status).toBe(503);
+    expect((parseJson(stillFailed) as { warmup: string }).warmup).toBe("failed");
+  });
+
+  it("answers starting instead of hanging when the warmup read stalls", async () => {
+    const service = await createService();
+    const handler = createEasyAuthHttpHandler({
+      service,
+      readinessReader: () => new Promise(() => {}),
+      warmupReadTimeoutMs: 20,
+      now: () => new Date("2026-07-16T12:00:00.000Z"),
+    });
+
+    const stalled = await dispatch(handler, { path: "/health" });
+    expect(stalled.status).toBe(503);
+    expect((parseJson(stalled) as { status: string }).status).toBe("starting");
   });
 });
