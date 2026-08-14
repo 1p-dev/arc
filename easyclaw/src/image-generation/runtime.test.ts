@@ -361,12 +361,78 @@ describe("image-generation runtime helpers", () => {
       agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
     } as OpenClawConfig;
 
+    // openai ignores aspectRatio, so attempting it would have produced a square
+    // image silently -- it must not be called at all. But google must not be
+    // silently substituted either: openai/gpt-image-1 is the SELECTED model, and
+    // quietly serving the prompt from another provider bills a different account
+    // and returns a different model's work with no way to notice. Fail, and let
+    // the caller drop the parameter or pin something else on purpose.
+    await expect(
+      generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" }),
+    ).rejects.toThrow(/openai generate does not support aspectRatio/i);
+    expect(openaiGenerate).not.toHaveBeenCalled();
+    expect(googleGenerate).not.toHaveBeenCalled();
+  });
+
+  it("still uses an OPERATOR-CONFIGURED fallback when the primary cannot honor the request", async () => {
+    // The block above is about OUR suggestions, not the operator's own chain: a
+    // fallback they configured themselves is still their choice, so it serves.
+    const pluginRegistry = createEmptyPluginRegistry();
+    const openaiGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("o"), mimeType: "image/png" }],
+    }));
+    const googleGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("g"), mimeType: "image/png" }],
+    }));
+    pluginRegistry.imageGenerationProviders.push(
+      {
+        pluginId: "openai",
+        pluginName: "OpenAI",
+        source: "test",
+        provider: {
+          id: "openai",
+          defaultModel: "gpt-image-1",
+          capabilities: {
+            generate: { supportsSize: true, supportsAspectRatio: false },
+            edit: { enabled: false },
+          },
+          generateImage: openaiGenerate,
+        },
+      },
+      {
+        pluginId: "google",
+        pluginName: "Google",
+        source: "test",
+        provider: {
+          id: "google",
+          defaultModel: "gemini-test-1",
+          capabilities: {
+            generate: { supportsAspectRatio: true },
+            edit: { enabled: false },
+            geometry: { aspectRatios: ["1:1", "3:2"] },
+          },
+          generateImage: googleGenerate,
+        },
+      },
+    );
+    setActivePluginRegistry(pluginRegistry);
+    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+
+    const cfg = {
+      agents: {
+        defaults: {
+          imageGenerationModel: {
+            primary: "openai/gpt-image-1",
+            fallbacks: ["google/gemini-test-1"],
+          },
+        },
+      },
+    } as OpenClawConfig;
+
     const result = await generateImage({ cfg, prompt: "draw a cat", aspectRatio: "3:2" });
     expect(result.provider).toBe("google");
-    // openai ignores aspectRatio, so attempting it would have produced a square
-    // image silently -- it must not be called at all.
     expect(openaiGenerate).not.toHaveBeenCalled();
-    expect(result.attempts).toEqual([]);
   });
 
   it("names the credential problem, not the parameters, when no provider has a usable key", async () => {

@@ -45,6 +45,7 @@ export {
   resolveNonEnvSecretRefApiKeyMarker,
 } from "../agents/model-auth-markers.js";
 export { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
+export { deriveCodexAccountId } from "../agents/codex-account-id.js";
 export {
   formatApiKeyPreview,
   normalizeApiKeyInput,

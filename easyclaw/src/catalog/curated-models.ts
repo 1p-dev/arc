@@ -938,6 +938,27 @@ const CODEX: CuratedModel[] = [
       toggles: { fast: true, verbosity: true },
     },
   },
+  // Image-generation specialist on the ChatGPT subscription. Display-only in the
+  // same way as gpt-image-1 above (no `api`/`cost`, `chat: "unsupported"`), so it
+  // reaches the Images selector without ever entering chat dispatch.
+  //
+  // This is the SAME model the paid Images API serves, reached down a different
+  // road: the codex image adapter spends the connected ChatGPT plan's quota via
+  // OAuth, where the `openai` row spends API credits. Surfaced here so connecting
+  // ChatGPT alone makes the provider image-capable. Verified live 2026-08-13.
+  {
+    id: "gpt-image-2",
+    name: "GPT Image 2",
+    provider: "openai-codex",
+    reasoning: false,
+    input: ["text", "image"],
+    releasedAt: "2026-04-21",
+    tokenUsage: "average",
+    tagline: "ChatGPT-subscription image generation",
+    description:
+      "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
+    capabilities: { agentic: "limited", image: "native", chat: "unsupported" },
+  },
 ];
 
 // ── xAI (display/discovery-only; dispatch via the bundled xai provider) ─────
@@ -2217,6 +2238,56 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
     (ref) => !nativeProviders.has(ref.slice(0, ref.indexOf("/"))),
   );
   return [...native, ...extraction];
+}
+
+/**
+ * FIRST-CLASS PROVIDER CHAIN for image generation: the leading `image: "native"`
+ * row per provider, in CURATED group order, flagship-first within each provider.
+ *
+ * This is the image equivalent of `curatedMediaFallbackChain`, and it exists so
+ * that no image-selection code anywhere has to name a provider or a model. It
+ * deliberately returns full `<provider>/<id>` refs rather than provider ids: the
+ * catalogue owns WHICH model each provider leads with, so the runtime never has
+ * to fall back on an adapter's own `defaultModel` for a curated provider.
+ *
+ * ORDER IS THE CATALOGUE'S DECISION, not the caller's. Whichever provider sits
+ * higher in `CURATED` wins when several are connected. That is the single lever:
+ * to change image-generation priority, move the rows here -- never reintroduce a
+ * preference list in a tool or runtime (there was a hardcoded
+ * `["openai", "google"]` in image-generation/runtime.ts until 2026-08-14, which
+ * silently outranked every other connected provider and could not be steered
+ * from the catalogue at all).
+ *
+ * NOTE on billing: per the catalogue header, plan-billed vs per-token is DERIVED
+ * from provider + credential, never a row field, so it cannot be a sort key
+ * here. If subscription-served image generation should outrank per-token, that
+ * is expressed by group order in `CURATED`.
+ *
+ * Unlike the media chain this does NOT exclude `chat: "unsupported"` rows --
+ * image generators are exactly that -- and does not require `api`, since image
+ * rows are display-only (dispatch runs through the image adapters, not the chat
+ * registry).
+ */
+export function curatedImageGenerationChain(): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const rows of Object.values(CURATED)) {
+    const eligible = rows.filter(
+      (m) =>
+        effectiveCapabilities(m).image === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
+    );
+    // Same flagship rule as curatedModelsForRole/flagshipForProvider: a
+    // provider's `recommended` row leads. Stable: others keep array order.
+    eligible.sort((a, b) => Number(b.recommended === true) - Number(a.recommended === true));
+    for (const m of eligible) {
+      if (seen.has(m.provider)) {
+        continue;
+      }
+      seen.add(m.provider);
+      out.push(`${m.provider}/${m.id}`);
+    }
+  }
+  return out;
 }
 
 // ── Coding-harness model namespaces ──────────────────────────────────────────

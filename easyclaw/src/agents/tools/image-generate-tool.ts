@@ -308,6 +308,26 @@ function buildUnsupportedParamsMessage(params: {
     })
     .filter((entry): entry is string => Boolean(entry))
     .slice(0, 4);
+  // When the SELECTED model was the thing excluded, lead with the remedy that
+  // keeps the user's choice. The generic wording below lists what other
+  // providers support, which an agent reads as a menu: given "your model can't
+  // do 16:9" plus "google can", it switches provider and the user silently
+  // stops receiving the model they picked. Observed on mai 2026-08-14 -- the
+  // runtime correctly refused to swap, then the agent swapped anyway and the
+  // operator had to ask for GPT by name. Alternatives stay, but demoted and
+  // explicitly conditioned on the geometry actually mattering.
+  const blocked = selection.blockedSelection;
+  if (blocked) {
+    return [
+      blocked.detail,
+      `${blocked.provider}/${blocked.model} is the image model the user selected, so this request was NOT sent to another provider.`,
+      `PREFERRED: retry without that parameter to honour their choice.`,
+      `Only use a different model if the user specifically wants that geometry -- and then say which model you used instead and why, or ask them first.`,
+      ...(supportSummaries.length > 0
+        ? [`If they do want it, these connected providers support it: ${supportSummaries.join("; ")}.`]
+        : []),
+    ].join(" ");
+  }
   return [
     lead?.detail ?? "No connected image provider supports the requested parameters.",
     ...(supportSummaries.length > 0
@@ -358,6 +378,20 @@ async function loadReferenceImages(params: {
     const isFileUrl = /^file:/i.test(imageRaw);
     const isHttpUrl = /^https?:\/\//i.test(imageRaw);
     const isDataUrl = /^data:/i.test(imageRaw);
+    // `workspace://` is a real scheme elsewhere in Easy (Workspace tools return
+    // those links, and the image/pdf analysis tools advertise them), so an agent
+    // reasonably passes one here. Reference images are read straight off local
+    // disk and the workspaceId -> directory map lives in the plugin's workspace
+    // registry, which this tool cannot see -- resolving it here would mean
+    // guessing which workspace an id names, and a wrong guess silently reads a
+    // different workspace's file. So it stays rejected, but say exactly how to
+    // convert it instead of dead-ending on "unsupported" (observed on mai
+    // 2026-08-14: the agent had to `find` the file on disk to get unstuck).
+    if (/^workspace:\/\//i.test(imageRaw)) {
+      throw new ToolInputError(
+        `image_generate reference images must be real filesystem paths, not workspace:// links (got ${imageRawInput}). Resolve it first: the path after the workspace id is relative to that workspace's directory, so \`workspace://<id>/media/generated/pic.png\` is \`<workspace-dir>/media/generated/pic.png\` on disk. Use a Workspace tool (or the path a previous image_generate returned, which is already absolute) and pass that.`,
+      );
+    }
     if (hasScheme && !looksLikeWindowsDrivePath && !isFileUrl && !isHttpUrl && !isDataUrl) {
       throw new ToolInputError(
         `Unsupported image reference: ${imageRawInput}. Use a file path, a file:// URL, a data: URL, or an http(s) URL.`,

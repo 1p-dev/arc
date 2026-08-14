@@ -19,6 +19,7 @@
 
 import { buildFalImageGenerationProvider } from "../../extensions/fal/image-generation-provider.js";
 import { buildGoogleImageGenerationProvider } from "../../extensions/google/image-generation-provider.js";
+import { buildOpenAICodexImageGenerationProvider } from "../../extensions/openai/codex-image-generation-provider.js";
 import { buildOpenAIImageGenerationProvider } from "../../extensions/openai/image-generation-provider.js";
 import { buildOpenRouterImageGenerationProvider } from "../../extensions/openrouter/image-generation-provider.js";
 import { buildXaiImageGenerationProvider } from "../../extensions/xai/image-generation-provider.js";
@@ -28,6 +29,11 @@ export const BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS = [
   buildFalImageGenerationProvider,
   buildGoogleImageGenerationProvider,
   buildOpenAIImageGenerationProvider,
+  // Same OpenAI account, different money: `openai` bills API credits, this one
+  // spends the connected ChatGPT plan's Codex allowance via the OAuth credential
+  // the chat provider already holds. Registering it makes the ChatGPT provider
+  // itself image-capable rather than adding a separate thing to connect.
+  buildOpenAICodexImageGenerationProvider,
   // Aggregator/already-connectable providers: xai (Grok image, OpenAI-Images
   // compatible) and openrouter (chat-modality image gen, fronts many backends).
   buildOpenRouterImageGenerationProvider,

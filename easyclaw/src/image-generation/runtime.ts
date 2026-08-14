@@ -3,6 +3,7 @@ import { describeFailoverError, isFailoverError } from "../agents/failover-error
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import type { FallbackAttempt } from "../agents/model-fallback.types.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
+import { curatedImageGenerationChain } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   resolveAgentModelFallbackValues,
@@ -91,13 +92,21 @@ export type ImageGenerationSelectionPlan = {
   pinned: boolean;
   /** Registered provider ids with some static credential (env/config/profile). */
   connectedProviders: string[];
+  /**
+   * Set when a CHOSEN model (caller override, configured default, or configured
+   * fallback) was dropped on capability grounds and nothing else chosen could
+   * replace it. The plan is then deliberately empty rather than extended to some
+   * other connected provider -- see the note in
+   * resolveImageGenerationSelectionPlan.
+   */
+  blockedSelection?: ImageGenerationExcludedCandidate;
 };
 
-/**
- * Providers tried first when extending beyond the configured chain, matching
- * the tool's historical inference preference.
- */
-const FALLBACK_PROVIDER_PREFERENCE = ["openai", "google"];
+// Provider priority is NOT defined here. It is derived from the curated
+// catalogue via curatedImageGenerationChain() -- see the note on that helper.
+// A hardcoded ["openai", "google"] preference lived here until 2026-08-14 and
+// silently outranked every other connected provider, including plan-billed
+// ones, with no way to steer it from the catalogue.
 
 /**
  * Resolves the ordered candidate chain for a generation request. Shared by
@@ -157,6 +166,8 @@ export function resolveImageGenerationSelectionPlan(params: {
   const seen = new Set<string>();
   let chainHasConnectedCandidate = false;
 
+  let blockedSelection: ImageGenerationExcludedCandidate | undefined;
+
   const addAndAssess = (raw: string | undefined, source: "chain" | "extension") => {
     const parsed = parseModelRef(raw);
     if (!parsed) {
@@ -195,12 +206,19 @@ export function resolveImageGenerationSelectionPlan(params: {
     if (params.request) {
       const issue = findImageGenerationCapabilityIssue(provider, params.request);
       if (issue) {
-        excluded.push({
+        const entry: ImageGenerationExcludedCandidate = {
           provider: provider.id,
           model: parsed.model,
           reason: "unsupported-params",
           detail: issue,
-        });
+        };
+        excluded.push(entry);
+        // Any CHOSEN model -- the caller's override, the configured default, or a
+        // configured fallback. An extension candidate is our own suggestion, so
+        // dropping one of those is not a thwarted choice and must not block.
+        if (source === "chain") {
+          blockedSelection ??= entry;
+        }
         return;
       }
     }
@@ -221,25 +239,62 @@ export function resolveImageGenerationSelectionPlan(params: {
     addAndAssess(fallback, "chain");
   }
 
+  // A CHOSEN image model is a choice, not a hint. When every chosen model is
+  // dropped purely because it cannot honour the requested geometry, do NOT quietly
+  // extend to some other connected provider: that spends a different account on a
+  // different model and the caller is never told. Fail instead, so the agent can
+  // decide -- drop the aspectRatio/size and retry, or pin another model on purpose,
+  // or ask the user which they would rather have.
+  //
+  // "Chosen" means the caller's override or anything the operator configured. Our
+  // OWN extension suggestions are not choices, so a capability-excluded suggestion
+  // does not block. This also never touches runtime failures such as a dead key or
+  // a provider outage: those happen after planning and still fall through.
+  // `allowFallback` is the explicit opt-out.
+  //
+  // Real case (2026-08-14): an operator set openai-codex/gpt-image-2 as their image
+  // model; an agent passed an aspectRatio the ChatGPT surface cannot honour, so the
+  // provider was capability-excluded and the prompt silently ran on Google instead.
+  // Expecting GPT and repeatedly getting Gemini is exactly the failure to prevent.
+  // Gated on the chosen provider being CONNECTED. An unkeyed choice cannot serve
+  // at all, so the long-standing rescue still applies there (a configured-but-
+  // unkeyed default routes to a connected provider rather than dead-ending); this
+  // block is only for a choice that WOULD work but for the parameters.
+  if (
+    blockedSelection &&
+    connectedSet.has(blockedSelection.provider) &&
+    candidates.length === 0 &&
+    !params.allowFallback
+  ) {
+    return { candidates: [], excluded, pinned: false, connectedProviders, blockedSelection };
+  }
+
   if (!chainHasConnectedCandidate) {
     const seenProviders = new Set<string>();
-    for (const providerId of [
-      ...FALLBACK_PROVIDER_PREFERENCE,
-      ...registered.map((provider) => provider.id),
-    ]) {
-      if (seenProviders.has(providerId)) {
+    // Curated providers first, in catalogue order, each with the model the
+    // catalogue says it leads with.
+    for (const ref of curatedImageGenerationChain()) {
+      const providerId = ref.slice(0, ref.indexOf("/"));
+      if (seenProviders.has(providerId) || !connectedSet.has(providerId)) {
         continue;
       }
       seenProviders.add(providerId);
-      if (!connectedSet.has(providerId)) {
+      addAndAssess(ref, "extension");
+    }
+    // Then any connected provider the catalogue does not describe -- fal is
+    // image-only with no curated rows, and custom OpenAI-compatible connections
+    // are discovered, not curated. Their adapter's own defaultModel is the only
+    // model identity available, so it stays the fallback for THEM alone.
+    for (const provider of registered) {
+      if (seenProviders.has(provider.id) || !connectedSet.has(provider.id)) {
         continue;
       }
-      const provider = registered.find((entry) => entry.id === providerId);
-      const defaultModel = provider?.defaultModel?.trim();
+      seenProviders.add(provider.id);
+      const defaultModel = provider.defaultModel?.trim();
       if (!defaultModel) {
         continue;
       }
-      addAndAssess(`${providerId}/${defaultModel}`, "extension");
+      addAndAssess(`${provider.id}/${defaultModel}`, "extension");
     }
   }
 
@@ -302,6 +357,20 @@ function buildEmptySelectionPlanMessage(params: {
   const { plan } = params;
   if (plan.excluded.length === 0) {
     return buildNoImageGenerationModelConfiguredMessage(params.cfg);
+  }
+  // Say which model was chosen and what to do about it. Without this the caller
+  // reads a bare capability complaint and cannot tell that the model it names is
+  // the one selected for them (Settings -> Images, or their own pin).
+  // Only when that provider is actually CONNECTED. An unkeyed selection is a
+  // credential problem first: nobody should have to fix a parameter to discover
+  // a missing key, so fall through to the credential wording below.
+  if (plan.blockedSelection && plan.connectedProviders.includes(plan.blockedSelection.provider)) {
+    const { provider, model, detail } = plan.blockedSelection;
+    return [
+      detail,
+      `${provider}/${model} is the selected image model, so the request was NOT re-sent to a different provider.`,
+      "Retry without that parameter to use it, or pin a model that supports the parameter, or ask the user which they prefer.",
+    ].join(" ");
   }
   const paramIssues = plan.excluded.filter((entry) => entry.reason === "unsupported-params");
   if (paramIssues.length > 0 && plan.connectedProviders.length > 0) {

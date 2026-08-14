@@ -745,6 +745,47 @@ describe("createImageGenerateTool", () => {
     );
   });
 
+  it("tells the caller to drop the parameter, not to switch provider, when the selected model is excluded", async () => {
+    // The wording is the whole fix. On mai 2026-08-14 the runtime correctly
+    // refused to swap, then the agent read the generic "google supports
+    // aspectRatio" line as a menu and switched anyway -- the operator had to ask
+    // for GPT by name. Keeping their chosen model must read as the default move.
+    vi.stubEnv("OPENAI_API_KEY", "openai-test");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: {
+          defaults: {
+            imageGenerationModel: {
+              primary: "openai/gpt-image-1",
+            },
+          },
+        },
+      },
+    });
+
+    const error = await tool
+      .execute("call-blocked", { prompt: "a wide landscape", aspectRatio: "3:2" })
+      .then(
+        () => undefined,
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+
+    expect(error).toBeDefined();
+    const text = error ?? "";
+    expect(text).toMatch(/does not support aspectRatio/i);
+    // Names the selection and the preferred remedy...
+    expect(text).toMatch(/openai\/gpt-image-1 is the image model the user selected/i);
+    expect(text).toMatch(/PREFERRED: retry without that parameter/i);
+    expect(text).toMatch(/NOT sent to another provider/i);
+    // ...and any alternatives are CONDITIONED on the user wanting that geometry,
+    // never presented as the bare "Connected providers: ..." menu that an agent
+    // reads as permission to switch.
+    expect(text).not.toMatch(/\bConnected providers: /);
+    expect(text).toMatch(/If they do want it, these connected providers support it/i);
+  });
+
   it("reports the credential problem, never a parameter error, when no provider has a key", async () => {
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage");
 
