@@ -7,8 +7,8 @@
  * and a page reached by a direct URL renders regardless.
  */
 export const SETTINGS_TABS = [
-  "Site",
-  "Maintenance",
+  "Branding",
+  "Gateway",
   "Providers",
   "Models",
   "Images",

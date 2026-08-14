@@ -21,7 +21,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Page | Skill | For |
 |---|---|---|
 | Overview (`/admin`) | -- (info) | the Admin landing page: instance name, gateway state and version, and a directory of every Admin page |
-| Gateway (`/admin/gateway`) | -- (info) | the running gateway: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Gateway in the app, and component versions |
+| Gateway (`/admin/gateway`) | the `ui-gateway` skill | the running gateway: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Gateway in the app, and component versions |
 | Branding (`/admin/branding`) | the `ui-site` skill | how the instance looks: name, logo, accent colour, theme, and the operator's workspace name |
 | Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
 | Resources (`/admin/resources`) | the `ui-system` skill | read-only machine health: memory vs limit, CPU, disk, pressure and history, managed browser sessions/processes, top processes |

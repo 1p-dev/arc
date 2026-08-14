@@ -7,7 +7,6 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { Bug, Globe, Image as ImageIcon, Mic, Plug, Wrench } from "lucide-react";
-import { BrandingSettingsForm } from "@/components/branding/BrandingSettingsForm";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
 import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
@@ -168,12 +167,12 @@ function useGatewayRestart() {
  * description, then the body.
  */
 const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; description: string }> = {
-  Site: {
+  Branding: {
     icon: Globe,
     title: "Branding",
     description: "How this instance looks: its name, logo and accent colour, the theme, and the name you go by in the workspace.",
   },
-  Maintenance: {
+  Gateway: {
     icon: Wrench,
     title: "Gateway",
     description: "The running gateway: connection details, live status, the Advanced and Development toggles, cache flush, restart, and component versions.",
@@ -242,7 +241,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
   // hand-written definition; the rest are built from the page header, which is
   // already the single source for each page's title and description.
   const tabAssist = useMemo(
-    () => (activeTab === "Site" ? SITE_ASSIST_DEF : defineAssist({
+    () => (activeTab === "Branding" ? SITE_ASSIST_DEF : defineAssist({
       id: `admin-${settingsTabSlugFor(activeTab)}`,
       title: PAGE_HEADERS[activeTab].title,
       coverage: {
@@ -388,23 +387,8 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
           scans visible markers at send time so the agent knows which tab the
           operator is on even when the tab has no assist definition. */}
       <div className="space-y-6" data-assist-surface={`Admin › ${settingsTabLabel(activeTab)}`}>
-        {activeTab === "Site" ? (
-          <>
-            <SiteSection
-              uiVersion={UI_VERSION}
-              gatewayVersion={componentVersions.gateway ?? serverInfo?.version}
-              buildCommit={pluginBuild && pluginBuild.commit !== "unknown" ? pluginBuild.commit : undefined}
-              buildTime={pluginBuild?.builtAt}
-              foldVersion={componentVersions.fold}
-              voiceVersion={componentVersions.voice}
-              searchVersion={componentVersions.search}
-            />
-            <div className="border-t border-border" />
-            <AppearanceSection />
-          </>
-        ) : null}
 
-        {activeTab === "Maintenance" ? (
+        {activeTab === "Gateway" ? (
             <div className="space-y-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground mb-0.5">Connection</h2>
@@ -453,9 +437,9 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
             </div>
         ) : null}
 
-        {activeTab === "Maintenance" ? <div className="border-t border-border" /> : null}
+        {activeTab === "Gateway" ? <div className="border-t border-border" /> : null}
 
-        {activeTab === "Maintenance" ? (
+        {activeTab === "Gateway" ? (
           <AdvancedControls
             uiVersion={UI_VERSION}
             gatewayVersion={componentVersions.gateway ?? serverInfo?.version}
@@ -688,124 +672,5 @@ function AdvancedControls({
       </div>
     )}
     </>
-  );
-}
-
-function SiteSection({
-  uiVersion,
-  gatewayVersion,
-  buildCommit,
-  buildTime,
-  foldVersion,
-  voiceVersion,
-  searchVersion,
-}: SiteSectionProps) {
-  const { settings, update } = useSiteSettings();
-  const { devMode, setDevMode } = useDevMode();
-  const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
-  const gateway = useGateway();
-  const { restarting, restart } = useGatewayRestart();
-  const [showRestartModal, setShowRestartModal] = useState(false);
-  const [flushState, setFlushState] = useState<"idle" | "flushing" | "done">("idle");
-  const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
-
-  const versionRows: Array<{ label: string; version?: string | null }> = [
-    { label: "Gateway", version: gatewayVersion },
-    { label: "UI", version: uiVersion },
-    { label: "Fold", version: foldVersion },
-    { label: "Voice", version: voiceVersion },
-    { label: "Search", version: searchVersion },
-  ];
-
-  return (
-    <div className="space-y-6">
-
-    {/* Branding */}
-    <div className="space-y-4 sm:space-y-5">
-      <BrandingSettingsForm />
-    </div>
-
-    <div className="border-t border-border" />
-
-    <div className="space-y-3 sm:space-y-4">
-      <div>
-        <h2 className="text-base font-semibold text-foreground mb-0.5">User</h2>
-        <p className="text-xs text-muted-foreground">Your personal name inside this workspace.</p>
-      </div>
-
-      <div className="flex max-w-[360px] flex-col gap-1.5">
-        <input
-          className={inputCls}
-          autoComplete="off"
-          placeholder="User"
-          value={settings.userName}
-          onChange={(e) => {
-            void update({ userName: e.target.value }).catch((error) => {
-              console.error("[site-settings] failed to save user name", error);
-            });
-          }}
-        />
-      </div>
-    </div>
-
-
-
-    </div>
-  );
-}
-
-const themeOptions = [
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
-  { value: "system", label: "System", icon: Monitor },
-] as const;
-
-function AppearanceSection() {
-  const { theme, setTheme } = useTheme();
-
-  return (
-    <div className="space-y-4 sm:space-y-6">
-      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-3 sm:space-y-5">
-        <div>
-          <h2 className="text-base font-semibold text-foreground mb-0.5">Theme</h2>
-          <p className="text-xs text-muted-foreground">Choose how the interface looks.</p>
-        </div>
-
-        {/* 3-up grid on mobile so the tiles fill the row width;
-            reverts to inline flex on sm+. Each tile has a preview swatch
-            stacked above the label for clearer visual differentiation. */}
-        <div className="grid grid-cols-3 gap-2 sm:flex sm:gap-3">
-          {themeOptions.map(({ value, label, icon: Icon }) => {
-            const active = theme === value;
-            const swatch =
-              value === "light"
-                ? "bg-white border-neutral-200"
-                : value === "dark"
-                  ? "bg-neutral-900 border-neutral-700"
-                  : "bg-gradient-to-br from-white via-neutral-300 to-neutral-900 border-neutral-400";
-            return (
-              <button
-                key={value}
-                onClick={() => setTheme(value)}
-                className={`flex flex-col items-center gap-2 p-3 sm:flex-row sm:gap-2 sm:px-4 sm:py-2.5 rounded-lg border text-sm font-medium transition-colors ${
-                  active
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
-                }`}
-              >
-                {/* Mini swatch — only renders on mobile where each tile
-                    has vertical room. Desktop keeps the existing icon-then-
-                    label inline pill. */}
-                <div className={`sm:hidden w-full aspect-[5/3] rounded-md border ${swatch}`} />
-                <div className="flex items-center gap-1.5">
-                  <Icon className="w-4 h-4" />
-                  {label}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
   );
 }
