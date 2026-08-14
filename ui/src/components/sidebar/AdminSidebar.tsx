@@ -145,7 +145,7 @@ export default function AdminSidebar({
           onClick={() => onNavigate?.()}
           aria-label="Back to Easy"
           title="Back to Easy"
-          className="flex items-center rounded-lg opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          className="mt-[10px] flex items-center rounded-lg opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           {/* The rail has no room for the wordmark, so it wears the mark --
               the bracket and the three brand bars, same asset the launcher

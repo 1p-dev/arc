@@ -124,7 +124,7 @@ export default function EngramCoordinator() {
     <PageShell
       stickyHeader={stickyHeader}
       fullBleedHeader
-      padding="p-4 sm:p-6"
+      padding="px-[var(--page-gutter)] py-4 sm:py-6"
       pageHeader={(
         <PageHeader
           icon={MoonStar}

@@ -349,7 +349,7 @@ export default function Alerts() {
 
   return (
     <PageShell
-      padding="p-6"
+      padding="px-[var(--page-gutter)] py-6"
       stickyHeader={stickyHeader}
       fullBleedHeader
       pageHeader={(

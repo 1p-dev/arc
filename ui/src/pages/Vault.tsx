@@ -82,7 +82,7 @@ export default function Vault() {
     const base = `/admin/vault/${encodeURIComponent(itemId)}`;
     return (
       <PageShell
-        padding="p-4 sm:p-6"
+        padding="px-[var(--page-gutter)] py-4 sm:py-6"
         fullBleedHeader
         stickyHeader={(
           <VaultTabs
@@ -107,7 +107,7 @@ export default function Vault() {
 
   return (
     <PageShell
-      padding="p-4 sm:p-6"
+      padding="px-[var(--page-gutter)] py-4 sm:py-6"
       fullBleedHeader
       stickyHeader={(
         <VaultTabs

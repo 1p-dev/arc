@@ -174,7 +174,7 @@ describe("ActiveAgents", () => {
     expect(state.stopConversation).toHaveBeenCalledWith(state.conversations[0]);
   });
 
-  it("renders the scope and refresh strip before the title and filters", () => {
+  it("puts the scope and refresh controls in the header beside the title, above the filters", () => {
     renderPage();
 
     const allProjects = screen.getByRole("switch", { name: "All projects" });
@@ -182,9 +182,11 @@ describe("ActiveAgents", () => {
     const pageHeading = screen.getByRole("heading", { name: "Active Agents" });
     const projectFilter = screen.getByRole("combobox", { name: "Filter by project" });
 
-    expect(allProjects.compareDocumentPosition(pageHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(refresh.compareDocumentPosition(pageHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(pageHeading.compareDocumentPosition(projectFilter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The controls sit in the page header's right column, so the title comes
+    // first in document order and both controls share the header block with it.
+    expect(pageHeading.compareDocumentPosition(allProjects) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pageHeading.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(refresh.compareDocumentPosition(projectFilter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("honours an exact project route independently of the selected header project", () => {

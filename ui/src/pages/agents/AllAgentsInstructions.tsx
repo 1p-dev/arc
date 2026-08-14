@@ -1,10 +1,12 @@
-import { Globe } from "lucide-react";
+import { ChevronLeft, Globe } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import InstructionsEditor from "@/components/InstructionsEditor";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { defineAssist } from "@/site-assist/schema";
-import AgentsTopTabs from "./AgentsTopTabs";
+import { AGENTS_ROUTE } from "./agents-routes";
 
 const ALL_AGENTS_ASSIST_DEF = defineAssist({
   id: "agents-all",
@@ -50,13 +52,19 @@ export default function AllAgentsInstructions() {
 
   return (
     <PageShell
-      fullBleedHeader
-      stickyHeader={<AgentsTopTabs active="all-agents" />}
       pageHeader={
         <PageHeader
           icon={Globe}
           title="All agents"
           description="Instructions in ALL-AGENTS.md are loaded for every agent on this Easy site. Keep them short: every line adds recurring prompt tokens."
+          actions={(
+            <Button variant="outline" size="sm" asChild>
+              <Link to={AGENTS_ROUTE}>
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                Agents
+              </Link>
+            </Button>
+          )}
         />
       }
     >

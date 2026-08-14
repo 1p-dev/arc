@@ -353,7 +353,7 @@ export default function Endpoints() {
 
   return (
     <PageShell padding="p-0">
-      <div className="flex flex-col gap-6 p-4 md:p-6" data-assist-surface="LLM Endpoints">
+      <div className="flex flex-col gap-6 px-[var(--page-gutter)] py-4 md:py-6" data-assist-surface="LLM Endpoints">
         <PageHeader
           icon={KeyRound}
           title="LLM Endpoints"

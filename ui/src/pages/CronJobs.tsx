@@ -1,24 +1,13 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
-import {
-  Plus, RefreshCw, Search, Clock, SlidersHorizontal,
-} from "lucide-react";
+import { Plus, RefreshCw, Search, Clock, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+
 import { Badge } from "@/components/ui/badge";
-import { ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
@@ -37,12 +26,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
-import {
-  reconcileProjectEntities,
-  registerProjectEntityCreated,
-  registerProjectEntityDeleted,
-} from "@/monitors/projects";
-
+import { reconcileProjectEntities, registerProjectEntityCreated, registerProjectEntityDeleted } from "@/monitors/projects";
 type View = "list" | "runs";
 
 const CRON_ASSIST_DEF = defineAssist({
@@ -316,16 +300,15 @@ export default function CronJobs() {
 
   return (
     <PageShell
+      // No tab strip: the page has one view, so a strip whose only tab was a
+      // non-interactive "Scheduled" label was a row of chrome saying the title
+      // again. Its controls belong beside the title, the standard page layout.
       pageHeader={
         <PageHeader
           icon={Clock}
           title="Scheduled Jobs"
           description={pageDescription}
-        />
-      }
-      stickyHeader={
-        <ResponsiveTabHeader
-          persistentActions={
+          actions={
             <>
               {projectsEnabled ? (
                 <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
@@ -334,7 +317,7 @@ export default function CronJobs() {
                 <Button
                   type="button"
                   size="sm"
-                  className="ml-2 h-8 gap-1.5 px-3 text-xs"
+                  className="h-8 gap-1.5 px-3 text-xs"
                   onClick={handleCreate}
                 >
                   <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
@@ -343,13 +326,8 @@ export default function CronJobs() {
               ) : null}
             </>
           }
-        >
-          <span className="flex items-center px-2.5 py-2 text-xs font-medium text-muted-foreground sm:px-4 sm:py-2.5 sm:text-sm">
-            Scheduled
-          </span>
-        </ResponsiveTabHeader>
+        />
       }
-      fullBleedHeader
     >
       {view === "list" && (
         <div className="mb-4 flex flex-wrap items-center gap-2 sm:gap-3">

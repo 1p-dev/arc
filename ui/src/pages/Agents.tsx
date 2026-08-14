@@ -1,4 +1,4 @@
-import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, FolderOpen, Users } from "lucide-react";
+import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, FolderOpen, Globe, Users } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useSession } from "@/contexts/SessionContext";
@@ -42,7 +42,7 @@ import { canChatWithAgent } from "@/lib/agent-detail-policy";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { Button } from "@/components/ui/button";
-import AgentsTopTabs from "./agents/AgentsTopTabs";
+import { ALL_AGENTS_INSTRUCTIONS_ROUTE } from "./agents/agents-routes";
 
 const AGENTS_ASSIST_DEF = defineAssist({
   id: "agents",
@@ -574,11 +574,18 @@ export default function Agents() {
           icon={Users}
           title="Agents"
           description={pageDescription}
+          actions={(
+            <Button variant="outline" size="sm" asChild>
+              <Link to={ALL_AGENTS_INSTRUCTIONS_ROUTE}>
+                <Globe aria-hidden="true" className="h-4 w-4" />
+                All agents
+              </Link>
+            </Button>
+          )}
         />
       )}
       stickyHeader={(
         <>
-        <AgentsTopTabs active="gallery" />
         <DragDropContext onDragEnd={handleTabDragEnd}>
           <ResponsiveTabHeader
             role="navigation"

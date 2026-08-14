@@ -250,7 +250,7 @@ export default function Contacts() {
 
   return (
     <PageShell padding="p-0">
-      <div className="flex flex-col gap-6 p-4 md:p-6">
+      <div className="flex flex-col gap-6 px-[var(--page-gutter)] py-4 md:py-6">
         <PageHeader
           icon={Contact2}
           title="Contacts"

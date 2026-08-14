@@ -600,7 +600,7 @@ export default function Trash() {
   }, [loadFirstPage, runTrashAction, selectionTarget]);
 
   const stickyHeader = (
-    <div className="border-b border-border/50 px-4 sm:px-6">
+    <div className="border-b border-border/50 px-[var(--page-gutter)]">
       <div className="flex min-h-12 w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
         <div className="min-w-0 text-xs text-muted-foreground" aria-live="polite">
           <span className="mr-2 font-semibold text-destructive">Trash</span>
@@ -683,7 +683,7 @@ export default function Trash() {
       scrollRef={scrollRef}
     >
       <div
-        className="mx-auto w-full max-w-6xl px-4 py-4 sm:px-6 sm:py-6"
+        className="mx-auto w-full max-w-6xl px-[var(--page-gutter)] py-4 sm:py-6"
         aria-busy={data.loading || data.loadingMore}
         data-assist-surface="Trash"
       >

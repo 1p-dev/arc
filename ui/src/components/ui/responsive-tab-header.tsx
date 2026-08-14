@@ -170,7 +170,7 @@ function ResponsiveTabHeader({
     <div
       ref={rootRef}
       data-actions-collapsed={actionsCollapsed ? "true" : "false"}
-      className={cn("relative flex items-stretch border-b border-border bg-card px-2 sm:px-4", className)}
+      className={cn("relative flex items-stretch border-b border-border bg-card px-[var(--page-gutter)]", className)}
       {...props}
     >
       <div className={cn("flex min-w-0 flex-1 overflow-x-auto scrollbar-none", tabsClassName)}>

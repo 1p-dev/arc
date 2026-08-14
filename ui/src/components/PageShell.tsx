@@ -2,6 +2,8 @@ import { useRef, useState, useEffect, useCallback, type CSSProperties, type Reac
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 
 interface PageShellProps {
+  /** Overrides the page body's padding. Horizontal values should stay on
+   *  --page-gutter so the body keeps lining up with the tab strip above it. */
   /** Page title block rendered immediately below the sticky submenu/controls. */
   pageHeader?: ReactNode;
   stickyHeader?: ReactNode;
@@ -23,7 +25,7 @@ export default function PageShell({
   fullBleedHeader = false,
   children,
   className = "",
-  padding = "p-6",
+  padding = "px-[var(--page-gutter)] py-6",
   scrollRef: externalScrollRef,
 }: PageShellProps) {
   // Pages run the full width of the content area. The page body owns any
@@ -64,7 +66,7 @@ export default function PageShell({
           }`}
         >
           {fullBleedHeader ? stickyHeader : (
-            <div className={`${widthClass} px-6`}>
+            <div className={`${widthClass} px-[var(--page-gutter)]`}>
               {stickyHeader}
             </div>
           )}

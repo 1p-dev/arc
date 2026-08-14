@@ -206,6 +206,18 @@
        (20px) + the 2px active underline. The Admin sidebar's logo band matches
        it so the menu starts level with a page's first row of tabs. */
     --subtab-height: 42px;
+    /* The one horizontal gutter every page content area uses: the page body,
+       the sticky sub-tab strip above it, and the tab strip's own edge all read
+       this, so a page's tabs line up with the content beneath them and the
+       whole site moves together when this number changes.
+       Phones keep a narrow gutter; there is no width to spend there. */
+    --page-gutter: 1rem;
+  }
+
+  @media (min-width: 640px) {
+    :root {
+      --page-gutter: 3rem;
+    }
   }
 
   [data-nav-variant="admin"] {

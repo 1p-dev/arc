@@ -172,8 +172,11 @@ describe("CronJobs project scope", () => {
     const newJob = screen.getByRole("button", { name: "New job" });
     const title = screen.getByRole("heading", { name: "Scheduled Jobs" });
     const search = screen.getByRole("textbox", { name: "Search scheduled jobs" });
-    expect(scopeSwitch.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(title.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Both controls live in the page header's right column now, so the title
+    // leads and the search field still follows the whole header block.
+    expect(title.compareDocumentPosition(scopeSwitch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(title.compareDocumentPosition(newJob) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(newJob.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(newJob).toHaveClass("h-8", "text-xs");
     expect(newJob).not.toHaveClass("min-h-11");
     expect(screen.getByRole("heading", { name: "Scheduled Jobs" })).toBeInTheDocument();

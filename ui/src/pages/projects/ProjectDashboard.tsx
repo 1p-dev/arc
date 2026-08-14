@@ -78,6 +78,7 @@ import {
   type ProjectKnowledgeSection,
 } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { projectsMonitor } from "@/monitors/instances";
 import {
   DEFAULT_PROJECT_ID,
@@ -703,24 +704,21 @@ export function ProjectDashboard({ project }: { project: Project }) {
     },
     { id: "advanced", label: "Advanced", route: PROJECT_ADVANCED_ROUTE },
   ];
+  // The shared strip, not a local copy of it: that is what puts these tabs on
+  // the page gutter with the leading one flush, same as every other page.
   const stickyHeader = (
-    <div className="flex items-center overflow-x-auto border-b border-border bg-card px-2 scrollbar-none sm:px-4">
+    <ResponsiveTabHeader role="navigation" aria-label="Project sections">
       {tabs.map((tab) => (
-        <button
+        <ResponsiveTab
           key={tab.id}
-          type="button"
+          active={activeTab === tab.id}
           onClick={() => navigate(tab.route)}
-          className={cn(
-            "flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 text-xs font-medium transition-colors sm:px-4 sm:py-2.5 sm:text-sm",
-            activeTab === tab.id
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground",
-          )}
+          className="min-h-11"
         >
           {tab.label}
-        </button>
+        </ResponsiveTab>
       ))}
-    </div>
+    </ResponsiveTabHeader>
   );
 
   return (

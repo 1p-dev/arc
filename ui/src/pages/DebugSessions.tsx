@@ -20,7 +20,7 @@ export default function DebugSessions() {
   const [selected, setSelected] = useState<SessionSummary | null>(null);
 
   return (
-    <PageShell padding={selected ? "p-0" : "p-3 sm:p-6"} className="flex flex-col">
+    <PageShell padding={selected ? "p-0" : "px-[var(--page-gutter)] py-3 sm:py-6"} className="flex flex-col">
       <div className={`${selected ? "" : "space-y-4 sm:space-y-6"} flex-1 min-h-0 flex flex-col`}>
         {!selected && (
           <PageHeader

@@ -638,7 +638,6 @@ export default function Jobs() {
 
   const stickyHeader = (
     <ResponsiveTabHeader
-      className="pr-4"
       actions={renderJobHeaderActions()}
       persistentActions={(
         <JobDotsMenu

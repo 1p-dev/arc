@@ -1,15 +1,6 @@
 import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import {
-  Bot,
-  ExternalLink,
-  FolderKanban,
-  Loader2,
-  MessageSquareText,
-  RefreshCw,
-  Square,
-} from "lucide-react";
-
+import { Bot, ExternalLink, FolderKanban, Loader2, MessageSquareText, RefreshCw, Square } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
@@ -18,33 +9,16 @@ import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProject } from "@/contexts/ProjectContext";
-import {
-  type ActiveAgentConversation,
-  useActiveAgentConversations,
-} from "@/hooks/useActiveAgentConversations";
-import {
-  setAllProjectsScope,
-  useAllProjectsScope,
-} from "@/hooks/useAllProjectsScope";
+import { type ActiveAgentConversation, useActiveAgentConversations } from "@/hooks/useActiveAgentConversations";
+import { setAllProjectsScope, useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { useAgentList } from "@/monitors/hooks";
-import {
-  DEFAULT_PROJECT_ID,
-  DEFAULT_PROJECT_NAME,
-  type Project,
-} from "@/monitors/projects";
+import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME, type Project } from "@/monitors/projects";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-
 const ACTIVE_AGENTS_ROUTE = "/manage/active-agents/by-project";
 
 const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
@@ -362,34 +336,36 @@ export default function ActiveAgents() {
 
   return (
     <PageShell
-      padding="px-4 py-5 sm:px-6 sm:py-6 lg:px-8"
+      padding="px-[var(--page-gutter)] py-5 sm:py-6"
+      // The controls sit in the header's right column rather than on a row of
+      // their own above the title, which is the standard page layout.
       pageHeader={
-        <div className="space-y-4">
-          <div className="flex min-h-11 flex-wrap items-center justify-end gap-2 sm:min-h-8">
-            {projectsEnabled ? (
-              <AllProjectsSwitch
-                checked={effectiveAllProjects}
-                onCheckedChange={handleAllProjectsChange}
-              />
-            ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-h-11 sm:min-h-8"
-              onClick={() => void refresh()}
-              disabled={loading}
-            >
-              <RefreshCw aria-hidden="true" className={loading ? "animate-spin" : ""} />
-              Refresh
-            </Button>
-          </div>
-          <PageHeader
-            icon={Bot}
-            title="Active Agents"
-            description={pageDescription}
-          />
-        </div>
+        <PageHeader
+          icon={Bot}
+          title="Active Agents"
+          description={pageDescription}
+          actions={
+            <>
+              {projectsEnabled ? (
+                <AllProjectsSwitch
+                  checked={effectiveAllProjects}
+                  onCheckedChange={handleAllProjectsChange}
+                />
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 sm:min-h-8"
+                onClick={() => void refresh()}
+                disabled={loading}
+              >
+                <RefreshCw aria-hidden="true" className={loading ? "animate-spin" : ""} />
+                Refresh
+              </Button>
+            </>
+          }
+        />
       }
     >
 
