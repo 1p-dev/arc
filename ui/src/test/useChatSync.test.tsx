@@ -4475,16 +4475,17 @@ describe("useChatSync", () => {
     second.unmount();
   });
 
-  it("stores a pushed-rows tail for a chat whose history page was empty at open", async () => {
+  it("stores a pushed-rows tail even when the just-started chat's open never settled", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["sessions.messages.open"], events: [] };
     const sessionKey = "agent:test:aa:transcript-seed-pushed-tail";
-    // Just-started shape: nothing durable at open time.
+    // Just-started shape: nothing durable at open time, and the open itself
+    // hangs (live: it can fail outright mid-first-run) so ready never flips.
     gateway.historyPayload = { messages: [], status: null, activeRunId: null };
+    gateway.messagesOpenGate = deferred().promise;
     const wrapper = createWrapper(gateway);
 
     const first = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
-    await waitFor(() => expect(first.result.current.initialHistoryReady).toBe(true));
     // Both turns arrive as live pushes, never through a history fetch.
     act(() => {
       gateway.emit("session.message", {
@@ -4507,10 +4508,10 @@ describe("useChatSync", () => {
       });
     });
     await waitFor(() => expect(first.result.current.messages.length).toBeGreaterThanOrEqual(2));
+    expect(first.result.current.initialHistoryReady).toBe(false);
     first.unmount();
 
     // Revisit with the open gated: only a stored pushed-rows tail can paint.
-    gateway.messagesOpenGate = deferred().promise;
     const second = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
     expect(second.result.current.seededFromRevisitCache).toBe(true);
     expect(second.result.current.isLoadingHistory).toBe(false);

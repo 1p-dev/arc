@@ -4070,21 +4070,25 @@ export function useChatSync(
   ]);
 
   // On close, cache the tail this chat last rendered so an immediate revisit
-  // paints it in the same frame (readTranscriptSeed above). Only sessions whose
-  // authoritative open completed are cached: a flick-through that only ever
-  // showed the seed must not re-store it, or the copy would keep its slot (and
-  // a fresh timestamp) far beyond the cache's TTL.
+  // paints it in the same frame (readTranscriptSeed above). Store only mounts
+  // that showed something fresher than their own seed, or a flick-through
+  // would re-store the seed and keep its slot (and a fresh timestamp) far
+  // beyond the cache's TTL. Fresh means the authoritative open settled OR live
+  // rows were pushed -- a just-started chat's open can fail outright (the
+  // session is not in the store yet mid-first-run) while its entire transcript
+  // arrives as pushes, and pushes never come from a seed.
   //
-  // Fold pushed rows in the way the full sync does: a just-started chat opens
-  // against an empty history page (its first turn is not durable yet) and then
-  // receives every row as a push, so `serverMessages` alone can still be empty
-  // at close -- which would delete the entry and cost the revisit its seed.
+  // Fold pushed rows in the way the full sync does: that same started chat
+  // opens against an empty history page, so `serverMessages` alone can still
+  // be empty at close -- which would delete the entry and cost the revisit its
+  // seed.
   useEffect(() => {
     if (!sessionKey) return;
     const key = sessionKey;
     return () => {
       const settled = initialHistoryStateRef.current;
-      if (settled.sessionKey === key && settled.ready) {
+      const openSettled = settled.sessionKey === key && settled.ready;
+      if (openSettled || pushedTranscriptMessagesRef.current.size > 0) {
         const tail = upsertTranscriptMessages(
           serverMessagesRef.current,
           [...pushedTranscriptMessagesRef.current.values()].map((entry) => entry.message),
