@@ -4475,6 +4475,49 @@ describe("useChatSync", () => {
     second.unmount();
   });
 
+  it("stores a pushed-rows tail for a chat whose history page was empty at open", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    const sessionKey = "agent:test:aa:transcript-seed-pushed-tail";
+    // Just-started shape: nothing durable at open time.
+    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
+    const wrapper = createWrapper(gateway);
+
+    const first = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
+    await waitFor(() => expect(first.result.current.initialHistoryReady).toBe(true));
+    // Both turns arrive as live pushes, never through a history fetch.
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "started-chat question",
+          __openclaw: { id: "pushed-1", seq: 1 },
+        },
+      });
+      gateway.emit("session.message", {
+        sessionKey,
+        messageSeq: 2,
+        message: {
+          role: "assistant",
+          content: "started-chat reply",
+          __openclaw: { id: "pushed-2", seq: 2 },
+        },
+      });
+    });
+    await waitFor(() => expect(first.result.current.messages.length).toBeGreaterThanOrEqual(2));
+    first.unmount();
+
+    // Revisit with the open gated: only a stored pushed-rows tail can paint.
+    gateway.messagesOpenGate = deferred().promise;
+    const second = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
+    expect(second.result.current.seededFromRevisitCache).toBe(true);
+    expect(second.result.current.isLoadingHistory).toBe(false);
+    expect(JSON.stringify(second.result.current.messages)).toContain("started-chat reply");
+    second.unmount();
+  });
+
   it("does not re-store a seed-only visit whose authoritative open never settled", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["sessions.messages.open"], events: [] };

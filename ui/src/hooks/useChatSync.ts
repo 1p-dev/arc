@@ -4074,13 +4074,22 @@ export function useChatSync(
   // authoritative open completed are cached: a flick-through that only ever
   // showed the seed must not re-store it, or the copy would keep its slot (and
   // a fresh timestamp) far beyond the cache's TTL.
+  //
+  // Fold pushed rows in the way the full sync does: a just-started chat opens
+  // against an empty history page (its first turn is not durable yet) and then
+  // receives every row as a push, so `serverMessages` alone can still be empty
+  // at close -- which would delete the entry and cost the revisit its seed.
   useEffect(() => {
     if (!sessionKey) return;
     const key = sessionKey;
     return () => {
       const settled = initialHistoryStateRef.current;
       if (settled.sessionKey === key && settled.ready) {
-        storeTranscriptSeed(gateway, key, serverMessagesRef.current);
+        const tail = upsertTranscriptMessages(
+          serverMessagesRef.current,
+          [...pushedTranscriptMessagesRef.current.values()].map((entry) => entry.message),
+        );
+        storeTranscriptSeed(gateway, key, tail);
       }
     };
   }, [sessionKey, gateway]);
