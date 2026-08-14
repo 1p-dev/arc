@@ -1075,6 +1075,17 @@ export function createExecTool(
         onAbortSignal();
       } else if (signal) {
         signal.addEventListener("abort", onAbortSignal, { once: true });
+        // Retention fix (planning/gateway-memory-retention): release the
+        // tool-call signal when the process settles. The signal is a per-call
+        // AbortSignal.any() dependent, and Node pins listened-to dependents in
+        // a process-global root (gcPersistentSignals) until the listener is
+        // removed or fires. Left attached after a normal exit, this closure --
+        // and through `run` and `onUpdate` the whole agent turn -- outlived
+        // the run for the life of the gateway, one leaked turn graph per exec.
+        const releaseAbortListener = () => {
+          signal.removeEventListener("abort", onAbortSignal);
+        };
+        run.promise.then(releaseAbortListener, releaseAbortListener);
       }
 
       return new Promise<AgentToolResult<ExecToolDetails>>((resolve, reject) => {

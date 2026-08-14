@@ -6,6 +6,7 @@ import {
   captureCacheKey,
   getLlmInputCache,
   saveCapturedToDisk,
+  setLlmInputCapture,
   summariseTools,
 } from "../prompt-capture.js";
 import { workspaceList } from "../tools/workspace-manager.js";
@@ -146,7 +147,7 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
         inputTokens: null,
         outputTokens: null,
       };
-      llmInputCache.set(captureCacheKey(agentId, sessionKey), data);
+      setLlmInputCapture(captureCacheKey(agentId, sessionKey), data);
       saveCapturedToDisk(agentId, data, api.logger);
     },
   );
@@ -188,7 +189,7 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
         inputTokens: totalInput > 0 ? totalInput : cached.inputTokens ?? null,
         outputTokens: output ?? cached.outputTokens ?? null,
       };
-      llmInputCache.set(cacheKey, updated);
+      setLlmInputCapture(cacheKey, updated);
       saveCapturedToDisk(agentId, updated, api.logger);
     },
   );

@@ -106,6 +106,31 @@ export function getLlmInputCache(): Map<string, CapturedLlmInput> {
   return g.__llmInputCache as Map<string, CapturedLlmInput>;
 }
 
+/**
+ * Retention fix (planning/gateway-memory-retention): this Map is a hot cache,
+ * not the store -- disk holds every capture (per-session file plus agent-level
+ * latest, see saveCapturedToDisk / loadCaptureFromDisk). Unbounded, it kept
+ * one full system prompt (~200KB) plus tool schemas alive per (agent, session)
+ * pair ever seen, and one-shot session keys made that grow with uptime: it was
+ * one of the three retainers behind the gateway heap-OOM restarts. All writes
+ * go through this bounded setter; eviction is oldest-write-first and evicted
+ * entries are served from disk on demand.
+ */
+const LLM_INPUT_CACHE_MAX_ENTRIES = 64;
+
+export function setLlmInputCapture(cacheKey: string, data: CapturedLlmInput): void {
+  const cache = getLlmInputCache();
+  // Delete-then-set keeps insertion order as recency order, so the eviction
+  // below drops the stalest key rather than the busiest.
+  if (cache.has(cacheKey)) cache.delete(cacheKey);
+  cache.set(cacheKey, data);
+  while (cache.size > LLM_INPUT_CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
+
 export function captureCacheKey(agentId: string, sessionKey?: string | null): string {
   return `${agentId}::${sessionKey || ""}`;
 }
@@ -145,7 +170,7 @@ export async function loadCaptureFromDisk(
     const full = parseCapture(JSON.parse(raw));
     if (full) {
       const cacheKey = captureCacheKey(agentId, full.sessionKey ?? sessionKey);
-      getLlmInputCache().set(cacheKey, full);
+      setLlmInputCapture(cacheKey, full);
       return full;
     }
   } catch { /* missing or invalid */ }
