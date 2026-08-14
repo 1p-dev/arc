@@ -179,7 +179,7 @@ export const AgentDefaultsSchema = z
           .max(20)
           .optional()
           .describe(
-            "Maximum number of active children a single agent session can spawn (default: 15).",
+            "Maximum number of active children a single agent session can spawn (default: 12).",
           ),
         archiveAfterMinutes: z.number().int().min(0).optional(),
         model: AgentModelSchema.optional(),

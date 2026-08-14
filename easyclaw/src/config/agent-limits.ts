@@ -15,7 +15,7 @@ export const DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH = 8;
 
 // Maximum active children one requester session may hold at a time. Bounds
 // fan-out per agent; the global subagent lane still caps concurrent execution.
-export const DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT = 15;
+export const DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT = 12;
 
 export function resolveAgentMaxConcurrent(cfg?: OpenClawConfig): number {
   const raw = cfg?.agents?.defaults?.maxConcurrent;

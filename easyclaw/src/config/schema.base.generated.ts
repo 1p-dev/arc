@@ -2983,7 +2983,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   },
                   maxChildrenPerAgent: {
                     description:
-                      "Maximum number of active children a single agent session can spawn (default: 15).",
+                      "Maximum number of active children a single agent session can spawn (default: 12).",
                     type: "integer",
                     minimum: 1,
                     maximum: 20,

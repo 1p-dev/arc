@@ -278,7 +278,7 @@ export type AgentDefaultsConfig = {
     maxConcurrent?: number;
     /** Maximum depth allowed for sessions_spawn chains. Default: 8. */
     maxSpawnDepth?: number;
-    /** Maximum active children a single requester session may spawn. Default: 15. */
+    /** Maximum active children a single requester session may spawn. Default: 12. */
     maxChildrenPerAgent?: number;
     /** Auto-archive sub-agent sessions after N minutes (default: 60, set 0 to disable). */
     archiveAfterMinutes?: number;
