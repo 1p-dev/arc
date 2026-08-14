@@ -215,7 +215,9 @@ export function a2aDeniedMessage(params: {
     !params.matchesAllow(params.requesterAgentId)
       ? `requester agent "${params.requesterAgentId}"`
       : undefined,
-    !params.matchesAllow(params.targetAgentId) ? `target agent "${params.targetAgentId}"` : undefined,
+    !params.matchesAllow(params.targetAgentId)
+      ? `target agent "${params.targetAgentId}"`
+      : undefined,
   ]
     .filter(Boolean)
     .join(" and ");
@@ -255,14 +257,30 @@ export async function createSessionVisibilityGuard(params: {
   requesterSessionKey: string;
   visibility: SessionToolsVisibility;
   a2aPolicy: AgentToAgentPolicy;
+  /** Additional requester spellings for the spawned-children lookup. The
+   * sessions store matches spawnedBy exactly, so children recorded under a
+   * legacy spelling (a bare "main" from an old store) are invisible to a
+   * canonical-key query. Aliases widen only the lookup, never the requester
+   * identity used for self comparison. */
+  requesterKeyAliases?: readonly string[];
 }): Promise<{
   check: (targetSessionKey: string) => SessionAccessResult;
 }> {
   const requesterAgentId = resolveAgentIdFromSessionKey(params.requesterSessionKey);
-  const spawnedKeys =
-    params.visibility === "tree"
-      ? await listSpawnedSessionKeys({ requesterSessionKey: params.requesterSessionKey })
-      : null;
+  let spawnedKeys: Set<string> | null = null;
+  if (params.visibility === "tree") {
+    const lookupKeys = [params.requesterSessionKey, ...(params.requesterKeyAliases ?? [])].filter(
+      (value, index, all) => value.trim() && all.indexOf(value) === index,
+    );
+    const results = await Promise.all(
+      lookupKeys.map((requesterSessionKey) => listSpawnedSessionKeys({ requesterSessionKey })),
+    );
+    // Fail closed only when NO spelling could be verified; a transient error on
+    // one alias must not hide children found under another.
+    if (results.some((result) => result !== null)) {
+      spawnedKeys = new Set(results.flatMap((result) => (result ? [...result] : [])));
+    }
+  }
 
   const check = (targetSessionKey: string): SessionAccessResult => {
     const targetAgentId = resolveAgentIdFromSessionKey(targetSessionKey);

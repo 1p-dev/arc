@@ -272,6 +272,10 @@ export function createSessionStatusTool(opts?: {
           ? await createSessionVisibilityGuard({
               action: "status",
               requesterSessionKey: visibilityRequesterKey,
+              // Old stores record children under the bare legacy spelling.
+              requesterKeyAliases: isLegacyMainVisibilityKey(opts?.agentSessionKey ?? "")
+                ? [opts!.agentSessionKey!.trim(), mainKey, "main"]
+                : undefined,
               visibility: resolveEffectiveSessionToolsVisibility({
                 cfg,
                 sandboxed: true,

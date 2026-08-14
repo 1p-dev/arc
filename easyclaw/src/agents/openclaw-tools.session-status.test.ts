@@ -476,7 +476,14 @@ describe("session_status tool", () => {
     expect(childDetails.ok).toBe(true);
     expect(childDetails.sessionKey).toBe("agent:main:subagent:child");
 
-    expectSpawnedSessionLookupCalls("main");
+    // The guard queries the canonical requester key AND the legacy spellings,
+    // because old stores record children under bare "main". The legacy lookup
+    // is the one this test exists to keep.
+    const spawnedByQueries = callGatewayMock.mock.calls
+      .map((call) => (call[0] as { params?: { spawnedBy?: string } }).params?.spawnedBy)
+      .filter((value): value is string => typeof value === "string");
+    expect(spawnedByQueries).toContain("main");
+    expect(spawnedByQueries).toContain("agent:main:main");
   });
 
   it("scopes bare session keys to the requester agent", async () => {

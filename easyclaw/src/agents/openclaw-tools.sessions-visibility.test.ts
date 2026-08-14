@@ -50,7 +50,9 @@ function mockGatewayWithHistory(
 }
 
 describe("sessions tools visibility", () => {
-  it("defaults to tree visibility (self + spawned) for sessions_history", async () => {
+  it("defaults to all visibility for sessions_history", async () => {
+    // The default moved from tree to all: agents may inspect any same-agent
+    // session unless the operator restricts tools.sessions.visibility.
     mockConfig = {
       session: { mainKey: "main", scope: "per-sender" },
       tools: { agentToAgent: { enabled: false } },
@@ -68,10 +70,12 @@ describe("sessions tools visibility", () => {
 
     const tool = getSessionsHistoryTool();
 
-    const denied = await tool.execute("call1", {
+    const sameAgent = await tool.execute("call1", {
       sessionKey: "agent:main:discord:direct:someone-else",
     });
-    expect(denied.details).toMatchObject({ status: "forbidden" });
+    expect(sameAgent.details).toMatchObject({
+      sessionKey: "agent:main:discord:direct:someone-else",
+    });
 
     const allowed = await tool.execute("call2", { sessionKey: "subagent:child-1" });
     expect(allowed.details).toMatchObject({
