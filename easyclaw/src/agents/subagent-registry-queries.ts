@@ -66,6 +66,59 @@ export function listRunsForControllerFromRuns(
   return [...runs.values()].filter((entry) => resolveControllerSessionKey(entry) === key);
 }
 
+/**
+ * Single-pass bulk form of listRunsForControllerFromRuns. Session listing used
+ * to call the per-key scan once per row, which multiplied a full pass over the
+ * runs snapshot by the row count; grouping once keeps per-controller order
+ * identical to the per-key filter (both follow map iteration order).
+ */
+export function indexRunsByControllerFromRuns(
+  runs: Map<string, SubagentRunRecord>,
+): Map<string, SubagentRunRecord[]> {
+  const byController = new Map<string, SubagentRunRecord[]>();
+  for (const entry of runs.values()) {
+    const key = resolveControllerSessionKey(entry);
+    if (!key) {
+      continue;
+    }
+    const bucket = byController.get(key);
+    if (bucket) {
+      bucket.push(entry);
+    } else {
+      byController.set(key, [entry]);
+    }
+  }
+  return byController;
+}
+
+/**
+ * Single-pass bulk form of the getSubagentRunByChildSessionKey selection rule:
+ * per child key, the latest active run (no endedAt, max createdAt), else the
+ * latest ended run (max createdAt). Keep this in lockstep with that function.
+ */
+export function indexLatestRunByChildSessionFromRuns(
+  runs: Map<string, SubagentRunRecord>,
+): Map<string, SubagentRunRecord> {
+  const latestActive = new Map<string, SubagentRunRecord>();
+  const latestEnded = new Map<string, SubagentRunRecord>();
+  for (const entry of runs.values()) {
+    const key = entry.childSessionKey;
+    if (!key) {
+      continue;
+    }
+    const target = typeof entry.endedAt !== "number" ? latestActive : latestEnded;
+    const current = target.get(key);
+    if (!current || entry.createdAt > current.createdAt) {
+      target.set(key, entry);
+    }
+  }
+  const result = new Map<string, SubagentRunRecord>(latestEnded);
+  for (const [key, entry] of latestActive) {
+    result.set(key, entry);
+  }
+  return result;
+}
+
 function findLatestRunForChildSession(
   runs: Map<string, SubagentRunRecord>,
   childSessionKey: string,

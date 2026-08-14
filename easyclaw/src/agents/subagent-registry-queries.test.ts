@@ -4,8 +4,11 @@ import {
   countActiveRunsForSessionFromRuns,
   countPendingDescendantRunsExcludingRunFromRuns,
   countPendingDescendantRunsFromRuns,
+  indexLatestRunByChildSessionFromRuns,
+  indexRunsByControllerFromRuns,
   isStaleNeverEndedRun,
   listActiveDescendantRunsSinceFromRuns,
+  listRunsForControllerFromRuns,
   listRunsForRequesterFromRuns,
   resolveRequesterForChildSessionFromRuns,
   shouldIgnorePostCompletionAnnounceForSessionFromRuns,
@@ -31,6 +34,71 @@ function makeRun(overrides: Partial<SubagentRunRecord>): SubagentRunRecord {
 function toRunMap(runs: SubagentRunRecord[]): Map<string, SubagentRunRecord> {
   return new Map(runs.map((run) => [run.runId, run]));
 }
+
+describe("bulk relationship indexes stay in lockstep with the per-key queries", () => {
+  // A varied map: two controllers (one via controllerSessionKey, one falling
+  // back to requesterSessionKey), a child with ended + newer active + newest
+  // ended runs (selection must pick the active one), a run with an empty
+  // child key, and an interleaved controller order.
+  const runs = toRunMap([
+    makeRun({
+      runId: "run-a1",
+      childSessionKey: "agent:main:subagent:a1",
+      controllerSessionKey: "agent:main:main",
+      createdAt: 10,
+    }),
+    makeRun({
+      runId: "run-b1",
+      childSessionKey: "agent:main:subagent:b1",
+      requesterSessionKey: "agent:main:subagent:parent",
+      createdAt: 20,
+      endedAt: 25,
+    }),
+    makeRun({
+      runId: "run-a2-ended-old",
+      childSessionKey: "agent:main:subagent:a2",
+      controllerSessionKey: "agent:main:main",
+      createdAt: 30,
+      endedAt: 35,
+    }),
+    makeRun({
+      runId: "run-a2-active",
+      childSessionKey: "agent:main:subagent:a2",
+      controllerSessionKey: "agent:main:main",
+      createdAt: 40,
+    }),
+    makeRun({
+      runId: "run-a2-ended-new",
+      childSessionKey: "agent:main:subagent:a2",
+      controllerSessionKey: "agent:main:main",
+      createdAt: 50,
+      endedAt: 55,
+    }),
+    makeRun({
+      runId: "run-empty-child",
+      childSessionKey: "",
+      controllerSessionKey: "agent:main:main",
+      createdAt: 60,
+    }),
+  ]);
+
+  it("groups runs by controller identically to the per-key filter", () => {
+    const index = indexRunsByControllerFromRuns(runs);
+    for (const controller of ["agent:main:main", "agent:main:subagent:parent", "agent:missing"]) {
+      expect(index.get(controller) ?? []).toEqual(listRunsForControllerFromRuns(runs, controller));
+    }
+  });
+
+  it("selects the same run per child key as getSubagentRunByChildSessionKey (active beats newer ended)", () => {
+    const index = indexLatestRunByChildSessionFromRuns(runs);
+    expect(index.get("agent:main:subagent:a1")?.runId).toBe("run-a1");
+    expect(index.get("agent:main:subagent:b1")?.runId).toBe("run-b1");
+    // The active run wins over the ended run with the larger createdAt.
+    expect(index.get("agent:main:subagent:a2")?.runId).toBe("run-a2-active");
+    expect(index.has("")).toBe(false);
+    expect(index.has("agent:missing")).toBe(false);
+  });
+});
 
 describe("subagent registry query regressions", () => {
   it("regression descendant count gating, pending descendants block announce until cleanup completion is recorded", () => {

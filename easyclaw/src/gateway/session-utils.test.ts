@@ -19,6 +19,7 @@ import {
   deriveSessionTitle,
   listAgentsForGateway,
   listSessionsFromStore,
+  listSessionsFromStoreCooperatively,
   loadCombinedSessionStoreForGateway,
   loadSessionEntry,
   loadSessionGroup,
@@ -1495,6 +1496,88 @@ describe("listSessionsFromStore subagent metadata", () => {
     const failed = result.sessions.find((session) => session.key === "agent:main:subagent:failed");
     expect(failed?.status).toBe("failed");
     expect(failed?.runtimeMs).toBe(5_000);
+  });
+
+  test("cooperative listing returns exactly what the sync listing returns", async () => {
+    // Parity guard for the issue #372 refactor: both drivers run the same
+    // generator, so any drift here means the shared core regressed. The store
+    // exercises registry children, spawnedBy children, parentSessionKey
+    // children, and the spawnedBy === parentSessionKey dedup case.
+    const now = Date.now();
+    const store: Record<string, SessionEntry> = {
+      "agent:main:main": { sessionId: "sess-main", updatedAt: now } as SessionEntry,
+      "agent:main:subagent:spawned": {
+        sessionId: "sess-spawned",
+        updatedAt: now - 1_000,
+        spawnedBy: "agent:main:main",
+      } as SessionEntry,
+      "agent:main:subagent:adopted": {
+        sessionId: "sess-adopted",
+        updatedAt: now - 2_000,
+        parentSessionKey: "agent:main:main",
+      } as SessionEntry,
+      "agent:main:subagent:both": {
+        sessionId: "sess-both",
+        updatedAt: now - 3_000,
+        spawnedBy: "agent:main:subagent:spawned",
+        parentSessionKey: "agent:main:subagent:spawned",
+      } as SessionEntry,
+      "agent:main:aa:labelled": {
+        sessionId: "sess-labelled",
+        updatedAt: now - 4_000,
+        label: "needle-label",
+      } as SessionEntry,
+    };
+
+    addSubagentRunForTests({
+      runId: "run-registry-child",
+      childSessionKey: "agent:main:subagent:registry-only",
+      controllerSessionKey: "agent:main:main",
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      task: "registry-only child",
+      cleanup: "keep",
+      createdAt: now - 5_000,
+      startedAt: now - 4_500,
+      endedAt: now - 4_000,
+      outcome: { status: "ok" },
+      model: "openai/gpt-5.4",
+    });
+
+    const normalize = (result: ReturnType<typeof listSessionsFromStore>) => ({
+      ...result,
+      ts: 0,
+      sessions: result.sessions.map((session) => ({ ...session, runtimeMs: undefined })),
+    });
+
+    for (const opts of [
+      {},
+      { search: "needle" },
+      { skip: 1, limit: 2 },
+      { spawnedBy: "agent:main:main" },
+    ]) {
+      const sync = listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts });
+      const cooperative = await listSessionsFromStoreCooperatively({
+        cfg,
+        storePath: "/tmp/sessions.json",
+        store,
+        opts,
+      });
+      expect(normalize(cooperative)).toEqual(normalize(sync));
+    }
+
+    // And the relationship content itself stays correct through the index.
+    const result = listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts: {} });
+    const main = result.sessions.find((session) => session.key === "agent:main:main");
+    expect(main?.childSessions).toEqual([
+      "agent:main:subagent:registry-only",
+      "agent:main:subagent:spawned",
+      "agent:main:subagent:adopted",
+    ]);
+    const spawned = result.sessions.find(
+      (session) => session.key === "agent:main:subagent:spawned",
+    );
+    expect(spawned?.childSessions).toEqual(["agent:main:subagent:both"]);
   });
 
   test("preserves original session timing across follow-up replacement runs", () => {

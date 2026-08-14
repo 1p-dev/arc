@@ -18,11 +18,13 @@ import {
 } from "../agents/model-selection.js";
 import {
   getSubagentRunByChildSessionKey,
+  getSubagentRunRelationshipIndex,
   getSubagentSessionRuntimeMs,
   getSubagentSessionStartedAt,
   listSubagentRunsForController,
   resolveSubagentSessionStatus,
 } from "../agents/subagent-registry.js";
+import type { SubagentRunRecord } from "../agents/subagent-registry.types.js";
 import { type OpenClawConfig, loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import {
@@ -266,23 +268,86 @@ function resolveEstimatedSessionCostUsd(params: {
   return resolveNonNegativeNumber(estimated);
 }
 
-function resolveChildSessionKeys(
-  controllerSessionKey: string,
-  store: Record<string, SessionEntry>,
-): string[] | undefined {
-  const childSessionKeys = new Set(
-    listSubagentRunsForController(controllerSessionKey)
-      .map((entry) => entry.childSessionKey)
-      .filter((value) => typeof value === "string" && value.trim().length > 0),
-  );
+/**
+ * Precomputed relationship lookups for building many session rows over one
+ * store snapshot. Without it, every row paid a full scan of the session store
+ * (children) plus two full copies and scans of the subagent-runs snapshot,
+ * which is quadratic in the row count -- the core of the sessions.list
+ * event-loop stall in issue #372. Built once per listing; single-row callers
+ * keep the direct per-key lookups.
+ */
+export type SessionRelationshipIndex = {
+  runsByController: Map<string, SubagentRunRecord[]>;
+  runByChildSessionKey: Map<string, SubagentRunRecord>;
+  storeChildrenByParent: Map<string, string[]>;
+};
+
+/** One pass over the store, replicating the per-row scan in resolveChildSessionKeys. */
+function buildStoreChildrenByParent(store: Record<string, SessionEntry>): Map<string, string[]> {
+  const byParent = new Map<string, string[]>();
   for (const [key, entry] of Object.entries(store)) {
-    if (!entry || key === controllerSessionKey) {
+    if (!entry) {
       continue;
     }
     const spawnedBy = entry.spawnedBy?.trim();
     const parentSessionKey = entry.parentSessionKey?.trim();
-    if (spawnedBy === controllerSessionKey || parentSessionKey === controllerSessionKey) {
-      childSessionKeys.add(key);
+    // A Set folds the spawnedBy === parentSessionKey case into one bucket add,
+    // matching the single combined condition in the per-row scan.
+    for (const parent of new Set([spawnedBy, parentSessionKey])) {
+      if (!parent || parent === key) {
+        continue;
+      }
+      const bucket = byParent.get(parent);
+      if (bucket) {
+        bucket.push(key);
+      } else {
+        byParent.set(parent, [key]);
+      }
+    }
+  }
+  return byParent;
+}
+
+export function buildSessionRelationshipIndex(
+  store: Record<string, SessionEntry>,
+): SessionRelationshipIndex {
+  const runs = getSubagentRunRelationshipIndex();
+  return {
+    runsByController: runs.runsByController,
+    runByChildSessionKey: runs.runByChildSessionKey,
+    storeChildrenByParent: buildStoreChildrenByParent(store),
+  };
+}
+
+function resolveChildSessionKeys(
+  controllerSessionKey: string,
+  store: Record<string, SessionEntry>,
+  relationshipIndex?: SessionRelationshipIndex,
+): string[] | undefined {
+  const controllerRuns = relationshipIndex
+    ? (relationshipIndex.runsByController.get(controllerSessionKey) ?? [])
+    : listSubagentRunsForController(controllerSessionKey);
+  const childSessionKeys = new Set(
+    controllerRuns
+      .map((entry) => entry.childSessionKey)
+      .filter((value) => typeof value === "string" && value.trim().length > 0),
+  );
+  if (relationshipIndex) {
+    for (const key of relationshipIndex.storeChildrenByParent.get(controllerSessionKey) ?? []) {
+      if (key !== controllerSessionKey) {
+        childSessionKeys.add(key);
+      }
+    }
+  } else {
+    for (const [key, entry] of Object.entries(store)) {
+      if (!entry || key === controllerSessionKey) {
+        continue;
+      }
+      const spawnedBy = entry.spawnedBy?.trim();
+      const parentSessionKey = entry.parentSessionKey?.trim();
+      if (spawnedBy === controllerSessionKey || parentSessionKey === controllerSessionKey) {
+        childSessionKeys.add(key);
+      }
     }
   }
   const childSessions = Array.from(childSessionKeys);
@@ -1094,6 +1159,8 @@ export function buildGatewaySessionRow(params: {
   includeLastMessage?: boolean;
   includeRelationships?: boolean;
   includeTranscriptUsageFallback?: boolean;
+  /** Bulk callers pass this to avoid per-row store and runs-snapshot scans. */
+  relationshipIndex?: SessionRelationshipIndex;
 }): GatewaySessionRow {
   const { cfg, storePath, store, key, entry } = params;
   const now = params.now ?? Date.now();
@@ -1124,7 +1191,11 @@ export function buildGatewaySessionRow(params: {
   const parsedAgent = parseAgentSessionKey(key);
   const sessionAgentId = normalizeAgentId(parsedAgent?.agentId ?? resolveDefaultAgentId(cfg));
   const subagentRun =
-    params.includeRelationships === false ? undefined : getSubagentRunByChildSessionKey(key);
+    params.includeRelationships === false
+      ? undefined
+      : params.relationshipIndex
+        ? (params.relationshipIndex.runByChildSessionKey.get(key) ?? null)
+        : getSubagentRunByChildSessionKey(key);
   const subagentStatus = subagentRun ? resolveSubagentSessionStatus(subagentRun) : undefined;
   const subagentStartedAt = subagentRun ? getSubagentSessionStartedAt(subagentRun) : undefined;
   const subagentEndedAt = subagentRun ? subagentRun.endedAt : undefined;
@@ -1164,7 +1235,9 @@ export function buildGatewaySessionRow(params: {
       ? true
       : transcriptUsage?.totalTokensFresh === true;
   const childSessions =
-    params.includeRelationships === false ? undefined : resolveChildSessionKeys(key, store);
+    params.includeRelationships === false
+      ? undefined
+      : resolveChildSessionKeys(key, store, params.relationshipIndex);
   const estimatedCostUsd =
     resolveEstimatedSessionCostUsd({
       cfg,
@@ -1596,12 +1669,27 @@ export async function loadSessionGroupCooperatively(
   return step.value;
 }
 
-export function listSessionsFromStore(params: {
+type ListSessionsFromStoreParams = {
   cfg: OpenClawConfig;
   storePath: string;
   store: Record<string, SessionEntry>;
   opts: import("./protocol/index.js").SessionsListParams;
-}): SessionsListResult {
+};
+
+// How many rows to build between yields on the cooperative path. Row building
+// is the expensive stretch (per-row transcript reads when stored usage fields
+// are stale); everything after it is cheap comparisons.
+const LIST_SESSIONS_ROWS_PER_YIELD = 64;
+
+/**
+ * Shared core for the sync and cooperative listings, following the
+ * loadSessionGroup / loadSessionGroupCooperatively pattern above: the generator
+ * yields between row batches, and the driver decides whether control returns
+ * to the event loop.
+ */
+function* generateSessionsListResult(
+  params: ListSessionsFromStoreParams,
+): Generator<void, SessionsListResult, void> {
   const { cfg, storePath, store, opts } = params;
   const now = Date.now();
 
@@ -1627,7 +1715,7 @@ export function listSessionsFromStore(params: {
       ? Math.max(1, Math.floor(opts.activeMinutes))
       : undefined;
 
-  let sessions = Object.entries(store)
+  const filteredEntries = Object.entries(store)
     .filter(([key]) => {
       if (isCronRunSessionKey(key)) {
         return false;
@@ -1664,8 +1752,13 @@ export function listSessionsFromStore(params: {
         return true;
       }
       return entry?.label === label;
-    })
-    .map(([key, entry]) =>
+    });
+
+  const relationshipIndex = buildSessionRelationshipIndex(store);
+  const rows: GatewaySessionRow[] = [];
+  let rowsSinceYield = 0;
+  for (const [key, entry] of filteredEntries) {
+    rows.push(
       buildGatewaySessionRow({
         cfg,
         storePath,
@@ -1675,9 +1768,17 @@ export function listSessionsFromStore(params: {
         now,
         includeDerivedTitles,
         includeLastMessage,
+        relationshipIndex,
       }),
-    )
-    .toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    );
+    rowsSinceYield += 1;
+    if (rowsSinceYield >= LIST_SESSIONS_ROWS_PER_YIELD) {
+      rowsSinceYield = 0;
+      yield;
+    }
+  }
+
+  let sessions = rows.toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 
   if (searchRaw) {
     let matcher: (text: string) => boolean;
@@ -1737,4 +1838,32 @@ export function listSessionsFromStore(params: {
     defaults: getSessionDefaults(cfg),
     sessions,
   };
+}
+
+export function listSessionsFromStore(params: ListSessionsFromStoreParams): SessionsListResult {
+  const generator = generateSessionsListResult(params);
+  let step = generator.next();
+  while (!step.done) {
+    step = generator.next();
+  }
+  return step.value;
+}
+
+/**
+ * List sessions without monopolising the gateway event loop. This is the RPC
+ * path: an unfiltered listing over a large store used to block the loop for
+ * the whole build (15.8 s observed in issue #372), timing out every other
+ * client call in flight; yielding between row batches keeps HTTP and websocket
+ * handling live while the listing runs.
+ */
+export async function listSessionsFromStoreCooperatively(
+  params: ListSessionsFromStoreParams,
+): Promise<SessionsListResult> {
+  const generator = generateSessionsListResult(params);
+  let step = generator.next();
+  while (!step.done) {
+    await setImmediatePromise();
+    step = generator.next();
+  }
+  return step.value;
 }

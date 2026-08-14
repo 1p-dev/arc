@@ -102,7 +102,7 @@ import {
 import {
   archiveFileOnDisk,
   findStoreKeysIgnoreCase,
-  listSessionsFromStore,
+  listSessionsFromStoreCooperatively,
   loadCombinedSessionStoreForGateway,
   loadGatewaySessionRow,
   loadSessionGroup,
@@ -932,14 +932,17 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       undefined,
     );
   },
-  "sessions.list": ({ params, respond }) => {
+  "sessions.list": async ({ params, respond }) => {
     if (!assertValidParams(params, validateSessionsListParams, "sessions.list", respond)) {
       return;
     }
     const p = params;
     const cfg = loadConfig();
     const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
-    const result = listSessionsFromStore({
+    // Cooperative: an unfiltered listing (the UI's reindex path sends no
+    // filters at all) must not starve chat.history.page and friends while it
+    // builds rows -- that starvation was the visible half of issue #372.
+    const result = await listSessionsFromStoreCooperatively({
       cfg,
       storePath,
       store,

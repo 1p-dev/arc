@@ -47,6 +47,8 @@ import {
   countPendingDescendantRunsExcludingRunFromRuns,
   countPendingDescendantRunsFromRuns,
   findRunIdsByChildSessionKeyFromRuns,
+  indexLatestRunByChildSessionFromRuns,
+  indexRunsByControllerFromRuns,
   isStaleNeverEndedRun,
   listActiveDescendantRunsSinceFromRuns,
   listRunsForControllerFromRuns,
@@ -1667,6 +1669,24 @@ export function listSubagentRunsForController(controllerSessionKey: string): Sub
     getSubagentRunsSnapshotForRead(subagentRuns),
     controllerSessionKey,
   );
+}
+
+/**
+ * Bulk relationship view over ONE runs snapshot, for callers that would
+ * otherwise call listSubagentRunsForController and
+ * getSubagentRunByChildSessionKey once per session row. Each of those takes a
+ * fresh snapshot (a full copy of the runs map) and scans it, so a session
+ * listing paid 2 x rows x runs; this pays one snapshot and one pass.
+ */
+export function getSubagentRunRelationshipIndex(): {
+  runsByController: Map<string, SubagentRunRecord[]>;
+  runByChildSessionKey: Map<string, SubagentRunRecord>;
+} {
+  const snapshot = getSubagentRunsSnapshotForRead(subagentRuns);
+  return {
+    runsByController: indexRunsByControllerFromRuns(snapshot),
+    runByChildSessionKey: indexLatestRunByChildSessionFromRuns(snapshot),
+  };
 }
 
 /** Permanently remove historical/runtime registry rows for a deleted child chat. */

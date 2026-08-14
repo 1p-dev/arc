@@ -1297,6 +1297,26 @@ function extractLatestUsageFromTranscriptChunk(
   return snapshot;
 }
 
+// The usage extraction SUMS token/cost fields across every assistant line, so
+// it cannot be bounded to a tail read without changing values -- it must parse
+// the whole transcript. Cache the result per file, validated on mtime + size
+// exactly like the session-title-fields cache above: session listings call
+// this once per row whose stored usage fields are stale, and without a cache
+// each listing re-read the full transcript directory (observed at 237 MB /
+// 15.8 s of event-loop blocking on a production tenant, issue #372).
+type SessionUsageCacheEntry = {
+  mtimeMs: number;
+  size: number;
+  snapshot: SessionTranscriptUsageSnapshot | null;
+};
+
+const sessionUsageCache = new Map<string, SessionUsageCacheEntry>();
+const MAX_SESSION_USAGE_CACHE_ENTRIES = 5000;
+
+export function clearSessionUsageCacheForTests() {
+  sessionUsageCache.clear();
+}
+
 export function readLatestSessionUsageFromTranscript(
   sessionId: string,
   storePath: string | undefined,
@@ -1313,8 +1333,24 @@ export function readLatestSessionUsageFromTranscript(
     if (stat.size === 0) {
       return null;
     }
+    const cached = sessionUsageCache.get(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      // LRU bump
+      sessionUsageCache.delete(filePath);
+      sessionUsageCache.set(filePath, cached);
+      return cached.snapshot ? { ...cached.snapshot } : null;
+    }
     const chunk = fs.readFileSync(fd, "utf-8");
-    return extractLatestUsageFromTranscriptChunk(chunk);
+    const snapshot = extractLatestUsageFromTranscriptChunk(chunk);
+    sessionUsageCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, snapshot });
+    while (sessionUsageCache.size > MAX_SESSION_USAGE_CACHE_ENTRIES) {
+      const oldestKey = sessionUsageCache.keys().next().value;
+      if (typeof oldestKey !== "string" || !oldestKey) {
+        break;
+      }
+      sessionUsageCache.delete(oldestKey);
+    }
+    return snapshot ? { ...snapshot } : null;
   });
 }
 
