@@ -347,7 +347,7 @@ export function BrandingSettingsForm({
         {/* Left: brand assets + company info */}
         {showSite && <div className="min-w-0 flex-1">
           <div className="mb-3">
-            <h3 className="text-sm font-semibold text-foreground">Brand assets</h3>
+            <h3 className="text-base font-semibold text-foreground">Brand assets</h3>
             <p className="text-xs text-muted-foreground">
               Use a proportional logo for display surfaces and a separate square icon for the app.
             </p>
@@ -410,7 +410,7 @@ export function BrandingSettingsForm({
         {/* Right: your profile (sidebar user card) */}
         {showUser && <div className="min-w-0 flex-1 lg:border-l lg:border-border lg:pl-6">
           <div className="mb-3">
-            <h3 className="text-sm font-semibold text-foreground">Your profile</h3>
+            <h3 className="text-base font-semibold text-foreground">Your profile</h3>
             <p className="text-xs text-muted-foreground">
               Shown in the sidebar user card. Distinct from the brand assets on the left.
             </p>
@@ -454,13 +454,13 @@ export function BrandingSettingsForm({
       {/* ----- Topbar color picker ----- */}
       {showSite && <div className="border-t border-border pt-5">
         <div className="mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Colours</h3>
+          <h3 className="text-base font-semibold text-foreground">Colours</h3>
           <p className="text-xs text-muted-foreground">Leave any empty to use the default.</p>
         </div>
         <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-3">
         <div className="mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Topbar</h3>
+          <h3 className="text-base font-semibold text-foreground">Topbar</h3>
           <p className="text-xs text-muted-foreground">
             Pick a custom background color for the app's topbar. Leave empty to use the default brand navy.
             Light colors automatically flip the topbar icons + text to dark for contrast.
@@ -522,7 +522,7 @@ export function BrandingSettingsForm({
            button, sparkle FABs, focus rings, status dots. */}
         <div className="space-y-3">
         <div className="mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Accent</h3>
+          <h3 className="text-base font-semibold text-foreground">Accent</h3>
           <p className="text-xs text-muted-foreground">
             Highlights across pills, sidebar icons, buttons and focus rings.
           </p>
@@ -588,7 +588,7 @@ export function BrandingSettingsForm({
           and leaves the icons unreadable. */}
         <div className="space-y-3">
         <div className="mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Topbar icons</h3>
+          <h3 className="text-base font-semibold text-foreground">Topbar icons</h3>
           <p className="text-xs text-muted-foreground">
             Pins the topbar's icon and text colour, when auto black-or-white picks wrong.
           </p>
