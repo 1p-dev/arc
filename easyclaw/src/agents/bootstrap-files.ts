@@ -55,7 +55,11 @@ function applyContextModeFilter(params: {
     return params.files;
   }
   if (runKind === "heartbeat") {
-    return params.files.filter((file) => file.name === "HEARTBEAT.md");
+    // SENTRY.md is the current name; HEARTBEAT.md is the legacy spelling kept
+    // for unmigrated workspaces (LEGACY_SENTRY_FILENAME in workspace.ts). The
+    // filter matched only the legacy name after the rename, so lightweight
+    // heartbeat runs got no bootstrap context at all.
+    return params.files.filter((file) => file.name === "SENTRY.md" || file.name === "HEARTBEAT.md");
   }
   // cron/default lightweight mode keeps bootstrap context empty on purpose.
   return [];
