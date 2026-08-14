@@ -20,9 +20,9 @@ export const PI_CODING_AGENT_VERSION = "0.82.0";
 export const PI_CODING_AGENT_PATCH_PATH = "patches/@earendil-works__pi-coding-agent@0.82.0.patch"; // pii-ok: scoped package path
 export const PI_CODING_AGENT_PATCH_SHA256 =
   "6cc6b130a7eaf17f45280f851fb5a9f765e24e45080c03cc1082c87ad448a038";
-export const PI_CODING_AGENT_PATCH_CONTRACT = "planning/pi-headless-runtime-patch.md";
+export const PI_CODING_AGENT_PATCH_CONTRACT = "planning/coding-harness/pi-headless-runtime-patch.md";
 export const PI_CODING_AGENT_PATCH_CONTRACT_URL =
-  "https://github.com/agency-agent/agency-agent/blob/main/planning/pi-headless-runtime-patch.md";
+  "https://github.com/agency-agent/agency-agent/blob/main/planning/coding-harness/pi-headless-runtime-patch.md";
 
 const PI_PACKAGE_PATH = path.join("node_modules", "@earendil-works", "pi-coding-agent");
 

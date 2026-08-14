@@ -174,7 +174,7 @@ export const EFFORT_LEVEL_ORDER: readonly EffortLevel[] = [
  * gateway validation/clamping, default resolution, dispatch translation); do NOT
  * reintroduce hardcoded per-model level tables elsewhere (the pre-2026-07
  * xhigh id lists in auto-reply/thinking.shared.ts were exactly that trap).
- * Facts per model are verified in planning/effort-control-research.md.
+ * Facts per model are verified in planning/models/effort-control-research.md.
  */
 export interface EffortSpec {
   /**
@@ -663,7 +663,7 @@ const openaiRow = (
   ...meta,
 });
 
-// Effort facts per model: planning/effort-control-research.md. "off" rides the
+// Effort facts per model: planning/models/effort-control-research.md. "off" rides the
 // Responses API's reasoning effort "none" (the 5.4/5.5 era has no "minimal").
 // gpt-5.4-family models default to NO reasoning natively; gpt-5.5 defaults to
 // medium and self-calibrates. Pro tiers floor at medium. "fast" = the priority
@@ -1156,7 +1156,7 @@ const googleRow = (
 // Gemini 3.1 Flash-Lite and Gemini 3 Flash preview remain separately curated.
 // Gemini 3.x effort = thinking_level (no true off anywhere in the generation;
 // "high" is dynamic thinking). Per-model level sets + provider defaults are
-// verified in planning/effort-control-research.md.
+// verified in planning/models/effort-control-research.md.
 const GOOGLE: CuratedModel[] = [
   {
     ...googleRow(
@@ -1411,7 +1411,7 @@ const T: Array<"text" | "image" | "document"> = ["text"];
 const TI: Array<"text" | "image" | "document"> = ["text", "image"];
 // Ollama's chat API takes think: boolean | "low"|"medium"|"high"|"max", but
 // which form a model accepts is PER MODEL (library pages; verified in
-// planning/effort-control-research.md). Boolean-thinking models present as a
+// planning/models/effort-control-research.md). Boolean-thinking models present as a
 // plain on/off pair; non-reasoning rows omit `effort` (derived: off only).
 const OLLAMA_BINARY_EFFORT: EffortSpec = {
   levels: ["off", "high"],
@@ -2389,7 +2389,7 @@ const DISABLED: CuratedModel[] = [
   // model id — the Responses API 404s it. GPT-5.3 shipped as gpt-5.3-chat-latest
   // (non-reasoning, deprecated, SHUTDOWN 2026-08-10, replacement gpt-5.5) and
   // gpt-5.3-codex. Verified: developers.openai.com/api/docs/models/all +
-  // /deprecations (see planning/effort-control-research.md). Listed here so the
+  // /deprecations (see planning/models/effort-control-research.md). Listed here so the
   // inject reconcile also deletes any already-deployed config row. Do not
   // re-enable; delete outright once no deployed config still carries the id.
   {

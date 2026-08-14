@@ -8,7 +8,7 @@ import { statePath } from "./openclaw-paths.js";
 /**
  * Per-agent file mirror (OPENCLAW_AGENT_FILES). When the gateway runs with
  * per-agent registration files (`<state>/agents/<id>/agent.json`, see
- * planning/agent-storage-redesign.md), the composed runtime view treats the
+ * planning/agent-storage/agent-storage-redesign.md), the composed runtime view treats the
  * FILE as authoritative for an agent's entry. Every config writer must
  * therefore sync the entries it writes into the files, or its agent edits
  * get shadowed by stale file content on the next compose. This mirrors the

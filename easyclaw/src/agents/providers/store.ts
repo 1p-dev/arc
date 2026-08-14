@@ -9,7 +9,7 @@ const log = createSubsystemLogger("providers-store");
 
 /**
  * The providers store -- ALL provider CONNECTION lives here as rows, none of it
- * in openclaw.json (model-system v2; see planning/providers-store-design.md):
+ * in openclaw.json (model-system v2; see planning/providers/providers-store-design.md):
  * endpoint, api type, enabled, the discovery flag (custom-URL providers only),
  * ordering, and non-secret display metadata. SQLite via node:sqlite (sync, fast
  * point queries), file `<state>/providers.db`, gateway process the single
