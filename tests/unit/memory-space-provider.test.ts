@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   readCanonicalBundledSkill: vi.fn(),
   handleSearchWithHits: vi.fn(),
   settingsError: null as Error | null,
+  nestedRootsError: null as Error | null,
   foldSourceId: "fold:travel-memory-fold" as string | null,
   zones: [
     { path: "inbox", policy: "curated" },
@@ -95,7 +96,10 @@ vi.mock("../../plugin/src/memory-systems.js", () => ({
       owner_agent_id: "travel-agent",
     };
   }),
-  resolveNestedMemorySystemRoots: vi.fn(() => ["nested-space"]),
+  resolveNestedMemorySystemRoots: vi.fn(() => {
+    if (mocks.nestedRootsError) throw mocks.nestedRootsError;
+    return ["nested-space"];
+  }),
   resolveZones: vi.fn(
     (settings: { zones: unknown[] | null }) =>
       settings.zones ?? [
@@ -153,6 +157,7 @@ describe("Memory Space provider", () => {
       hits: [{ provider: "fold", path: "events/trip.md", snippet: "Lisbon" }],
     });
     mocks.settingsError = null;
+    mocks.nestedRootsError = null;
     mocks.foldSourceId = "fold:travel-memory-fold";
     mocks.row.is_legacy_engram = false;
     mocks.zones = [
@@ -657,6 +662,36 @@ describe("Memory Space provider", () => {
         category: "target_access",
         code: "memory_space_root_missing",
         reason: expect.any(String),
+        remediation: expect.any(String),
+      },
+    });
+  });
+
+  it("classifies an unresolvable registered root as a per-space fault, not a global failure", async () => {
+    const provider = createMemorySpaceProvider();
+    mocks.nestedRootsError = new Error("memory_system_physical_root_unavailable");
+
+    await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toMatchObject({
+      name: "MemorySpacePermanentFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "target_access",
+        code: "memory_space_root_missing",
+        reason: expect.any(String),
+        remediation: expect.any(String),
+      },
+    });
+
+    mocks.nestedRootsError = new Error("memory_system_physical_root_ambiguous:holiday-memory");
+    await expect(provider.getSnapshot({ slug: mocks.row.slug })).rejects.toMatchObject({
+      name: "MemorySpacePermanentFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "configuration",
+        code: "memory_space_root_ambiguous",
+        reason: expect.stringContaining("holiday-memory"),
         remediation: expect.any(String),
       },
     });

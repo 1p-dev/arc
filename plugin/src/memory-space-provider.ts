@@ -228,6 +228,34 @@ function permanentTargetFaultDetails(
         "Repair the unsafe path, link or manifest inside the Memory Space, then re-enable Sleep.",
     };
   }
+  // `physicalMemorySystemRoot` catches the original filesystem error and rethrows
+  // this bare token, so it carries no `code` and the stat branch above cannot see
+  // it. It is only ever raised for the target's OWN registered root -- a stale
+  // candidate row is absorbed by the nested-root scan -- so it is the same
+  // permanent target fault as a missing root. Left untranslated it reaches the
+  // coordinator unclassified and trips the GLOBAL Engram circuit, which safety-
+  // locked every Memory Space on a live tenant for three weeks (issue #342).
+  if (machineCode === "memory_system_physical_root_unavailable") {
+    return {
+      category: "target_access",
+      code: "memory_space_root_missing",
+      reason: `The registered root for Memory Space ${row.slug} could not be resolved on disk.`,
+      remediation: "Restore or re-register the Memory Space root, then re-enable Sleep.",
+    };
+  }
+  if (machineCode === "memory_system_physical_root_ambiguous") {
+    const conflicting =
+      error instanceof Error ? error.message.slice(machineCode.length + 1).trim() : "";
+    return {
+      category: "configuration",
+      code: "memory_space_root_ambiguous",
+      reason: conflicting
+        ? `Memory Space ${row.slug} resolves to the same physical root as ${conflicting}.`
+        : `Memory Space ${row.slug} resolves to the same physical root as another registered Space.`,
+      remediation:
+        "Remove or re-register the duplicate Memory Space so each root resolves once, then re-enable Sleep.",
+    };
+  }
   if (
     machineCode === "memory_space_inbox_outside_target" ||
     machineCode === "memory_space_indexed_root_outside_target" ||
