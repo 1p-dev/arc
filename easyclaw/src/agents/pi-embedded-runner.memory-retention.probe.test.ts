@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import v8 from "node:v8";
 import "./test-helpers/fast-coding-tools.js";
@@ -25,7 +26,7 @@ const E2E_TIMEOUT_MS = 120_000;
 
 const SNAPSHOT_PATH =
   process.env.RETENTION_PROBE_SNAPSHOT ??
-  path.join(process.cwd(), ".retention-probe.heapsnapshot");
+  path.join(os.tmpdir(), `retention-probe-${process.pid}.heapsnapshot`);
 
 const AGENTS_MARKER = "# AGENTS.md RETENTION-PROBE-MARKER";
 

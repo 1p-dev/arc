@@ -118,7 +118,25 @@ export function getLlmInputCache(): Map<string, CapturedLlmInput> {
  */
 const LLM_INPUT_CACHE_MAX_ENTRIES = 64;
 
+/**
+ * Latest system prompt per agent, for interning. Captures for the same agent
+ * carry byte-identical prompts between config changes, so a value compare
+ * against the pooled copy lets every cache entry share one string instead of
+ * holding its own ~200KB duplicate. The compare is O(length) with an O(1)
+ * length-mismatch reject -- microseconds against the LLM call it rides on.
+ * Bounded by the number of agents; a changed prompt replaces the pooled entry
+ * and the old string lives only as long as entries that still reference it.
+ */
+const internedSystemPromptByAgent = new Map<string, string>();
+
 export function setLlmInputCapture(cacheKey: string, data: CapturedLlmInput): void {
+  const agentId = cacheKey.split("::", 1)[0] ?? cacheKey;
+  const pooled = internedSystemPromptByAgent.get(agentId);
+  if (pooled !== undefined && pooled === data.systemPrompt) {
+    data.systemPrompt = pooled;
+  } else if (data.systemPrompt) {
+    internedSystemPromptByAgent.set(agentId, data.systemPrompt);
+  }
   const cache = getLlmInputCache();
   // Delete-then-set keeps insertion order as recency order, so the eviction
   // below drops the stalest key rather than the busiest.
