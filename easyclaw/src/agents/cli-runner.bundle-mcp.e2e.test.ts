@@ -160,7 +160,11 @@ describe.skipIf(!identity.available)("runCliAgent bundle MCP e2e", () => {
       const binDir = path.join(tempHome, "bin");
       const serverScriptPath = path.join(tempHome, "mcp", "bundle-probe.mjs");
       const fakeClaudePath = path.join(binDir, "fake-claude.mjs");
-      const pluginRoot = path.join(tempHome, ".openclaw", "extensions", "bundle-probe");
+      // Discovery scans OPENCLAW_STATE_DIR, which the identity helper pins to a
+      // persistent location, so the bundle fixture must live there rather than
+      // in the throwaway HOME. Removed in the finally below.
+      const stateDir = process.env.OPENCLAW_STATE_DIR ?? path.join(tempHome, ".openclaw");
+      const pluginRoot = path.join(stateDir, "extensions", "bundle-probe");
       await fs.mkdir(workspaceDir, { recursive: true });
       await writeBundleProbeMcpServer(serverScriptPath);
       await writeFakeClaudeCli(fakeClaudePath);
@@ -202,6 +206,7 @@ describe.skipIf(!identity.available)("runCliAgent bundle MCP e2e", () => {
         expect(result.payloads?.[0]?.text).toContain("BUNDLE MCP OK FROM-BUNDLE");
         expect(result.meta.agentMeta?.sessionId.length ?? 0).toBeGreaterThan(0);
       } finally {
+        await fs.rm(pluginRoot, { recursive: true, force: true });
         // Real provisioning runs here, and the runtime helper creates
         // .openclaw/runtime-principals owned by root with mode 711. An
         // unprivileged rm cannot scandir it, and `force` does not cover EACCES,

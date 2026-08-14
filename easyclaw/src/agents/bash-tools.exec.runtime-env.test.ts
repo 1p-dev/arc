@@ -11,6 +11,13 @@ import { prepareIdentitySeparationForTests } from "./test-helpers/identity-separ
 // establish the boundary (helper missing or sudoers not configured).
 const identity = prepareIdentitySeparationForTests();
 
+// The strict allowlist only applies under the vault-native profile; with no
+// marker in the (fresh) state dir the profile falls back to legacy-compatible,
+// whose deliberate contract is to forward everything except platform
+// credentials. Pin the profile this suite asserts. Same reasoning as
+// mcp-stdio.test.ts.
+process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
+
 describe.skipIf(!identity.available)(
   `exec agent runtime environment${identity.available ? "" : ` (skipped: ${identity.reason})`}`,
   () => {
