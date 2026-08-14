@@ -885,7 +885,7 @@ export default function Dashboard() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
-  const { selectedProjectId } = useProject();
+  const { selectedProjectId, selectedProject } = useProject();
   const { "*": chatPath } = useParams();
   const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
@@ -1351,6 +1351,13 @@ export default function Dashboard() {
     return () => { cancelled = true; };
   }, [selected?.id, gwStatus, api, readOnlyTranscript]);
 
+  // The side panel opens on the PROJECT's default workspace, not the agent's
+  // own. The agent workspace is effectively the root one and is rarely what
+  // the operator wants to browse beside a chat -- the project default is the
+  // shared place its files actually live. Fall back to the agent workspace
+  // when Projects are off, or when a project has no default recorded yet.
+  const panelWorkspaceId = selectedProject?.defaultWorkspaceId ?? agentWorkspaceId;
+
   // When a session is active, derive the agent from the session key (not the dropdown)
   const effectiveAgentId = parseAgentIdFromKey(renderSessionKey ?? "") ?? selected?.id ?? "none";
   const composerDraftId = chatComposerDraftId({
@@ -1415,7 +1422,7 @@ export default function Dashboard() {
           }
           composerDraftId={composerDraftId}
           initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
-          namedWorkspaceId={readOnlyTranscript ? undefined : agentWorkspaceId}
+          namedWorkspaceId={readOnlyTranscript ? undefined : panelWorkspaceId}
           entryNavigationTarget={entryNavigationTarget}
           forgeGallery={isForgeSession}
           flowEditTarget={flowEditTarget}
