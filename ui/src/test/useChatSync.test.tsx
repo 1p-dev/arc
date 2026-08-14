@@ -24,6 +24,8 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 class MockGatewayClient {
   status = "connected";
   error = null;
+  // Read by the transcript seed cache's connection-scoped keys.
+  httpBaseUrl = "mock://gateway";
   snapshot: { bootedAtMs?: number } | null = null;
   serverInfo = null;
   features: { methods: string[]; events: string[] } | null = null;
@@ -4422,6 +4424,91 @@ describe("useChatSync", () => {
 
       expect(result.current.isRunning).toBe(false);
       expect(JSON.stringify(result.current.messages)).toContain("Search finished after append");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("seeds a revisited session from the transcript cache, then reconciles from the open", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    const sessionKey = "agent:test:aa:transcript-seed-revisit";
+    gateway.historyPayload = {
+      messages: historyRows("cached", 3),
+      status: null,
+      activeRunId: null,
+    };
+    const wrapper = createWrapper(gateway);
+
+    // First visit: authoritative open completes, unmount stores the tail.
+    const first = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
+    await waitFor(() => expect(first.result.current.initialHistoryReady).toBe(true));
+    expect(first.result.current.messages).toHaveLength(3);
+    first.unmount();
+
+    // Revisit: the transcript grew server-side, and the open is gated so the
+    // seed is observable before any response arrives.
+    gateway.historyPayload = {
+      messages: historyRows("cached", 4),
+      status: null,
+      activeRunId: null,
+    };
+    const openGate = deferred();
+    gateway.messagesOpenGate = openGate.promise;
+    const second = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
+
+    // Cached tail paints synchronously: no skeleton, three rows, not ready yet.
+    expect(second.result.current.isLoadingHistory).toBe(false);
+    expect(second.result.current.messages).toHaveLength(3);
+    expect(second.result.current.initialHistoryReady).toBe(false);
+
+    await act(async () => {
+      openGate.resolve();
+      await openGate.promise;
+    });
+    // The authoritative page replaces the seed.
+    await waitFor(() => expect(second.result.current.initialHistoryReady).toBe(true));
+    expect(second.result.current.messages).toHaveLength(4);
+    second.unmount();
+  });
+
+  it("does not re-store a seed-only visit whose authoritative open never settled", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    const sessionKey = "agent:test:aa:transcript-seed-flick";
+    gateway.historyPayload = {
+      messages: historyRows("cached", 2),
+      status: null,
+      activeRunId: null,
+    };
+    const wrapper = createWrapper(gateway);
+
+    const first = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
+    await waitFor(() => expect(first.result.current.initialHistoryReady).toBe(true));
+    first.unmount();
+
+    // Flick through: seeded from cache, unmounted before the gated open lands.
+    const flickGate = deferred();
+    gateway.messagesOpenGate = flickGate.promise;
+    const flick = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
+    expect(flick.result.current.messages).toHaveLength(2);
+    expect(flick.result.current.initialHistoryReady).toBe(false);
+    flick.unmount();
+    await act(async () => {
+      flickGate.resolve();
+      await flickGate.promise;
+    });
+
+    // The flick must not have refreshed the entry's clock: expire the original
+    // store's timestamp and the revisit misses (fresh skeleton, no stale rows).
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.now() + 120_001);
+      gateway.messagesOpenGate = deferred().promise;
+      const third = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
+      expect(third.result.current.messages).toHaveLength(0);
+      expect(third.result.current.isLoadingHistory).toBe(true);
+      third.unmount();
     } finally {
       vi.useRealTimers();
     }

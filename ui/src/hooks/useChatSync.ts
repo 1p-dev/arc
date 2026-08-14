@@ -22,6 +22,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
+import { readTranscriptSeed, storeTranscriptSeed } from "@/gateway/transcriptSeedCache";
 import {
   CHAT_OPEN_HISTORY_LIMIT,
   acquireSessionMessageSubscriptionLease,
@@ -2481,16 +2482,24 @@ export function useChatSync(
   onInlineUserTurnRejectedRef.current = options?.onInlineUserTurnRejected;
   const applyQueuedSessionSettings = options?.applyQueuedSessionSettings;
 
+  // Mount-time seed: SessionContext's messages when it owns this session (the
+  // continue-session flow), otherwise the short-lived transcript cache written
+  // when this chat last closed (revisit flow). Either way the authoritative
+  // open below still runs and replaces it -- the seed is only the first paint.
+  const [transcriptSeed] = useState<RawChatMessage[] | null>(() => {
+    if (options?.initialMessages?.length) return options.initialMessages;
+    return sessionKey ? readTranscriptSeed(gateway, sessionKey) : null;
+  });
   // Canonical messages from server
   const [serverMessages, setServerMessages] = useState<RawChatMessage[]>(
-    () => options?.initialMessages ?? [],
+    () => transcriptSeed ?? [],
   );
   // True until the first authoritative fetch resolves for this session. The hook
   // remounts per session (ChatArtifactWorkspace keys on the session key) so this
   // re-initialises each open. A seeded session starts false -- it already has
   // content to show, so no skeleton.
   const [isLoadingHistory, setIsLoadingHistory] = useState(
-    () => (options?.initialMessages?.length ?? 0) === 0,
+    () => (transcriptSeed?.length ?? 0) === 0,
   );
   // Seeded messages provide an immediate paint, but they are not the complete
   // autoplay baseline until the authoritative history and subscription
@@ -2520,6 +2529,8 @@ export function useChatSync(
   const entryWindowRequestSequenceRef = useRef(0);
   const serverMessagesRef = useRef<RawChatMessage[]>(serverMessages);
   serverMessagesRef.current = serverMessages;
+  const initialHistoryStateRef = useRef(initialHistoryState);
+  initialHistoryStateRef.current = initialHistoryState;
   const pushedTranscriptMessagesRef = useRef<Map<string, PushedTranscriptMessage>>(new Map());
   const pushedTranscriptVersionRef = useRef(0);
   const provisionalTeamChatMessagesRef = useRef<Map<string, RawChatMessage>>(new Map());
@@ -3957,9 +3968,10 @@ export function useChatSync(
     }
 
     // useChatSync is the single authoritative loader (chat.history + WS + poll).
-    // `serverMessages` is already seeded from `initialMessages` at mount (the
-    // useState initializer) for the sidebar's instant paint; this effect just
-    // runs the one authoritative fetch + starts the poll loop.
+    // `serverMessages` is already seeded at mount (the useState initializer)
+    // from `initialMessages` or the revisit transcript cache for an instant
+    // paint; this effect just runs the one authoritative fetch + starts the
+    // poll loop.
     //
     // Crucially we DON'T re-apply `initialMessages` when it changes: a deep-link
     // mounts with no seed (continueSession resolves later), so re-applying that
@@ -4040,6 +4052,22 @@ export function useChatSync(
     reconcileServerDeliveries,
     syncTranscriptDelta,
   ]);
+
+  // On close, cache the tail this chat last rendered so an immediate revisit
+  // paints it in the same frame (readTranscriptSeed above). Only sessions whose
+  // authoritative open completed are cached: a flick-through that only ever
+  // showed the seed must not re-store it, or the copy would keep its slot (and
+  // a fresh timestamp) far beyond the cache's TTL.
+  useEffect(() => {
+    if (!sessionKey) return;
+    const key = sessionKey;
+    return () => {
+      const settled = initialHistoryStateRef.current;
+      if (settled.sessionKey === key && settled.ready) {
+        storeTranscriptSeed(gateway, key, serverMessagesRef.current);
+      }
+    };
+  }, [sessionKey, gateway]);
 
   // Visibility-aware polling: pause when tab is hidden
   useEffect(() => {
