@@ -1,5 +1,15 @@
 import { expect } from "vitest";
 
+/**
+ * The model ref the fixture plugin's missing-auth hint recommends. One
+ * constant shared between the fixture message (provider-runtime.test.ts) and
+ * the assertion below: these were two hard-coded ids in two files, and an
+ * id-rename sweep updated one without the other. The suite tests hook
+ * dispatch, not real models, so the id is deliberately synthetic -- a sweep
+ * retargeting real catalogue ids has no business matching it.
+ */
+export const CODEX_MISSING_AUTH_HINT_REF = "openai-codex/test-hint-model";
+
 export const openaiCodexCatalogEntries = [
   { provider: "openai", id: "gpt-5.2", name: "GPT-5.2" },
   { provider: "openai", id: "gpt-5.2-pro", name: "GPT-5.2 Pro" },
@@ -45,7 +55,7 @@ export function expectCodexMissingAuthHint(
         listProfileIds: (providerId) => (providerId === "openai-codex" ? ["p1"] : []),
       },
     }),
-  ).toContain("openai-codex/gpt-5.6-terra");
+  ).toContain(CODEX_MISSING_AUTH_HINT_REF);
 }
 
 export function expectCodexBuiltInSuppression(

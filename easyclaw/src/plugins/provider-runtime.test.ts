@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  CODEX_MISSING_AUTH_HINT_REF,
   expectedAugmentedOpenaiCodexCatalogEntries,
   expectAugmentedCodexCatalog,
   expectCodexBuiltInSuppression,
@@ -210,7 +211,7 @@ describe("provider-runtime", () => {
           label: "OpenAI",
           auth: [],
           buildMissingAuthMessage: () =>
-            'No API key found for provider "openai". Use openai-codex/gpt-5.5.',
+            `No API key found for provider "openai". Use ${CODEX_MISSING_AUTH_HINT_REF}.`,
           suppressBuiltInModel: ({ provider, modelId }) =>
             provider === "azure-openai-responses" && modelId === "gpt-5.3-codex-spark"
               ? { suppress: true, errorMessage: "openai-codex/gpt-5.3-codex-spark" }
