@@ -108,7 +108,7 @@ describe("mobile sidebar drawer", () => {
       within(bottomNavigation)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Chat", "Home", "Automation", "Settings"]);
+    ).toEqual(["Chat", "Home", "Automation", "Admin"]);
     expect(menuButton).toHaveAttribute("aria-haspopup", "dialog");
     expect(menuButton).toHaveAttribute("aria-expanded", "false");
     expect(menuButton).toHaveAttribute("aria-controls", "mobile-navigation-drawer");
@@ -281,12 +281,12 @@ describe("mobile sidebar drawer", () => {
     expect(await screen.findByRole("dialog", { name: "Navigation menu" })).toBeInTheDocument();
   });
 
-  it("routes the fourth bottom tab to Settings", () => {
+  it("routes the fourth bottom tab to Admin", () => {
     render(<MobileNavigationHarness />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Admin" }));
 
-    expect(screen.getByTestId("location")).toHaveTextContent("/settings");
+    expect(screen.getByTestId("location")).toHaveTextContent("/admin");
   });
 
   it("does not mark Chat active on routes outside the four bottom tabs", () => {

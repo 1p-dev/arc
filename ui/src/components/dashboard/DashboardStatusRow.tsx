@@ -151,7 +151,7 @@ function BrandingCard() {
 
   return (
     <Link
-      to="/settings"
+      to="/admin/branding"
       aria-label="Open branding settings"
       className="group relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-brand-icon/35 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring 2xl:w-fit 2xl:max-w-[16rem]"
     >
@@ -316,7 +316,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
   const attentionHref = onlyAutomationAttention
     ? attentionCards[0].href
     : onlyProviderCategory
-      ? "/settings/providers"
+      ? "/admin/providers"
       : "/automations?tab=active";
 
   const snapshot = resources.data?.snapshot ?? null;
@@ -404,14 +404,14 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
             {
               label: "Providers",
               value: providerAttentionCount ?? "–",
-              href: "/settings/providers",
+              href: "/admin/providers",
               ariaLabel: "Open providers needing attention",
             },
           ]}
         />
         <StatusCard
           title="System resources"
-          href="/manage/system"
+          href="/admin/resources"
           ariaLabel="Open system resources"
           icon={<Gauge className="h-4 w-4" />}
           accentClass={resourceReady ? resourceAccent : "text-muted-foreground"}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageShell from "@/components/PageShell";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import PageHeader from "@/components/PageHeader";
@@ -145,6 +146,7 @@ const ALERTS_ASSIST_DEF = defineAssist({
     "and the `operator_channel_config` tool (managing the operator's alert channels). The page itself " +
     "mostly lists rules and recent requests.",
   panel: {
+    autoOpen: true,
     title: "Alerts",
     placeholder: "Ask about alerts…",
   },
@@ -323,14 +325,42 @@ export default function Alerts() {
     [isEnabled],
   );
 
+  // Short labels swap in on mobile so the three long ones stay one line.
+  const ALERT_TABS = [
+    { key: "routing" as const,  label: "What to send where", short: "Routing" },
+    { key: "channels" as const, label: "Where to reach you", short: "Channels" },
+    { key: "history" as const,  label: "Recent messages",    short: "History" },
+  ];
+
+  const stickyHeader = (
+    <ResponsiveTabHeader>
+      {ALERT_TABS.map((tab) => (
+        <ResponsiveTab
+          key={tab.key}
+          active={activeTab === tab.key}
+          onClick={() => { setActiveTab(tab.key); if (tab.key === "history") void refreshHistory(); }}
+        >
+          <span className="hidden sm:inline">{tab.label}</span>
+          <span className="sm:hidden">{tab.short}</span>
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  );
+
   return (
-    <PageShell maxWidth="full" padding="p-6">
+    <PageShell
+      padding="p-6"
+      stickyHeader={stickyHeader}
+      fullBleedHeader
+      pageHeader={(
+        <PageHeader
+          icon={Bell}
+          title="Alerts"
+          description="When an agent or flow needs to ask you something, we send it everywhere you've turned on below. Your reply on any channel comes straight back."
+        />
+      )}
+    >
       <div className="space-y-6">
-      <PageHeader
-        icon={Bell}
-        title="Alerts"
-        description="When an agent or flow needs to ask you something, we send it everywhere you've turned on below. Your reply on any channel comes straight back."
-      />
 
       {saveError && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -364,31 +394,6 @@ export default function Alerts() {
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
         <>
-          {/* Tab bar — horizontally scrollable on narrow screens so the
-              3 long labels stay one-line instead of wrapping into
-              two-line chips. Short labels swap in on mobile to keep
-              tap targets clean. */}
-          <div className="flex items-center gap-5 sm:gap-8 border-b border-border overflow-x-auto scrollbar-none -mx-1 px-1">
-            {[
-              { key: "routing" as const,  label: "What to send where", short: "Routing" },
-              { key: "channels" as const, label: "Where to reach you", short: "Channels" },
-              { key: "history" as const,  label: "Recent messages",    short: "History" },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => { setActiveTab(tab.key); if (tab.key === "history") void refreshHistory(); }}
-                className={`shrink-0 py-3 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
-                  activeTab === tab.key
-                    ? "border-brand-icon text-foreground font-bold"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <span className="hidden sm:inline">{tab.label}</span>
-                <span className="sm:hidden">{tab.short}</span>
-              </button>
-            ))}
-          </div>
-
           {/* Tab 1: routing */}
           {activeTab === "routing" && (
             <section className="!mt-6">

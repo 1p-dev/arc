@@ -724,7 +724,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
   );
 
   return (
-    <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
+    <PageShell stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6" data-assist-surface={assistSurfaceLabel}>
         {activeTab === "overview" ? (
           <ProjectHeaderEditor

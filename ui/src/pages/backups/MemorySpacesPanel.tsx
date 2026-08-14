@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useBackupApi } from "@/gateway/backupApi";
@@ -34,7 +33,7 @@ export default function MemorySpacesPanel() {
 
   return (
     <div className="space-y-6">
-      <Card className="rounded-lg border-border shadow-sm p-4 sm:p-6">
+      <div className="space-y-4">
         <h2 className="text-lg font-semibold mb-1">Export Memory Spaces</h2>
         <p className="text-xs text-muted-foreground mb-4">
           Export registered Memory Spaces with their contracts, settings, access rules and durable
@@ -62,7 +61,7 @@ export default function MemorySpacesPanel() {
           <Plus className="w-4 h-4" />
           {creating ? "Starting…" : "Create Memory Space export"}
         </Button>
-      </Card>
+      </div>
       <ExportsList filter={(record) => categoryOf(record.selection) === "memorySpaces"} />
     </div>
   );

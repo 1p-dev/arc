@@ -79,14 +79,19 @@ describe("sidebar route collapse", () => {
     expect(navigate).toHaveBeenCalledOnce();
   });
 
-  it("preserves the existing Settings collapse and restore behaviour", () => {
+  // Admin is always expanded. The route-driven collapse that used to fire on
+  // /settings was removed with that menu rather than re-pointed at /admin.
+  it("never collapses the sidebar on an Admin route", () => {
     const { result, rerender } = renderHook(
       ({ pathname }) => useSidebarRailState(pathname),
       { initialProps: { pathname: "/dashboard" } },
     );
 
-    rerender({ pathname: "/settings/appearance" });
-    expect(result.current.collapsed).toBe(true);
+    rerender({ pathname: "/admin/branding" });
+    expect(result.current.collapsed).toBe(false);
+
+    rerender({ pathname: "/admin/models/routing" });
+    expect(result.current.collapsed).toBe(false);
 
     rerender({ pathname: "/dashboard" });
     expect(result.current.collapsed).toBe(false);

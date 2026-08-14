@@ -170,7 +170,7 @@ function resourcesState(): SystemResourcesState {
   };
 }
 
-function renderPage(path = "/manage/system#browser-processes") {
+function renderPage(path = "/admin/resources#browser-processes") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <SystemResources />
@@ -252,7 +252,7 @@ describe("SystemResources page", () => {
       execReservations: null,
     };
 
-    renderPage("/manage/system#browser-processes");
+    renderPage("/admin/resources#browser-processes");
 
     expect(screen.getByRole("heading", { name: "Browser processes" })).toBeInTheDocument();
     expect(screen.getByText(/Managed-browser diagnostics are unavailable/)).toBeInTheDocument();
@@ -285,7 +285,7 @@ describe("SystemResources page", () => {
       },
     };
 
-    renderPage("/manage/system#browser-processes");
+    renderPage("/admin/resources#browser-processes");
 
     expect(screen.getByText("Managed Chrome")).toBeInTheDocument();
     expect(screen.getByText("Running")).toBeInTheDocument();
@@ -327,7 +327,7 @@ describe("SystemResources page", () => {
       },
     };
 
-    renderPage("/manage/system#browser-processes");
+    renderPage("/admin/resources#browser-processes");
 
     expect(screen.getByText("1 attached")).toBeInTheDocument();
     const profileRow = screen.getByText("easy").closest("tr");
@@ -362,7 +362,7 @@ describe("SystemResources page", () => {
       },
     };
 
-    renderPage("/manage/system#browser-processes");
+    renderPage("/admin/resources#browser-processes");
 
     expect(screen.getByText("No agent activity")).toBeInTheDocument();
     const profileRow = screen.getByText("easy").closest("tr");
@@ -408,7 +408,7 @@ describe("SystemResources page", () => {
       },
     };
 
-    renderPage("/manage/system#browser-processes");
+    renderPage("/admin/resources#browser-processes");
 
     expect(screen.getAllByText("1 warm")).toHaveLength(2);
     expect(screen.queryByText(/attached/)).not.toBeInTheDocument();
@@ -430,7 +430,7 @@ describe("SystemResources page", () => {
       },
     };
 
-    renderPage("/manage/system#browser-processes");
+    renderPage("/admin/resources#browser-processes");
 
     expect(screen.getByText("Processes present")).toBeInTheDocument();
     expect(screen.getByText("3 processes present")).toBeInTheDocument();

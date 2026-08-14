@@ -49,7 +49,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/project/automations/flows` | Manage Project: Automations Flows | Add or remove Flows for the selected project. |
 | `/project/automations/scheduled-tasks` | Manage Project: Automations Scheduled Tasks | Search and bulk-move Scheduled Tasks into the selected project. Scheduled Tasks belong to one project at a time. |
 | `/project/manage` | Manage Project: Resources Contact Lists | Add or remove Contact Lists for the selected project. |
-| `/project/manage/skills` | Manage Project: Skills | The project's own skills library: browse, search, and preview its skills; set each searchable skill's visibility (Always loaded / Hinted / Searchable — routed children stay routed-only); create, import, or edit through the assistant; remove to recoverable trash. Project skills override same-named shared skills inside the project; `/skills` remains the shared catalogue. |
+| `/project/manage/skills` | Manage Project: Skills | The project's own skills library: browse, search, and preview its skills; set each searchable skill's visibility (Always loaded / Hinted / Searchable — routed children stay routed-only); create, import, or edit through the assistant; remove to recoverable trash. Project skills override same-named shared skills inside the project; `/admin/skills` remains the shared catalogue. |
 | `/project/knowledge` | Manage Project: Knowledge Memory Spaces | Connect shared Memory Spaces to the selected project as `use` or `manage`. Agent-owned Memory Spaces follow their agent. |
 | `/project/knowledge/workspaces` | Manage Project: Knowledge Workspaces | Connect standalone Workspaces to the selected project as `use` or `manage`. Agent-owned and Memory-Space-owned Workspaces follow their owner. |
 | `/project/knowledge/fold-sources` | Manage Project: Knowledge Fold Sources | Manage manually added standalone Fold sources for the selected project. |
@@ -62,10 +62,10 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/jobs/<jobId>/team/<taskId>` | Team tab deep link (by task) | Land on the Team tab with a worker session for `<taskId>` selected. The panel switches to the run that owns the task and picks the most recent session for it. Use this when you have a taskId and want "the session for this task". |
 | `/jobs/<jobId>/team/<taskId>/<sessionId>` | Team tab deep link (exact session) | Same as above but selects one specific session. `<sessionId>` is the trailing UUID of the worker's sessionKey (the part after the last `:`). Needed because one task can have several sessions — a coordinator that re-spawns a worker it thinks stalled links multiple sessions to the same task. The UI mints this form when the operator clicks a sibling session so reload / share lands on exactly that conversation. |
 | `/activity` | Messages | Cross-job activity feed — operator inbox and agent-to-agent traffic. |
-| `/skills` | Skills | Skill catalogue. Browse, search, enable / configure. To reference one skill, name it in `code` and link this catalogue. |
+| `/admin/skills` | Skills | Skill catalogue. Browse, search, enable / configure. To reference one skill, name it in `code` and link this catalogue. |
 | `/search` | Search | Cross-index search (jobs, agents, sessions, files). Chats hidden from the sidebar remain searchable; open one and use **Unhide** in its chat actions to return it to the sidebar. |
 | `/search?scope=<scope>` | Search scoped | Scopes: `all`, `jobs`, `agents`, `sessions`, `files`. Use `sessions` to narrow recovery of a chat hidden from the sidebar. Add `&pinned=1` on `sessions` to see only pinned chats. |
-| `/usage` | Usage | Token / cost usage by provider, agent, session. Time-range filter. |
+| `/admin/usage` | Usage | Token / cost usage by provider, agent, session. Time-range filter. |
 | `/voice` | Voice | Standalone voice-chat page (dev-mode). |
 
 ## Workspaces
@@ -97,66 +97,67 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/memories` | Memories | Saved long-term memories — browse, edit, delete. |
 | `/manage/memories/<slug>` | Memory Space | Opens one Space on its Readme tab. Its tabs are Readme, Read, Write, Files, Fold, Access, Sleep and, when enabled, Projects. Prefer this route when you know which Space the operator wants. |
 | `/manage/memories/<slug>/fold` | Memory Space: Fold | The Space's Fold health, indexed contents, memory count, token usage, search with file-line links, pause or resume, **Index changes**, and confirmed full re-index. |
-| `/manage/alerts` | Alerts | Alert rules. |
+| `/admin/alerts` | Alerts | Alert rules. |
 | `/manage/contacts` | Contacts | Contacts directory. |
-| `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
-| `/manage/endpoints` | LLM Endpoints | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a copy button and quickstart snippet, plus the tenant API-key table — create keys with optional expiry (the full key is shown once at creation) and revoke them. |
-| `/manage/messaging` | Messaging (labelled **Communications** in the sidebar) | Every registered messaging and email connection, including installed extension channels. Connect, disconnect, test and inspect live status. |
-| `/manage/vault` | Vault | Redirects to the canonical Items tab at `/manage/vault/items`, or to Requests when a `?request=<id>` notification deep-link is present. |
-| `/manage/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |
-| `/manage/vault/requests` | Vault: Requests | Pending operator sharing decisions. Add `?request=<id>` to highlight one request. |
-| `/manage/vault/activity` | Vault: Activity | Append-only sharing history and redacted audit records. |
-| `/manage/vault/<itemId>` | Vault item: Overview | The canonical Overview route for one secure item's safe metadata, sharing and assigned access; stored values remain hidden. |
-| `/manage/vault/<itemId>/overview` | Vault item: Overview alias | Accepted explicit form of the same Overview surface. Prefer the shorter canonical route when creating a link. |
-| `/manage/vault/<itemId>/requests` | Vault item: Requests | Pending decisions for one item. Add `?request=<id>` to highlight one request. |
-| `/manage/vault/<itemId>/activity` | Vault item: Activity | Sharing history and redacted audit records for one item. |
-| `/manage/system` | Resources | Read-only live resource monitor — memory used vs the machine's limit, CPU, disk, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
-| `/manage/system#memory` | Resources: Memory | Live working-set memory against the machine limit and its history graph. |
-| `/manage/system#cpu` | Resources: CPU | Live CPU use, its effective core allowance, usage history and throttling history. |
-| `/manage/system#disk` | Resources: Disk | Watched mounts, free space, pressure and the current breakdown of what is taking the space. |
-| `/manage/system#browser-processes` | Resources: Browser processes | Easy-owned browser sessions and processes, their combined private memory, current idle/activity state and recent automatic releases. |
-| `/manage/system#top-processes` | Resources: Top processes | The largest individual processes by current RSS. This ranking is not a safe process-memory total. |
-| `/manage/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
-| `/manage/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
-| `/manage/engram/settings` | Engram Settings | Concurrency, schedules, health checks, capacity pauses, per-Memory-Space thresholds and operator-only safety recovery. |
+| `/admin/webhooks` | Webhooks | Inbound webhook endpoints. |
+| `/admin/endpoints` | LLM Endpoints | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a copy button and quickstart snippet, plus the tenant API-key table — create keys with optional expiry (the full key is shown once at creation) and revoke them. |
+| `/admin/channels` | Messaging (labelled **Communications** in the sidebar) | Every registered messaging and email connection, including installed extension channels. Connect, disconnect, test and inspect live status. |
+| `/admin/vault` | Vault | Redirects to the canonical Items tab at `/admin/vault/items`, or to Requests when a `?request=<id>` notification deep-link is present. |
+| `/admin/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |
+| `/admin/vault/requests` | Vault: Requests | Pending operator sharing decisions. Add `?request=<id>` to highlight one request. |
+| `/admin/vault/activity` | Vault: Activity | Append-only sharing history and redacted audit records. |
+| `/admin/vault/<itemId>` | Vault item: Overview | The canonical Overview route for one secure item's safe metadata, sharing and assigned access; stored values remain hidden. |
+| `/admin/vault/<itemId>/overview` | Vault item: Overview alias | Accepted explicit form of the same Overview surface. Prefer the shorter canonical route when creating a link. |
+| `/admin/vault/<itemId>/requests` | Vault item: Requests | Pending decisions for one item. Add `?request=<id>` to highlight one request. |
+| `/admin/vault/<itemId>/activity` | Vault item: Activity | Sharing history and redacted audit records for one item. |
+| `/admin/resources` | Resources | Read-only live resource monitor — memory used vs the machine's limit, CPU, disk, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
+| `/admin/resources#memory` | Resources: Memory | Live working-set memory against the machine limit and its history graph. |
+| `/admin/resources#cpu` | Resources: CPU | Live CPU use, its effective core allowance, usage history and throttling history. |
+| `/admin/resources#disk` | Resources: Disk | Watched mounts, free space, pressure and the current breakdown of what is taking the space. |
+| `/admin/resources#browser-processes` | Resources: Browser processes | Easy-owned browser sessions and processes, their combined private memory, current idle/activity state and recent automatic releases. |
+| `/admin/resources#top-processes` | Resources: Top processes | The largest individual processes by current RSS. This ranking is not a safe process-memory total. |
+| `/admin/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
+| `/admin/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
+| `/admin/engram/settings` | Engram Settings | Concurrency, schedules, health checks, capacity pauses, per-Memory-Space thresholds and operator-only safety recovery. |
 | `/cron` | Scheduled Jobs | Scheduled jobs, timers, run history and read-only flow triggers in the project selected in the global header. Create, edit, run now or delete ordinary jobs; timer rows show callback progress and are not editable or cloneable here. |
 | `/cron?scope=all` | Scheduled Jobs: all projects | The global list and history with **All projects** selected in the first action row above the title; flow-trigger links preserve the same scope. |
 | `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
 | `/cron/<jobId>/<runTs>` | Scheduled job run | Links straight to one specific past run of that job. |
 
-## Advanced / debug
+## Admin
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/devices` | Devices | Paired devices — pair a new one or revoke access. |
-| `/backups` | Backups | Project-aware export/import workbench for project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log. |
-| `/manage/fold` | Fold | Global overview of all accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls. |
-| `/manage/fold?project=<canonical-id>` | Fold: one item | Opens the same global page focused on the item with this canonical Fold project ID. Use a real ID returned by the `fold_status` tool. |
-| `/manage/observe` | Observe | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts (development-mode). |
-| `/manage/observe/conversations` | Observe: Conversations | Conversation-level diagnostics view inside Observe (development-mode). |
+| `/admin/devices` | Devices | Paired devices — pair a new one or revoke access. |
+| `/admin/backups` | Backups | Project-aware export/import workbench for project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log. |
+| `/admin/fold` | Fold | Global overview of all accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls. |
+| `/admin/fold?project=<canonical-id>` | Fold: one item | Opens the same global page focused on the item with this canonical Fold project ID. Use a real ID returned by the `fold_status` tool. |
+| `/admin/observe` | Observe | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts (development-mode). |
+| `/admin/observe/conversations` | Observe: Conversations | Conversation-level diagnostics view inside Observe (development-mode). |
 | `/debug/sessions` | Sessions | Raw session browser — transcripts, metadata, token counts (dev-mode). |
-| `/debug/logs` | System Logs | Live-tailing log viewer (dev-mode). |
+| `/admin/logs` | System Logs | Live-tailing log viewer (dev-mode). |
 | `/test-voice` | Test Voice | Voice diagnostics. |
 
-## Settings
+## Admin pages
 
-`/settings` opens the Site tab. To deep-link a specific tab, append the tab name as a path segment:
+`/admin` is the Admin landing page. Every page below is its own route, and the Agent Models sub-tabs are routes too, so a link opens exactly the view you meant.
 
-| Route | Tab |
+The old `/settings/*`, `/manage/*` and bare `/skills`, `/usage`, `/devices`, `/backups`, `/debug/logs` paths all redirect permanently into these, keeping their sub-path. Link the `/admin/*` form.
+
+| Route | Page |
 |-------|-----|
-| `/settings` | Site (default — name, branding, profile) |
-| `/settings/providers` | Providers — connect LLM providers (OAuth / API keys); drag cards to set the provider ORDER (drives the implicit default); each card shows its default model + masked account. |
-| `/settings/models` | Agent Models → Default — the catch-all model chain (primary + fallbacks) agents run on. Tab is labelled **Agent Models**. Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
-| `/settings/models/effort` | Agent Models → Effort — instance-wide global and per-model thinking defaults. Changes apply immediately; an explicit chat effort setting still wins. |
-| `/settings/models/routing` | Agent Models → Advanced Routing — first-match rules picked from human scenarios (Coordinator, Job workers, Voice calls, Telegram, ...) or advanced conditions (agent/surface/task/...); rules auto-save; non-agentic chains get a red warning banner. |
-| `/settings/models/simulate` | Agent Models → Simulate — try a context, see which rule matches and which models run. |
-| `/settings/images` | Image Models — the model used for image generation (the `image_generate` tool). Separate from the Agent Models chain. |
-| `/settings/voice` | Voice — ElevenLabs health, per-agent voice config. |
-| `/settings/site` | Site — instance name and branding, theme, workspace user name, the Advanced/Development toggles, cache flush and restart actions. `/settings` opens this tab by default. |
-| `/settings/development-testing` | Development Testing — disk-health simulation for exercising the low-disk safeguard (development builds only). |
-| `/settings/search` | Search — Session Index config, reindex. |
-| `/settings/fold` | Compatibility redirect to the canonical Fold page at `/manage/fold`; it is not a Settings tab. |
-| `/settings/gateway` | Gateway — restart gateway. |
+| `/admin/branding` | Site (default — name, branding, profile) |
+| `/admin/providers` | Providers — connect LLM providers (OAuth / API keys); drag cards to set the provider ORDER (drives the implicit default); each card shows its default model + masked account. |
+| `/admin/models` | Agent Models → Default — the catch-all model chain (primary + fallbacks) agents run on. Tab is labelled **Agent Models**. Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
+| `/admin/models/effort` | Agent Models → Effort — instance-wide global and per-model thinking defaults. Changes apply immediately; an explicit chat effort setting still wins. |
+| `/admin/models/routing` | Agent Models → Advanced Routing — first-match rules picked from human scenarios (Coordinator, Job workers, Voice calls, Telegram, ...) or advanced conditions (agent/surface/task/...); rules auto-save; non-agentic chains get a red warning banner. |
+| `/admin/models/simulate` | Agent Models → Simulate — try a context, see which rule matches and which models run. |
+| `/admin/images` | Image Models — the model used for image generation (the `image_generate` tool). Separate from the Agent Models chain. |
+| `/admin/voice` | Voice — ElevenLabs health, per-agent voice config. |
+| `/admin/branding` | Site — instance name and branding, theme, workspace user name, the Advanced/Development toggles, cache flush and restart actions. |
+| `/admin/development-testing` | Development Testing — disk-health simulation for exercising the low-disk safeguard (development builds only). |
+| `/admin/search` | Search — Session Index config, reindex. |
+| `/admin/gateway` | Maintenance — connection details, session key, language, live connection status and Restart Gateway. |
 
 ## Deep-link patterns — quick reference
 
@@ -168,14 +169,14 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Flow run** — `/manage/flows/<runId>`
 - **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from the `memory_system_list` tool, not the title) · its Fold tab `/manage/memories/<slug>/fold`
-- **Fold** — `/manage/fold` · one canonical Fold item `/manage/fold?project=<canonical-id>` using an ID from the `fold_status` tool
-- **Resources** — `/manage/system` · Memory `/manage/system#memory` · CPU `/manage/system#cpu` · Disk `/manage/system#disk` · Browser processes `/manage/system#browser-processes` · Top processes `/manage/system#top-processes`
+- **Fold** — `/admin/fold` · one canonical Fold item `/admin/fold?project=<canonical-id>` using an ID from the `fold_status` tool
+- **Resources** — `/admin/resources` · Memory `/admin/resources#memory` · CPU `/admin/resources#cpu` · Disk `/admin/resources#disk` · Browser processes `/admin/resources#browser-processes` · Top processes `/admin/resources#top-processes`
 - **Project** — Agents `/project/agents` · Automations `/project/automations` · Knowledge `/project/knowledge` (Memory Spaces), `/project/knowledge/workspaces`, `/project/knowledge/fold-sources`
 - **Active conversations**: selected project `/manage/active-agents/by-project` · all projects `/manage/active-agents/by-project?scope=all` · one exact project `/manage/active-agents/by-project/<projectId>` · one agent add `?agent=<agentId>`
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments)
 - **Search scoped** — `/search?scope=sessions&pinned=1`
-- **Settings tab** — `/settings/<tab>`
+- **Admin page** — `/admin/<page>` (see the Admin table above); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`
 
 ## Rules
 

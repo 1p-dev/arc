@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Check,
@@ -24,7 +24,7 @@ import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
 import {
   MODELS_SUB_TABS,
   modelsSubTabDescription,
-  modelsSubTabFromWildcard,
+  modelsSubTabFromPath,
   modelsSubTabPath,
   type ModelsSubTab,
 } from "@/components/settings/model-tabs";
@@ -656,7 +656,7 @@ function SimulateBox(props: { agents: { id: string }[] }) {
 }
 
 // ── Site assist ─────────────────────────────────────────────────────────────
-// One definition per sub-tab: /settings/models shows the Default tab, not the
+// One definition per sub-tab: /admin/models shows the Default tab, not the
 // whole page, and the assistant should know exactly which one is on screen.
 // All four share the ui-models page skill (config-routing holds the deep
 // routing semantics).
@@ -671,7 +671,10 @@ const MAKE_RULE_PROMPT = {
 };
 
 const MODELS_PANEL = {
-  title: "Agent models",
+  // Admin surfaces auto-open the assist panel, so moving between Admin pages
+  // never drops it. Shared by all four Agent Models sub-tabs.
+  autoOpen: true,
+  title: "Agent Models",
   placeholder: "Ask about models, effort, or routing…",
   greeting: "I can help you choose models, set effort defaults, or configure routing.",
 };
@@ -798,10 +801,10 @@ export function RoutingSection() {
   const agents = useAgentList();
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
 
-  // URL-driven sub-tabs under /settings/models.
-  const navigate = useNavigate();
-  const wildcard = useParams()["*"] ?? "";
-  const subTab = modelsSubTabFromWildcard(wildcard);
+  // URL-driven sub-tabs under /admin/models. Each is its own route, and the
+  // page owns the tab strip that navigates between them.
+  const location = useLocation();
+  const subTab = modelsSubTabFromPath(location.pathname);
 
   // Publish the ACTIVE sub-tab's assist definition while mounted (the panel
   // re-themes and the site-context marker re-anchors as the operator moves
@@ -809,12 +812,6 @@ export function RoutingSection() {
   // the assistant is open.
   useAssistDefinitions(MODELS_ASSIST_DEFS, SUBTAB_TO_ASSIST_ID[subTab], "tab");
   const { isOpen: assistOpen } = useSiteAssist();
-  const setSubTab = useCallback(
-    (tab: ModelsSubTab) => {
-      navigate(modelsSubTabPath(tab), { replace: true });
-    },
-    [navigate],
-  );
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [serverTable, setServerTable] = useState<RoutingTable>({});
@@ -1032,7 +1029,6 @@ export function RoutingSection() {
     );
   }
 
-  const subTabHelp = modelsSubTabDescription(subTab);
   const assistCta =
     subTab === "effort"
       ? {
@@ -1048,23 +1044,6 @@ export function RoutingSection() {
 
   return (
     <div className="space-y-6">
-      {/* Sub-tab bar (Alerts-page style) + description, full width */}
-      <div className="flex items-center gap-5 sm:gap-8 border-b border-border overflow-x-auto scrollbar-none -mx-1 px-1">
-        {MODELS_SUB_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setSubTab(tab.key)}
-            className={`shrink-0 py-3 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
-              subTab === tab.key
-                ? "border-brand-icon text-foreground font-bold"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-      <p className="text-xs text-muted-foreground -mt-2">{subTabHelp}</p>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 lg:gap-x-14 gap-6 items-start">
       {/* When the assist panel is open the right-column CTA hides AND its

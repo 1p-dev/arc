@@ -308,7 +308,7 @@ export default function WorkspaceFiles() {
 
   if (loading && !detail) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Loading workspace...
@@ -319,7 +319,7 @@ export default function WorkspaceFiles() {
 
   if (!detail) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="flex items-center justify-center py-24 text-sm text-muted-foreground">
           Workspace not found.
         </div>
@@ -337,7 +337,7 @@ export default function WorkspaceFiles() {
   const failingMounts = (detail.mounts ?? []).filter((m) => m.lastSync?.status === "failed").length;
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div
         className="space-y-4"
         data-assist-surface={`Workspace > ${WORKSPACE_TABS.find((item) => item.key === tab)?.label ?? "Files"}`}

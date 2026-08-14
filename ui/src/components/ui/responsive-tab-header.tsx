@@ -235,6 +235,10 @@ const ResponsiveTab = forwardRef<HTMLButtonElement, ResponsiveTabProps>(
       <Comp
         ref={ref}
         {...(!asChild ? { type } : {})}
+        // The active tab announces itself. Callers that render a <Link> child
+        // usually set this themselves; defaulting it here means a plain-button
+        // tab strip is not silently worse for a screen reader.
+        aria-current={active ? "page" : undefined}
         className={cn(
           "shrink-0 flex items-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
           active

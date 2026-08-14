@@ -34,7 +34,7 @@ A model the operator can pick or an agent can run is the product of three on-dis
 2. **`auth-profiles.json`** (canonical: `agents/default/agent/auth-profiles.json`,
    symlinked from every agent) — the credentials. A provider with no usable profile is
    "not connected"; its models should not be offered. A built-in provider can be
-   connected from a KEY ALONE — the Settings → Providers card, or the `providers.connect`
+   connected from a KEY ALONE — the Admin → Providers card, or the `providers.connect`
    RPC — and the gateway fills its endpoint and chooses curated vs live-discovery, so
    no base URL is hand-typed.
 3. **`openclaw.json` → `models.providers.<provider>.models[]`** — config-declared
@@ -122,7 +122,7 @@ Before flushing anything, rule out an upstream outage. If **every** model on one
 | `cohere` | https://status.cohere.com |
 | `cloud-ollama` (Ollama Cloud) | no official status page |
 
-If the status page shows an incident, this is not a heal task: tell the operator (in plain language) that the provider is having an outage, the expected clear time if stated, and that there is nothing to fix on our side. The same links are surfaced in the UI — Settings → Providers shows a status strip per connected provider, each provider's detail panel has a "Service status" link, and the "/" usage panel links the status page beside Claude/ChatGPT usage — so the operator can self-check.
+If the status page shows an incident, this is not a heal task: tell the operator (in plain language) that the provider is having an outage, the expected clear time if stated, and that there is nothing to fix on our side. The same links are surfaced in the UI — Admin → Providers shows a status strip per connected provider, each provider's detail panel has a "Service status" link, and the "/" usage panel links the status page beside Claude/ChatGPT usage — so the operator can self-check.
 
 A provider-wide failure is NOT a cache problem; flushing will not help. Conversely, a *single* model failing while its siblings work is a curation/config issue (an `Unknown model` or a stale row), not an outage — handle that below.
 
@@ -144,7 +144,7 @@ A provider-wide failure is NOT a cache problem; flushing will not help. Converse
 | Config edit (e.g. removed a stale provider block) not visible | Gateway in-memory caches are stale | `oc_flush_model_caches`. Curated changes are NOT config — they need a gateway redeploy, not a flush. |
 | New provider-side model (e.g. a new Grok) not appearing | The curated set doesn't include it yet (curation is deliberate — it filters the noisy `/v1/models` list) | First confirm it should be curated (it may be an intentionally-excluded snapshot). If it should appear, it needs adding to the curated catalogue — a gateway code change + redeploy, not a flush. |
 | A custom (OpenAI-compatible / Ollama) provider the operator added shows no models, or the wrong ones | Its models come live from the endpoint, not config or curation — so the endpoint's `/models` (or ollama `/api/tags`) is unreachable, the key was rejected (401/403), or the discovery cache is stale | Confirm reachability + key via the add screen's Test (the `providers.discover` probe) or by curling the endpoint; once it returns models, `oc_flush_model_caches` so discovery re-runs. Do NOT hand-add models to `models.providers.<id>` — discovery owns that list (it is empty by design). |
-| A provider with two accounts uses the "wrong" one first, or one account keeps hitting its limit while the other sits idle | The accounts fail over in the saved account order — the first is tried first, the rest are backups reached on rate-limit / cooldown | Not a cache issue, so don't flush. Reorder the accounts: Settings → Providers drag the account cards within that provider, or the `providers` tool's `set_order` (`provider` + `order` = its `<provider>:<label>` ids, first tried first). The fallback engine reads exactly that order. To see which accounts exist + the current order, `providers` tool `list` (its `accounts` / `accountOrder`). |
+| A provider with two accounts uses the "wrong" one first, or one account keeps hitting its limit while the other sits idle | The accounts fail over in the saved account order — the first is tried first, the rest are backups reached on rate-limit / cooldown | Not a cache issue, so don't flush. Reorder the accounts: Admin → Providers drag the account cards within that provider, or the `providers` tool's `set_order` (`provider` + `order` = its `<provider>:<label>` ids, first tried first). The fallback engine reads exactly that order. To see which accounts exist + the current order, `providers` tool `list` (its `accounts` / `accountOrder`). |
 
 ## Auto-compaction availability differs by provider
 

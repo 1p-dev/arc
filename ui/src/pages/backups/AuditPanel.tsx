@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ClipboardList, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import CodeViewer from "@/components/workspace/CodeViewer";
 import { useBackupApi, type AuditEntry } from "@/gateway/backupApi";
@@ -30,7 +29,7 @@ export default function AuditPanel() {
   }, [refresh]);
 
   return (
-    <Card className="rounded-lg border-border shadow-sm p-6">
+    <div className="space-y-4">
       <div className="flex items-center justify-between mb-1">
         <h2 className="text-lg font-semibold">Audit Log</h2>
         <Button variant="ghost" size="sm" onClick={refresh} disabled={loading} className="rounded-full">
@@ -104,6 +103,6 @@ export default function AuditPanel() {
           </div>
         </DialogContent>
       </Dialog>
-    </Card>
+    </div>
   );
 }

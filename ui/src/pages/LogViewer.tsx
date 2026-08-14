@@ -285,7 +285,7 @@ export default function LogViewer() {
   // ------ Render ------
 
   return (
-    <PageShell maxWidth="full" padding="p-3 sm:p-6" className="flex flex-col">
+    <PageShell padding="p-3 sm:p-6" className="flex flex-col">
       <div className="space-y-6 flex-1 min-h-0 flex flex-col">
       {/* Page header — matches Sigma standard (icon chip + title + sub-text) */}
       <PageHeader
@@ -296,7 +296,7 @@ export default function LogViewer() {
       {/* Toolbar — two rows on mobile (search + actions on row 1, level
           chips on row 2) so the INFO/WARN/ERROR pills don't get clipped
           fighting the search input for space. */}
-      <div className="shrink-0 border border-border bg-card rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 space-y-2 sm:space-y-0">
+      <div className="shrink-0 space-y-2 sm:space-y-0">
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Filter input */}
           <div className="relative flex-1 min-w-0 sm:max-w-sm">

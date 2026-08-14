@@ -103,13 +103,13 @@ describe("ResponsiveTabHeader", () => {
     render(
       <ResponsiveTabHeader>
         <ResponsiveTab asChild active>
-          <a href="/manage/engram" aria-current="page">Overview</a>
+          <a href="/admin/engram" aria-current="page">Overview</a>
         </ResponsiveTab>
       </ResponsiveTabHeader>,
     );
 
     const tab = screen.getByRole("link", { name: "Overview" });
-    expect(tab).toHaveAttribute("href", "/manage/engram");
+    expect(tab).toHaveAttribute("href", "/admin/engram");
     expect(tab).toHaveAttribute("aria-current", "page");
     expect(tab).not.toHaveAttribute("type");
   });

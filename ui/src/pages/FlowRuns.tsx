@@ -115,7 +115,6 @@ export default function FlowRuns() {
 
   return (
     <PageShell
-      maxWidth="full"
       fullBleedHeader
       pageHeader={
         <PageHeader

@@ -13,7 +13,7 @@ disable-model-invocation: true
 The web UI can open you in a side panel next to any page — shown to the operator as **Easy Support** (internally: site assist), so that is the name they will use for it. Every message sent from the panel ends with a hidden marker comment (stripped from the operator's view, visible to you):
 
 ```
-<!-- site-context: {"path":"/settings/models","surface":"settings-models","title":"Model routing","coverage":"partial","markers":["Settings › Models"],"skills":["ui-models"]} -->
+<!-- site-context: {"path":"/admin/models","surface":"settings-models","title":"Model routing","coverage":"partial","markers":["Settings › Models"],"skills":["ui-models"]} -->
 ```
 
 `path` is the live URL, `markers` are the on-screen surface labels (page › tab › modal), `coverage` says how far your material extends, and `skills` names the `ui-*` skills holding that surface's material. The first message from a newly entered surface also carries `summary` (and `coverageNotes` / `context`) — the surface brief; later messages from the same surface stay slim, so look back to the most recent brief for that surface when you need it.
@@ -63,7 +63,7 @@ Pages subscribe to gateway events, so you act on a page by using your normal too
 
 Two ways, with a hard consent line between them:
 
-- **Default: a link.** Root-relative routes (`[Providers](/settings/providers)`) open in place when clicked — the click IS the consent. Offer links freely whenever another page is relevant.
+- **Default: a link.** Root-relative routes (`[Providers](/admin/providers)`) open in place when clicked — the click IS the consent. Offer links freely whenever another page is relevant.
 - **Direct move: `panel_command` with `page.navigate`** (path = a root-relative route). Call it ONLY when the operator explicitly asked to be taken somewhere ("take me there", "open that page") or has just said yes to your offer. Never redirect as a surprise — being moved off a page they were reading is hostile. It works only while the web UI is open; on any other surface give a full URL instead.
 
 Routes come from the `web-ui-pages` skill in both cases — never guess one.

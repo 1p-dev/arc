@@ -37,7 +37,7 @@ Opening one Space has eight tabs:
 - **Sleep** shows consolidation health, inbox count, schedule and thresholds, and can start or follow a run.
 - **Projects** connects a shared Space to projects as Use or Use and update. It is hidden when Projects is disabled.
 
-The header pills show the Space's physical location and **Fold binding**, the semantic index that makes recall work. Wherever Fold is named, link to this Space's Fold tab or to the global [Fold page](/manage/fold).
+The header pills show the Space's physical location and **Fold binding**, the semantic index that makes recall work. Wherever Fold is named, link to this Space's Fold tab or to the global [Fold page](/admin/fold).
 
 - A system recalls well only when it is **attached to a Fold project**. The detail view shows whether one is attached and flags a broken or missing binding; when none is attached, the `memory_system_attach_fold` tool binds one (the page's **Attach** panel does the same), after which agents can semantically recall from it.
 - When a system's files have moved on disk, the `fold_relocate` tool re-points its existing Fold project at the new root without re-indexing -- same project, new home.
@@ -47,11 +47,11 @@ The header pills show the Space's physical location and **Fold binding**, the se
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - Agents -- `/agents`
 - This Space's Fold index -- `/manage/memories/<slug>/fold`
-- All Fold indexes -- `/manage/fold`
+- All Fold indexes -- `/admin/fold`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 

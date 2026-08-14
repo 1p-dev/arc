@@ -694,7 +694,7 @@ export default function OperatorInbox() {
                 : "topbar-frost",
             // Selected state: white chip + black glyph, with a caret beneath
             // pointing to the panel squared up under the header.
-            "data-[state=open]:bg-white data-[state=open]:text-black data-[state=open]:border-white",
+            "data-[state=open]:bg-[hsl(var(--card-foreground))] data-[state=open]:text-[hsl(var(--card))] data-[state=open]:border-[hsl(var(--card-foreground))]",
             shouldFlash && "alert-bell-flash",
           )}
           aria-label={
@@ -726,7 +726,7 @@ export default function OperatorInbox() {
                     undefined,
               // Selected (popover open): force black on the white chip,
               // overriding the failure/done glyph colours above.
-              "group-data-[state=open]:text-black",
+              "group-data-[state=open]:text-[hsl(var(--card))]",
               shouldFlash && "alert-bell-icon-flash",
             )}
           />
@@ -761,7 +761,7 @@ export default function OperatorInbox() {
               gutter between the icon and the panel squared up below. */}
           <span
             aria-hidden
-            className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
+            className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-[hsl(var(--card-foreground))] origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
           />
         </button>
       </PopoverTrigger>

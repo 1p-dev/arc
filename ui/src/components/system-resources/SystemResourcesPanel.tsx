@@ -115,7 +115,7 @@ export function SystemResourcesPanel({
       {/* Title row -- same idiom as the other topbar dropdown panels. */}
       <div className="px-3 pt-3 pb-1.5 flex items-center justify-between gap-2">
         <Link
-          to="/manage/system"
+          to="/admin/resources"
           onClick={onClose}
           className="rounded-sm text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -137,7 +137,7 @@ export function SystemResourcesPanel({
       <div className="px-1 pb-2 space-y-1">
         {/* Memory */}
         <Link
-          to="/manage/system#memory"
+          to="/admin/resources#memory"
           onClick={onClose}
           className={`${linkClass} px-2 py-1.5`}
         >
@@ -163,7 +163,7 @@ export function SystemResourcesPanel({
 
         {/* CPU */}
         <Link
-          to="/manage/system#cpu"
+          to="/admin/resources#cpu"
           onClick={onClose}
           className={`${linkClass} px-2 py-1.5`}
         >
@@ -191,7 +191,7 @@ export function SystemResourcesPanel({
       {/* Disk (#138 Phase 5): worst watched mount; absent on older gateways. */}
       {snapshot.disk && snapshot.disk.mounts.length > 0 && (
         <Link
-          to="/manage/system#disk"
+          to="/admin/resources#disk"
           onClick={onClose}
           className={`${rowLinkClass} border-t border-border`}
         >
@@ -225,7 +225,7 @@ export function SystemResourcesPanel({
       )}
 
       <Link
-        to="/manage/system#browser-processes"
+        to="/admin/resources#browser-processes"
         onClick={onClose}
         className={`${rowLinkClass} border-t border-border`}
       >
@@ -304,7 +304,7 @@ export function SystemResourcesPanel({
       {/* Top processes (largest RSS first, server pre-sorted) */}
       {snapshot.topProcesses.length > 0 && (
         <Link
-          to="/manage/system#top-processes"
+          to="/admin/resources#top-processes"
           onClick={onClose}
           className={`${linkClass} border-t border-border px-3 py-2 space-y-1`}
         >
@@ -333,7 +333,7 @@ export function SystemResourcesPanel({
 
       <div className="border-t border-border">
         <Link
-          to="/manage/system"
+          to="/admin/resources"
           onClick={onClose}
           className="block w-full px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >

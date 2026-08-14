@@ -1,7 +1,7 @@
 ---
 name: ui-engram
-description: "Page layer for the Engram coordinator (/manage/engram): global Memory Space sleep status, durable queue, run history, scheduling, health checks, safety cooldown and operator-only circuit recovery. Names the memory_system_sleep_trigger tool for queueing one run and points to the memory-system and heal skills for deeper material."
-parent: ui-manage
+description: "Page layer for the Engram coordinator (/admin/engram): global Memory Space sleep status, durable queue, run history, scheduling, health checks, safety cooldown and operator-only circuit recovery. Names the memory_system_sleep_trigger tool for queueing one run and points to the memory-system and heal skills for deeper material."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "\U0001F319"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Engram coordinator (web UI)
 
-`/manage/engram` is the global control room for Memory Space sleep. It is not scoped by the selected project because one coordinator schedules every registered Memory Space.
+`/admin/engram` is the global control room for Memory Space sleep. It is not scoped by the selected project because one coordinator schedules every registered Memory Space.
 
 ## What the tabs show
 
@@ -39,7 +39,7 @@ Every transient, uncertain or system-wide failure takes the cautious global path
 
 - Memory Spaces and their contents -- `/manage/memories`
 - Engram agent and routed model -- `/agents/engram`
-- Machine load and pressure -- `/manage/system`
-- Model routing rules -- `/settings/models/routing`
+- Machine load and pressure -- `/admin/resources`
+- Model routing rules -- `/admin/models/routing`
 
 The `page.navigate` panel command can take the operator to these pages when they ask; the `web-ui-pages` skill is the authority for routes not listed here.

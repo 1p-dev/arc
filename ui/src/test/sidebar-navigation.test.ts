@@ -129,7 +129,7 @@ describe("sidebar navigation feedback", () => {
         <button data-sidebar-navigation-parent-key="manage">Manage</button>
         <button data-sidebar-navigation-parent-key="system">System</button>
         <a data-sidebar-navigation-row data-sidebar-navigation-current="true" id="current" href="/jobs">Jobs</a>
-        <a data-sidebar-navigation-row data-sidebar-navigation-parent-keys="manage system" id="destination" href="/usage">Usage</a>
+        <a data-sidebar-navigation-row data-sidebar-navigation-parent-keys="manage system" id="destination" href="/admin/usage">Usage</a>
       </div>
     `;
 

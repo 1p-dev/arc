@@ -1,14 +1,14 @@
 ---
 name: ui-providers
-description: "The Settings → Providers tab: the connected AI services (sign-in status, which account/plan each is on, provider order that picks the default model), and what you can and cannot do for the operator. The models-providers skill covers the runtime model/provider surface, the config-routing skill covers how provider order sets the default, the heal-models-providers skill fixes stale model lists, the who-am-i skill reads accounts."
-parent: ui-settings
+description: "The Admin → Providers tab: the connected AI services (sign-in status, which account/plan each is on, provider order that picks the default model), and what you can and cannot do for the operator. The models-providers skill covers the runtime model/provider surface, the config-routing skill covers how provider order sets the default, the heal-models-providers skill fixes stale model lists, the who-am-i skill reads accounts."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "\U0001F50C"
 disable-model-invocation: true
 ---
 
-# Settings → Providers
+# Admin → Providers
 
 Where the operator connects the AI services their agents run on. One card per connected ACCOUNT (a provider with two subscriptions shows two cards), each showing how it is signed in (a subscription account or an API key), its default model, the signed-in account and plan, and per-card test / refresh / remove controls. The account detail panel lets the operator give each connection a short name; that name then identifies the account in provider cards, header status panels and account diagnostics, while the original account identity remains available in its details. A provider's accounts render as ONE linked group -- merged cards with chain-link dividers, and a one-off notice above the list explaining the failover -- so dragging across providers moves the whole group. The cards are drag-ordered, and that order matters on two levels: cross-provider, the first provider's flagship is the model everything falls back to when no rule or default chain applies (the `config-routing` skill has the precedence); within one provider, dragging its account cards sets the account FAILOVER order -- the order the fallback engine tries the accounts when one is rate-limited or on cooldown. The failover is strictly per-account: the engine rotates to the next account under ITS OWN name, it never quietly serves one account's traffic on another's credentials, and only when every account of the provider is out does the model chain move to another model.
 
@@ -58,10 +58,10 @@ When the model list looks wrong after a sign-in or plan change, that is a cache,
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Models default chain -- `/settings/models`
-- Advanced routing rules -- `/settings/models/routing`
+- Models default chain -- `/admin/models`
+- Advanced routing rules -- `/admin/models/routing`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 

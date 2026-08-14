@@ -1,14 +1,43 @@
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { FileKey2 } from "lucide-react";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { PendingBadge } from "@/components/settings/VaultAccessPanels";
 import { VaultItemDetails } from "@/components/settings/VaultItemDetails";
 import { VaultSection } from "@/components/settings/VaultSection";
+
+/** The vault tab strip, drawn by the page so it sits in the sticky header. */
+function VaultTabs({
+  tabs,
+  active,
+  pendingCount,
+}: {
+  tabs: ReadonlyArray<{ key: string; label: string; to: string }>;
+  active: string;
+  pendingCount: number;
+}): ReactNode {
+  return (
+    <ResponsiveTabHeader>
+      {tabs.map((tab) => (
+        <ResponsiveTab key={tab.key} asChild active={active === tab.key}>
+          <Link to={tab.to} aria-current={active === tab.key ? "page" : undefined}>
+            {tab.label}
+            {tab.key === "requests" ? <PendingBadge count={pendingCount} /> : null}
+          </Link>
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  );
+}
 
 const LIST_TABS = ["items", "requests", "activity"] as const;
 const ITEM_TABS = ["requests", "activity"] as const;
 
 /**
- * Path-driven vault pages: /manage/vault/<items|requests|activity> and
- * /manage/vault/<itemId>/<overview|requests|activity>. The bare paths redirect
+ * Path-driven vault pages: /admin/vault/<items|requests|activity> and
+ * /admin/vault/<itemId>/<overview|requests|activity>. The bare paths redirect
  * to the canonical tab; a `?request=<id>` deep link redirects to the matching
  * requests tab (and is dropped as soon as the operator switches tabs).
  */
@@ -17,14 +46,17 @@ export default function Vault() {
   const [searchParams] = useSearchParams();
   const requestId = searchParams.get("request");
   const rest = location.pathname.split("/").filter(Boolean).slice(2);
+  // Reported up by whichever vault view is mounted, so the page's Requests tab
+  // can carry the pending badge that used to live inside the section.
+  const [pendingCount, setPendingCount] = useState(0);
 
   if (rest.length === 0) {
     return (
       <Navigate
         to={
           requestId
-            ? `/manage/vault/requests?request=${encodeURIComponent(requestId)}`
-            : "/manage/vault/items"
+            ? `/admin/vault/requests?request=${encodeURIComponent(requestId)}`
+            : "/admin/vault/items"
         }
         replace
       />
@@ -42,21 +74,61 @@ export default function Vault() {
     if (itemTab === "overview" && requestId) {
       return (
         <Navigate
-          to={`/manage/vault/${encodeURIComponent(itemId)}/requests?request=${encodeURIComponent(requestId)}`}
+          to={`/admin/vault/${encodeURIComponent(itemId)}/requests?request=${encodeURIComponent(requestId)}`}
           replace
         />
       );
     }
+    const base = `/admin/vault/${encodeURIComponent(itemId)}`;
     return (
-      <PageShell maxWidth="wide" padding="p-4 sm:p-6">
-        <VaultItemDetails itemId={itemId} tab={itemTab as "overview" | "requests" | "activity"} />
+      <PageShell
+        padding="p-4 sm:p-6"
+        fullBleedHeader
+        stickyHeader={(
+          <VaultTabs
+            active={itemTab}
+            pendingCount={pendingCount}
+            tabs={[
+              { key: "overview", label: "Overview", to: base },
+              { key: "requests", label: "Requests", to: `${base}/requests` },
+              { key: "activity", label: "Activity", to: `${base}/activity` },
+            ]}
+          />
+        )}
+      >
+        <VaultItemDetails
+          itemId={itemId}
+          tab={itemTab as "overview" | "requests" | "activity"}
+          onPendingCount={setPendingCount}
+        />
       </PageShell>
     );
   }
 
   return (
-    <PageShell maxWidth="wide" padding="p-4 sm:p-6">
-      <VaultSection tab={listTab} />
+    <PageShell
+      padding="p-4 sm:p-6"
+      fullBleedHeader
+      stickyHeader={(
+        <VaultTabs
+          active={listTab}
+          pendingCount={pendingCount}
+          tabs={[
+            { key: "items", label: "Items", to: "/admin/vault" },
+            { key: "requests", label: "Requests", to: "/admin/vault/requests" },
+            { key: "activity", label: "Activity", to: "/admin/vault/activity" },
+          ]}
+        />
+      )}
+      pageHeader={(
+        <PageHeader
+          icon={FileKey2}
+          title="Vault"
+          description="Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed."
+        />
+      )}
+    >
+      <VaultSection tab={listTab} onPendingCount={setPendingCount} />
     </PageShell>
   );
 }

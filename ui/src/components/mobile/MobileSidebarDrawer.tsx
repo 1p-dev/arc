@@ -1,7 +1,10 @@
 import { useCallback, useRef, type RefObject } from "react";
 import { X } from "lucide-react";
 
+import { useLocation } from "react-router-dom";
 import Sidebar from "@/components/Sidebar";
+import AdminSidebar from "@/components/AdminSidebar";
+import { isAdminPath } from "@/lib/admin-routes";
 import {
   Sheet,
   SheetClose,
@@ -26,6 +29,8 @@ export default function MobileSidebarDrawer({
   onOpenChange,
   triggerRef,
 }: MobileSidebarDrawerProps) {
+  const location = useLocation();
+  const isAdminSurface = isAdminPath(location.pathname);
   const edgeSwipeRegionRef = useRef<HTMLDivElement>(null);
   const openDrawer = useCallback(() => onOpenChange(true), [onOpenChange]);
   const closeDrawer = useCallback(() => onOpenChange(false), [onOpenChange]);
@@ -94,7 +99,9 @@ export default function MobileSidebarDrawer({
           </div>
 
           <div className="min-h-0 flex-1">
-            <Sidebar presentation="drawer" onNavigate={() => onOpenChange(false)} />
+            {isAdminSurface
+              ? <AdminSidebar presentation="drawer" onNavigate={() => onOpenChange(false)} />
+              : <Sidebar presentation="drawer" onNavigate={() => onOpenChange(false)} />}
           </div>
         </SheetContent>
       </Sheet>

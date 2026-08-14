@@ -36,22 +36,22 @@ function LocationProbe() {
 describe("Observe conversations route", () => {
   it("uses the dedicated route and keeps tab navigation in the URL", async () => {
     render(
-      <MemoryRouter initialEntries={["/manage/observe/conversations"]}>
+      <MemoryRouter initialEntries={["/admin/observe/conversations"]}>
         <Routes>
-          <Route path="/manage/observe" element={<><Observe /><LocationProbe /></>} />
-          <Route path="/manage/observe/conversations" element={<><Observe /><LocationProbe /></>} />
+          <Route path="/admin/observe" element={<><Observe /><LocationProbe /></>} />
+          <Route path="/admin/observe/conversations" element={<><Observe /><LocationProbe /></>} />
         </Routes>
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("tab", { name: "Conversations" })).toHaveAttribute("aria-selected", "true");
+    // The shared ResponsiveTabHeader renders plain buttons with aria-current,
+    // not ARIA tablist semantics, so assert the pattern the page now uses.
+    expect(screen.getByRole("button", { name: "Conversations" }))
+      .toHaveAttribute("aria-current", "page");
     expect(screen.getByText("Conversation list")).toBeInTheDocument();
-    expect(screen.getByLabelText("Current location")).toHaveTextContent("/manage/observe/conversations");
+    expect(screen.getByLabelText("Current location")).toHaveTextContent("/admin/observe/conversations");
 
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Trace" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    await waitFor(() => expect(screen.getByLabelText("Current location")).toHaveTextContent("/manage/observe"));
+    fireEvent.click(screen.getByRole("button", { name: "Trace" }));
+    await waitFor(() => expect(screen.getByLabelText("Current location")).toHaveTextContent("/admin/observe"));
   });
 });

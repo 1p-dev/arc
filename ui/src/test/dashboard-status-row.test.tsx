@@ -183,7 +183,7 @@ describe("DashboardStatusRow", () => {
     renderStatusRow();
 
     const branding = screen.getByRole("link", { name: "Open branding settings" });
-    expect(branding).toHaveAttribute("href", "/settings");
+    expect(branding).toHaveAttribute("href", "/admin/branding");
     expect(within(branding).getByRole("img", { name: "Northstar" })).toHaveClass(
       "h-auto",
       "w-full",
@@ -257,7 +257,7 @@ describe("DashboardStatusRow", () => {
     expect(attentionCard).toHaveTextContent("0Providers");
 
     const system = screen.getByRole("link", { name: "Open system resources" });
-    expect(system).toHaveAttribute("href", "/manage/system");
+    expect(system).toHaveAttribute("href", "/admin/resources");
     expect(system).toHaveClass(
       "w-full",
       "sm:col-span-2",
@@ -332,7 +332,7 @@ describe("DashboardStatusRow", () => {
     renderStatusRow();
 
     expect(screen.getByRole("link", { name: "Open provider issue: Z.AI balance exhausted" }))
-      .toHaveAttribute("href", "/settings/providers");
+      .toHaveAttribute("href", "/admin/providers");
     expect(screen.getByRole("link", { name: "Open providers needing attention" }))
       .toHaveTextContent("1Providers");
     expect(screen.getByRole("link", { name: "Open providers needing attention" }))

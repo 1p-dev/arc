@@ -57,7 +57,7 @@ const ContextMenuSubContent = React.forwardRef<
     {arrow && (
       <ContextMenuPrimitive.Arrow asChild width={20} height={10}>
         <svg viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
-          <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover))" />
+          <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover-arrow, var(--popover)))" />
           <polyline points="0,0 10,10 20,0" fill="none" stroke="hsl(var(--border))" strokeWidth="1" strokeLinejoin="round" />
         </svg>
       </ContextMenuPrimitive.Arrow>

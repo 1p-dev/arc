@@ -13,45 +13,54 @@ describe("sidebar presentation navigation", () => {
     expect(desktopRoutes).toEqual(expect.arrayContaining(["/", "/dashboard"]));
     expect(drawerRoutes).not.toContain("/");
     expect(drawerRoutes).not.toContain("/dashboard");
-    expect(drawerRoutes).toEqual(expect.arrayContaining(["/agents", "/automations"]));
+    expect(drawerRoutes).toEqual(expect.arrayContaining(["/automations"]));
+  });
+
+  it("carries Agents and Active agents inside Manage, not at top level", () => {
+    const tree = sidebarNavItemsForPresentation("desktop");
+    expect(tree.map((item) => item.to)).not.toContain("/agents");
+
+    const manage = tree.find((item) => item.key === "manage");
+    expect(manage?.children?.map((child) => child.to)).toEqual([
+      "/agents",
+      "/manage/active-agents/by-project",
+      "/project",
+      "/manage/memories",
+      "/workspaces",
+      "/manage/contacts",
+    ]);
+  });
+
+  // /activity stays a reachable route, it is just not worth a menu row.
+  it("keeps Messages out of the menu", () => {
+    const manage = sidebarNavItemsForPresentation("desktop").find((item) => item.key === "manage");
+    expect(manage?.children?.map((child) => child.to)).not.toContain("/activity");
+  });
+
+  it("has no third level: every Manage child is a leaf", () => {
+    const manage = sidebarNavItemsForPresentation("desktop").find((item) => item.key === "manage");
+    for (const child of manage?.children ?? []) {
+      expect(child.children).toBeUndefined();
+    }
   });
 });
 
 describe("sidebar route-derived menu state", () => {
   it("starts collapsed away from a nested sidebar section", () => {
-    expect(sidebarMenuStateForPath("/dashboard")).toEqual({
-      openMenu: null,
-      systemSubOpen: false,
-      advancedSubOpen: false,
-    });
+    expect(sidebarMenuStateForPath("/dashboard")).toEqual({ openMenu: null });
   });
 
   it("opens only the active Automations section", () => {
-    expect(sidebarMenuStateForPath("/jobs/job-1")).toEqual({
-      openMenu: "/automations",
-      systemSubOpen: false,
-      advancedSubOpen: false,
-    });
+    expect(sidebarMenuStateForPath("/jobs/job-1")).toEqual({ openMenu: "automations" });
   });
 
-  it("opens Manage and System for a System page", () => {
-    expect(sidebarMenuStateForPath("/manage/engram")).toEqual({
-      openMenu: "manage",
-      systemSubOpen: true,
-      advancedSubOpen: false,
-    });
+  it("opens Manage for a Manage page", () => {
+    expect(sidebarMenuStateForPath("/manage/memories")).toEqual({ openMenu: "manage" });
+    expect(sidebarMenuStateForPath("/agents")).toEqual({ openMenu: "manage" });
   });
 
-  it("opens Manage and Advanced only for a visible Advanced page", () => {
-    expect(sidebarMenuStateForPath("/manage/fold", [{ to: "/manage/fold" }])).toEqual({
-      openMenu: "manage",
-      systemSubOpen: false,
-      advancedSubOpen: true,
-    });
-    expect(sidebarMenuStateForPath("/debug/logs", [])).toEqual({
-      openMenu: null,
-      systemSubOpen: false,
-      advancedSubOpen: false,
-    });
+  it("leaves both sections closed for a page that moved to Admin", () => {
+    expect(sidebarMenuStateForPath("/admin/fold")).toEqual({ openMenu: null });
+    expect(sidebarMenuStateForPath("/admin/branding")).toEqual({ openMenu: null });
   });
 });

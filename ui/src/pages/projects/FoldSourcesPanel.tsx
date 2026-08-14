@@ -462,7 +462,7 @@ function FoldSourceRow({
           </p>
           <p className="truncate">
             <Link
-              to={`/manage/fold?project=${encodeURIComponent(source.foldProjectId)}`}
+              to={`/admin/fold?project=${encodeURIComponent(source.foldProjectId)}`}
               className="text-primary hover:underline"
             >
               View Fold project

@@ -325,6 +325,7 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
     "OAuth is interactive, while API-key and custom-provider lifecycle is available through the provider tools.",
   skills: ["ui-providers"],
   panel: {
+    autoOpen: true,
     title: "Providers",
     placeholder: "Ask about your connected services…",
     greeting: "I can check which services are connected, what each is signed in as, and fix stale model lists.",
@@ -355,6 +356,43 @@ type ProvidersSectionProps = {
   onProviderAdded?: () => void;
   embedded?: boolean;
 };
+
+/** The Providers page's header actions: the cost tip and the walkthrough video. */
+export function ProvidersHeaderActions() {
+  return (
+    <div className="flex items-center gap-2">
+          {/* Cost tip — tucked behind a subtle lightbulb so it's available
+              without a loud amber banner dominating the page. */}
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                title="Tip: save on tokens"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-all hover:border-primary/40 hover:text-primary hover:shadow-md"
+              >
+                <Lightbulb className="h-4 w-4" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" arrow className="w-80">
+              <div className="flex gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Lightbulb className="h-5 w-5" />
+                </span>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-foreground">Save on tokens</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Agents burn through tokens fast. Subscription services like Claude
+                    Code, ChatGPT and xAI are subsidised by their providers and typically
+                    cost 5–10× less than direct API keys for the same models.
+                  </p>
+                </div>
+              </div>
+            </PopoverContent>
+          </Popover>
+          <ProviderHelpVideo className="shrink-0" />
+        </div>
+  );
+}
 
 export function ProvidersSection({
   onProviderAdded,
@@ -941,11 +979,10 @@ export function ProvidersSection({
   );
 
   return (
-    <div
-      className={embedded
-        ? "space-y-4"
-        : "space-y-4 rounded-xl border border-border bg-card p-6"}
-    >
+    // No card wrapper: this section IS the Providers page body, so a card here
+    // was a container inside the page container. `embedded` now only marks the
+    // in-modal use, which already sits on its own surface.
+    <div className="space-y-4">
       {/* The actions are a fixed ~250px (the nowrap "Watch: adding a provider"
           pill plus the tip button) and never shrink, so on a narrow row the
           title column absorbed the whole deficit and wrapped one word per
@@ -955,60 +992,30 @@ export function ProvidersSection({
           This keys off the CONTAINER, not the viewport: a `sm:` breakpoint
           missed the case that actually bit us, since this card is also narrow
           on a wide screen (embedded in the gate + provider modals). */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0 flex-1 basis-72">
-          <h2 className="text-base font-semibold text-foreground mb-0.5">Model Providers</h2>
-          <p className="text-xs text-muted-foreground">
+      {/* Two notes side by side: how linked accounts fail over, and what the
+          order means. They answer the same question from two angles, so they
+          read better as a pair than stacked. The failover note only appears
+          when some provider actually has several accounts, in which case the
+          guidance takes the full width on its own. */}
+      <div className={`grid gap-3 ${hasAccountGroups ? "lg:grid-cols-2" : "grid-cols-1"}`}>
+        {hasAccountGroups && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2.5 text-xs text-muted-foreground">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <span>
+              Linked accounts back each other up, top to bottom: when one hits its limit, the next
+              takes over — so your chosen model keeps working as long as any of its accounts has
+              capacity left.
+            </span>
+          </div>
+        )}
+        <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+          <span>
             Providers may expire; use the refresh button if you have problems. Drag to reorder —
             when no model selections are made, providers are chosen in this order.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Cost tip — tucked behind a subtle lightbulb so it's available
-              without a loud amber banner dominating the page. */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                title="Tip: save on tokens"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-all hover:border-primary/40 hover:text-primary hover:shadow-md"
-              >
-                <Lightbulb className="h-4 w-4" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="end" arrow className="w-80">
-              <div className="flex gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <Lightbulb className="h-5 w-5" />
-                </span>
-                <div className="space-y-1">
-                  <p className="text-sm font-semibold text-foreground">Save on tokens</p>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    Agents burn through tokens fast. Subscription services like Claude
-                    Code, ChatGPT and xAI are subsidised by their providers and typically
-                    cost 5–10× less than direct API keys for the same models.
-                  </p>
-                </div>
-              </div>
-            </PopoverContent>
-          </Popover>
-          <ProviderHelpVideo className="shrink-0" />
-        </div>
-      </div>
-
-      {/* Full-width failover notice, shown once when any provider has several
-          linked accounts. Plain language: order = who takes over, and the
-          chosen model keeps working while any account has room. */}
-      {hasAccountGroups && (
-        <div className="-mt-1 flex items-center gap-2.5 rounded-lg border border-primary/25 bg-primary/10 px-3 py-2 text-xs font-medium leading-snug text-foreground/80">
-          <Info className="h-4 w-4 shrink-0 text-primary" />
-          <span>
-            Linked accounts back each other up, top to bottom: when one hits its limit, the next
-            takes over — so your chosen model keeps working as long as any of its accounts has
-            capacity left.
           </span>
         </div>
-      )}
+      </div>
 
       {/* Current providers list */}
       {loading ? (

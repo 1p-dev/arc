@@ -4,7 +4,8 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import AgentExportPanel from "./backups/AgentExportPanel";
 import SharedSkillsPanel from "./backups/SharedSkillsPanel";
 import FlowsJobsPanel from "./backups/FlowsJobsPanel";
@@ -34,6 +35,7 @@ const BACKUPS_ASSIST_DEF = defineAssist({
     "audit log records every export and import.",
   skills: ["ui-backups"],
   panel: {
+    autoOpen: true,
     title: "Backups",
     placeholder: "Ask about exporting or importing…",
   },
@@ -59,27 +61,43 @@ export default function Backups() {
   useAssistDefinition(BACKUPS_ASSIST_DEF, "page");
   const [tab, setTab] = useState("projects");
 
+  const TABS: ReadonlyArray<readonly [value: string, label: string]> = [
+    ["projects", "Project Bundle"],
+    ["agents", "Agents"],
+    ["skills", "Skills"],
+    ["flowsJobs", "Flows & Jobs"],
+    ["workspaces", "Workspaces"],
+    ["memorySpaces", "Memory Spaces"],
+    ["scheduledTasks", "Scheduled Tasks"],
+    ["contacts", "Contacts"],
+    ["imports", "Import"],
+    ["audit", "Audit Log"],
+  ];
+
+  const stickyHeader = (
+    <ResponsiveTabHeader>
+      {TABS.map(([value, label]) => (
+        <ResponsiveTab key={value} active={tab === value} onClick={() => setTab(value)}>
+          {label}
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  );
+
   return (
-    <PageShell maxWidth="full">
-      <div className="w-full space-y-6">
+    <PageShell
+      stickyHeader={stickyHeader}
+      fullBleedHeader
+      pageHeader={(
         <PageHeader
           icon={Archive}
           title="Export / Import"
           description="Move complete projects or selected resources as portable zip archives. Imports keep existing items by default and show the exact project and resource plan before writing."
         />
+      )}
+    >
+      <div className="w-full space-y-6">
         <Tabs value={tab} onValueChange={setTab} className="w-full">
-          <TabsList className="h-auto flex-wrap justify-start">
-            <TabsTrigger value="projects">Project Bundle</TabsTrigger>
-            <TabsTrigger value="agents">Agents</TabsTrigger>
-            <TabsTrigger value="skills">Skills</TabsTrigger>
-            <TabsTrigger value="flowsJobs">Flows &amp; Jobs</TabsTrigger>
-            <TabsTrigger value="workspaces">Workspaces</TabsTrigger>
-            <TabsTrigger value="memorySpaces">Memory Spaces</TabsTrigger>
-            <TabsTrigger value="scheduledTasks">Scheduled Tasks</TabsTrigger>
-            <TabsTrigger value="contacts">Contacts</TabsTrigger>
-            <TabsTrigger value="imports">Import</TabsTrigger>
-            <TabsTrigger value="audit">Audit Log</TabsTrigger>
-          </TabsList>
           <TabsContent value="projects" className="mt-6">
             <ProjectsPanel />
           </TabsContent>

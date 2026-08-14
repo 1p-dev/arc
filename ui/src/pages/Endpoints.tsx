@@ -168,6 +168,7 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
     "endpoint paths, model count and a copy-paste quickstart; the table below manages the keys (create, expiry, revoke).",
   skills: ["ui-endpoints"],
   panel: {
+    autoOpen: true,
     title: "LLM Endpoints",
     placeholder: "Ask about endpoints and API keys…",
   },
@@ -351,7 +352,7 @@ export default function Endpoints() {
   const missingMethod = error !== null && /unknown method/i.test(error);
 
   return (
-    <PageShell maxWidth="full" padding="p-0">
+    <PageShell padding="p-0">
       <div className="flex flex-col gap-6 p-4 md:p-6" data-assist-surface="LLM Endpoints">
         <PageHeader
           icon={KeyRound}

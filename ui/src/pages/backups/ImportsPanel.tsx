@@ -271,7 +271,7 @@ export default function ImportsPanel() {
 
   return (
     <div className="space-y-4">
-      <Card className="rounded-lg border-border shadow-sm p-6">
+      <div className="space-y-4">
         <h2 className="text-lg font-semibold mb-1">Upload Backup</h2>
         <p className="text-xs text-muted-foreground mb-4">
           Select all zip parts from a previous export. Drag them in or pick them together.
@@ -343,7 +343,7 @@ export default function ImportsPanel() {
             </Button>
           </div>
         )}
-      </Card>
+      </div>
 
       {diff && (
         <Card className="rounded-lg border-border shadow-sm p-6">

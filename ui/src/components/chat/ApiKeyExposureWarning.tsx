@@ -51,7 +51,7 @@ export function ApiKeyExposureWarningDialog({
           <li>
             <span className="text-foreground">Add it directly to Vault.</span>{" "}
             <Link
-              to="/manage/vault"
+              to="/admin/vault"
               onClick={warning.dismissWarning}
               className="font-medium text-primary underline underline-offset-4 hover:text-primary/80"
             >

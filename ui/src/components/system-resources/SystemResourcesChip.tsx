@@ -115,21 +115,21 @@ export function SystemResourcesChip({
               resourceAlert
                 ? `${shouldAnimateResourceAlert ? "alert-bell-flash " : ""}border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90`
                 : "topbar-frost"
-            } data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black ${stale ? "opacity-60" : ""}`}
+            } data-[state=open]:border-[hsl(var(--card-foreground))] data-[state=open]:bg-[hsl(var(--card-foreground))] data-[state=open]:text-[hsl(var(--card))] ${stale ? "opacity-60" : ""}`}
             title={title}
             aria-label="System resources"
           >
             <RollingNumber
               value={stale ? "MEM" : memStr}
-              className={`text-[10px] font-bold tabular-nums tracking-tight ${memClass} group-data-[state=open]:text-black`}
+              className={`text-[10px] font-bold tabular-nums tracking-tight ${memClass} group-data-[state=open]:text-[hsl(var(--card))]`}
             />
             <RollingNumber
               value={stale ? "·" : memPctStr}
-              className={`text-[10px] font-bold tabular-nums tracking-tight ${percentClass} group-data-[state=open]:text-black`}
+              className={`text-[10px] font-bold tabular-nums tracking-tight ${percentClass} group-data-[state=open]:text-[hsl(var(--card))]`}
             />
             <span
               aria-hidden
-              className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
+              className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-[hsl(var(--card-foreground))] origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
             />
           </button>
         </PopoverTrigger>

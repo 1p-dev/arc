@@ -4,7 +4,8 @@ import { Activity, ChevronDown, ChevronRight, Copy, RefreshCw, Wrench } from "lu
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import PageShell from "@/components/PageShell";
 import { PageHeader } from "@/components/PageHeader";
 import {
@@ -19,7 +20,7 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 /**
- * /manage/observe — LLM diagnostics with two tabs.
+ * /admin/observe — LLM diagnostics with two tabs.
  *
  *   • Trace    — reads existing prompt-capture data (one JSON file per
  *                captured turn, written by hooks/llm-capture.ts) via the
@@ -166,6 +167,7 @@ const OBSERVE_ASSIST_DEF = defineAssist({
     "is unavailable until the plugin is rebuilt and the gateway restarted. For token spend across the platform, " +
     "the Usage page is the place, not this one.",
   panel: {
+    autoOpen: true,
     title: "Observe",
     placeholder: "Ask about a captured turn or a session…",
   },
@@ -303,30 +305,35 @@ export default function Observe() {
     return Array.from(set).sort();
   }, [sessions]);
 
+  // Tabs sit in the shell's sticky header, with the title block below them.
+  const stickyHeader = (
+    <ResponsiveTabHeader>
+      <ResponsiveTab active={tab === "trace"} onClick={() => navigate("/admin/observe")}>
+        Trace
+      </ResponsiveTab>
+      <ResponsiveTab
+        active={tab === "sessions"}
+        onClick={() => navigate("/admin/observe/conversations")}
+      >
+        Conversations
+      </ResponsiveTab>
+    </ResponsiveTabHeader>
+  );
+
   return (
-    <PageShell maxWidth="full">
-      <div className="space-y-6">
+    <PageShell
+      stickyHeader={stickyHeader}
+      fullBleedHeader
+      pageHeader={(
         <PageHeader
           icon={Activity}
           title="Observe"
           description="Trace captured LLM calls and inspect raw session transcripts — every prompt, tool, message, and token count."
         />
-
-        <Tabs
-          value={tab}
-          onValueChange={(value) => {
-            navigate(value === "sessions" ? "/manage/observe/conversations" : "/manage/observe");
-          }}
-          className="w-full"
-        >
-          <TabsList variant="underline">
-            <TabsTrigger variant="underline" value="trace">
-              Trace
-            </TabsTrigger>
-            <TabsTrigger variant="underline" value="sessions">
-              Conversations
-            </TabsTrigger>
-          </TabsList>
+      )}
+    >
+      <div className="space-y-6">
+        <Tabs value={tab} className="w-full">
 
           {/* ---------------------------------------------------------------
               Trace tab — prompt-capture viewer

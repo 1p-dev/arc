@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MODELS_SUB_TABS,
-  modelsSubTabFromWildcard,
+  modelsSubTabFromPath,
   modelsSubTabPath,
 } from "@/components/settings/model-tabs";
 
@@ -13,17 +13,17 @@ describe("Agent Models sub-tabs", () => {
       { key: "advanced", label: "Advanced Routing" },
       { key: "simulate", label: "Simulate" },
     ]);
-    expect(modelsSubTabPath("effort")).toBe("/settings/models/effort");
+    expect(modelsSubTabPath("effort")).toBe("/admin/models/effort");
   });
 
-  it("resolves every supported URL without changing the existing routes", () => {
-    expect(modelsSubTabFromWildcard("models")).toBe("default");
-    expect(modelsSubTabFromWildcard("models/effort")).toBe("effort");
-    expect(modelsSubTabFromWildcard("models/routing")).toBe("advanced");
-    expect(modelsSubTabFromWildcard("models/simulate")).toBe("simulate");
-    expect(modelsSubTabFromWildcard("models/unknown")).toBe("default");
-    expect(modelsSubTabPath("default")).toBe("/settings/models");
-    expect(modelsSubTabPath("advanced")).toBe("/settings/models/routing");
-    expect(modelsSubTabPath("simulate")).toBe("/settings/models/simulate");
+  it("gives every sub-tab a real route under /admin/models", () => {
+    expect(modelsSubTabFromPath("/admin/models")).toBe("default");
+    expect(modelsSubTabFromPath("/admin/models/effort")).toBe("effort");
+    expect(modelsSubTabFromPath("/admin/models/routing")).toBe("advanced");
+    expect(modelsSubTabFromPath("/admin/models/simulate")).toBe("simulate");
+    expect(modelsSubTabFromPath("/admin/models/unknown")).toBe("default");
+    expect(modelsSubTabPath("default")).toBe("/admin/models");
+    expect(modelsSubTabPath("advanced")).toBe("/admin/models/routing");
+    expect(modelsSubTabPath("simulate")).toBe("/admin/models/simulate");
   });
 });

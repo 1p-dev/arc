@@ -187,7 +187,7 @@ export default function FoldPanel({
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                 {project && (
                   <Link
-                    to={`/manage/fold?project=${encodeURIComponent(project.id)}`}
+                    to={`/admin/fold?project=${encodeURIComponent(project.id)}`}
                     className="font-medium text-primary hover:underline"
                   >
                     {project.name}

@@ -1179,7 +1179,7 @@ function StepsBlock({ steps, workspaceId }: { steps: FlowSummary["steps"]; works
                       ? `/manage/flows/library?flow=${encodeURIComponent(r.name)}&ws=${encodeURIComponent(workspaceId)}`
                       : r.kind === "job"
                         ? "/jobs"
-                        : "/skills";
+                        : "/admin/skills";
                     return (
                       <Link
                         key={`${ri}:${r.kind}:${r.name}`}

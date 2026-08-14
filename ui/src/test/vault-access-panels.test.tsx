@@ -176,6 +176,6 @@ describe("Vault access review", () => {
     expect(screen.getAllByText("agent:recipient-b").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/find, use/i).length).toBeGreaterThan(0);
     const links = screen.getAllByRole("link", { name: "Review access" });
-    expect(links[0]).toHaveAttribute("href", "/manage/vault/item-1?grant=grant-1");
+    expect(links[0]).toHaveAttribute("href", "/admin/vault/item-1?grant=grant-1");
   });
 });

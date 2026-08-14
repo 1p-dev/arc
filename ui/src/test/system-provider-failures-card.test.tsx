@@ -27,7 +27,7 @@ describe("SystemNoticeCard provider failures", () => {
       provider: "anthropic",
       title: "Anthropic connection expired",
       message: "Reconnect Anthropic under Settings → Providers.",
-      action: { label: "Reconnect provider", path: "/settings/providers" },
+      action: { label: "Reconnect provider", path: "/admin/providers" },
       attempts: [
         {
           provider: "openai-codex",

@@ -563,7 +563,7 @@ export default function Jobs() {
 
   if (!job) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="space-y-5">
           {/* Tab bar skeleton */}
           <div className="flex items-center gap-1 border-b border-border pb-px">
@@ -875,7 +875,7 @@ export default function Jobs() {
   }
 
   return (
-    <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
+    <PageShell stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
       <div className="space-y-5">
       {/* Attention banner (Needs input / Needs attention) -- shared with the Team-tab layout above. */}
       {attentionBanner}

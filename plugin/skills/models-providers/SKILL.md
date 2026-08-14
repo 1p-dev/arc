@@ -131,7 +131,7 @@ When a user asks how to call this instance's models from their own app or script
 
 - **OpenAI-compatible**: `<gateway-origin>/proxy/openai/v1` — `POST .../chat/completions`, `GET .../models`.
 
-Auth is a tenant API key (prefix `ek_`) with the `completions` scope, sent as `Authorization: Bearer ek_...`. Keys are created and revoked in the web UI at `/manage/endpoints`, with optional expiry; the full key is shown once at creation. You can explain all of this and link the page, but creating or revoking keys is operator-only in the UI.
+Auth is a tenant API key (prefix `ek_`) with the `completions` scope, sent as `Authorization: Bearer ek_...`. Keys are created and revoked in the web UI at `/admin/endpoints`, with optional expiry; the full key is shown once at creation. You can explain all of this and link the page, but creating or revoking keys is operator-only in the UI.
 
 The endpoint serves every model in Easy's runtime catalogue for which the tenant has provider credentials. `GET .../models` returns qualified `provider/model` IDs; send that exact ID in completion requests so Pi can select the provider and its native transport without ambiguity.
 

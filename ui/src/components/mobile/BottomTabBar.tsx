@@ -1,7 +1,7 @@
 /**
  * Bottom-tab navigation for mobile (<768px).
  *
- * 4 slots in iOS-style: Chat / Dashboard / Automation / Settings. A shared
+ * 4 slots in iOS-style: Chat / Dashboard / Automation / Admin. A shared
  * active-pill slides between icons via CSS transform so
  * tab switching feels native without pulling in framer-motion.
  *
@@ -14,11 +14,12 @@
  */
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Home, MessageSquare, Settings, Zap } from "lucide-react";
+import { Home, MessageSquare, MoreVertical, Settings, Zap } from "lucide-react";
+import { isAdminPath } from "@/lib/admin-routes";
 import { useHaptic } from "@/hooks/use-haptic";
 import { useSession } from "@/contexts/SessionContext";
 
-type TabKey = "chat" | "dashboard" | "automations" | "settings";
+type TabKey = "chat" | "dashboard" | "automations" | "admin";
 
 interface TabDef {
   key: TabKey;
@@ -58,15 +59,18 @@ const TABS: TabDef[] = [
       ),
   },
   {
-    key: "settings",
-    label: "Settings",
+    key: "admin",
+    label: "Admin",
     icon: Settings,
-    route: "/settings",
-    matches: (p) => p === "/settings" || p.startsWith("/settings/"),
+    route: "/admin",
+    matches: isAdminPath,
   },
 ];
 
 export interface BottomTabBarProps {
+  /** Opens the navigation drawer. In Admin the fourth slot becomes the menu
+   *  button, because Admin has no header and therefore no other way in. */
+  onOpenMenu?: () => void;
   /** Slides the bar down out of view (mobile fullscreen preview). Kept mounted
    *  so the slide animates; pointer events are disabled while hidden. */
   collapsed?: boolean;
@@ -74,19 +78,35 @@ export interface BottomTabBarProps {
 
 export default function BottomTabBar({
   collapsed = false,
+  onOpenMenu,
 }: BottomTabBarProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const haptic = useHaptic();
   const { resetChat } = useSession();
 
+  const inAdmin = isAdminPath(location.pathname);
+  // Inside Admin the fourth slot stops being "go to Admin" -- you are already
+  // there -- and becomes the drawer opener, which is otherwise unreachable now
+  // that Admin has no header.
+  const tabs = useMemo<TabDef[]>(
+    () => TABS.map((tab) => (tab.key === "admin" && inAdmin
+      ? { ...tab, label: "Menu", icon: MoreVertical }
+      : tab)),
+    [inAdmin],
+  );
+
   const activeIndex = useMemo(() => {
-    return TABS.findIndex((tab) => tab.matches?.(location.pathname));
-  }, [location.pathname]);
+    return tabs.findIndex((tab) => tab.matches?.(location.pathname));
+  }, [location.pathname, tabs]);
 
   const onTap = useCallback(
     (tab: TabDef) => {
       haptic("light");
+      if (tab.key === "admin" && inAdmin) {
+        onOpenMenu?.();
+        return;
+      }
       if (tab.route === "/") {
         // "Chat" tab resets the active session so tapping it from inside a
         // thread sends the user back to the home/new-chat state.
@@ -94,7 +114,7 @@ export default function BottomTabBar({
       }
       navigate(tab.route);
     },
-    [haptic, navigate, resetChat],
+    [haptic, inAdmin, navigate, onOpenMenu, resetChat],
   );
 
   // 4 tabs → each pill occupies 25% of the bar's width.
@@ -125,7 +145,7 @@ export default function BottomTabBar({
             style={pillStyle}
           />
         ) : null}
-        {TABS.map((tab, i) => {
+        {tabs.map((tab, i) => {
           const isActive = i === activeIndex;
           const Icon = tab.icon;
           return (

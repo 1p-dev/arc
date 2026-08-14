@@ -275,12 +275,12 @@ export default function FlowRunDetail() {
 
   if (!runId) {
     return (
-      <PageShell maxWidth="full"><div className="py-16 text-center text-muted-foreground">Missing run id.</div></PageShell>
+      <PageShell><div className="py-16 text-center text-muted-foreground">Missing run id.</div></PageShell>
     );
   }
 
   return (
-    <PageShell maxWidth="full"
+    <PageShell
       padding="p-0"
       stickyHeader={
         <div className="py-3 pr-4 pl-2 flex items-center gap-2 flex-wrap">

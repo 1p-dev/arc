@@ -216,7 +216,7 @@ describe("FoldSourcesPanel", () => {
     expect(screen.queryByText(source.foldProjectId)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View Fold project" })).toHaveAttribute(
       "href",
-      `/manage/fold?project=${source.foldProjectId}`,
+      `/admin/fold?project=${source.foldProjectId}`,
     );
     expect(screen.getByText("API key saved")).toBeInTheDocument();
 

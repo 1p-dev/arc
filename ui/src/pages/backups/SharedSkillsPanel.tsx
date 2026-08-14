@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useBackupApi, type Selection } from "@/gateway/backupApi";
@@ -41,7 +40,7 @@ export default function SharedSkillsPanel() {
 
   return (
     <div className="space-y-6">
-      <Card className="rounded-lg border-border shadow-sm p-4 sm:p-6">
+      <div className="space-y-4">
         <h2 className="text-lg font-semibold mb-1">Export skills</h2>
         <p className="text-xs text-muted-foreground mb-4">
           Your shared custom skills (one library, shared across all agents) and your system notes — the
@@ -80,7 +79,7 @@ export default function SharedSkillsPanel() {
           <Plus className="w-4 h-4" />
           {creating ? "Starting…" : "Create export"}
         </Button>
-      </Card>
+      </div>
       <ExportsList filter={(r) => categoryOf(r.selection) === "sharedSkills"} />
     </div>
   );

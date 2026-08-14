@@ -31,6 +31,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
+import AdminSidebar, { ADMIN_SIDEBAR_WIDTH } from "./AdminSidebar";
+import { useTheme } from "next-themes";
+import { isAdminPath } from "@/lib/admin-routes";
+import { useDevMode } from "@/contexts/DevModeContext";
+import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
+import { searchAdminPages } from "@/lib/admin-search";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
 import { PassthroughIndicator } from "./PassthroughIndicator";
@@ -69,7 +75,21 @@ import {
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
   "/activity": { title: "Messages", subtitle: "Operator inbox and history" },
-  "/usage": { title: "Usage" },
+  "/admin/usage": { title: "Usage" },
+  "/admin": { title: "Admin", subtitle: "Instance configuration and supervision" },
+  "/admin/branding": { title: "Site", subtitle: "Branding, appearance and instance options" },
+  "/admin/gateway": { title: "Maintenance", subtitle: "Connection, restart and session settings" },
+  "/admin/providers": { title: "Providers", subtitle: "Connected model providers and accounts" },
+  "/admin/models": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
+  "/admin/models/effort": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
+  "/admin/models/routing": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
+  "/admin/models/simulate": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
+  "/admin/images": { title: "Image Models", subtitle: "The model used for image generation" },
+  "/admin/voice": { title: "Voice", subtitle: "Voice health and per-agent voice assignment" },
+  "/admin/search": { title: "Search Index", subtitle: "Session and full-text index diagnostics" },
+  "/admin/development-testing": { title: "Development Testing", subtitle: "Internal test surfaces" },
+  "/admin/devices": { title: "Devices", subtitle: "Paired devices and access" },
+  "/admin/voice-harness": { title: "Voice Harness", subtitle: "Voice bot test harness" },
   "/trash": { title: "Trash", subtitle: "Deleted chats" },
   "/search": { title: "Search" }, // overridden by dynamic scope title below
   "/workspaces": { title: "Workspaces", subtitle: "Manage workspaces and cloud storage" },
@@ -79,26 +99,25 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/flows/library": { title: "Flows", subtitle: "Flow management" },
   "/manage/flows/runs": { title: "Flows", subtitle: "Flow management" },
   "/manage/flows/providers": { title: "Flows", subtitle: "Flow management" },
-  "/manage/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
+  "/admin/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
   "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
   "/manage/active-agents/by-project": { title: "Active agents", subtitle: "Live conversations by project" },
-  "/manage/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
-  "/manage/endpoints": { title: "LLM Endpoints", subtitle: "OpenAI-compatible raw model streams, not Easy agents or sandboxed sessions" },
-  "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
-  "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
-  "/manage/system": { title: "System", subtitle: "CPU, memory, and gateway resource usage" },
-  "/manage/fold": { title: "Fold", subtitle: "Search indexing and token usage" },
-  "/manage/engram": { title: "Engram", subtitle: "Memory sleep queue, safety, and scheduling" },
-  "/manage/engram/history": { title: "Engram", subtitle: "Memory sleep run history" },
-  "/manage/engram/settings": { title: "Engram", subtitle: "Memory sleep safeguards and scheduling" },
-  "/manage/vault": { title: "Vault", subtitle: "Encrypted credentials and secure notes" },
-  "/manage/vault/items": { title: "Vault", subtitle: "Encrypted credentials and secure notes" },
-  "/manage/vault/requests": { title: "Vault", subtitle: "Access requests" },
-  "/manage/vault/activity": { title: "Vault", subtitle: "Sharing history and audit" },
-  "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
+  "/admin/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
+  "/admin/endpoints": { title: "LLM Endpoints", subtitle: "OpenAI-compatible raw model streams, not Easy agents or sandboxed sessions" },
+  "/admin/channels": { title: "Communications", subtitle: "Connected platforms and accounts" },
+  "/admin/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
+  "/admin/resources": { title: "Resources", subtitle: "CPU, memory, and gateway resource usage" },
+  "/admin/fold": { title: "Fold", subtitle: "Search indexing and token usage" },
+  "/admin/engram": { title: "Engram", subtitle: "Memory sleep queue, safety, and scheduling" },
+  "/admin/engram/history": { title: "Engram", subtitle: "Memory sleep run history" },
+  "/admin/engram/settings": { title: "Engram", subtitle: "Memory sleep safeguards and scheduling" },
+  "/admin/vault": { title: "Vault", subtitle: "Encrypted credentials and secure notes" },
+  "/admin/vault/items": { title: "Vault", subtitle: "Encrypted credentials and secure notes" },
+  "/admin/vault/requests": { title: "Vault", subtitle: "Access requests" },
+  "/admin/vault/activity": { title: "Vault", subtitle: "Sharing history and audit" },
+  "/admin/backups": { title: "Backups", subtitle: "Export and restore platform state" },
   "/debug/sessions": { title: "Conversations", subtitle: "Conversation inspector" },
-  "/debug/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
-  "/voice": { title: "Voice", subtitle: "Voice bot test harness" },
+  "/admin/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
 };
 
 function formatResetTime(resetAt: number): string {
@@ -1243,7 +1262,7 @@ function HeaderStatusIndicator() {
               hasProviderAlert
                 ? `${shouldAnimateProviderAlert ? "alert-bell-flash " : ""}border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90`
                 : "topbar-frost"
-            } data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black`}
+            } data-[state=open]:border-[hsl(var(--card-foreground))] data-[state=open]:bg-[hsl(var(--card-foreground))] data-[state=open]:text-[hsl(var(--card))]`}
             aria-label={
               hasProviderAlert
                 ? `Provider status (${alertCount} alert${alertCount === 1 ? "" : "s"})`
@@ -1269,14 +1288,14 @@ function HeaderStatusIndicator() {
               }`}
             >
               <Activity
-                className={`h-5 w-5 group-data-[state=open]:text-black ${
+                className={`h-5 w-5 group-data-[state=open]:text-[hsl(var(--card))] ${
                   hasProviderAlert ? "text-destructive-foreground" : ""
                 }`}
               />
             </span>
             <span
               aria-hidden
-              className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
+              className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-[hsl(var(--card-foreground))] origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
             />
           </button>
         </PopoverTrigger>
@@ -1457,7 +1476,7 @@ function HeaderStatusIndicator() {
               <PassthroughIndicator
                 onOpenFold={() => {
                   setOpen(false);
-                  navigate("/manage/fold");
+                  navigate("/admin/fold");
                 }}
               />
             </div>
@@ -1466,7 +1485,7 @@ function HeaderStatusIndicator() {
                 type="button"
                 onClick={() => {
                   setOpen(false);
-                  navigate("/settings/providers");
+                  navigate("/admin/providers");
                 }}
                 className="w-full px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-accent"
               >
@@ -1620,7 +1639,7 @@ export default function Layout() {
   const jobsApi = useJobsApi();
   const agentIds = useMemo(() => agents.map((a) => a.id), [agents]);
   const { stats } = useHeaderStats(agentIds);
-  const usageSubtitle = usePageSubtitle("/usage");
+  const usageSubtitle = usePageSubtitle("/admin/usage");
   const routeSubtitle = usePageSubtitle(location.pathname);
   const vaultItemSubtitle = usePageSubtitle(location.pathname.replace(/\/(requests|activity)$/, ""));
 
@@ -1642,8 +1661,8 @@ export default function Layout() {
   const dynamicInfo: Record<string, { title: string; subtitle?: string }> = {
     "/": { title: "Search Chats", subtitle: startSubtitle },
     "/agents": { title: "Agents", subtitle: `${agents.length} agent${agents.length !== 1 ? "s" : ""} configured` },
-    "/skills": { title: "Skills" },
-    "/usage": { title: "Usage", subtitle: usageSubtitle },
+    "/admin/skills": { title: "Skills" },
+    "/admin/usage": { title: "Usage", subtitle: usageSubtitle },
   };
 
   const { settings: siteSettings } = useSiteSettings();
@@ -1740,10 +1759,16 @@ export default function Layout() {
   }, [siteSettings.topbarIconColor, frostIconAutoTriplet]);
 
   const topbarBg = siteSettings.topbarColor || "hsl(var(--brand-950))";
+  // In Admin the header is the ordinary page surface -- white in light mode --
+  // rather than the branded navy gradient. The dark full-height menu beside it
+  // is the coloured element; a dark bar on top of it as well read as two
+  // competing chrome surfaces.
+  const adminTopbarBackground = "hsl(var(--card))";
   // The primary topbar colour follows the operator's persisted sidebar width,
   // then fades into the accent over the same 296px span as the original design.
   // This keeps the topbar's visual split aligned with the draggable sidebar seam.
   const topbarBackground = `linear-gradient(to right, ${topbarBg} 0px, ${topbarBg} var(--sidebar-user-width), hsl(var(--brand-icon)) calc(var(--sidebar-user-width) + 296px))`;
+
   const topbarIsDark = useMemo(() => {
     const color = siteSettings.topbarColor?.trim();
     if (!color) return true; // default navy is dark
@@ -1786,14 +1811,12 @@ export default function Layout() {
     ? { title: "Chat" }
     : location.pathname === "/search"
     ? { title: searchTitle }
-    : location.pathname.startsWith("/settings")
-    ? { title: "Settings", subtitle: "Gateway and platform configuration" }
     : location.pathname.startsWith("/cron/")
     ? { title: "Scheduled Jobs", subtitle: "Run history" }
     : location.pathname.startsWith("/manage/active-agents/by-project/")
     ? pageInfo["/manage/active-agents/by-project"]
-    : location.pathname.startsWith("/manage/vault/") &&
-        !["/manage/vault/items", "/manage/vault/requests", "/manage/vault/activity"].includes(location.pathname)
+    : location.pathname.startsWith("/admin/vault/") &&
+        !["/admin/vault/items", "/admin/vault/requests", "/admin/vault/activity"].includes(location.pathname)
     ? { title: "Vault item", subtitle: vaultItemSubtitle ?? "Metadata and access grants" }
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
@@ -1803,6 +1826,34 @@ export default function Layout() {
 
   // Contextual search -- placeholder depends on current page
   const isOnSearch = location.pathname === "/search";
+  // Admin replaces the whole sidebar. The two menus are mutually exclusive, so
+  // there is never a chat list and an Admin menu on screen together.
+  const { resolvedTheme } = useTheme();
+  const isAdminSurface = isAdminPath(location.pathname);
+  // The Admin bar follows the app theme rather than the operator's brand
+  // colour, so its contrast class comes from the theme, not the luminance
+  // heuristic that reads `topbarColor`.
+  const adminTopbarIsDark = isAdminSurface ? resolvedTheme === "dark" : null;
+  const { devMode } = useDevMode();
+  const { developmentMode } = useDevelopmentMode();
+  // In Admin the box searches the MENU, not the content indexes: the operator
+  // is looking for a page, and the menu is what knows every page.
+  const [adminQuery, setAdminQuery] = useState("");
+  const adminResults = useMemo(
+    () => (isAdminSurface
+      ? searchAdminPages(adminQuery, {
+          projects: true,
+          advanced: devMode,
+          development: DEVELOPMENT_ENABLED && developmentMode,
+        })
+      : []),
+    [adminQuery, devMode, developmentMode, isAdminSurface],
+  );
+  useEffect(() => {
+    if (!isAdminSurface) setAdminQuery("");
+  }, [isAdminSurface]);
+
+  const adminRailOffsetPx = isAdminSurface && !isMobile && !offlineReadingMode ? ADMIN_SIDEBAR_WIDTH : 0;
   const path = location.pathname;
 
   // ── Main-content-centred search overflow guard ───────────────────────
@@ -1881,7 +1932,7 @@ export default function Layout() {
 
   // Pages where the header search filters in-place (no navigate to /search)
   const isFilterablePage =
-    path === "/jobs" || path === "/agents" || path === "/skills" || path === "/activity"
+    path === "/jobs" || path === "/agents" || path === "/admin/skills" || path === "/activity"
     || path === "/workspaces" || path.startsWith("/workspaces/");
 
   const searchScopePlaceholders: Record<string, string> = {
@@ -1899,13 +1950,13 @@ export default function Layout() {
     ? "Search agents..."
     : path === "/activity"
     ? "Search messages..."
-    : path === "/skills"
+    : path === "/admin/skills"
     ? "Search skills..."
     : path.startsWith("/workspaces/")
     ? "Search files... (* and ? wildcards)"
     : path === "/workspaces"
     ? "Search workspaces..."
-    : path === "/usage"
+    : path === "/admin/usage"
     ? "Search usage..."
     : path === "/"
     ? "Search chats..."
@@ -1937,7 +1988,7 @@ export default function Layout() {
     const prevPath = prevPathRef.current;
     prevPathRef.current = path;
     const wasFilterable =
-      prevPath === "/jobs" || prevPath === "/agents" || prevPath === "/skills" || prevPath === "/activity"
+      prevPath === "/jobs" || prevPath === "/agents" || prevPath === "/admin/skills" || prevPath === "/activity"
       || prevPath === "/workspaces" || prevPath.startsWith("/workspaces/");
     if (wasFilterable && prevPath !== path) {
       headerSearch.setQuery("");
@@ -1986,6 +2037,10 @@ export default function Layout() {
         // Site-assist push: the whole shell (topbar included) shifts left
         // so the panel gets a full-height column.
         marginRight: assistShellOffsetPx ? `${assistShellOffsetPx}px` : undefined,
+        // Admin's menu is fixed and full-height, so the shell (header included)
+        // starts to the right of it. Desktop only -- on a phone the menu is the
+        // drawer, which overlays instead.
+        paddingLeft: adminRailOffsetPx ? `${adminRailOffsetPx}px` : undefined,
         // CSS var consumed by floating UI (ChatWidget FAB, scroll-to-bottom,
         // etc.) so they lift above the bottom-tab nav on mobile and sit
         // flush with the page edge on desktop.
@@ -2007,6 +2062,7 @@ export default function Layout() {
        * platform-wide, so it outranks branding and must be the first thing
        * an operator sees on any page. */}
       <SafeModeBanner />
+      {!isMobile && !offlineReadingMode && isAdminSurface ? <AdminSidebar /> : null}
       {/*
        * Topbar background color is operator-configurable via
        * Settings → Branding → Topbar color. When unset, falls back to
@@ -2016,6 +2072,7 @@ export default function Layout() {
        * class — that swaps the CSS variables driving icon + text
        * contrast (defined in index.css) so header controls remain readable.
        */}
+      {isAdminSurface ? null : (
       <header
         ref={topbarHeaderRef}
         // On mobile, while the fullscreen Preview tab is active, the topbar
@@ -2024,8 +2081,8 @@ export default function Layout() {
         // the content fills in behind it. A back-out easing gives a small
         // overshoot "bounce" when Chat reveals it again (invisible on the way
         // out). The bottom tab bar slides down at the same time.
-        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} group/header peer/header relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
-        style={{ background: topbarBackground }}
+        className={`${adminTopbarIsDark ?? topbarIsDark ? "topbar-dark" : "topbar-light"}${isAdminSurface ? " topbar-admin" : ""} group/header peer/header relative h-[var(--topbar-height)] shrink-0 border-b border-border shadow-sm flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
+        style={{ background: isAdminSurface ? adminTopbarBackground : topbarBackground }}
       >
         {offlineReadingMode ? null : (
           <div className="flex h-full min-w-0 -translate-x-1 shrink items-center md:w-[calc(var(--sidebar-user-width)_-_2.5rem)] md:-translate-x-3 md:shrink-0">
@@ -2044,7 +2101,7 @@ export default function Layout() {
             >
               <MoreVertical className="h-5 w-5" aria-hidden="true" />
             </button>
-            <ProjectSelector showDashboardButton={!isMobile} />
+            {isAdminSurface ? null : <ProjectSelector showDashboardButton={!isMobile} />}
           </div>
         )}
         <div ref={topbarLeftRef} className="flex min-w-0 items-center gap-2">
@@ -2127,20 +2184,58 @@ export default function Layout() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[hsl(var(--topbar-icon-color))] z-[2]" />
                 <input
                   type="text"
-                  value={isSearchActive ? headerQuery : ""}
-                  onChange={(e) => handleHeaderSearchChange(e.target.value)}
-                  onFocus={() => { if (!isSearchActive) navigate(isChatRoute ? "/search?scope=sessions" : "/search"); }}
-                  placeholder={searchPlaceholder}
-                  className={`relative z-[1] w-full h-10 rounded-xl pl-9 pr-9 text-sm text-[hsl(var(--topbar-icon-color))] placeholder:text-[hsl(var(--topbar-icon-color)/0.6)] outline-none ${isOnSearch ? "bg-transparent cursor-text" : isFilterablePage ? "topbar-frost cursor-text" : "topbar-frost cursor-pointer"}`}
-                  readOnly={!isSearchActive}
+                  value={isAdminSurface ? adminQuery : isSearchActive ? headerQuery : ""}
+                  onChange={(e) => (isAdminSurface
+                    ? setAdminQuery(e.target.value)
+                    : handleHeaderSearchChange(e.target.value))}
+                  onFocus={() => {
+                    if (isAdminSurface || isSearchActive) return;
+                    navigate(isChatRoute ? "/search?scope=sessions" : "/search");
+                  }}
+                  placeholder={isAdminSurface ? "Search admin…" : searchPlaceholder}
+                  className={`relative z-[1] w-full h-10 rounded-xl pl-9 pr-9 text-sm text-[hsl(var(--topbar-icon-color))] placeholder:text-[hsl(var(--topbar-icon-color)/0.6)] outline-none ${isOnSearch ? "bg-transparent cursor-text" : isAdminSurface || isFilterablePage ? "topbar-frost cursor-text" : "topbar-frost cursor-pointer"}`}
+                  readOnly={!isAdminSurface && !isSearchActive}
                 />
-                <button
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[hsl(var(--topbar-icon-color))] hover:opacity-80 transition-opacity z-[2]"
-                  title="Search everything"
-                  onClick={() => navigate("/search")}
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                </button>
+                {!isAdminSurface && (
+                  <button
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[hsl(var(--topbar-icon-color))] hover:opacity-80 transition-opacity z-[2]"
+                    title="Search everything"
+                    onClick={() => navigate("/search")}
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </button>
+                )}
+                {isAdminSurface && adminResults.length > 0 && (
+                  <ul
+                    className="absolute left-0 right-0 top-full z-[60] mt-1 overflow-hidden rounded-xl border border-border bg-popover py-1 shadow-md"
+                    role="listbox"
+                    aria-label="Admin pages"
+                  >
+                    {adminResults.map((result) => (
+                      <li key={result.key}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={false}
+                          onClick={() => { setAdminQuery(""); navigate(result.to); }}
+                          className="block w-full px-3 py-2 text-left transition-colors hover:bg-accent"
+                        >
+                          <span className="block text-sm text-popover-foreground">
+                            {result.label}
+                            {result.group ? (
+                              <span className="text-muted-foreground"> · {result.group}</span>
+                            ) : null}
+                          </span>
+                          {result.description ? (
+                            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                              {result.description}
+                            </span>
+                          ) : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
           </div>
@@ -2171,11 +2266,12 @@ export default function Layout() {
           </div>
           </div>
         </header>
+      )}
         <HeaderMenuScrim />
         {/* Bottom row: sidebar (left) + main content (right). On phones the
             same sidebar opens from the topbar's vertical Menu button. */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
-          {!isMobile && !offlineReadingMode ? <Sidebar /> : null}
+          {!isMobile && !offlineReadingMode && !isAdminSurface ? <Sidebar /> : null}
           <div className="flex-1 flex flex-col min-w-0 relative">
         {isOnSearch && (
           <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2 overflow-x-auto scrollbar-none">
@@ -2287,6 +2383,7 @@ export default function Layout() {
                 back) rather than vanish. */}
             <BottomTabBar
               collapsed={hideBottomBar}
+              onOpenMenu={() => setMobileSidebarOpen(true)}
             />
             <MobileSidebarDrawer
               open={mobileSidebarOpen}

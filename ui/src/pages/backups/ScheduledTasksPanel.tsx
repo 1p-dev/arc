@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Clock3, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { CandidatePicker, ExportsList, categoryOf, runCreateExport } from "./ExportsList";
 import { ProjectScopePicker, useProjectExportScope, useScopedSelection } from "./ProjectScopePicker";
 import { useBackupApi } from "@/gateway/backupApi";
@@ -33,7 +32,7 @@ export default function ScheduledTasksPanel() {
 
   return (
     <div className="space-y-6">
-      <Card className="rounded-lg border-border shadow-sm p-4 sm:p-6">
+      <div className="space-y-4">
         <h2 className="text-lg font-semibold mb-1">Export Scheduled Tasks</h2>
         <p className="text-xs text-muted-foreground mb-4">
           Definitions and durable attempt state travel. Next-run calculations are rebuilt, and source
@@ -51,7 +50,7 @@ export default function ScheduledTasksPanel() {
           {creating ? <Clock3 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
           {creating ? "Starting…" : "Create export"}
         </Button>
-      </Card>
+      </div>
       <ExportsList filter={(record) => categoryOf(record.selection) === "scheduledTasks"} />
     </div>
   );

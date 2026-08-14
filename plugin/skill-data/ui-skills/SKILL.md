@@ -1,16 +1,16 @@
 ---
 name: ui-skills
-description: "The Skills page (/skills): the catalogue of skills the operator's agents can use -- browse, search, enable, and install. The skill-router skill is the entry point for any skill task (writing, importing, configuring, loading); the skill-marketplace skill installs new ones."
-parent: ui-assistant
+description: "The Skills page (Admin → Memory → Skills, /admin/skills): the catalogue of skills the operator's agents can use -- browse, search, enable, and install. The skill-router skill is the entry point for any skill task (writing, importing, configuring, loading); the skill-marketplace skill installs new ones."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "\U0001F4DA"
 disable-model-invocation: true
 ---
 
-# Skills (/skills)
+# Admin → Skills (/admin/skills)
 
-The catalogue of shared and bundled skills -- the bits of know-how agents across the instance can use. The page lets the operator browse by category, search, and enable or configure a skill. Project-owned skills live under Project → Manage → Skills, where they can override same-named shared skills for that project. Talk to the operator about "what your agents know how to do", not skill tiers.
+Reached from **Memory** in the Admin menu. The catalogue of shared and bundled skills -- the bits of know-how agents across the instance can use. The page lets the operator browse by category, search, and enable or configure a skill. Project-owned skills live under Project → Manage → Skills, where they can override same-named shared skills for that project. Talk to the operator about "what your agents know how to do", not skill tiers.
 
 ## Acting on this page
 

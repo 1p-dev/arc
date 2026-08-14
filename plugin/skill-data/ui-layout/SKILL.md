@@ -32,7 +32,7 @@ The left navigation, grouped:
 
 - **Everyday** -- Dashboard, New chat, Agents, and **Automations** (which expands to Active, Flows, Jobs, and Scheduled).
 - **Manage** -- Project, Memories, Workspaces and Contacts. Its nested **System** section contains Active agents, Alerts, Webhooks, Communications, Vault, Skills, Usage, Resources, Engram, Messages, Devices and Backups. Active agents is the live cross-project monitor; it is separate from the recent-chat history below the navigation.
-- **Advanced** -- Fold and LLM Endpoints are always available here. Fold opens the global health, indexed-content and token-usage overview at `/manage/fold`. System Logs and Voice join it when developer mode is enabled; Observe appears when the development build and the operator's Development toggle both allow it.
+- **Advanced** -- Fold and LLM Endpoints are always available here. Fold opens the global health, indexed-content and token-usage overview at `/admin/fold`. System Logs and Voice join it when developer mode is enabled; Observe appears when the development build and the operator's Development toggle both allow it.
 
 Only one section opens at a time -- opening one collapses the rest.
 
@@ -51,4 +51,4 @@ The account footer sits at the bottom. Trash sits beside it with the deleted-cha
 
 ## Coverage
 
-Informational: you explain the chrome and act on what it represents with your tools (search, account, navigation), but you do not operate it. Anything it surfaces that is genuinely editable lives on a real page -- branding on Settings → Site, for instance.
+Informational: you explain the chrome and act on what it represents with your tools (search, account, navigation), but you do not operate it. Anything it surfaces that is genuinely editable lives on a real page -- branding on Admin → Branding, for instance.

@@ -677,7 +677,6 @@ export default function Trash() {
 
   return (
     <PageShell
-      maxWidth="full"
       padding="p-0"
       stickyHeader={stickyHeader}
       fullBleedHeader

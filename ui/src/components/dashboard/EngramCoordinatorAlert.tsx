@@ -11,7 +11,7 @@ export function EngramCoordinatorAlert() {
     return (
       <section role="alert" aria-label="Engram coordinator status">
         <Link
-          to="/manage/engram"
+          to="/admin/engram"
           className="flex items-start gap-3 rounded-2xl border border-destructive/35 bg-destructive/10 px-4 py-3 shadow-sm transition-colors hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
@@ -69,7 +69,7 @@ export function EngramCoordinatorAlert() {
       aria-label="Engram coordinator status"
     >
       <Link
-        to="/manage/engram"
+        to="/admin/engram"
         className={`group flex items-start gap-3 rounded-2xl border px-4 py-3 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
           destructive
             ? "border-destructive/35 bg-destructive/10 hover:bg-destructive/15"

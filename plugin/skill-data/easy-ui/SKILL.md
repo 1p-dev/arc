@@ -13,58 +13,89 @@ The Easy UI is a single-page web app. The global header holds project scope, sea
 
 ## Header and sidebar layout
 
-When projects are enabled, the global header shows the current project's avatar followed by a dark clipped-name and chevron control. The avatar opens the Dashboard; only the name control opens the project picker. Choosing there switches the active project and scopes the app's entity lists to that project; anything new you create inherits it. The provider menu always contains **Background services**. Its **Memory indexing** row links to `/manage/fold`; this is a live gauge, while the Fold page carries persisted per-item usage. The separate Resources gauge opens a read-only summary: Memory, CPU, Disk, Managed browsers and Top processes each link to that section of the Resources page, while its activity rows open the lists that own them. The sidebar is grouped into top-level entries and a **Manage** expander with nested **System** and **Advanced** sections. Below the sidebar nav sits an **agent scope switcher** (choose "All agents" or one agent; it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and recent chats grouped by day. A chat row's **Hide** action removes it from the sidebar without deleting it; Search can reopen it, and the open chat's actions then offer **Unhide**.
+When projects are enabled, the global header shows the current project's avatar followed by a dark clipped-name and chevron control. The avatar opens the Dashboard; only the name control opens the project picker. Choosing there switches the active project and scopes the app's entity lists to that project; anything new you create inherits it. The provider menu always contains **Background services**. Its **Memory indexing** row links to `/admin/fold`; this is a live gauge, while the Fold page carries persisted per-item usage. The separate Resources gauge opens a read-only summary: Memory, CPU, Disk, Managed browsers and Top processes each link to that section of the Resources page, while its activity rows open the lists that own them. The sidebar is grouped into top-level entries and a single flat **Manage** expander. Everything you configure or supervise about the instance lives in a separate **Admin** menu instead, reached from the account card at the bottom of the sidebar (and the fourth slot of the phone bottom bar); Admin replaces the whole sidebar with its own dark menu while you are in it, and a **Back to Easy** row at the top returns. Below the sidebar nav sits an **agent scope switcher** (choose "All agents" or one agent; it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and recent chats grouped by day. A chat row's **Hide** action removes it from the sidebar without deleting it; Search can reopen it, and the open chat's actions then offer **Unhide**.
 
 ### Top level
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Dashboard** | `/dashboard` | Landing dashboard: active work, recent agents and quick actions. The live Agents figure opens the Active agents monitor. |
 | **New chat** | `/` or `/chat/*` | The main conversation surface. Chats with an agent (default is the main agent, **Agency**). Recent sessions appear in the sidebar below; clicking one reopens the conversation. |
-| **Agents** | `/agents` | Gallery of the selected project's agents, with draggable non-empty tag tabs and matching project-specific counts; overflow tabs move into the **...** menu. **All projects** on the right of the first row adds `scope=all` and broadens both cards and counts; the title sits below. **New agent** still inherits the project selected in the global header. Click an agent to open their detail page (`/agents/:name`). |
+| **Dashboard** | `/dashboard` | Landing dashboard: active work, recent agents and quick actions. The live Agents figure opens the Active agents monitor. |
 | **Automations** | `/automations` | Overview of active + recent automations. Expands to **Active** (`/automations`), **Flows** (`/manage/flows`), **Jobs** (`/jobs`), and **Scheduled** (`/cron`). Each list starts with the selected project and puts an **All projects** switch at the right of its first submenu/action row; the icon, title and description sit immediately below. `scope=all` is the explicit global link form. Cards link into the specific run/flow/job. |
 
 ### Manage (expander)
 
-The Manage group is where operators tend to live when they are shaping the platform rather than chatting with it.
+One flat list, two levels deep at most. This is the work you do with the platform; configuring the platform itself is in [Admin](#the-admin-menu).
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
+| **Agents** | `/agents` | Gallery of the selected project's agents, with draggable non-empty tag tabs and matching project-specific counts; overflow tabs move into the **...** menu. **All projects** on the right of the first row adds `scope=all` and broadens both cards and counts; the title sits below. **New agent** still inherits the project selected in the global header. Click an agent to open their detail page (`/agents/:name`). |
+| **Active agents** | `/manage/active-agents/by-project` | Live conversation cards for the selected project by default; its first row puts **All projects** and Refresh on the right, with the icon/title/description immediately below. `?scope=all` groups the global view by project. Filter by project or agent, watch the latest reply move, open the exact chat, or stop the run without deleting the conversation. |
 | **Project** | `/project` | Manages the **currently selected** project through Overview, Agents (`/project/agents`), Automations (`/project/automations`), Resources (`/project/manage`), Knowledge (`/project/knowledge`), Instructions (`/project/instructions`) and Advanced (`/project/advanced`). Automations contains Jobs, Flows and Scheduled Tasks. Resources contains Contact Lists and project Skills. Knowledge contains shared Memory Spaces, standalone Workspaces and Fold Sources. Advanced starts a logged, confirmation-gated assistant deletion review. Switch, pin, manage or create projects from the dark project-name selector in the header; the selected project scopes the whole app. Feature-gated: shows only when projects are enabled. |
 | **Memories** | `/manage/memories` | Saved long-term memories, grouped by Memory Space. Each Space has a Fold tab at `/manage/memories/<slug>/fold` for health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls. |
 | **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, connect cloud storage, and follow a Fold summary to the global Fold page. |
 | **Contacts** | `/manage/contacts` | Contacts directory. |
 
-### System (inside Manage)
+## The Admin menu
 
-System groups live operations, connections, platform capabilities and infrastructure.
-
-| Entry | Route | What the user does here |
-|-------|-------|------------------------|
-| **Active agents** | `/manage/active-agents/by-project` | Live conversation cards for the selected project by default; its first row puts **All projects** and Refresh on the right, with the icon/title/description immediately below. `?scope=all` groups the global view by project. Filter by project or agent, watch the latest reply move, open the exact chat, or stop the run without deleting the conversation. |
-| **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |
-| **Webhooks** | `/manage/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
-| **Communications** | `/manage/messaging` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
-| **Vault** | `/manage/vault` | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Shows safe metadata, created/updated dates, access, status and deletion controls, never stored values. |
-| **Skills** | `/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
-| **Usage** | `/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
-| **Resources** | `/manage/system` | Read-only live resource monitor — memory vs the machine's limit, CPU, disk per watched mount, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes by memory. Where to look when "is my machine overloaded?". |
-| **Engram** | `/manage/engram` | The Engram memory coordinator — Memory Space sleep status, run history and transcripts, scheduling, health checks and recovery. |
-| **Messages** | `/activity` | Cross-job message / activity feed. The operator's inbox for "operator" sentinel messages and agent-to-agent traffic. |
-| **Devices** | `/devices` | Paired devices — pair a new one or revoke access. |
-| **Backups** | `/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |
-
-### Advanced (inside Manage)
-
-Fold and LLM Endpoints are always available. Settings toggles reveal the additional development surfaces.
+Admin owns everything you configure or supervise about the instance. It is a separate menu, not a section of the main one: entering it replaces the sidebar with a dark menu of the same shape, and **Back to Easy** returns. It is always expanded (it never collapses to an icon rail) and one group is open at a time. The site-assist chat is open by default here, with a tab on the right border to reopen it once closed.
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Fold** | `/manage/fold` | Global overview across accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, **Index changes**, and confirmed full re-index. |
-| **LLM Endpoints** | `/manage/endpoints` | Private OpenAI-compatible endpoint and operator-managed keys for external apps. |
-| **System Logs** *(dev mode)* | `/debug/logs` | Live-tailing platform log viewer with filters and historical time ranges. |
-| **Voice** *(dev mode)* | `/voice` | Standalone voice-chat page. Regular voice usage sits inline in chat; this is the dedicated page for voice-only interaction and diagnostics. |
-| **Observe** *(development mode)* | `/manage/observe` | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts — plus a Conversations diagnostics view. |
+| **Overview** | `/admin` | The Admin landing page: instance name, gateway connection state and version, then every Admin page grouped as the menu groups them. |
+
+**Instance**
+
+| Entry | Route | What the user does here |
+|-------|-------|------------------------|
+| **Branding** | `/admin/branding` | Instance branding (name, logo, accent colour), the workspace user name, theme, the Advanced and Development toggles, Flush Caches, a light Restart Gateway, and read-only component versions. |
+| **Gateway** | `/admin/gateway` | Connection details, session key and language, live connection status, and Restart Gateway. Was the Settings > Gateway tab. |
+| **Backups** | `/admin/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |
+| **Resources** | `/admin/resources` | Read-only live resource monitor — memory vs the machine's limit, CPU, disk per watched mount, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes by memory. Where to look when "is my machine overloaded?". |
+| **Usage** | `/admin/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
+
+**Models**
+
+| Entry | Route | What the user does here |
+|-------|-------|------------------------|
+| **Providers** | `/admin/providers` | Connect LLM providers (secure key entry / OAuth / CLI / custom endpoint). API keys are stored in the encrypted vault and profiles hold native references. |
+| **Agent Models** | `/admin/models` | The Model Router. Four sub-tabs, each its own route: Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`). |
+| **Image Models** | `/admin/images` | The model used for image generation, separate from the Agent Models chain. |
+| **Voice** | `/admin/voice` | ElevenLabs health, default voice assignments per agent, voice config. |
+| **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible endpoint and operator-managed keys for external apps. |
+
+**Connections**
+
+| Entry | Route | What the user does here |
+|-------|-------|------------------------|
+| **Communications** | `/admin/channels` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
+| **Webhooks** | `/admin/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
+| **Alerts** | `/admin/alerts` | Operator alert rules — how the platform reaches the operator. |
+
+**Security**
+
+| Entry | Route | What the user does here |
+|-------|-------|------------------------|
+| **Vault** | `/admin/vault` | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Shows safe metadata, created/updated dates, access, status and deletion controls, never stored values. |
+| **Devices** | `/admin/devices` | Paired devices — pair a new one or revoke access. |
+
+**Memory**
+
+| Entry | Route | What the user does here |
+|-------|-------|------------------------|
+| **Skills** | `/admin/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
+| **Engram** | `/admin/engram` | The Engram memory coordinator — Memory Space sleep status, run history and transcripts, scheduling, health checks and recovery. |
+| **Fold** | `/admin/fold` | Global overview across accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, **Index changes**, and confirmed full re-index. |
+| **Search Index** *(Advanced)* | `/admin/search` | Session Index and full-text index diagnostics, plus reindex controls. |
+
+**Developer** — gated by the Advanced and Development toggles in Site, as before.
+
+| Entry | Route | What the user does here |
+|-------|-------|------------------------|
+| **System Logs** *(Advanced)* | `/admin/logs` | Live-tailing platform log viewer with filters and historical time ranges. |
+| **Observe** *(development mode)* | `/admin/observe` | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts — plus a Conversations diagnostics view. |
+| **Development Testing** *(development mode)* | `/admin/development-testing` | Internal test surfaces. |
+| **Voice Harness** *(Advanced)* | `/admin/voice-harness` | Standalone voice-chat page. Regular voice usage sits inline in chat; this is the dedicated page for voice-only interaction and diagnostics. |
 
 ## Other pages
 
@@ -75,11 +106,11 @@ Routes not in the sidebar but reachable from the UI:
 | `/agents/new` | **Agent Forge** — create a new agent. Pick name, avatar, role, strengths, tool profile, initial skills. |
 | `/agents/:name/*` | **Agent detail** — the agent's profile, skills, workspace, tasks, project memberships, and Advanced settings (tool list, voice config, prompt config, memory access, danger-zone delete). The Projects tab adds or removes an ordinary agent from projects; required agents are managed by the project invariant. No Chat tab: chatting with the agent is on the main chat surface, and opening the agent scopes the sidebar to it. |
 | `/jobs/:jobId` | **Job detail** — plan, team, runs, tasks, messages, activity, and per-task session transcripts. Approve or reject planned tasks here. |
-| `/workspaces/:workspaceId` | **Workspace files** — one workspace with Files, Cloud sync, Knowledge and optional Projects tabs. Knowledge shows its Fold identity and links to the specific item on `/manage/fold`. |
+| `/workspaces/:workspaceId` | **Workspace files** — one workspace with Files, Cloud sync, Knowledge and optional Projects tabs. Knowledge shows its Fold identity and links to the specific item on `/admin/fold`. |
 | `/manage/flows/:runId` | **Flow run detail** — live visualiser + right rail with run metadata, source/build traceability, inputs, progress, saved result, and event log. Events and step rows pan the canvas to the matching card when step information is available. |
 | `/search` | Dashboard / global search — active-job count, unread messages, recent agents and cross-index search, including chats hidden from the sidebar. Open a hidden chat here and use **Unhide** in its chat actions to return it to the sidebar. |
 | `/trash` | **Trash** — deleted chats grouped by project: preview, restore individually or in bulk, or delete permanently; linked child chats are handled with their parent. Opened from the Trash control beside the sidebar's account footer. |
-| `/settings/*` | **Settings** — tabs for Site, Providers, Agent Models, Image Models, Voice and Search, plus development-only Gateway and Development Testing tabs. `/settings/fold` is a compatibility redirect to `/manage/fold`, not a Settings tab. |
+| `/settings/*`, `/manage/vault`, `/skills`, `/usage`, `/devices`, `/backups`, `/debug/logs` | Legacy paths. All permanently redirect into the matching `/admin/*` page, keeping their sub-path. |
 
 ## The chat page in detail
 
@@ -101,19 +132,9 @@ The chat page is the default and the one the user spends most time on.
 - **User-prompt cards** — when an agent calls `user_prompt`, the form appears inline as a card in the thread (text / select / multi-select / file / secret fields).
 - **Chat widget** — floating chat bubble available on any page, so the user can ask main for help without leaving the current page.
 
-## Settings at a glance
+## Old links still work
 
-Settings (`/settings`) is tabbed:
-
-- **Providers** — connect LLM providers (secure key entry / OAuth / CLI / custom endpoint). API keys are stored in the encrypted vault and profiles hold native references. See which providers have OAuth refresh available and reorder accounts when a provider has several.
-- **Agent Models** — the Model Router (tab labelled "Agent Models"). "Default" sub-tab (`/settings/models`): the catch-all chain (primary + fallbacks, drag to reorder). "Effort" (`/settings/models/effort`): global and per-model thinking defaults; a chat-specific effort setting still wins. "Advanced Routing" (`/settings/models/routing`): ordered first-match rules (conditions on agent / surface / voice / task / job / flow / channel AND together; rows drag to reorder, switch to enable, pencil opens the rule editor modal), per-rule roles with red warnings for weak models, and named lists. "Simulate" (`/settings/models/simulate`): try a context and see which rule matches. Changes apply on the next message — no restart.
-- **Image Models** (`/settings/images`) — the model used for image generation, separate from the Agent Models chain.
-- **Voice** — ElevenLabs health, default voice assignments per agent, voice config.
-- **Site** — theme (light / dark), instance name and branding, developer mode toggle, cache flush and restart actions.
-- **Search** — Session Index configuration (reindex, limits).
-- **Gateway** — restart the gateway (with confirmation).
-
-Fold is managed from `/manage/fold` under Manage > Advanced. The old `/settings/fold` route redirects there.
+Every page listed above moved from `/settings/*`, `/manage/*` or a bare top-level path into `/admin/*`. The old URLs are permanently redirected, sub-path and all, so `/settings/models/routing` lands on `/admin/models/routing` and `/manage/vault/requests` lands on `/admin/vault/requests`. Prefer the new paths when pointing a user somewhere.
 
 ## The update banner
 
@@ -136,9 +157,9 @@ Knowing the UI lets you give the user useful next-step pointers:
 
 - "I'll kick off that long-running piece as a **job** — you can watch it at `/jobs/:id` and approve the plan before anything destructive runs."
 - "I've started a flow — you can see it running live at `/manage/flows` and click through to watch the logs, result, and visualiser."
-- "Connect Slack at `/manage/messaging` and I can ping you there when this finishes."
+- "Connect Slack at `/admin/channels` and I can ping you there when this finishes."
 - "Your **scheduled tasks** live at `/cron` — jump there to see what's set to run and when; you can run any of them now from the row actions."
-- "Enable dev mode in `Settings → Site` to get the Sessions / System Logs surfaces; I can then point you at the exact session where that happened."
+- "Enable Advanced in `Admin → Branding` to get the Search Index / System Logs surfaces; I can then point you at the exact session where that happened."
 - "Attach Fold to your workspace from `/workspaces/:id` and I'll start finding matches by meaning instead of keyword."
 
 ## Related skills

@@ -48,7 +48,7 @@ logs_query(component: "orch", level: "warn", since: "6h")
 logs_query(level: "warn", since: "1d", until: "12h")
 ```
 
-`logs_query` reads the same rolling EasyClaw JSONL log as `/debug/logs` on every deployment type. Time and level queries include ordinary gateway records; plugin records also carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) for precise filtering.
+`logs_query` reads the same rolling EasyClaw JSONL log as `/admin/logs` on every deployment type. Time and level queries include ordinary gateway records; plugin records also carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) for precise filtering.
 
 **Raw process logs (for unstructured or companion-service output):**
 
@@ -168,7 +168,7 @@ sqlite3 -header "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" \
   "SELECT id, status, datetime(createdAt) created FROM jobs ORDER BY createdAt DESC LIMIT 20;"
 ```
 
-**Search indexer DB** (if deployed): application-specific path — typically `<search-indexer-data-dir>/search-indexer.db`. Rebuilt from scratch on `rm` + container restart, so corruption here is recoverable.
+**Search Indexer DB** (if deployed): application-specific path — typically `<search-indexer-data-dir>/search-indexer.db`. Rebuilt from scratch on `rm` + container restart, so corruption here is recoverable.
 
 ### 5 — Localhost HTTP endpoints
 

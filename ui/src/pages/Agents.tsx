@@ -568,7 +568,6 @@ export default function Agents() {
 
   return (
     <PageShell
-      maxWidth="full"
       fullBleedHeader
       pageHeader={(
         <PageHeader
@@ -673,7 +672,7 @@ export default function Agents() {
        * the dashboard strip: session status, a description summary, and
        * coloured tag chips.
        *
-       *   - PageShell uses `maxWidth="full"` so the grid spans edge to
+       *   - PageShell uses `` so the grid spans edge to
        *     edge (sidebar to page right margin).
        *   - 1 / 2 / 3 columns at base / sm / lg so desktop tops out at a
        *     comfortable three-up row with generous gaps, rather than

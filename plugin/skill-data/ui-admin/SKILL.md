@@ -1,6 +1,6 @@
 ---
-name: ui-settings
-description: "Router for the Settings area of the Easy web UI (/settings and its tabs). One hop to the ui-* leaf or platform skill for Models, Providers, Voice, Site or Search. Fold now lives under Manage > Advanced."
+name: ui-admin
+description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Site, Maintenance, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Search Index, Resources, Usage, Backups, Skills, Communications, Webhooks, Alerts or LLM Endpoints."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -8,27 +8,47 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Settings (web UI) -- router
+# Admin (web UI) -- router
 
-Settings is one page with tabs; each tab is its own route and its own assist surface. The site-context marker reads `Settings > <Tab>`, so a marker is a location on a specific tab, not "the settings page". The **Advanced** toggle on the Site tab reveals Search; **Development** mode reveals Gateway and Development Testing, both hidden on production.
+Admin is the second menu: everything the operator configures or supervises about the instance. It replaces the sidebar with its own dark menu while they are in it, and a **Back to Easy** row returns. The main menu keeps the work surfaces (chat, agents, projects, memories, workspaces, contacts, messages, automations).
 
-Match the tab in front of the operator to its skill -- one hop, not the family:
+Every page is its own route, and every tab under a page is a route too, so a link you give the operator opens exactly the view you meant. The site-context marker reads `Admin > <Page>`, so a marker is a location on a specific page.
 
-| Tab | Skill | For |
+The **Advanced** toggle on the Site page reveals Search Index, System Logs and the Voice Harness. **Development** mode reveals Observe and Development Testing, both hidden on production.
+
+Match the page in front of the operator to its skill -- one hop, not the family:
+
+| Page | Skill | For |
 |---|---|---|
-| Agent Models (`/settings/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate -- the tab bar labels it "Agent Models" |
-| Image Models (`/settings/images`) | the `ui-images` skill | the default image-generation model the image tool uses |
-| Providers (`/settings/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
-| Voice (`/settings/voice`) | the `ui-voice` skill | voice defaults + health; real per-agent voice lives on the agent page |
-| Site (`/settings`, `/settings/site`) | the `ui-site` skill | instance name/logo/colour, cache flush, gateway restart, advanced toggles |
-| Search (`/settings/search`) | -- (info) | local search-index diagnostics; the `context_search` tool is how you actually search |
-| Gateway (`/settings/gateway`) | -- (dev only) | connection plumbing; hidden on production |
-| Development Testing (`/settings/development-testing`) | -- (dev only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard); hidden on production |
+| Overview (`/admin`) | -- (info) | the Admin landing page: instance name, gateway state and version, and a directory of every Admin page |
+| Gateway (`/admin/gateway`) | -- (info) | the running gateway: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Gateway in the app, and component versions |
+| Branding (`/admin/branding`) | the `ui-site` skill | how the instance looks: name, logo, accent colour, theme, and the operator's workspace name |
+| Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
+| Resources (`/admin/resources`) | the `ui-system` skill | read-only machine health: memory vs limit, CPU, disk, pressure and history, managed browser sessions/processes, top processes |
+| Usage (`/admin/usage`) | -- (info) | token and cost usage across providers, agents and sessions |
+| Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
+| Agent Models (`/admin/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate |
+| Image Models (`/admin/images`) | the `ui-images` skill | the default image-generation model the image tool uses |
+| Voice (`/admin/voice`) | the `ui-voice` skill | voice defaults + health; real per-agent voice lives on the agent page |
+| LLM Endpoints (`/admin/endpoints`) | the `ui-endpoints` skill | OpenAI-compatible external model endpoint, quickstarts and operator-managed API keys |
+| Communications (`/admin/channels`) | the `ui-messaging` skill | registered messaging and email connections; status, connect and test |
+| Webhooks (`/admin/webhooks`) | the `webhooks` skill | inbound webhook endpoints that trigger flows/agents |
+| Alerts (`/admin/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
+| Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
+| Devices (`/admin/devices`) | -- (info) | paired devices; pair a new one or revoke access |
+| Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, enable, configure credentials. Sits under **Memory** |
+| Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |
+| Fold (`/admin/fold`) | the `ui-fold` skill | global health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls |
+| Search Index (`/admin/search`) | -- (info, Advanced) | three routed tabs: Session (`/admin/search`), Search (`/admin/search/index`) and Recent runs (`/admin/search/runs`). Diagnostics only; the `context_search` tool is how you actually search |
+| System Logs (`/admin/logs`) | -- (Advanced) | live-tailing platform log viewer |
+| Observe (`/admin/observe`) | -- (development only) | read-only LLM trace viewer: per agent turn, the system prompt, last user turn, tools loaded and token counts. For platform-wide token spend use Usage, not Observe |
+| Development Testing (`/admin/development-testing`) | -- (development only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard) |
+| Voice Harness (`/admin/voice-harness`) | -- (Advanced) | standalone voice-chat page for voice-only interaction and diagnostics |
 
-Vault is a standalone main-menu page at `/manage/vault`; use the `ui-vault` skill there.
+Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Search Index, Vault, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
 
-Fold is a standalone Advanced page at `/manage/fold`; use the `ui-fold` skill there. `/settings/fold` is only a compatibility redirect to that page, not a Settings tab.
+**Old links.** These pages used to live at `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs`. Every one is permanently redirected into its `/admin/*` home, keeping its sub-path, so nothing an agent wrote earlier breaks. Use the `/admin/*` form when pointing an operator somewhere.
 
-A question asked from one tab about another (a models question from Providers) just pulls that sibling skill the same way.
+A question asked from one page about another (a models question from Providers) just pulls that sibling skill the same way.
 
-Standing rule from the `ui-assistant` skill: the operator can see the tab. Don't open by reciting the cards, rows, or toggles on screen -- answer the question, act with your tools, and name only what the tab is not currently showing.
+Standing rule from the `ui-assistant` skill: the operator can see the page. Don't open by reciting the cards, rows, or toggles on screen -- answer the question, act with your tools, and name only what the page is not currently showing.

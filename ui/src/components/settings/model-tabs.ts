@@ -2,14 +2,14 @@ export const MODELS_SUB_TABS = [
   {
     key: "default",
     label: "Default",
-    path: "/settings/models",
+    path: "/admin/models",
     segment: "",
     description: "Used when no routing rule matches. Primary first, then fallbacks in order.",
   },
   {
     key: "effort",
     label: "Effort",
-    path: "/settings/models/effort",
+    path: "/admin/models/effort",
     segment: "effort",
     description:
       "Set instance-wide thinking defaults. Chat-specific effort still wins, followed by per-model, global, agent-specific, then catalogue defaults.",
@@ -17,7 +17,7 @@ export const MODELS_SUB_TABS = [
   {
     key: "advanced",
     label: "Advanced Routing",
-    path: "/settings/models/routing",
+    path: "/admin/models/routing",
     segment: "routing",
     description:
       "Rules are checked top to bottom; the first match decides the models. Conditions on a rule must all match. Chats with their own model choice are applied before these rules.",
@@ -25,7 +25,7 @@ export const MODELS_SUB_TABS = [
   {
     key: "simulate",
     label: "Simulate",
-    path: "/settings/models/simulate",
+    path: "/admin/models/simulate",
     segment: "simulate",
     description:
       "Pretend a request just arrived and see which rule matches and which models would answer.",
@@ -34,13 +34,18 @@ export const MODELS_SUB_TABS = [
 
 export type ModelsSubTab = (typeof MODELS_SUB_TABS)[number]["key"];
 
-export function modelsSubTabFromWildcard(wildcard: string): ModelsSubTab {
-  const segment = wildcard.split("/").filter(Boolean)[1]?.toLowerCase() ?? "";
+/**
+ * The sub-tab a `/admin/models[/<segment>]` pathname names. Each sub-tab is a
+ * real route, so a deep link opens it and the browser Back button walks between
+ * them.
+ */
+export function modelsSubTabFromPath(pathname: string): ModelsSubTab {
+  const segment = pathname.replace(/^\/admin\/models\/?/, "").split("/").filter(Boolean)[0]?.toLowerCase() ?? "";
   return MODELS_SUB_TABS.find((tab) => tab.segment === segment)?.key ?? "default";
 }
 
 export function modelsSubTabPath(tab: ModelsSubTab): string {
-  return MODELS_SUB_TABS.find((entry) => entry.key === tab)?.path ?? "/settings/models";
+  return MODELS_SUB_TABS.find((entry) => entry.key === tab)?.path ?? "/admin/models";
 }
 
 export function modelsSubTabDescription(tab: ModelsSubTab): string {

@@ -30,7 +30,7 @@ import { chatTitleOrDefault } from "@/components/session-helpers";
  *
  * The heavy inner components (`SessionList`, `SessionDetailView`) are shared
  * by both the standalone `/debug/sessions` page and the "Sessions" tab on
- * `/manage/observe`. They read the real gateway session store and transcripts
+ * `/admin/observe`. They read the real gateway session store and transcripts
  * (`session_index.list` / `session_index.search` / `debug.session.read`) and
  * render every transcript record with its raw metadata (usage, model, stop reason, provenance,
  * system-entry data, tool calls).

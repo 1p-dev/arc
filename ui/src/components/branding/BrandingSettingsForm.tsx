@@ -437,7 +437,13 @@ export function BrandingSettingsForm({
       {/* ----- Topbar color picker ----- */}
       <div className="border-t border-border pt-5">
         <div className="mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Topbar color</h3>
+          <h3 className="text-sm font-semibold text-foreground">Colours</h3>
+          <p className="text-xs text-muted-foreground">Leave any empty to use the default.</p>
+        </div>
+        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-3">
+        <div className="mb-3">
+          <h3 className="text-sm font-semibold text-foreground">Topbar</h3>
           <p className="text-xs text-muted-foreground">
             Pick a custom background color for the app's topbar. Leave empty to use the default brand navy.
             Light colors automatically flip the topbar icons + text to dark for contrast.
@@ -497,12 +503,11 @@ export function BrandingSettingsForm({
            the operator's brand: pills (Subagent toggle, In-app on-state
            badge), sidebar nav icons, the right-panel toggle, voice
            button, sparkle FABs, focus rings, status dots. */}
-      <div className="border-t border-border pt-5">
+        <div className="space-y-3">
         <div className="mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Accent color</h3>
+          <h3 className="text-sm font-semibold text-foreground">Accent</h3>
           <p className="text-xs text-muted-foreground">
-            The highlight color used across pills, sidebar icons, buttons, and other accents.
-            Leave empty to use the default indigo.
+            Highlights across pills, sidebar icons, buttons and focus rings.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -564,13 +569,11 @@ export function BrandingSettingsForm({
           background; this override pins the colour for medium-saturated
           brand colours (purples, teals) where that heuristic misfires
           and leaves the icons unreadable. */}
-      <div className="border-t border-border pt-5">
+        <div className="space-y-3">
         <div className="mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Topbar icon colour</h3>
+          <h3 className="text-sm font-semibold text-foreground">Topbar icons</h3>
           <p className="text-xs text-muted-foreground">
-            Pins the icon and text colour for the search box and the
-            Notes / Inbox / Jobs buttons in the topbar. Leave empty to
-            auto-pick black or white based on your topbar colour.
+            Pins the topbar's icon and text colour, when auto black-or-white picks wrong.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -602,6 +605,9 @@ export function BrandingSettingsForm({
             </button>
           )}
         </div>
+      </div>
+
+      </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border pt-5">

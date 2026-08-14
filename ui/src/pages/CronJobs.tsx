@@ -316,7 +316,6 @@ export default function CronJobs() {
 
   return (
     <PageShell
-      maxWidth="full"
       pageHeader={
         <PageHeader
           icon={Clock}

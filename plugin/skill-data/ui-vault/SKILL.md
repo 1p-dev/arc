@@ -1,7 +1,7 @@
 ---
 name: ui-vault
-description: "Page skill for the Easy Vault UI at /manage/vault. Use for its tabbed secure-item inventory (Items), pending operator access requests (Requests), sharing history and audit (Activity), per-item sharing with projects and agents including global scopes, creation, value replacement, deletion, lock status and legacy migration import. Routes migration failures to the hidden heal-vault-migration skill."
-parent: ui-manage
+description: "Page skill for the Easy Vault UI at /admin/vault. Use for its tabbed secure-item inventory (Items), pending operator access requests (Requests), sharing history and audit (Activity), per-item sharing with projects and agents including global scopes, creation, value replacement, deletion, lock status and legacy migration import. Routes migration failures to the hidden heal-vault-migration skill."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "🔐"
@@ -23,6 +23,6 @@ Open Vault from System → Vault in the sidebar. The list page has three tabs: *
 
 ## Related places
 
-- [Provider settings](/settings/providers) -- model provider keys and sign-in
+- [Provider settings](/admin/providers) -- model provider keys and sign-in
 - [Agents](/agents) -- the agents an item can be shared with
 - The `page.navigate` panel command can take the operator to these; the `web-ui-pages` skill is the authority for any route not listed here.

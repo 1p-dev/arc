@@ -15,7 +15,7 @@ The provider menu includes a **Background services** section. It answers "what i
 
 - **Provider accounts** show where language-model use lands, including quotas and account faults.
 - **Background services** show which Easy services are calling those models.
-- The [Fold page](/manage/fold) shows persisted Fold usage for each searchable-memory item.
+- The [Fold page](/admin/fold) shows persisted Fold usage for each searchable-memory item.
 
 The header is a live in-memory gauge. Its one-hour and 24-hour figures only reach back to the last gateway restart, so it is not an accounting ledger. The Fold page and the `fold_status` tool read persisted per-item Fold usage; the Usage page is the wider provider and agent accounting view.
 
@@ -29,14 +29,14 @@ It is off by default and is an operator-level private-network surface.
 
 Services identify themselves so the gauge can attribute activity:
 
-- **Memory indexing** is Fold keeping searchable memory up to date. It uses language and semantic processing, so activity consumes tokens. The row links to **View Fold** at `/manage/fold`.
+- **Memory indexing** is Fold keeping searchable memory up to date. It uses language and semantic processing, so activity consumes tokens. The row links to **View Fold** at `/admin/fold`.
 - Other outside clients may include command-line tools, voice services or private API callers.
 
 ## How to explain it (user-facing)
 
 Lead with: "Background services shows work Easy is doing for you outside the current chat. Memory indexing keeps your searchable memory up to date and uses tokens while it works."
 
-For exact Fold health and persisted usage, use the `fold_status` tool or link to the [Fold page](/manage/fold). Use the `fold_indexing` tool when the operator asks to pause or resume indexing. Do not expose provider or model identities from Fold health.
+For exact Fold health and persisted usage, use the `fold_status` tool or link to the [Fold page](/admin/fold). Use the `fold_indexing` tool when the operator asks to pause or resume indexing. Do not expose provider or model identities from Fold health.
 
 ## Related skills
 

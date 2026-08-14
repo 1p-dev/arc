@@ -12,7 +12,7 @@ const buttonClass = (ready: boolean) =>
     // When the popover is open the icon reads as "selected": white chip with a
     // black glyph, and a white caret beneath it pointing down to the panel that
     // squares up against the header's bottom edge.
-    "data-[state=open]:bg-white data-[state=open]:text-black data-[state=open]:border-white",
+    "data-[state=open]:bg-[hsl(var(--card-foreground))] data-[state=open]:text-[hsl(var(--card))] data-[state=open]:border-[hsl(var(--card-foreground))]",
     !ready && "opacity-50 cursor-not-allowed",
   );
 
@@ -22,7 +22,7 @@ function SelectedCaret() {
   return (
     <span
       aria-hidden
-      className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
+      className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-[hsl(var(--card-foreground))] origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
     />
   );
 }

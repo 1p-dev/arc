@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import {
@@ -92,6 +94,7 @@ const DEVICES_ASSIST_DEF = defineAssist({
     "Pairing and revoking devices is a security action the operator owns; no agent tool does it. " +
     "Explain what a pairing is and what revoking does, and leave the action to the operator.",
   panel: {
+    autoOpen: true,
     title: "Devices",
     placeholder: "Ask about paired devices…",
   },
@@ -298,25 +301,28 @@ export default function Devices() {
   const bulkActionsDisabled = busy || revoking !== null || thisDeviceId === null;
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="max-w-3xl mx-auto p-6 space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">Devices</h1>
-            <p className="text-sm text-muted-foreground">
-              Devices paired with this instance, including protected system connections.{" "}
-              {devices.length > 0 ? `${devices.length} paired.` : ""}
-            </p>
-          </div>
-          <button
-            onClick={() => void load()}
-            disabled={loading || busy}
-            className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border text-sm text-foreground hover:bg-muted transition-colors disabled:opacity-50 shrink-0"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            Refresh
-          </button>
-        </div>
+    <PageShell
+      pageHeader={(
+        <PageHeader
+          icon={MonitorSmartphone}
+          title="Devices"
+          description={`Devices paired with this instance, including protected system connections.${
+            devices.length > 0 ? ` ${devices.length} paired.` : ""
+          }`}
+          actions={(
+            <button
+              onClick={() => void load()}
+              disabled={loading || busy}
+              className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border text-sm text-foreground hover:bg-muted transition-colors disabled:opacity-50 shrink-0"
+            >
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+              Refresh
+            </button>
+          )}
+        />
+      )}
+    >
+      <div className="space-y-4">
 
         {error && (
           <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
@@ -552,6 +558,6 @@ export default function Devices() {
           </>
         )}
       </div>
-    </div>
+    </PageShell>
   );
 }

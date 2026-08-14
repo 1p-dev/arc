@@ -28,11 +28,12 @@ import { TrashActionProvider } from "./contexts/TrashActionContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
-import { SiteAssistProvider, useSiteAssist } from "./site-assist/SiteAssistContext";
+import { SiteAssistProvider, SiteAssistRouteSync, useSiteAssist } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
 import { useIsMobile } from "./hooks/use-mobile";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { PROJECT_ROUTE } from "./lib/project-routes";
+import { adminRouteForLegacyPath, LEGACY_ROUTE_MAP } from "./lib/legacy-routes";
 // Route pages are lazy-loaded so each one (and its heavy deps — recharts on
 // Usage, the Plate editor on notes, the xlsx/mammoth/plyr file viewers under
 // workspaces) ships as its own chunk rather than bloating the initial bundle.
@@ -50,7 +51,15 @@ const Jobs = lazyWithRetry(() => import("./pages/Jobs"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const SearchPage = lazyWithRetry(() => import("./pages/Search"));
 const Trash = lazyWithRetry(() => import("./pages/Trash"));
-const Settings = lazyWithRetry(() => import("./pages/Settings"));
+const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
+const AdminSite = lazyWithRetry(() => import("./pages/admin/AdminSite"));
+const AdminMaintenance = lazyWithRetry(() => import("./pages/admin/AdminMaintenance"));
+const AdminProviders = lazyWithRetry(() => import("./pages/admin/AdminProviders"));
+const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
+const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
+const AdminVoice = lazyWithRetry(() => import("./pages/admin/AdminVoice"));
+const AdminSearch = lazyWithRetry(() => import("./pages/admin/AdminSearch"));
+const AdminDevelopmentTesting = lazyWithRetry(() => import("./pages/admin/AdminDevelopmentTesting"));
 const Skills = lazyWithRetry(() => import("./pages/Skills"));
 const Usage = lazyWithRetry(() => import("./pages/Usage"));
 const Voice = lazyWithRetry(() => import("./pages/Voice"));
@@ -96,13 +105,16 @@ function DeferredSiteAssistPanel() {
 
 const queryClient = new QueryClient();
 
-function LegacyFoldRedirect() {
+/**
+ * One redirect for every path that moved into Admin. `replace` is correct here
+ * and only here: a history entry for a redirect would trap the Back button
+ * bouncing between the old and new URL.
+ */
+function LegacyRouteRedirect() {
   const location = useLocation();
-  const project = new URLSearchParams(location.search).get("project");
-  const target = project
-    ? `/manage/fold?project=${encodeURIComponent(project)}`
-    : "/manage/fold";
-  return <Navigate to={target} replace />;
+  const target = adminRouteForLegacyPath(location.pathname);
+  if (!target) return <NotFound />;
+  return <Navigate to={`${target}${location.search}${location.hash}`} replace />;
 }
 
 const App = () => (
@@ -132,6 +144,10 @@ const App = () => (
                   page while a lazy route loads, making menu clicks feel stuck. */}
               <TrashActionProvider>
               <BrowserRouter future={{ v7_relativeSplatPath: true }}>
+                {/* SiteAssistProvider is mounted above the router (several of
+                    the wrappers between them consume assist context), so this
+                    reports the route down to it. */}
+                <SiteAssistRouteSync />
                 {/* Pages, tabs, modals, and setup gates can register assist
                     definitions while mounted; the button + panel render as
                     siblings of the routes. */}
@@ -164,9 +180,6 @@ const App = () => (
                         from the path: /jobs/<jobId>/{tab}/{taskId?}.
                         Tabs: team (default), tasks, plan, files, messages, activity. */}
                     <Route path="/jobs/:jobId/*" element={<Jobs />} />
-                    <Route path="/skills" element={<Skills />} />
-                    <Route path="/usage" element={<Usage />} />
-                    <Route path="/voice" element={<Voice />} />
                     <Route path="/test-voice" element={<TestVoice />} />
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/trash" element={<Trash />} />
@@ -186,7 +199,6 @@ const App = () => (
                     <Route path="/manage/flows/providers" element={<FlowRuns />} />
                     <Route path="/manage/flows/configs" element={<FlowRuns />} />
                     <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
-                    <Route path="/manage/alerts" element={<Alerts />} />
                     <Route path="/manage/contacts" element={<Contacts />} />
                     <Route
                       path="/manage/active-agents"
@@ -194,28 +206,54 @@ const App = () => (
                     />
                     <Route path="/manage/active-agents/by-project" element={<ActiveAgents />} />
                     <Route path="/manage/active-agents/by-project/:projectId" element={<ActiveAgents />} />
-                    <Route path="/manage/webhooks" element={<Webhooks />} />
-                    <Route path="/manage/endpoints" element={<Endpoints />} />
                     <Route path="/manage/memories" element={<Memories />} />
                     <Route path="/manage/memories/:slug" element={<Memories />} />
                     <Route path="/manage/memories/:slug/:tab" element={<Memories />} />
-                    <Route path="/manage/fold" element={<Fold />} />
-                    <Route path="/manage/messaging" element={<Messaging />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
-                    <Route path="/debug/logs" element={<LogViewer />} />
-                    <Route path="/backups" element={<Backups />} />
-                    <Route path="/devices" element={<Devices />} />
                     <Route path="/automations" element={<AutomationsHub />} />
-                    <Route path="/manage/observe" element={<Observe />} />
-                    <Route path="/manage/observe/conversations" element={<Observe />} />
-                    <Route path="/manage/system" element={<SystemResources />} />
-                    <Route path="/manage/engram" element={<EngramCoordinator />} />
-                    <Route path="/manage/engram/history" element={<EngramCoordinator />} />
-                    <Route path="/manage/engram/settings" element={<EngramCoordinator />} />
-                    <Route path="/manage/vault/*" element={<Vault />} />
-                    <Route path="/settings/vault" element={<Navigate to="/manage/vault" replace />} />
-                    <Route path="/settings/fold" element={<LegacyFoldRedirect />} />
-                    <Route path="/settings/*" element={<Settings />} />
+                    {/* Admin. Every page here is a real route, and every tab
+                        below a page is a real route too, so deep links and the
+                        browser Back button both work. */}
+                    <Route path="/admin" element={<AdminOverview />} />
+                    <Route path="/admin/skills" element={<Skills />} />
+                    <Route path="/admin/branding" element={<AdminSite />} />
+                    <Route path="/admin/gateway" element={<AdminMaintenance />} />
+                    <Route path="/admin/backups" element={<Backups />} />
+                    <Route path="/admin/resources" element={<SystemResources />} />
+                    <Route path="/admin/usage" element={<Usage />} />
+                    <Route path="/admin/providers" element={<AdminProviders />} />
+                    <Route path="/admin/models" element={<AdminModels />} />
+                    <Route path="/admin/models/effort" element={<AdminModels />} />
+                    <Route path="/admin/models/routing" element={<AdminModels />} />
+                    <Route path="/admin/models/simulate" element={<AdminModels />} />
+                    <Route path="/admin/images" element={<AdminImages />} />
+                    <Route path="/admin/voice" element={<AdminVoice />} />
+                    <Route path="/admin/endpoints" element={<Endpoints />} />
+                    <Route path="/admin/channels" element={<Messaging />} />
+                    <Route path="/admin/webhooks" element={<Webhooks />} />
+                    <Route path="/admin/alerts" element={<Alerts />} />
+                    <Route path="/admin/vault/*" element={<Vault />} />
+                    <Route path="/admin/devices" element={<Devices />} />
+                    <Route path="/admin/engram" element={<EngramCoordinator />} />
+                    <Route path="/admin/engram/history" element={<EngramCoordinator />} />
+                    <Route path="/admin/engram/settings" element={<EngramCoordinator />} />
+                    <Route path="/admin/fold" element={<Fold />} />
+                    <Route path="/admin/search" element={<AdminSearch />} />
+                    <Route path="/admin/search/index" element={<AdminSearch />} />
+                    <Route path="/admin/search/runs" element={<AdminSearch />} />
+                    <Route path="/admin/logs" element={<LogViewer />} />
+                    <Route path="/admin/observe" element={<Observe />} />
+                    <Route path="/admin/observe/conversations" element={<Observe />} />
+                    <Route path="/admin/development-testing" element={<AdminDevelopmentTesting />} />
+                    <Route path="/admin/voice-harness" element={<Voice />} />
+                    {/* Legacy paths. Permanent: agents have written these into
+                        live transcripts and users have bookmarked them. */}
+                    {LEGACY_ROUTE_MAP.map(([from]) => (
+                      <Route key={from} path={from} element={<LegacyRouteRedirect />} />
+                    ))}
+                    {LEGACY_ROUTE_MAP.map(([from]) => (
+                      <Route key={`${from}/*`} path={`${from}/*`} element={<LegacyRouteRedirect />} />
+                    ))}
                   </Route>
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
                   <Route path="*" element={<NotFound />} />

@@ -1,14 +1,14 @@
 ---
 name: ui-fold
-description: "The global Fold page at /manage/fold: health, indexed content, memory counts, token usage, search, pause or resume, and incremental or full re-index controls across every accessible Fold item."
-parent: ui-manage
+description: "The global Fold page at /admin/fold: health, indexed content, memory counts, token usage, search, pause or resume, and incremental or full re-index controls across every accessible Fold item."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "🪺"
 disable-model-invocation: true
 ---
 
-# Fold (/manage/fold)
+# Fold (/admin/fold)
 
 Fold keeps searchable memory and knowledge up to date. This Advanced page is the global overview across every Fold item the operator can access. It is not limited by the project selected in the header.
 
@@ -37,9 +37,9 @@ Persisted token usage is per Fold project, grouped by UTC day and retained for s
 - Memories: `/manage/memories`
 - Workspaces: `/workspaces`
 - Project Fold Sources: `/project/knowledge/fold-sources`
-- Provider-wide usage: `/usage`
+- Provider-wide usage: `/admin/usage`
 
-Use the `web-ui-pages` skill to build links. The old `/settings/fold` route redirects here.
+Use the `web-ui-pages` skill to build links. The old `/admin/fold` route redirects here.
 
 Useful page-assist prompts include: "Check my search indexes", "Show Fold token usage" and "Pause indexing".
 

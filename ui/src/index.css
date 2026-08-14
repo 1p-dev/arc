@@ -183,6 +183,47 @@
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.707 0.165 254.624);
   }
+
+  /*
+   * The Admin menu sits on a neutral dark GREY in both themes, so it reads as a
+   * separate mode without competing with the brand navy the main sidebar uses
+   * for its selected row. It redefines only the `--sidebar-*` tokens, so every
+   * nav row keeps its existing classes and no component takes a colour prop.
+   *
+   * Deliberately identical in light and dark: Admin is its own surface, not a
+   * theme variant.
+   */
+  /*
+   * The Admin surface colour, defined globally because two things outside the
+   * Admin sidebar need it: the sidebar itself, and the global header while the
+   * operator is in Admin. One value, so they can never drift apart.
+   */
+  :root {
+    /* The login page's brand surface (#1F272E). Admin shares it so the two
+       "outside the app" surfaces read as one family. */
+    --admin-surface: 208 19% 15%;
+    /* Height of a sticky sub-tab strip: py-2.5 (20px) + text-sm line-height
+       (20px) + the 2px active underline. The Admin sidebar's logo band matches
+       it so the menu starts level with a page's first row of tabs. */
+    --subtab-height: 42px;
+  }
+
+  [data-nav-variant="admin"] {
+    --sidebar-background: var(--admin-surface);
+    --sidebar-foreground: 208 10% 86%;
+    /* Selected row: white pill, black label and icon. Highest contrast against
+       the grey ground, and it keeps the brand colour for the icons only. */
+    --sidebar-primary: 0 0% 100%;
+    --sidebar-primary-foreground: 220 10% 10%;
+    --sidebar-accent: 208 15% 22%;
+    --sidebar-accent-foreground: 208 10% 95%;
+    --sidebar-border: 208 15% 24%;
+    --sidebar-ring: 197 100% 50%;
+    /* The nav icons read as brand-coloured against the grey ground; the light
+       theme's navy would disappear into it. */
+    --brand-icon: 197 100% 50%;
+    --muted-foreground: 208 8% 64%;
+  }
 }
 
 @layer base {
@@ -1249,3 +1290,54 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
     hsl(var(--sidebar-primary)) 40%
   ) !important;
 }
+
+/*
+ * Admin header chrome. UNLAYERED on purpose: these rules must beat the
+ * Tailwind `hover:` and `data-[state=open]:` utilities baked into the header
+ * buttons, and layer order beats specificity -- anything inside @layer base
+ * loses to any utility, however specific the selector.
+ */
+/*
+ * Admin's header is the ordinary page surface, not the branded bar, so its
+ * controls need the ordinary page treatment: a solid muted fill and a real
+ * border instead of the translucent frost that only reads against a
+ * saturated background.
+ *
+ * This is a scope switch rather than per-component conditionals -- every
+ * control in the bar already inherits `--topbar-icon-color` and the frost
+ * class, so redefining them here restyles the whole bar at once.
+ */
+.topbar-admin {
+  /* The operator's brand icon colour belongs to the branded bar. On the
+     white admin bar the controls follow the normal foreground, or they are
+     invisible the moment someone picks a pale brand colour. */
+  --topbar-icon-color: var(--foreground);
+}
+
+.topbar-admin .topbar-frost {
+  background-color: hsl(var(--muted));
+  border-color: hsl(var(--border));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* An open control keeps its pressed look on hover. Without the :not(), this
+   rule outranks the open-state utility and the pressed button reverts to the
+   idle hover fill while the pointer is over it. */
+.topbar-admin .topbar-frost:hover:not([data-state="open"]) {
+  background-color: hsl(var(--accent));
+}
+
+/*
+ * An open control keeps its pressed look while hovered. Several of these
+ * buttons carry their own `hover:` utility, which sits later in the cascade
+ * than the open-state utility and would otherwise repaint the pressed button
+ * the moment the pointer landed on it.
+ */
+.topbar-admin [data-state="open"].topbar-frost,
+.topbar-admin [data-state="open"].topbar-frost:hover {
+  background-color: hsl(var(--card-foreground));
+  border-color: hsl(var(--card-foreground));
+  color: hsl(var(--card));
+}
+

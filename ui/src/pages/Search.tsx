@@ -610,7 +610,7 @@ export default function SearchPage() {
 
   if (isSearching && chatSerpMode) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="space-y-4">
           {/* Date range and chat filters */}
           <div className="flex flex-wrap items-center gap-3">
@@ -791,7 +791,7 @@ export default function SearchPage() {
 
   if (isSearching) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="space-y-6">
           {/* Date filter for non-chat scopes */}
           <div className="flex items-center gap-3">
@@ -992,7 +992,7 @@ export default function SearchPage() {
   // -------------------------------------------------------------------------
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div className="space-y-6">
         {/* Summary stat cards */}
         <div className="grid grid-cols-3 gap-3">
@@ -1291,7 +1291,7 @@ function ChatHistoryList({
 
   if (loading) {
     return (
-      <PageShell maxWidth="full" padding="p-0">
+      <PageShell padding="p-0">
         <div className="max-w-3xl mx-auto px-6 pt-4 pb-2">
           <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Chats</div>
         </div>
@@ -1312,7 +1312,7 @@ function ChatHistoryList({
 
   if (sessions.length === 0 && !pinnedOnly && !unreadOnly) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="text-center py-16">
           <MessageSquare className="w-10 h-10 text-muted-foreground/20 mx-auto mb-3" />
           <p className="text-sm text-muted-foreground">No chats yet</p>

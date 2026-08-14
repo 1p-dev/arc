@@ -1,7 +1,7 @@
 ---
 name: ui-system
-description: "Page layer for the read-only Resources page (/manage/system) -- the machine's live resource monitor: memory, CPU, disk, pressure and history, managed browser profiles, tabs, live agent browser use and processes with their private-memory total and recent automatic releases, and the top individual processes by memory. Names the resource_status and browser tools, explains the pressure states, and covers the low-disk safeguard and out-of-memory safe mode."
-parent: ui-manage
+description: "Page layer for the read-only Resources page (/admin/resources) -- the machine's live resource monitor: memory, CPU, disk, pressure and history, managed browser profiles, tabs, live agent browser use and processes with their private-memory total and recent automatic releases, and the top individual processes by memory. Names the resource_status and browser tools, explains the pressure states, and covers the low-disk safeguard and out-of-memory safe mode."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "\U0001F4C8"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Resources (web UI) -- resource monitor page
 
-`/manage/system` shows the health of the operator's machine (their Easy instance). It is read-only monitoring: nothing on the page stops a process, closes a browser or changes a setting.
+`/admin/resources` shows the health of the operator's machine (their Easy instance). It is read-only monitoring: nothing on the page stops a process, closes a browser or changes a setting.
 
 What is on screen:
 
@@ -53,7 +53,7 @@ Decided at startup: when the previous run probably died of memory (a recent high
 ## Related places
 
 - Jobs (pause or close heavy background work) -- `/jobs`
-- Usage (token and cost spend, a different kind of "usage") -- `/usage`
+- Usage (token and cost spend, a different kind of "usage") -- `/admin/usage`
 - Automations overview -- `/automations`
 - Active agents (live conversations and the operator Stop control) -- `/manage/active-agents/by-project`
 

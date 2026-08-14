@@ -152,6 +152,7 @@ const USAGE_ASSIST_DEF = defineAssist({
     "`providers_info` tool carry the live account, plan, and usage, and the `models-providers` skill " +
     "is the wider surface. This page is the visual breakdown; nothing here is an action.",
   panel: {
+    autoOpen: true,
     title: "Usage",
     placeholder: "Ask about your usage and costs…",
   },
@@ -165,7 +166,7 @@ export default function Usage() {
   const { startDate, endDate } = useMemo(() => periodToDates(period), [period]);
   const { data, loading, error } = useUsageData(startDate, endDate);
 
-  const setSubtitle = useSetPageSubtitle("/usage");
+  const setSubtitle = useSetPageSubtitle("/admin/usage");
   useEffect(() => {
     setSubtitle(periodSubtitle(period));
   }, [period, setSubtitle]);
@@ -207,7 +208,7 @@ export default function Usage() {
 
   if (loading) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="space-y-6">
           <PageHeader
             icon={BarChart3}
@@ -256,7 +257,7 @@ export default function Usage() {
   }
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div className="space-y-6">
       <PageHeader
         icon={BarChart3}

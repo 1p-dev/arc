@@ -12,7 +12,7 @@
 
 import { ArrowUp, Maximize2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAui } from "@assistant-ui/store";
 import {
   AgentRuntimeProvider,
@@ -23,6 +23,7 @@ import {
 import Thread from "@/components/assistant-ui/thread";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { isAdminPath } from "@/lib/admin-routes";
 import type { ToolEventInfo } from "@/hooks/useChatSync";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
 import { useAgentList } from "@/monitors/hooks";
@@ -225,10 +226,13 @@ export default function SiteAssistPanel() {
   // squeeze: sits below the topbar; only the content area narrows.
   // overlay: same geometry as squeeze but floats above the page (shadow,
   //          no reflow).
+  // Admin has no header, so reserving its height leaves a gap at the top.
+  const { pathname } = useLocation();
+  const topbarOffset = isAdminPath(pathname) ? "0px" : "var(--topbar-height)";
   const top =
     presentation === "push"
       ? "var(--debug-panel-h, 0px)"
-      : "calc(var(--debug-panel-h, 0px) + var(--topbar-height))";
+      : `calc(var(--debug-panel-h, 0px) + ${topbarOffset})`;
 
   return (
     <aside
@@ -254,12 +258,11 @@ export default function SiteAssistPanel() {
         className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-20 hover:bg-primary/25 active:bg-primary/40 transition-colors touch-none"
         title="Drag to resize"
       />
-      <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-primary/5 border-b border-border shrink-0">
+      <div className="flex h-[var(--subtab-height)] shrink-0 items-center justify-between gap-2 px-3 bg-primary/5 border-b border-border shrink-0">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-foreground truncate">
-            {def.panel?.title ?? `${def.title} assistant`}
+            {`${def.panel?.title ?? def.title} Chat`}
           </div>
-          <div className="text-[11px] text-muted-foreground">Web UI Intelligence</div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {sessionKey && (

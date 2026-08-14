@@ -77,9 +77,9 @@ const snapshot: EngramCoordinatorSnapshot = {
 
 describe("Engram settings", () => {
   it("uses URL path tabs", () => {
-    expect(engramTabForPath("/manage/engram")).toBe("overview");
-    expect(engramTabForPath("/manage/engram/history")).toBe("history");
-    expect(engramTabForPath("/manage/engram/settings")).toBe("settings");
+    expect(engramTabForPath("/admin/engram")).toBe("overview");
+    expect(engramTabForPath("/admin/engram/history")).toBe("history");
+    expect(engramTabForPath("/admin/engram/settings")).toBe("settings");
   });
 
   it("shows the fixed health watchdog and operator-only re-enable control without a run limit", () => {

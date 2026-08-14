@@ -194,7 +194,7 @@ export function VoiceHealthSection() {
         : "idle";
 
   return (
-    <div className="bg-card border border-border rounded-xl p-6 space-y-4">
+    <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-foreground mb-0.5 flex items-center gap-2">

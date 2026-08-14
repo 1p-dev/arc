@@ -706,7 +706,7 @@ export default function VoicePage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0 md:mt-1.5">
+          <div className="flex flex-wrap items-center gap-2 md:ml-auto md:mt-1.5">
             <Badge variant={isConnected ? "default" : "secondary"}>{transportState}</Badge>
             {botReady ? <Badge variant="outline">bot ready</Badge> : null}
             {!ready ? <Badge variant="destructive">gateway required</Badge> : null}
@@ -726,8 +726,8 @@ export default function VoicePage() {
                 <div className="font-semibold text-foreground">Saved voice defaults</div>
                 <p className="mt-1">
                   Edit the call profile below or manage credentials in{" "}
-                  <Link to="/settings" className="font-medium text-primary hover:underline">
-                    Settings &rarr; Voice
+                  <Link to="/admin/voice" className="font-medium text-primary hover:underline">
+                    Admin &rarr; Voice
                   </Link>.
                 </p>
               </div>

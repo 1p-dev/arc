@@ -31,7 +31,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
   AccessRequestsPanel,
   GrantHistoryPanel,
@@ -74,6 +74,7 @@ const VAULT_ITEM_ASSIST_DEFS = [
       "grant lets its recipient find and use the item; secure-note read access is separate. Stored values are never shown.",
     skills: ["ui-vault"],
     panel: {
+      autoOpen: true,
       title: "Vault item access",
       placeholder: "Ask about this item or its access…",
     },
@@ -226,9 +227,12 @@ type GrantRevokeTarget = {
 export function VaultItemDetails({
   itemId,
   tab,
+  onPendingCount,
 }: {
   itemId: string;
   tab: "overview" | "requests" | "activity";
+  /** Reports the pending-request count so the page can badge its Requests tab. */
+  onPendingCount?: (count: number) => void;
 }) {
   useAssistDefinitions(VAULT_ITEM_ASSIST_DEFS, `manage-vault-item-${tab}`, "tab");
   const navigate = useNavigate();
@@ -266,10 +270,15 @@ export function VaultItemDetails({
     }),
     [agentsData, agentsLoading, projects, projectsLoading],
   );
-  const setTab = useTabNavigate(`/manage/vault/${itemId}`, "overview");
+  const setTab = useTabNavigate(`/admin/vault/${itemId}`, "overview");
   const access = useAccessRequests({ ref, highlightId: highlightRequestId });
+  // The page draws the tab strip, so it needs this count for the Requests badge.
+  const pendingCount = access.requests.length;
+  useEffect(() => {
+    onPendingCount?.(pendingCount);
+  }, [onPendingCount, pendingCount]);
 
-  const setPageSubtitle = useSetPageSubtitle(`/manage/vault/${itemId}`);
+  const setPageSubtitle = useSetPageSubtitle(`/admin/vault/${itemId}`);
 
   const details = useQuery({
     queryKey: ["vault", "item", itemId, selectedProjectId],
@@ -402,7 +411,7 @@ export function VaultItemDetails({
             variant="outline"
             size="sm"
             className="h-9 px-3 text-xs sm:h-8"
-            onClick={() => navigate("/manage/vault/items")}
+            onClick={() => navigate("/admin/vault/items")}
           >
             <ArrowLeft /> Back to vault
           </Button>
@@ -516,7 +525,7 @@ export function VaultItemDetails({
           size="sm"
           variant="ghost"
           className="h-9 px-2.5 text-xs sm:h-8"
-          onClick={() => navigate("/manage/vault/items")}
+          onClick={() => navigate("/admin/vault/items")}
         >
           <ArrowLeft /> Back to vault
         </Button>
@@ -567,7 +576,7 @@ export function VaultItemDetails({
                 key={`tag:${tag}`}
                 type="button"
                 title={`Search for ${tag}`}
-                onClick={() => navigate(`/manage/vault/items?query=${encodeURIComponent(tag)}`)}
+                onClick={() => navigate(`/admin/vault/items?query=${encodeURIComponent(tag)}`)}
                 className="rounded-full transition-shadow hover:ring-1 hover:ring-brand-icon/50"
               >
                 <Badge variant="secondary">{tag}</Badge>
@@ -578,7 +587,7 @@ export function VaultItemDetails({
                 key={`alias:${alias}`}
                 type="button"
                 title={`Search for ${alias}`}
-                onClick={() => navigate(`/manage/vault/items?query=${encodeURIComponent(alias)}`)}
+                onClick={() => navigate(`/admin/vault/items?query=${encodeURIComponent(alias)}`)}
                 className="rounded-full transition-shadow hover:ring-1 hover:ring-brand-icon/50"
               >
                 <Badge variant="outline">{alias}</Badge>
@@ -594,15 +603,7 @@ export function VaultItemDetails({
         )}
       </section>
 
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList variant="underline" aria-label="Vault item sections">
-          <TabsTrigger value="overview" variant="underline">Overview</TabsTrigger>
-          <TabsTrigger value="requests" variant="underline">
-            Requests
-            <PendingBadge count={access.requests.length} />
-          </TabsTrigger>
-          <TabsTrigger value="activity" variant="underline">Activity</TabsTrigger>
-        </TabsList>
+      <Tabs value={tab}>
 
         <TabsContent value="overview" className="space-y-5">
           <Section

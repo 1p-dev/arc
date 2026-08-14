@@ -691,7 +691,7 @@ const ErrorBubbleCard = ({
               </div>
             </div>
           )}
-          {modelFailure?.action.path === "/settings/models" && (
+          {modelFailure?.action.path === "/admin/models" && (
             <div className="mt-2">
               <Link
                 to={modelFailure.action.path}
@@ -744,7 +744,7 @@ const ErrorBubbleCard = ({
           {canSwitch && (
             <div className="mt-1.5 text-[11px] text-muted-foreground">
               Adjust{" "}
-              <Link to="/settings/models" className="text-info hover:underline">
+              <Link to="/admin/models" className="text-info hover:underline">
                 model routing
               </Link>{" "}
               if you want this to fail over automatically.

@@ -371,13 +371,13 @@ export default function JobSelector() {
   if (!loading && tabCounts.all === 0 && !search) {
     if (projectsEnabled && !allProjects) {
       return (
-        <PageShell maxWidth="full" pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
+        <PageShell pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
           <ProjectScopedEmptyState icon={Briefcase} noun="jobs" />
         </PageShell>
       );
     }
     return (
-      <PageShell maxWidth="full" pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
+      <PageShell pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
         <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
           <div className="text-center max-w-sm">
             <div className="mx-auto w-14 h-14 rounded-lg bg-primary/10 flex items-center justify-center mb-5">
@@ -396,7 +396,7 @@ export default function JobSelector() {
   /* ------------------------ Two-column All view ------------------------ */
   if (filter === "all" && !search && activeNow.length > 0) {
     return (
-      <PageShell maxWidth="full" pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
+      <PageShell pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* LEFT — ACTIVE NOW */}
           <div className="space-y-3">
@@ -426,7 +426,7 @@ export default function JobSelector() {
 
   /* --------------------- Single-column filtered view -------------------- */
   return (
-    <PageShell maxWidth="full" pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
+    <PageShell pageHeader={pageHeader} stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-3">
         {visibleJobs.length === 0 && !loading && (() => {
           // Tab-aware friendly empty state. Search beats the tab message --

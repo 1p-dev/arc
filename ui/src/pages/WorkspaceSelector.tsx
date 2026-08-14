@@ -622,7 +622,7 @@ export default function WorkspaceSelector() {
   // Empty state: no workspaces at all
   if (!loading && workspaces.length === 0 && !showCreate) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
           <div className="text-center max-w-sm">
             <div className="mx-auto w-14 h-14 rounded-lg bg-primary/10 flex items-center justify-center mb-5">
@@ -807,7 +807,6 @@ export default function WorkspaceSelector() {
     <PageShell
       stickyHeader={stickyHeader}
       fullBleedHeader
-      maxWidth="full"
       scrollRef={pageScrollRef}
     >
       <div className="space-y-6">
@@ -862,7 +861,7 @@ export default function WorkspaceSelector() {
                   <FoldOverviewSkeleton />
                 ) : (
                   <Link
-                    to="/manage/fold"
+                    to="/admin/fold"
                     className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label="Open Fold search indexing"
                   >

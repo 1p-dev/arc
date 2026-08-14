@@ -1,14 +1,14 @@
 ---
 name: ui-voice
-description: "The Settings → Voice tab: the browser-local default speech settings and the Voice Health diagnostics. The actionable voice config (which voice an agent speaks with) is NOT here -- it is per-agent on the agent's detail page. The easy-voice skill is the consumer picture; the channel-voice skill is in-call speech style."
-parent: ui-settings
+description: "The Admin → Voice tab: the browser-local default speech settings and the Voice Health diagnostics. The actionable voice config (which voice an agent speaks with) is NOT here -- it is per-agent on the agent's detail page. The easy-voice skill is the consumer picture; the channel-voice skill is in-call speech style."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "\U0001F399"
 disable-model-invocation: true
 ---
 
-# Settings → Voice
+# Admin → Voice
 
 Two things on this tab, and neither is the real per-agent voice config:
 

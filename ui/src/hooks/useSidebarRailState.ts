@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
-export type SidebarAutoCollapseScope = "settings" | "job-detail" | null;
+export type SidebarAutoCollapseScope = "job-detail" | null;
 
 const SIDEBAR_REVEAL_FALLBACK_MS = 180;
 
@@ -11,7 +11,6 @@ interface SidebarRailState {
 }
 
 export function sidebarAutoCollapseScope(pathname: string): SidebarAutoCollapseScope {
-  if (pathname === "/settings" || pathname.startsWith("/settings/")) return "settings";
   if (pathname.startsWith("/jobs/")) return "job-detail";
   return null;
 }

@@ -462,7 +462,7 @@ export default function Memories() {
   const publicCount = projectSystems.filter((s) => s.audience === "public").length;
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div className="space-y-6">
         {/* Header: title + description on the left, stat tiles on the right (Figma layout). */}
         <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-6">
@@ -618,7 +618,7 @@ function MemoryCard({
           </Link>
           {fold?.item.project_id ? (
             <Link
-              to={`/manage/fold?project=${encodeURIComponent(fold.item.project_id)}`}
+              to={`/admin/fold?project=${encodeURIComponent(fold.item.project_id)}`}
               className="text-[11px] font-medium text-muted-foreground hover:text-primary hover:underline"
             >
               View index
@@ -724,7 +724,7 @@ function TrashView({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div className="w-full">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-3">
@@ -1403,7 +1403,7 @@ function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
             <p className="mt-1 text-sm text-muted-foreground">{binding.description}</p>
             {projectId ? (
               <Link
-                to={`/manage/fold?project=${encodeURIComponent(projectId)}`}
+                to={`/admin/fold?project=${encodeURIComponent(projectId)}`}
                 className="mt-1 inline-flex text-xs font-medium text-primary hover:underline"
               >
                 View on Fold overview
@@ -1699,7 +1699,7 @@ function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
       <Link
         to={
           projectId
-            ? `/manage/fold?project=${encodeURIComponent(projectId)}`
+            ? `/admin/fold?project=${encodeURIComponent(projectId)}`
             : `/manage/memories/${encodeURIComponent(detail.slug)}/fold`
         }
         className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground"
@@ -1793,7 +1793,7 @@ function MemoryDetail({
   }, [gw, slug, lastUpdated]);
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div className="w-full">
         <button
           onClick={onBack}

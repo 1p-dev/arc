@@ -163,6 +163,7 @@ const SKILLS_ASSIST_DEF = defineAssist({
     "and take on skill work (writing, importing, configuring) through its skill tools.",
   skills: ["ui-skills"],
   panel: {
+    autoOpen: true,
     title: "Skills",
     placeholder: "Ask about skills…",
     greeting: "I can find a skill for what you need, explain one, or build a new one.",
@@ -220,7 +221,7 @@ export default function Skills() {
   const pageItems = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div className="space-y-6">
         <PageHeader
           icon={Sparkles}

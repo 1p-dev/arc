@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { DatabaseBackup } from "lucide-react";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -74,7 +73,7 @@ export default function ProjectsPanel() {
   const selectedCount = Object.values(enabled).filter(Boolean).length;
   return (
     <div className="space-y-6">
-      <Card className="rounded-lg border-border shadow-sm p-4 sm:p-6">
+      <div className="space-y-4">
         <h2 className="text-lg font-semibold mb-1">Export a Project bundle</h2>
         <p className="text-xs text-muted-foreground mb-4">
           Compose one portable project graph from the ordinary resource exporters. Shared resources are
@@ -130,7 +129,7 @@ export default function ProjectsPanel() {
           <DatabaseBackup className="w-4 h-4" />
           {creating ? "Starting…" : "Create Project bundle"}
         </Button>
-      </Card>
+      </div>
       <ExportsList filter={(record) => categoryOf(record.selection) === "projectBundle"} />
     </div>
   );

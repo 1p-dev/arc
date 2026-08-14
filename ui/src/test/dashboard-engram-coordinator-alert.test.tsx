@@ -86,7 +86,7 @@ describe("EngramCoordinatorAlert", () => {
 
     expect(screen.getByRole("alert", { name: "Engram coordinator status" })).toHaveTextContent("Engram is in safety cooldown");
     expect(screen.getByText("No checkpoint arrived.")).toBeInTheDocument();
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/manage/engram");
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/admin/engram");
   });
 
   // Clearing the cooldown deliberately keeps the failure streak ("It does not
@@ -134,7 +134,7 @@ describe("EngramCoordinatorAlert", () => {
         "Engram Memory Space inventory scan failed: provider registry unavailable.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/manage/engram");
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/admin/engram");
   });
 
   it("distinguishes the seven-failure safety lock from a normal Memory Space fault", () => {

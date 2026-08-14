@@ -416,7 +416,7 @@ export function AccessRequestsPanel({
                   <VaultPrincipalIdentity resolution={target} compact />
                   {showItemLink ? (
                     <Link
-                      to={`/manage/vault/${encodeURIComponent(request.itemId)}`}
+                      to={`/admin/vault/${encodeURIComponent(request.itemId)}`}
                       className="min-h-11 py-2 text-xs text-brand-icon underline-offset-2 hover:underline sm:min-h-0 sm:py-0"
                     >
                       Open item
@@ -693,7 +693,7 @@ export function GrantHistoryPanel({
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium text-foreground">{eventLabel(event)}</span>
                     <Link
-                      to={`/manage/vault/${encodeURIComponent(event.itemId)}${event.grantId ? `?grant=${encodeURIComponent(event.grantId)}` : ""}`}
+                      to={`/admin/vault/${encodeURIComponent(event.itemId)}${event.grantId ? `?grant=${encodeURIComponent(event.grantId)}` : ""}`}
                       className="text-brand-icon underline-offset-2 hover:underline"
                     >
                       {event.grantId ? "Review access" : "Open item"}

@@ -1,0 +1,60 @@
+/**
+ * Every page that moved into the Admin menu keeps its old URL working, forever.
+ *
+ * These paths are referenced from the platform skills that runtime agents read,
+ * from links agents have already written into live chat transcripts, and from
+ * users' bookmarks. A redirect here is not a transitional courtesy.
+ *
+ * Sub-paths are preserved, so `/manage/vault/requests` lands on
+ * `/admin/vault/requests` rather than on the Vault default tab. A redirect that
+ * drops the tab is a broken link with extra steps.
+ */
+export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]> = [
+  // Admin paths that were themselves renamed once the pages were named for
+  // what they hold: Maintenance became Gateway, Site became Branding.
+  ["/admin/maintenance", "/admin/gateway"],
+  ["/admin/site", "/admin/branding"],
+  // Settings tabs.
+  ["/settings/development-testing", "/admin/development-testing"],
+  ["/settings/appearance", "/admin/branding"],
+  ["/settings/providers", "/admin/providers"],
+  ["/settings/gateway", "/admin/gateway"],
+  ["/settings/images", "/admin/images"],
+  ["/settings/models", "/admin/models"],
+  ["/settings/search", "/admin/search"],
+  ["/settings/voice", "/admin/voice"],
+  ["/settings/vault", "/admin/vault"],
+  ["/settings/fold", "/admin/fold"],
+  ["/settings/site", "/admin/branding"],
+  ["/settings", "/admin/branding"],
+  // Pages that lived under Manage > System or Manage > Advanced.
+  ["/manage/messaging", "/admin/channels"],
+  ["/manage/endpoints", "/admin/endpoints"],
+  ["/manage/webhooks", "/admin/webhooks"],
+  ["/manage/observe", "/admin/observe"],
+  ["/manage/engram", "/admin/engram"],
+  ["/manage/system", "/admin/resources"],
+  ["/manage/alerts", "/admin/alerts"],
+  ["/manage/vault", "/admin/vault"],
+  ["/manage/fold", "/admin/fold"],
+  // Top-level pages that moved.
+  ["/debug/logs", "/admin/logs"],
+  ["/backups", "/admin/backups"],
+  ["/devices", "/admin/devices"],
+  ["/skills", "/admin/skills"],
+  ["/usage", "/admin/usage"],
+  ["/voice", "/admin/voice-harness"],
+];
+
+/**
+ * The Admin path a legacy path maps to, or null when the path did not move.
+ * Matches on a whole path segment, so `/manage/memories` never matches the
+ * `/manage/me`-shaped prefix of another entry.
+ */
+export function adminRouteForLegacyPath(pathname: string): string | null {
+  for (const [from, to] of LEGACY_ROUTE_MAP) {
+    if (pathname === from) return to;
+    if (pathname.startsWith(from + "/")) return to + pathname.slice(from.length);
+  }
+  return null;
+}

@@ -50,7 +50,6 @@ export default function AllAgentsInstructions() {
 
   return (
     <PageShell
-      maxWidth="full"
       fullBleedHeader
       stickyHeader={<AgentsTopTabs active="all-agents" />}
       pageHeader={

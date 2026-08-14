@@ -3,8 +3,10 @@
 // ---------------------------------------------------------------------------
 
 import { useLocation } from "react-router-dom";
+import { MessageSquare } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSiteAssist } from "./SiteAssistContext";
+import { isAdminPath } from "@/lib/admin-routes";
 
 /** Only the dedicated chat surfaces hide the assist button: the homepage
  *  (the main chat) and resumed-session routes. Everything else shows it --
@@ -23,6 +25,23 @@ export default function SiteAssistButton() {
   if (isMobile || isOpen) return null;
   if (hasInlineChat(location.pathname)) return null;
   if (activeDefinition.hidden) return null;
+
+  // In Admin the panel reopens from a tab on the right border rather than the
+  // floating launcher, matching the preview pane's edge affordance. The panel
+  // auto-opens on arrival; this tab is how you get it back after closing it.
+  const isAdmin = isAdminPath(location.pathname);
+  if (isAdmin) {
+    return (
+      <button
+        onClick={open}
+        title={`Easy Support: ${activeDefinition.title}`}
+        aria-label="Open Easy Support"
+        className="fixed right-0 bottom-24 z-40 hidden h-14 w-6 items-center justify-center rounded-l-lg border border-r-0 border-[hsl(var(--brand-icon))] bg-card text-[hsl(var(--brand-icon))] shadow-md transition-colors hover:bg-[hsl(var(--brand-icon))]/10 md:flex"
+      >
+        <MessageSquare className="h-4 w-4" strokeWidth={2.5} />
+      </button>
+    );
+  }
 
   // A surface with real coverage (anything beyond the generic fallback)
   // advertises itself with the rotating brand glow.

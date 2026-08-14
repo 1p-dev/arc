@@ -25,7 +25,7 @@ The platform runs on 30+ providers. The ones most commonly used:
 | **xAI** | Token | Grok family |
 | **Custom OpenAI-compatible** | API key + base URL | For self-hosted or niche endpoints |
 
-The operator connects providers through **Settings → Providers**. Freshness filtering hides superseded / old models so the picker only shows models the operator is likely to actually run today.
+The operator connects providers through **Admin → Providers**. Freshness filtering hides superseded / old models so the picker only shows models the operator is likely to actually run today.
 
 ## Authentication methods
 
@@ -44,7 +44,7 @@ Three scopes for switching models, lowest wins:
 
 1. **Session** — in chat, type `/model provider/model-id`. Takes effect immediately for the current conversation.
 2. **Agent** — Settings → Agent detail → model. Every new session for that agent uses this model.
-3. **Global default** — Settings → Models. The fallback for agents with no override.
+3. **Global default** — Admin → Models. The fallback for agents with no override.
 
 The **Model picker** in the chat composer is the fastest way to browse. Search by name, filter by provider, pick a model, done. A cookie toggle enables Google Vertex entries for operators who use enterprise Gemini.
 
@@ -54,7 +54,7 @@ For models that emit reasoning content (thinking blocks, `<think>` tags), the pl
 
 ## Credential testing
 
-The **Passthrough** agent is a bare LLM relay — no system prompt, no tools. Settings → Providers uses it to send a minimal probe to each connected provider and confirm credentials work. This lets the operator verify a provider without committing an agent to it.
+The **Passthrough** agent is a bare LLM relay — no system prompt, no tools. Admin → Providers uses it to send a minimal probe to each connected provider and confirm credentials work. This lets the operator verify a provider without committing an agent to it.
 
 ## Onboarding
 

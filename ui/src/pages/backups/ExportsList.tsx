@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Copy, Download, FileArchive, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Card } from "@/components/ui/card";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import {
   useBackupApi,
@@ -385,7 +384,7 @@ function ExportRow({ rec, onChange }: { rec: ExportRecord; onChange: () => void 
 
   return (
     <RowActionsContextMenu items={rowActions}>
-    <Card className="rounded-lg border-border shadow-sm p-4">
+    <div className="space-y-4">
       <div className="flex items-center gap-3">
         <button onClick={() => setExpanded((e) => !e)} className="p-1 text-muted-foreground hover:text-foreground">
           {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
@@ -437,7 +436,7 @@ function ExportRow({ rec, onChange }: { rec: ExportRecord; onChange: () => void 
           ))}
         </div>
       )}
-    </Card>
+    </div>
     </RowActionsContextMenu>
   );
 }

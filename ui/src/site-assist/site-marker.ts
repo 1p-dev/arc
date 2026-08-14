@@ -5,7 +5,7 @@
 // Each message sent from the assist panel ends with a hidden HTML comment
 // (the same convention used by the legacy clientId marker):
 //
-//   <!-- site-context: {"path":"/settings/models","surface":"settings-models",
+//   <!-- site-context: {"path":"/admin/models","surface":"settings-models",
 //        "title":"Model routing","coverage":"partial","markers":["Settings › Models"]} -->
 //
 // In-message rather than extraSystemPrompt, deliberately:

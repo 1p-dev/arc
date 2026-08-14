@@ -89,7 +89,7 @@ describe("API key exposure warning", () => {
     expect(screen.getByRole("alertdialog", { name: "Possible API key in this message" })).toBeInTheDocument();
     expect(screen.getByText("Ask your agent for the key.")).toBeInTheDocument();
     expect(screen.getByText("Add it directly to Vault.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open Vault" })).toHaveAttribute("href", "/manage/vault");
+    expect(screen.getByRole("link", { name: "Open Vault" })).toHaveAttribute("href", "/admin/vault");
     expect(document.body).not.toHaveTextContent(prefixedKey());
 
     fireEvent.click(screen.getByRole("button", { name: "Review message" }));

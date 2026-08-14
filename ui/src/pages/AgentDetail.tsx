@@ -110,7 +110,7 @@ export default function AgentDetail() {
 
   if (agentsError && !agentsState) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div
           role="status"
           className="flex items-center justify-center gap-2 py-12 text-sm text-destructive"
@@ -124,7 +124,7 @@ export default function AgentDetail() {
 
   if (agentsLoading || !agentsState) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div
           role="status"
           className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"
@@ -138,7 +138,7 @@ export default function AgentDetail() {
 
   if (!agentId || !agent) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <section className="mx-auto flex max-w-md flex-col items-center gap-3 py-16 text-center">
           <AlertTriangle aria-hidden="true" className="h-8 w-8 text-muted-foreground/50" />
           <div className="space-y-1">

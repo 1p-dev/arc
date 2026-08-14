@@ -58,6 +58,7 @@ const IMAGES_ASSIST_DEF = defineAssist({
     "the default here is the operator's pick.",
   skills: ["ui-images"],
   panel: {
+    autoOpen: true,
     title: "Image Models",
     placeholder: "Ask about image models…",
     greeting: "I can generate an image, or help you pick which model draws them by default.",

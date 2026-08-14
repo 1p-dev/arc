@@ -12,7 +12,7 @@ import {
 // Sessions page (/debug/sessions)
 //
 // Thin page shell over the shared raw-sessions viewer. The same
-// SessionList / SessionDetailView power the "Sessions" tab on /manage/observe,
+// SessionList / SessionDetailView power the "Sessions" tab on /admin/observe,
 // so the two surfaces can't drift. See components/sessions/raw-sessions.tsx.
 // ---------------------------------------------------------------------------
 
@@ -20,7 +20,7 @@ export default function DebugSessions() {
   const [selected, setSelected] = useState<SessionSummary | null>(null);
 
   return (
-    <PageShell maxWidth="full" padding={selected ? "p-0" : "p-3 sm:p-6"} className="flex flex-col">
+    <PageShell padding={selected ? "p-0" : "p-3 sm:p-6"} className="flex flex-col">
       <div className={`${selected ? "" : "space-y-4 sm:space-y-6"} flex-1 min-h-0 flex flex-col`}>
         {!selected && (
           <PageHeader

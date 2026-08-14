@@ -1,0 +1,267 @@
+import {
+  Activity,
+  Archive,
+  BarChart3,
+  Bell,
+  Bot,
+  Brain,
+  Briefcase,
+  Bug,
+  Clock,
+  Contact,
+  Cpu,
+  FileKey2,
+  FileText,
+  FlaskConical,
+  FolderOpen,
+  Globe,
+  HardDrive,
+  Home,
+  Image as ImageIcon,
+  KeyRound,
+  Layers,
+  LayoutDashboard,
+  LayoutGrid,
+  MessageCircle,
+  MessageSquare,
+  Mic,
+  MonitorSmartphone,
+  MoonStar,
+  Network,
+  Phone,
+  Plug,
+  PlugZap,
+  Search,
+  Server,
+  ShieldCheck,
+  Sparkles,
+  Webhook,
+  Workflow,
+  Wrench,
+  Zap,
+} from "lucide-react";
+import { PROJECT_ROUTE } from "@/lib/project-routes";
+
+/**
+ * Both sidebars are the same two-level shape: a list of top-level rows, where a
+ * row is either a leaf or a group holding leaves. Nothing nests deeper. The old
+ * sidebar's third level (Manage > System > *) is gone -- everything that lived
+ * under System or Advanced now lives in the Admin menu.
+ *
+ * A group with `to` is a link AND a section (Automations): clicking the row
+ * navigates, and a chevron zone on its right toggles the section. A group
+ * without `to` is a pure toggle (Manage, and every Admin group).
+ */
+export type NavGate = "projects" | "advanced" | "development";
+
+export interface NavNode {
+  /** Stable identity for accordion state and the `data-sidebar-navigation-*` hooks. */
+  key: string;
+  label: string;
+  icon: typeof MessageSquare;
+  to?: string;
+  children?: NavNode[];
+  gate?: NavGate;
+  /** One line on what the page is for. Feeds Admin search, not the menu row. */
+  description?: string;
+  /** Named live count rendered as a pill; resolved by the sidebar, not here. */
+  badge?: "activeFlowRuns";
+  /** Desktop-only rows. The mobile drawer drops these (the bottom bar has them). */
+  hideInDrawer?: boolean;
+}
+
+export interface NavGates {
+  projects: boolean;
+  advanced: boolean;
+  development: boolean;
+}
+
+export const MAIN_NAV: NavNode[] = [
+  { key: "new-chat", to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true },
+  { key: "dashboard", to: "/dashboard", label: "Dashboard", icon: Home, hideInDrawer: true },
+  {
+    key: "automations",
+    to: "/automations",
+    label: "Automations",
+    icon: Zap,
+    badge: "activeFlowRuns",
+    children: [
+      { key: "automations-active", to: "/automations", label: "Active", icon: Activity },
+      { key: "flows", to: "/manage/flows", label: "Flows", icon: Workflow },
+      { key: "jobs", to: "/jobs", label: "Jobs", icon: Briefcase },
+      { key: "cron", to: "/cron", label: "Scheduled", icon: Clock },
+    ],
+  },
+  {
+    key: "manage",
+    label: "Manage",
+    icon: LayoutGrid,
+    children: [
+      { key: "agents", to: "/agents", label: "Agents", icon: MessageCircle },
+      { key: "active-agents", to: "/manage/active-agents/by-project", label: "Active agents", icon: Bot },
+      { key: "project", to: PROJECT_ROUTE, label: "Project", icon: FolderOpen, gate: "projects" },
+      { key: "memories", to: "/manage/memories", label: "Memories", icon: Brain },
+      { key: "workspaces", to: "/workspaces", label: "Workspaces", icon: HardDrive },
+      { key: "contacts", to: "/manage/contacts", label: "Contacts", icon: Contact },
+    ],
+  },
+];
+
+export const ADMIN_NAV: NavNode[] = [
+  { key: "admin-overview", to: "/admin", label: "Overview", description: "Instance name, gateway state and version, and every Admin page", icon: LayoutDashboard },
+  {
+    key: "admin-instance",
+    label: "Instance",
+    icon: Server,
+    children: [
+      { key: "admin-maintenance", to: "/admin/gateway", label: "Gateway", icon: Wrench, description: "Connection details, session key and language, live status, Advanced and Development toggles, flush caches, restart, and component versions" },
+      { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this instance looks: its name, logo and accent colour, the theme, and your workspace name" },
+      { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Export and import projects or selected resources as portable zip archives", icon: Archive },
+      { key: "admin-resources", to: "/admin/resources", label: "Resources", description: "Live machine health: memory, CPU, disk, pressure, browser processes and top processes", icon: Cpu },
+      { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", icon: BarChart3 },
+    ],
+  },
+  {
+    key: "admin-models",
+    label: "Models",
+    icon: Layers,
+    children: [
+      { key: "admin-providers", to: "/admin/providers", label: "Providers", description: "Connected AI services, signed-in accounts and provider order", icon: Plug },
+      { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot },
+      { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "The model used for image generation, separate from the agent chain", icon: ImageIcon },
+      { key: "admin-voice", to: "/admin/voice", label: "Voice", description: "Voice health and per-agent voice defaults", icon: Mic },
+      { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "OpenAI-compatible endpoint and operator-managed API keys for external apps", icon: KeyRound },
+    ],
+  },
+  {
+    key: "admin-connections",
+    label: "Connections",
+    icon: PlugZap,
+    children: [
+      { key: "admin-channels", to: "/admin/channels", label: "Communications", description: "Messaging and email connections: connect, disconnect, test and inspect status", icon: MessageCircle },
+      { key: "admin-webhooks", to: "/admin/webhooks", label: "Webhooks", description: "Inbound webhook endpoints that trigger flows and agents", icon: Webhook },
+      { key: "admin-alerts", to: "/admin/alerts", label: "Alerts", description: "Operator alert rules: how and where the platform reaches you", icon: Bell },
+    ],
+  },
+  {
+    key: "admin-security",
+    label: "Security",
+    icon: ShieldCheck,
+    children: [
+      { key: "admin-vault", to: "/admin/vault", label: "Vault", description: "Encrypted API keys, private keys, passwords, bundles and secure notes", icon: FileKey2 },
+      { key: "admin-devices", to: "/admin/devices", label: "Devices", description: "Paired devices: pair a new one or revoke access", icon: MonitorSmartphone },
+    ],
+  },
+  {
+    key: "admin-memory",
+    label: "Memory",
+    icon: Brain,
+    children: [
+      { key: "admin-skills", to: "/admin/skills", label: "Skills", description: "The catalogue of skills agents can use: browse, search, enable, install", icon: Sparkles },
+      { key: "admin-engram", to: "/admin/engram", label: "Engram", description: "Memory Space sleep queue, run history, scheduling, health checks and recovery", icon: MoonStar },
+      { key: "admin-fold", to: "/admin/fold", label: "Fold", description: "Search indexing across accessible Fold items: health, contents, usage and controls", icon: Network },
+      { key: "admin-search", to: "/admin/search", label: "Search Index", description: "Session and full-text index diagnostics, and reindex controls", icon: Search, gate: "advanced" },
+    ],
+  },
+  {
+    key: "admin-developer",
+    label: "Developer",
+    icon: FlaskConical,
+    children: [
+      { key: "admin-logs", to: "/admin/logs", label: "System Logs", description: "Live-tailing platform log viewer with filters and time ranges", icon: FileText, gate: "advanced" },
+      { key: "admin-observe", to: "/admin/observe", label: "Observe", description: "Read-only LLM trace viewer: prompts, tools loaded and token counts per turn", icon: Activity, gate: "development" },
+      {
+        key: "admin-development-testing",
+        to: "/admin/development-testing",
+        label: "Development Testing",
+        description: "Internal test surfaces, including disk-health simulation",
+        icon: Bug,
+        gate: "development",
+      },
+      { key: "admin-voice-harness", to: "/admin/voice-harness", label: "Voice Harness", description: "Standalone voice-chat page for voice-only interaction and diagnostics", icon: Phone, gate: "advanced" },
+    ],
+  },
+];
+
+function gateAllows(gate: NavGate | undefined, gates: NavGates): boolean {
+  if (!gate) return true;
+  return gates[gate];
+}
+
+/**
+ * Drop gated-off nodes, then drop any group left with no children. A group is
+ * never a destination in its own right, so an empty one is dead weight.
+ */
+export function filterNavTree(tree: readonly NavNode[], gates: NavGates): NavNode[] {
+  const visible: NavNode[] = [];
+  for (const node of tree) {
+    if (!gateAllows(node.gate, gates)) continue;
+    if (!node.children) {
+      visible.push(node);
+      continue;
+    }
+    const children = node.children.filter((child) => gateAllows(child.gate, gates));
+    if (children.length === 0) continue;
+    visible.push({ ...node, children });
+  }
+  return visible;
+}
+
+export function navTreeForPresentation(
+  tree: readonly NavNode[],
+  presentation: "desktop" | "drawer",
+): NavNode[] {
+  return presentation === "drawer"
+    ? tree.filter((node) => !node.hideInDrawer)
+    : [...tree];
+}
+
+export function navPathMatches(pathname: string, route: string): boolean {
+  return pathname === route || pathname.startsWith(route + "/");
+}
+
+/**
+ * Every route a node owns, itself and its children. Used to decide whether a
+ * group is the current section.
+ */
+function nodeRoutes(node: NavNode): string[] {
+  const routes = node.to ? [node.to] : [];
+  for (const child of node.children ?? []) routes.push(...nodeRoutes(child));
+  return routes;
+}
+
+/**
+ * The group the current route sits in, or null at top level. Drives the
+ * accordion so the sidebar always shows where you are.
+ */
+export function openGroupForPath(tree: readonly NavNode[], pathname: string): string | null {
+  const active = activeNavRoute(tree, pathname);
+  if (!active) return null;
+  for (const node of tree) {
+    if (!node.children) continue;
+    if (nodeRoutes(node).includes(active)) return node.key;
+  }
+  return null;
+}
+
+/**
+ * The one route in the tree that the current pathname is on: the LONGEST route
+ * that matches it.
+ *
+ * Longest wins because routes nest. `/admin` is a prefix of every Admin page,
+ * so a plain "does the path start with this route" test lights up Overview on
+ * every single page. Only the deepest match is where the operator actually is.
+ */
+export function activeNavRoute(tree: readonly NavNode[], pathname: string): string | null {
+  let best: string | null = null;
+  const visit = (nodes: readonly NavNode[]) => {
+    for (const node of nodes) {
+      if (node.to && navPathMatches(pathname, node.to)) {
+        if (best === null || node.to.length > best.length) best = node.to;
+      }
+      if (node.children) visit(node.children);
+    }
+  };
+  visit(tree);
+  return best;
+}

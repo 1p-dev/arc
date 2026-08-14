@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { useBackupApi } from "@/gateway/backupApi";
 import { CandidatePicker, ExportsList, Part, categoryOf, runCreateExport } from "./ExportsList";
@@ -35,7 +34,7 @@ export default function ContactsPanel() {
 
   return (
     <div className="space-y-6">
-      <Card className="rounded-lg border-border shadow-sm p-4 sm:p-6">
+      <div className="space-y-4">
         <h2 className="text-lg font-semibold mb-1">Export contact lists</h2>
         <p className="text-xs text-muted-foreground mb-4">
           Each list travels with all of its contacts and channel addresses. Provider authentication and
@@ -61,7 +60,7 @@ export default function ContactsPanel() {
           <Plus className="w-4 h-4" />
           {creating ? "Starting…" : "Create export"}
         </Button>
-      </Card>
+      </div>
       <ExportsList filter={(record) => categoryOf(record.selection) === "contacts"} />
     </div>
   );

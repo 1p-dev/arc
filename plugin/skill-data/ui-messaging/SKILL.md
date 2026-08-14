@@ -1,14 +1,14 @@
 ---
 name: ui-messaging
-description: "The Messaging page (/manage/messaging): every registered messaging and email connection, live status, secure assistant-led setup, refresh and disconnect controls. The config-channels skill covers shared setup; slack-connect, email-connect and channel-specific skills carry each connection's details."
-parent: ui-manage
+description: "The Messaging page (/admin/channels): every registered messaging and email connection, live status, secure assistant-led setup, refresh and disconnect controls. The config-channels skill covers shared setup; slack-connect, email-connect and channel-specific skills carry each connection's details."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "\U0001F4AC"
 disable-model-invocation: true
 ---
 
-# Messaging (/manage/messaging)
+# Messaging (/admin/channels)
 
 A card for every registered messaging or email connection the assistant can use, with live status, secure assistant-led setup, refresh and disconnect controls. The list comes from the installed channel catalogue, so extension channels appear without this skill needing a fixed list. Talk to the operator about "which apps your assistant is reachable on", not channels and accounts, unless they go technical.
 
@@ -24,11 +24,11 @@ Connecting finishes with a step only the operator can do in their browser or on 
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Voice settings -- `/settings/voice`
+- Voice settings -- `/admin/voice`
 - Contacts -- `/manage/contacts`
-- Alerts -- `/manage/alerts`
+- Alerts -- `/admin/alerts`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 

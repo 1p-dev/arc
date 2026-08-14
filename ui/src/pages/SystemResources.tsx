@@ -29,7 +29,7 @@ import {
 } from "@/monitors/system-resources";
 
 /**
- * /manage/system — the resource monitor page (#138 phase 1).
+ * /admin/resources — the resource monitor page (#138 phase 1).
  *
  * Live snapshot strip (via the shared SystemResourcesMonitor), history charts
  * over `system.resources.history`, pressure/boot annotations from
@@ -329,6 +329,7 @@ const SYSTEM_ASSIST_DEF = defineAssist({
     "recent automatic releases, and memory diagnosis without exposing browser paths or command text.",
   skills: ["ui-system"],
   panel: {
+    autoOpen: true,
     title: "Resources",
     placeholder: "Ask about your machine's load…",
   },
@@ -553,7 +554,7 @@ export default function SystemResources() {
 
   if (connected && features && !capable) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="space-y-6">
           <PageHeader
             icon={Cpu}
@@ -580,7 +581,7 @@ export default function SystemResources() {
   // sample…" forever — a misleading loading state for a real configuration.
   if (connected && capable && data && !data.available) {
     return (
-      <PageShell maxWidth="full">
+      <PageShell>
         <div className="space-y-6">
           <PageHeader
             icon={Cpu}
@@ -605,7 +606,7 @@ export default function SystemResources() {
   // ---- happy path ----------------------------------------------------------
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div className="space-y-6">
         <PageHeader
           icon={Cpu}
@@ -652,7 +653,7 @@ export default function SystemResources() {
                   ? `${Math.round(snapshot.memory.fraction * 100)}% of limit`
                   : "no limit"
               }
-              href="/manage/system#memory"
+              href="/admin/resources#memory"
             />
             <Metric
               label="CPU"
@@ -660,7 +661,7 @@ export default function SystemResources() {
               sub={
                 snapshot.cpu.cpuLimit !== null ? `of ${snapshot.cpu.cpuLimit} cores` : undefined
               }
-              href="/manage/system#cpu"
+              href="/admin/resources#cpu"
             />
             <Metric
               label="Commands"

@@ -1,14 +1,14 @@
 ---
 name: ui-backups
-description: "The Backups page (/backups), a project-aware Export / Import workbench for moving coherent project bundles or selected resources between instances as zip archives. Covers project scope, Memory Spaces, scheduled tasks, contacts, global skills, merge-by-default import planning and the audit log. Informational: there is no agent tool for it; the assistant explains what travels and how import behaves, while the operator drives it."
-parent: ui-assistant
+description: "The Backups page (/admin/backups), a project-aware Export / Import workbench for moving coherent project bundles or selected resources between instances as zip archives. Covers project scope, Memory Spaces, scheduled tasks, contacts, global skills, merge-by-default import planning and the audit log. Informational: there is no agent tool for it; the assistant explains what travels and how import behaves, while the operator drives it."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "\U0001F4E6"
 disable-model-invocation: true
 ---
 
-# Backups -- Export / Import (/backups)
+# Backups -- Export / Import (/admin/backups)
 
 Where the operator moves a coherent project, selected project resources or global skills in and out of the instance as zip archives. Project-linked tabs default to the project selected in the global header, but the operator can choose another project or All projects without changing the global selection. Talk about "exporting and importing your project and its resources", not snapshots, graphs or manifests.
 
@@ -47,7 +47,7 @@ Informational: there is no tool to export or import for the operator. The work i
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Agents](/agents)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - Agents -- `/agents`
-- Skills -- `/skills`
+- Skills -- `/admin/skills`
 - Workspaces -- `/workspaces`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

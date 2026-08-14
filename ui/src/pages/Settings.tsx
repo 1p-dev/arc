@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams, useParams, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import { Loader2, Sun, Moon, Monitor, Code, RotateCw, DatabaseZap } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
-import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import PageHeader from "@/components/PageHeader";
+import { Bug, Globe, Image as ImageIcon, Mic, Plug, Wrench } from "lucide-react";
 import { BrandingSettingsForm } from "@/components/branding/BrandingSettingsForm";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
 import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, type SessionIndexStats, type SessionIndexReindexResult } from "@/gateway/jobsApi";
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
-import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/ProvidersSection";
 import { ModelsMovedShortcut } from "@/components/settings/ModelsSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
 import { ImagesSection } from "@/components/settings/ImagesSection";
@@ -22,13 +22,18 @@ import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
 import { DevelopmentTestingSection } from "@/components/settings/DevelopmentTestingSection";
 import {
-  findSettingsTab,
-  isSettingsTabVisible,
-  SETTINGS_TABS,
   settingsTabLabel,
-  settingsTabSlug,
   type SettingsTab,
 } from "@/components/settings/settings-tabs";
+import {
+  Metric,
+  RunMetric,
+  SectionHeader,
+  SessionsByAgent,
+  StatusPill,
+  describeRun,
+  formatDateTime,
+} from "@/components/settings/section-parts";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import type { GatewayConfig } from "@/gateway/types";
@@ -45,30 +50,26 @@ const UI_VERSION = (() => {
   return `${mo}.${dd}.${hh}${mm}`;
 })();
 
-// "Appearance" lives inside the Site tab now (bottom section); /settings/appearance
-// deep links fall back to Site.
-const settingsTabs = SETTINGS_TABS;
-
 // Page-level site-assist definition. autoOpen brings the panel up in its
 // greeter state when the operator lands anywhere in Settings (no session, no
 // chat runtime until they engage). Tab-level definitions (e.g. the Models
 // sub-tabs in RoutingSection) override this one while their tab is active.
 const SETTINGS_ASSIST = defineAssist({
-  id: "settings",
-  title: "Settings",
+  id: "admin",
+  title: "Admin",
   coverage: {
     level: "info",
     notes:
       "The Models tab has dedicated coverage; other tabs rely on general platform knowledge and tools.",
   },
   summary:
-    "Settings: gateway and platform configuration in tabs (Site, Gateway, Providers, Models, Voice, " +
-    "Search and Development Testing). The on-screen markers name the active tab. Most settings " +
-    "map to gateway config or dedicated tools.",
+    "Admin: instance configuration as pages under /admin (Site, Maintenance, Providers, Agent " +
+    "Models, Image Models, Voice, Search Index and Development Testing). The on-screen markers name " +
+    "the active page. Most settings map to gateway config or dedicated tools.",
   panel: {
     autoOpen: true,
-    intro: "Easy can help you with settings, just ask here.",
-    placeholder: "Ask about settings…",
+    intro: "Easy can help you with admin, just ask here.",
+    placeholder: "Ask about admin…",
   },
 });
 
@@ -77,8 +78,8 @@ const SETTINGS_ASSIST = defineAssist({
 // components. Each overrides SETTINGS_ASSIST while its tab is active; the Site
 // def keeps the auto-open greeter because Site is the default landing tab.
 const SITE_ASSIST_DEF = defineAssist({
-  id: "settings-site",
-  title: "Site",
+  id: "admin-site",
+  title: "Branding",
   coverage: {
     level: "partial",
     notes:
@@ -86,15 +87,15 @@ const SITE_ASSIST_DEF = defineAssist({
       "and Restart Gateway are operator actions, and the version display is read-only.",
   },
   summary:
-    "Settings → Site: instance branding (name, logo, accent colour), the workspace user name, the " +
+    "Admin → Branding: instance branding (name, logo, accent colour), the workspace user name, the " +
     "Advanced and Development toggles, a Flush Caches button (clears model/provider caches, no " +
     "restart), a light Restart Gateway, and read-only component versions.",
   skills: ["ui-site"],
   panel: {
     autoOpen: true,
-    intro: "Easy can help you with settings, just ask here.",
-    placeholder: "Ask about settings…",
-    title: "Site",
+    intro: "Easy can help you with admin, just ask here.",
+    placeholder: "Ask about admin…",
+    title: "Branding",
   },
   prompts: [
     {
@@ -115,32 +116,10 @@ const SITE_ASSIST_DEF = defineAssist({
   ],
 });
 
-const SEARCH_ASSIST_DEF = defineAssist({
-  id: "settings-search",
-  title: "Search",
-  coverage: {
-    level: "info",
-    notes:
-      "Reindex is an operator button; no write actions are wired here. To actually search, use the " +
-      "context_search tool rather than this page.",
-  },
-  summary:
-    "Settings → Search: diagnostics for the local full-text index that powers context_search over " +
-    "chats, sessions, workspace files and documents -- index health, recent indexing runs, " +
-    "document-type counts, and Full Reindex (plus a session-index reindex). Behind the Advanced flag.",
-  context:
-    "This tab is read-only diagnostics. The index it describes is what the context_search tool " +
-    "queries, so answer the operator's find/search questions by running context_search, not by " +
-    "reading this page. Full Reindex rebuilds the index and is a heavy, operator-triggered action.",
-  panel: {
-    title: "Search",
-    placeholder: "Ask about search or the index…",
-  },
-});
 
 // Tabs hidden from the visible tab bar by default. The full `settingsTabs`
 // list is still used for URL → tab resolution so saved deep links like
-// `/settings/search` still resolve their content; we just don't render the
+// `/admin/search` still resolve their content; we just don't render the
 // chip in the bar by default.
 //
 // Search exposes power-user diagnostics and is revealed by the Advanced flag
@@ -183,7 +162,65 @@ function useGatewayRestart() {
   return { restarting, restart };
 }
 
-export default function Settings() {
+/**
+ * The title block for each Admin page this surface renders. Same shape as every
+ * other page: tabs (where a page has them) at the top, then title and
+ * description, then the body.
+ */
+const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; description: string }> = {
+  Site: {
+    icon: Globe,
+    title: "Branding",
+    description: "How this instance looks: its name, logo and accent colour, the theme, and the name you go by in the workspace.",
+  },
+  Maintenance: {
+    icon: Wrench,
+    title: "Gateway",
+    description: "The running gateway: connection details, live status, the Advanced and Development toggles, cache flush, restart, and component versions.",
+  },
+  Providers: {
+    icon: Plug,
+    title: "Providers",
+    description: "Connect AI providers and manage their accounts. Keys are stored in the encrypted vault; account order decides which is tried first.",
+  },
+  Models: {
+    icon: Plug,
+    title: "Agent Models",
+    description: "Model routing for agents.",
+  },
+  Images: {
+    icon: ImageIcon,
+    title: "Image Models",
+    description: "The model used for image generation, separate from the agent model chain.",
+  },
+  Voice: {
+    icon: Mic,
+    title: "Voice",
+    description: "Voice health and the default voice assignments. A specific agent's voice lives on that agent's page.",
+  },
+  Search: {
+    icon: Globe,
+    title: "Search Index",
+    description: "Index diagnostics.",
+  },
+  "Development Testing": {
+    icon: Bug,
+    title: "Development Testing",
+    description: "Internal test surfaces, including disk-health simulation for exercising the low-disk safeguard.",
+  },
+};
+
+/** A stable assist id per page, derived from its tab key. */
+function settingsTabSlugFor(tab: SettingsTab): string {
+  return tab.toLowerCase().replace(/\s+/g, "-");
+}
+
+export interface SettingsSurfaceProps {
+  /** Which Admin page to render. Supplied by the route, not by a tab bar. */
+  tab: SettingsTab;
+}
+
+export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
   // Development mode reveals Gateway, Development Testing and the Development
   // sidebar items. Persisted in a cookie via DevelopmentModeContext; toggled
   // in Settings → Site. Search uses the separate Advanced flag.
@@ -196,64 +233,32 @@ export default function Settings() {
   const agents = useAgentList();
   const { restarting, restart } = useGatewayRestart();
   const [form, setForm] = useState<GatewayConfig>(loadConfig);
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const wildcard = useParams()["*"] ?? "";
-  const urlTab = wildcard.split("/").filter(Boolean)[0] ?? searchParams.get("tab") ?? null;
-  const [activeTab, setActiveTabState] = useState<SettingsTab>(() => {
-    const match = findSettingsTab(urlTab);
-    if (
-      match &&
-      isSettingsTabVisible(match, {
-        advancedMode: devMode,
-        developmentMode,
-        developmentEnabled: DEVELOPMENT_ENABLED,
-      })
-    ) {
-      return match;
-    }
-    return "Site";
-  });
-  const setActiveTab = useCallback((tab: SettingsTab) => {
-    setActiveTabState(tab);
-    if (tab === "Site") navigate("/settings", { replace: true });
-    else navigate(`/settings/${settingsTabSlug(tab)}`, { replace: true });
-  }, [navigate]);
-  const isTabVisible = useCallback(
-    (tab: SettingsTab) =>
-      isSettingsTabVisible(tab, {
-        advancedMode: devMode,
-        developmentMode,
-        developmentEnabled: DEVELOPMENT_ENABLED,
-      }),
-    [devMode, developmentMode],
-  );
   // Site assist: register the page definition (auto-opens the greeter panel).
   useAssistDefinition(SETTINGS_ASSIST, "page");
-  // ...and the active tab's own definition for the tabs this file renders
-  // inline (Site/Search). Tab precedence overrides the page def; the
-  // other tabs register their definitions from their section components.
-  useAssistDefinition(
-    activeTab === "Site"
-      ? SITE_ASSIST_DEF
-      : activeTab === "Search"
-        ? SEARCH_ASSIST_DEF
-        : null,
-    "tab",
+  // ...and a tab-level definition for the page in view, so the panel heads
+  // itself with the page's own name. Without one, a page whose body has no
+  // definition of its own (Gateway) fell back to the page def and the panel
+  // read "Admin Chat" whatever you were looking at. Site keeps its richer
+  // hand-written definition; the rest are built from the page header, which is
+  // already the single source for each page's title and description.
+  const tabAssist = useMemo(
+    () => (activeTab === "Site" ? SITE_ASSIST_DEF : defineAssist({
+      id: `admin-${settingsTabSlugFor(activeTab)}`,
+      title: PAGE_HEADERS[activeTab].title,
+      coverage: {
+        level: "info",
+        notes: "General platform knowledge and tools; this page has no dedicated coverage.",
+      },
+      summary: `Admin → ${PAGE_HEADERS[activeTab].title}: ${PAGE_HEADERS[activeTab].description}`,
+      panel: {
+        autoOpen: true,
+        title: PAGE_HEADERS[activeTab].title,
+        placeholder: "Ask about admin…",
+      },
+    })),
+    [activeTab],
   );
-  // Follow URL changes made by in-page links (e.g. the Providers panel's
-  // "Models have moved here" shortcut) -- the initial useState read only
-  // covers the first mount.
-  useEffect(() => {
-    if (!urlTab) return;
-    const match = findSettingsTab(urlTab);
-    if (!match) return;
-    if (!isTabVisible(match)) {
-      setActiveTab("Site");
-      return;
-    }
-    setActiveTabState((current) => (current === match ? current : match));
-  }, [isTabVisible, setActiveTab, urlTab]);
+  useAssistDefinition(tabAssist, "tab");
   const [searchStatus, setSearchStatus] = useState<SearchIndexerStatus | null>(null);
   const [searchStatusLoading, setSearchStatusLoading] = useState(false);
   const [reindexing, setReindexing] = useState(false);
@@ -366,29 +371,23 @@ export default function Settings() {
   const latestRun = searchStatus?.runs?.latest;
   const documentsByType = Object.entries(searchStatus?.documents?.byType ?? {});
   const recentRuns = searchStatus?.runs?.recent ?? [];
-  const stickyHeader = (
-    <ResponsiveTabHeader>
-      {settingsTabs.filter(isTabVisible).map((tab) => {
-        const isActive = activeTab === tab;
-        return (
-          <ResponsiveTab
-            key={tab}
-            active={isActive}
-            onClick={() => setActiveTab(tab)}
-          >
-            {settingsTabLabel(tab)}
-          </ResponsiveTab>
-        );
-      })}
-    </ResponsiveTabHeader>
-  );
+  const header = PAGE_HEADERS[activeTab];
 
   return (
-    <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
+    <PageShell
+      pageHeader={(
+        <PageHeader
+          icon={header.icon}
+          title={header.title}
+          description={header.description}
+          actions={activeTab === "Providers" ? <ProvidersHeaderActions /> : undefined}
+        />
+      )}
+    >
       {/* data-assist-surface: the site-assist fallback marker -- the panel
           scans visible markers at send time so the agent knows which tab the
           operator is on even when the tab has no assist definition. */}
-      <div className="space-y-6" data-assist-surface={`Settings › ${settingsTabLabel(activeTab)}`}>
+      <div className="space-y-6" data-assist-surface={`Admin › ${settingsTabLabel(activeTab)}`}>
         {activeTab === "Site" ? (
           <>
             <SiteSection
@@ -400,12 +399,13 @@ export default function Settings() {
               voiceVersion={componentVersions.voice}
               searchVersion={componentVersions.search}
             />
+            <div className="border-t border-border" />
             <AppearanceSection />
           </>
         ) : null}
 
-        {activeTab === "Gateway" ? (
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+        {activeTab === "Maintenance" ? (
+            <div className="space-y-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground mb-0.5">Connection</h2>
                 <p className="text-xs text-muted-foreground">Current instance connection and session settings.</p>
@@ -450,24 +450,21 @@ export default function Settings() {
                 agentCount={agents.length}
               />
 
-              <div className="flex items-center gap-3 pt-1">
-                <button
-                  disabled={restarting}
-                  onClick={() => {
-                    if (!window.confirm("Restart the gateway? The UI will briefly disconnect.")) return;
-                    // No reload -- the restart drops the socket and the
-                    // ConnectionManager rides out the reconnect with its overlay,
-                    // keeping app state intact (a reload here caused a white flash).
-                    restart();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-border hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                  title="Restart gateway"
-                >
-                  <RotateCw className={`w-3.5 h-3.5 ${restarting ? "animate-spin" : ""}`} />
-                  {restarting ? "Restarting…" : "Restart Gateway"}
-                </button>
-              </div>
             </div>
+        ) : null}
+
+        {activeTab === "Maintenance" ? <div className="border-t border-border" /> : null}
+
+        {activeTab === "Maintenance" ? (
+          <AdvancedControls
+            uiVersion={UI_VERSION}
+            gatewayVersion={componentVersions.gateway ?? serverInfo?.version}
+            buildCommit={pluginBuild && pluginBuild.commit !== "unknown" ? pluginBuild.commit : undefined}
+            buildTime={pluginBuild?.builtAt}
+            foldVersion={componentVersions.fold}
+            voiceVersion={componentVersions.voice}
+            searchVersion={componentVersions.search}
+          />
         ) : null}
 
         {activeTab === "Providers" ? (
@@ -494,235 +491,11 @@ export default function Settings() {
 
         {activeTab === "Images" ? <ImagesSection /> : null}
 
-        {activeTab === "Development Testing" && isTabVisible(activeTab) ? (
+        {activeTab === "Development Testing" ? (
           <DevelopmentTestingSection />
         ) : null}
 
 
-        {activeTab === "Search" ? (
-          <div className="space-y-6">
-
-            {/* Session Index */}
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-              <SectionHeader
-                title="Session Index"
-                description="Cache that powers the sidebar's chat list. Kept current automatically as you chat. Rebuild only if the sidebar drifts (missing or stale rows): it refreshes counts and previews but never changes your chat titles."
-                status={
-                  sessionIndexLoading
-                    ? { tone: "unknown", label: "Loading…" }
-                    : sessionIndexStats
-                      ? { tone: "ok", label: `${sessionIndexStats.total} sessions` }
-                      : { tone: "unknown", label: "Unknown" }
-                }
-              />
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <RunMetric label="Total" value={sessionIndexStats?.total ?? 0} />
-                <RunMetric label="Active" value={sessionIndexStats?.active ?? 0} />
-                <RunMetric label="Pinned" value={sessionIndexStats?.pinned ?? 0} />
-                <RunMetric label="Deleted" value={sessionIndexStats?.deleted ?? 0} />
-              </div>
-
-              {(sessionIndexStats?.totalTokens ?? 0) > 0 && (
-                <div className="grid grid-cols-3 gap-3">
-                  <RunMetric label="Input Tokens" value={sessionIndexStats?.totalInputTokens ?? 0} />
-                  <RunMetric label="Output Tokens" value={sessionIndexStats?.totalOutputTokens ?? 0} />
-                  <RunMetric label="Total Tokens" value={sessionIndexStats?.totalTokens ?? 0} />
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Metric label="Oldest Session" value={formatDateTime(sessionIndexStats?.oldestAt ?? undefined)} tone="muted" />
-                <Metric label="Latest Activity" value={formatDateTime(sessionIndexStats?.newestAt ?? undefined)} tone="muted" />
-              </div>
-
-              {sessionIndexStats && Object.keys(sessionIndexStats.byAgent).length > 0 && (
-                <SessionsByAgent byAgent={sessionIndexStats.byAgent} />
-              )}
-
-              <div className="flex items-center gap-3 pt-1">
-                <button
-                  onClick={() => void loadSessionIndexStats()}
-                  disabled={sessionIndexLoading}
-                  className="px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50 flex items-center gap-2"
-                >
-                  {sessionIndexLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Refresh
-                </button>
-                <button
-                  onClick={() => void handleSessionReindex()}
-                  disabled={sessionReindexing}
-                  className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
-                >
-                  {sessionReindexing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Rebuild Sidebar Cache
-                </button>
-              </div>
-
-              {sessionReindexResult && (
-                <div className={`rounded-lg border px-3 py-2 text-sm ${sessionReindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
-                  {sessionReindexResult.ok
-                    ? `Rebuilt ${sessionReindexResult.processed ?? 0} sidebar rows (${sessionReindexResult.created ?? 0} new, ${sessionReindexResult.updated ?? 0} refreshed).`
-                    : `Rebuild failed: ${sessionReindexResult.error ?? "unknown error"}`}
-                </div>
-              )}
-            </div>
-
-            {/* Search Indexer */}
-            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-              <SectionHeader
-                title="Search Index"
-                description={
-                  <>
-                    Check whether the search indexer is reachable and trigger a full resync if the index needs rebuilding.
-                    {searchStatus?.version && <span className="ml-2 font-mono">v{searchStatus.version}</span>}
-                  </>
-                }
-                status={
-                  searchStatusLoading
-                    ? { tone: "unknown", label: "Checking…" }
-                    : !searchStatus
-                      ? { tone: "unknown", label: "Unknown" }
-                      : !searchStatus.configured
-                        ? { tone: "warn", label: "Not configured" }
-                        : searchStatus.ok
-                          ? { tone: "ok", label: "Healthy" }
-                          : { tone: "bad", label: "Unavailable" }
-                }
-              />
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <Metric label="Configured" value={searchStatus ? (searchStatus.configured ? "Yes" : "No") : "Unknown"} />
-                <Metric label="Indexed Documents" value={searchStatus?.documents?.total ?? 0} />
-                <Metric label="Meili Documents" value={searchStatus?.documents?.meiliNumberOfDocuments ?? 0} />
-                <Metric label="Successful Runs" value={searchStatus?.runs?.successful ?? 0} />
-                <Metric label="Failed Runs" value={searchStatus?.runs?.failed ?? 0} tone={(searchStatus?.runs?.failed ?? 0) > 0 ? "danger" : "default"} />
-                {searchStatus?.watchers ? (
-                  <Metric label="File Watchers" value={`${searchStatus.watchers.watcherCount} roots, ${searchStatus.watchers.workspaceCount} workspaces`} />
-                ) : null}
-                <Metric label="Index Name" value={searchStatus?.indexName || "Unknown"} tone="mono" />
-                <Metric label="Last Indexed" value={formatDateTime(searchStatus?.documents?.lastIndexedAt)} tone="muted" />
-                <Metric label="Last Finished Run" value={formatDateTime(searchStatus?.runs?.lastFinishedAt)} tone="muted" />
-                <Metric
-                  label="Indexer URL"
-                  value={searchStatus?.url || "Not configured in plugin runtime"}
-                  tone={searchStatus?.url ? "mono" : "muted"}
-                  fullWidth
-                />
-              </div>
-
-              {latestRun ? (
-                <div className="space-y-2">
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Latest Run</div>
-                  <div className="rounded-xl border border-border bg-muted/30 p-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusPill
-                        tone={latestRun.status === "done" ? "ok" : latestRun.status === "failed" ? "bad" : "unknown"}
-                        label={latestRun.status === "done" ? "Completed" : latestRun.status === "failed" ? "Failed" : latestRun.status ?? "Run"}
-                      />
-                      <span className="text-sm font-medium text-foreground">{describeRun(latestRun)}</span>
-                    </div>
-                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      <RunMetric label="Processed" value={latestRun.processedCount ?? 0} />
-                      <RunMetric label="Updated" value={latestRun.upsertedCount ?? 0} />
-                      <RunMetric label="Deleted" value={latestRun.deletedCount ?? 0} />
-                      <RunMetric label="Errors" value={latestRun.errorCount ?? 0} />
-                    </div>
-                    <div className="mt-3 text-xs text-muted-foreground">
-                      {`${formatDateTime(latestRun.startedAt)} → ${formatDateTime(latestRun.finishedAt)}`}
-                    </div>
-                    {latestRun.errorText ? (
-                      <div className="mt-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                        {latestRun.errorText}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-
-              {documentsByType.length > 0 ? (
-                <div className="space-y-2">
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Documents By Type</div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                    {documentsByType.map(([type, count]) => (
-                      <div key={type} className="rounded-lg border border-border bg-card px-3 py-2">
-                        <div className="text-xs text-muted-foreground truncate">{type}</div>
-                        <div className="text-sm font-medium text-foreground">{count}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {searchStatus?.error ? (
-                <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive break-all">
-                  <span className="font-semibold">Last error: </span>{searchStatus.error}
-                </div>
-              ) : null}
-
-              <div className="flex items-center gap-3 pt-1">
-                <button
-                  onClick={() => void loadSearchStatus()}
-                  disabled={searchStatusLoading}
-                  className="px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50 flex items-center gap-2"
-                >
-                  {searchStatusLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Refresh Status
-                </button>
-
-                <button
-                  onClick={() => void handleFullReindex()}
-                  disabled={reindexing || !searchStatus?.configured}
-                  className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
-                >
-                  {reindexing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Full Resync
-                </button>
-              </div>
-
-              {reindexResult ? (
-                <div className={`rounded-lg border px-3 py-2 text-sm ${reindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
-                  {describeFullReindexResult(reindexResult)}
-                </div>
-              ) : null}
-
-              {recentRuns.length > 0 ? (
-                <div className="space-y-2">
-                  <div>
-                    <h3 className="text-sm font-medium text-foreground">Recent Runs</h3>
-                    <p className="text-xs text-muted-foreground">The latest 20 indexing runs are kept automatically.</p>
-                  </div>
-                  <div className="space-y-2">
-                    {recentRuns.map((run) => (
-                      <div key={run.id ?? `${run.startedAt}-${run.status}`} className="rounded-xl border border-border bg-card/60 px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${run.status === "done" ? "bg-success/15 text-success" : run.status === "failed" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
-                            {run.status === "done" ? "Completed" : run.status === "failed" ? "Failed" : run.status ?? "Run"}
-                          </span>
-                          <span className="text-sm font-medium text-foreground">{describeRun(run)}</span>
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                          <span>{`Processed ${run.processedCount ?? 0}`}</span>
-                          <span>{`Updated ${run.upsertedCount ?? 0}`}</span>
-                          <span>{`Deleted ${run.deletedCount ?? 0}`}</span>
-                          <span>{`Errors ${run.errorCount ?? 0}`}</span>
-                        </div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          {`${formatDateTime(run.startedAt)} -> ${formatDateTime(run.finishedAt)}`}
-                        </div>
-                        {run.errorText ? (
-                          <div className="mt-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                            {run.errorText}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
 
       </div>
     </PageShell>
@@ -739,7 +512,12 @@ type SiteSectionProps = {
   searchVersion?: string;
 };
 
-function SiteSection({
+/**
+ * The Advanced controls: the Advanced and Development toggles, Flush Caches and
+ * the single Restart Gateway in the app. Lives on Maintenance rather than Site
+ * -- Site is what the instance looks like, Maintenance is what you do to it.
+ */
+function AdvancedControls({
   uiVersion,
   gatewayVersion,
   buildCommit,
@@ -748,14 +526,12 @@ function SiteSection({
   voiceVersion,
   searchVersion,
 }: SiteSectionProps) {
-  const { settings, update } = useSiteSettings();
   const { devMode, setDevMode } = useDevMode();
   const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
   const gateway = useGateway();
   const { restarting, restart } = useGatewayRestart();
   const [showRestartModal, setShowRestartModal] = useState(false);
   const [flushState, setFlushState] = useState<"idle" | "flushing" | "done">("idle");
-  const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
 
   const versionRows: Array<{ label: string; version?: string | null }> = [
     { label: "Gateway", version: gatewayVersion },
@@ -766,35 +542,38 @@ function SiteSection({
   ];
 
   return (
-    <div className="space-y-6">
-
-    {/* Branding */}
-    <div className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-4 sm:space-y-5">
-      <BrandingSettingsForm />
-    </div>
-
-    <div className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-3 sm:space-y-4">
-      <div>
-        <h2 className="text-base font-semibold text-foreground mb-0.5">User</h2>
-        <p className="text-xs text-muted-foreground">Your personal name inside this workspace.</p>
-      </div>
-
-      <div className="flex max-w-[360px] flex-col gap-1.5">
-        <input
-          className={inputCls}
-          autoComplete="off"
-          placeholder="User"
-          value={settings.userName}
-          onChange={(e) => {
-            void update({ userName: e.target.value }).catch((error) => {
-              console.error("[site-settings] failed to save user name", error);
-            });
-          }}
+    <>
+    {devMode && (
+      <div className="space-y-5">
+        <SectionHeader
+          title="System Versions"
+          description={
+            <>
+              Component versions for the running instance.
+              {buildCommit && (
+                <span className="ml-1 font-mono">
+                  Build {buildCommit}{buildTime ? ` (${formatDateTime(buildTime)})` : ""}
+                </span>
+              )}
+            </>
+          }
         />
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {versionRows.map(({ label, version }) => (
+            <Metric
+              key={label}
+              label={label}
+              value={version ? `v${version}` : <span className="text-muted-foreground italic font-sans text-xs">Not available</span>}
+              tone={version ? "mono" : "muted"}
+            />
+          ))}
+        </div>
       </div>
-    </div>
+    )}
 
-    <div className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-3 sm:space-y-5">
+    <div className="border-t border-border" />
+
+    <div className="space-y-3 sm:space-y-5">
       <div>
         <h2 className="text-base font-semibold text-foreground mb-0.5">Advanced</h2>
         <p className="text-xs text-muted-foreground">Advanced options, proceed with caution.</p>
@@ -858,35 +637,6 @@ function SiteSection({
         </button>
       </div>
     </div>
-
-    {devMode && (
-      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-        <SectionHeader
-          title="System Versions"
-          description={
-            <>
-              Component versions for the running instance.
-              {buildCommit && (
-                <span className="ml-1 font-mono">
-                  Build {buildCommit}{buildTime ? ` (${formatDateTime(buildTime)})` : ""}
-                </span>
-              )}
-            </>
-          }
-        />
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          {versionRows.map(({ label, version }) => (
-            <Metric
-              key={label}
-              label={label}
-              value={version ? `v${version}` : <span className="text-muted-foreground italic font-sans text-xs">Not available</span>}
-              tone={version ? "mono" : "muted"}
-            />
-          ))}
-        </div>
-      </div>
-    )}
-
     {showRestartModal && (
       <div
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
@@ -937,6 +687,69 @@ function SiteSection({
         </div>
       </div>
     )}
+    </>
+  );
+}
+
+function SiteSection({
+  uiVersion,
+  gatewayVersion,
+  buildCommit,
+  buildTime,
+  foldVersion,
+  voiceVersion,
+  searchVersion,
+}: SiteSectionProps) {
+  const { settings, update } = useSiteSettings();
+  const { devMode, setDevMode } = useDevMode();
+  const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
+  const gateway = useGateway();
+  const { restarting, restart } = useGatewayRestart();
+  const [showRestartModal, setShowRestartModal] = useState(false);
+  const [flushState, setFlushState] = useState<"idle" | "flushing" | "done">("idle");
+  const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
+
+  const versionRows: Array<{ label: string; version?: string | null }> = [
+    { label: "Gateway", version: gatewayVersion },
+    { label: "UI", version: uiVersion },
+    { label: "Fold", version: foldVersion },
+    { label: "Voice", version: voiceVersion },
+    { label: "Search", version: searchVersion },
+  ];
+
+  return (
+    <div className="space-y-6">
+
+    {/* Branding */}
+    <div className="space-y-4 sm:space-y-5">
+      <BrandingSettingsForm />
+    </div>
+
+    <div className="border-t border-border" />
+
+    <div className="space-y-3 sm:space-y-4">
+      <div>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">User</h2>
+        <p className="text-xs text-muted-foreground">Your personal name inside this workspace.</p>
+      </div>
+
+      <div className="flex max-w-[360px] flex-col gap-1.5">
+        <input
+          className={inputCls}
+          autoComplete="off"
+          placeholder="User"
+          value={settings.userName}
+          onChange={(e) => {
+            void update({ userName: e.target.value }).catch((error) => {
+              console.error("[site-settings] failed to save user name", error);
+            });
+          }}
+        />
+      </div>
+    </div>
+
+
+
     </div>
   );
 }
@@ -993,151 +806,6 @@ function AppearanceSection() {
           })}
         </div>
       </div>
-    </div>
-  );
-}
-
-function formatDateTime(value?: string): string {
-  if (!value) return "Unknown";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString();
-}
-
-function describeRun(run: {
-  runType?: string;
-  source?: string;
-}): string {
-  const typeLabels: Record<string, string> = {
-    full: "Full resync",
-    scope: "Scope reindex",
-    replace: "Replace",
-    incremental: "Incremental",
-  };
-  const runType = typeLabels[run.runType ?? ""] ?? run.runType ?? "Run";
-  const source = run.source && run.source !== "all" ? ` \u2022 ${run.source}` : "";
-  return `${runType}${source}`;
-}
-
-function RunMetric({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-lg border border-border bg-card px-3 py-2">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className="text-sm font-medium text-foreground">{value}</div>
-    </div>
-  );
-}
-
-type MetricTone = "default" | "muted" | "danger" | "mono";
-
-function Metric({
-  label,
-  value,
-  tone = "default",
-  fullWidth = false,
-  className = "",
-}: {
-  label: string;
-  value: React.ReactNode;
-  tone?: MetricTone;
-  fullWidth?: boolean;
-  className?: string;
-}) {
-  const valueTone =
-    tone === "danger"
-      ? "text-destructive"
-      : tone === "muted"
-        ? "text-muted-foreground"
-        : "text-foreground";
-  const mono = tone === "mono" ? "font-mono" : "";
-  return (
-    <div className={`rounded-lg border border-border bg-card px-3 py-2.5 ${fullWidth ? "sm:col-span-full" : ""} ${className}`}>
-      <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className={`text-sm font-medium mt-0.5 break-all ${valueTone} ${mono}`}>{value}</div>
-    </div>
-  );
-}
-
-type StatusTone = "ok" | "warn" | "bad" | "unknown";
-
-function StatusPill({ tone, label }: { tone: StatusTone; label: string }) {
-  const styles: Record<StatusTone, { dot: string; bg: string; text: string }> = {
-    ok: { dot: "bg-[hsl(var(--status-running))]", bg: "bg-[hsl(var(--status-running)/0.10)]", text: "text-[hsl(var(--status-running))]" },
-    warn: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-amber-600" },
-    bad: { dot: "bg-destructive", bg: "bg-destructive/10", text: "text-destructive" },
-    unknown: { dot: "bg-muted-foreground", bg: "bg-muted", text: "text-muted-foreground" },
-  };
-  const s = styles[tone];
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${s.bg} ${s.text}`}>
-      <span className={`inline-block w-1.5 h-1.5 rounded-full ${s.dot}`} />
-      {label}
-    </span>
-  );
-}
-
-function SessionsByAgent({ byAgent }: { byAgent: Record<string, number> }) {
-  const entries = Object.entries(byAgent).sort((a, b) => b[1] - a[1]);
-  const [expanded, setExpanded] = useState(false);
-  const collapsedLimit = 6;
-  const visible = expanded ? entries : entries.slice(0, collapsedLimit);
-  const max = entries[0]?.[1] ?? 1;
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Sessions By Agent
-        </div>
-        {entries.length > collapsedLimit && (
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            {expanded ? "Show less" : `Show all ${entries.length}`}
-          </button>
-        )}
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-        {visible.map(([agent, count]) => {
-          const pct = Math.max(4, Math.round((count / max) * 100));
-          return (
-            <div key={agent} className="relative rounded-md border border-border bg-card overflow-hidden">
-              <div
-                className="absolute inset-y-0 left-0 bg-[hsl(var(--brand-icon)/0.10)]"
-                style={{ width: `${pct}%` }}
-                aria-hidden
-              />
-              <div className="relative flex items-center justify-between gap-2 px-2.5 py-1.5">
-                <span className="text-xs font-medium text-foreground truncate">{agent}</span>
-                <span className="text-xs font-mono tabular-nums text-muted-foreground shrink-0">{count}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function SectionHeader({
-  title,
-  description,
-  status,
-}: {
-  title: string;
-  description?: React.ReactNode;
-  status?: { tone: StatusTone; label: string };
-}) {
-  return (
-    <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <h2 className="text-base font-semibold text-foreground mb-0.5">{title}</h2>
-        {description && (
-          <p className="text-xs text-muted-foreground">{description}</p>
-        )}
-      </div>
-      {status && <div className="shrink-0 pt-0.5"><StatusPill tone={status.tone} label={status.label} /></div>}
     </div>
   );
 }

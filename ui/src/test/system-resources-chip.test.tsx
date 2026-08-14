@@ -223,19 +223,19 @@ describe("SystemResourcesChip", () => {
 
     expect(getByRole("link", { name: /Memory 724\.8 MB \/ 1\.86 GB/ })).toHaveAttribute(
       "href",
-      "/manage/system#memory",
+      "/admin/resources#memory",
     );
     expect(getByRole("link", { name: /CPU 12%/ })).toHaveAttribute(
       "href",
-      "/manage/system#cpu",
+      "/admin/resources#cpu",
     );
     expect(getByRole("link", { name: /Disk 42% used/ })).toHaveAttribute(
       "href",
-      "/manage/system#disk",
+      "/admin/resources#disk",
     );
     expect(getByRole("link", { name: /Managed browsers 3 tabs · 6 processes/ })).toHaveAttribute(
       "href",
-      "/manage/system#browser-processes",
+      "/admin/resources#browser-processes",
     );
     expect(getByRole("link", { name: /Commands 2 active/ })).toHaveAttribute(
       "href",
@@ -255,7 +255,7 @@ describe("SystemResourcesChip", () => {
     );
     expect(getByRole("link", { name: /Top processes chrome 51 171\.7 MB/ })).toHaveAttribute(
       "href",
-      "/manage/system#top-processes",
+      "/admin/resources#top-processes",
     );
 
     fireEvent.click(getByRole("link", { name: /Jobs 3 active/ }));
@@ -268,7 +268,7 @@ describe("SystemResourcesChip", () => {
     fireEvent.click(resourceButton);
     fireEvent.click(getByRole("link", { name: /Managed browsers 3 tabs · 6 processes/ }));
     expect(getByLabelText("Current route").textContent).toBe(
-      "/manage/system#browser-processes",
+      "/admin/resources#browser-processes",
     );
 
     await waitFor(() => {

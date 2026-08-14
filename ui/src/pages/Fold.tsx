@@ -79,6 +79,7 @@ const FOLD_ASSIST_DEF = defineAssist({
     "Fold keeps memories and workspace knowledge searchable. This page shows every search index Easy can access, its health, indexing progress and recent token usage. Pausing stops background indexing while search remains available.",
   skills: ["ui-fold"],
   panel: {
+    autoOpen: true,
     title: "Fold",
     placeholder: "Ask about search indexing…",
     greeting: "I can check your search indexes, explain token usage, or pause indexing.",
@@ -640,7 +641,7 @@ export default function Fold() {
   const foldConnected = gatewayStatus === "connected";
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div className="space-y-6" data-assist-surface="Fold search indexing">
         <PageHeader
           icon={Brain}

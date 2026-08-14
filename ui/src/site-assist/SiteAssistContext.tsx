@@ -27,7 +27,9 @@ import {
   GENERIC_ASSIST_DEFINITION,
   type SiteAssistDefinition,
 } from "./schema";
+import { useLocation } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { isAdminPath } from "@/lib/admin-routes";
 
 export type AssistSurface = "page" | "tab" | "modal";
 export type ResolvedPresentation = "push" | "squeeze" | "overlay";
@@ -159,6 +161,8 @@ interface PendingPrompt {
 }
 
 interface SiteAssistContextValue {
+  /** Reported by <SiteAssistRouteSync>; see the routePathname state. */
+  setRoutePathname: (pathname: string) => void;
   isOpen: boolean;
   open: () => void;
   close: () => void;
@@ -254,6 +258,12 @@ function resolveActive(entries: RegistryEntry[]): SiteAssistDefinition {
 export function SiteAssistProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<RegistryEntry[]>([]);
   const [isOpen, setIsOpen] = useState(false);
+  // The current route, reported by <SiteAssistRouteSync> from inside the
+  // router. This provider is mounted ABOVE <BrowserRouter> (plenty of things
+  // between the two consume assist context), so it cannot call useLocation
+  // itself. The initial value covers the first render, before the sync child
+  // has mounted.
+  const [routePathname, setRoutePathname] = useState(() => window.location.pathname);
   const [panelMode, setPanelMode] = useState<AssistPanelMode>("chat");
   const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt | null>(null);
   // Mirror of pendingPrompt for synchronous one-shot consumption -- reading
@@ -340,9 +350,38 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
     else open();
   }, [open, close]);
 
+  // Entering Admin opens the panel; leaving Admin closes it. Driven by the
+  // route TRANSITION, not by which definitions happen to be mounted, so it is
+  // the same on every Admin page including the ones with no definition of their
+  // own. Moving between Admin pages is not a transition, so a panel the
+  // operator closed stays closed until they leave and come back.
+  const wasAdminRef = useRef(isAdminPath(routePathname));
+  useEffect(() => {
+    const nowAdmin = isAdminPath(routePathname);
+    if (nowAdmin === wasAdminRef.current) return;
+    wasAdminRef.current = nowAdmin;
+    if (isMobile) return;
+    if (nowAdmin) {
+      autoOpenSuppressedRef.current = false;
+      autoOpenedRef.current = true;
+      setPanelMode(sessionKeyRef.current ? "chat" : "greeter");
+      setIsOpen(true);
+      return;
+    }
+    autoOpenedRef.current = false;
+    setIsOpen(false);
+  }, [isMobile, routePathname]);
+
   useEffect(() => {
     if (isMobile) return; // assist disabled on mobile -- never auto-open
     if (!autoOpenDefinition) {
+      // Admin is one auto-open AREA, not a set of independent auto-open pages.
+      // Without this, the panel closes on any Admin page that has no assist
+      // definition (System Logs, Voice Harness) and blinks on any page that
+      // swaps between two definitions (Vault's list vs item), because
+      // `autoOpenDefinition` is briefly null between them. Closing also resizes
+      // the shell, so the blink came with a page jump.
+      if (isAdminPath(routePathname)) return;
       autoOpenSuppressedRef.current = false;
       // An auto-opened panel follows its surface: leaving the area closes it,
       // whether it landed on the greeter or resumed a chat. A panel the
@@ -363,7 +402,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
     autoOpenedRef.current = true;
     setPanelMode(sessionKeyRef.current ? "chat" : "greeter");
     setIsOpen(true);
-  }, [autoOpenDefinition, isMobile]);
+  }, [autoOpenDefinition, isMobile, routePathname]);
 
   const activeDefinitionRef = useRef(activeDefinition);
   activeDefinitionRef.current = activeDefinition;
@@ -449,6 +488,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<SiteAssistContextValue>(
     () => ({
+      setRoutePathname,
       isOpen,
       open,
       close,
@@ -473,6 +513,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       register,
     }),
     [
+      setRoutePathname,
       isOpen,
       open,
       close,
@@ -536,4 +577,22 @@ export function useAssistDefinitions(
     [defs, activeId],
   );
   useAssistDefinition(active, surface);
+}
+
+/**
+ * Feeds the current route into SiteAssistProvider.
+ *
+ * The provider is mounted above <BrowserRouter> — several things between the
+ * two consume assist context — so it cannot call useLocation itself. Render
+ * this once inside the router instead of reaching for window.location in an
+ * effect, which is not reactive and only happens to be correct when a
+ * navigation is what triggered that effect.
+ */
+export function SiteAssistRouteSync() {
+  const { setRoutePathname } = useSiteAssist();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    setRoutePathname(pathname);
+  }, [pathname, setRoutePathname]);
+  return null;
 }

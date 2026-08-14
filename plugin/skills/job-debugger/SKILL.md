@@ -61,7 +61,7 @@ logs_query(evt: "resume-dispatched", since: "1d", limit: 50)      -- every coord
 logs_query(level: "warn", since: "1d", until: "12h")             -- warnings/errors from 24 to 12 hours ago
 ```
 
-The tool reads the same rolling EasyClaw JSONL log as `/debug/logs`, so the query behaves consistently on systemd and container deployments.
+The tool reads the same rolling EasyClaw JSONL log as `/admin/logs`, so the query behaves consistently on systemd and container deployments.
 
 ### worker_list / worker_status
 

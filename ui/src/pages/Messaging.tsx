@@ -166,6 +166,7 @@ const MESSAGING_ASSIST_DEF = defineAssist({
     "credential or sign-in step is the operator's.",
   skills: ["ui-messaging"],
   panel: {
+    autoOpen: true,
     title: "Messaging",
     placeholder: "Ask about your messaging channels…",
     greeting: "I can tell you which apps you're connected on and help you set up a new one.",
@@ -304,7 +305,7 @@ export default function Messaging() {
   }, [status, visibleChannels]);
 
   return (
-    <PageShell maxWidth="full" padding="p-6">
+    <PageShell padding="p-6">
       <div className="space-y-6">
         <PageHeader
           icon={MessageCircle}

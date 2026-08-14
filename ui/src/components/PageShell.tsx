@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect, useCallback, type CSSProperties, type ReactNode, type MutableRefObject } from "react";
+import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 
 interface PageShellProps {
   /** Page title block rendered immediately below the sticky submenu/controls. */
@@ -9,11 +10,9 @@ interface PageShellProps {
   className?: string;
   padding?: string;
   scrollRef?: MutableRefObject<HTMLDivElement | null>;
-  maxWidth?: "default" | "wide" | "full";
 }
 
 const BACKDROP_STYLE: CSSProperties = {
-  scrollbarGutter: "stable",
   backgroundImage:
     "radial-gradient(1200px 600px at 100% 0%, hsl(var(--brand-icon) / 0.08), transparent 60%), radial-gradient(900px 700px at 0% 100%, hsl(var(--brand-icon) / 0.05), transparent 55%)",
 };
@@ -26,9 +25,11 @@ export default function PageShell({
   className = "",
   padding = "p-6",
   scrollRef: externalScrollRef,
-  maxWidth = "default",
 }: PageShellProps) {
-  const widthClass = maxWidth === "full" ? "w-full" : maxWidth === "wide" ? "max-w-7xl mx-auto" : "max-w-5xl mx-auto";
+  // Pages run the full width of the content area. The page body owns any
+  // narrower measure it wants, so there is one shell behaviour rather than
+  // three that drift.
+  const widthClass = "w-full";
   const internalRef = useRef<HTMLDivElement>(null);
 
   const setRef = useCallback((el: HTMLDivElement | null) => {
@@ -49,10 +50,11 @@ export default function PageShell({
   }, [hasStickyHeader]);
 
   return (
+    <div className="relative h-full">
     <div
       ref={setRef}
       style={BACKDROP_STYLE}
-      className={`h-full overflow-auto bg-background ${className}`}
+      className={`h-full overflow-auto scrollbar-none bg-background ${className}`}
     >
       {stickyHeader && (
         <div
@@ -76,6 +78,8 @@ export default function PageShell({
       <div className={`${widthClass} ${padding}`}>
         {children}
       </div>
+    </div>
+    <OverlayScrollbar scrollRef={internalRef} />
     </div>
   );
 }

@@ -1,14 +1,14 @@
 ---
 name: ui-endpoints
-description: "The LLM Endpoints page (/manage/endpoints): the OpenAI-compatible base URL and raw paths for external apps, qualified Easy model names, copyable quickstarts, tenant API keys, one-time key display, expiry and revocation. Informational because key lifecycle is operator-only in the UI."
-parent: ui-manage
+description: "The LLM Endpoints page (/admin/endpoints): the OpenAI-compatible base URL and raw paths for external apps, qualified Easy model names, copyable quickstarts, tenant API keys, one-time key display, expiry and revocation. Informational because key lifecycle is operator-only in the UI."
+parent: ui-admin
 metadata:
   openclaw:
     emoji: "🔑"
 disable-model-invocation: true
 ---
 
-# LLM Endpoints (/manage/endpoints)
+# LLM Endpoints (/admin/endpoints)
 
 This early-access page gives external apps an OpenAI-compatible route to the raw models connected to the Easy instance. Calls receive model streams, not Easy agents, project context, tools, memory or sandboxed sessions.
 
@@ -27,9 +27,9 @@ If the page says the gateway does not support endpoints, the instance needs a ne
 
 ## Related places
 
-- Provider settings -- `/settings/providers`
-- Model defaults -- `/settings/models`
-- Model routing -- `/settings/models/routing`
+- Provider settings -- `/admin/providers`
+- Model defaults -- `/admin/models`
+- Model routing -- `/admin/models/routing`
 
 The `page.navigate` panel command can take the operator to these places when asked. The `web-ui-pages` skill is the authority for any route not listed here.
 

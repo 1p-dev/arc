@@ -140,6 +140,7 @@ const WEBHOOKS_ASSIST_DEF = defineAssist({
     "(one_shot / flow_trigger / consumer kinds). This page lists endpoints; wiring a webhook to a flow " +
     "is the substantive task, and it lives in that skill and the `flow-router` skill.",
   panel: {
+    autoOpen: true,
     title: "Webhooks",
     placeholder: "Ask about webhooks…",
   },
@@ -260,7 +261,7 @@ export default function Webhooks() {
   }, []);
 
   return (
-    <PageShell maxWidth="full" padding="p-0">
+    <PageShell padding="p-0">
       <div className="flex flex-col gap-6 p-4 md:p-6">
         <PageHeader
           icon={Webhook}

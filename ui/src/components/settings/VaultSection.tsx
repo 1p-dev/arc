@@ -51,7 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AccessRequestsPanel,
@@ -93,6 +93,7 @@ const VAULT_ASSIST_DEFS = [
       "the migration panel inventories older credentials and moves them only after review.",
     skills: ["ui-vault"],
     panel: {
+      autoOpen: true,
       title: "Vault items",
       placeholder: "Ask about credentials or secure notes…",
     },
@@ -625,7 +626,7 @@ function AuditPanel({ records }: { records: VaultAuditRecord[] }) {
                   <span>
                     {" · "}
                     <Link
-                      to={`/manage/vault/${encodeURIComponent(record.itemId)}`}
+                      to={`/admin/vault/${encodeURIComponent(record.itemId)}`}
                       className="text-brand-icon underline-offset-2 hover:underline"
                     >
                       Open item
@@ -647,9 +648,12 @@ function AuditPanel({ records }: { records: VaultAuditRecord[] }) {
 export function VaultSection({
   assistSurface = "tab",
   tab,
+  onPendingCount,
 }: {
   assistSurface?: AssistSurface;
   tab: "items" | "requests" | "activity";
+  /** Reports the pending-request count so the page can badge its Requests tab. */
+  onPendingCount?: (count: number) => void;
 }) {
   useAssistDefinitions(VAULT_ASSIST_DEFS, `manage-vault-${tab}`, assistSurface);
   const gateway = useGateway();
@@ -681,8 +685,14 @@ export function VaultSection({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const debouncedQuery = useDebouncedValue(query.trim());
   const highlightRequestId = searchParams.get("request");
-  const setTab = useTabNavigate("/manage/vault", "items");
+  const setTab = useTabNavigate("/admin/vault", "items");
+
   const access = useAccessRequests({ allProjects, highlightId: highlightRequestId });
+  // The page draws the tab strip, so it needs this count for the Requests badge.
+  const pendingCount = access.requests.length;
+  useEffect(() => {
+    onPendingCount?.(pendingCount);
+  }, [onPendingCount, pendingCount]);
 
   const deleteReferencesQuery = useQuery({
     queryKey: ["vault", "references", selectedProjectId, deleteTarget?.ref.id],
@@ -858,15 +868,7 @@ export function VaultSection({
       )}
       {loadError && <p className="text-xs text-destructive">{loadError}</p>}
 
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList variant="underline" aria-label="Vault sections">
-          <TabsTrigger value="items" variant="underline">Items</TabsTrigger>
-          <TabsTrigger value="requests" variant="underline">
-            Requests
-            <PendingBadge count={access.requests.length} />
-          </TabsTrigger>
-          <TabsTrigger value="activity" variant="underline">Activity</TabsTrigger>
-        </TabsList>
+      <Tabs value={tab}>
 
         <TabsContent value="items" className="space-y-5">
           {access.requests.length > 0 && (
@@ -982,7 +984,7 @@ export function VaultSection({
                     onChanged={refreshItemsAndOverview}
                     onEdit={() => setEditor({ mode: "edit", item })}
                     onRotate={() => setEditor({ mode: "rotate", item })}
-                    onDetails={() => navigate(`/manage/vault/${encodeURIComponent(item.ref.id)}`)}
+                    onDetails={() => navigate(`/admin/vault/${encodeURIComponent(item.ref.id)}`)}
                     onDelete={() => setDeleteTarget(item)}
                     onSearch={setQuery}
                   />

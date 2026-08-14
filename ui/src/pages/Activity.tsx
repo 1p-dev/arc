@@ -153,7 +153,7 @@ export default function ActivityPage() {
   }, [messages]);
 
   return (
-    <PageShell maxWidth="full">
+    <PageShell>
       <div className="space-y-6">
       <PageHeader
         icon={ActivityIcon}

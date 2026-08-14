@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Connect Slack
 
-Easy's standard Slack connection uses Socket Mode and a workspace app created from Easy's generated manifest. Use the guided Slack connection on [Messaging](/manage/messaging); do not ask the operator to paste tokens into chat or hand-build the app.
+Easy's standard Slack connection uses Socket Mode and a workspace app created from Easy's generated manifest. Use the guided Slack connection on [Messaging](/admin/channels); do not ask the operator to paste tokens into chat or hand-build the app.
 
 ## Link every Slack step
 

@@ -13,7 +13,16 @@ import {
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, ArrowDown, ArrowUp, BarChart3, Bell, Bot, Brain, Briefcase, Bug, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Contact, Cpu, FileKey2, FileText, FlaskConical, Folder, FolderInput, FolderOpen, GitFork, HardDrive, HelpCircle, Home, KeyRound, LayoutGrid, Loader2, LogOut, MessageCircle, MessageSquare, MonitorSmartphone, MoonStar, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Folder, FolderInput, GitFork, HelpCircle, Loader2, LogOut, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, Search, Settings, SquarePen, Trash2, Users, Wrench, X } from "lucide-react";
+import NavMenu from "@/components/nav/NavMenu";
+import {
+  MAIN_NAV,
+  filterNavTree,
+  navPathMatches,
+  navTreeForPresentation,
+  openGroupForPath,
+  type NavNode,
+} from "@/components/nav/nav-tree";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -3133,117 +3142,21 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   );
 }
 
-type NavGroup = NavItem & {
-  children?: NavItem[];
-  hideInDrawer?: boolean;
-};
+const OPEN_MENU_KEY = "aa:openMenu";
 
-const navItems: NavGroup[] = [
-  { to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true },
-  { to: "/dashboard", label: "Dashboard", icon: Home, hideInDrawer: true },
-  { to: "/agents", label: "Agents", icon: MessageCircle },
-  {
-    to: "/automations",
-    label: "Automations",
-    icon: Zap,
-    children: [
-      { to: "/automations", label: "Active", icon: Activity },
-      { to: "/manage/flows", label: "Flows", icon: Workflow },
-      { to: "/jobs", label: "Jobs", icon: Briefcase },
-      { to: "/cron", label: "Scheduled", icon: Clock },
-    ],
-  },
-];
-
+/** The nav rows this presentation shows. The drawer drops the rows the mobile bottom bar already carries. */
 // eslint-disable-next-line react-refresh/only-export-components
 export function sidebarNavItemsForPresentation(
   presentation: "desktop" | "drawer",
-): readonly NavGroup[] {
-  return presentation === "drawer"
-    ? navItems.filter((item) => !item.hideInDrawer)
-    : navItems;
+): readonly NavNode[] {
+  return navTreeForPresentation(MAIN_NAV, presentation);
 }
-
-const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as const;
-
-const manageNavItems: NavItem[] = [
-  { to: PROJECT_ROUTE, label: "Project", icon: FolderOpen },
-  { to: "/manage/memories", label: "Memories", icon: Brain },
-  { to: "/workspaces", label: "Workspaces", icon: HardDrive },
-  { to: "/manage/contacts", label: "Contacts", icon: Contact },
-];
-
-// System is a sub-section nested INSIDE Manage (above Advanced), gathering the
-// live-operations and platform surfaces: active agents, alerts, integrations,
-// skills, usage, and infrastructure.
-const systemNavItems: NavItem[] = [
-  { to: "/manage/active-agents/by-project", label: "Active agents", icon: Bot },
-  { to: "/manage/alerts", label: "Alerts", icon: Bell },
-  { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
-  { to: "/manage/messaging", label: "Communications", icon: PlugZap },
-  { to: "/manage/vault", label: "Vault", icon: FileKey2 },
-  { to: "/skills", label: "Skills", icon: Sparkles },
-  { to: "/usage", label: "Usage", icon: BarChart3 },
-  { to: "/manage/system", label: "Resources", icon: Cpu },
-  { to: "/manage/engram", label: "Engram", icon: MoonStar },
-  { to: "/activity", label: "Messages", icon: MessageSquare },
-  { to: "/devices", label: "Devices", icon: MonitorSmartphone },
-  { to: "/backups", label: "Backups", icon: Archive },
-];
-
-const devNavItems: NavItem[] = [
-  { to: "/debug/logs", label: "System Logs", icon: FileText },
-  { to: "/voice", label: "Voice", icon: Phone },
-];
-
-// Always-on items under the Advanced menu (not gated by dev-mode); the dev and
-// development arrays below append to it when their gates are on.
-const advancedNavItems: NavItem[] = [
-  { to: "/manage/fold", label: "Fold", icon: Brain },
-  { to: "/manage/endpoints", label: "LLM Endpoints", icon: KeyRound },
-];
-
-// Items shown under the Development menu (gated by VITE_ENABLE_DEVELOPMENT
-// at build time AND the per-user toggle in Settings > Site).
-const developmentNavItems: NavItem[] = [
-  { to: "/manage/observe", label: "Observe", icon: Activity },
-];
-
-interface SidebarMenuState {
-  openMenu: string | null;
-  systemSubOpen: boolean;
-  advancedSubOpen: boolean;
-}
-
-const sidebarPathMatches = (pathname: string, route: string) =>
-  pathname === route || pathname.startsWith(route + "/");
 
 /** Accordion state implied by the current route before any manual toggles. */
 // eslint-disable-next-line react-refresh/only-export-components
-export function sidebarMenuStateForPath(
-  pathname: string,
-  visibleAdvancedItems: readonly { to: string }[] = [
-    ...advancedNavItems,
-    ...devNavItems,
-    ...developmentNavItems,
-  ],
-): SidebarMenuState {
-  if (AUTOMATIONS_PATHS.some((route) => sidebarPathMatches(pathname, route))) {
-    return { openMenu: "/automations", systemSubOpen: false, advancedSubOpen: false };
-  }
-  if (visibleAdvancedItems.some((item) => sidebarPathMatches(pathname, item.to))) {
-    return { openMenu: "manage", systemSubOpen: false, advancedSubOpen: true };
-  }
-  if (systemNavItems.some((item) => sidebarPathMatches(pathname, item.to))) {
-    return { openMenu: "manage", systemSubOpen: true, advancedSubOpen: false };
-  }
-  if (manageNavItems.some((item) => sidebarPathMatches(pathname, item.to))) {
-    return { openMenu: "manage", systemSubOpen: false, advancedSubOpen: false };
-  }
-  return { openMenu: null, systemSubOpen: false, advancedSubOpen: false };
+export function sidebarMenuStateForPath(pathname: string): { openMenu: string | null } {
+  return { openMenu: openGroupForPath(MAIN_NAV, pathname) };
 }
-
-const OPEN_MENU_KEY = "aa:openMenu";
 function AccountMenuContent({
   side,
   align,
@@ -3262,7 +3175,7 @@ function AccountMenuContent({
     <DropdownMenuContent align={align} side={side} className="min-w-[220px]">
       <DropdownMenuItem onClick={onSettings}>
         <Settings className="w-4 h-4 mr-2" strokeWidth={2} />
-        Settings
+        Admin
       </DropdownMenuItem>
       <DropdownMenuItem
         onClick={() => {
@@ -3360,24 +3273,12 @@ export default function Sidebar({
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
-  const advancedItems = useMemo(() => [
-    ...advancedNavItems,
-    ...(devMode ? devNavItems : []),
-    ...(showDevelopmentMenu ? developmentNavItems : []),
-  ], [devMode, showDevelopmentMenu]);
-  const routeMenuState = sidebarMenuStateForPath(location.pathname, advancedItems);
+  const routeOpenMenu = sidebarMenuStateForPath(location.pathname).openMenu;
   // Accordion: only one top-level section is open at a time. The mobile
   // drawer ignores desktop persistence and starts from the active route.
   const [openMenu, setOpenMenu] = useState<string | null>(() => (
-    drawer ? routeMenuState.openMenu : localStorage.getItem(OPEN_MENU_KEY) || null
+    drawer ? routeOpenMenu : localStorage.getItem(OPEN_MENU_KEY) || null
   ));
-  // Advanced and System are sub-sections nested inside Manage.
-  const [advancedSubOpen, setAdvancedSubOpen] = useState(
-    drawer && routeMenuState.advancedSubOpen,
-  );
-  const [systemSubOpen, setSystemSubOpen] = useState(
-    drawer && routeMenuState.systemSubOpen,
-  );
   const { resetChat, selectedAgentId } = useSession();
   const { enabled: projectsEnabled } = useProject();
   // "New chat" composes for the scoped agent (set via the agent picker in the
@@ -3471,66 +3372,31 @@ export default function Sidebar({
     });
   }, [drawer]);
 
-  const handleManageClick = useCallback(() => {
-    if (collapsed) {
-      setMenuPulse((p) => p + 1);
-      setCollapsed(false);
-      setOpenMenu("manage");
-      if (!drawer) localStorage.setItem(OPEN_MENU_KEY, "manage");
-      return;
-    }
-    toggleMenu("manage");
-  }, [collapsed, drawer, setCollapsed, toggleMenu]);
-
-  const manageMenuOpen = openMenu === "manage";
-  const isManageItemActive = manageNavItems.some((item) => sidebarPathMatches(location.pathname, item.to));
-  const isSystemItemActive = systemNavItems.some((item) => sidebarPathMatches(location.pathname, item.to));
-  const isDevItemActive = advancedItems.some((item) => sidebarPathMatches(location.pathname, item.to));
-  const isAutomationsItemActive = AUTOMATIONS_PATHS.some(
-    (route) => sidebarPathMatches(location.pathname, route),
-  );
+  // In the collapsed rail a group row has nowhere to expand into, so it opens
+  // the sidebar and lands on that section instead of toggling in place.
+  const handleCollapsedGroupClick = useCallback((key: string) => {
+    setMenuPulse((p) => p + 1);
+    setCollapsed(false);
+    setOpenMenu(key);
+    if (!drawer) localStorage.setItem(OPEN_MENU_KEY, key);
+  }, [drawer, setCollapsed]);
 
   // The route's parent menu section follows navigation: landing anywhere
   // inside a section — from its own child rows, an in-page link, or a deep
-  // link — opens that section (and, for Advanced, the Manage section it
-  // nests in) so the sidebar always shows where you are. Only navigation
-  // re-runs this, so manually closing a section while sitting on one of its
-  // pages sticks until the next route change.
+  // link — opens that section so the sidebar always shows where you are. Only
+  // navigation re-runs this, so manually closing a section while sitting on one
+  // of its pages sticks until the next route change.
   useEffect(() => {
     if (drawer) {
-      setOpenMenu(routeMenuState.openMenu);
-      setAdvancedSubOpen(routeMenuState.advancedSubOpen);
-      setSystemSubOpen(routeMenuState.systemSubOpen);
+      setOpenMenu(routeOpenMenu);
       return;
     }
-    const open = (key: string) => {
-      setOpenMenu(key);
-      localStorage.setItem(OPEN_MENU_KEY, key);
-    };
-    if (isAutomationsItemActive) {
-      open("/automations");
-    } else if (isDevItemActive) {
-      open("manage");
-      setAdvancedSubOpen(true);
-    } else if (isSystemItemActive) {
-      open("manage");
-      setSystemSubOpen(true);
-    } else if (isManageItemActive) {
-      open("manage");
-    }
+    if (!routeOpenMenu) return;
+    setOpenMenu(routeOpenMenu);
+    localStorage.setItem(OPEN_MENU_KEY, routeOpenMenu);
     // location.pathname is a dep in its own right so moving BETWEEN two
     // children of the same section still re-asserts that section open.
-  }, [
-    drawer,
-    isAutomationsItemActive,
-    isDevItemActive,
-    isManageItemActive,
-    isSystemItemActive,
-    location.pathname,
-    routeMenuState.advancedSubOpen,
-    routeMenuState.openMenu,
-    routeMenuState.systemSubOpen,
-  ]);
+  }, [drawer, location.pathname, routeOpenMenu]);
 
   // "New chat" lights up only when the chat surface shows a BLANK chat; an
   // open session highlights its own row in the recent list instead.
@@ -3545,8 +3411,6 @@ export default function Sidebar({
   const collapseNavSections = useCallback(() => {
     setOpenMenu(null);
     if (!drawer) localStorage.removeItem(OPEN_MENU_KEY);
-    setAdvancedSubOpen(false);
-    setSystemSubOpen(false);
   }, [drawer]);
   // Nav-side collapse: the sections AND (via the pulse) the agent picker.
   const collapseMenus = useCallback(() => {
@@ -3678,6 +3542,55 @@ export default function Sidebar({
     }
   }, [finishSidebarReveal]);
 
+  // Expanded, "New chat" renders as the pinned row above the scroller instead
+  // of inside the nav, so it is dropped from the tree there.
+  const navTree = useMemo(
+    () => filterNavTree(visibleNavItems, {
+      projects: projectsEnabled,
+      advanced: devMode,
+      development: showDevelopmentMenu,
+    }).filter((node) => collapsed || node.to !== "/"),
+    [collapsed, devMode, projectsEnabled, showDevelopmentMenu, visibleNavItems],
+  );
+
+  const navBadgeCounts = useMemo(
+    () => ({ activeFlowRuns: activeFlowRunCount }),
+    [activeFlowRunCount],
+  );
+
+  const navLeafActive = useCallback(
+    (node: NavNode) => (node.to === "/" ? isNewChatActive : undefined),
+    [isNewChatActive],
+  );
+
+  const navDestination = useCallback(
+    (node: NavNode) => (node.to === "/" && scopedAgentId ? `/chat/${scopedAgentId}` : node.to),
+    [scopedAgentId],
+  );
+
+  const navLabelSuffix = useCallback(
+    (node: NavNode, active: boolean) => (node.to === "/" && scopedAgentName ? (
+      <span className={active ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}> – {scopedAgentName}</span>
+    ) : null),
+    [scopedAgentName],
+  );
+
+  const handleNavMenuClick = useCallback((
+    event: React.MouseEvent<HTMLAnchorElement>,
+    node: NavNode,
+    destination: string,
+  ) => {
+    handleSidebarRouteClick(event, destination, node.to === "/" ? "chat" : "page", () => {
+      if (node.to === "/") resetChat(scopedAgentId ?? undefined);
+      // Collapse only for a STANDALONE TOP-LEVEL item, so an open section does
+      // not linger after you navigate away from it. A row inside a section must
+      // not collapse it: the route effect immediately reopens the section it
+      // just closed, which reads as the row flickering shut and back open.
+      const topLevel = navTree.some((candidate) => candidate.key === node.key);
+      if (topLevel && !node.children) collapseMenus();
+    });
+  }, [collapseMenus, handleSidebarRouteClick, navTree, resetChat, scopedAgentId]);
+
   // The nav block. Rendered directly in the icon rail when collapsed;
   // when expanded it is passed into SidebarRecentChats as topContent so the
   // whole sidebar body (nav + agent scope + chats) shares one scroller.
@@ -3691,224 +3604,21 @@ export default function Sidebar({
             a sticky row can never escape its parent nav's box, which scrolls
             away entirely.) The collapsed icon rail doesn't scroll, so there
             it stays inline. */}
-        {visibleNavItems.filter((item) => collapsed || item.to !== "/").map((item) => {
-          const isActive = item.to === "/"
-            ? isNewChatActive
-            : item.to === "/automations"
-              ? isAutomationsItemActive
-              : location.pathname === item.to;
-          // A parent whose CHILD is the current page shows the light accent
-          // bar; the child row itself carries the primary selected colour.
-          // Only leaf items get the primary treatment directly.
-          const newChatClasses = isActive
-            ? item.children
-              ? "bg-sidebar-accent text-brand-icon"
-              : "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
-            : "text-sidebar-foreground hover:bg-sidebar-accent";
-          const iconColorClass = isActive && !item.children ? "text-sidebar-primary-foreground" : "text-brand-icon";
-          return (
-            <div key={item.to}>
-              <div className="relative">
-                <NavLink
-                  to={item.to}
-                  data-sidebar-navigation-row
-                  data-sidebar-navigation-current={isActive && !item.children ? "true" : undefined}
-                  data-sidebar-navigation-parent-key={item.children ? item.to : undefined}
-                  data-sidebar-navigation-parent-keys={item.children ? item.to : undefined}
-                  onClick={(e) => {
-                    const destination = item.to === "/" && scopedAgentId
-                      ? `/chat/${scopedAgentId}`
-                      : item.to;
-                    handleSidebarRouteClick(
-                      e,
-                      destination,
-                      item.to === "/" ? "chat" : "page",
-                      () => {
-                        if (item.to === "/") resetChat(scopedAgentId ?? undefined);
-                        // Standalone top-level item (no children): collapse any
-                        // open menu section so a sibling doesn't linger open.
-                        if (!item.children) collapseMenus();
-                      },
-                    );
-                  }}
-                  className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 rounded-l-full"} flex items-center text-sm font-normal ${newChatClasses}`}
-                  title={collapsed ? item.label : item.to === "/" && scopedAgentName ? `${item.label} – ${scopedAgentName}` : undefined}
-                >
-                  <item.icon className={`w-5 h-5 shrink-0 ${iconColorClass}`} strokeWidth={2} />
-                  {!collapsed && (
-                    <>
-                      <span className="flex-1 min-w-0 truncate">
-                        {item.label}
-                        {item.to === "/" && scopedAgentName && (
-                          <span className={isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}> – {scopedAgentName}</span>
-                        )}
-                      </span>
-                      {item.to === "/automations" && activeFlowRunCount > 0 && (
-                        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] text-[10px] font-semibold tabular-nums">
-                          {activeFlowRunCount}
-                        </span>
-                      )}
-                      {item.children && (
-                        <ChevronDown
-                          className={`w-4 h-4 opacity-60 transition-transform ${(openMenu === item.to) ? "" : "-rotate-90"}`}
-                        />
-                      )}
-                    </>
-                  )}
-                </NavLink>
-                {item.children && !collapsed && (
-                  <button
-                    type="button"
-                    aria-label={`${openMenu === item.to ? "Collapse" : "Expand"} ${item.label}`}
-                    aria-expanded={openMenu === item.to}
-                    className="absolute right-0 top-0 z-10 h-full w-1/4 cursor-pointer rounded-r-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleMenu(item.to); }}
-                  />
-                )}
-              </div>
-              {item.children && (openMenu === item.to) && !collapsed && item.children.map((child) => {
-                const childActive = location.pathname === child.to || location.pathname.startsWith(child.to + "/");
-                return (
-                  <NavLink
-                    key={child.to}
-                    to={child.to}
-                    data-sidebar-navigation-row
-                    data-sidebar-navigation-current={childActive ? "true" : undefined}
-                    data-sidebar-navigation-parent-keys={item.to}
-                    onClick={(event) => handleSidebarRouteClick(event, child.to, "page")}
-                    className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
-                      childActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
-                    }`}
-                  >
-                    <child.icon className={`w-4 h-4 shrink-0 ${childActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
-                    <span>{child.label}</span>
-                  </NavLink>
-                );
-              })}
-            </div>
-          );
-        })}
-        <button
-          type="button"
-          data-sidebar-navigation-row
-          data-sidebar-navigation-parent-key="manage"
-          aria-expanded={manageMenuOpen}
-          onClick={handleManageClick}
-          title={collapsed ? "Manage" : undefined}
-          className={`${collapsed ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 w-full rounded-l-full"} flex items-center text-sm font-normal ${
-            isManageItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
-          }`}
-        >
-          <LayoutGrid className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
-          {!collapsed && (
-            <>
-              <span className="flex-1 text-left">Manage</span>
-              <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${manageMenuOpen ? "rotate-90" : ""}`} />
-            </>
-          )}
-        </button>
-        {manageMenuOpen && !collapsed && (
-          <>
-            {manageNavItems.filter((item) => item.to !== PROJECT_ROUTE || projectsEnabled).map((item) => {
-              const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  data-sidebar-navigation-row
-                  data-sidebar-navigation-current={isActive ? "true" : undefined}
-                  data-sidebar-navigation-parent-keys="manage"
-                  onClick={(event) => handleSidebarRouteClick(event, item.to, "page", () => {
-                    setAdvancedSubOpen(false);
-                    setSystemSubOpen(false);
-                  })}
-                  className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
-                    isActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
-                  }`}
-                >
-                  <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
-                  <span className="flex-1">{item.label}</span>
-                </NavLink>
-              );
-            })}
-            {/* System is nested INSIDE Manage (above Advanced) -- its own toggle. */}
-            <button
-              type="button"
-              data-sidebar-navigation-row
-              data-sidebar-navigation-parent-key="system"
-              aria-expanded={systemSubOpen}
-              onClick={() => { setSystemSubOpen((v) => !v); setAdvancedSubOpen(false); setMenuPulse((p) => p + 1); }}
-              className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
-                isSystemItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
-              }`}
-            >
-              <Server className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
-              <span className="flex-1 text-left">System</span>
-              <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${systemSubOpen ? "rotate-90" : ""}`} />
-            </button>
-            {systemSubOpen && systemNavItems.map((item) => {
-              const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  data-sidebar-navigation-row
-                  data-sidebar-navigation-current={isActive ? "true" : undefined}
-                  data-sidebar-navigation-parent-keys="manage system"
-                  onClick={(event) => handleSidebarRouteClick(event, item.to, "page")}
-                  className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
-                    isActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
-                  }`}
-                >
-                  <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
-                  <span>{item.label}</span>
-                </NavLink>
-              );
-            })}
-            {advancedItems.length > 0 && (
-              <>
-                {/* Advanced is nested INSIDE Manage -- its own independent toggle. */}
-                <button
-                  type="button"
-                  data-sidebar-navigation-row
-                  data-sidebar-navigation-parent-key="advanced"
-                  aria-expanded={advancedSubOpen}
-                  onClick={() => { setAdvancedSubOpen((v) => !v); setSystemSubOpen(false); setMenuPulse((p) => p + 1); }}
-                  className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
-                    isDevItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
-                  }`}
-                >
-                  <FlaskConical className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
-                  <span className="flex-1 text-left">Advanced</span>
-                  <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${advancedSubOpen ? "rotate-90" : ""}`} />
-                </button>
-                {advancedSubOpen && advancedItems.map((item) => {
-                  const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      data-sidebar-navigation-row
-                      data-sidebar-navigation-current={isActive ? "true" : undefined}
-                      data-sidebar-navigation-parent-keys="manage advanced"
-                      onClick={(event) => handleSidebarRouteClick(event, item.to, "page")}
-                      className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal ${
-                        isActive ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent"
-                      }`}
-                    >
-                      <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
-                      <span>{item.label}</span>
-                    </NavLink>
-                  );
-                })}
-              </>
-            )}
-          </>
-        )}
-
+        <NavMenu
+          tree={navTree}
+          pathname={location.pathname}
+          openKey={openMenu}
+          onToggle={toggleMenu}
+          collapsed={collapsed}
+          onCollapsedGroupClick={handleCollapsedGroupClick}
+          onNavigate={handleNavMenuClick}
+          isLeafActive={navLeafActive}
+          destinationFor={navDestination}
+          renderLabelSuffix={navLabelSuffix}
+          badgeCounts={navBadgeCounts}
+        />
       </nav>
   );
-
   // Pinned desktop "New chat" row (expanded sidebar only): sits ABOVE the scroller so
   // it stays at the top of the sidebar no matter how far the list below is
   // scrolled. Same behaviour as the old in-nav row: fresh chat for the scoped
@@ -4049,8 +3759,8 @@ export default function Sidebar({
                   side="top"
                   align="start"
                   onSettings={() => {
-                    if (drawer) navigateAfterSidebarReveal("/settings");
-                    else navigate("/settings");
+                    if (drawer) navigateAfterSidebarReveal("/admin");
+                    else navigate("/admin");
                   }}
                   onHelp={onNavigate}
                   onLogout={async () => {
@@ -4085,10 +3795,10 @@ export default function Sidebar({
                 </TrashIconContextMenu>
               )}
               <button
-                onClick={() => navigateAfterSidebarReveal("/settings")}
+                onClick={() => navigateAfterSidebarReveal("/admin")}
                 className={`shrink-0 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors ${drawer ? "flex h-11 w-11" : "hidden h-8 w-8 md:flex"}`}
-                title="Settings"
-                aria-label="Settings"
+                title="Admin"
+                aria-label="Admin"
               >
                 <Settings className="w-4 h-4" strokeWidth={2} />
               </button>
@@ -4112,9 +3822,9 @@ export default function Sidebar({
               </TrashIconContextMenu>
             )}
             <button
-              onClick={() => navigateAfterSidebarReveal("/settings")}
+              onClick={() => navigateAfterSidebarReveal("/admin")}
               className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-              title="Settings"
+              title="Admin"
             >
               <Settings className="w-4 h-4" strokeWidth={2} />
             </button>
@@ -4131,7 +3841,7 @@ export default function Sidebar({
               <AccountMenuContent
                 side="right"
                 align="start"
-                onSettings={() => navigate("/settings")}
+                onSettings={() => navigate("/admin")}
                 onHelp={onNavigate}
                 onLogout={async () => {
                   if (!isDirectMode()) {

@@ -87,7 +87,7 @@ describe("project switch navigation", () => {
     "/project/automations/scheduled-tasks",
     "/project/manage",
     "/project/knowledge",
-    "/settings/general",
+    "/admin/branding",
   ])("keeps %s in place", (pathname) => {
     expect(shouldOpenProjectDashboardAfterSwitch(pathname)).toBe(false);
   });

@@ -45,7 +45,7 @@ export type TerminalModelFailurePresentation = {
   message: string;
   action: {
     label: string;
-    path: "/settings/providers" | "/settings/models";
+    path: "/admin/providers" | "/admin/models";
   };
   attempts: ModelFailureAttempt[];
   availableProviders: Array<{ provider: string; label: string }>;
@@ -60,7 +60,7 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
     return null;
   }
   const path = value.action.path;
-  if (path !== "/settings/providers" && path !== "/settings/models") {
+  if (path !== "/admin/providers" && path !== "/admin/models") {
     return null;
   }
   if (
