@@ -1843,6 +1843,63 @@ describe("Engram coordinator safety loop", () => {
     internal.started = false;
   });
 
+  it("isolates a permanent target fault raised while verifying a completion", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory", "travel-memory"]);
+    let failPending = false;
+    const settlement = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const adapter = createAdapter(() => {
+      if (failPending) {
+        throw Object.assign(new Error(LOCAL_PERMANENT_FAILURE.reason), {
+          engramFailure: LOCAL_PERMANENT_FAILURE,
+        });
+      }
+      return { hasWork: false, inboxFiles: 0, pendingKeys: [], hasZoneWork: false };
+    });
+    adapter.waitForRun = vi.fn(() => settlement.promise);
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(
+        queueId: string,
+        sessionKey: string,
+        agentRunId: string,
+        runtime: EngramRuntimeAdapter,
+      ): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
+
+    const caller = { agentId: "engram", sessionKey: run.sessionKey };
+    failPending = true;
+    await coordinator.completeSleep({ caller, toolCallId: "complete-with-vanished-root" });
+    await coordinator.settlePersistedSleepCompletion({
+      ...caller,
+      toolCallId: "complete-with-vanished-root",
+    });
+    settlement.resolve({ status: "ok" });
+    await flushMicrotasks();
+    internal.started = false;
+
+    // The classification survives the completion path, so the broken Space is
+    // disabled on its own and the coordinator does not take a global cooldown.
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      sleepEnabled: false,
+      faultScope: "memory_space",
+      faultPermanence: "permanent",
+      faultCode: LOCAL_PERMANENT_FAILURE.code,
+    });
+    expect(getEngramMemorySettings("travel-memory", db)?.sleepEnabled).toBe(true);
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 0,
+      cooldownUntil: null,
+      circuitDisabledAt: null,
+    });
+  });
+
   it("faults an accepted completion when its gateway command does not settle cleanly", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);

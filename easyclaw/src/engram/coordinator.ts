@@ -2290,13 +2290,20 @@ export class EngramCoordinator {
       if (!active.targetBinding) throw new Error("engram_target_binding_missing");
       pending = await this.runtimeAdapter().inspectPending(active.slug, active.targetBinding);
     } catch (error) {
-      const reason = `Engram completion could not verify pending work: ${asError(error)}`;
+      // Carry the classification through, exactly as the agent-supplied fault
+      // above does. `applyAcceptedFault` isolates a permanent per-space fault
+      // and escalates everything else, so dropping it here made a Space whose
+      // root vanished mid-run cost the whole coordinator a cooldown.
+      const failure = parseEngramFailureFromError(error);
+      const reason =
+        failure?.reason ?? `Engram completion could not verify pending work: ${asError(error)}`;
       return accept({
         status: "faulted",
         pendingAfter: null,
         pendingSnapshotAfter: null,
         summary: input.summary,
         message: reason,
+        ...(failure ? { failure } : {}),
       });
     }
     const pendingAfter = pending.pendingKeys.length;
