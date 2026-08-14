@@ -12,7 +12,7 @@ export function BrandingSection() {
     <div className="space-y-6">
     {/* Branding */}
     <div className="space-y-4 sm:space-y-5">
-      <BrandingSettingsForm />
+      <BrandingSettingsForm scope="site" saveLabel="Save branding" />
     </div>
     </div>
   );

@@ -2,6 +2,7 @@
  * Admin > Branding > User: the operator's own name in this workspace.
  */
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { BrandingSettingsForm } from "@/components/branding/BrandingSettingsForm";
 
 export function UserSection() {
   const { settings, update } = useSiteSettings();
@@ -10,6 +11,12 @@ export function UserSection() {
 
   return (
     <div className="space-y-6">
+      {/* Your name, role and avatar: the same form, scoped so this tab saves
+          only the profile fields it shows. */}
+      <BrandingSettingsForm scope="user" saveLabel="Save profile" />
+
+      <div className="border-t border-border" />
+
     <div className="space-y-3 sm:space-y-4">
       <div>
         <h2 className="text-base font-semibold text-foreground mb-0.5">User</h2>

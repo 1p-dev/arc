@@ -6,7 +6,16 @@ import { Button } from "@/components/ui/button";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { cn } from "@/lib/utils";
 
+/**
+ * Which half of the form to show and save. The instance's look and the
+ * operator's own profile sit on separate Branding tabs, but they share one
+ * component and one save, so the scope gates BOTH the fields rendered and the
+ * keys written -- a tab must never save a field it did not show.
+ */
+export type BrandingFormScope = "all" | "site" | "user";
+
 interface BrandingSettingsFormProps {
+  scope?: BrandingFormScope;
   className?: string;
   onComplete?: () => void;
   saveLabel?: string;
@@ -148,6 +157,7 @@ export function BrandingSettingsForm({
   onComplete,
   saveLabel = "Save branding",
   showDescriptionField = true,
+  scope = "all",
 }: BrandingSettingsFormProps) {
   const { settings, update, siteLogoUrl, siteIconUrl, userAvatarUrl } = useSiteSettings();
   const [companyName, setCompanyName] = useState(settings.siteName || "Easy");
@@ -236,6 +246,9 @@ export function BrandingSettingsForm({
     setCropFile({ file, target });
   }, []);
 
+  const showSite = scope !== "user";
+  const showUser = scope !== "site";
+
   const handleSave = useCallback(async () => {
     const nextName = companyName.trim() || "Easy";
     const nextDescription = description.trim() || "AI agent orchestration platform";
@@ -245,15 +258,19 @@ export function BrandingSettingsForm({
     setError(null);
     try {
       const patch: Parameters<typeof update>[0] = {
-        siteName: nextName,
-        siteDescription: nextDescription,
-        topbarColor: topbarColor ?? null,
-        accentColor: accentColor ?? null,
-        topbarIconColor: topbarIconColor ?? null,
-        userName: nextUserName,
-        userRole: nextUserRole,
         brandingCompletedAt: settings.brandingCompletedAt || new Date().toISOString(),
       };
+      if (showSite) {
+        patch.siteName = nextName;
+        patch.siteDescription = nextDescription;
+        patch.topbarColor = topbarColor ?? null;
+        patch.accentColor = accentColor ?? null;
+        patch.topbarIconColor = topbarIconColor ?? null;
+      }
+      if (showUser) {
+        patch.userName = nextUserName;
+        patch.userRole = nextUserRole;
+      }
       // Only write image assets (display logo, app icon, topbar wordmark, avatar) when the
       // operator actually changed them this session. Their dataURLs are stripped
       // from the wire and served as hosted assets, so omitting the key preserves
@@ -328,7 +345,7 @@ export function BrandingSettingsForm({
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         {/* Left: brand assets + company info */}
-        <div className="min-w-0 flex-1">
+        {showSite && <div className="min-w-0 flex-1">
           <div className="mb-3">
             <h3 className="text-sm font-semibold text-foreground">Brand assets</h3>
             <p className="text-xs text-muted-foreground">
@@ -388,10 +405,10 @@ export function BrandingSettingsForm({
             ) : null}
           </div>
 
-        </div>
+        </div>}
 
         {/* Right: your profile (sidebar user card) */}
-        <div className="min-w-0 flex-1 lg:border-l lg:border-border lg:pl-6">
+        {showUser && <div className="min-w-0 flex-1 lg:border-l lg:border-border lg:pl-6">
           <div className="mb-3">
             <h3 className="text-sm font-semibold text-foreground">Your profile</h3>
             <p className="text-xs text-muted-foreground">
@@ -431,11 +448,11 @@ export function BrandingSettingsForm({
               </div>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* ----- Topbar color picker ----- */}
-      <div className="border-t border-border pt-5">
+      {showSite && <div className="border-t border-border pt-5">
         <div className="mb-3">
           <h3 className="text-sm font-semibold text-foreground">Colours</h3>
           <p className="text-xs text-muted-foreground">Leave any empty to use the default.</p>
@@ -608,7 +625,7 @@ export function BrandingSettingsForm({
       </div>
 
       </div>
-      </div>
+      </div>}
 
       <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border pt-5">
         <Button type="button" onClick={handleSave} disabled={!canSave || saving}>
