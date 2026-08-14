@@ -4,6 +4,7 @@ import path from "node:path";
 import v8 from "node:v8";
 import "./test-helpers/fast-coding-tools.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { countHeapStringNodesByPrefix } from "./test-helpers/heap-snapshot-strings.js";
 import {
   cleanupEmbeddedPiRunnerTestWorkspace,
   createEmbeddedPiRunnerOpenAiConfig,
@@ -11,24 +12,37 @@ import {
   type EmbeddedPiRunnerTestWorkspace,
 } from "./test-helpers/pi-embedded-runner-e2e-fixtures.js";
 
-// Diagnostic probe for the gateway memory-retention investigation
-// (planning/gateway-memory-retention/). Drives the REAL embedded attempt path
-// (mocked provider stream only) for several one-shot sessions, then writes a
-// heap snapshot. v8.writeHeapSnapshot performs a full GC before serialising,
-// so any per-run document copy still present in the snapshot is retained, not
-// garbage. The snapshot is analysed out-of-band by
-// .local/dump-abc/analyze-heap.mjs (retainer chains by string prefix).
+// Retention regression for the class behind the gateway heap-OOM restarts
+// (planning/gateway-memory-retention/): a long-running gateway must hold
+// memory proportional to what is LIVE, not to what has HAPPENED. The measured
+// failure mode was one retained copy of each prompt document per run
+// (549 AGENTS.md copies on one tenant); healthy steady state is 1-3.
 //
-// Not a regression test yet: it intentionally has no failing assertion on
-// retention until the retainer is named and fixed. See plan.md Phase 3.
+// This test drives several REAL embedded runs (mocked provider stream only)
+// through one-shot session keys -- the shape that leaked, because such keys
+// never see a rollover clear -- then writes a heap snapshot.
+// v8.writeHeapSnapshot performs a full GC before serialising, so every marker
+// copy in the snapshot is retained, not garbage. The assertion is that copies
+// do NOT scale with the number of runs.
+//
+// Complements the unit layers: bootstrap-cache.test.ts pins the interning +
+// TTL contract, bash-tools.exec.abort-listener-release.test.ts pins the
+// settle-coupled abort-listener release (the dominant retainer). This file is
+// the class guard that catches whatever nobody thought to unit-test.
 
-const E2E_TIMEOUT_MS = 120_000;
+const E2E_TIMEOUT_MS = 180_000;
+const RUN_COUNT = 5;
+// Interned world: one pooled copy, plus at most a couple of transient holders
+// (an in-flight structure the final GC could not collect). The pre-fix
+// behaviour scaled with runs; RUN_COUNT stays comfortably above the bound so
+// scaling trips the assertion.
+const MAX_MARKER_COPIES = 3;
 
 const SNAPSHOT_PATH =
   process.env.RETENTION_PROBE_SNAPSHOT ??
-  path.join(os.tmpdir(), `retention-probe-${process.pid}.heapsnapshot`);
+  path.join(os.tmpdir(), `retention-regression-${process.pid}.heapsnapshot`);
 
-const AGENTS_MARKER = "# AGENTS.md RETENTION-PROBE-MARKER";
+const AGENTS_MARKER = "# AGENTS.md RETENTION-REGRESSION-MARKER";
 
 function createMockUsage(input: number, output: number) {
   return {
@@ -74,15 +88,16 @@ vi.mock("./pi-api-registry.js", async (importOriginal) => {
   };
 });
 
-describe("memory retention probe", () => {
+describe("memory retention regression", () => {
   let workspace: EmbeddedPiRunnerTestWorkspace | undefined;
 
   beforeAll(async () => {
-    workspace = await createEmbeddedPiRunnerTestWorkspace("retention-probe-");
-    // A distinctive AGENTS.md, padded so its heap string stands out by size.
+    workspace = await createEmbeddedPiRunnerTestWorkspace("retention-regression-");
+    // A distinctive AGENTS.md, padded so the content is a real document
+    // rather than an internable short string.
     const padding = Array.from(
       { length: 200 },
-      (_, i) => `- probe filler line ${i} abcdefghijklmnopqrstuvwxyz`,
+      (_, i) => `- regression filler line ${i} abcdefghijklmnopqrstuvwxyz`,
     ).join("\n");
     await fs.writeFile(
       path.join(workspace.workspaceDir, "AGENTS.md"),
@@ -93,15 +108,16 @@ describe("memory retention probe", () => {
 
   afterAll(async () => {
     await cleanupEmbeddedPiRunnerTestWorkspace(workspace);
+    await fs.rm(SNAPSHOT_PATH, { force: true });
   });
 
   it(
-    "runs one-shot sessions and writes a heap snapshot",
+    "one-shot runs do not accumulate prompt document copies",
     async () => {
       const { runEmbeddedPiAgent } = await import("./pi-embedded-runner.js");
       const cfg = createEmbeddedPiRunnerOpenAiConfig(["mock-1"]);
 
-      for (let i = 0; i < 3; i += 1) {
+      for (let i = 0; i < RUN_COUNT; i += 1) {
         const sessionFile = path.join(
           workspace!.agentDir,
           "sessions",
@@ -127,8 +143,15 @@ describe("memory retention probe", () => {
       await fs.rm(SNAPSHOT_PATH, { force: true });
       const written = v8.writeHeapSnapshot(SNAPSHOT_PATH);
       expect(written).toBe(SNAPSHOT_PATH);
-      const stat = await fs.stat(SNAPSHOT_PATH);
-      expect(stat.size).toBeGreaterThan(1_000_000);
+
+      const counts = countHeapStringNodesByPrefix(SNAPSHOT_PATH, [AGENTS_MARKER]);
+      const markerCopies = counts.get(AGENTS_MARKER) ?? 0;
+
+      // Sanity floor: the document must actually be resident (loaded through
+      // the real bootstrap path); zero would mean the test went vacuous.
+      expect(markerCopies).toBeGreaterThanOrEqual(1);
+      // The regression assertion: copies must not scale with RUN_COUNT.
+      expect(markerCopies).toBeLessThanOrEqual(MAX_MARKER_COPIES);
     },
     E2E_TIMEOUT_MS,
   );
