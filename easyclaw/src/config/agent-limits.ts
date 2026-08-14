@@ -1,7 +1,10 @@
 import type { OpenClawConfig } from "./types.js";
 
 export const DEFAULT_AGENT_MAX_CONCURRENT = 4;
-export const DEFAULT_SUBAGENT_MAX_CONCURRENT = 8;
+// Width of the subagent command lane. Excess runs queue rather than fail, so
+// this sets throughput, not capacity: a wide tree still completes, just more
+// serially. Raised from 8 to 15 alongside the depth and fan-out defaults.
+export const DEFAULT_SUBAGENT_MAX_CONCURRENT = 15;
 // Default nesting depth for spawned subagents. At this depth a subagent becomes
 // a leaf (cannot spawn further) -- the loop-guard that bounds spawn recursion.
 // Raised from 1 to 3 so spawned helpers can themselves spawn a bounded tree (the
