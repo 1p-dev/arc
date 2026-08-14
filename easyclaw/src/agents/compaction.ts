@@ -1,11 +1,10 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ProviderHeaders } from "@earendil-works/pi-ai";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   estimateTokens,
   serializeConversation,
 } from "@earendil-works/pi-coding-agent/core/compaction";
-import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";

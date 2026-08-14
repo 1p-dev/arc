@@ -19,9 +19,8 @@ const DEFAULT_PACKAGE_ROOT = path.resolve(SCRIPT_DIR, "..");
 export const PI_CODING_AGENT_VERSION = "0.82.0";
 export const PI_CODING_AGENT_PATCH_PATH = "patches/@earendil-works__pi-coding-agent@0.82.0.patch"; // pii-ok: scoped package path
 export const PI_CODING_AGENT_PATCH_SHA256 =
-  "d46358b7c6ebb6c2864198e326f12f8de1af1a3a1d1ec18c6acb780b55327805";
-export const PI_CODING_AGENT_PATCH_CONTRACT =
-  "planning/coding-harness/pi-headless-runtime-patch.md";
+  "6cc6b130a7eaf17f45280f851fb5a9f765e24e45080c03cc1082c87ad448a038";
+export const PI_CODING_AGENT_PATCH_CONTRACT = "planning/coding-harness/pi-headless-runtime-patch.md";
 export const PI_CODING_AGENT_PATCH_CONTRACT_URL =
   "https://github.com/agency-agent/agency-agent/blob/main/planning/coding-harness/pi-headless-runtime-patch.md";
 
@@ -31,7 +30,7 @@ export const PI_CODING_AGENT_PATCH_TARGETS = [
   {
     relativePath: "package.json",
     pristineSha256: "031b6774e3c212780dce1ac1a4b78a186d385b7878dca1897b45bd557ac68492",
-    patchedSha256: "405026bf90e9b2056a0da44c7787b09aacaf0cf6f46944c1eb7a837a89399da6",
+    patchedSha256: "4518509fc5da326223506991ea38cd353a4b7b3427a76a1f057290c7589fb4ac",
   },
   {
     relativePath: "dist/index.js",
