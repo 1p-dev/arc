@@ -1954,6 +1954,11 @@ interface JobListSnapshot {
   jobs: JobSummary[];
   total: number;
   counts: JobTabCounts | undefined;
+  /** The (search, projectId) scope the counts were computed under. Counts are
+   *  view- and page-independent (the server computes them over the full
+   *  derived set), so they stay valid across view/offset changes within the
+   *  same scope. */
+  countsScope: string;
   loading: boolean;
 }
 
@@ -1976,26 +1981,40 @@ export function useJobList(params?: ListJobsParams) {
     limit,
     projectId ?? null,
   ]);
+  const countsScope = JSON.stringify([search ?? null, projectId ?? null]);
   const [snapshot, setSnapshot] = useState<JobListSnapshot>(() => ({
     key: queryKey,
     jobs: [],
     total: 0,
     counts: undefined,
+    countsScope,
     loading: true,
   }));
   const requestId = useRef(0);
   // A changed scope/query gets an empty snapshot during render. Waiting for an
   // effect to clear the prior rows would commit one cross-project frame first.
+  //
+  // Counts survive the reset when only the view or page changed: the server
+  // computes them over the FULL derived set (search + project scoped, view
+  // ignored), so the carried numbers are exactly what the in-flight response
+  // will return. Dropping them to zero re-ran the tab strip's hide-empty-tabs
+  // rule on every tab click, which removed and re-added whole tabs -- the
+  // "jumping menu". A search or project change genuinely invalidates them.
+  const carriedCounts = useCallback(
+    (previous: JobListSnapshot) =>
+      previous.countsScope === countsScope ? previous.counts : undefined,
+    [countsScope],
+  );
   const current = snapshot.key === queryKey
     ? snapshot
-    : { key: queryKey, jobs: [], total: 0, counts: undefined, loading: true };
+    : { key: queryKey, jobs: [], total: 0, counts: carriedCounts(snapshot), countsScope, loading: true };
 
   const refresh = useCallback(async () => {
     if (!connected) return;
     const id = ++requestId.current;
     setSnapshot((previous) => previous.key === queryKey
       ? { ...previous, loading: true }
-      : { key: queryKey, jobs: [], total: 0, counts: undefined, loading: true });
+      : { key: queryKey, jobs: [], total: 0, counts: carriedCounts(previous), countsScope, loading: true });
     // listJobsPaged returns a ListJobsResult (no counts) which widens to
     // JobListPage since counts is optional; the view path fills it in.
     const req: Promise<JobListPage> = view
@@ -2009,15 +2028,16 @@ export function useJobList(params?: ListJobsParams) {
         jobs: res.jobs ?? [],
         total: res.total ?? 0,
         counts: res.counts,
+        countsScope,
         loading: false,
       });
     } catch {
       if (requestId.current !== id) return;
       setSnapshot((previous) => previous.key === queryKey
         ? { ...previous, loading: false }
-        : { key: queryKey, jobs: [], total: 0, counts: undefined, loading: false });
+        : { key: queryKey, jobs: [], total: 0, counts: carriedCounts(previous), countsScope, loading: false });
     }
-  }, [api, connected, view, search, statusFilter, offset, limit, projectId, queryKey]);
+  }, [api, connected, view, search, statusFilter, offset, limit, projectId, queryKey, countsScope, carriedCounts]);
 
   useEffect(() => {
     void refresh();

@@ -66,7 +66,7 @@ export function SystemResourcesChip({
   }, [acknowledgeResourceAlerts]);
   const openActiveJobs = useCallback(() => {
     setOpen(false);
-    navigate("/jobs?view=active&scope=all");
+    navigate("/jobs/view/active?scope=all");
   }, [navigate]);
 
   // No data (older gateway / not connected), monitor disabled on the server,

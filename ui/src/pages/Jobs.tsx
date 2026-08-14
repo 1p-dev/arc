@@ -654,12 +654,12 @@ export default function Jobs() {
           <ResponsiveTab
             key={tab}
             active={activeTab === tab}
+            // Via the prop, so the count keeps a fixed slot: rendering it
+            // conditionally made the tab narrow and widen as counts reloaded.
+            count={count ?? undefined}
             onClick={() => selectTab(tab)}
           >
             {tab}
-            {count != null && (
-              <span className="text-[11px] tabular-nums opacity-70">{count}</span>
-            )}
           </ResponsiveTab>
         );
       })}
@@ -960,9 +960,7 @@ export default function Jobs() {
       {activeTab === "Messages" && <MessageFeed messages={messages} scrollElement={pageScrollRef.current} />}
 
       {activeTab === "Activity" && (
-        <div className="rounded-lg border border-border bg-card p-4">
-          <ActivityTimeline activities={activities} showTaskId scrollElement={pageScrollRef.current} />
-        </div>
+        <ActivityTimeline activities={activities} showTaskId scrollElement={pageScrollRef.current} />
       )}
 
       {activeTab === "Projects" && (

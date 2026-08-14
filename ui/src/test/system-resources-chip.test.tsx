@@ -193,7 +193,7 @@ describe("SystemResourcesChip", () => {
     expect(activeJobsBadge?.className).toContain("text-[hsl(var(--brand-950))]");
     expect(activeJobsBadge?.style.getPropertyValue("--auto-glow")).toBe("var(--primary)");
     fireEvent.click(activeJobsButton);
-    expect(getByLabelText("Current route").textContent).toBe("/jobs?view=active&scope=all");
+    expect(getByLabelText("Current route").textContent).toBe("/jobs/view/active?scope=all");
 
     act(() => {
       gateway.emit("system.resources.pressure", {
@@ -247,7 +247,7 @@ describe("SystemResourcesChip", () => {
     );
     expect(getByRole("link", { name: /Jobs 3 active/ })).toHaveAttribute(
       "href",
-      "/jobs?view=active&scope=all",
+      "/jobs/view/active?scope=all",
     );
     expect(getByRole("link", { name: /Scheduled tasks 7 enabled/ })).toHaveAttribute(
       "href",
@@ -259,7 +259,7 @@ describe("SystemResourcesChip", () => {
     );
 
     fireEvent.click(getByRole("link", { name: /Jobs 3 active/ }));
-    expect(getByLabelText("Current route").textContent).toBe("/jobs?view=active&scope=all");
+    expect(getByLabelText("Current route").textContent).toBe("/jobs/view/active?scope=all");
 
     fireEvent.click(resourceButton);
     fireEvent.click(getByRole("link", { name: /Scheduled tasks 7 enabled/ }));

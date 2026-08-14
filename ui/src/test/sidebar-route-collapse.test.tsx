@@ -14,6 +14,14 @@ describe("sidebar route collapse", () => {
     expect(sidebarAutoCollapseScope("/jobs/job-1/tasks")).toBe("job-detail");
   });
 
+  it("leaves the sidebar alone on the routed list views", () => {
+    // The list views are real routes under /jobs/, so they share the prefix a
+    // job id uses. Only a job's own page has a second sidebar to make room for.
+    expect(sidebarAutoCollapseScope("/jobs/view/active")).toBeNull();
+    expect(sidebarAutoCollapseScope("/jobs/view/needs-input")).toBeNull();
+    expect(sidebarAutoCollapseScope("/jobs/view")).toBeNull();
+  });
+
   it("collapses on a job detail, reveals on interaction, and restores on exit", () => {
     const { result, rerender } = renderHook(
       ({ pathname }) => useSidebarRailState(pathname),

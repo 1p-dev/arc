@@ -293,7 +293,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
   const liveJobCards = liveCards.filter((card) => card.kind === "job");
   const liveJobs = liveJobCards.length;
   const onlyLiveJob = liveJobCards.length === 1 ? liveJobCards[0] : null;
-  const liveJobsHref = onlyLiveJob?.href ?? "/jobs?view=active";
+  const liveJobsHref = onlyLiveJob?.href ?? "/jobs/view/active";
   const liveHref = liveCards.length === 1 ? liveCards[0].href : "/automations?tab=active";
   const providerAttention = collectProviderAttentionItems(
     providerHealth.data,

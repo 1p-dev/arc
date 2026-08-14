@@ -1,10 +1,14 @@
 import {
+  Children,
+  cloneElement,
   forwardRef,
+  isValidElement,
   useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import { MoreHorizontal } from "lucide-react";
@@ -23,7 +27,21 @@ interface ResponsiveTabHeaderProps extends HTMLAttributes<HTMLDivElement> {
   tabsClassName?: string;
   actionsClassName?: string;
   onActionsCollapsedChange?: (collapsed: boolean) => void;
+  /**
+   * Move tabs that do not fit into a "more" popover instead of letting the
+   * strip scroll sideways. A scrolling strip hides tabs behind a gesture and
+   * jumps under the pointer when a partly-visible tab is clicked; the popover
+   * keeps every tab reachable and the strip still.
+   *
+   * Opt out for a strip whose children are not individually selectable tabs.
+   */
+  overflowTabs?: boolean;
+  /** Label for the overflow trigger, e.g. "More sections". */
+  overflowLabel?: string;
 }
+
+/** Width the overflow trigger needs before we decide what still fits. */
+const OVERFLOW_TRIGGER_WIDTH_PX = 44;
 
 function horizontalPadding(element: HTMLElement): number {
   const styles = window.getComputedStyle(element);
@@ -45,10 +63,13 @@ function ResponsiveTabHeader({
   tabsClassName,
   actionsClassName,
   onActionsCollapsedChange,
+  overflowTabs = true,
+  overflowLabel = "More tabs",
   ...props
 }: ResponsiveTabHeaderProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const tabsContentRef = useRef<HTMLDivElement>(null);
+  const measureRowRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const persistentActionsRef = useRef<HTMLDivElement>(null);
   const collapsedRef = useRef(false);
@@ -58,6 +79,10 @@ function ResponsiveTabHeader({
   const collapseChangeRef = useRef(onActionsCollapsedChange);
   const [actionsCollapsed, setActionsCollapsed] = useState(false);
   const [actionSlotCollapsed, setActionSlotCollapsed] = useState(false);
+  const tabItems = Children.toArray(children).filter(isValidElement) as ReactElement[];
+  const canOverflow = overflowTabs && tabItems.length > 1;
+  const [visibleTabCount, setVisibleTabCount] = useState(tabItems.length);
+  const [overflowOpen, setOverflowOpen] = useState(false);
   const hasActions = Boolean(actions);
   const hasPersistentActions = Boolean(persistentActions);
   collapseChangeRef.current = onActionsCollapsedChange;
@@ -166,6 +191,63 @@ function ResponsiveTabHeader({
     };
   }, [actionsCollapsed]);
 
+  /**
+   * How many tabs still fit. Widths come from a hidden row holding EVERY tab,
+   * not from the live row: once a tab has been moved into the popover the live
+   * row can no longer tell us how wide it was, and the count would latch.
+   */
+  useLayoutEffect(() => {
+    if (!canOverflow) {
+      setVisibleTabCount(tabItems.length);
+      return;
+    }
+    const root = rootRef.current;
+    const measureRow = measureRowRef.current;
+    if (!root || !measureRow) return;
+
+    const measure = () => {
+      const widths = Array.from(measureRow.children).map((child) => (
+        (child as HTMLElement).offsetWidth
+      ));
+      const reserved = (actionsRef.current?.offsetWidth ?? 0)
+        + (persistentActionsRef.current?.offsetWidth ?? 0);
+      const available = root.clientWidth - horizontalPadding(root) - reserved;
+      if (available <= 0) return;
+
+      const total = widths.reduce((sum, width) => sum + width, 0);
+      if (total <= available) {
+        setVisibleTabCount((current) => (current === widths.length ? current : widths.length));
+        return;
+      }
+
+      // Something must go into the popover, so its trigger has to fit too.
+      let used = OVERFLOW_TRIGGER_WIDTH_PX;
+      let fits = 0;
+      for (const width of widths) {
+        if (used + width > available) break;
+        used += width;
+        fits += 1;
+      }
+      // Never hide every tab: one visible tab plus the popover beats a bare
+      // trigger that gives no clue what section you are in.
+      const next = Math.max(1, fits);
+      setVisibleTabCount((current) => (current === next ? current : next));
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    observer.observe(measureRow);
+    return () => observer.disconnect();
+  }, [canOverflow, tabItems.length, actionsCollapsed]);
+
+  const visibleTabs = canOverflow ? tabItems.slice(0, visibleTabCount) : tabItems;
+  const overflowedTabs = canOverflow ? tabItems.slice(visibleTabCount) : [];
+  // Collapsed actions go in the shared menu unless the caller supplies its own
+  // replacement. Before this they were simply hidden, which lost the buttons.
+  const actionsInOverflow = actionSlotCollapsed && hasActions && !collapsedActions;
+  const showOverflow = overflowedTabs.length > 0 || actionsInOverflow;
+
   return (
     <div
       ref={rootRef}
@@ -175,9 +257,57 @@ function ResponsiveTabHeader({
     >
       <div className={cn("flex min-w-0 flex-1 overflow-x-auto scrollbar-none", tabsClassName)}>
         <div ref={tabsContentRef} data-tab-header-tabs className="flex min-w-max items-stretch">
-          {children}
+          {visibleTabs}
         </div>
+        {showOverflow ? (
+          <div className="flex shrink-0 items-center">
+            <TabHeaderOverflow
+              label={overflowLabel}
+              open={overflowOpen}
+              onOpenChange={setOverflowOpen}
+              contentClassName="w-56"
+            >
+              <div data-tab-header-overflow-tabs className="flex flex-col">
+                {overflowedTabs.map((tab) => cloneElement(tab as ReactElement<ResponsiveTabProps>, {
+                  placement: "menu",
+                  // A tab in the popover has done its job once clicked.
+                  onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+                    (tab.props as ResponsiveTabProps).onClick?.(event);
+                    setOverflowOpen(false);
+                  },
+                }))}
+              </div>
+              {/* Actions that no longer fit land in the same menu rather than
+                  disappearing. A caller with its own collapsedActions keeps
+                  them; this is the default for everyone else. */}
+              {actionsInOverflow ? (
+                <div
+                  data-tab-header-overflow-actions
+                  className={cn(
+                    "flex flex-col items-stretch gap-1 [&_button]:w-full [&_button]:justify-start",
+                    overflowedTabs.length > 0 && "mt-1 border-t border-border pt-2",
+                  )}
+                  onClick={() => setOverflowOpen(false)}
+                >
+                  {actions}
+                </div>
+              ) : null}
+            </TabHeaderOverflow>
+          </div>
+        ) : null}
       </div>
+
+      {/* Off-screen copy of every tab at its natural width. The visible row
+          cannot be measured once tabs start moving into the popover. */}
+      {canOverflow ? (
+        <div
+          ref={measureRowRef}
+          aria-hidden="true"
+          className="pointer-events-none invisible absolute left-0 top-0 flex items-stretch"
+        >
+          {tabItems}
+        </div>
+      ) : null}
 
       {actions ? (
         <div
@@ -226,11 +356,56 @@ interface ResponsiveTabProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   active?: boolean;
   muted?: boolean;
   asChild?: boolean;
+  /** Trailing figure, e.g. how many rows the tab holds. `null` renders an em
+   *  dash, which is how a tab says "not counted yet" without changing width as
+   *  much as appearing from nothing would. Omit it for a tab with no count. */
+  count?: number | null;
+  /**
+   * Where the tab is drawn. "strip" is the horizontal bar; "menu" is the
+   * overflow popover, where the underline and the strip's padding make no
+   * sense and the row should fill the popover's width.
+   */
+  placement?: "strip" | "menu";
 }
 
 const ResponsiveTab = forwardRef<HTMLButtonElement, ResponsiveTabProps>(
-  ({ active = false, muted = false, asChild = false, className, type = "button", ...props }, ref) => {
+  (
+    {
+      active = false,
+      muted = false,
+      asChild = false,
+      count,
+      placement = "strip",
+      className,
+      children,
+      type = "button",
+      ...props
+    },
+    ref,
+  ) => {
     const Comp = asChild ? Slot : "button";
+    const inMenu = placement === "menu";
+    const body = (
+      <>
+        {children}
+        {count !== undefined ? (
+          // Fixed slot, not a span that sizes to its contents. Counts reload a
+          // beat after the tab is selected, and a slot that collapses to
+          // nothing (or from "12" to "0") re-measures every tab beside it --
+          // which is what made the strip jump under the pointer. tabular-nums
+          // holds the digits steady; min-w holds the empty and one-digit
+          // states at the same width as two.
+          <span
+            className={cn(
+              "inline-block min-w-[2ch] text-center text-[10px] tabular-nums",
+              active ? "text-primary" : "text-muted-foreground/60",
+            )}
+          >
+            {count ?? "—"}
+          </span>
+        ) : null}
+      </>
+    );
     return (
       <Comp
         ref={ref}
@@ -240,16 +415,21 @@ const ResponsiveTab = forwardRef<HTMLButtonElement, ResponsiveTabProps>(
         // tab strip is not silently worse for a screen reader.
         aria-current={active ? "page" : undefined}
         className={cn(
-          "shrink-0 flex items-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
+          "flex items-center gap-1.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap",
+          inMenu
+            ? "w-full justify-between rounded-md px-2 py-2 text-left hover:bg-accent"
+            : "shrink-0 px-2.5 sm:px-4 py-2 sm:py-2.5 border-b-2",
           active
-            ? "border-primary text-primary"
+            ? inMenu ? "text-primary" : "border-primary text-primary"
             : muted
-              ? "border-transparent text-muted-foreground/50 hover:text-muted-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground",
+              ? cn("text-muted-foreground/50 hover:text-muted-foreground", !inMenu && "border-transparent")
+              : cn("text-muted-foreground hover:text-foreground", !inMenu && "border-transparent"),
           className,
         )}
         {...props}
-      />
+      >
+        {asChild ? children : body}
+      </Comp>
     );
   },
 );
@@ -275,7 +455,9 @@ function TabHeaderOverflow({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:h-8 sm:w-8"
+          // One size at every width. At 44px it was taller than the strip it
+          // sits in, which stretched the whole tab row on phones.
+          className="inline-flex h-8 w-8 shrink-0 self-center items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           aria-label={label}
         >
           <MoreHorizontal className="h-4 w-4" />

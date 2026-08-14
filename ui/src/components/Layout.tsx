@@ -1938,8 +1938,12 @@ export default function Layout() {
   const searchCollapsed = searchSlotPx !== null && searchSlotPx < SEARCH_MIN_PX;
 
   // Pages where the header search filters in-place (no navigate to /search)
+  // isJobList covers every routed view of the job list (/jobs/view/<slug>) as
+  // well as the bare landing path. Matching only "/jobs" would have dropped
+  // header search the moment the views became real routes.
+  const isJobList = path === "/jobs" || path.startsWith("/jobs/view");
   const isFilterablePage =
-    path === "/jobs" || path === "/agents" || path === "/admin/skills" || path === "/activity"
+    isJobList || path === "/agents" || path === "/admin/skills" || path === "/activity"
     || path === "/workspaces" || path.startsWith("/workspaces/");
 
   const searchScopePlaceholders: Record<string, string> = {
@@ -1994,13 +1998,15 @@ export default function Layout() {
   useEffect(() => {
     const prevPath = prevPathRef.current;
     prevPathRef.current = path;
+    const wasJobList = prevPath === "/jobs" || prevPath.startsWith("/jobs/view");
     const wasFilterable =
-      prevPath === "/jobs" || prevPath === "/agents" || prevPath === "/admin/skills" || prevPath === "/activity"
+      wasJobList || prevPath === "/agents" || prevPath === "/admin/skills" || prevPath === "/activity"
       || prevPath === "/workspaces" || prevPath.startsWith("/workspaces/");
-    if (wasFilterable && prevPath !== path) {
+    // Switching between job views is not leaving the list, so the query stays.
+    if (wasFilterable && prevPath !== path && !(wasJobList && isJobList)) {
       headerSearch.setQuery("");
     }
-  }, [path, headerSearch]);
+  }, [path, headerSearch, isJobList]);
 
   // Auto-focus the header input when navigating to /search or a filterable page
   useEffect(() => {

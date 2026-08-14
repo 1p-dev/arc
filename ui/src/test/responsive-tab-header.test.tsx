@@ -8,20 +8,32 @@ import {
   TabHeaderOverflow,
 } from "@/components/ui/responsive-tab-header";
 
-let notifyResize: ResizeObserverCallback;
+// The header runs two observers -- one for the action collision point, one for
+// the tab overflow -- so the mock has to drive every live callback. Keeping
+// only the most recent one silently stopped firing the actions measurement.
+let observerCallbacks: ResizeObserverCallback[] = [];
+const notifyResize: ResizeObserverCallback = (entries, observer) => {
+  for (const callback of [...observerCallbacks]) callback(entries, observer);
+};
 
 class ResizeObserverMock {
+  private readonly callback: ResizeObserverCallback;
+
   constructor(callback: ResizeObserverCallback) {
-    notifyResize = callback;
+    this.callback = callback;
+    observerCallbacks.push(callback);
   }
 
   observe() {}
   unobserve() {}
-  disconnect() {}
+  disconnect() {
+    observerCallbacks = observerCallbacks.filter((entry) => entry !== this.callback);
+  }
 }
 
 describe("ResponsiveTabHeader", () => {
   beforeEach(() => {
+    observerCallbacks = [];
     vi.useFakeTimers();
     vi.stubGlobal("ResizeObserver", ResizeObserverMock);
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => (
@@ -127,6 +139,68 @@ describe("ResponsiveTabHeader", () => {
     expect(screen.getByRole("button", { name: "More filters" })).toHaveClass(
       "shrink-0",
       "self-center",
+      "h-8",
     );
+  });
+
+  it("moves tabs that do not fit into the overflow menu, widest-last", () => {
+    render(
+      <ResponsiveTabHeader data-testid="tab-header" overflowLabel="More tabs">
+        <ResponsiveTab active>All</ResponsiveTab>
+        <ResponsiveTab>Support</ResponsiveTab>
+        <ResponsiveTab>Research</ResponsiveTab>
+      </ResponsiveTabHeader>,
+    );
+
+    const root = screen.getByTestId("tab-header");
+    const measureRow = root.querySelector<HTMLElement>("[aria-hidden='true']");
+    expect(measureRow).not.toBeNull();
+
+    // 100px per tab against 260px of room: two fit once the 44px trigger is
+    // accounted for, so the third moves into the menu.
+    for (const child of Array.from(measureRow!.children)) {
+      Object.defineProperty(child, "offsetWidth", { configurable: true, get: () => 100 });
+    }
+    Object.defineProperty(root, "clientWidth", { configurable: true, get: () => 260 });
+
+    act(() => {
+      notifyResize([], {} as ResizeObserver);
+      vi.advanceTimersByTime(0);
+    });
+
+    const strip = root.querySelector<HTMLElement>("[data-tab-header-tabs]");
+    expect(strip?.textContent).toContain("All");
+    expect(strip?.textContent).not.toContain("Research");
+    expect(screen.getByRole("button", { name: "More tabs" })).toBeInTheDocument();
+  });
+
+  it("puts collapsed actions in the overflow menu when no replacement is given", () => {
+    render(
+      <ResponsiveTabHeader
+        data-testid="tab-header"
+        actions={<button type="button">Refresh</button>}
+      >
+        <ResponsiveTab active>All</ResponsiveTab>
+        <ResponsiveTab>Manual</ResponsiveTab>
+      </ResponsiveTabHeader>,
+    );
+
+    const root = screen.getByTestId("tab-header");
+    const tabs = root.querySelector<HTMLElement>("[data-tab-header-tabs]");
+    const actions = root.querySelector<HTMLElement>("[data-tab-header-actions]");
+    Object.defineProperty(root, "clientWidth", { configurable: true, get: () => 200 });
+    Object.defineProperty(tabs, "scrollWidth", { configurable: true, get: () => 300 });
+    Object.defineProperty(actions, "offsetWidth", { configurable: true, get: () => 180 });
+
+    act(() => {
+      notifyResize([], {} as ResizeObserver);
+      vi.advanceTimersByTime(0);
+    });
+    act(() => vi.advanceTimersByTime(100));
+
+    // No tab overflowed here, so the trigger exists only because the actions
+    // did: the button is reachable in the menu rather than dropped on the floor.
+    expect(root).toHaveAttribute("data-actions-collapsed", "true");
+    expect(screen.getByRole("button", { name: "More tabs" })).toBeInTheDocument();
   });
 });

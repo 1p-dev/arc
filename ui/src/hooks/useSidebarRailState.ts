@@ -10,7 +10,16 @@ interface SidebarRailState {
   restoreCollapsed: boolean | null;
 }
 
+/**
+ * Only a single job's own page collapses the main sidebar, because that page
+ * carries a sidebar of its own and the two would compete for the width.
+ *
+ * The job LIST does not, at any of its views. Those live under /jobs/view/ and
+ * would otherwise match the same prefix as a job id, which would collapse the
+ * menu on a plain list page.
+ */
 export function sidebarAutoCollapseScope(pathname: string): SidebarAutoCollapseScope {
+  if (pathname.startsWith("/jobs/view/") || pathname === "/jobs/view") return null;
   if (pathname.startsWith("/jobs/")) return "job-detail";
   return null;
 }

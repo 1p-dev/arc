@@ -180,6 +180,10 @@ const App = () => (
                     <Route path="/agents/:name/*" element={<AgentDetail />} />
                     <Route path="/activity" element={<Activity />} />
                     <Route path="/jobs" element={<JobSelector />} />
+                    {/* Job LIST views are routed, so each tab is a real
+                        URL with its own history entry. Nested under
+                        /jobs/view/ so a job id can never shadow one. */}
+                    <Route path="/jobs/view/:view" element={<JobSelector />} />
                     {/* Splat so Jobs.tsx can parse the active tab + optional task id
                         from the path: /jobs/<jobId>/{tab}/{taskId?}.
                         Tabs: team (default), tasks, plan, files, messages, activity. */}
@@ -215,6 +219,8 @@ const App = () => (
                     <Route path="/manage/memories/:slug/:tab" element={<Memories />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/automations" element={<AutomationsHub />} />
+                    {/* Hub views are routed, so each tab is a real URL. */}
+                    <Route path="/automations/:view" element={<AutomationsHub />} />
                     {/* Admin. Every page here is a real route, and every tab
                         below a page is a real route too, so deep links and the
                         browser Back button both work. */}

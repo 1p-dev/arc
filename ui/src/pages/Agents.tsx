@@ -170,22 +170,18 @@ function TabPill({
   measureOnly?: boolean;
 }) {
   return (
+    // No styling of its own: the strip looks the same here as everywhere else.
+    // Dragging is the one visual difference, because only this strip reorders.
     <ResponsiveTab
       active={active}
+      count={count}
       aria-pressed={active}
       aria-hidden={measureOnly || undefined}
       tabIndex={measureOnly ? -1 : undefined}
       onClick={onClick}
-      className={`-mb-px gap-1.5 px-0 py-3 text-sm sm:px-0 sm:py-3 sm:text-sm ${
-        active
-          ? "border-brand-icon font-bold text-foreground"
-          : "border-transparent font-medium text-muted-foreground hover:text-foreground"
-      } ${isDragging ? "bg-card opacity-70 shadow-md" : ""}`}
+      className={isDragging ? "bg-card opacity-70 shadow-md" : undefined}
     >
       {label}
-      <span className={`text-[10px] tabular-nums ${active ? "text-brand-icon" : "text-muted-foreground/50"}`}>
-        {count ?? "—"}
-      </span>
     </ResponsiveTab>
   );
 }
@@ -288,7 +284,7 @@ function AgentFilterTabs({
   }, [onOverflowOpenChange, overflowOpen, overflowTabs.length]);
 
   return (
-    <div ref={listRef} className="relative flex min-w-max items-stretch gap-5 sm:gap-8">
+    <div ref={listRef} className="relative flex min-w-max items-stretch">
       <div ref={allTabRef} data-agent-filter-leading>
         <TabPill
           active={activeTab === "All"}
@@ -304,7 +300,7 @@ function AgentFilterTabs({
             <div
               ref={provided.innerRef}
               {...provided.droppableProps}
-              className="flex items-stretch gap-5 sm:gap-8"
+              className="flex items-stretch"
             >
               {visibleDraggableTabs.map((tab, index) => (
                 <Draggable key={tab.id} draggableId={tab.id} index={index}>
@@ -346,33 +342,26 @@ function AgentFilterTabs({
           open={overflowOpen}
           onOpenChange={onOverflowOpenChange}
         >
-          <div className="space-y-1">
-            {overflowTabs.map((tab) => {
-              const selected = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => onSelect(tab.id)}
-                  className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                    selected
-                      ? "bg-accent font-semibold text-foreground"
-                      : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                  }`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{tab.label}</span>
-                  <span className="shrink-0 text-xs tabular-nums">{tab.count ?? "—"}</span>
-                </button>
-              );
-            })}
+          <div className="flex flex-col">
+            {overflowTabs.map((tab) => (
+              <ResponsiveTab
+                key={tab.id}
+                placement="menu"
+                active={activeTab === tab.id}
+                count={tab.count}
+                aria-pressed={activeTab === tab.id}
+                onClick={() => onSelect(tab.id)}
+              >
+                {tab.label}
+              </ResponsiveTab>
+            ))}
           </div>
         </TabHeaderOverflow>
       ) : null}
 
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0 invisible flex items-stretch gap-5 sm:gap-8"
+        className="pointer-events-none fixed left-0 top-0 invisible flex items-stretch"
       >
         {tabs.map((tab) => (
           <div
@@ -596,7 +585,7 @@ export default function Agents() {
                 <Button
                   type="button"
                   size="sm"
-                  className="h-11 w-11 gap-1.5 px-0 text-xs sm:h-8 sm:w-auto sm:px-3"
+                  className="h-8 w-8 gap-1.5 px-0 text-xs sm:w-auto sm:px-3"
                   onClick={() => void startNewAgent()}
                   aria-label="New agent"
                 >

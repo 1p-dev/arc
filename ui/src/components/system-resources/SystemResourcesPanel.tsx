@@ -278,7 +278,7 @@ export function SystemResourcesPanel({
           </span>
         </Link>
         <Link
-          to="/jobs?view=active&scope=all"
+          to="/jobs/view/active?scope=all"
           onClick={onClose}
           className={rowLinkClass}
         >

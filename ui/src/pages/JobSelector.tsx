@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { VIEW_BY_SLUG, jobsViewRoute, type JobListView } from "@/lib/job-routes";
 import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
@@ -37,7 +38,7 @@ import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 
 const PAGE_SIZE = 10;
 
-type FilterKey = "active" | "all" | "working" | "needs_input" | "paused" | "completed" | "failed" | "cancelled" | "archived";
+type FilterKey = JobListView;
 
 const filterTabs: Array<{ key: FilterKey; label: string }> = [
   // "All" is the default landing view. "Active" is the live roll-up (working
@@ -60,9 +61,10 @@ const filterTabs: Array<{ key: FilterKey; label: string }> = [
 
 const filterKeys = new Set<FilterKey>(filterTabs.map((tab) => tab.key));
 
-function isFilterKey(value: string | null): value is FilterKey {
-  return value !== null && filterKeys.has(value as FilterKey);
+function isFilterKey(value: string | null | undefined): value is FilterKey {
+  return value != null && filterKeys.has(value as FilterKey);
 }
+
 
 function relativeTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -245,17 +247,25 @@ export default function JobSelector() {
     return map;
   }, [agentsData]);
 
-  const requestedView = searchParams.get("view");
-  const filter: FilterKey = isFilterKey(requestedView) ? requestedView : "all";
+  // The view comes from the path. `?view=` is the old form and still works --
+  // it is redirected below rather than read here, so there is one source.
+  const { view: viewSlug } = useParams();
+  const routedView = viewSlug ? VIEW_BY_SLUG.get(viewSlug) : undefined;
+  const filter: FilterKey = isFilterKey(routedView) ? routedView : "all";
   const [page, setPage] = useState(0);
 
+  // Old links used /jobs?view=<key>. They are in chat transcripts and skills,
+  // so they redirect to the path form rather than breaking. Replace, not push:
+  // the query form should not sit in history behind the route it became.
+  const legacyView = searchParams.get("view");
+
+  // A push, not a replace: switching tabs is navigation, so Back returns to
+  // the tab you came from instead of leaving the page entirely.
   const selectFilter = useCallback((nextFilter: FilterKey) => {
-    const nextParams = new URLSearchParams(searchParams);
-    if (nextFilter === "all") nextParams.delete("view");
-    else nextParams.set("view", nextFilter);
-    setSearchParams(nextParams, { replace: true });
+    const query = searchParams.toString();
+    navigate(`${jobsViewRoute(nextFilter)}${query ? `?${query}` : ""}`);
     setPage(0);
-  }, [searchParams, setSearchParams]);
+  }, [navigate, searchParams]);
 
   // Reset page when search query changes
   const prevSearchRef = useRef(search);
@@ -325,6 +335,11 @@ export default function JobSelector() {
   }, [filter, jobs, activeNow]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // The strip's "N jobs" label. counts[view] IS the view's total on the server
+  // (same query, one pass), so the carried counts give the right number the
+  // moment a tab is clicked -- `total` alone drops to 0 for the round-trip,
+  // which unmounted the label and shifted the strip.
+  const headlineTotal = counts ? tabCounts[filter] : total;
   const pageHeader = (
     <PageHeader
       icon={Briefcase}
@@ -334,9 +349,9 @@ export default function JobSelector() {
   );
   const stickyHeader = (
     <ResponsiveTabHeader
-      actions={total > 0 ? (
+      actions={headlineTotal > 0 ? (
         <span className="text-xs text-muted-foreground">
-          {total} job{total !== 1 ? "s" : ""}
+          {headlineTotal} job{headlineTotal !== 1 ? "s" : ""}
         </span>
       ) : undefined}
       persistentActions={projectsEnabled ? (
@@ -350,15 +365,24 @@ export default function JobSelector() {
             key={tab.key}
             active={filter === tab.key}
             muted={count === 0}
+            count={count}
             onClick={() => selectFilter(tab.key)}
           >
             {tab.label}
-            <span className="text-[11px] tabular-nums opacity-70">{count}</span>
           </ResponsiveTab>
         );
       })}
     </ResponsiveTabHeader>
   );
+
+  // Old /jobs?view=<key> links land here; send them to the path form. Below
+  // every hook, above the first early return, so hook order is unconditional.
+  if (isFilterKey(legacyView)) {
+    const rest = new URLSearchParams(searchParams);
+    rest.delete("view");
+    const query = rest.toString();
+    return <Navigate replace to={`${jobsViewRoute(legacyView)}${query ? `?${query}` : ""}`} />;
+  }
 
   // First-time empty state -- ONLY when the entire database has zero
   // jobs. Previously this also fired when the default landing tab

@@ -356,7 +356,7 @@ export default function ActiveAgents() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="min-h-11 sm:min-h-8"
+                className="min-h-8"
                 onClick={() => void refresh()}
                 disabled={loading}
               >

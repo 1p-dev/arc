@@ -353,7 +353,7 @@ describe("DashboardStatusRow", () => {
 
     expect(screen.getByRole("link", { name: "Open active jobs" })).toHaveAttribute(
       "href",
-      "/jobs?view=active",
+      "/jobs/view/active",
     );
     expect(screen.getByRole("link", { name: "Open commands: 3 active, 2 queued" })).toHaveAttribute(
       "href",
