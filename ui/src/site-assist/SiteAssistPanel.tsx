@@ -165,6 +165,9 @@ export default function SiteAssistPanel() {
   const agents = useAgentList();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
+  // Read with the other hooks, above every early return: the panel returns null
+  // when closed, and a hook below that changes hook order between renders.
+  const { pathname } = useLocation();
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
 
   // Site assist always talks to the main agent (owner territory: config,
@@ -227,7 +230,6 @@ export default function SiteAssistPanel() {
   // overlay: same geometry as squeeze but floats above the page (shadow,
   //          no reflow).
   // Admin has no header, so reserving its height leaves a gap at the top.
-  const { pathname } = useLocation();
   const topbarOffset = isAdminPath(pathname) ? "0px" : "var(--topbar-height)";
   const top =
     presentation === "push"
