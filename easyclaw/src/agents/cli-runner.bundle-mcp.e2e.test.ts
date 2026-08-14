@@ -197,7 +197,18 @@ describe("runCliAgent bundle MCP e2e", () => {
         expect(result.payloads?.[0]?.text).toContain("BUNDLE MCP OK FROM-BUNDLE");
         expect(result.meta.agentMeta?.sessionId.length ?? 0).toBeGreaterThan(0);
       } finally {
-        await fs.rm(tempHome, { recursive: true, force: true });
+        // Real provisioning runs here, and the runtime helper creates
+        // .openclaw/runtime-principals owned by root with mode 711. An
+        // unprivileged rm cannot scandir it, and `force` does not cover EACCES,
+        // so the throw would mask whatever the assertions above found. Remove
+        // what belongs to this user and leave the helper's directory behind.
+        await fs
+          .rm(tempHome, { recursive: true, force: true })
+          .catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "EACCES" && error.code !== "EPERM") {
+              throw error;
+            }
+          });
         envSnapshot.restore();
       }
     },

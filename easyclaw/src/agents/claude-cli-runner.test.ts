@@ -1,8 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runClaudeCliAgent } from "./claude-cli-runner.js";
+import {
+  createIsolatedExecRuntimeStub,
+  type ExecRuntimeStubInput,
+} from "./exec-runtime.test-support.js";
 
 const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
+  prepareRuntime: vi.fn(),
+}));
+
+/**
+ * Under OS identity separation the supervisor is handed the SSH transport argv,
+ * so the CLI flags live in the command string the runtime was asked to wrap
+ * rather than in argv. Read them from there.
+ */
+const lastRuntimeCommand = (): string => {
+  const call = mocks.prepareRuntime.mock.calls.at(-1);
+  return (call?.[0] as { command: string } | undefined)?.command ?? "";
+};
+
+// These cases assert CLI argument construction, not the identity boundary. On
+// Linux cli-runner refuses to run at all unless the runtime is isolated, so
+// supply one rather than provisioning a real OS principal per test.
+vi.mock("../infra/exec-runtime.js", () => ({
+  prepareAgentExecRuntime: async (input: ExecRuntimeStubInput) => {
+    mocks.prepareRuntime(input);
+    return createIsolatedExecRuntimeStub(input);
+  },
 }));
 
 vi.mock("../process/supervisor/index.js", () => ({
@@ -95,9 +120,10 @@ describe("runClaudeCliAgent", () => {
     expect(mocks.spawn).toHaveBeenCalledTimes(1);
     const spawnInput = mocks.spawn.mock.calls[0]?.[0] as { argv: string[]; mode: string };
     expect(spawnInput.mode).toBe("child");
-    expect(spawnInput.argv).toContain("claude");
-    expect(spawnInput.argv).toContain("--session-id");
-    expect(spawnInput.argv).toContain("hi");
+    const command = lastRuntimeCommand();
+    expect(command).toContain("claude");
+    expect(command).toContain("--session-id");
+    expect(command).toContain("hi");
   });
 
   it("uses --resume when a claude session id is provided", async () => {
@@ -117,11 +143,11 @@ describe("runClaudeCliAgent", () => {
     });
 
     expect(mocks.spawn).toHaveBeenCalledTimes(1);
-    const spawnInput = mocks.spawn.mock.calls[0]?.[0] as { argv: string[] };
-    expect(spawnInput.argv).toContain("--resume");
-    expect(spawnInput.argv).toContain("c9d7b831-1c31-4d22-80b9-1e50ca207d4b");
-    expect(spawnInput.argv).not.toContain("--session-id");
-    expect(spawnInput.argv).toContain("hi");
+    const command = lastRuntimeCommand();
+    expect(command).toContain("--resume");
+    expect(command).toContain("c9d7b831-1c31-4d22-80b9-1e50ca207d4b");
+    expect(command).not.toContain("--session-id");
+    expect(command).toContain("hi");
   });
 
   it("serializes concurrent claude-cli runs", async () => {

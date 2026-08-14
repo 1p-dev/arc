@@ -1,11 +1,19 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureEnv } from "../test-utils/env.js";
 import { createExecTool } from "./bash-tools.exec.js";
 
 describe("exec agent runtime environment", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
+  let workspaceDir: string;
 
   beforeEach(() => {
+    // Runtime isolation refuses without a trusted absolute workspace root, and
+    // on Linux exec refuses outright when isolation is unavailable. Mocking the
+    // runtime instead would bypass the env projection this case exists to check.
+    workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-runtime-env-"));
     envSnapshot = captureEnv([
       "OPENAI_API_KEY",
       "OPENCLAW_GATEWAY_TOKEN",
@@ -22,6 +30,7 @@ describe("exec agent runtime environment", () => {
 
   afterEach(() => {
     envSnapshot.restore();
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
   });
 
   it("does not copy gateway secrets into an ordinary agent command", async () => {
@@ -31,6 +40,7 @@ describe("exec agent runtime environment", () => {
       ask: "off",
       agentId: "worker-a",
       allowBackground: false,
+      cwd: workspaceDir,
     });
     const command =
       'node -e "process.stdout.write(JSON.stringify([' +
