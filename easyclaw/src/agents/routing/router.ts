@@ -146,6 +146,12 @@ type CompiledRoutes = {
   unavailable: Set<string>;
   /** Of `unavailable`, the rows worth one more try -- see `appendLastResortQuarantined`. */
   retryableUnavailable: Set<string>;
+  /**
+   * Connected providers as of this compile, used ONLY to decide whether a
+   * catalogue miss is worth recording. Never to shape a chain: that stays at
+   * resolution, where a provider connected since this compile is still seen.
+   */
+  connectedProviders: ReadonlySet<string>;
 };
 
 // ── Catalogue prime (async refresh, sync reads) ─────────────────────────────
@@ -327,6 +333,11 @@ function compileChain(params: {
   where: string;
   aliasIndex: ModelAliasIndex;
   unavailable: Set<string>;
+  /**
+   * Gates the PERSISTENT catalogue-miss verdict only, never the chain. Empty
+   * means "no connection data", which records as before.
+   */
+  connectedProviders?: ReadonlySet<string>;
 }): CompiledChain {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
@@ -354,17 +365,36 @@ function compileChain(params: {
     seen.add(key);
     if (primedCatalog && !primedCatalog.known.has(key)) {
       announceOnce(params.cacheKey, `model ${key} not in catalogue; skipping`, params.where);
-      flagModelUnavailable({
-        modelKey: key,
-        reason: "not_in_catalog",
-        catalogSignature: primedCatalog.signature,
-      });
-      emitRouteEvent({
-        type: "route.model_unavailable",
-        model: key,
-        where: params.where,
-        reason: "not_in_catalog",
-      });
+      // An instance primes only the providers it holds credentials for, so
+      // every catalogue model from an unconnected provider misses here. Left
+      // ungated, one capability resolution stamps the whole unsubscribed
+      // catalogue as unavailable: 15 rows across 6 providers on a tenant with
+      // ONE connected provider, seen live on 2026-08-14. That verdict is also
+      // wrong -- the catalogue knows these models perfectly well, the instance
+      // simply cannot reach them, which is what `provider_not_connected` says
+      // at resolution. Recording it hides real misses among noise and shows the
+      // operator models marked unavailable that are only unsubscribed.
+      //
+      // Chain contents are untouched: the model is dropped either way, and the
+      // connected filter at resolution is what actually shapes the route. So a
+      // stale set here can only mean a verdict skipped or kept, never a
+      // different model.
+      const connected = params.connectedProviders;
+      const providerConnected =
+        !connected || connected.size === 0 || connected.has(resolved.ref.provider);
+      if (providerConnected) {
+        flagModelUnavailable({
+          modelKey: key,
+          reason: "not_in_catalog",
+          catalogSignature: primedCatalog.signature,
+        });
+        emitRouteEvent({
+          type: "route.model_unavailable",
+          model: key,
+          where: params.where,
+          reason: "not_in_catalog",
+        });
+      }
       dropped.push({
         ref: key,
         reason: "not_in_catalog",
@@ -416,6 +446,7 @@ function resolveListRef(params: {
       where: params.where,
       aliasIndex: params.compiled.aliasIndex,
       unavailable: params.compiled.unavailable,
+      connectedProviders: params.compiled.connectedProviders,
     });
     // A role ref is catalogue-derived: curated models the operator doesn't
     // have are EXPECTED filtering, not a configured chain shrinking. Reporting
@@ -428,6 +459,7 @@ function resolveListRef(params: {
     where: params.where,
     aliasIndex: params.compiled.aliasIndex,
     unavailable: params.compiled.unavailable,
+    connectedProviders: params.compiled.connectedProviders,
   });
 }
 
@@ -483,6 +515,7 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
     aliasIndex,
     unavailable,
     retryableUnavailable: readRetryableUnavailableModelKeys(),
+    connectedProviders: new Set(connectedProviderIds(cfg)),
   };
 
   for (const [id, list] of Object.entries(table.lists ?? {})) {
@@ -494,6 +527,7 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
         where: `list "${id}"`,
         aliasIndex,
         unavailable,
+        connectedProviders: compiled.connectedProviders,
       }),
     );
   }

@@ -1089,6 +1089,71 @@ describe("quarantine last-resort demotion", () => {
   });
 });
 
+/**
+ * An instance primes only the providers it holds credentials for, so every
+ * catalogue model from an unconnected provider misses the primed set. Recording
+ * each one stamped the whole unsubscribed catalogue as unavailable: 15 rows
+ * across 6 providers on a tenant with ONE connected provider (2026-08-14).
+ * The verdict was wrong as well as noisy -- the catalogue knows those models,
+ * the instance just cannot reach them.
+ */
+describe("catalogue-miss verdicts follow connectivity", () => {
+  const onlyKnows = (...keys: string[]) => {
+    _routerInternals.primedCatalogForTests = {
+      known: new Set(keys),
+      capabilities: new Map(),
+      contextWindows: new Map(),
+      firstModelByProvider: new Map([["anthropic", "claude-sonnet-4-6"]]),
+      signature: "catalogue-miss-test",
+    };
+  };
+  const flagged = () => readUnavailableModels().map((row) => row.modelKey);
+
+  it("does not record a miss for a provider that is not connected", () => {
+    freshStore();
+    connectProvider("anthropic");
+    onlyKnows(SONNET);
+    try {
+      writeRoutingTable({ default: { models: [SONNET, GPT] } });
+      const route = resolveRoute({ cfg: {}, context: {} });
+      // Still dropped from the chain -- only the persistent verdict is withheld.
+      expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+      expect(route.fallbacks).toEqual([]);
+      expect(flagged()).not.toContain(GPT);
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
+
+  it("still records a miss for a provider that IS connected", () => {
+    freshStore();
+    connectProvider("anthropic");
+    connectProvider("openai");
+    onlyKnows(SONNET);
+    try {
+      writeRoutingTable({ default: { models: [SONNET, GPT] } });
+      resolveRoute({ cfg: {}, context: {} });
+      // openai is connected, so a model the catalogue does not know is a real
+      // miss worth surfacing rather than an unsubscribed provider.
+      expect(flagged()).toContain(GPT);
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
+
+  it("FAILS OPEN: records the miss when no connection is visible at all", () => {
+    freshStore();
+    onlyKnows(SONNET);
+    try {
+      writeRoutingTable({ default: { models: [SONNET, GPT] } });
+      resolveRoute({ cfg: {}, context: {} });
+      expect(flagged()).toContain(GPT);
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
+});
+
 describe("legacy migration", () => {
   const legacyCfg = {
     agents: {
