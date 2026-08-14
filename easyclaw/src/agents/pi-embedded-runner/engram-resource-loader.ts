@@ -1,5 +1,5 @@
-import { createEventBus } from "@earendil-works/pi-coding-agent";
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
+import { createEventBus } from "@earendil-works/pi-coding-agent/core/event-bus";
 import {
   createExtensionRuntime,
   loadExtensionFromFactory,

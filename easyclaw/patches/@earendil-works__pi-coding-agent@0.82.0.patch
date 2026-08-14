@@ -1924,7 +1924,7 @@ diff --git a/package.json b/package.json
 index 91ca693..7f9658f 100644
 --- a/package.json
 +++ b/package.json
-@@ -18,6 +18,66 @@
+@@ -18,6 +18,74 @@
  		},
  		"./rpc-entry": {
  			"import": "./dist/rpc-entry.js"
@@ -1941,6 +1941,10 @@ index 91ca693..7f9658f 100644
 +			"types": "./dist/core/compaction/compaction.d.ts",
 +			"import": "./dist/core/compaction/compaction.js"
 +		},
++		"./core/event-bus": {
++			"types": "./dist/core/event-bus.d.ts",
++			"import": "./dist/core/event-bus.js"
++		},
 +		"./core/extensions/loader": {
 +			"types": "./dist/core/extensions/loader.d.ts",
 +			"import": "./dist/core/extensions/loader.js"
@@ -1948,6 +1952,10 @@ index 91ca693..7f9658f 100644
 +		"./core/extensions/types": {
 +			"types": "./dist/core/extensions/types.d.ts",
 +			"import": "./dist/core/extensions/types.js"
++		},
++		"./core/messages": {
++			"types": "./dist/core/messages.d.ts",
++			"import": "./dist/core/messages.js"
 +		},
 +		"./core/model-registry": {
 +			"types": "./dist/core/model-registry.d.ts",
