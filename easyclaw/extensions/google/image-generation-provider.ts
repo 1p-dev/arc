@@ -118,6 +118,17 @@ export function buildGoogleImageGenerationProvider(): ImageGenerationProvider {
         aspectRatios: [...GOOGLE_SUPPORTED_ASPECT_RATIOS],
         resolutions: ["1K", "2K", "4K"],
       },
+      geometryByModel: {
+        // Verified live 2026-08-14: the lite model rejects imageSize 2K with
+        // HTTP 400 "Image size 2K is not supported for this model". Every
+        // supported size except 1024x1024 maps to imageSize 2K through
+        // mapSizeToImageConfig (longest edge >= 1536), so those sizes are
+        // excluded for this model as well.
+        "gemini-3.1-flash-lite-image": {
+          sizes: ["1024x1024"],
+          resolutions: ["1K"],
+        },
+      },
     },
     async generateImage(req) {
       const auth = await resolveApiKeyForProvider({

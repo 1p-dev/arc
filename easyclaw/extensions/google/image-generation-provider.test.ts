@@ -262,4 +262,15 @@ describe("Google image-generation provider", () => {
       }),
     );
   });
+
+  it("caps gemini-3.1-flash-lite-image to 1K / 1024x1024", () => {
+    // Verified live 2026-08-14: the lite model rejects imageSize 2K with
+    // HTTP 400 "Image size 2K is not supported for this model", and every
+    // provider-wide size except 1024x1024 maps to imageSize 2K.
+    const provider = buildGoogleImageGenerationProvider();
+    expect(provider.capabilities.geometryByModel?.["gemini-3.1-flash-lite-image"]).toEqual({
+      sizes: ["1024x1024"],
+      resolutions: ["1K"],
+    });
+  });
 });

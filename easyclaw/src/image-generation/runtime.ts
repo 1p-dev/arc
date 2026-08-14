@@ -14,6 +14,7 @@ import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
 import {
   findImageGenerationCapabilityIssue,
   type ImageGenerationRequestShape,
+  resolveServableImageGenerationResolution,
 } from "./capabilities.js";
 import { getImageGenerationProvider, listImageGenerationProviders } from "./provider-registry.js";
 import type {
@@ -204,7 +205,7 @@ export function resolveImageGenerationSelectionPlan(params: {
       connectedProviders.push(provider.id);
     }
     if (params.request) {
-      const issue = findImageGenerationCapabilityIssue(provider, params.request);
+      const issue = findImageGenerationCapabilityIssue(provider, params.request, parsed.model);
       if (issue) {
         const entry: ImageGenerationExcludedCandidate = {
           provider: provider.id,
@@ -453,7 +454,16 @@ export async function generateImage(
         count: params.count,
         size: params.size,
         aspectRatio: params.aspectRatio,
-        resolution: params.resolution,
+        // An inferred resolution is dropped when THIS candidate cannot honor
+        // it -- selection did not filter on it, so the serving model may not
+        // support the hinted value even though the request stays servable.
+        resolution: resolveServableImageGenerationResolution({
+          provider,
+          model: candidate.model,
+          resolution: params.resolution,
+          resolutionInferred: params.resolutionInferred,
+          inputImageCount: params.inputImages?.length ?? 0,
+        }),
         inputImages: params.inputImages,
       });
       if (!Array.isArray(result.images) || result.images.length === 0) {

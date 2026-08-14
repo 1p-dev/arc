@@ -1,4 +1,8 @@
-import type { ImageGenerationProvider, ImageGenerationResolution } from "./types.js";
+import type {
+  ImageGenerationGeometryCapabilities,
+  ImageGenerationProvider,
+  ImageGenerationResolution,
+} from "./types.js";
 
 export const IMAGE_GENERATION_MAX_COUNT = 4;
 export const IMAGE_GENERATION_MAX_INPUT_IMAGES = 5;
@@ -17,19 +21,73 @@ export type ImageGenerationRequestShape = {
 };
 
 /**
+ * Effective geometry constraints for a provider/model pair. A model listed in
+ * `capabilities.geometryByModel` (exact id match) overrides the provider-wide
+ * geometry field-by-field; any other model uses the provider-wide geometry
+ * unchanged.
+ */
+export function resolveImageGenerationGeometry(
+  provider: ImageGenerationProvider,
+  model?: string,
+): ImageGenerationGeometryCapabilities | undefined {
+  const base = provider.capabilities.geometry;
+  const override = model ? provider.capabilities.geometryByModel?.[model] : undefined;
+  if (!override) {
+    return base;
+  }
+  return { ...base, ...override };
+}
+
+/**
+ * The resolution to send to a serving provider/model. An explicit caller
+ * resolution always passes through: capability validation runs before the
+ * provider call, and an unsupported explicit value must fail loudly rather
+ * than be silently dropped. An INFERRED resolution (derived from reference
+ * images) is only a fidelity hint, so it is dropped whenever the serving
+ * mode or model does not support it -- a hint must never fail a request the
+ * caller never constrained (gemini-3.1-flash-lite-image rejected an inferred
+ * 2K with an upstream HTTP 400 before this guard existed).
+ */
+export function resolveServableImageGenerationResolution(params: {
+  provider: ImageGenerationProvider;
+  model?: string;
+  resolution?: ImageGenerationResolution;
+  resolutionInferred?: boolean;
+  inputImageCount: number;
+}): ImageGenerationResolution | undefined {
+  if (!params.resolution || !params.resolutionInferred) {
+    return params.resolution;
+  }
+  const modeCaps =
+    params.inputImageCount > 0
+      ? params.provider.capabilities.edit
+      : params.provider.capabilities.generate;
+  if (!modeCaps.supportsResolution) {
+    return undefined;
+  }
+  const resolutions = resolveImageGenerationGeometry(params.provider, params.model)?.resolutions;
+  if ((resolutions?.length ?? 0) > 0 && !resolutions?.includes(params.resolution)) {
+    return undefined;
+  }
+  return params.resolution;
+}
+
+/**
  * Returns the user-facing reason `provider` cannot serve `request`, or null
  * when the request fits its declared capabilities. Single source of truth for
  * both the image_generate tool's pre-flight parameter validation and the
  * runtime's candidate filtering, so the provider that validates is the
- * provider that serves.
+ * provider that serves. Pass `model` when the candidate model is known so
+ * per-model geometry overrides apply.
  */
 export function findImageGenerationCapabilityIssue(
   provider: ImageGenerationProvider,
   request: ImageGenerationRequestShape,
+  model?: string,
 ): string | null {
   const isEdit = request.inputImageCount > 0;
   const modeCaps = isEdit ? provider.capabilities.edit : provider.capabilities.generate;
-  const geometry = provider.capabilities.geometry;
+  const geometry = resolveImageGenerationGeometry(provider, model);
   const mode = isEdit ? "edit" : "generate";
   // Edit-enabled must be checked BEFORE maxCount: edit-disabled providers
   // declare edit.maxCount 0, and count(1) > 0 would otherwise produce the

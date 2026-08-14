@@ -662,5 +662,69 @@ describe("image-generation runtime helpers", () => {
     await expect(
       generateImage({ cfg, prompt: "edit this", resolution: "1K", inputImages }),
     ).rejects.toThrow("plugin-img edit does not support resolution overrides.");
+
+    // The eligible provider must not receive the hint it cannot honor -- the
+    // serving call, not only selection, has to drop it (an inferred 2K used to
+    // reach google's lite model verbatim and fail upstream with HTTP 400).
+    expect(editGenerate).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }));
+  });
+
+  it("drops an inferred resolution the serving MODEL cannot honor, keeps a supported one", async () => {
+    const pluginRegistry = createEmptyPluginRegistry();
+    const editGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("e"), mimeType: "image/png" }],
+    }));
+    pluginRegistry.imageGenerationProviders.push({
+      pluginId: "plugin-img",
+      pluginName: "Plugin Img",
+      source: "test",
+      provider: {
+        id: "plugin-img",
+        defaultModel: "img-lite",
+        capabilities: {
+          generate: { supportsResolution: true },
+          edit: { enabled: true, maxInputImages: 3, supportsResolution: true },
+          geometry: { resolutions: ["1K", "2K"] },
+          geometryByModel: { "img-lite": { resolutions: ["1K"] } },
+        },
+        generateImage: editGenerate,
+      },
+    });
+    setActivePluginRegistry(pluginRegistry);
+
+    const cfg = {
+      models: {
+        providers: {
+          "plugin-img": { baseUrl: "https://plugin-img.example/v1", models: [], apiKey: "k" },
+        },
+      },
+      agents: { defaults: { imageGenerationModel: { primary: "plugin-img/img-lite" } } },
+    } as OpenClawConfig;
+    const inputImages = [{ buffer: Buffer.from("ref"), mimeType: "image/png" }];
+
+    await generateImage({
+      cfg,
+      prompt: "edit this",
+      resolution: "2K",
+      resolutionInferred: true,
+      inputImages,
+    });
+    expect(editGenerate).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }));
+
+    // An inferred resolution the model DOES support still reaches it.
+    await generateImage({
+      cfg,
+      prompt: "edit this",
+      resolution: "1K",
+      resolutionInferred: true,
+      inputImages,
+    });
+    expect(editGenerate).toHaveBeenLastCalledWith(expect.objectContaining({ resolution: "1K" }));
+
+    // Control: the same 2K requested EXPLICITLY is a real constraint -- the
+    // per-model geometry excludes the candidate instead of dropping the value.
+    await expect(
+      generateImage({ cfg, prompt: "edit this", resolution: "2K", inputImages }),
+    ).rejects.toThrow("plugin-img edit resolution must be one of 1K.");
   });
 });

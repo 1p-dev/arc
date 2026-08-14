@@ -277,8 +277,9 @@ function parseImageGenerationModelRef(
 function throwOnImageGenerationCapabilityIssue(
   provider: ImageGenerationProvider,
   request: ImageGenerationRequestShape,
+  model?: string,
 ): void {
-  const issue = findImageGenerationCapabilityIssue(provider, request);
+  const issue = findImageGenerationCapabilityIssue(provider, request, model);
   if (issue) {
     throw new ToolInputError(issue);
   }
@@ -759,7 +760,10 @@ export function createImageGenerateTool(options?: {
             cfg: effectiveCfg,
           })
         ) {
-          throwOnImageGenerationCapabilityIssue(pinnedProvider, request);
+          // Validate planRequest, not request: an INFERRED resolution is not a
+          // caller override, so it must not fail a pinned model that lacks
+          // resolution support (the runtime drops the hint for that model).
+          throwOnImageGenerationCapabilityIssue(pinnedProvider, planRequest, pinnedRef?.model);
         }
       } else if (selection.candidates.length === 0) {
         if (selection.connectedProviders.length === 0) {

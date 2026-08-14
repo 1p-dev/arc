@@ -3,6 +3,8 @@ import * as imageGenerationRuntime from "../../image-generation/runtime.js";
 import * as imageOps from "../../media/image-ops.js";
 import * as mediaStore from "../../media/store.js";
 import * as webMedia from "../../media/web-media.js";
+import { createEmptyPluginRegistry } from "../../plugins/registry.js";
+import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import {
   createImageGenerateTool,
   resolveImageGenerationModelConfigForTool,
@@ -881,6 +883,71 @@ describe("createImageGenerateTool", () => {
         aspectRatio: "3:2",
       }),
     );
+  });
+
+  it("does not reject a pinned no-resolution model over an INFERRED resolution", async () => {
+    // The openai-codex shape: edit-capable, no resolution support. Before the
+    // planRequest fix the pinned pre-flight validated the inferred resolution
+    // as if the caller had requested it and threw "does not support resolution
+    // overrides." on calls that never passed one (ai.host.example.com, 2026-08-14).
+    const pluginRegistry = createEmptyPluginRegistry();
+    const editGenerate = vi.fn(async () => ({
+      images: [{ buffer: Buffer.from("png-out"), mimeType: "image/png" }],
+    }));
+    pluginRegistry.imageGenerationProviders.push({
+      pluginId: "plugin-edit",
+      pluginName: "Plugin Edit",
+      source: "test",
+      provider: {
+        id: "plugin-edit",
+        defaultModel: "edit-v1",
+        capabilities: { generate: {}, edit: { enabled: true, maxInputImages: 3 } },
+        generateImage: editGenerate,
+      },
+    });
+    setActivePluginRegistry(pluginRegistry);
+    try {
+      vi.spyOn(webMedia, "loadWebMedia").mockResolvedValue({
+        kind: "image",
+        buffer: Buffer.from("input-image"),
+        contentType: "image/png",
+      });
+      // Long edge >= 1500 infers a 2K resolution the pinned model cannot honor.
+      vi.spyOn(imageOps, "getImageMetadata").mockResolvedValue({ width: 1536, height: 1024 });
+      vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
+        path: "/tmp/edited.png",
+        id: "edited.png",
+        size: 7,
+        contentType: "image/png",
+      });
+
+      const tool = createImageGenerateTool({
+        config: {
+          models: {
+            providers: {
+              "plugin-edit": { baseUrl: "https://plugin-edit.example/v1", models: [], apiKey: "k" },
+            },
+          },
+          agents: { defaults: { imageGenerationModel: { primary: "plugin-edit/edit-v1" } } },
+        },
+        workspaceDir: process.cwd(),
+      });
+      expect(tool).not.toBeNull();
+      if (!tool) {
+        throw new Error("expected image_generate tool");
+      }
+
+      await tool.execute("call-pinned-inferred", {
+        prompt: "add a third person to the poster",
+        model: "plugin-edit/edit-v1",
+        image: "./fixtures/reference.png",
+      });
+
+      // The runtime drops the unhonorable inferred hint for this candidate.
+      expect(editGenerate).toHaveBeenCalledWith(expect.objectContaining({ resolution: undefined }));
+    } finally {
+      setActivePluginRegistry(createEmptyPluginRegistry());
+    }
   });
 
   it("still validates parameters for a pinned model whose provider is keyed", async () => {

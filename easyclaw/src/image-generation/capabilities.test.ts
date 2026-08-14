@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   describeImageGenerationGeometrySupport,
   findImageGenerationCapabilityIssue,
+  resolveImageGenerationGeometry,
+  resolveServableImageGenerationResolution,
 } from "./capabilities.js";
 import type { ImageGenerationProvider } from "./types.js";
 
@@ -78,6 +80,102 @@ describe("findImageGenerationCapabilityIssue", () => {
     expect(findImageGenerationCapabilityIssue(singleShot, { count: 2, inputImageCount: 0 })).toBe(
       "test-provider generate supports at most 1 output image.",
     );
+  });
+});
+
+describe("per-model geometry overrides", () => {
+  // The google shape: provider-wide 1K/2K/4K with one lite model capped to 1K
+  // (verified live 2026-08-14: upstream rejects imageSize 2K on the lite model
+  // with HTTP 400 even though the provider-wide geometry allows it).
+  const perModel = makeProvider({
+    generate: { maxCount: 4, supportsResolution: true },
+    edit: { enabled: true, maxInputImages: 5, supportsResolution: true },
+    geometry: { resolutions: ["1K", "2K", "4K"] },
+    geometryByModel: { "lite-model": { resolutions: ["1K"] } },
+  });
+
+  it("keeps the provider-wide geometry for unlisted models", () => {
+    expect(resolveImageGenerationGeometry(perModel, "base-model")?.resolutions).toEqual([
+      "1K",
+      "2K",
+      "4K",
+    ]);
+    expect(
+      findImageGenerationCapabilityIssue(
+        perModel,
+        { count: 1, inputImageCount: 0, resolution: "2K" },
+        "base-model",
+      ),
+    ).toBeNull();
+  });
+
+  it("rejects an explicit resolution outside the model's own geometry", () => {
+    expect(
+      findImageGenerationCapabilityIssue(
+        perModel,
+        { count: 1, inputImageCount: 0, resolution: "2K" },
+        "lite-model",
+      ),
+    ).toBe("test-provider generate resolution must be one of 1K.");
+  });
+});
+
+describe("resolveServableImageGenerationResolution", () => {
+  const editNoResolution = makeProvider({
+    generate: { supportsResolution: true },
+    edit: { enabled: true, maxInputImages: 3 },
+    geometry: { resolutions: ["1K", "2K"] },
+  });
+
+  it("passes an explicit resolution through even when unsupported", () => {
+    // Capability validation, not the provider call, owns the loud failure for
+    // an explicit value -- silently dropping it would generate the wrong
+    // geometry without telling the caller.
+    expect(
+      resolveServableImageGenerationResolution({
+        provider: editNoResolution,
+        resolution: "2K",
+        inputImageCount: 1,
+      }),
+    ).toBe("2K");
+  });
+
+  it("drops an inferred resolution when the mode lacks resolution support", () => {
+    expect(
+      resolveServableImageGenerationResolution({
+        provider: editNoResolution,
+        resolution: "2K",
+        resolutionInferred: true,
+        inputImageCount: 1,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("drops an inferred resolution outside the serving model's geometry", () => {
+    const perModel = makeProvider({
+      generate: { supportsResolution: true },
+      edit: { enabled: true, supportsResolution: true },
+      geometry: { resolutions: ["1K", "2K", "4K"] },
+      geometryByModel: { "lite-model": { resolutions: ["1K"] } },
+    });
+    expect(
+      resolveServableImageGenerationResolution({
+        provider: perModel,
+        model: "lite-model",
+        resolution: "2K",
+        resolutionInferred: true,
+        inputImageCount: 1,
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveServableImageGenerationResolution({
+        provider: perModel,
+        model: "base-model",
+        resolution: "2K",
+        resolutionInferred: true,
+        inputImageCount: 1,
+      }),
+    ).toBe("2K");
   });
 });
 
