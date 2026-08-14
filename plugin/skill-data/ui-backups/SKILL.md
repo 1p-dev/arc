@@ -14,6 +14,8 @@ Where the operator moves a coherent project, selected project resources or globa
 
 The project model itself -- what a project groups, why jobs and scheduled tasks each belong to exactly one project, how membership and the Default fallback behave, and why the global UI project is not the same as a chat's project -- belongs to the `projects` skill; send anyone who needs that depth there rather than re-teaching scope on this page. When Projects is turned off for the instance there is effectively one Default Project, so the scope picker and Project Bundle just reflect that; export and import otherwise behave exactly as described.
 
+Each tab is a route: `/admin/backups/<tab>` (`agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `imports`, `audit`), with Project Bundle at `/admin/backups`. Link an operator straight to the tab they need.
+
 ## What each tab does
 
 - **Project Bundle**: choose one project or All projects, then export its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists through their normal exporters. Workspace files, private agent skills and secrets remain explicit options. Chat history is shown as unavailable until its safe restore path exists.

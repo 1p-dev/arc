@@ -1,5 +1,21 @@
-import { useState } from "react";
 import { Archive } from "lucide-react";
+import { useTabRoute } from "@/lib/tab-routes";
+
+export type BackupTab =
+  | "projects" | "agents" | "skills" | "flowsJobs" | "workspaces"
+  | "memorySpaces" | "scheduledTasks" | "contacts" | "imports" | "audit";
+
+const BACKUP_TABS: readonly BackupTab[] = [
+  "projects", "agents", "skills", "flowsJobs", "workspaces",
+  "memorySpaces", "scheduledTasks", "contacts", "imports", "audit",
+];
+
+/** camelCase keys would make ugly URLs; the panels keep their keys. */
+const BACKUP_TAB_SLUGS: Partial<Record<BackupTab, string>> = {
+  flowsJobs: "flows-jobs",
+  memorySpaces: "memory-spaces",
+  scheduledTasks: "scheduled-tasks",
+};
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import PageShell from "@/components/PageShell";
@@ -59,9 +75,7 @@ const BACKUPS_ASSIST_DEF = defineAssist({
 
 export default function Backups() {
   useAssistDefinition(BACKUPS_ASSIST_DEF, "page");
-  const [tab, setTab] = useState("projects");
-
-  const TABS: ReadonlyArray<readonly [value: string, label: string]> = [
+  const TABS: ReadonlyArray<readonly [value: BackupTab, label: string]> = [
     ["projects", "Project Bundle"],
     ["agents", "Agents"],
     ["skills", "Skills"],
@@ -73,6 +87,15 @@ export default function Backups() {
     ["imports", "Import"],
     ["audit", "Audit Log"],
   ];
+
+  // Each tab is a route: /admin/backups/<slug>, with Project Bundle at the
+  // bare path. camelCase keys get hyphenated slugs, web convention.
+  const { tab, setTab } = useTabRoute<BackupTab>({
+    basePath: "/admin/backups",
+    tabs: BACKUP_TABS,
+    defaultTab: "projects",
+    slugs: BACKUP_TAB_SLUGS,
+  });
 
   const stickyHeader = (
     <ResponsiveTabHeader>

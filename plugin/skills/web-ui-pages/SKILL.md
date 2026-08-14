@@ -36,6 +36,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/trash` | Trash | Deleted chats across all projects or the project selected in the global header. Preview, select, restore or permanently delete one chat, a selection or a complete project group. |
 | `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). Session paths always start with `agent/` and have ≥3 segments, so they never collide with the single-segment `/chat/<agentId>` form above. |
 | `/agents` | Agents | Browse the selected project's agents using non-empty tag tabs whose counts follow the same scope. Overflow tabs move into the **...** menu. **All projects** is off by default on the right of the first row; the title sits below. Click an agent to open its detail. |
+| `/agents/tag/<tag>` | Agents: one tag | A tag filter is a route, so each tab is linkable and Back returns to the previous tag. Nested under `/tag/` because `/agents/<name>` is an agent's detail page. A tag that empties under the current scope redirects to `/agents`. Keep `?scope=all` on it. |
 | `/agents?scope=all` | Agents: all projects | Browse every default and forged agent with global tag counts and **All projects** selected. **New agent** still inherits the project selected in the global header. |
 | `/agents/all` | All agents (site-wide instructions) | View and edit `ALL-AGENTS.md`, the instructions loaded for every agent on this site, ahead of the project file and each agent's own `AGENTS.md`. The static `all` tab is never an agent id. |
 | `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
@@ -73,6 +74,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | Route | Page | What the user does here |
 |-------|------|------------------------|
 | `/workspaces` | Workspaces list | All workspaces. Create, delete, pin, and **Connect storage** for a cloud drive (OneDrive, Box, SharePoint, Google Drive, Dropbox, WebDAV, S3, SFTP). |
+| `/workspaces/<type>` | Workspaces: one type | The type filter is a route: `/workspaces/manual`, `/workspaces/agent`, `/workspaces/job` (`/workspaces` is All). These four are matched before `/workspaces/<workspaceId>`, so a workspace can never be named over them. |
 | `/workspaces/<workspaceId>` | Workspace: Files | One workspace's default Files tab: browse, preview, search, upload, download and edit. A `?path=<dir>` deep-link opens a directory; add `&file=<workspace-relative-path>` to preview a file and optional `&line=<start>-<end>` to reveal a line range. |
 | `/workspaces/<workspaceId>?tab=cloud` | Workspace: Cloud sync | Connected cloud folders, direction, last result, live progress, sync, full resync and detach. |
 | `/workspaces/<workspaceId>?tab=knowledge` | Workspace: Knowledge | Inspect the Fold source over this Workspace and follow its identity to the global Fold page. |
@@ -97,7 +99,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/memories` | Memories | Saved long-term memories — browse, edit, delete. |
 | `/manage/memories/<slug>` | Memory Space | Opens one Space on its Readme tab. Its tabs are Readme, Read, Write, Files, Fold, Access, Sleep and, when enabled, Projects. Prefer this route when you know which Space the operator wants. |
 | `/manage/memories/<slug>/fold` | Memory Space: Fold | The Space's Fold health, indexed contents, memory count, token usage, search with file-line links, pause or resume, **Index changes**, and confirmed full re-index. |
-| `/admin/alerts` | Alerts | Alert rules. |
+| `/admin/alerts` | Alerts | Alert rules. Each tab is a route: `/admin/alerts/channels` and `/admin/alerts/history` (`/admin/alerts` is Routing). |
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints. |
 | `/admin/endpoints` | LLM Endpoints | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a copy button and quickstart snippet, plus the tenant API-key table — create keys with optional expiry (the full key is shown once at creation) and revoke them. |
@@ -130,6 +132,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 |-------|------|------------------------|
 | `/admin/devices` | Devices | Paired devices — pair a new one or revoke access. |
 | `/admin/backups` | Backups | Project-aware export/import workbench for project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log. |
+| `/admin/backups/<tab>` | Backups tab | Each tab is a route: `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `imports`, `audit` (`/admin/backups` is Project Bundle). |
 | `/admin/fold` | Fold | Global overview of all accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls. |
 | `/admin/fold?project=<canonical-id>` | Fold: one item | Opens the same global page focused on the item with this canonical Fold project ID. Use a real ID returned by the `fold_status` tool. |
 | `/admin/observe` | Observe | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts (development-mode). |

@@ -70,7 +70,7 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 |-------|-------|------------------------|
 | **Communications** | `/admin/channels` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Webhooks** | `/admin/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
-| **Alerts** | `/admin/alerts` | Operator alert rules — how the platform reaches the operator. |
+| **Alerts** | `/admin/alerts` | Operator alert rules — how the platform reaches the operator. Its tabs are routes: `/admin/alerts/channels`, `/admin/alerts/history`. |
 
 **Security**
 

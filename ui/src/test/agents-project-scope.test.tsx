@@ -151,6 +151,9 @@ function renderPage(initialEntry = "/agents") {
         <LocationProbe />
         <Routes>
           <Route path="/agents" element={<Agents />} />
+          {/* The tag filter is a route now, so the table needs it or a tab
+              click navigates the page out from under the assertions. */}
+          <Route path="/agents/tag/:tag" element={<Agents />} />
         </Routes>
       </MemoryRouter>
     </GatewayContext.Provider>,
@@ -213,6 +216,7 @@ describe("Agents project scope", () => {
     expect(screen.getByRole("img", { name: "Beta Agent" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Research 1" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/agents/tag/Research");
     expect(screen.queryByRole("img", { name: "Alpha Agent" })).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Beta Agent" })).toBeInTheDocument();
 

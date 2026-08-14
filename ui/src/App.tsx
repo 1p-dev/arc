@@ -177,6 +177,8 @@ const App = () => (
                     {/* Static before the :name splat so `all` is the site-wide
                         instructions tab, never an agent id. */}
                     <Route path="/agents/all" element={<AllAgentsInstructions />} />
+                    {/* Before :name -- a tag filter is not an agent. */}
+                    <Route path="/agents/tag/:tag" element={<Agents />} />
                     <Route path="/agents/:name/*" element={<AgentDetail />} />
                     <Route path="/activity" element={<Activity />} />
                     <Route path="/jobs" element={<JobSelector />} />
@@ -192,6 +194,14 @@ const App = () => (
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/trash" element={<Trash />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
+                    {/* Type filters are routes. Listed explicitly, not as a
+                        pattern: react-router v6 has no regex params, and these
+                        must be matched BEFORE :workspaceId or a filter would be
+                        read as a workspace id. */}
+                    <Route path="/workspaces/all" element={<WorkspaceSelector />} />
+                    <Route path="/workspaces/manual" element={<WorkspaceSelector />} />
+                    <Route path="/workspaces/agent" element={<WorkspaceSelector />} />
+                    <Route path="/workspaces/job" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
                     <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
                     <Route
@@ -230,6 +240,7 @@ const App = () => (
                     <Route path="/admin/branding/user" element={<AdminSite />} />
                     <Route path="/admin/gateway" element={<AdminMaintenance />} />
                     <Route path="/admin/backups" element={<Backups />} />
+                    <Route path="/admin/backups/:tab" element={<Backups />} />
                     <Route path="/admin/resources" element={<SystemResources />} />
                     <Route path="/admin/usage" element={<Usage />} />
                     <Route path="/admin/providers" element={<AdminProviders />} />
@@ -243,6 +254,7 @@ const App = () => (
                     <Route path="/admin/channels" element={<Messaging />} />
                     <Route path="/admin/webhooks" element={<Webhooks />} />
                     <Route path="/admin/alerts" element={<Alerts />} />
+                    <Route path="/admin/alerts/:tab" element={<Alerts />} />
                     <Route path="/admin/vault/*" element={<Vault />} />
                     <Route path="/admin/devices" element={<Devices />} />
                     <Route path="/admin/engram" element={<EngramCoordinator />} />

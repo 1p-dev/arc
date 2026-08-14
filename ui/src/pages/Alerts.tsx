@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageShell from "@/components/PageShell";
+import { useTabRoute } from "@/lib/tab-routes";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -152,6 +153,9 @@ const ALERTS_ASSIST_DEF = defineAssist({
   },
 });
 
+type AlertsTab = "routing" | "channels" | "history";
+const ALERTS_TABS: readonly AlertsTab[] = ["routing", "channels", "history"];
+
 export default function Alerts() {
   useAssistDefinition(ALERTS_ASSIST_DEF, "page");
   const gw = useGateway();
@@ -165,7 +169,12 @@ export default function Alerts() {
   const [testState, setTestState] = useState<Record<string, "testing" | "ok" | "fail">>({});
   const [testError, setTestError] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"routing" | "channels" | "history">("routing");
+  // Each tab is a route: /admin/alerts/<tab>, with Routing at the bare path.
+  const { tab: activeTab, setTab: setActiveTab } = useTabRoute<AlertsTab>({
+    basePath: "/admin/alerts",
+    tabs: ALERTS_TABS,
+    defaultTab: "routing",
+  });
 
   const { requests: pendingRequests, respond: respondToRequest, cancel: cancelRequest } = useOperatorRequests({ status: "pending", limit: 50 });
   const [history, setHistory] = useState<OperatorRequest[]>([]);

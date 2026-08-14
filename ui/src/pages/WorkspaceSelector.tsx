@@ -36,6 +36,7 @@ import {
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { ResponsiveTab, ResponsiveTabHeader, TabHeaderOverflow } from "@/components/ui/responsive-tab-header";
 import PageShell from "@/components/PageShell";
+import { useTabRoute } from "@/lib/tab-routes";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import { providerLabel } from "@/components/workspace/WorkspaceActionsMenu";
@@ -55,6 +56,8 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 const PAGE_SIZE = 30;
 
 type TypeFilter = "manual" | "job" | "agent" | "all";
+
+const WORKSPACE_TYPE_FILTERS: readonly TypeFilter[] = ["all", "manual", "agent", "job"];
 
 const typeFilters: Array<{ label: string; value: TypeFilter }> = [
   { label: "All", value: "all" },
@@ -397,7 +400,12 @@ export default function WorkspaceSelector() {
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  // Each filter is a route: /workspaces/<filter>, with All at the bare path.
+  const { tab: typeFilter, setTab: setTypeFilter } = useTabRoute<TypeFilter>({
+    basePath: "/workspaces",
+    tabs: WORKSPACE_TYPE_FILTERS,
+    defaultTab: "all",
+  });
   const [disconnectingRemoteId, setDisconnectingRemoteId] = useState<string | null>(null);
   // search when the local input is empty so URL `?q=` deep links still
   // work without having to bypass the header context.

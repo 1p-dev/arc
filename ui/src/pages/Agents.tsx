@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useSession } from "@/contexts/SessionContext";
@@ -400,7 +400,19 @@ export default function Agents() {
   const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
   const { tags: allTags, refetch: refetchTags } = useAllTags();
-  const [activeTab, setActiveTab] = useState("All");
+  // The tag filter is a route: /agents/tag/<tag>, with All at /agents. Nested
+  // under /tag/ because /agents/:name is the agent detail page -- a bare
+  // /agents/<tag> would be indistinguishable from an agent called <tag>.
+  const [searchParams] = useSearchParams();
+  const { tag: routeTag } = useParams();
+  const activeTab = routeTag ? decodeURIComponent(routeTag) : "All";
+  const setActiveTab = useCallback((tab: string) => {
+    // Keep the page's query (view, scope). Dropping it reverted the scope,
+    // which could empty the very tag being selected and bounce back to All.
+    const query = searchParams.toString();
+    const base = tab === "All" ? "/agents" : `/agents/tag/${encodeURIComponent(tab)}`;
+    navigate(`${base}${query ? `?${query}` : ""}`);
+  }, [navigate, searchParams]);
   const [page, setPage] = useState(0);
   const [filterOverflowOpen, setFilterOverflowOpen] = useState(false);
   // Stops a context-menu-dismissing click from also opening the card's agent.
@@ -493,8 +505,13 @@ export default function Agents() {
   // If the active tag disappears or has no agents in the effective project
   // scope, remove the empty tab and return to All.
   useEffect(() => {
-    if (!activeTabAvailable) setActiveTab("All");
-  }, [activeTabAvailable]);
+    // replace: landing on a tag that has since emptied should not leave a dead
+    // URL in history for Back to return to.
+    if (!activeTabAvailable) {
+      const query = searchParams.toString();
+      navigate(`/agents${query ? `?${query}` : ""}`, { replace: true });
+    }
+  }, [activeTabAvailable, navigate, searchParams]);
 
   // Drag reorder handler
   const handleTabDragEnd = useCallback(
