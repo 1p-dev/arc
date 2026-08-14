@@ -8,7 +8,9 @@ disable-model-invocation: true
 
 # Toolbox -- Persistent Tool Installation
 
-The container has a persistent `/data/tools` directory (backed by a Docker volume) where you can install additional CLI tools that survive container restarts and rebuilds.
+The machine has a persistent tools directory (exported as `$EASY_TOOLS` in container shells; your system prompt's "What survives a restart" section names the resolved path) where you can install additional CLI tools that survive container restarts, image rolls, and rebuilds.
+
+Only the locations named in "What survives a restart" persist (the State directory, your Workspace, the tools directory). Everything else -- the home directory, the legacy `/data/tools`, `/usr`, and anything `apt` would touch -- is an ephemeral overlay wiped on every restart. Install into the persistent locations, nowhere else.
 
 ## Pre-installed tools
 
@@ -37,37 +39,47 @@ These are baked into the Docker image and always available:
 ### Python packages (persist across restarts)
 
 ```bash
-pip3 install --target /data/tools/pip <package>
+pip3 install <package>
 ```
 
-The `PIP_TARGET` and `PYTHONPATH` environment variables are pre-configured, so installed packages are immediately importable:
+`PIP_TARGET` and `PYTHONPATH` are pre-configured to the tools directory, so installed packages are immediately importable:
 
 ```bash
 python3 -c "import <package>; ..."
 ```
 
-If the package installs CLI scripts, they land in `/data/tools/pip/bin` (already on PATH).
+If the package installs CLI scripts, they land in the tools directory's `pip/bin` (already on PATH).
 
-### npm global packages (persist across restarts)
+### npm / pnpm global packages (persist across restarts)
 
 ```bash
-npm install -g --prefix /data/tools/npm <package>
+npm install -g <package>
 ```
 
-Binaries land in `/data/tools/npm/bin` (already on PATH).
+`NPM_CONFIG_PREFIX` (and `PNPM_HOME`) are pre-configured, so plain global installs persist. Binaries land in the tools directory's `npm/bin` (already on PATH). Run `hash -r` before using a freshly installed binary in the same shell.
+
+### Rust, Go, uv tools
+
+`CARGO_HOME`, `RUSTUP_HOME`, `GOPATH`/`GOBIN` and the `uv` tool dirs are all pre-pointed at the tools directory; `cargo install`, `go install` and `uv tool install` persist without extra flags.
 
 ### Custom binaries
 
-Download or compile binaries into `/data/tools/bin` (already on PATH):
+Download or compile binaries into `$EASY_TOOLS/bin` (already on PATH):
 
 ```bash
-curl -L https://example.com/tool -o /data/tools/bin/tool
-chmod +x /data/tools/bin/tool
+curl -L https://example.com/tool -o "$EASY_TOOLS/bin/tool"
+chmod +x "$EASY_TOOLS/bin/tool"
 ```
+
+Prefer **static (musl) builds** for downloaded binaries: a persisted glibc-linked binary can break when the base image's glibc or Node ABI moves under it on an image roll.
+
+### Daemons / background services
+
+A tool that must run continuously (a sync agent, a userspace VPN like Tailscale, a watcher) needs more than a persistent install: register it with `hosting host-app` (no port) so it autostarts on boot and respawns on crash. Load the `background-services` skill for the full pattern.
 
 ## Important
 
 - **Check before installing.** Run `which <tool>` or `<tool> --version` first. It may already be available.
-- **Use the persistent paths.** Do not `pip install` or `npm install -g` without specifying the toolbox paths -- default locations are inside the container filesystem and will be lost on restart.
+- **Trust the pre-configured env.** Plain `pip3 install` / `npm install -g` already target the persistent area. Never override the prefix or target to a path outside the persistent locations named in your system prompt -- everything else is wiped on restart, and `apt` installs never persist.
 - **No sudo needed.** The toolbox directories are owned by the `node` user. All installs run without root.
 - **Size awareness.** The tools volume is on the server's disk. Avoid installing massive packages (ML model weights, large datasets) here -- use a workspace for those.

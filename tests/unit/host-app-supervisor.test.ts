@@ -1,3 +1,11 @@
+// buildAgentRuntimeBaseEnv forwards the whole environment minus platform
+// credentials under the legacy-compatible profile (the deliberate compatibility
+// runtime for pre-vault installs). The clean-environment test below asserts the
+// strict allowlist, so the profile must be pinned: getVaultInstallationProfile
+// reads the process env when no marker file exists. Same pattern as
+// easyclaw/src/agents/mcp-stdio.test.ts.
+process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
+
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -209,8 +217,41 @@ describe("host-app supervisor", () => {
 
     expect(h.spawnCount()).toBe(4); // no further respawn
     expect(h.notifies).toHaveLength(1);
+    expect(h.notifies[0]).toContain("site"); // a ported app is described as a site
     expect(h.states.at(-1)?.status).toBe("failed");
     expect(appRuntime("site1").running).toBe(false);
+  });
+
+  it("supervises a portless background service and describes it as one when giving up", async () => {
+    const children = [new FakeChild(), new FakeChild(), new FakeChild(), new FakeChild()];
+    const h = harness(children);
+    // No port: a daemon like tailscaled. Same supervision contract as a server.
+    const mount = appMount({
+      id: "svc1",
+      name: "tailscaled",
+      app: {
+        argv: ["tailscaled", "--tun=userspace-networking"],
+        autostart: true,
+        respawn: { maxRetries: 3, windowMs: 600_000 },
+      },
+    });
+
+    const res = await launchApp(mount, h.deps);
+    expect(res).toEqual({ pid: 4321 });
+    expect(appRuntime("svc1").running).toBe(true);
+    expect(h.states.at(-1)?.status).toBe("running");
+
+    for (let i = 0; i < 3; i++) {
+      children[i].emit("exit", 1, null);
+      await vi.runAllTimersAsync();
+    }
+    children[3].emit("exit", 1, null);
+    await vi.runAllTimersAsync();
+
+    expect(h.states.at(-1)?.status).toBe("failed");
+    expect(h.notifies).toHaveLength(1);
+    expect(h.notifies[0]).toContain("background service");
+    expect(h.notifies[0]).not.toContain("site");
   });
 
   it("does not respawn after an intentional stop", async () => {

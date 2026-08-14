@@ -41,8 +41,12 @@ export interface AppSpec {
   cwd?: string;
   /** Non-secret environment variables merged over the clean runtime allowlist. */
   env?: Record<string, string>;
-  /** Local port the server binds. */
-  port: number;
+  /**
+   * Local port the server binds. Absent for a background service (a daemon
+   * with no HTTP surface): it is supervised and autostarted exactly like a
+   * server, but can never get a URL binding.
+   */
+  port?: number;
   /** Relaunch on gateway boot. */
   autostart: boolean;
   /** Capped crash-respawn policy. */

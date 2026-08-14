@@ -90,6 +90,8 @@ const NEVER_ALIASABLE: ReadonlySet<string> = new Set([
   "site_admin",
   "providers",
   "workspace_delete",
+  // hosting = the renamed host_site; both names stay hard-denied.
+  "hosting",
   "host_site",
   // Blocked at the gateway HTTP layer anyway (DEFAULT_GATEWAY_HTTP_TOOL_DENY);
   // named here too so author-time rejection is immediate and explicit.

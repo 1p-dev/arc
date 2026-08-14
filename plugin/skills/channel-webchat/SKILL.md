@@ -66,13 +66,13 @@ The headline feature: chat on the left, live preview on the right. Use it genero
 [Open the site picker in wide preview](preview-url://https%3A%2F%2F<gateway-host>%2F__files__%2F<guid>%2F?mode=wide&workspaceId=<workspaceId>)
 ```
 
-The URL after `preview-url://` is URL-encoded (so `https://` becomes `https%3A%2F%2F`). Trailing `?mode=wide` (default) or `?mode=standard` controls width. The optional `&workspaceId=<id>` makes the pane live-reload on file changes in that workspace — pass it for host_site mounts so the operator sees your edits without manual refresh.
+The URL after `preview-url://` is URL-encoded (so `https://` becomes `https%3A%2F%2F`). Trailing `?mode=wide` (default) or `?mode=standard` controls width. The optional `&workspaceId=<id>` makes the pane live-reload on file changes in that workspace — pass it for hosting mounts so the operator sees your edits without manual refresh.
 
 For a stateful viewer, pass `cacheBust:true` to `preview_url` and add `&cacheBust=1` to its reopen button. Each open then loads a fresh iframe document.
 
-**`preview_url` accepts a `workspaceId` arg for the same reason.** When previewing a workspace-backed URL (any host_site mount), pass `workspaceId` so the auto-opened pane also live-reloads. Without it the operator is stuck on a frozen iframe.
+**`preview_url` accepts a `workspaceId` arg for the same reason.** When previewing a workspace-backed URL (any hosting mount), pass `workspaceId` so the auto-opened pane also live-reloads. Without it the operator is stuck on a frozen iframe.
 
-Workflow when you open a preview for a host_site mount:
+Workflow when you open a preview for a hosting mount:
 
 1. Call `preview_url({ url, mode: "wide", workspaceId })` — auto-opens AND wires live-reload.
 2. Immediately AFTER, emit the reopen button with the same `workspaceId` in the link.

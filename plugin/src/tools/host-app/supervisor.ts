@@ -260,7 +260,7 @@ async function handleExit(
     await deps
       .notifyOwner(
         mount,
-        `Your permanently-hosted site "${mount.name ?? mount.id}" keeps crashing, so I've stopped restarting it for now. ` +
+        `Your permanently-hosted ${mount.app?.port ? "site" : "background service"} "${mount.name ?? mount.id}" keeps crashing, so I've stopped restarting it for now. ` +
           `Ask me to look into it, or to restart it once the cause is fixed.`,
       )
       .catch(() => undefined);

@@ -196,7 +196,7 @@ site_admin({
 })
 ```
 
-Use the canonical tool name as it appears in tool listings (`write`, `edit`, `exec`, `image_generate`, `host_site`, `oc_browser`, etc.) -- not dotted paths.
+Use the canonical tool name as it appears in tool listings (`write`, `edit`, `exec`, `image_generate`, `hosting`, `oc_browser`, etc.) -- not dotted paths.
 
 ### Allow elevated bash from one specific operator
 

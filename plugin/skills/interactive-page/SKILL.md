@@ -23,12 +23,12 @@ Build a small web page that the operator uses, then have it post results back in
 ## When NOT to use
 
 - The answer is a single short string and you can just `user_prompt` for it.
-- The page is purely informational (no interaction back to you) — use `host_site({ interactive: false })` or `workspace_preview` for one-file demos.
+- The page is purely informational (no interaction back to you) — use `hosting({ interactive: false })` or `workspace_preview` for one-file demos.
 - You need multi-user state or persistent server logic — that's a real app, not this.
 
 ## The contract
 
-You write HTML/CSS/JS into a workspace dir. You mount it with `host_site`. The mount exposes:
+You write HTML/CSS/JS into a workspace dir. You mount it with `hosting`. The mount exposes:
 
 - `GET  /__files__/<guid>/<file>` — every file the agent wrote, served live (edit a file, browser reload, change visible).
 - `GET  /__files__/<guid>/__easy.js` — generated JS shim. Token baked in at serve time.
@@ -73,14 +73,14 @@ document.querySelectorAll("button[data-color]").forEach(btn => {
   });
 });
 `)
-host_site({ action: "mount", workspaceId: id })
+hosting({ action: "mount", workspaceId: id })
 // → { url: "/__files__/<guid>/", interactive: true }
 preview_url({ url: "https://<gateway-host>/__files__/<guid>/", mode: "wide", workspaceId: id })
 // ALSO give the operator a chat-button to reopen the wide preview on demand:
 // [Open in wide preview](preview-url://<url-encoded-full-URL>?mode=wide&workspaceId=<id>)
 ```
 
-Passing `workspaceId` to `preview_url` enables **live-reload**: when you edit any file in that workspace, the iframe auto-refreshes so the operator sees your changes without clicking anything. Same `workspaceId` in the `preview-url://` button means a reopened pane also live-reloads. Always pass it for host_site mounts.
+Passing `workspaceId` to `preview_url` enables **live-reload**: when you edit any file in that workspace, the iframe auto-refreshes so the operator sees your changes without clicking anything. Same `workspaceId` in the `preview-url://` button means a reopened pane also live-reloads. Always pass it for hosting mounts.
 
 ### Hand the operator a reopen button (the `preview-url://` link)
 
@@ -125,7 +125,7 @@ Picked #FF6B6B
 After you receive it, **unmount the page** once you've extracted the answer, unless you expect the user to keep interacting. Stale interactive mounts accumulate post-tokens; clean up:
 
 ```
-host_site({ action: "unmount", id: "<guid>" })
+hosting({ action: "unmount", id: "<guid>" })
 ```
 
 ## Always-relative links
@@ -138,7 +138,7 @@ You don't need to design this — it's enforced by the route:
 
 - **GUID gate.** The mount URL contains a 128-bit unguessable token. Don't paste the URL into shared logs.
 - **Post-token.** A separate secret is baked into `__easy.js` at serve time. The post route requires `X-Easy-Post-Token` to match. The page never has to manage it.
-- **Session pinning.** The post lands in *your* session — the one that called `host_site`. No other session can be reached from this mount, even if the URL leaks.
+- **Session pinning.** The post lands in *your* session — the one that called `hosting`. No other session can be reached from this mount, even if the URL leaks.
 - **Same-origin only.** The post route rejects cross-origin requests. Pages on other domains can't POST here even with the right tokens.
 
 What this does NOT cover: anyone with the URL can fetch the page (it's the operator's responsibility to keep the link private), and the agent who created the mount owns the trust (you can write any JS into it). Don't host pages built from untrusted user content without sanitisation.

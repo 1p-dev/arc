@@ -1,6 +1,6 @@
 ---
 name: hosting-router
-description: "Routes any 'put it on the internet / make it reachable / give it a public URL' request to the one skill that owns the lane. Use whenever the operator says host, deploy, publish, put online, go live, public link, public URL or custom domain. The key distinction is the operator's own self-service hosting through host_site and gateway-hosting, versus the platform-admin control plane."
+description: "Routes any 'put it on the internet / make it reachable / give it a public URL' request to the one skill that owns the lane. Use whenever the operator says host, deploy, publish, put online, go live, public link, public URL or custom domain. The key distinction is the operator's own self-service hosting through hosting and gateway-hosting, versus the platform-admin control plane."
 tier: core
 tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, gateway, host, public, go-live]
 metadata:
@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 # Hosting Router — put something on the internet
 
-A thin map. When a request is about hosting, publishing, or deploying something so it is reachable, this names the one skill that owns it. Load that skill with `skills_load` and stop here; this router holds none of their steps. Hosting is a tool (`host_site`) driven by several skills, which is why this map exists.
+A thin map. When a request is about hosting, publishing, or deploying something so it is reachable, this names the one skill that owns it. Load that skill with `skills_load` and stop here; this router holds none of their steps. Hosting is a tool (`hosting`, formerly named `host_site`) driven by several skills, which is why this map exists.
 
 ## First split: a new publish, or a broken host?
 
@@ -21,7 +21,7 @@ If something already hosted is **down** -- the public link 404s after a restart,
 
 ## The rule that fixes the common failure
 
-**"Host my app" is the operator's own self-service hosting** through the `host_site` tool and per-tenant gateway hosting API. Only route to `easy-admin-api` when a platform **super-admin** holding a UAT is managing another tenant's custom-domain bindings. A normal "put my site online" never goes there.
+**"Host my app" is the operator's own self-service hosting** through the `hosting` tool and per-tenant gateway hosting API. Only route to `easy-admin-api` when a platform **super-admin** holding a UAT is managing another tenant's custom-domain bindings. A normal "put my site online" never goes there.
 
 ## Which skill owns what
 
@@ -31,6 +31,7 @@ If something already hosted is **down** -- the public link 404s after a restart,
 | Attach the operator's own domain, manage port↔domain bindings (self-service) | `gateway-hosting` |
 | A page that must post results back into the chat (picker, form, dropzone) -- not a public site | `interactive-page` |
 | An already-hosted site is down / 404s after a restart / won't stay up | `heal-hosting` |
+| A daemon with no web page -- "run this in the background", "start at boot", a sync agent or userspace VPN (e.g. Tailscale) | `background-services` |
 | Platform super-admin managing tenants' custom-domain bindings (UAT) | `easy-admin-api` |
 
 Whatever you host, record it in `nano-services` (the registry) so health checks can find it.
@@ -45,11 +46,11 @@ Whatever you host, record it in `nano-services` (the registry) so health checks 
 Before previewing/hosting web output (especially a coding harness's), inspect what was made:
 
 - **Single self-contained HTML file** → `workspace_preview`.
-- **Multi-file static app** (`index.html` + sibling CSS/JS/images/fonts, or multiple pages) → **`host_site` static mount on the folder** + `preview_url`. **Never `workspace_preview`** here — it serves the one file alone and every sibling asset 404s.
-- **Framework / running server** (Vite, Next, a dev/build server) → `host_site` `host-app` + `preview_url`.
+- **Multi-file static app** (`index.html` + sibling CSS/JS/images/fonts, or multiple pages) → **`hosting` static mount on the folder** + `preview_url`. **Never `workspace_preview`** here — it serves the one file alone and every sibling asset 404s.
+- **Framework / running server** (Vite, Next, a dev/build server) → `hosting` `host-app` + `preview_url`.
 
 `website-builder` has the full steps; load it for anything past a one-file preview.
 
 ## One disambiguation
 
-A `host_site` static mount is temporary until it is **promoted**; a running server needs **host-app** to stay alive across restarts. `website-builder` owns that permanent-vs-testing decision -- load it and follow it rather than improvising shell.
+A `hosting` static mount is temporary until it is **promoted**; a running server needs **host-app** to stay alive across restarts. `website-builder` owns that permanent-vs-testing decision -- load it and follow it rather than improvising shell.

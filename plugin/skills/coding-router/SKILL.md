@@ -48,8 +48,8 @@ The platform's value is that everything lives in one place — your context, mem
 **Web or HTML output? Inspect the SHAPE before you preview — the wrong method breaks it.** After any coding work (especially a harness build) produces web output, look at what was actually created, then pick the method by shape:
 
 - **Single self-contained HTML file** (no sibling references) → `workspace_preview`.
-- **Multi-file static app** (an `index.html` *plus* sibling CSS/JS/images/fonts, or multiple pages) → **`host_site`** on the *folder* (static mount, served at `/__files__/<guid>/` with **relative** asset paths), then `preview_url`. **Never `workspace_preview` for HTML that references sibling files** — it serves that one file alone, so the CSS/JS/assets all 404 (the common failure).
-- **Framework / needs a build or dev server** (Vite, Next, anything with a running server) → `host_site` `host-app` (or a dev server) + `preview_url`.
+- **Multi-file static app** (an `index.html` *plus* sibling CSS/JS/images/fonts, or multiple pages) → **`hosting`** on the *folder* (static mount, served at `/__files__/<guid>/` with **relative** asset paths), then `preview_url`. **Never `workspace_preview` for HTML that references sibling files** — it serves that one file alone, so the CSS/JS/assets all 404 (the common failure).
+- **Framework / needs a build or dev server** (Vite, Next, anything with a running server) → `hosting` `host-app` (or a dev server) + `preview_url`.
 
 For anything beyond a one-file preview, load **`website-builder`** (via `hosting-router`) — it owns building + serving + the temp-vs-permanent decision. Don't improvise the deploy.
 

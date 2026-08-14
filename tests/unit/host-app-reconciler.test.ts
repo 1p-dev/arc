@@ -49,4 +49,24 @@ describe("shouldAutostart", () => {
   it("treats a kind-less legacy entry as not an app", () => {
     expect(shouldAutostart({ permanent: true, app: { autostart: true } })).toBe(false);
   });
+
+  // Background services are app entries without a port: same autostart rules.
+  it("autostarts a permanent portless background service", () => {
+    expect(
+      shouldAutostart(
+        app({ app: { argv: ["tailscaled"], autostart: true, respawn: { maxRetries: 5, windowMs: 1 } } }),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps a capped-out portless service down until restarted", () => {
+    expect(
+      shouldAutostart(
+        app({
+          app: { argv: ["tailscaled"], autostart: true, respawn: { maxRetries: 5, windowMs: 1 } },
+          appState: { status: "failed" },
+        }),
+      ),
+    ).toBe(false);
+  });
 });

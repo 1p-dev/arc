@@ -33,6 +33,7 @@ runtime's surface).
 | Design/author a custom tool for an agent -- wrap a platform capability or connect an external API | `tool-author` (it routes to the `alias` / `http` kind child) |
 | Give a sandboxed agent a tool, rotate its key, "the bot can't reach its tool", update/retire a tool | `manage-sandbox-tools` |
 | Install a persistent CLI binary for your own shell work | `toolbox` |
+| Install a daemon that must keep running and start at boot (sync agent, userspace VPN) | `background-services` |
 | Connect or call an MCP server's tools | `mcporter` |
 | Pick the right web search / scrape / research tool | `web-tools` |
 

@@ -1,7 +1,7 @@
 ---
 name: website-builder
-description: "Interactively build websites with live preview. DEFAULT BEHAVIOUR: always start with an interactive options page (host_site + interactive-page + refero-styles) — show real style thumbnails, layout sketches, palettes, sections checklist; let the operator pick visually and submit a structured brief. SKIP THE PICKER ONLY when the operator has named a concrete reference / style / spec up front. 'Build me a demo website', 'make a landing page', any topic-only or vibe-only brief → picker FIRST, code AFTER. Pre-flight skills_load: interactive-page, refero-styles, frontend-design."
-keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "host_site", "interactive-page"]
+description: "Interactively build websites with live preview. DEFAULT BEHAVIOUR: always start with an interactive options page (hosting + interactive-page + refero-styles) — show real style thumbnails, layout sketches, palettes, sections checklist; let the operator pick visually and submit a structured brief. SKIP THE PICKER ONLY when the operator has named a concrete reference / style / spec up front. 'Build me a demo website', 'make a landing page', any topic-only or vibe-only brief → picker FIRST, code AFTER. Pre-flight skills_load: interactive-page, refero-styles, frontend-design."
+keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "hosting", "interactive-page"]
 metadata:
   {"openclaw": {"emoji": "🏗️"}}
 disable-model-invocation: true
@@ -18,7 +18,7 @@ Interactive website building with live preview. This skill guides you through sc
 
 Website building leans on three other skills hard. Load them now (one `skills_load` with the array) so they're attached before STEP 0:
 
-- **`interactive-page`** — for the options page in STEP 0 (the visual style/layout/sections picker that gathers the brief). Without it you won't know how to wire `host_site` + `__easy.js` + `Easy.reply()`.
+- **`interactive-page`** — for the options page in STEP 0 (the visual style/layout/sections picker that gathers the brief). Without it you won't know how to wire `hosting` + `__easy.js` + `Easy.reply()`.
 - **`refero-styles`** — for pulling real design references (screenshots, fonts, palettes) into the options page. The single most valuable element of the picker is a row of real brand thumbnails the operator can click; refero is how you get them.
 - **`frontend-design`** — for the aesthetic guardrails (typography, hierarchy, anti-AI-slop) that apply once you start writing the actual site. Loading early means STEP 0's options page itself looks intentional, not generic.
 
@@ -55,7 +55,7 @@ If you're inventing the style, the layout, the palette, or the sections — you'
 
 ### How to build an options page
 
-Use `host_site` + the `interactive-page` skill. The page replaces the chat Q&A with a visual picker: the operator sees styles, layouts, palettes side by side, clicks the ones they want, fills any text fields, hits a submit button. One `Easy.reply("Brief ready", { … })` comes back as a structured brief.
+Use `hosting` + the `interactive-page` skill. The page replaces the chat Q&A with a visual picker: the operator sees styles, layouts, palettes side by side, clicks the ones they want, fills any text fields, hits a submit button. One `Easy.reply("Brief ready", { … })` comes back as a structured brief.
 
 What goes on the page (pick what's relevant — don't overwhelm):
 
@@ -77,7 +77,7 @@ you:  workspace_create("design-brief")
       workspace_write_file(id, "index.html", <options-page HTML>)
       workspace_write_file(id, "style.css", ...)
       <script src="__easy.js"></script>  // in the HTML, lets the page post back
-      host_site({ action: "mount", workspaceId: id })
+      hosting({ action: "mount", workspaceId: id })
       preview_url(<the URL>)
       "I've put a quick picker in the preview pane — pick a style and any
        sections you want, then click Build."
@@ -85,10 +85,10 @@ you:  workspace_create("design-brief")
 operator: clicks through, hits Build → Easy.reply("Brief ready", { ...brief... })
 ↓
 you:  [[e:web-page-reply]] arrives in chat with the structured brief
-      host_site({ action: "unmount", id: <options-page id> })
+      hosting({ action: "unmount", id: <options-page id> })
       workspace_create("the-real-site")  // a FRESH workspace — see below
       ...scaffold the actual site from the brief...
-      host_site({ action: "mount", workspaceId: <real-site id> })
+      hosting({ action: "mount", workspaceId: <real-site id> })
       preview_url(<the new URL>, { mode: "wide", workspaceId: <real-site id> })  // ALWAYS re-open
 ```
 
@@ -111,36 +111,36 @@ Before you host anything real, ask the operator one question: **do you want this
 hosted permanently, or is this just for testing right now?** It is their call,
 not yours to assume, and it decides which path you take.
 
-**Testing (temporary).** A throwaway preview while you iterate: a `host_site`
+**Testing (temporary).** A throwaway preview while you iterate: a `hosting`
 static `mount` or the dev-server workflow below. Tell the operator plainly that
 **it is temporary and goes away when the gateway restarts.** When they're happy,
 offer to make it permanent.
 
 **Permanent.** The site must survive restarts. Two shapes:
 
-- **Static build** (HTML/CSS/JS, no live server): `host_site` `mount` it, then
-  `host_site promote { id }` to mark it permanent (drops the TTL). Static mounts
+- **Static build** (HTML/CSS/JS, no live server): `hosting` `mount` it, then
+  `hosting promote { id }` to mark it permanent (drops the TTL). Static mounts
   serve from the workspace and already survive restart; promote records the
   operator's intent to keep it.
 - **A running server** (a Vite preview kept up, an SSR/Node app, anything that
-  must stay a process): `host_site host-app { workspaceId, argv | command, port,
+  must stay a process): `hosting host-app { workspaceId, argv | command, port,
   public: true }`. This registers a managed app that **autostarts on every
   gateway/pod restart**, **respawns on crash** (capped so a broken site can't
   crash-loop the box), and gets a **stable public URL** via the gateway hosting API
-  (`public: true`). Drive it with `host_site list` (status), `logs`, `stop`,
+  (`public: true`). Drive it with `hosting list` (status), `logs`, `stop`,
   `restart`.
 
-`host_site list` is the single maintained list of everything hosted. When a
+`hosting list` is the single maintained list of everything hosted. When a
 permanent site misbehaves, that's the `heal-hosting` skill.
 
 ### Handling the migration alert
 
-`host_site list` may return a `migration` block. It means the operator has sites
+`hosting list` may return a `migration` block. It means the operator has sites
 from before permanent hosting existed that **won't come back after a restart**.
 Walk them through it: show what's listed, ask which they want kept permanently,
-then for each chosen one `host_site promote` (static) or re-launch it with
-`host_site host-app` (server). When done (or if they want none kept), call
-`host_site ack-migration` so the alert stops. It only ever fires once, and never
+then for each chosen one `hosting promote` (static) or re-launch it with
+`hosting host-app` (server). When done (or if they want none kept), call
+`hosting ack-migration` so the alert stops. It only ever fires once, and never
 on a fresh install.
 
 ## Offer a dedicated agent (after STEP 0)
@@ -174,7 +174,7 @@ For single-file HTML artifacts (one-shot, no dev server needed), use `workspace_
 
 **Hard boundary:**
 - `workspace_preview` = single self-contained file only (no sibling CSS/JS/images)
-- `host_site` = multi-file static site (HTML + CSS + JS + images) served from a workspace dir at `/__files__/<guid>/`. Pick this when the page has sibling assets but does NOT need npm/HMR.
+- `hosting` = multi-file static site (HTML + CSS + JS + images) served from a workspace dir at `/__files__/<guid>/`. Pick this when the page has sibling assets but does NOT need npm/HMR.
 - Full dev server (this skill, sections below) = npm dependencies, framework routing, HMR
 - `preview_url` = already-hosted/running site
 
@@ -183,11 +183,11 @@ For single-file HTML artifacts (one-shot, no dev server needed), use `workspace_
 | If the site needs… | Use | Why |
 |---|---|---|
 | One self-contained HTML file, no sibling files | `workspace_preview` | Zero infra, one tool call |
-| Multiple files (HTML + CSS + JS + images), no npm, no HMR | `host_site` (jump to "Static multi-file via host_site" below) | Real web server, sibling refs resolve, browser-native JS — no preview-sandbox gotchas |
+| Multiple files (HTML + CSS + JS + images), no npm, no HMR | `hosting` (jump to "Static multi-file via hosting" below) | Real web server, sibling refs resolve, browser-native JS — no preview-sandbox gotchas |
 | npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, gateway hosting, full toolchain |
 | An already-running URL | `preview_url` | Just iframe it |
 
-## Static multi-file via host_site
+## Static multi-file via hosting
 
 When the operator wants a multi-page or asset-rich site but you do NOT need a build step, this is the lightest option. Files live in a workspace; the gateway serves them at a GUID URL on the existing `/__files__/` route (no new ingress).
 
@@ -196,7 +196,7 @@ workspace_create("brochure-site")
 workspace_write_file(id, "index.html", "...")
 workspace_write_file(id, "style.css", "...")
 workspace_write_file(id, "logo.svg", "...")
-host_site({ action: "mount", workspaceId: id })
+hosting({ action: "mount", workspaceId: id })
 # → { url: "/__files__/<guid>/", id: "<guid>" }
 preview_url("https://<gateway-host>/__files__/<guid>/")
 ```
@@ -217,11 +217,11 @@ A leading slash means "from the domain root" and skips the GUID — the request 
 
 This is the only platform-specific footgun. The rest of the HTML/CSS/JS you write is normal.
 
-### Other host_site notes
+### Other hosting notes
 
 - `index.html` loads by default; subdirectories with their own `index.html` work the same way (`/__files__/<guid>/blog/` serves `blog/index.html`).
 - Edits to workspace files show up on next browser reload — files are read live on each request, no rebuild step.
-- Static mounts persist across gateway restart and serve live from the workspace, but treat a plain `mount` as temporary/iterating unless the operator confirms they want it kept, then `host_site promote { id }` it (marks it permanent, drops any TTL). Pass `ttlMinutes` for an auto-expiring preview, or `host_site({ action: "unmount", id })` when done.
+- Static mounts persist across gateway restart and serve live from the workspace, but treat a plain `mount` as temporary/iterating unless the operator confirms they want it kept, then `hosting promote { id }` it (marks it permanent, drops any TTL). Pass `ttlMinutes` for an auto-expiring preview, or `hosting({ action: "unmount", id })` when done.
 - The GUID IS the access token — only hand the URL to the operator; do not paste it into shared logs.
 - JS runs normally in a real browser context, unlike `workspace_preview` where inline JS can misbehave in the preview sandbox.
 
@@ -236,7 +236,7 @@ Continue below only if the operator needs npm/HMR/framework routing.
 **This path is temporary.** A dev server you start here (background process or
 direct hosting API allocation) dies on the next gateway restart and is not tracked in the hosted
 list. It's right for *testing* and iteration. If the operator wants this kept,
-host it permanently with `host_site host-app` instead (see "Permanent or
+host it permanently with `hosting host-app` instead (see "Permanent or
 testing?" above), which autostarts it, respawns it, and gives it a stable URL.
 
 ### 1. Set up the workspace
@@ -271,7 +271,7 @@ For npm projects, write `package.json` first, then run `npm install` via bash us
 
 ### 3. Prepare the dev server
 
-Choose the argv and port, but do not start a second background process. `host_site host-app` launches and supervises it in the next step. For example, use `["npx", "vite", "--host", "0.0.0.0", "--port", "5173"]`, or `["npx", "-y", "serve", "-l", "5173", "-s", "."]` for plain HTML.
+Choose the argv and port, but do not start a second background process. `hosting host-app` launches and supervises it in the next step. For example, use `["npx", "vite", "--host", "0.0.0.0", "--port", "5173"]`, or `["npx", "-y", "serve", "-l", "5173", "-s", "."]` for plain HTML.
 
 ### 4. Expose to the operator's browser
 
@@ -279,10 +279,10 @@ The dev server runs on the gateway host. The operator's browser reaches it throu
 
 #### Option A: Trusted gateway hosting (preferred)
 
-Never call the gateway's internal hosting API or look for its credential. Register the server with `host_site` so the trusted tool performs the binding server-side:
+Never call the gateway's internal hosting API or look for its credential. Register the server with `hosting` so the trusted tool performs the binding server-side:
 
 ```text
-host_site({
+hosting({
   action: "host-app",
   workspaceId: "<workspace-id>",
   argv: ["npx", "-y", "vite", "--host", "0.0.0.0", "--port", "5173"],
@@ -291,11 +291,11 @@ host_site({
 })
 ```
 
-Use the returned public URL with `preview_url`. `host-app` is durable until removed; for a testing-only server, call `host_site unmount` when the session is finished.
+Use the returned public URL with `preview_url`. `host-app` is durable until removed; for a testing-only server, call `hosting unmount` when the session is finished.
 
 #### Option B: Disposable static build
 
-If a public app binding is unavailable and hot reload is not essential, build the site and mount its output directory with `host_site mount` plus `ttlMinutes`. Do not expose a raw host port or call the internal compatibility API; report a missing public binding to the operator.
+If a public app binding is unavailable and hot reload is not essential, build the site and mount its output directory with `hosting mount` plus `ttlMinutes`. Do not expose a raw host port or call the internal compatibility API; report a missing public binding to the operator.
 
 ### 5. Show in preview pane
 
@@ -328,7 +328,7 @@ When the session is over or the user is satisfied:
 
 ```bash
 # Remove the managed test registration and stop its process
-host_site({ action: "unmount", id: "<host-site-id>" })
+hosting({ action: "unmount", id: "<host-site-id>" })
 ```
 
 The workspace files persist. The user can pick up the project later.
@@ -383,7 +383,7 @@ Do not use absolute production URLs (`https://example.com/styles.css`) as a work
 - For `npx serve`, there is no HMR -- the operator must refresh manually
 
 **Gateway hosting returns an error:**
-- Check `host_site list` and `host_site logs`
+- Check `hosting list` and `hosting logs`
 - Check the port is not already bound to another site
 - Do not call the internal compatibility API; report a missing Easy Admin binding to the operator
 

@@ -78,7 +78,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("host_site tool actions", () => {
+describe("hosting tool actions", () => {
   it("host-app registers a permanent app and launches it", async () => {
     await freshState();
     const tool = makeTool();
@@ -101,15 +101,48 @@ describe("host_site tool actions", () => {
     expect(mounts[0]).toMatchObject({ kind: "app", permanent: true, status: "running", port: 5173 });
   });
 
-  it("host-app rejects missing port / argv", async () => {
+  it("host-app rejects missing argv, invalid port, and public without port", async () => {
     await freshState();
     const tool = makeTool();
-    expect((await run(tool, { action: "host-app", workspaceId: "ws1", argv: ["x"] })).error).toBe(
-      "missing_params",
-    );
     expect((await run(tool, { action: "host-app", workspaceId: "ws1", port: 5173 })).error).toBe(
       "missing_params",
     );
+    expect(
+      (await run(tool, { action: "host-app", workspaceId: "ws1", argv: ["x"], port: 0 })).error,
+    ).toBe("missing_params");
+    expect(
+      (await run(tool, { action: "host-app", workspaceId: "ws1", argv: ["x"], public: true }))
+        .error,
+    ).toBe("missing_params");
+  });
+
+  it("host-app with no port registers a permanent background service", async () => {
+    await freshState();
+    const tool = makeTool();
+    const res = await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      argv: ["tailscaled", "--tun=userspace-networking"],
+      name: "tailscaled",
+    });
+    expect(res.kind).toBe("app");
+    expect(res.permanent).toBe(true);
+    expect(res.launched).toBe(true);
+    expect(res.port).toBeNull();
+    expect(res.publicUrl).toBeNull();
+    expect(String(res.hint)).toContain("background service");
+    expect(sup.launchApp).toHaveBeenCalledOnce();
+
+    const list = await run(tool, { action: "list" });
+    const mounts = list.mounts as Array<Record<string, unknown>>;
+    expect(mounts).toHaveLength(1);
+    expect(mounts[0]).toMatchObject({
+      kind: "app",
+      permanent: true,
+      status: "running",
+      port: null,
+      publicUrl: null,
+    });
   });
 
   it("logs / stop / restart drive the supervisor", async () => {
@@ -226,5 +259,33 @@ describe("host_site tool actions", () => {
       "POST /api/sidecar/sites/5173/stop",
     ]);
     expect(calls.every((call) => call.authorization === "Bearer instance-token")).toBe(true);
+  });
+
+  it("never touches Easy Admin for a portless background service, even with it configured", async () => {
+    vi.stubEnv("EASY_ADMIN_API_URL", "https://admin.example");
+    vi.stubEnv("EASY_ADMIN_INSTANCE_TOKEN", "instance-token");
+    const fetchImpl = vi.fn(async () => {
+      throw new Error("Easy Admin must not be called for a portless service");
+    });
+    vi.stubGlobal("fetch", fetchImpl);
+    await freshState();
+    const tool = makeTool();
+
+    const hosted = await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      argv: ["tailscaled", "--tun=userspace-networking"],
+      name: "tailscaled",
+    });
+    expect(hosted.launched).toBe(true);
+
+    // Boot reconcile relaunches the service without any URL re-registration.
+    await expect(reconcileHostApps()).resolves.toEqual({ launched: 1, total: 1 });
+
+    // Teardown has no public allocation to release.
+    const removed = await run(tool, { action: "unmount", id: hosted.id });
+    expect(removed.removed).toBe(true);
+    expect(removed.publicAllocationWarnings).toBeUndefined();
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
