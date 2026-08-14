@@ -723,6 +723,7 @@ function formatRouteDropReason(reason: RouteDroppedModel["reason"]): string {
     not_in_catalog: "not in the model catalogue",
     flagged_unavailable: "model not found",
     unparseable: "invalid model reference",
+    provider_not_connected: "provider not connected",
   };
   return messages[reason];
 }

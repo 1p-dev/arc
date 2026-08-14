@@ -50,7 +50,7 @@ export type RoutingDiagnostic = {
 /** A configured chain entry the router's compiler skipped (see gateway router.ts). */
 export type RouteDroppedModel = {
   ref: string;
-  reason: "unparseable" | "not_in_catalog" | "flagged_unavailable";
+  reason: "unparseable" | "not_in_catalog" | "flagged_unavailable" | "provider_not_connected";
 };
 
 export type ResolvedRoute = {

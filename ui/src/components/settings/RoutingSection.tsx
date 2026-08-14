@@ -74,6 +74,7 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   unparseable: "unparseable ref",
   not_in_catalog: "not in catalogue",
   flagged_unavailable: "flagged unavailable",
+  provider_not_connected: "provider not connected",
 };
 
 // Named lists are HIDDEN for now (operator call, 2026-06-12): the gateway

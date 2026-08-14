@@ -1151,6 +1151,234 @@ describe("coding/research capability scope (built-in fallback)", () => {
   });
 });
 
+// #345: a chain may only offer providers this instance can dispatch to. The
+// catalogue is broader than any one instance's connections, so without this a
+// capability-scoped worker gets handed an unauthenticated provider and dies at
+// startup instead of falling through to one the operator connected.
+describe("connected-provider filter on resolved chains (#345)", () => {
+  const CODERS = curatedModelsForRole("coding");
+  const codingProviders = [...new Set(CODERS.map((ref) => ref.split("/")[0]))];
+
+  it("a capability chain leads with a CONNECTED provider, not the catalogue's first", () => {
+    freshStore();
+    expect(codingProviders.length).toBeGreaterThan(1);
+    // Connect only the catalogue's SECOND coding provider: unfiltered, the
+    // chain leads with the first, which has no credentials at all.
+    const connectedId = codingProviders[1];
+    connectProvider(connectedId);
+
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+    expect(route.source).toBe("capability");
+    expect(route.primary.provider).toBe(connectedId);
+    const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+    expect(chain).toEqual(CODERS.filter((ref) => ref.startsWith(`${connectedId}/`)));
+    // Catalogue-derived, so absent providers are expected filtering, not a
+    // configured chain shrinking: reporting them would bury the real signal.
+    expect(route.dropped).toBeUndefined();
+  });
+
+  it("an auth profile alone connects a provider (no config row, no store row)", () => {
+    freshStore();
+    const connectedId = codingProviders[1];
+    const cfg = {
+      auth: { profiles: { [`${connectedId}:default`]: { provider: connectedId } } },
+    } as unknown as OpenClawConfig;
+
+    const route = resolveRoute({ cfg, context: { scope: "coding" } });
+    expect(route.source).toBe("capability");
+    expect(route.primary.provider).toBe(connectedId);
+  });
+
+  it("FAILS OPEN: no visible connection at all leaves the chain untouched", () => {
+    freshStore();
+    // Absent signals mean "we cannot see the connections", not "there are
+    // none". Filtering here would strand every tenant on the platform
+    // constant, which is what the first pass at the implicit fix did.
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+    expect(route.source).toBe("capability");
+    const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+    expect(chain).toEqual(CODERS);
+  });
+
+  it("a rule chain skips an unconnected entry, keeps the connected one, and reports it", () => {
+    freshStore();
+    connectProvider("anthropic");
+    writeRoutingTable({
+      rules: [
+        {
+          id: "r1",
+          when: [{ provider: "agent", value: "linus" }],
+          use: { models: [GPT, SONNET] },
+        },
+      ],
+    });
+
+    const route = resolveRoute({ cfg: {}, context: { agentId: "linus" } });
+    expect(route.source).toBe("rule");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    // The operator wrote this entry, so the shrink stays visible.
+    expect(route.dropped).toEqual([
+      { ref: GPT, reason: "provider_not_connected", wasPrimary: true },
+    ]);
+  });
+
+  it("a rule chain with NO connected provider falls through and carries the report", () => {
+    freshStore();
+    connectProvider("anthropic");
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+    } as unknown as OpenClawConfig;
+    writeRoutingTable({
+      rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [GPT] } }],
+    });
+
+    const route = resolveRoute({ cfg, context: { agentId: "linus" } });
+    expect(route.source).toBe("platform");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.dropped).toEqual([
+      { ref: GPT, reason: "provider_not_connected", wasPrimary: true },
+    ]);
+  });
+
+  it("the configured default chain skips an unconnected provider", () => {
+    freshStore();
+    connectProvider("anthropic");
+    writeRoutingTable({ default: { models: [GPT, SONNET] } });
+
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.source).toBe("default");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.dropped).toEqual([
+      { ref: GPT, reason: "provider_not_connected", wasPrimary: true },
+    ]);
+  });
+
+  it("a rule targeting a capability with a { role } ref is filtered, and stays quiet", () => {
+    freshStore();
+    const connectedId = codingProviders[1];
+    connectProvider(connectedId);
+    writeRoutingTable({
+      rules: [
+        {
+          id: "coding-role",
+          when: [{ provider: "scope", value: "coding" }],
+          use: { role: "coding" },
+        },
+      ],
+    });
+
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+    expect(route.source).toBe("rule");
+    expect(route.primary.provider).toBe(connectedId);
+    // The chain is the catalogue, not ids the operator wrote, so the absent
+    // providers are expected filtering and must not be reported as a shrink.
+    expect(route.dropped).toBeUndefined();
+  });
+
+  it("a keyless catalogue config row is NOT a connection", () => {
+    freshStore();
+    connectProvider("openai");
+    // The catalogue injector writes keyless anthropic/openai/openai-codex rows;
+    // treating one as a connection is what put unauthenticated Anthropic in
+    // front of real credentials in the first place.
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+    } as unknown as OpenClawConfig;
+    writeRoutingTable({
+      rules: [
+        {
+          id: "r1",
+          when: [{ provider: "agent", value: "linus" }],
+          use: { models: [SONNET, GPT] },
+        },
+      ],
+    });
+
+    const route = resolveRoute({ cfg, context: { agentId: "linus" } });
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(GPT);
+    expect(route.dropped).toEqual([
+      { ref: SONNET, reason: "provider_not_connected", wasPrimary: true },
+    ]);
+  });
+
+  it("an api key on that same row IS a connection", () => {
+    freshStore();
+    connectProvider("openai");
+    const cfg = {
+      models: {
+        providers: { anthropic: { apiKey: "sk-test", models: [{ id: "claude-sonnet-4-6" }] } },
+      },
+    } as unknown as OpenClawConfig;
+    writeRoutingTable({
+      rules: [
+        {
+          id: "r1",
+          when: [{ provider: "agent", value: "linus" }],
+          use: { models: [SONNET, GPT] },
+        },
+      ],
+    });
+
+    const route = resolveRoute({ cfg, context: { agentId: "linus" } });
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.dropped).toBeUndefined();
+  });
+
+  it("a capability chain left with nothing falls through to the default chain", () => {
+    freshStore();
+    // Connected, but the coding role does not cover it at all, so every
+    // capability candidate is unreachable and the tier must yield.
+    const outsider = "easy-dev-fake";
+    expect(CODERS.some((ref) => ref.startsWith(`${outsider}/`))).toBe(false);
+    connectProvider(outsider);
+    writeRoutingTable({ default: { models: [`${outsider}/tool-model`] } });
+
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+    expect(route.source).toBe("default");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(`${outsider}/tool-model`);
+  });
+
+  it("a provider connected mid-session applies on the NEXT resolution, with no routing write", () => {
+    freshStore();
+    const [first, second] = codingProviders;
+    connectProvider(second);
+    expect(resolveRoute({ cfg: {}, context: { scope: "coding" } }).primary.provider).toBe(second);
+
+    // No writeRoutingTable and no flushRouterCaches: the compiled cache keys on
+    // the ROUTING store revision and the catalogue signature, and connecting a
+    // provider bumps neither. This is why the filter runs at resolution and not
+    // inside compileChain -- there it would go stale until an unrelated write.
+    connectProvider(first);
+    expect(resolveRoute({ cfg: {}, context: { scope: "coding" } }).primary.provider).toBe(first);
+  });
+
+  it("collectRoutedModelKeys stays UNfiltered (routing config, not credentials)", () => {
+    freshStore();
+    connectProvider("anthropic");
+    writeRoutingTable({
+      rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [GPT] } }],
+    });
+
+    // `routed` answers "can a compiled chain reach this model", which is a
+    // question about routing config. Narrowing it to connected providers was
+    // part of the package the operator rejected on 2026-07-22: resolution
+    // filters, the picker annotation does not.
+    expect(collectRoutedModelKeys({} as OpenClawConfig).has(GPT)).toBe(true);
+  });
+
+  it("an explicit session pin is NOT filtered -- it fails loudly instead", () => {
+    freshStore();
+    connectProvider("anthropic");
+    setSessionRoute("agent:main:pinned", { models: [GPT] });
+
+    // A deliberate per-chat pick must not be silently rerouted: the operator
+    // gets a clear auth error from dispatch instead of a different model.
+    const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:pinned" } });
+    expect(route.source).toBe("session");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(GPT);
+  });
+});
+
 // #181: collectRoutedModelKeys feeds the models.list `routed` annotation so the
 // picker can mark models that routing can never pick ("manual only"). It must
 // mirror what resolveRoute can actually reach: enabled rule chains + the

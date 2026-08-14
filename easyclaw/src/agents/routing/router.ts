@@ -84,7 +84,7 @@ const log = createSubsystemLogger("model-router");
 export type RouteDroppedModel = {
   /** The configured ref as written (unparseable) or normalised "provider/model". */
   ref: string;
-  reason: "unparseable" | "not_in_catalog" | "flagged_unavailable";
+  reason: "unparseable" | "not_in_catalog" | "flagged_unavailable" | "provider_not_connected";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
 };
@@ -119,6 +119,13 @@ type CompiledRule = {
   role?: string;
   predicates: CompiledPredicate[];
   chain: CompiledChain;
+  /**
+   * The rule used a `{ role }` ref, so its chain is the CATALOGUE graded for
+   * that role rather than ids the operator wrote. Drops are then expected
+   * filtering and stay unreported, exactly as resolveListRef treats a bare
+   * capability route.
+   */
+  catalogueDerived?: true;
 };
 
 type CompiledRoutes = {
@@ -519,6 +526,7 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
       role: inferRuleRole(rule, predicates),
       predicates,
       chain,
+      ...("role" in rule.use ? { catalogueDerived: true as const } : {}),
     });
   }
 
@@ -581,14 +589,21 @@ function isConnectedConfigProvider(providerId: string, entry: unknown): boolean 
  * metadata. Hardcoded platform constants answer only when none of those
  * connected providers has a flagship model.
  */
-function implicitDefaultChain(
-  cfg: OpenClawConfig,
-  providerOrder?: string[],
-  unavailable: ReadonlySet<string> = new Set(),
-): CompiledChain {
-  const providers = cfg.models?.providers ?? {};
-  const connectedProviderIds = [
-    ...Object.entries(providers)
+/**
+ * Every provider this instance can actually dispatch to, in discovery order:
+ * credentialed config rows, then enabled providers-store rows, then registered
+ * auth profiles. The three signals are independent by design and none of them
+ * implies the others -- `providers.connect` writes only the store row, and
+ * subscription OAuth registers only the auth profile, so filtering on
+ * `cfg.models.providers` alone collapses a real connection (2026-07-22).
+ *
+ * Catalogue membership deliberately does NOT count: the curated catalogue is
+ * broader than any one instance's connections, which is the whole reason a
+ * chain can otherwise name a provider that has no credentials.
+ */
+function connectedProviderIds(cfg: OpenClawConfig): string[] {
+  return [
+    ...Object.entries(cfg.models?.providers ?? {})
       .filter(([id, entry]) => isConnectedConfigProvider(id, entry))
       .map(([id]) => id),
     ...readProviders()
@@ -598,7 +613,61 @@ function implicitDefaultChain(
       normalizeProviderIdForAuth(profile.provider),
     ),
   ].filter((id, index, ids) => id && ids.indexOf(id) === index);
-  const connectedProviders = new Set(connectedProviderIds);
+}
+
+/**
+ * Drop chain entries whose provider has no connection. A fallback chain exists
+ * to skip what cannot answer, and an unauthenticated provider cannot answer at
+ * all: without this a capability or rule chain hands a worker a model it can
+ * never dispatch, and the run dies at startup instead of falling through to a
+ * provider the operator actually connected (agency-agent#345).
+ *
+ * FAIL-OPEN on an empty connected set. No visible connection means the signals
+ * are missing, not that the instance has no providers, and filtering every
+ * chain there would strand the tenant on the platform constant -- the exact
+ * collapse the first attempt at the implicit-chain fix caused (2026-07-22).
+ *
+ * `report` OFF for capability chains: those are catalogue-derived, so curated
+ * models the operator never connected are EXPECTED filtering, and reporting
+ * them would bury the real signal (same reason resolveListRef clears a role
+ * ref's drops). ON for rule and default chains, where the entry is something
+ * the operator wrote and the shrink must stay visible.
+ */
+function restrictToConnectedProviders(params: {
+  chain: CompiledChain;
+  connected: ReadonlySet<string>;
+  report: boolean;
+}): CompiledChain {
+  if (params.connected.size === 0 || params.chain.refs.length === 0) {
+    return params.chain;
+  }
+  const refs: ModelRef[] = [];
+  const raw: string[] = [];
+  const dropped: RouteDroppedModel[] = [...params.chain.dropped];
+  for (const [index, ref] of params.chain.refs.entries()) {
+    if (params.connected.has(ref.provider)) {
+      refs.push(ref);
+      raw.push(params.chain.raw[index]);
+      continue;
+    }
+    if (params.report) {
+      dropped.push({
+        ref: params.chain.raw[index],
+        reason: "provider_not_connected",
+        ...(index === 0 ? { wasPrimary: true as const } : {}),
+      });
+    }
+  }
+  return refs.length === params.chain.refs.length ? params.chain : { refs, raw, dropped };
+}
+
+function implicitDefaultChain(
+  cfg: OpenClawConfig,
+  connectedIds: string[],
+  providerOrder?: string[],
+  unavailable: ReadonlySet<string> = new Set(),
+): CompiledChain {
+  const connectedProviders = new Set(connectedIds);
   // The operator's order is explicit intent only for connected providers. A
   // stale order entry or a catalogue-only provider must not become routable.
   const operatorOrder = (providerOrder ?? []).filter((id) => connectedProviders.has(id));
@@ -608,7 +677,7 @@ function implicitDefaultChain(
     ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter(
       (id) => connectedProviders.has(id) && remaining(id),
     ),
-    ...connectedProviderIds.filter(
+    ...connectedIds.filter(
       (id) =>
         remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),
     ),
@@ -712,7 +781,16 @@ export function collectRoutedModelKeys(cfg: OpenClawConfig): Set<string> {
       keys.add(key);
     }
   } else {
-    const implicit = implicitDefaultChain(cfg, compiled.providerOrder, compiled.unavailable);
+    // Deliberately NOT credential-filtered, unlike resolution: `routed` answers
+    // "can a compiled chain reach this model", a question about routing config,
+    // not about credentials. Narrowing it to connected providers was part of the
+    // package the operator rejected on 2026-07-22; keep the two separate.
+    const implicit = implicitDefaultChain(
+      cfg,
+      connectedProviderIds(cfg),
+      compiled.providerOrder,
+      compiled.unavailable,
+    );
     for (const key of implicit.raw) {
       keys.add(key);
     }
@@ -790,6 +868,21 @@ export function resolveRoute(params: {
   const withBypassed = (chain: CompiledChain): CompiledChain =>
     bypassed.length > 0 ? { ...chain, dropped: [...bypassed, ...chain.dropped] } : chain;
 
+  // Resolved lazily and reused: the activation and session tiers return before
+  // any connection check, and this reads the providers store. Deliberately NOT
+  // folded into compileRoutes -- that cache keys on the routing-store revision
+  // and the catalogue signature, and a provider connect bumps neither, so a
+  // compile-time filter would ignore a provider until an unrelated routing
+  // write (the same reason the implicit chain is computed per call).
+  let connections: { ids: string[]; set: ReadonlySet<string> } | undefined;
+  const connected = () => {
+    if (!connections) {
+      const ids = connectedProviderIds(cfg);
+      connections = { ids, set: new Set(ids) };
+    }
+    return connections;
+  };
+
   const activation = getRouteActivation(ctx.sessionId);
   if (activation) {
     const isLiveVoiceActivation =
@@ -836,9 +929,14 @@ export function resolveRoute(params: {
       if (voiceSpecific && !liveVoiceRouteHasPriority(ctx)) {
         continue;
       }
-      if (rule.chain.refs.length > 0) {
+      const chain = restrictToConnectedProviders({
+        chain: rule.chain,
+        connected: connected().set,
+        report: !rule.catalogueDerived,
+      });
+      if (chain.refs.length > 0) {
         return toResolved({
-          chain: withBypassed(rule.chain),
+          chain: withBypassed(chain),
           source: "rule",
           role: rule.role,
           matchedRuleId: rule.id,
@@ -846,7 +944,7 @@ export function resolveRoute(params: {
           sessionId: ctx.sessionId,
         });
       }
-      bypassed.push(...rule.chain.dropped);
+      bypassed.push(...chain.dropped);
     }
   }
 
@@ -857,7 +955,13 @@ export function resolveRoute(params: {
   // wins) and ABOVE the default chain (so a coding worker prefers a coding
   // model over the generic default). Resolves empty -> falls through to default.
   if (ctx.scope && isKnownRole(ctx.scope)) {
-    const chain = resolveListRef({ use: { role: ctx.scope }, compiled, where: "capability" });
+    const resolved = resolveListRef({ use: { role: ctx.scope }, compiled, where: "capability" });
+    // The catalogue grades models, it does not know who is connected, so this
+    // is where a coding/reasoning worker would otherwise be handed a provider
+    // it has no credentials for and fail to start (agency-agent#345).
+    const chain =
+      resolved &&
+      restrictToConnectedProviders({ chain: resolved, connected: connected().set, report: false });
     if (chain && chain.refs.length > 0) {
       return toResolved({
         chain: withBypassed(chain),
@@ -871,9 +975,16 @@ export function resolveRoute(params: {
     }
   }
 
-  if (compiled.defaultChain && compiled.defaultChain.refs.length > 0) {
+  const defaultChain = compiled.defaultChain
+    ? restrictToConnectedProviders({
+        chain: compiled.defaultChain,
+        connected: connected().set,
+        report: true,
+      })
+    : null;
+  if (defaultChain && defaultChain.refs.length > 0) {
     return toResolved({
-      chain: withBypassed(compiled.defaultChain),
+      chain: withBypassed(defaultChain),
       source: "default",
       sessionId: ctx.sessionId,
     });
@@ -883,10 +994,15 @@ export function resolveRoute(params: {
   // Computed per call, NOT cached in CompiledRoutes -- it depends on cfg
   // (models.providers), which can change without a store-revision bump (hot
   // config reload), and the compiled cache keys only on revision + catalogue.
-  const implicit = implicitDefaultChain(cfg, compiled.providerOrder, compiled.unavailable);
+  const implicit = implicitDefaultChain(
+    cfg,
+    connected().ids,
+    compiled.providerOrder,
+    compiled.unavailable,
+  );
   // A configured default chain that lost EVERY entry lands here; keep its
   // dropped report so the collapse stays visible on the resolved route.
-  const defaultDropped = compiled.defaultChain?.dropped ?? [];
+  const defaultDropped = defaultChain?.dropped ?? [];
   return toResolved({
     chain: withBypassed(
       defaultDropped.length > 0
