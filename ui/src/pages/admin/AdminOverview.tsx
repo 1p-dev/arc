@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
@@ -6,6 +7,7 @@ import { ADMIN_NAV, filterNavTree } from "@/components/nav/nav-tree";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useGatewayStatus, useServerInfo } from "@/gateway/hooks";
+import { useJobsApi } from "@/gateway/jobsApi";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -40,6 +42,14 @@ export default function AdminOverview() {
   const { developmentMode } = useDevelopmentMode();
   const { status } = useGatewayStatus();
   const serverInfo = useServerInfo();
+  // The gateway's own version, from the centralised component-versions RPC.
+  // serverInfo.version is the connected server's, which is not the same number.
+  const jobsApi = useJobsApi();
+  const [gatewayVersion, setGatewayVersion] = useState<string | undefined>();
+  useEffect(() => {
+    if (status !== "connected") return;
+    void jobsApi.getComponentVersions().then((v) => setGatewayVersion(v.gateway)).catch(() => {});
+  }, [jobsApi, status]);
   const { settings } = useSiteSettings();
 
   const groups = filterNavTree(ADMIN_NAV, {
@@ -81,7 +91,7 @@ export default function AdminOverview() {
             </div>
             <div className="space-y-1">
               <dt className="text-xs font-medium text-muted-foreground">Version</dt>
-              <dd className="text-sm text-foreground">{serverInfo?.version ?? "Unknown"}</dd>
+              <dd className="text-sm text-foreground">{gatewayVersion ?? serverInfo?.version ?? "Unknown"}</dd>
             </div>
           </dl>
         </div>

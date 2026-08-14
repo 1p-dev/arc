@@ -543,7 +543,7 @@ function AdvancedControls({
 
   return (
     <>
-    {devMode && (
+    {(
       <div className="space-y-5">
         <SectionHeader
           title="System Versions"
@@ -554,7 +554,7 @@ function AdvancedControls({
                 <span className="ml-1 font-mono">
                   Build {buildCommit}{buildTime ? ` (${formatDateTime(buildTime)})` : ""}
                 </span>
-              )}
+    )}
             </>
           }
         />
