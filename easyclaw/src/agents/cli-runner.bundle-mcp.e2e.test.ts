@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import { captureEnv } from "../test-utils/env.js";
 import { runCliAgent } from "./cli-runner.js";
+import { prepareIdentitySeparationForTests } from "./test-helpers/identity-separation.js";
 
 const E2E_TIMEOUT_MS = 20_000;
 const require = createRequire(import.meta.url);
@@ -141,7 +142,11 @@ async function writeClaudeBundle(params: {
   );
 }
 
-describe("runCliAgent bundle MCP e2e", () => {
+// Provisions a real runtime principal; see identity-separation.ts for why the
+// suite skips on unprovisioned boxes and pins a persistent state dir otherwise.
+const identity = prepareIdentitySeparationForTests();
+
+describe.skipIf(!identity.available)("runCliAgent bundle MCP e2e", () => {
   it(
     "routes enabled bundle MCP config into the claude-cli backend and executes the tool",
     { timeout: E2E_TIMEOUT_MS },
