@@ -1,6 +1,6 @@
 ---
 name: ui-layout
-description: "The chrome around every page -- the persistent shell the web UI keeps on screen no matter which page is open: the top bar, the left sidebar, and the mobile bar. A small index: it orients you to each region and points to the leaf skill that holds the detail (the ui-header skill for the top bar). Reach for it when the operator asks about something that is on screen everywhere, not part of the page itself."
+description: "The chrome around every page -- the persistent shell the web UI keeps on screen no matter which page is open: the top bar, the left sidebar, the Admin menu, and the mobile bar. A small index: it orients you to each region and points to the leaf skill that holds the detail (the ui-header skill for the top bar, the ui-admin skill for the Admin menu). Reach for it when the operator asks about something that is on screen everywhere, not part of the page itself."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -16,6 +16,7 @@ The shell that stays on screen around whatever page is open. It has no route of 
 |---|---|---|
 | Top bar | the `ui-header` skill | project identity and selector, search, provider status and Background services, live resources, notes and inbox shortcuts |
 | Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
+| Admin menu | the `ui-admin` skill | the second, dark menu that replaces the sidebar across the Admin area; it resizes and collapses to an icon rail like the main sidebar, remembered separately |
 | Mobile bar | -- (here) | on a phone, navigation moves to a bottom tab bar, and the full sidebar -- the same navigation, folders and recent chats -- opens as a slide-over drawer from it or with a horizontal swipe |
 
 ## Project selector

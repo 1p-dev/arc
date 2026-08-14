@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Active agents (web UI)
 
-The [Active agents page](/manage/active-agents/by-project) is the operator's live view of conversations that are running now. It appears in the System section of the desktop sidebar and mobile menu. Its `/manage/active-agents/...` route remains stable. The page starts with the project selected in the global header. Its first row puts the **All projects** switch and Refresh action on the right; the icon, title and live scope description sit immediately below, followed by the project/agent/sort filters. The all-project view groups each conversation under the project that owns the chat. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running.
+The [Active agents page](/manage/active-agents/by-project) is the operator's live view of conversations that are running now. It appears in the System section of the desktop sidebar and mobile menu. The page starts with the project selected in the global header. Its first row puts the **All projects** switch and Refresh action on the right; the icon, title and live scope description sit immediately below, followed by the project/agent/sort filters. The all-project view groups each conversation under the project that owns the chat. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running.
 
 ## Linking to the right view
 

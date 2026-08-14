@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Admin → Agent Models (the Model Router UI)
 
-The tab bar labels this **Agent Models** -- the models the operator's AGENTS run on (chat, jobs, flows). The route is still `/admin/models`. Image-generation models moved to a separate **Image Models** tab (Admin → Images); the `ui-images` skill covers those, not this one.
+The tab bar labels this **Agent Models** -- the models the operator's AGENTS run on (chat, jobs, flows), at `/admin/models`. Image-generation models have their own **Image Models** tab (Admin → Images); the `ui-images` skill covers those, not this one.
 
 This page IS the model router. Four tabs, each its own route -- a marker for one of these surfaces means the operator is on that tab, not the page as a whole:
 

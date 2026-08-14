@@ -146,7 +146,8 @@ The old `/settings/*`, `/manage/*` and bare `/skills`, `/usage`, `/devices`, `/b
 
 | Route | Page |
 |-------|-----|
-| `/admin/branding` | Site (default — name, branding, profile) |
+| `/admin/branding` | Branding → Site — instance name, display logo and app icon, accent colour, theme. |
+| `/admin/branding/user` | Branding → User — the operator's profile and workspace user name. |
 | `/admin/providers` | Providers — connect LLM providers (OAuth / API keys); drag cards to set the provider ORDER (drives the implicit default); each card shows its default model + masked account. |
 | `/admin/models` | Agent Models → Default — the catch-all model chain (primary + fallbacks) agents run on. Tab is labelled **Agent Models**. Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
 | `/admin/models/effort` | Agent Models → Effort — instance-wide global and per-model thinking defaults. Changes apply immediately; an explicit chat effort setting still wins. |
@@ -154,10 +155,9 @@ The old `/settings/*`, `/manage/*` and bare `/skills`, `/usage`, `/devices`, `/b
 | `/admin/models/simulate` | Agent Models → Simulate — try a context, see which rule matches and which models run. |
 | `/admin/images` | Image Models — the model used for image generation (the `image_generate` tool). Separate from the Agent Models chain. |
 | `/admin/voice` | Voice — ElevenLabs health, per-agent voice config. |
-| `/admin/branding` | Site — instance name and branding, theme, workspace user name, the Advanced/Development toggles, cache flush and restart actions. |
 | `/admin/development-testing` | Development Testing — disk-health simulation for exercising the low-disk safeguard (development builds only). |
 | `/admin/search` | Search — Session Index config, reindex. |
-| `/admin/gateway` | Maintenance — connection details, session key, language, live connection status and Restart Gateway. |
+| `/admin/gateway` | Gateway — connection details, session key, language, live status, the Advanced/Development toggles, Flush Caches, Restart Gateway, and component versions. |
 
 ## Deep-link patterns — quick reference
 

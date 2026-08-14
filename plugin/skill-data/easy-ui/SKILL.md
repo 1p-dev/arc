@@ -132,9 +132,9 @@ The chat page is the default and the one the user spends most time on.
 - **User-prompt cards** — when an agent calls `user_prompt`, the form appears inline as a card in the thread (text / select / multi-select / file / secret fields).
 - **Chat widget** — floating chat bubble available on any page, so the user can ask main for help without leaving the current page.
 
-## Old links still work
+## Redirects
 
-Every page listed above moved from `/settings/*`, `/manage/*` or a bare top-level path into `/admin/*`. The old URLs are permanently redirected, sub-path and all, so `/settings/models/routing` lands on `/admin/models/routing` and `/manage/vault/requests` lands on `/admin/vault/requests`. Prefer the new paths when pointing a user somewhere.
+`/settings/*`, `/manage/*` and bare top-level paths redirect permanently into `/admin/*`, sub-path and all: `/settings/models/routing` lands on `/admin/models/routing`, `/manage/vault/requests` on `/admin/vault/requests`. Prefer the `/admin/*` paths when pointing a user somewhere.
 
 ## The update banner
 

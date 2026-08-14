@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Admin (web UI) -- router
 
-Admin is the second menu: everything the operator configures or supervises about the instance. It replaces the sidebar with its own dark menu while they are in it, and a **Back to Easy** row returns. The main menu keeps the work surfaces (chat, agents, projects, memories, workspaces, contacts, messages, automations).
+Admin is the second menu: everything the operator configures or supervises about the instance. It replaces the sidebar with its own dark menu while they are in it, and a **Back to Easy** row returns. Like the main sidebar, it resizes by the draggable seam on its right edge and collapses to an icon rail from its edge tab -- both remembered in this browser, independently of the main menu; the rail shows the brand mark. The main menu keeps the work surfaces (chat, agents, projects, memories, workspaces, contacts, messages, automations).
 
 Every page is its own route, and every tab under a page is a route too, so a link you give the operator opens exactly the view you meant. The site-context marker reads `Admin > <Page>`, so a marker is a location on a specific page.
 
@@ -45,9 +45,9 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Development Testing (`/admin/development-testing`) | -- (development only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard) |
 | Voice Harness (`/admin/voice-harness`) | -- (Advanced) | standalone voice-chat page for voice-only interaction and diagnostics |
 
-Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Search Index, Vault, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
+Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Branding has Site (`/admin/branding`) and User (`/admin/branding/user`); Search Index, Vault, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
 
-**Old links.** These pages used to live at `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs`. Every one is permanently redirected into its `/admin/*` home, keeping its sub-path, so nothing an agent wrote earlier breaks. Use the `/admin/*` form when pointing an operator somewhere.
+**Redirects.** `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` redirect permanently into their `/admin/*` home, keeping their sub-path. Use the `/admin/*` form when pointing an operator somewhere.
 
 A question asked from one page about another (a models question from Providers) just pulls that sibling skill the same way.
 
