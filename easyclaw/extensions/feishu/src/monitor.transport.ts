@@ -95,20 +95,29 @@ export async function monitorWebSocket({
   wsClients.set(accountId, wsClient);
 
   return new Promise((resolve, reject) => {
-    const cleanup = () => {
-      wsClients.delete(accountId);
+    const cleanup = (closeClient: boolean) => {
+      if (closeClient) {
+        try {
+          wsClient.close({ force: true });
+        } catch {
+          // The SDK may already have torn the socket down after a transport error.
+        }
+      }
+      if (wsClients.get(accountId) === wsClient) {
+        wsClients.delete(accountId);
+      }
       botOpenIds.delete(accountId);
       botNames.delete(accountId);
     };
 
     const handleAbort = () => {
       log(`feishu[${accountId}]: abort signal received, stopping`);
-      cleanup();
+      cleanup(true);
       resolve();
     };
 
     if (abortSignal?.aborted) {
-      cleanup();
+      cleanup(true);
       resolve();
       return;
     }
@@ -119,7 +128,7 @@ export async function monitorWebSocket({
       wsClient.start({ eventDispatcher });
       log(`feishu[${accountId}]: WebSocket client started`);
     } catch (err) {
-      cleanup();
+      cleanup(true);
       abortSignal?.removeEventListener("abort", handleAbort);
       reject(err);
     }

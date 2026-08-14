@@ -4,6 +4,7 @@
  * Implements the ChannelPlugin interface following the LINE pattern.
  */
 
+import { describeAccountSnapshot } from "openclaw/plugin-sdk/account-helpers";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/account-resolution";
 import {
   createHybridChannelConfigAdapter,
@@ -32,6 +33,10 @@ import { synologyChatSetupAdapter, synologyChatSetupWizard } from "./setup-surfa
 import type { ResolvedSynologyChatAccount } from "./types.js";
 
 const CHANNEL_ID = "synology-chat";
+
+function isSynologyChatAccountConfigured(account: ResolvedSynologyChatAccount): boolean {
+  return Boolean(account.token.trim() && account.incomingUrl.trim());
+}
 
 const resolveSynologyChatDmPolicy = createScopedDmSecurityResolver<ResolvedSynologyChatAccount>({
   channelKey: CHANNEL_ID,
@@ -223,6 +228,12 @@ export function createSynologyChatPlugin(): SynologyChatPlugin {
       setupWizard: synologyChatSetupWizard,
       config: {
         ...synologyChatConfigAdapter,
+        isConfigured: (account) => isSynologyChatAccountConfigured(account),
+        describeAccount: (account) =>
+          describeAccountSnapshot({
+            account,
+            configured: isSynologyChatAccountConfigured(account),
+          }),
       },
       messaging: {
         normalizeTarget: (target: string) => {

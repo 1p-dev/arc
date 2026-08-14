@@ -4,6 +4,16 @@ import type { ChannelAccountSnapshot } from "../channels/plugins/types.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import type { ChannelManager, ChannelRuntimeSnapshot } from "./server-channels.js";
 
+const logger = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
+
+vi.mock("../logging/subsystem.js", () => ({
+  createSubsystemLogger: () => logger,
+}));
+
 function createMockChannelManager(overrides?: Partial<ChannelManager>): ChannelManager {
   return {
     getRuntimeSnapshot: vi.fn(() => ({ channels: {}, channelAccounts: {} })),
@@ -13,7 +23,7 @@ function createMockChannelManager(overrides?: Partial<ChannelManager>): ChannelM
     markChannelLoggedOut: vi.fn(),
     isHealthMonitorEnabled: vi.fn(() => true),
     isManuallyStopped: vi.fn(() => false),
-    resetRestartAttempts: vi.fn(),
+    markChannelRestartExhausted: vi.fn(),
     ...overrides,
   };
 }
@@ -153,6 +163,9 @@ async function expectNoStart(manager: ChannelManager) {
 describe("channel-health-monitor", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    logger.info.mockClear();
+    logger.warn.mockClear();
+    logger.error.mockClear();
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -381,7 +394,6 @@ describe("channel-health-monitor", () => {
     });
     const monitor = await startAndRunCheck(manager);
     expect(manager.stopChannel).toHaveBeenCalledWith("whatsapp", "default");
-    expect(manager.resetRestartAttempts).toHaveBeenCalledWith("whatsapp", "default");
     expect(manager.startChannel).toHaveBeenCalledWith("whatsapp", "default");
     monitor.stop();
   });
@@ -406,6 +418,21 @@ describe("channel-health-monitor", () => {
       await expectNoRestart(manager);
     },
   );
+
+  it("does not interrupt manager-owned restart backoff", async () => {
+    const manager = createSnapshotManager({
+      discord: {
+        default: {
+          ...managedStoppedAccount("retry scheduled"),
+          restartPending: true,
+          reconnectAttempts: 2,
+        },
+      },
+    });
+
+    await expectNoRestart(manager);
+    expect(manager.markChannelRestartExhausted).not.toHaveBeenCalled();
+  });
 
   it("skips restart when channel is busy with active runs", async () => {
     const now = Date.now();
@@ -473,7 +500,7 @@ describe("channel-health-monitor", () => {
     monitor.stop();
   });
 
-  it("restarts a stopped channel that gave up (reconnectAttempts >= 10)", async () => {
+  it("marks a manager-exhausted account terminal and leaves it stopped beyond one hour", async () => {
     const manager = createSnapshotManager({
       discord: {
         default: {
@@ -483,8 +510,25 @@ describe("channel-health-monitor", () => {
       },
     });
     const monitor = await startAndRunCheck(manager);
-    expect(manager.resetRestartAttempts).toHaveBeenCalledWith("discord", "default");
-    expect(manager.startChannel).toHaveBeenCalledWith("discord", "default");
+    expect(manager.markChannelRestartExhausted).toHaveBeenCalledWith(
+      "discord",
+      "default",
+      "Failed to resolve Discord application id",
+    );
+    expect(manager.stopChannel).not.toHaveBeenCalled();
+    expect(manager.startChannel).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "[discord:default] health-monitor: not auto-restarting (restart-exhausted, reason: gave-up)",
+      ),
+    );
+
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
+    expect(manager.markChannelRestartExhausted).toHaveBeenCalledTimes(1);
+    expect(manager.startChannel).not.toHaveBeenCalled();
+    expect(
+      logger.warn.mock.calls.filter(([message]) => String(message).includes("reason: gave-up")),
+    ).toHaveLength(1);
     monitor.stop();
   });
 
@@ -495,8 +539,10 @@ describe("channel-health-monitor", () => {
       },
     });
     const monitor = await startAndRunCheck(manager);
-    expect(manager.resetRestartAttempts).toHaveBeenCalledWith("telegram", "default");
     expect(manager.startChannel).toHaveBeenCalledWith("telegram", "default");
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.stringContaining("[telegram:default] health-monitor: restarting (reason: stopped"),
+    );
     monitor.stop();
   });
 
@@ -514,7 +560,7 @@ describe("channel-health-monitor", () => {
     monitor.stop();
   });
 
-  it("applies cooldown — skips recently restarted channels for 2 cycles", async () => {
+  it("uses exponential cooldown between consecutive restart attempts", async () => {
     const manager = createSnapshotManager({
       discord: {
         default: managedStoppedAccount("crashed"),
@@ -525,9 +571,174 @@ describe("channel-health-monitor", () => {
     await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
     expect(manager.startChannel).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
-    expect(manager.startChannel).toHaveBeenCalledTimes(1);
+    expect(manager.startChannel).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
     expect(manager.startChannel).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3 * DEFAULT_CHECK_INTERVAL_MS);
+    expect(manager.startChannel).toHaveBeenCalledTimes(3);
+    monitor.stop();
+  });
+
+  it("counts thrown starts and opens a permanent circuit after three attempts", async () => {
+    const manager = createSnapshotManager(
+      {
+        discord: {
+          broken: managedStoppedAccount("keeps crashing"),
+          healthy: {
+            running: true,
+            connected: true,
+            enabled: true,
+            configured: true,
+          },
+        },
+        slack: {
+          sibling: {
+            running: true,
+            connected: true,
+            enabled: true,
+            configured: true,
+          },
+        },
+      },
+      {
+        startChannel: vi.fn(async () => {
+          throw new Error("boot failed");
+        }),
+      },
+    );
+    const monitor = startDefaultMonitor(manager, {
+      checkIntervalMs: 1_000,
+      cooldownCycles: 0,
+    });
+
+    await vi.advanceTimersByTimeAsync(3_001);
+
+    expect(manager.startChannel).toHaveBeenCalledTimes(3);
+    expect(manager.startChannel).toHaveBeenNthCalledWith(1, "discord", "broken");
+    expect(manager.startChannel).toHaveBeenNthCalledWith(2, "discord", "broken");
+    expect(manager.startChannel).toHaveBeenNthCalledWith(3, "discord", "broken");
+    expect(manager.stopChannel).not.toHaveBeenCalled();
+    expect(manager.markChannelRestartExhausted).toHaveBeenCalledTimes(1);
+    expect(manager.markChannelRestartExhausted).toHaveBeenCalledWith(
+      "discord",
+      "broken",
+      expect.stringContaining("boot failed"),
+    );
+
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
+    expect(manager.startChannel).toHaveBeenCalledTimes(3);
+    expect(manager.markChannelRestartExhausted).toHaveBeenCalledTimes(1);
+    monitor.stop();
+  });
+
+  it("opens the terminal circuit immediately when stop times out and never starts a duplicate", async () => {
+    const neverStops = new Promise<void>(() => {});
+    const now = Date.now();
+    const manager = createSnapshotManager(
+      {
+        whatsapp: {
+          default: {
+            running: true,
+            connected: false,
+            enabled: true,
+            configured: true,
+            lastStartAt: now - 300_000,
+          },
+        },
+      },
+      { stopChannel: vi.fn(() => neverStops) },
+    );
+    const monitor = startDefaultMonitor(manager, {
+      checkIntervalMs: 1_000,
+      cooldownCycles: 0,
+      stopTimeoutMs: 100,
+    });
+
+    await vi.advanceTimersByTimeAsync(1_101);
+
+    expect(manager.stopChannel).toHaveBeenCalledTimes(1);
+    expect(manager.startChannel).not.toHaveBeenCalled();
+    expect(manager.markChannelRestartExhausted).toHaveBeenCalledWith(
+      "whatsapp",
+      "default",
+      expect.stringContaining("stop timed out"),
+    );
+
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
+    expect(manager.stopChannel).toHaveBeenCalledTimes(1);
+    expect(manager.startChannel).not.toHaveBeenCalled();
+    expect(manager.markChannelRestartExhausted).toHaveBeenCalledTimes(1);
+    monitor.stop();
+  });
+
+  it("does not reset a failure episode for busy or startup-grace snapshots", async () => {
+    let status: Partial<ChannelAccountSnapshot> = managedStoppedAccount("crashed");
+    const manager = createMockChannelManager({
+      getRuntimeSnapshot: vi.fn(() => snapshotWith({ discord: { default: status } })),
+    });
+    const monitor = startDefaultMonitor(manager, {
+      checkIntervalMs: 1_000,
+      cooldownCycles: 0,
+      maxConsecutiveRestarts: 2,
+    });
+
+    await vi.advanceTimersByTimeAsync(1_001);
+    status = {
+      running: true,
+      connected: false,
+      enabled: true,
+      configured: true,
+      busy: true,
+      activeRuns: 1,
+      lastRunActivityAt: Date.now(),
+    };
+    await vi.advanceTimersByTimeAsync(1_000);
+    status = managedStoppedAccount("crashed again");
+    await vi.advanceTimersByTimeAsync(1_000);
+    status = {
+      running: true,
+      connected: false,
+      enabled: true,
+      configured: true,
+      lastStartAt: Date.now(),
+    };
+    await vi.advanceTimersByTimeAsync(1_000);
+    status = managedStoppedAccount("still crashed");
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(manager.startChannel).toHaveBeenCalledTimes(2);
+    expect(manager.markChannelRestartExhausted).toHaveBeenCalledTimes(1);
+    monitor.stop();
+  });
+
+  it("resets a failure episode only after proven healthy or unmanaged state", async () => {
+    let status: Partial<ChannelAccountSnapshot> = managedStoppedAccount("crashed");
+    const manager = createMockChannelManager({
+      getRuntimeSnapshot: vi.fn(() => snapshotWith({ discord: { default: status } })),
+    });
+    const monitor = startDefaultMonitor(manager, {
+      checkIntervalMs: 1_000,
+      cooldownCycles: 0,
+      maxConsecutiveRestarts: 2,
+    });
+
+    await vi.advanceTimersByTimeAsync(1_001);
+    status = { running: true, connected: true, enabled: true, configured: true };
+    await vi.advanceTimersByTimeAsync(1_000);
+    status = managedStoppedAccount("crashed again");
+    await vi.advanceTimersByTimeAsync(1_000);
+    status = { running: false, enabled: true, configured: false };
+    await vi.advanceTimersByTimeAsync(1_000);
+    status = managedStoppedAccount("crashed after reconfiguration");
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(manager.startChannel).toHaveBeenCalledTimes(3);
+    expect(manager.markChannelRestartExhausted).not.toHaveBeenCalled();
+    const restartLogs = logger.info.mock.calls
+      .map(([message]) => String(message))
+      .filter((message) => message.includes("health-monitor: restarting"));
+    expect(restartLogs).toHaveLength(3);
+    expect(restartLogs.every((message) => message.includes("attempt: 1/2"))).toBe(true);
     monitor.stop();
   });
 
@@ -541,10 +752,11 @@ describe("channel-health-monitor", () => {
       checkIntervalMs: 1_000,
       cooldownCycles: 1,
       maxRestartsPerHour: 3,
+      maxConsecutiveRestarts: 10,
     });
     await vi.advanceTimersByTimeAsync(5_001);
     expect(manager.startChannel).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(1_001);
+    await vi.advanceTimersByTimeAsync(10_001);
     expect(manager.startChannel).toHaveBeenCalledTimes(3);
     monitor.stop();
   });

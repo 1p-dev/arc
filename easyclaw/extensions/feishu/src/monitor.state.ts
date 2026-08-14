@@ -134,6 +134,11 @@ export function recordWebhookStatus(
 
 export function stopFeishuMonitorState(accountId?: string): void {
   if (accountId) {
+    try {
+      wsClients.get(accountId)?.close({ force: true });
+    } catch {
+      // The SDK may already have torn the socket down after a transport error.
+    }
     wsClients.delete(accountId);
     const server = httpServers.get(accountId);
     if (server) {
@@ -145,6 +150,13 @@ export function stopFeishuMonitorState(accountId?: string): void {
     return;
   }
 
+  for (const wsClient of wsClients.values()) {
+    try {
+      wsClient.close({ force: true });
+    } catch {
+      // The SDK may already have torn the socket down after a transport error.
+    }
+  }
   wsClients.clear();
   for (const server of httpServers.values()) {
     server.close();

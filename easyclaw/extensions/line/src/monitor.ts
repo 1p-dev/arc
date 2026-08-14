@@ -282,11 +282,18 @@ export async function monitorLineProvider(
     },
   });
 
-  const normalizedPath = normalizePluginHttpPath(webhookPath, "/line/webhook") ?? "/line/webhook";
+  const fallbackPath =
+    resolvedAccountId === "default"
+      ? "/line/webhook"
+      : `/line/webhook/${encodeURIComponent(resolvedAccountId)}`;
+  const normalizedPath = normalizePluginHttpPath(webhookPath, fallbackPath) ?? fallbackPath;
   const unregisterHttp = registerPluginHttpRoute({
     path: normalizedPath,
     auth: "plugin",
-    replaceExisting: true,
+    // Account restarts must never replace another account's handler. Named
+    // accounts get distinct fallback paths above; explicit duplicate paths
+    // fail closed in the shared route registry.
+    replaceExisting: false,
     pluginId: "line",
     accountId: resolvedAccountId,
     log: (msg) => logVerbose(msg),

@@ -28,7 +28,7 @@ function createManager(snapshot: ChannelRuntimeSnapshot): ChannelManager {
     markChannelLoggedOut: vi.fn(),
     isHealthMonitorEnabled: vi.fn(() => true),
     isManuallyStopped: vi.fn(() => false),
-    resetRestartAttempts: vi.fn(),
+    markChannelRestartExhausted: vi.fn(),
   };
 }
 
@@ -168,24 +168,27 @@ describe("createReadinessChecker", () => {
     });
   });
 
-  it("keeps the gateway ready when one channel account is quarantined", () => {
-    withReadinessClock(() => {
-      const { readiness } = createReadinessHarness({
-        startedAgoMs: 5 * 60_000,
-        accounts: {
-          discord: {
-            running: false,
-            restartPending: false,
-            enabled: true,
-            configured: true,
-            healthState: "plugin-error",
-            lastError: "channel plugin unhandled rejection: bad extension",
+  it.each(["plugin-error", "logged-out", "restart-exhausted"])(
+    "keeps the gateway ready when one channel account is terminal (%s)",
+    (healthState) => {
+      withReadinessClock(() => {
+        const { readiness } = createReadinessHarness({
+          startedAgoMs: 5 * 60_000,
+          accounts: {
+            discord: {
+              running: false,
+              restartPending: false,
+              enabled: true,
+              configured: true,
+              healthState,
+              lastError: "operator action required",
+            },
           },
-        },
+        });
+        expect(readiness()).toEqual({ ready: true, failing: [], uptimeMs: 300_000 });
       });
-      expect(readiness()).toEqual({ ready: true, failing: [], uptimeMs: 300_000 });
-    });
-  });
+    },
+  );
 
   it("treats stale-socket channels as ready to avoid pulling healthy idle pods", () => {
     withReadinessClock(() => {

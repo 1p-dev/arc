@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { evaluateChannelHealth, resolveChannelRestartReason } from "./channel-health-policy.js";
+import {
+  CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
+  describeTerminalChannelRecovery,
+  evaluateChannelHealth,
+  isTerminalChannelHealthState,
+  resolveChannelRestartReason,
+} from "./channel-health-policy.js";
 
 function evaluateDiscordHealth(
   account: Record<string, unknown>,
@@ -29,6 +35,15 @@ describe("evaluateChannelHealth", () => {
         staleEventThresholdMs: 30_000,
       },
     );
+    expect(evaluation).toEqual({ healthy: true, reason: "unmanaged" });
+  });
+
+  it("treats unconfigured accounts as healthy unmanaged", () => {
+    const evaluation = evaluateDiscordHealth({
+      running: false,
+      enabled: true,
+      configured: false,
+    });
     expect(evaluation).toEqual({ healthy: true, reason: "unmanaged" });
   });
 
@@ -297,5 +312,14 @@ describe("resolveChannelRestartReason", () => {
       { healthy: false, reason: "disconnected" },
     );
     expect(reason).toBe("disconnected");
+  });
+});
+
+describe("terminal channel health", () => {
+  it("treats restart exhaustion as terminal with explicit recovery guidance", () => {
+    expect(isTerminalChannelHealthState(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE)).toBe(true);
+    expect(describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE)).toContain(
+      "explicit start",
+    );
   });
 });

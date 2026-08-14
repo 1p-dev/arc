@@ -86,6 +86,45 @@ describe("createSynologyChatPlugin", () => {
       expect(plugin.config.defaultAccountId?.({})).toBe("default");
     });
 
+    it("reports accounts without both token and incoming URL as unconfigured", async () => {
+      const cfg = {
+        channels: {
+          "synology-chat": {
+            accounts: {
+              office: { token: "office-token", incomingUrl: "" },
+            },
+          },
+        },
+      };
+      const plugin = createSynologyChatPlugin();
+      const account = plugin.config.resolveAccount(cfg, "office");
+
+      await expect(Promise.resolve(plugin.config.isConfigured?.(account, cfg))).resolves.toBe(
+        false,
+      );
+      expect(plugin.config.describeAccount?.(account, cfg)?.configured).toBe(false);
+    });
+
+    it("reports accounts with token and incoming URL as configured", async () => {
+      const cfg = {
+        channels: {
+          "synology-chat": {
+            accounts: {
+              office: {
+                token: "office-token",
+                incomingUrl: "https://nas.example.test/incoming",
+              },
+            },
+          },
+        },
+      };
+      const plugin = createSynologyChatPlugin();
+      const account = plugin.config.resolveAccount(cfg, "office");
+
+      await expect(Promise.resolve(plugin.config.isConfigured?.(account, cfg))).resolves.toBe(true);
+      expect(plugin.config.describeAccount?.(account, cfg)?.configured).toBe(true);
+    });
+
     it("formats allowFrom entries through the shared adapter", () => {
       const plugin = createSynologyChatPlugin();
       expect(

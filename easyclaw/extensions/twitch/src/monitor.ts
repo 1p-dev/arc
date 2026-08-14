@@ -263,11 +263,19 @@ export async function monitorTwitchProvider(
   });
 
   const stop = () => {
+    if (stopped) {
+      return;
+    }
     stopped = true;
     unregisterHandler();
+    abortSignal.removeEventListener("abort", stop);
   };
 
-  abortSignal.addEventListener("abort", stop, { once: true });
+  if (abortSignal.aborted) {
+    stop();
+  } else {
+    abortSignal.addEventListener("abort", stop, { once: true });
+  }
 
   return { stop };
 }

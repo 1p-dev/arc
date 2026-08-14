@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createNonExitingRuntimeEnv } from "../../../test/helpers/extensions/runtime-env.js";
 import type { ClawdbotConfig } from "../runtime-api.js";
+import { createFeishuWSClient } from "./client.js";
 import { monitorFeishuProvider, stopFeishuMonitor } from "./monitor.js";
 
 const probeFeishuMock = vi.hoisted(() => vi.fn());
@@ -50,6 +51,23 @@ afterEach(() => {
 });
 
 describe("Feishu monitor startup preflight", () => {
+  it("closes the account WebSocket before an aborted lifecycle settles", async () => {
+    probeFeishuMock.mockResolvedValue({ ok: true, botOpenId: "bot_alpha" });
+    const abortController = new AbortController();
+    const monitorPromise = monitorFeishuProvider({
+      config: buildMultiAccountWebsocketConfig(["alpha"]),
+      abortSignal: abortController.signal,
+    });
+
+    await vi.waitFor(() => expect(createFeishuWSClient).toHaveBeenCalledTimes(1));
+    const wsClient = vi.mocked(createFeishuWSClient).mock.results[0]?.value;
+
+    abortController.abort();
+    await monitorPromise;
+
+    expect(wsClient?.close).toHaveBeenCalledWith({ force: true });
+  });
+
   it("starts account probes sequentially to avoid startup bursts", async () => {
     let inFlight = 0;
     let maxInFlight = 0;

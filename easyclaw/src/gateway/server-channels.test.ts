@@ -14,7 +14,7 @@ import type { RuntimeEnv } from "../runtime.js";
 import { createChannelManager } from "./server-channels.js";
 
 const hoisted = vi.hoisted(() => {
-  const computeBackoff = vi.fn(() => 10);
+  const computeBackoff = vi.fn((_policy: unknown, _attempt: number) => 10);
   const sleepWithAbort = vi.fn((ms: number, abortSignal?: AbortSignal) => {
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => resolve(), ms);
@@ -37,6 +37,7 @@ vi.mock("../infra/backoff.js", () => ({
 }));
 
 type TestAccount = {
+  accountId?: string;
   enabled?: boolean;
   configured?: boolean;
 };
@@ -62,7 +63,7 @@ function createTestPlugin(params?: {
   };
   if (includeDescribeAccount) {
     config.describeAccount = (resolved) => ({
-      accountId: DEFAULT_ACCOUNT_ID,
+      accountId: resolved.accountId ?? DEFAULT_ACCOUNT_ID,
       enabled: resolved.enabled !== false,
       configured: resolved.configured !== false,
     });
@@ -110,11 +111,12 @@ function installTestRegistry(plugin: ChannelPlugin<TestAccount> | ChannelPlugin<
 }
 
 function createManager(options?: {
+  log?: SubsystemLogger;
   channelRuntime?: PluginRuntime["channel"];
   resolveChannelRuntime?: () => PluginRuntime["channel"];
   loadConfig?: () => Record<string, unknown>;
 }) {
-  const log = createSubsystemLogger("gateway/server-channels-test");
+  const log = options?.log ?? createSubsystemLogger("gateway/server-channels-test");
   const channelLogs = { discord: log, slack: log } as Record<ChannelId, SubsystemLogger>;
   const runtime = runtimeForLogger(log);
   const channelRuntimeEnvs = { discord: runtime, slack: runtime } as unknown as Record<
@@ -148,7 +150,11 @@ describe("server-channels auto restart", () => {
   });
 
   it("caps crash-loop restarts after max attempts", async () => {
-    const startAccount = vi.fn(async () => {});
+    const recoveredLifetime = createDeferred();
+    let recovered = false;
+    const startAccount = vi.fn(() => {
+      return recovered ? recoveredLifetime.promise : Promise.resolve();
+    });
     installTestRegistry(
       createTestPlugin({
         startAccount,
@@ -162,11 +168,60 @@ describe("server-channels auto restart", () => {
     expect(startAccount).toHaveBeenCalledTimes(11);
     const snapshot = manager.getRuntimeSnapshot();
     const account = snapshot.channelAccounts.discord?.[DEFAULT_ACCOUNT_ID];
-    expect(account?.running).toBe(false);
-    expect(account?.reconnectAttempts).toBe(11);
+    expect(account).toMatchObject({
+      running: false,
+      reconnectAttempts: 10,
+      healthState: "restart-exhausted",
+      lastError: "channel stopped without reporting an error",
+    });
+    expect(hoisted.computeBackoff.mock.calls.map((call) => call[1])).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
 
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
     expect(startAccount).toHaveBeenCalledTimes(11);
+
+    recovered = true;
+    await manager.startChannel("discord", DEFAULT_ACCOUNT_ID);
+    expect(
+      manager.getRuntimeSnapshot().channelAccounts.discord?.[DEFAULT_ACCOUNT_ID],
+    ).toMatchObject({
+      running: true,
+      reconnectAttempts: 0,
+      healthState: undefined,
+      lastError: null,
+    });
+
+    const stopTask = manager.stopChannel("discord", DEFAULT_ACCOUNT_ID);
+    recoveredLifetime.resolve();
+    await stopTask;
+  });
+
+  it("uses the supplied exhaustion diagnostic instead of a stale runtime error", async () => {
+    installTestRegistry(
+      createTestPlugin({
+        isConfigured: () => false,
+        startAccount: vi.fn(async () => {}),
+      }),
+    );
+    const manager = createManager();
+
+    await manager.startChannels();
+    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.default?.lastError).toBe(
+      "not configured",
+    );
+
+    manager.markChannelRestartExhausted(
+      "discord",
+      DEFAULT_ACCOUNT_ID,
+      "health monitor stop timed out",
+    );
+
+    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.default).toMatchObject({
+      healthState: "restart-exhausted",
+      reconnectAttempts: 10,
+      lastError: "health monitor stop timed out",
+    });
   });
 
   it("does not auto-restart after manual stop during backoff", async () => {
@@ -184,6 +239,59 @@ describe("server-channels auto restart", () => {
 
     await vi.advanceTimersByTimeAsync(200);
     expect(startAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an async-unconfigured account stopped without disturbing a configured sibling", async () => {
+    const healthyLifetime = createDeferred();
+    const startAccount = vi.fn((ctx) => {
+      expect(ctx.accountId).toBe("healthy");
+      return healthyLifetime.promise;
+    });
+    const log = createSubsystemLogger("gateway/server-channels-unconfigured-test");
+    const warnLog = vi.spyOn(log, "warn").mockImplementation(() => {});
+    installTestRegistry(
+      createTestPlugin({
+        accountIds: ["missing", "healthy"],
+        resolveAccount: (_cfg, accountId) => ({
+          accountId: accountId ?? DEFAULT_ACCOUNT_ID,
+          enabled: true,
+          // Mimics a descriptor that mistakes an allocated credential path for
+          // proof that credentials exist.
+          configured: true,
+        }),
+        isConfigured: (account) => account.accountId === "healthy",
+        startAccount,
+      }),
+    );
+    const manager = createManager({
+      log,
+      loadConfig: () => ({ plugins: { allow: ["discord"] } }),
+    });
+
+    await manager.startChannels();
+
+    expect(startAccount).toHaveBeenCalledTimes(1);
+    for (let index = 0; index < 2; index += 1) {
+      const accounts = manager.getRuntimeSnapshot().channelAccounts.discord;
+      expect(accounts?.missing).toMatchObject({
+        running: false,
+        enabled: true,
+        configured: false,
+        lastError: "not configured",
+      });
+      expect(accounts?.healthy).toMatchObject({
+        running: true,
+        enabled: true,
+        configured: true,
+      });
+    }
+    expect(warnLog).toHaveBeenCalledTimes(1);
+    expect(warnLog).toHaveBeenCalledWith(expect.stringContaining("[discord:missing]"));
+    expect(warnLog).toHaveBeenCalledWith(expect.stringContaining("not configured"));
+
+    const stopTask = manager.stopChannel("discord", "healthy");
+    healthyLifetime.resolve();
+    await stopTask;
   });
 
   it("marks enabled/configured when account descriptors omit them", () => {

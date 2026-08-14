@@ -33,6 +33,8 @@ export type ChannelHealthSnapshot = {
  */
 export const TERMINAL_AUTH_HEALTH_STATES: ReadonlySet<string> = new Set(["logged-out"]);
 export const CHANNEL_PLUGIN_ERROR_HEALTH_STATE = "plugin-error";
+export const CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE = "restart-exhausted";
+export const MAX_CHANNEL_RESTART_ATTEMPTS = 10;
 
 export function isTerminalAuthHealthState(healthState: string | undefined | null): boolean {
   return healthState != null && TERMINAL_AUTH_HEALTH_STATES.has(healthState);
@@ -41,14 +43,20 @@ export function isTerminalAuthHealthState(healthState: string | undefined | null
 /** Accounts in these states need an operator or plugin/configuration change. */
 export function isTerminalChannelHealthState(healthState: string | undefined | null): boolean {
   return (
-    isTerminalAuthHealthState(healthState) || healthState === CHANNEL_PLUGIN_ERROR_HEALTH_STATE
+    isTerminalAuthHealthState(healthState) ||
+    healthState === CHANNEL_PLUGIN_ERROR_HEALTH_STATE ||
+    healthState === CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE
   );
 }
 
 export function describeTerminalChannelRecovery(healthState: string | undefined | null): string {
-  return healthState === CHANNEL_PLUGIN_ERROR_HEALTH_STATE
-    ? "plugin or configuration fix required"
-    : "manual re-link required";
+  if (healthState === CHANNEL_PLUGIN_ERROR_HEALTH_STATE) {
+    return "plugin or configuration fix required";
+  }
+  if (healthState === CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE) {
+    return "explicit start or configuration fix required";
+  }
+  return "manual re-link required";
 }
 
 export type ChannelHealthEvaluationReason =
@@ -174,7 +182,9 @@ export function resolveChannelRestartReason(
     return "stale-socket";
   }
   if (evaluation.reason === "not-running") {
-    return snapshot.reconnectAttempts && snapshot.reconnectAttempts >= 10 ? "gave-up" : "stopped";
+    return snapshot.reconnectAttempts && snapshot.reconnectAttempts >= MAX_CHANNEL_RESTART_ATTEMPTS
+      ? "gave-up"
+      : "stopped";
   }
   if (evaluation.reason === "disconnected") {
     return "disconnected";

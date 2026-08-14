@@ -20,6 +20,8 @@ import {
 import type { RuntimeEnv } from "../runtime.js";
 import {
   CHANNEL_PLUGIN_ERROR_HEALTH_STATE,
+  CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
+  MAX_CHANNEL_RESTART_ATTEMPTS,
   describeTerminalChannelRecovery,
   isTerminalChannelHealthState,
 } from "./channel-health-policy.js";
@@ -30,8 +32,6 @@ const CHANNEL_RESTART_POLICY: BackoffPolicy = {
   factor: 2,
   jitter: 0.1,
 };
-const MAX_RESTART_ATTEMPTS = 10;
-
 export type ChannelRuntimeSnapshot = {
   channels: Partial<Record<ChannelId, ChannelAccountSnapshot>>;
   channelAccounts: Partial<Record<ChannelId, Record<string, ChannelAccountSnapshot>>>;
@@ -160,7 +160,11 @@ export type ChannelManager = {
   stopChannel: (channel: ChannelId, accountId?: string) => Promise<void>;
   markChannelLoggedOut: (channelId: ChannelId, cleared: boolean, accountId?: string) => void;
   isManuallyStopped: (channelId: ChannelId, accountId: string) => boolean;
-  resetRestartAttempts: (channelId: ChannelId, accountId: string) => void;
+  markChannelRestartExhausted: (
+    channelId: ChannelId,
+    accountId: string,
+    diagnostic?: string,
+  ) => void;
   isHealthMonitorEnabled: (channelId: ChannelId, accountId: string) => boolean;
 };
 
@@ -263,6 +267,30 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     return next;
   };
 
+  const markChannelRestartExhausted = (
+    channelId: ChannelId,
+    accountId: string,
+    diagnostic?: string,
+  ): void => {
+    const rKey = restartKey(channelId, accountId);
+    const current = getRuntime(channelId, accountId);
+    const currentDiagnostic =
+      typeof current.lastError === "string" && current.lastError.trim()
+        ? current.lastError
+        : undefined;
+    restartAttempts.set(rKey, MAX_CHANNEL_RESTART_ATTEMPTS);
+    setRuntime(channelId, accountId, {
+      accountId,
+      healthState: CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
+      restartPending: false,
+      reconnectAttempts: Math.max(MAX_CHANNEL_RESTART_ATTEMPTS, current.reconnectAttempts ?? 0),
+      lastError:
+        (typeof diagnostic === "string" && diagnostic.trim() ? diagnostic : undefined) ??
+        currentDiagnostic ??
+        "automatic channel restart attempts exhausted",
+    });
+  };
+
   const getChannelRuntime = (): PluginRuntime["channel"] | undefined => {
     return channelRuntime ?? resolveChannelRuntime?.();
   };
@@ -331,14 +359,16 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
             configured = await plugin.config.isConfigured(account, cfg);
           }
           if (!configured) {
+            const reason = plugin.config.unconfiguredReason?.(account, cfg) ?? "not configured";
             setRuntime(channelId, id, {
               accountId: id,
               enabled: true,
               configured: false,
               running: false,
               restartPending: false,
-              lastError: plugin.config.unconfiguredReason?.(account, cfg) ?? "not configured",
+              lastError: reason,
             });
+            channelLogs[channelId].warn?.(`[${channelId}:${id}] channel not started: ${reason}`);
             return;
           }
 
@@ -432,14 +462,31 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
               throw error;
             }),
           ])
-            .catch((err) => {
-              const message = formatErrorMessage(err);
-              const current = getRuntime(channelId, id);
-              if (current.healthState !== CHANNEL_PLUGIN_ERROR_HEALTH_STATE) {
-                setRuntime(channelId, id, { accountId: id, lastError: message });
-                log.error?.(`[${id}] channel exited: ${message}`);
-              }
-            })
+            .then(
+              () => {
+                if (manuallyStopped.has(rKey) || abort.signal.aborted) {
+                  return;
+                }
+                const current = getRuntime(channelId, id);
+                const reportedError =
+                  typeof current.lastError === "string" && current.lastError.trim()
+                    ? current.lastError
+                    : undefined;
+                const diagnostic = reportedError ?? "channel stopped without reporting an error";
+                if (!reportedError) {
+                  setRuntime(channelId, id, { accountId: id, lastError: diagnostic });
+                }
+                log.warn?.(`[${id}] channel exited: ${diagnostic}`);
+              },
+              (err) => {
+                const message = formatErrorMessage(err);
+                const current = getRuntime(channelId, id);
+                if (current.healthState !== CHANNEL_PLUGIN_ERROR_HEALTH_STATE) {
+                  setRuntime(channelId, id, { accountId: id, lastError: message });
+                  log.error?.(`[${id}] channel exited: ${message}`);
+                }
+              },
+            )
             .finally(() => {
               setRuntime(channelId, id, {
                 accountId: id,
@@ -462,20 +509,20 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
                 log.warn?.(`[${id}] not auto-restarting (${terminalHealthState}); ${recovery}`);
                 return;
               }
-              const attempt = (restartAttempts.get(rKey) ?? 0) + 1;
-              restartAttempts.set(rKey, attempt);
-              if (attempt > MAX_RESTART_ATTEMPTS) {
-                setRuntime(channelId, id, {
-                  accountId: id,
-                  restartPending: false,
-                  reconnectAttempts: attempt,
-                });
-                log.error?.(`[${id}] giving up after ${MAX_RESTART_ATTEMPTS} restart attempts`);
+              const completedAttempts = restartAttempts.get(rKey) ?? 0;
+              if (completedAttempts >= MAX_CHANNEL_RESTART_ATTEMPTS) {
+                const diagnostic = getRuntime(channelId, id).lastError ?? undefined;
+                markChannelRestartExhausted(channelId, id, diagnostic);
+                log.error?.(
+                  `[${id}] giving up after ${MAX_CHANNEL_RESTART_ATTEMPTS} restart attempts${diagnostic ? `: ${diagnostic}` : ""}`,
+                );
                 return;
               }
+              const attempt = completedAttempts + 1;
+              restartAttempts.set(rKey, attempt);
               const delayMs = computeBackoff(CHANNEL_RESTART_POLICY, attempt);
               log.info?.(
-                `[${id}] auto-restart attempt ${attempt}/${MAX_RESTART_ATTEMPTS} in ${Math.round(delayMs / 1000)}s`,
+                `[${id}] auto-restart attempt ${attempt}/${MAX_CHANNEL_RESTART_ATTEMPTS} in ${Math.round(delayMs / 1000)}s`,
               );
               setRuntime(channelId, id, {
                 accountId: id,
@@ -678,7 +725,11 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
           const configured = described?.configured;
           next.enabled = enabled;
           next.configured =
-            typeof configured === "boolean" ? configured : (next.configured ?? true);
+            current.configured === false
+              ? false
+              : typeof configured === "boolean"
+                ? configured
+                : (next.configured ?? true);
           if (!next.running) {
             if (!enabled) {
               next.lastError ??= plugin.config.disabledReason?.(account, cfg) ?? "disabled";
@@ -706,10 +757,6 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     return manuallyStopped.has(restartKey(channelId, accountId));
   };
 
-  const resetRestartAttempts_ = (channelId: ChannelId, accountId: string): void => {
-    restartAttempts.delete(restartKey(channelId, accountId));
-  };
-
   return {
     getRuntimeSnapshot,
     startChannels,
@@ -717,7 +764,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     stopChannel,
     markChannelLoggedOut,
     isManuallyStopped: isManuallyStopped_,
-    resetRestartAttempts: resetRestartAttempts_,
+    markChannelRestartExhausted,
     isHealthMonitorEnabled,
   };
 }

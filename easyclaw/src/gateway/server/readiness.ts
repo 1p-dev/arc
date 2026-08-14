@@ -1,9 +1,9 @@
 import type { ChannelAccountSnapshot } from "../../channels/plugins/types.js";
 import {
-  CHANNEL_PLUGIN_ERROR_HEALTH_STATE,
   DEFAULT_CHANNEL_CONNECT_GRACE_MS,
   DEFAULT_CHANNEL_STALE_EVENT_THRESHOLD_MS,
   evaluateChannelHealth,
+  isTerminalChannelHealthState,
   type ChannelHealthPolicy,
   type ChannelHealthEvaluation,
 } from "../channel-health-policy.js";
@@ -26,9 +26,9 @@ function shouldIgnoreReadinessFailure(
   if (health.reason === "unmanaged" || health.reason === "stale-socket") {
     return true;
   }
-  // A quarantined optional channel is degraded and operator-visible, but it
-  // must not remove an otherwise healthy gateway from service.
-  if (accountSnapshot.healthState === CHANNEL_PLUGIN_ERROR_HEALTH_STATE) {
+  // A terminal optional channel is degraded and operator-visible, but it must
+  // not remove an otherwise healthy gateway from service.
+  if (isTerminalChannelHealthState(accountSnapshot.healthState)) {
     return true;
   }
   // Channel restarts spend time in backoff with running=false before the next

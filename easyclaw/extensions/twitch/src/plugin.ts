@@ -11,7 +11,10 @@ import {
   createPairingPrefixStripper,
 } from "openclaw/plugin-sdk/channel-pairing";
 import { createChatChannelPlugin } from "openclaw/plugin-sdk/core";
-import { buildPassiveProbedChannelStatusSummary } from "openclaw/plugin-sdk/extension-shared";
+import {
+  buildPassiveProbedChannelStatusSummary,
+  runStoppablePassiveMonitor,
+} from "openclaw/plugin-sdk/extension-shared";
 import {
   createComputedAccountStatusAdapter,
   createDefaultChannelRuntimeState,
@@ -40,9 +43,16 @@ import type {
   ChannelResolveResult,
   TwitchAccountConfig,
 } from "./types.js";
-import { isAccountConfigured } from "./utils/twitch.js";
 
 type ResolvedTwitchAccount = TwitchAccountConfig & { accountId?: string | null };
+
+function isResolvedTwitchAccountConfigured(
+  account: ResolvedTwitchAccount,
+  cfg: OpenClawConfig,
+): boolean {
+  const accountId = account.accountId ?? resolveTwitchSnapshotAccountId(cfg, account);
+  return resolveTwitchAccountContext(cfg, accountId).configured;
+}
 
 /**
  * Twitch channel plugin.
@@ -99,15 +109,15 @@ export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> =
           };
         },
         defaultAccountId: (): string => DEFAULT_ACCOUNT_ID,
-        isConfigured: (_account: unknown, cfg: OpenClawConfig): boolean =>
-          resolveTwitchAccountContext(cfg, DEFAULT_ACCOUNT_ID).configured,
+        isConfigured: (account: ResolvedTwitchAccount, cfg: OpenClawConfig): boolean =>
+          isResolvedTwitchAccountConfigured(account, cfg),
         isEnabled: (account: ResolvedTwitchAccount | undefined): boolean =>
           account?.enabled !== false,
-        describeAccount: (account: TwitchAccountConfig | undefined) =>
+        describeAccount: (account: ResolvedTwitchAccount | undefined, cfg: OpenClawConfig) =>
           account
             ? describeAccountSnapshot({
                 account,
-                configured: isAccountConfigured(account, account.accessToken),
+                configured: isResolvedTwitchAccountConfigured(account, cfg),
               })
             : {
                 accountId: DEFAULT_ACCOUNT_ID,
@@ -180,12 +190,16 @@ export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> =
 
           // Lazy import: the monitor pulls the reply pipeline; avoid ESM init cycles.
           const { monitorTwitchProvider } = await import("./monitor.js");
-          await monitorTwitchProvider({
-            account,
-            accountId,
-            config: ctx.cfg,
-            runtime: ctx.runtime,
+          await runStoppablePassiveMonitor({
             abortSignal: ctx.abortSignal,
+            start: async () =>
+              await monitorTwitchProvider({
+                account,
+                accountId,
+                config: ctx.cfg,
+                runtime: ctx.runtime,
+                abortSignal: ctx.abortSignal,
+              }),
           });
         },
         stopAccount: async (ctx): Promise<void> => {

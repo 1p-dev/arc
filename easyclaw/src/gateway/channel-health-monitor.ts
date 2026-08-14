@@ -1,6 +1,8 @@
 import type { ChannelId } from "../channels/plugins/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { withTimeout } from "../utils/with-timeout.js";
 import {
+  CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
   DEFAULT_CHANNEL_CONNECT_GRACE_MS,
   DEFAULT_CHANNEL_STALE_EVENT_THRESHOLD_MS,
   describeTerminalChannelRecovery,
@@ -17,6 +19,8 @@ const DEFAULT_CHECK_INTERVAL_MS = 5 * 60_000;
 const DEFAULT_MONITOR_STARTUP_GRACE_MS = 60_000;
 const DEFAULT_COOLDOWN_CYCLES = 2;
 const DEFAULT_MAX_RESTARTS_PER_HOUR = 10;
+const DEFAULT_MAX_CONSECUTIVE_RESTARTS = 3;
+const DEFAULT_STOP_TIMEOUT_MS = 30_000;
 const ONE_HOUR_MS = 60 * 60_000;
 const CHANNEL_OWNED_RECOVERY_STATES = new Set(["connecting", "reconnecting", "cooldown"]);
 
@@ -44,6 +48,8 @@ export type ChannelHealthMonitorDeps = {
   timing?: Partial<ChannelHealthTimingPolicy>;
   cooldownCycles?: number;
   maxRestartsPerHour?: number;
+  maxConsecutiveRestarts?: number;
+  stopTimeoutMs?: number;
   abortSignal?: AbortSignal;
 };
 
@@ -52,8 +58,10 @@ export type ChannelHealthMonitor = {
 };
 
 type RestartRecord = {
-  lastRestartAt: number;
-  restartsThisHour: { at: number }[];
+  consecutiveAttempts: number;
+  nextAttemptAt: number;
+  attemptsThisHour: { at: number }[];
+  exhausted: boolean;
 };
 
 function resolveTimingPolicy(
@@ -82,11 +90,14 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
     checkIntervalMs = DEFAULT_CHECK_INTERVAL_MS,
     cooldownCycles = DEFAULT_COOLDOWN_CYCLES,
     maxRestartsPerHour = DEFAULT_MAX_RESTARTS_PER_HOUR,
+    maxConsecutiveRestarts = DEFAULT_MAX_CONSECUTIVE_RESTARTS,
+    stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS,
     abortSignal,
   } = deps;
   const timing = resolveTimingPolicy(deps);
 
-  const cooldownMs = cooldownCycles * checkIntervalMs;
+  const baseCooldownMs = Math.max(0, cooldownCycles * checkIntervalMs);
+  const consecutiveRestartLimit = Math.max(1, Math.trunc(maxConsecutiveRestarts));
   const restartRecords = new Map<string, RestartRecord>();
   // Accounts we've already logged a terminal-state skip for, so we warn once per
   // failure episode instead of every check cycle. Cleared when the account
@@ -99,8 +110,17 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
 
   const rKey = (channelId: string, accountId: string) => `${channelId}:${accountId}`;
 
-  function pruneOldRestarts(record: RestartRecord, now: number) {
-    record.restartsThisHour = record.restartsThisHour.filter((r) => now - r.at < ONE_HOUR_MS);
+  function pruneOldAttempts(record: RestartRecord, now: number) {
+    record.attemptsThisHour = record.attemptsThisHour.filter((attempt) => {
+      return now - attempt.at < ONE_HOUR_MS;
+    });
+  }
+
+  function resolveCooldownMs(attempt: number): number {
+    if (baseCooldownMs <= 0) {
+      return 0;
+    }
+    return Math.min(ONE_HOUR_MS, baseCooldownMs * 2 ** Math.max(0, attempt - 1));
   }
 
   async function runCheck() {
@@ -131,22 +151,42 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
           if (!status) {
             continue;
           }
-          if (!channelManager.isHealthMonitorEnabled(channelId as ChannelId, accountId)) {
-            continue;
-          }
-          if (channelManager.isManuallyStopped(channelId as ChannelId, accountId)) {
-            continue;
-          }
+          const channel = channelId as ChannelId;
           const key = rKey(channelId, accountId);
-          // A running channel in one of these explicit states owns its retry
-          // schedule. Restarting it here would interrupt the adapter's backoff
-          // or cooldown and can increase pressure on the upstream provider.
+          if (!channelManager.isHealthMonitorEnabled(channel, accountId)) {
+            restartRecords.delete(key);
+            terminalSkipLogged.delete(key);
+            continue;
+          }
+          if (channelManager.isManuallyStopped(channel, accountId)) {
+            restartRecords.delete(key);
+            terminalSkipLogged.delete(key);
+            continue;
+          }
+          // The manager and some adapters own their retry schedule. Restarting
+          // here would interrupt their backoff and reset the failure episode.
+          if (status.restartPending === true) {
+            continue;
+          }
           if (
             status.running === true &&
             typeof status.healthState === "string" &&
             CHANNEL_OWNED_RECOVERY_STATES.has(status.healthState.trim().toLowerCase())
           ) {
             terminalSkipLogged.delete(key);
+            continue;
+          }
+          // A terminal account cannot recover through a blind restart. Revoked
+          // credentials need a re-link, while plugin errors and exhausted retry
+          // episodes need an explicit start or a plugin/configuration fix.
+          if (isTerminalChannelHealthState(status.healthState)) {
+            if (!terminalSkipLogged.has(key)) {
+              terminalSkipLogged.add(key);
+              const recovery = describeTerminalChannelRecovery(status.healthState);
+              log.warn?.(
+                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${status.healthState}); ${recovery}`,
+              );
+            }
             continue;
           }
           const healthPolicy: ChannelHealthPolicy = {
@@ -158,19 +198,38 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
           const health = evaluateChannelHealth(status, healthPolicy);
           if (health.healthy) {
             terminalSkipLogged.delete(key);
+            // Startup grace proves only that a start was attempted. Keep the
+            // episode until the channel reports a genuinely healthy lifecycle.
+            if (health.reason === "healthy" || health.reason === "unmanaged") {
+              restartRecords.delete(key);
+            }
             continue;
           }
 
-          // A terminal account cannot recover through a blind restart. Revoked
-          // credentials need a re-link, while an escaped plugin error needs a
-          // plugin or configuration fix. A recoverable Web-session conflict is
-          // intentionally excluded because it can self-heal through restart.
-          if (isTerminalChannelHealthState(status.healthState)) {
+          const reason = resolveChannelRestartReason(status, health);
+          if (reason === "gave-up") {
+            const record = restartRecords.get(key) ?? {
+              consecutiveAttempts: 0,
+              nextAttemptAt: 0,
+              attemptsThisHour: [],
+              exhausted: false,
+            };
+            const diagnostic =
+              typeof status.lastError === "string" && status.lastError.trim()
+                ? status.lastError
+                : "channel manager exhausted automatic restart attempts";
+            if (!record.exhausted) {
+              channelManager.markChannelRestartExhausted(channel, accountId, diagnostic);
+            }
+            record.exhausted = true;
+            restartRecords.set(key, record);
             if (!terminalSkipLogged.has(key)) {
               terminalSkipLogged.add(key);
-              const recovery = describeTerminalChannelRecovery(status.healthState);
+              const recovery = describeTerminalChannelRecovery(
+                CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
+              );
               log.warn?.(
-                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${status.healthState}); ${recovery}`,
+                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE}, reason: gave-up); ${recovery}`,
               );
             }
             continue;
@@ -178,39 +237,85 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
           terminalSkipLogged.delete(key);
 
           const record = restartRecords.get(key) ?? {
-            lastRestartAt: 0,
-            restartsThisHour: [],
+            consecutiveAttempts: 0,
+            nextAttemptAt: 0,
+            attemptsThisHour: [],
+            exhausted: false,
           };
 
-          if (now - record.lastRestartAt <= cooldownMs) {
+          if (record.exhausted) {
             continue;
           }
-
-          pruneOldRestarts(record, now);
-          if (record.restartsThisHour.length >= maxRestartsPerHour) {
+          if (record.consecutiveAttempts >= consecutiveRestartLimit) {
+            const diagnostic =
+              typeof status.lastError === "string" && status.lastError.trim()
+                ? status.lastError
+                : `health monitor exhausted ${consecutiveRestartLimit} consecutive restart attempts (last reason: ${reason})`;
+            record.exhausted = true;
+            restartRecords.set(key, record);
+            channelManager.markChannelRestartExhausted(channel, accountId, diagnostic);
+            terminalSkipLogged.add(key);
+            const recovery = describeTerminalChannelRecovery(
+              CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
+            );
+            log.warn?.(
+              `[${channelId}:${accountId}] health-monitor: not auto-restarting (${CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE}, reason: ${reason}); ${recovery}`,
+            );
+            continue;
+          }
+          if (now < record.nextAttemptAt) {
+            continue;
+          }
+          pruneOldAttempts(record, now);
+          if (record.attemptsThisHour.length >= maxRestartsPerHour) {
             log.warn?.(
               `[${channelId}:${accountId}] health-monitor: hit ${maxRestartsPerHour} restarts/hour limit, skipping`,
             );
             continue;
           }
 
-          const reason = resolveChannelRestartReason(status, health);
+          const attempt = record.consecutiveAttempts + 1;
+          record.consecutiveAttempts = attempt;
+          record.attemptsThisHour.push({ at: now });
+          record.nextAttemptAt = now + resolveCooldownMs(attempt);
+          restartRecords.set(key, record);
 
-          log.info?.(`[${channelId}:${accountId}] health-monitor: restarting (reason: ${reason})`);
+          log.info?.(
+            `[${channelId}:${accountId}] health-monitor: restarting (reason: ${reason}, attempt: ${attempt}/${consecutiveRestartLimit})`,
+          );
 
           try {
             if (status.running) {
-              await channelManager.stopChannel(channelId as ChannelId, accountId);
+              try {
+                await withTimeout(channelManager.stopChannel(channel, accountId), stopTimeoutMs);
+              } catch (err) {
+                if (err instanceof Error && err.message === "timeout") {
+                  const diagnostic = `health monitor stop timed out after ${stopTimeoutMs}ms; refusing to start a duplicate channel task`;
+                  record.exhausted = true;
+                  channelManager.markChannelRestartExhausted(channel, accountId, diagnostic);
+                  terminalSkipLogged.add(key);
+                  log.error?.(
+                    `[${channelId}:${accountId}] health-monitor: ${diagnostic} (reason: ${reason}, attempt: ${attempt}/${consecutiveRestartLimit})`,
+                  );
+                  continue;
+                }
+                throw err;
+              }
             }
-            channelManager.resetRestartAttempts(channelId as ChannelId, accountId);
-            await channelManager.startChannel(channelId as ChannelId, accountId);
-            record.lastRestartAt = now;
-            record.restartsThisHour.push({ at: now });
-            restartRecords.set(key, record);
+            await channelManager.startChannel(channel, accountId);
           } catch (err) {
             log.error?.(
-              `[${channelId}:${accountId}] health-monitor: restart failed: ${String(err)}`,
+              `[${channelId}:${accountId}] health-monitor: restart failed (reason: ${reason}, attempt: ${attempt}/${consecutiveRestartLimit}): ${String(err)}`,
             );
+            if (attempt >= consecutiveRestartLimit && !record.exhausted) {
+              const diagnostic = `health monitor exhausted ${consecutiveRestartLimit} consecutive restart attempts: ${String(err)}`;
+              record.exhausted = true;
+              channelManager.markChannelRestartExhausted(channel, accountId, diagnostic);
+              terminalSkipLogged.add(key);
+              log.warn?.(
+                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE}, reason: ${reason}); ${describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE)}`,
+              );
+            }
           }
         }
       }

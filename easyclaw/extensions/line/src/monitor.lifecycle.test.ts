@@ -37,7 +37,7 @@ vi.mock("openclaw/plugin-sdk/channel-reply-pipeline", () => ({
 }));
 
 vi.mock("openclaw/plugin-sdk/webhook-ingress", () => ({
-  normalizePluginHttpPath: (_path: string | undefined, fallback: string) => fallback,
+  normalizePluginHttpPath: (path: string | undefined, fallback: string) => path ?? fallback,
   registerPluginHttpRoute: registerPluginHttpRouteMock,
 }));
 
@@ -141,5 +141,34 @@ describe("monitorLineProvider lifecycle", () => {
     monitor.stop();
     monitor.stop();
     expect(unregisterHttpMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses isolated fallback routes and never replaces a sibling account", async () => {
+    const defaultMonitor = await monitorLineProvider({
+      channelAccessToken: "token-default",
+      channelSecret: "secret-default", // pragma: allowlist secret
+      accountId: "default",
+      config: {} as OpenClawConfig,
+      runtime: {} as RuntimeEnv,
+    });
+    const workMonitor = await monitorLineProvider({
+      channelAccessToken: "token-work",
+      channelSecret: "secret-work", // pragma: allowlist secret
+      accountId: "work",
+      config: {} as OpenClawConfig,
+      runtime: {} as RuntimeEnv,
+    });
+
+    expect(registerPluginHttpRouteMock).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ path: "/line/webhook", replaceExisting: false }),
+    );
+    expect(registerPluginHttpRouteMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ path: "/line/webhook/work", replaceExisting: false }),
+    );
+
+    defaultMonitor.stop();
+    workMonitor.stop();
   });
 });

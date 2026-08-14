@@ -115,7 +115,7 @@ export type ChannelAccountState =
 
 export type ChannelHeartbeatDeps = {
   webAuthExists?: () => Promise<boolean>;
-  hasActiveWebListener?: () => boolean;
+  hasActiveWebListener?: (accountId?: string | null) => boolean;
 };
 
 /** User-facing metadata used in docs, pickers, and setup surfaces. */

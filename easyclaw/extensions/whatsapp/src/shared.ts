@@ -13,6 +13,7 @@ import {
   resolveWhatsAppAccount,
   type ResolvedWhatsAppAccount,
 } from "./accounts.js";
+import { hasWebCredsSync } from "./auth-store.js";
 import {
   buildChannelConfigSchema,
   formatWhatsAppConfigAllowFromEntries,
@@ -140,16 +141,18 @@ export function createWhatsAppPluginBase(params: {
       disabledReason: () => "disabled",
       isConfigured: params.isConfigured,
       unconfiguredReason: () => "not linked",
-      describeAccount: (account) =>
-        describeAccountSnapshot({
+      describeAccount: (account) => {
+        const linked = hasWebCredsSync(account.authDir);
+        return describeAccountSnapshot({
           account,
-          configured: Boolean(account.authDir),
+          configured: linked,
           extra: {
-            linked: Boolean(account.authDir),
+            linked,
             dmPolicy: account.dmPolicy,
             allowFrom: account.allowFrom,
           },
-        }),
+        });
+      },
     },
     security: {
       resolveDmPolicy: whatsappResolveDmPolicy,
