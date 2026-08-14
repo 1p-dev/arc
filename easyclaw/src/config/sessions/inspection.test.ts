@@ -196,15 +196,52 @@ describe("inspectSessionStoreNamespacesSync", () => {
     }
   });
 
-  it("reports invalid raw data_json rows instead of skipping them", () => {
-    seedRawRow("agent:main:broken", "{");
+  it("quarantines malformed pre-v3 rows instead of failing the whole store", () => {
+    // On v3+ schemas the relationship expression indexes make SQLite reject
+    // malformed data_json at write time, so a corrupt row can only predate v3
+    // (this case originally seeded one raw and asserted an invalid_data_json
+    // report; that row can no longer be written at all). The exposure moved up
+    // a layer: unguarded, the v3 CREATE INDEX threw over such a row and took
+    // the entire store down. The migration must quarantine the row, keep its
+    // bytes, and complete with the healthy rows intact.
+    {
+      const { DatabaseSync } = requireNodeSqlite();
+      const db = new DatabaseSync(dbFile);
+      db.exec(`
+        CREATE TABLE sessions (
+          agent_id     TEXT NOT NULL,
+          session_key  TEXT NOT NULL,
+          updated_at   INTEGER NOT NULL DEFAULT 0,
+          data_json    TEXT NOT NULL,
+          PRIMARY KEY (agent_id, session_key)
+        );
+        CREATE TABLE sessions_meta (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      `);
+      const insert = db.prepare(
+        "INSERT INTO sessions (agent_id, session_key, updated_at, data_json) VALUES (?, ?, ?, ?)",
+      );
+      insert.run("main", "agent:main:healthy", 1, JSON.stringify({ sessionId: "ok" }));
+      insert.run("main", "agent:main:broken", 1, "{");
+      db.close();
+    }
+    closeSessionsDb();
+    setSessionsDbPathForTests(dbFile);
+    expect(sessionsDbReady()).toBe(true);
 
     const result = target("main");
-    expect(result.target).toMatchObject({ state: "blocked", rowCount: 1 });
-    expect(result.target.issues).toContainEqual({
-      code: "invalid_data_json",
-      sessionKey: "agent:main:broken",
-    });
+    expect(result.target).toMatchObject({ state: "ready", rowCount: 1 });
+
+    {
+      const { DatabaseSync } = requireNodeSqlite();
+      const db = new DatabaseSync(dbFile);
+      const quarantined = db
+        .prepare("SELECT session_key, data_json, reason FROM sessions_quarantine")
+        .all();
+      db.close();
+      expect(quarantined).toEqual([
+        { session_key: "agent:main:broken", data_json: "{", reason: "malformed_json" },
+      ]);
+    }
   });
 
   it("leaves malformed legacy JSON unmarked and reports migration failure", () => {
@@ -416,6 +453,9 @@ describe("inspectSessionStoreNamespacesSync", () => {
     expect(result.report.discoveryIssues).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: "agents_root_unreadable" })]),
     );
-    expect(result.target.state).toBe("absent");
+    // Fail closed: an unreadable agents root is unverifiable, and claiming
+    // "absent" when we cannot look would be an overclaim. The failure itself
+    // is surfaced through complete=false and the discovery issue above.
+    expect(result.target.state).toBe("blocked");
   });
 });

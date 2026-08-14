@@ -142,6 +142,37 @@ function errorCode(error: unknown): string | undefined {
   return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? code : undefined;
 }
 
+/**
+ * Move rows whose data_json is not valid JSON into sessions_quarantine,
+ * preserving the raw bytes for recovery instead of deleting them. json_valid()
+ * classifies malformed text without throwing, unlike json_extract. Only the
+ * base columns are referenced -- pre-v3 tables lack the title columns.
+ */
+function quarantineMalformedSessionRows(db: DatabaseSync): number {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sessions_quarantine (
+      agent_id       TEXT NOT NULL,
+      session_key    TEXT NOT NULL,
+      updated_at     INTEGER NOT NULL DEFAULT 0,
+      data_json      TEXT NOT NULL,
+      quarantined_at TEXT NOT NULL,
+      reason         TEXT NOT NULL,
+      PRIMARY KEY (agent_id, session_key)
+    );
+  `);
+  db.exec(`
+    INSERT OR REPLACE INTO sessions_quarantine
+      (agent_id, session_key, updated_at, data_json, quarantined_at, reason)
+    SELECT agent_id, session_key, updated_at, data_json, datetime('now'), 'malformed_json'
+      FROM sessions WHERE json_valid(data_json) = 0;
+  `);
+  const moved = db
+    .prepare(`SELECT count(*) AS n FROM sessions WHERE json_valid(data_json) = 0`)
+    .get() as { n?: number | bigint } | undefined;
+  db.exec(`DELETE FROM sessions WHERE json_valid(data_json) = 0;`);
+  return Number(moved?.n ?? 0);
+}
+
 function migrate(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
@@ -185,12 +216,32 @@ function migrate(db: DatabaseSync): void {
     }
   }
   if (current < 3) {
-    db.exec(`
+    // These expression indexes evaluate json_extract over EVERY existing row,
+    // so one malformed data_json blob (pre-v3 stores only; the indexes reject
+    // malformed writes from then on) throws here and, unguarded, would fail
+    // open() -- one historic corrupt row taking out the whole session store on
+    // every boot. Quarantine such rows and retry; genuine other failures still
+    // throw. Same degrade-don't-crash rule as the v2 block above.
+    const createRelationshipIndexes = () =>
+      db.exec(`
       CREATE INDEX IF NOT EXISTS idx_sessions_spawned_by
         ON sessions(NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), ''), agent_id);
       CREATE INDEX IF NOT EXISTS idx_sessions_parent_session_key
         ON sessions(NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), ''), agent_id);
     `);
+    try {
+      createRelationshipIndexes();
+    } catch (err) {
+      const quarantined = quarantineMalformedSessionRows(db);
+      if (quarantined === 0) {
+        throw err;
+      }
+      log.warn(
+        `quarantined ${quarantined} session row(s) with malformed data_json during schema migration; ` +
+          `preserved in sessions_quarantine`,
+      );
+      createRelationshipIndexes();
+    }
   }
   if (current < 4) {
     const columns = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
