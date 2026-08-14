@@ -984,6 +984,51 @@ describe("quarantine last-resort demotion", () => {
     expect(route.restoredQuarantined).toBeUndefined();
   });
 
+  // The two guards compose in opposite directions -- the connected filter
+  // REMOVES chain entries, the quarantine demotion RESTORES them -- so the
+  // cases below pin the seam between them. They matter because every OTHER
+  // restore case here runs with no provider connected at all, which is the
+  // fail-open path where the connectivity check is skipped entirely: without
+  // these two, inverting that check leaves the whole suite green.
+  it("DOES retry a flagged model when its provider is connected", () => {
+    freshStore();
+    connectProvider("anthropic");
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+    } as unknown as OpenClawConfig;
+    writeRoutingTable({ default: { models: [SONNET, HAIKU] } });
+    flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg, context: {} });
+    // A NON-EMPTY connected set, so the connectivity filter really runs here
+    // rather than failing open. The flag is a cache of one past dispatch and
+    // the provider is genuinely reachable, so the retry must survive.
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.fallbacks).toEqual([HAIKU]);
+    expect(route.restoredQuarantined).toEqual([HAIKU]);
+  });
+
+  it("restores only the connected one when a chain carries both kinds", () => {
+    freshStore();
+    connectProvider("anthropic");
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+    } as unknown as OpenClawConfig;
+    writeRoutingTable({ default: { models: [SONNET, HAIKU, GPT] } });
+    flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg, context: {} });
+    // Both are quarantined and both are retryable, so ONLY connectivity
+    // separates them: anthropic comes back as a last resort, openai does not.
+    // Retrying an unconnected provider cannot succeed, and appending it would
+    // hand the run the very thing agency-agent#345 removed.
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.fallbacks).toEqual([HAIKU]);
+    expect(route.restoredQuarantined).toEqual([HAIKU]);
+    expect(route.fallbacks).not.toContain(GPT);
+  });
+
   it("leaves a clean route untouched", () => {
     freshStore();
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
