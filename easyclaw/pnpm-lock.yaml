@@ -29,7 +29,7 @@ packageExtensionsChecksum: sha256-dYQ0sWkVmDP3h45qaFTG+rd1lBoV5PWy5sLOMeDND7g=
 
 patchedDependencies:
   '@earendil-works/pi-coding-agent@0.82.0':
-    hash: 6cc6b130a7eaf17f45280f851fb5a9f765e24e45080c03cc1082c87ad448a038
+    hash: 21871480f8d6637a19da63012711ef710aa77b8d5e81941f894d02728fec4237
     path: patches/@earendil-works__pi-coding-agent@0.82.0.patch
   '@whiskeysockets/baileys@7.0.0-rc14':
     hash: 506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa
@@ -59,7 +59,7 @@ importers:
         version: 0.82.0(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@earendil-works/pi-coding-agent':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=6cc6b130a7eaf17f45280f851fb5a9f765e24e45080c03cc1082c87ad448a038)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
+        version: 0.82.0(patch_hash=21871480f8d6637a19da63012711ef710aa77b8d5e81941f894d02728fec4237)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@earendil-works/pi-tui':
         specifier: 0.82.0
         version: 0.82.0
@@ -3875,6 +3875,7 @@ packages:
 
   audio-decode@2.2.3:
     resolution: {integrity: sha512-Z0lHvMayR/Pad9+O9ddzaBJE0DrhZkQlStrC1RwcAHF3AhQAsdwKHeLGK8fYKyp2DDU6xHxzGb4CLMui12yVrg==}
+    deprecated: Renamed to @audio/decode — same API; this name remains a thin alias. npm i @audio/decode
 
   audio-type@2.4.1:
     resolution: {integrity: sha512-dK9Z/P83C/rBfTrXXgPD3jZ+aXxx2o/P4rq8+H1JqxbXklitEeJw4CrcwMC5CkON3CX3yy2gaWnIEVYejYh0zQ==}
@@ -4207,6 +4208,7 @@ packages:
 
   crypto-js@4.2.0:
     resolution: {integrity: sha512-KALDyEYgpY+Rlob/iriUtjV6d5Eq+Y191A5g4UqLAi8CyGP9N1+FdVbkc1SxKc2r4YAYqG8JzO2KGL+AizD70Q==}
+    deprecated: Active development of CryptoJS has been discontinued. This library is no longer maintained.
 
   css-select@5.2.2:
     resolution: {integrity: sha512-TizTzUddG/xYLA3NXodFM0fSbNizXjOKhqiQQwvhlspadZokn1KDy0NZFS0wuEubIYAV5/c1/lAr0TaaFXEXzw==}
@@ -7511,7 +7513,7 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-coding-agent@0.82.0(patch_hash=6cc6b130a7eaf17f45280f851fb5a9f765e24e45080c03cc1082c87ad448a038)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)':
+  '@earendil-works/pi-coding-agent@0.82.0(patch_hash=21871480f8d6637a19da63012711ef710aa77b8d5e81941f894d02728fec4237)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)':
     dependencies:
       '@earendil-works/pi-agent-core': 0.82.0(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@earendil-works/pi-ai': 0.82.0(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)

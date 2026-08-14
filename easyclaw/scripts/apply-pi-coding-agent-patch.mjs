@@ -18,14 +18,26 @@ const DEFAULT_PACKAGE_ROOT = path.resolve(SCRIPT_DIR, "..");
 
 export const PI_CODING_AGENT_VERSION = "0.82.0";
 export const PI_CODING_AGENT_PATCH_PATH = "patches/@earendil-works__pi-coding-agent@0.82.0.patch"; // pii-ok: scoped package path
+// PINNED (1 of 3). This same hash is also recorded in pnpm-lock.yaml under
+// patchedDependencies, and it is the hash of the patch file itself. Editing the
+// patch -- including a comment inside the patched payload -- changes it, and all
+// three must be re-stamped in ONE commit. `pnpm check:pi-patch-pins` verifies
+// them statically; without it npm fails closed at postinstall while pnpm fails
+// OPEN, silently installing the previous patch.
 export const PI_CODING_AGENT_PATCH_SHA256 =
-  "6cc6b130a7eaf17f45280f851fb5a9f765e24e45080c03cc1082c87ad448a038";
-export const PI_CODING_AGENT_PATCH_CONTRACT = "planning/coding-harness/pi-headless-runtime-patch.md";
+  "21871480f8d6637a19da63012711ef710aa77b8d5e81941f894d02728fec4237";
+export const PI_CODING_AGENT_PATCH_CONTRACT =
+  "planning/coding-harness/pi-headless-runtime-patch.md";
 export const PI_CODING_AGENT_PATCH_CONTRACT_URL =
   "https://github.com/agency-agent/agency-agent/blob/main/planning/coding-harness/pi-headless-runtime-patch.md";
 
 const PI_PACKAGE_PATH = path.join("node_modules", "@earendil-works", "pi-coding-agent");
 
+// PINNED per file, and NOT covered by check:pi-patch-pins -- verifying these
+// needs the patch applied to a pristine package, which this installer does. If
+// you change the patch payload, the patched hash of every file that hunk touches
+// moves with it; run the installer and it reports the actual value. A doc-path
+// rewrite inside the dist/core/sdk.js hunk invalidated that entry on 2026-08-14.
 export const PI_CODING_AGENT_PATCH_TARGETS = [
   {
     relativePath: "package.json",
@@ -45,7 +57,7 @@ export const PI_CODING_AGENT_PATCH_TARGETS = [
   {
     relativePath: "dist/core/sdk.js",
     pristineSha256: "f6e72f33f44c708249c8d74931d816c36fe27175f7fa1639cba0a3d988592821",
-    patchedSha256: "49dd6d5032575c959b4ae550d24147d6fe987bf5f05d929e7dc2af6504cbe9d9",
+    patchedSha256: "0a19fe581c9dcd3fc120e93c9505d725b49a7b1e2ecb4111a50157f8989f6a48",
   },
   {
     relativePath: "dist/core/sdk.d.ts",
