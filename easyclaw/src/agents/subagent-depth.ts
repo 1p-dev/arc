@@ -1,8 +1,7 @@
-import fs from "node:fs";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
+import { forEachSessionEntry, resolveSessionEntryByKey } from "../config/sessions/store.js";
 import { getSubagentDepth, parseAgentSessionKey } from "../sessions/session-key-utils.js";
-import { parseJsonWithJson5Fallback } from "../utils/parse-json-compat.js";
 import { resolveDefaultAgentId } from "./agent-scope.js";
 
 type SessionDepthEntry = {
@@ -34,17 +33,36 @@ function normalizeSessionKey(value: unknown): string | undefined {
   return trimmed || undefined;
 }
 
-function readSessionStore(storePath: string): Record<string, SessionDepthEntry> {
-  try {
-    const raw = fs.readFileSync(storePath, "utf-8");
-    const parsed = parseJsonWithJson5Fallback(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, SessionDepthEntry>;
-    }
-  } catch {
-    // ignore missing/invalid stores
+// Scan one agent's store for an entry whose sessionId matches. The sessionId
+// column was dropped from the SQLite schema as write-only, so this is a bounded
+// page walk with early exit -- the same O(n) the legacy JSON scan was, and it
+// only runs after every key candidate has missed. Cached per store+id so the
+// ancestry walk never repeats a scan.
+function findEntryBySessionIdInStore(
+  storePath: string,
+  sessionId: string,
+  cache: Map<string, SessionDepthEntry | null>,
+): SessionDepthEntry | undefined {
+  const cacheKey = `${storePath}\0${sessionId}`;
+  const cached = cache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached ?? undefined;
   }
-  return {};
+  let found: SessionDepthEntry | undefined;
+  try {
+    forEachSessionEntry(storePath, (row) => {
+      const candidate = normalizeSessionKey((row.entry as SessionDepthEntry)?.sessionId);
+      if (candidate && candidate === sessionId) {
+        found = row.entry as SessionDepthEntry;
+        return false;
+      }
+      return undefined;
+    });
+  } catch {
+    // ignore unavailable stores
+  }
+  cache.set(cacheKey, found ?? null);
+  return found;
 }
 
 function buildKeyCandidates(rawKey: string, cfg?: OpenClawConfig): string[] {
@@ -83,7 +101,7 @@ function resolveEntryForSessionKey(params: {
   sessionKey: string;
   cfg?: OpenClawConfig;
   store?: Record<string, SessionDepthEntry>;
-  cache: Map<string, Record<string, SessionDepthEntry>>;
+  cache: Map<string, SessionDepthEntry | null>;
 }): SessionDepthEntry | undefined {
   const candidates = buildKeyCandidates(params.sessionKey, params.cfg);
 
@@ -101,18 +119,34 @@ function resolveEntryForSessionKey(params: {
     return undefined;
   }
 
+  // Read through the sessions store API, never the legacy JSON file. The
+  // migration to SQLite renames sessions.json to .premigration.bak on first
+  // touch, so a raw file read silently returns nothing on any migrated
+  // instance and the depth walk collapses to key-shape depth -- which is
+  // always 1 for flat child keys, disabling the spawn depth limit.
+  const storePaths: string[] = [];
   for (const key of candidates) {
     const parsed = parseAgentSessionKey(key);
     if (!parsed?.agentId) {
       continue;
     }
     const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed.agentId });
-    let store = params.cache.get(storePath);
-    if (!store) {
-      store = readSessionStore(storePath);
-      params.cache.set(storePath, store);
+    if (!storePaths.includes(storePath)) {
+      storePaths.push(storePath);
     }
-    const entry = store[key] ?? findEntryBySessionId(store, params.sessionKey);
+    try {
+      const match = resolveSessionEntryByKey(storePath, key);
+      if (match?.entry) {
+        return match.entry as SessionDepthEntry;
+      }
+    } catch {
+      // ignore unavailable stores
+    }
+  }
+
+  // Key candidates missed everywhere: the caller may have passed a sessionId.
+  for (const storePath of storePaths) {
+    const entry = findEntryBySessionIdInStore(storePath, params.sessionKey, params.cache);
     if (entry) {
       return entry;
     }
@@ -134,7 +168,7 @@ export function getSubagentDepthFromSessionStore(
     return fallbackDepth;
   }
 
-  const cache = new Map<string, Record<string, SessionDepthEntry>>();
+  const cache = new Map<string, SessionDepthEntry | null>();
   const visited = new Set<string>();
 
   const depthFromStore = (key: string): number | undefined => {

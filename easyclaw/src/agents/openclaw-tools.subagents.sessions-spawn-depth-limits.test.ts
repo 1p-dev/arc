@@ -85,6 +85,11 @@ describe("sessions_spawn depth + child limits", () => {
   });
 
   it("rejects spawning when caller depth reaches maxSpawnDepth", async () => {
+    // Pin the limit this case was written against: the default has moved from
+    // 1 to 3 to 8, and the intent here is only "a caller AT the limit is
+    // refused", not an assertion about the default's value.
+    setSubagentLimits({ maxSpawnDepth: 1 });
+
     const tool = createSessionsSpawnTool({
       agentSessionKey: "agent:main:subagent:parent",
       workspaceDir: "/parent/workspace",

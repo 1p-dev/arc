@@ -76,31 +76,31 @@ describe("getSubagentDepthFromSessionStore", () => {
     expect(depth).toBe(2);
   });
 
-  it("accepts JSON5 syntax in the on-disk depth store for backward compatibility", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-subagent-depth-json5-"));
+  // Replaces the old "accepts JSON5" case. The depth reader used to carry its
+  // own file parser; it now reads through the sessions store API, which owns
+  // parsing and migrates sessions.json into SQLite on first touch (renaming the
+  // file to .premigration.bak). The regression that matters is that depth
+  // survives the migration -- the raw-file reader silently returned nothing
+  // once the JSON was renamed, which disabled the spawn depth limit.
+  it("resolves depth through the store API after the sessions.json migration", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-subagent-depth-db-"));
     const storeTemplate = path.join(tmpDir, "sessions-{agentId}.json");
     const storePath = storeTemplate.replaceAll("{agentId}", "main");
     fs.writeFileSync(
       storePath,
-      `{
-        // hand-edited legacy store
-        "agent:main:subagent:flat": {
-          sessionId: "subagent-flat",
-          spawnDepth: 2,
-        },
-      }`,
+      JSON.stringify({
+        "agent:main:subagent:flat": { sessionId: "subagent-flat", spawnDepth: 2 },
+      }),
       "utf-8",
     );
 
-    const depth = getSubagentDepthFromSessionStore("subagent:flat", {
-      cfg: {
-        session: {
-          store: storeTemplate,
-        },
-      },
-    });
-
-    expect(depth).toBe(2);
+    const cfg = { session: { store: storeTemplate } };
+    // First read triggers the migration; the sessionId lookup path is the
+    // legacy-key shape that misses on key candidates.
+    expect(getSubagentDepthFromSessionStore("subagent:flat", { cfg })).toBe(2);
+    // The legacy file is gone; a second read must come from SQLite.
+    expect(fs.existsSync(storePath)).toBe(false);
+    expect(getSubagentDepthFromSessionStore("agent:main:subagent:flat", { cfg })).toBe(2);
   });
 
   it("falls back to session-key segment counting when metadata is missing", () => {
