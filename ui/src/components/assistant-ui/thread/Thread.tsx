@@ -211,6 +211,12 @@ interface ThreadProps {
   topRight?: ReactNode;
   /** Keep the transcript scrollable without showing its persistent scrollbar. */
   hideScrollbar?: boolean;
+  /** Reports whether the transcript is scrolled away from its top, i.e. whether
+   *  content is currently passing under whatever chrome sits above it. Hosts use
+   *  it to show that chrome's separator only when it is separating something --
+   *  the site-assist panel's title-bar shadow and top fade. Thread owns the
+   *  scroll viewport, so only Thread can answer this. */
+  onScrolledChange?: (scrolled: boolean) => void;
   /** Show an existing transcript without exposing any action that changes it. */
   readOnly?: boolean;
   /** Rendered inside the read-only footer note in place of the default Engram
@@ -560,6 +566,7 @@ const Thread = ({
   topLeft,
   topRight,
   hideScrollbar = false,
+  onScrolledChange,
   readOnly = false,
   readOnlyNotice,
   aboveComposer,
@@ -705,6 +712,26 @@ const Thread = ({
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  // Report scrolled-away-from-top to the host (see `onScrolledChange`). A scroll
+  // listener alone is enough: when content shrinks below the fold the browser
+  // clamps scrollTop and fires scroll, so the flag clears on its own. The
+  // initial sync matters because history restore scrolls to the bottom before
+  // this effect ever runs.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!onScrolledChange || !el) return;
+    let last: boolean | null = null;
+    const sync = () => {
+      const next = el.scrollTop > 0;
+      if (next === last) return;
+      last = next;
+      onScrolledChange(next);
+    };
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    return () => el.removeEventListener("scroll", sync);
+  }, [onScrolledChange]);
 
   // The agent-card slider (`aboveComposer`) sits in-flow above the composer, so
   // its height change (0 <-> N when cards appear/disappear) shrinks/grows the

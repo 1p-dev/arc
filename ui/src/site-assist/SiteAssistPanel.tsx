@@ -10,7 +10,7 @@
 // across pages and reloads, and the same session is visible in the normal
 // chat list.
 
-import { ArrowUp, Maximize2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Maximize2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAui } from "@assistant-ui/store";
@@ -27,6 +27,7 @@ import { isAdminPath } from "@/lib/admin-routes";
 import type { ToolEventInfo } from "@/hooks/useChatSync";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
 import { useAgentList } from "@/monitors/hooks";
+import { EDGE_TAB_BASE, EDGE_TAB_OFFSET } from "./edge-tab";
 import { appendSiteMarker, buildSiteMarker } from "./site-marker";
 import { takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
 
@@ -169,6 +170,12 @@ export default function SiteAssistPanel() {
   // when closed, and a hook below that changes hook order between renders.
   const { pathname } = useLocation();
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
+  // Whether the transcript has content passing under the title bar. Reported by
+  // Thread, which owns the scroll viewport. Gates the title-bar shadow and the
+  // top fade: with nothing scrolled under them they are decoration on an edge
+  // that is separating nothing. setState is a stable identity, so passing it
+  // straight through keeps Thread's effect from re-subscribing each render.
+  const [scrolled, setScrolled] = useState(false);
 
   // Site assist always talks to the main agent (owner territory: config,
   // routing, providers); fall back to the default agent only if no "main".
@@ -260,7 +267,31 @@ export default function SiteAssistPanel() {
         className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-20 hover:bg-primary/25 active:bg-primary/40 transition-colors touch-none"
         title="Drag to resize"
       />
-      <div className="flex h-[var(--subtab-height)] shrink-0 items-center justify-between gap-2 px-3 bg-primary/5 border-b border-border shrink-0">
+      {/* The close half of the open/close tab. Straddles the panel's left
+          border, so it reads as the panel's own pull-tab rather than a control
+          floating on the page. z-30 puts it over the resize handle, which runs
+          the full height underneath it -- the tab's 56px band is not draggable,
+          the rest of the border is. */}
+      <button
+        onClick={close}
+        title="Close Easy Support"
+        aria-label="Close Easy Support"
+        className={`absolute left-0 ${EDGE_TAB_OFFSET} z-30 -translate-x-1/2 rounded-lg ${EDGE_TAB_BASE}`}
+      >
+        <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
+      </button>
+      {/* relative z-10: the title bar's shadow has to paint OVER the message
+          list below it, and the list is a positioned sibling (it anchors the
+          fade). Without a stacking order the shadow lands underneath.
+
+          One px taller than the sub-tab strip it lines up with: `h-` is a
+          border-box height, so at a flat --subtab-height the bottom border eats
+          into the band and lands a pixel above a page's tab underline. */}
+      <div
+        className={`relative z-10 flex h-[calc(var(--subtab-height)+1px)] shrink-0 items-center justify-between gap-2 px-3 bg-primary/5 border-b border-border transition-shadow ${
+          scrolled ? "shadow-sm" : ""
+        }`}
+      >
         <div className="min-w-0">
           <div className="text-sm font-semibold text-foreground truncate">
             {`${def.panel?.title ?? def.title} Chat`}
@@ -280,17 +311,20 @@ export default function SiteAssistPanel() {
               <Maximize2 className="w-4 h-4 text-muted-foreground" />
             </button>
           )}
-          <button
-            onClick={close}
-            className="w-7 h-7 rounded-lg hover:bg-accent flex items-center justify-center transition-colors"
-            title="Close Easy Support"
-          >
-            <X className="w-4 h-4 text-muted-foreground" />
-          </button>
         </div>
       </div>
 
-      <div className="flex-1 min-h-0">
+      <div className="relative z-0 flex-1 min-h-0">
+        {/* Messages scrolling up dissolve into the panel ground instead of
+            being sliced off by the title bar's edge. The middle stop holds the
+            card colour for the first third, so the fade reads as a solid lip
+            rather than a wash that starts giving way immediately. */}
+        <div
+          aria-hidden
+          className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-12 bg-gradient-to-b from-card via-card/85 to-transparent transition-opacity duration-200 ${
+            scrolled ? "opacity-100" : "opacity-0"
+          }`}
+        />
         {panelMode === "greeter" ? (
           <GreeterBody />
         ) : mainAgent && sessionKey ? (
@@ -309,6 +343,7 @@ export default function SiteAssistPanel() {
                 agentName={mainAgent.id}
                 placeholder={def.panel?.placeholder ?? "Ask about this page…"}
                 hiddenSystemNotices={HIDDEN_NOTICES}
+                onScrolledChange={setScrolled}
                 welcomeMessage={<AssistChatIntro agentLabel={mainAgent.name ?? mainAgent.id} />}
               />
             </AgentRuntimeProvider>

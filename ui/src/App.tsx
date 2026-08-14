@@ -24,6 +24,7 @@ import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
+import { AdminSidebarProvider } from "./contexts/AdminSidebarContext";
 import { TrashActionProvider } from "./contexts/TrashActionContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
@@ -154,6 +155,9 @@ const App = () => (
                 <ClipboardProvider>
                 <HeaderSearchProvider>
                 <SubagentInlineProvider>
+                {/* Above <Layout>: Layout pads the shell by the Admin menu's
+                    width, so it has to read the same state the menu writes. */}
+                <AdminSidebarProvider>
                 {/* Outer boundary for lazy routes that render OUTSIDE <Layout>
                     (test-bootstrap, the NotFound catch-all). Layout's own
                     Suspense handles everything nested under it. */}
@@ -260,6 +264,7 @@ const App = () => (
                   <Route path="*" element={<NotFound />} />
                 </Routes>
                 </Suspense>
+                </AdminSidebarProvider>
                 </SubagentInlineProvider>
                 </HeaderSearchProvider>
                 </ClipboardProvider>

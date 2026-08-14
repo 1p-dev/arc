@@ -31,13 +31,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
-import AdminSidebar, { ADMIN_SIDEBAR_WIDTH } from "./AdminSidebar";
+import AdminSidebar from "./AdminSidebar";
 import { useTheme } from "next-themes";
 import { isAdminPath } from "@/lib/admin-routes";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { searchAdminPages } from "@/lib/admin-search";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
+import { ADMIN_SIDEBAR_RAIL_WIDTH, useAdminSidebar } from "@/contexts/AdminSidebarContext";
 import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
 import { PassthroughIndicator } from "./PassthroughIndicator";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -1853,7 +1854,12 @@ export default function Layout() {
     if (!isAdminSurface) setAdminQuery("");
   }, [isAdminSurface]);
 
-  const adminRailOffsetPx = isAdminSurface && !isMobile && !offlineReadingMode ? ADMIN_SIDEBAR_WIDTH : 0;
+  // Tracks the operator's dragged width live, and narrows to the icon rail when
+  // the menu is collapsed so the page reclaims the column.
+  const { width: adminSidebarWidth, collapsed: adminSidebarCollapsed } = useAdminSidebar();
+  const adminRailOffsetPx = isAdminSurface && !isMobile && !offlineReadingMode
+    ? (adminSidebarCollapsed ? ADMIN_SIDEBAR_RAIL_WIDTH : adminSidebarWidth)
+    : 0;
   const path = location.pathname;
 
   // ── Main-content-centred search overflow guard ───────────────────────

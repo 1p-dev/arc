@@ -3,8 +3,9 @@
 // ---------------------------------------------------------------------------
 
 import { useLocation } from "react-router-dom";
-import { MessageSquare } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { EDGE_TAB_BASE, EDGE_TAB_OFFSET } from "./edge-tab";
 import { useSiteAssist } from "./SiteAssistContext";
 import { isAdminPath } from "@/lib/admin-routes";
 
@@ -29,6 +30,11 @@ export default function SiteAssistButton() {
   // In Admin the panel reopens from a tab on the right border rather than the
   // floating launcher, matching the preview pane's edge affordance. The panel
   // auto-opens on arrival; this tab is how you get it back after closing it.
+  //
+  // It is the open half of the panel's own close tab -- same fill, same size,
+  // same offset (see edge-tab.ts) -- so closing and reopening is one control
+  // that stays put, rather than a button that vanishes and a launcher that
+  // appears somewhere else.
   const isAdmin = isAdminPath(location.pathname);
   if (isAdmin) {
     return (
@@ -36,9 +42,9 @@ export default function SiteAssistButton() {
         onClick={open}
         title={`Easy Support: ${activeDefinition.title}`}
         aria-label="Open Easy Support"
-        className="fixed right-0 bottom-24 z-40 hidden h-14 w-6 items-center justify-center rounded-l-lg border border-r-0 border-[hsl(var(--brand-icon))] bg-card text-[hsl(var(--brand-icon))] shadow-md transition-colors hover:bg-[hsl(var(--brand-icon))]/10 md:flex"
+        className={`fixed right-0 ${EDGE_TAB_OFFSET} z-40 rounded-l-lg rounded-r-none ${EDGE_TAB_BASE}`}
       >
-        <MessageSquare className="h-4 w-4" strokeWidth={2.5} />
+        <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />
       </button>
     );
   }

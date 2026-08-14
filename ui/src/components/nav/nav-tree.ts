@@ -157,8 +157,8 @@ export const ADMIN_NAV: NavNode[] = [
     label: "Memory",
     icon: Brain,
     children: [
-      { key: "admin-skills", to: "/admin/skills", label: "Skills", description: "The catalogue of skills agents can use: browse, search, enable, install", icon: Sparkles },
       { key: "admin-engram", to: "/admin/engram", label: "Engram", description: "Memory Space sleep queue, run history, scheduling, health checks and recovery", icon: MoonStar },
+      { key: "admin-skills", to: "/admin/skills", label: "Skills", description: "The catalogue of skills agents can use: browse, search, enable, install", icon: Sparkles },
       { key: "admin-fold", to: "/admin/fold", label: "Fold", description: "Search indexing across accessible Fold items: health, contents, usage and controls", icon: Network },
       { key: "admin-search", to: "/admin/search", label: "Search Index", description: "Session and full-text index diagnostics, and reindex controls", icon: Search, gate: "advanced" },
     ],

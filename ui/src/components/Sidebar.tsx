@@ -35,6 +35,8 @@ import {
 } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { SIDEBAR_RAIL_WIDTH, SIDEBAR_TAB_CLASSES } from "@/components/nav/sidebar-tab";
+import { useSidebarResize } from "@/hooks/useSidebarResize";
 import { useHelpUrl, openHelp } from "@/hooks/use-help-url";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
@@ -3231,7 +3233,6 @@ export default function Sidebar({
   const collapsed = drawer ? false : desktopCollapsed;
   const setCollapsed = setDesktopCollapsed;
   const activeFlowRunCount = useActiveFlowRunCount();
-  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const cancelScheduledNavigationRef = useRef<(() => void) | null>(null);
   useEffect(() => () => {
     cancelScheduledNavigationRef.current?.();
@@ -3239,32 +3240,13 @@ export default function Sidebar({
     finishSidebarNavigation();
   }, []);
 
-  const latestWidthRef = useRef(sidebarWidth);
-  latestWidthRef.current = sidebarWidth;
-
-  const onDragStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    dragRef.current = { startX: e.clientX, startWidth: latestWidthRef.current };
-    const onMove = (ev: MouseEvent) => {
-      if (!dragRef.current) return;
-      const delta = ev.clientX - dragRef.current.startX;
-      const newWidth = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, dragRef.current.startWidth + delta));
-      setSidebarWidth(newWidth);
-      latestWidthRef.current = newWidth;
-    };
-    const onUp = () => {
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup", onUp);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(latestWidthRef.current));
-      dragRef.current = null;
-    };
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup", onUp);
-  }, [setSidebarWidth]);
+  const onDragStart = useSidebarResize({
+    width: sidebarWidth,
+    setWidth: setSidebarWidth,
+    storageKey: SIDEBAR_WIDTH_STORAGE_KEY,
+    min: SIDEBAR_MIN_WIDTH,
+    max: SIDEBAR_MAX_WIDTH,
+  });
 
   const gateway = useContext(GatewayContext);
   const trashCount = useChatTrashCount();
@@ -3901,11 +3883,11 @@ export default function Sidebar({
       {!drawer && !overrideHidden && (
         <button
           onClick={() => setCollapsed(!collapsed)}
-          style={{ left: collapsed ? 54 : sidebarWidth }}
+          style={{ left: collapsed ? SIDEBAR_RAIL_WIDTH : sidebarWidth }}
           // The `left` x is the sidebar's right edge (the seam). Expanded: centre
           // the tab on it (-translate-x-1/2). Collapsed: nudge it right so ~3/4
           // sits past the seam (-translate-x-1/4).
-          className={`fixed bottom-20 z-30 hidden md:flex h-10 w-5 ${collapsed ? "-translate-x-1/4" : "-translate-x-1/2"} items-center justify-center rounded-lg bg-card border border-[hsl(var(--brand-icon))] text-[hsl(var(--brand-icon))] shadow-md hover:bg-[hsl(var(--brand-icon))]/10 transition-all [transition-duration:90ms] cursor-pointer`}
+          className={`${SIDEBAR_TAB_CLASSES} bottom-20 ${collapsed ? "-translate-x-1/4" : "-translate-x-1/2"}`}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >

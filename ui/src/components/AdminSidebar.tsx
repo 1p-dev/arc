@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import LoginLogo from "@/components/setup/LoginLogo";
 import NavMenu from "@/components/nav/NavMenu";
@@ -7,15 +8,19 @@ import {
   filterNavTree,
   type NavNode,
 } from "@/components/nav/nav-tree";
+import {
+  ADMIN_SIDEBAR_MAX_WIDTH,
+  ADMIN_SIDEBAR_MIN_WIDTH,
+  ADMIN_SIDEBAR_WIDTH_KEY,
+  useAdminSidebar,
+} from "@/contexts/AdminSidebarContext";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { SIDEBAR_RAIL_WIDTH, SIDEBAR_TAB_CLASSES } from "@/components/nav/sidebar-tab";
+import { useSidebarResize } from "@/hooks/useSidebarResize";
 
 const ADMIN_OPEN_MENU_KEY = "aa:openMenu:admin";
-
-// Narrower than the main sidebar: Admin carries nav only, with no chat titles to
-// fit, so it does not need the main menu's width.
-export const ADMIN_SIDEBAR_WIDTH = 248;
 
 export interface AdminSidebarProps {
   presentation?: "desktop" | "drawer";
@@ -38,6 +43,14 @@ export default function AdminSidebar({
   const drawer = presentation === "drawer";
   const location = useLocation();
   const navigate = useNavigate();
+  const { width, setWidth, collapsed, setCollapsed } = useAdminSidebar();
+  const onDragStart = useSidebarResize({
+    width,
+    setWidth,
+    storageKey: ADMIN_SIDEBAR_WIDTH_KEY,
+    min: ADMIN_SIDEBAR_MIN_WIDTH,
+    max: ADMIN_SIDEBAR_MAX_WIDTH,
+  });
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const { enabled: projectsEnabled } = useProject();
@@ -111,21 +124,9 @@ export default function AdminSidebar({
     onNavigate?.();
   }, [location.pathname, navigate, onNavigate]);
 
-  // The login page's dot grid, on the same brand surface. Deliberately STATIC:
-  // the login screen animates it (drift + zoom), but this menu is mounted for
-  // as long as the operator is in Admin, and a perpetual animation re-commits
-  // the whole page every frame. See the animation-cost section of the ui-design
-  // dev-skill.
-  const dotGrid = (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-0 opacity-[0.07]"
-      style={{
-        backgroundImage: "radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0)",
-        backgroundSize: "32px 32px",
-      }}
-    />
-  );
+  // The drawer is always the full menu: a phone has no seam to drag and no tab
+  // to click, so a rail there would be a dead end.
+  const railed = collapsed && !drawer;
 
   const content = (
     <>
@@ -134,7 +135,11 @@ export default function AdminSidebar({
           replaces spent a line of the menu saying so. */}
       {/* The mark's band is exactly the height of a page's sticky sub-tab strip,
           so the menu and the page's first row start on the same line. */}
-      <div className="relative z-10 shrink-0 h-[var(--subtab-height)] flex items-center pl-6 pr-4">
+      <div
+        className={`shrink-0 h-[var(--subtab-height)] flex items-center ${
+          railed ? "justify-center px-0" : "pl-6 pr-4"
+        }`}
+      >
         <Link
           to="/"
           onClick={() => onNavigate?.()}
@@ -142,16 +147,30 @@ export default function AdminSidebar({
           title="Back to Easy"
           className="flex items-center rounded-lg opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
-          <LoginLogo className="h-5 !self-center mt-1" />
+          {/* The rail has no room for the wordmark, so it wears the mark --
+              the bracket and the three brand bars, same asset the launcher
+              and the assist greeter use. */}
+          {railed
+            ? (
+              <img
+                src="/easy-mark.svg"
+                alt="easy"
+                draggable={false}
+                className="h-7 w-7 select-none"
+              />
+            )
+            : <LoginLogo className="h-5 !self-center mt-1" />}
         </Link>
       </div>
-      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto scrollbar-none">
-        <nav className="pt-5 pb-3 pl-3 space-y-1">
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
+        <nav className={`pt-5 pb-3 space-y-1 ${railed ? "px-0" : "pl-3"}`}>
           <NavMenu
             tree={tree}
             pathname={location.pathname}
             openKeys={openKeys}
             onToggle={toggleMenu}
+            collapsed={railed}
+            onCollapsedGroupClick={() => setCollapsed(false)}
             onNavigate={handleNavigate}
           />
         </nav>
@@ -167,28 +186,54 @@ export default function AdminSidebar({
         data-mobile-sidebar-drawer
         className="relative flex h-full min-h-0 w-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground overscroll-contain [&_[data-sidebar-navigation-row]]:min-h-11"
       >
-        {dotGrid}
         {content}
       </aside>
     );
   }
 
   return (
-    // Fixed, full viewport height: Admin's menu runs from the very top of the
-    // window, with the header beside it rather than above it. The shell pads
-    // its left by the same width (see Layout), so nothing sits underneath.
-    //
-    // No right border: the selected row is a pill that runs to the sidebar's
-    // edge, and a 1px border paints on top of it and clips its corner. The
-    // grey-to-page colour change is the edge.
-    <aside
-      data-sidebar-navigation-scope
-      data-nav-variant="admin"
-      className="hidden md:flex fixed left-0 top-0 bottom-0 z-40 flex-col bg-sidebar text-sidebar-foreground overflow-hidden"
-      style={{ width: ADMIN_SIDEBAR_WIDTH }}
-    >
-      {dotGrid}
-      {content}
-    </aside>
+    <>
+      {/* Fixed, full viewport height: Admin's menu runs from the very top of
+          the window, with the header beside it rather than above it. The shell
+          pads its left by the same width (see Layout), so nothing sits
+          underneath.
+
+          No right border: the selected row is a pill that runs to the
+          sidebar's edge, and a 1px border paints on top of it and clips its
+          corner. The grey-to-page colour change is the edge. */}
+      <aside
+        data-sidebar-navigation-scope
+        data-nav-variant="admin"
+        className="hidden md:flex fixed left-0 top-0 bottom-0 z-40 flex-col bg-sidebar text-sidebar-foreground overflow-hidden"
+        style={{ width: collapsed ? SIDEBAR_RAIL_WIDTH : width }}
+      >
+        {content}
+        {/* The resize seam, same 1px strip as the main sidebar's. The rail is a
+            fixed width, so there is nothing to drag while collapsed. */}
+        {!collapsed && (
+          <div
+            onMouseDown={onDragStart}
+            className="absolute right-0 top-0 bottom-0 z-40 w-1 cursor-col-resize transition-colors hover:bg-primary/20"
+          />
+        )}
+      </aside>
+
+      {/* Edge toggle tab, the same control the main sidebar uses. The `left` x
+          is the seam: expanded, the tab centres on it; collapsed, it nudges
+          right so about three quarters sits past the rail. */}
+      <button
+        onClick={() => setCollapsed(!collapsed)}
+        style={{ left: collapsed ? SIDEBAR_RAIL_WIDTH : width }}
+        className={`${SIDEBAR_TAB_CLASSES} bottom-20 ${
+          collapsed ? "-translate-x-1/4" : "-translate-x-1/2"
+        }`}
+        title={collapsed ? "Expand menu" : "Collapse menu"}
+        aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+      >
+        {collapsed
+          ? <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
+          : <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />}
+      </button>
+    </>
   );
 }

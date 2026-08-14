@@ -210,7 +210,7 @@
 
   [data-nav-variant="admin"] {
     --sidebar-background: var(--admin-surface);
-    --sidebar-foreground: 208 10% 86%;
+    --sidebar-foreground: 208 8% 93%;
     /* Selected row: white pill, black label and icon. Highest contrast against
        the grey ground, and it keeps the brand colour for the icons only. */
     --sidebar-primary: 0 0% 100%;
