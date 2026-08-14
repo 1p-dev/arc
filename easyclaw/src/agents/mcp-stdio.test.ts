@@ -1,3 +1,11 @@
+// buildAgentRuntimeBaseEnv forwards the whole environment minus platform
+// credentials under the legacy-compatible profile, which is the deliberate
+// compatibility runtime for installs that predate the vault. This suite asserts
+// the strict allowlist, so it has to pin the profile: getVaultInstallationProfile
+// reads the process env when no marker file exists, and the temp test home has
+// none. Without this the suite silently measures legacy behaviour.
+process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
+
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
