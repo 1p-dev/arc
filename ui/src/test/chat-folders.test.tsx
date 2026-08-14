@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { act, createEvent, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
-import { FolderTree } from "@/components/sidebar/FolderTree";
+import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
+import { FolderTree } from "@/components/sidebar/recent-chats/FolderTree";
 import { GatewayContext } from "@/gateway/store";
 import {
   aggregateFolderStats,

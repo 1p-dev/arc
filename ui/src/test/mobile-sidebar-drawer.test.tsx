@@ -36,7 +36,7 @@ function installPointerStubs() {
   Element.prototype.hasPointerCapture = vi.fn(() => true);
 }
 
-vi.mock("@/components/Sidebar", () => ({
+vi.mock("@/components/sidebar/Sidebar", () => ({
   default: ({
     presentation,
     onNavigate,

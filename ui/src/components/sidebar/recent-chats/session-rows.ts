@@ -1,0 +1,192 @@
+/**
+ * Row shapes and pure helpers for the sidebar's chat list: what a session row
+ * looks like once the session index has been mapped, how rows group into days,
+ * and the read/unread bookkeeping the list applies locally so a click feels
+ * instant instead of waiting for a refetch.
+ *
+ * Nothing here touches React. The hooks next door own the fetching.
+ */
+import { Archive, CheckSquare, GitFork, Pencil, Pin, Trash2 } from "lucide-react";
+import type { TaggedSessionRow } from "@/monitors/hooks";
+import { type RowAction } from "@/components/RowActionsMenu";
+import { type ChatFolderStats } from "@/hooks/useChatFolders";
+// Day label -- same logic as Activity page
+
+export function dateLabel(ts: number): string {
+  const d = new Date(ts);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const msgDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.floor((today.getTime() - msgDay.getTime()) / 86_400_000);
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
+export type DayGroup = { label: string; sessions: TaggedSessionRow[] };
+
+export function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
+  const groups: DayGroup[] = [];
+  let current: DayGroup | null = null;
+  for (const s of sessions) {
+    const label = s.updatedAt ? dateLabel(s.updatedAt) : "Older";
+    if (!current || current.label !== label) {
+      current = { label, sessions: [] };
+      groups.push(current);
+    }
+    current.sessions.push(s);
+  }
+  return groups;
+}
+// Sidebar sessions fetch via session index
+
+export const SIDEBAR_SESSIONS_LIMIT = 100;
+export const PINNED_FETCH_LIMIT = 200;
+export const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
+
+export type SidebarSession = TaggedSessionRow & { sessionId?: string; isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null };
+
+export type SessionIndexListRow = {
+  sessionKey: string; sessionId?: string | null; agentId: string | null; title: string | null;
+  isPinned: boolean; pinLabel: string | null;
+  unread?: boolean;
+  unreadAgentCount?: number;
+  kind: string | null; model: string | null; lastText: string | null;
+  lastTextAt: string | null; updatedAt: string; createdAt: string;
+};
+export function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
+  const unreadAgentCount = Math.max(0, Number(r.unreadAgentCount ?? 0));
+  return {
+    key: r.sessionKey,
+    sessionId: r.sessionId ?? undefined,
+    kind: r.kind ?? "direct",
+    label: r.title ?? undefined,
+    lastMessagePreview: r.lastText ?? undefined,
+    updatedAt: r.lastTextAt ? new Date(r.lastTextAt).getTime() : r.updatedAt ? new Date(r.updatedAt).getTime() : null,
+    model: r.model ?? undefined,
+    agentId: r.agentId ?? undefined,
+    isPinned: !!r.isPinned,
+    unread: unreadAgentCount > 0 || !!r.unread,
+    unreadAgentCount,
+    pinLabel: r.pinLabel ?? null,
+  };
+}
+
+export const SIDEBAR_PAGE = 40;
+
+// Last-fetched lists per agent scope (module scope). A scope switch seeds the
+// hook's state from here DURING render, so the new scope paints its own rows
+// (cached, else empty) in the same commit as the switch: the old scope's rows
+// never show under the new heading, and a revisited scope paints instantly
+// instead of blanking for a network round trip -- the "sidebar blink" on
+// agent pick. The fetch then refreshes the cache in the background.
+export type SidebarChatCursor = { sortAt: string; sessionKey: string };
+export type SidebarChatPagePayload = {
+  sessions?: SessionIndexListRow[];
+  nextCursor?: SidebarChatCursor | null;
+  folderStats?: Record<string, ChatFolderStats>;
+  folderPages?: Record<string, {
+    sessions?: SessionIndexListRow[];
+    nextCursor?: SidebarChatCursor | null;
+  }>;
+};
+export type SidebarFolderPageSeed = {
+  sessions: SidebarSession[];
+  nextCursor: SidebarChatCursor | null;
+};
+export type SidebarScopeCache = {
+  sessions: SidebarSession[];
+  pinned: SidebarSession[];
+  hasMore: boolean;
+  nextCursor: SidebarChatCursor | null;
+  folderStats: Record<string, ChatFolderStats>;
+  folderPages: Record<string, SidebarFolderPageSeed>;
+};
+export const SIDEBAR_SCOPE_CACHE = new Map<string, SidebarScopeCache>();
+
+export function sidebarScopeSeed(scopeKey: string, allScopeKey: string, unreadOnly: boolean): SidebarScopeCache | undefined {
+  const cached = SIDEBAR_SCOPE_CACHE.get(scopeKey);
+  if (cached || !unreadOnly) return cached;
+  const all = SIDEBAR_SCOPE_CACHE.get(allScopeKey);
+  if (!all) return undefined;
+  return {
+    sessions: all.sessions.filter((session) => session.unread),
+    pinned: all.pinned,
+    hasMore: all.hasMore,
+    nextCursor: all.nextCursor,
+    folderStats: all.folderStats,
+    folderPages: all.folderPages,
+  };
+}
+
+export function markSidebarRowsRead(rows: SidebarSession[], sessionKey: string, remove: boolean): SidebarSession[] {
+  let changed = false;
+  const next: SidebarSession[] = [];
+  for (const row of rows) {
+    if (row.key !== sessionKey) {
+      next.push(row);
+      continue;
+    }
+    if (!row.unread && row.unreadAgentCount === 0 && !remove) {
+      next.push(row);
+      continue;
+    }
+    changed = true;
+    if (!remove) next.push({ ...row, unread: false, unreadAgentCount: 0 });
+  }
+  return changed ? next : rows;
+}
+
+export function markSidebarFolderSeedsRead(
+  pages: Record<string, SidebarFolderPageSeed>,
+  sessionKey: string,
+  remove: boolean,
+): Record<string, SidebarFolderPageSeed> {
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(pages).map(([folderId, page]) => {
+      const sessions = markSidebarRowsRead(page.sessions, sessionKey, remove);
+      if (sessions !== page.sessions) changed = true;
+      return [folderId, sessions === page.sessions ? page : { ...page, sessions }];
+    }),
+  );
+  return changed ? next : pages;
+}
+
+export function removeSidebarFolderSeedRows(
+  pages: Record<string, SidebarFolderPageSeed>,
+  removed: ReadonlySet<string>,
+): Record<string, SidebarFolderPageSeed> {
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(pages).map(([folderId, page]) => {
+      const sessions = page.sessions.filter((row) => !removed.has(row.key));
+      if (sessions.length !== page.sessions.length) changed = true;
+      return [folderId, sessions.length === page.sessions.length ? page : { ...page, sessions }];
+    }),
+  );
+  return changed ? next : pages;
+}
+export function displayTitle(raw: string): string {
+  return raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
+}
+
+export type SessionMenuAction = "select" | "pin" | "unpin" | "rename" | "fork" | "hide" | "delete";
+
+// One action list drives both the hover ⋮ dropdown and the row's right-click
+// menu. Project and folder move actions slot in above Delete.
+export function sessionRowActions(
+  isPinned: boolean,
+  onAction: (a: SessionMenuAction) => void,
+  moveActions: RowAction[] = [],
+): RowAction[] {
+  return [
+    { key: "select", label: "Select", icon: CheckSquare, onSelect: () => onAction("select") },
+    { key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, separatorBefore: true, onSelect: () => onAction(isPinned ? "unpin" : "pin") },
+    { key: "rename", label: "Rename", icon: Pencil, onSelect: () => onAction("rename") },
+    { key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") },
+    { key: "hide", label: "Hide", icon: Archive, onSelect: () => onAction("hide") },
+    ...moveActions,
+    { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => onAction("delete") },
+  ];
+}

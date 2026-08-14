@@ -1,0 +1,258 @@
+/** Per-folder pagination for the sidebar's folder tree. */
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS } from "@/lib/sidebarSessions";
+import { GatewayContext } from "@/gateway/store";
+import { type FolderPageStatus } from "@/components/sidebar/recent-chats/FolderTree";
+import { SIDEBAR_PAGE, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarRowsRead, rowToSidebarSession } from "./session-rows";
+export type SidebarFolderPage = FolderPageStatus & {
+  sessions: SidebarSession[];
+  nextCursor: SidebarChatCursor | null;
+};
+export const EMPTY_SIDEBAR_FOLDER_PAGES: Record<string, SidebarFolderPage> = {};
+
+export function useSidebarFolderPages({
+  agents,
+  filterAgentId,
+  projectId,
+  unreadOnly,
+  scopeReady,
+  membershipRevision,
+  prefetchedPages,
+  prefetching,
+  prefetchFolderIds,
+}: {
+  agents: { id: string }[];
+  filterAgentId: string | null | undefined;
+  projectId: string;
+  unreadOnly: boolean;
+  scopeReady: boolean;
+  membershipRevision: number;
+  prefetchedPages: Readonly<Record<string, SidebarFolderPageSeed>>;
+  prefetching: boolean;
+  prefetchFolderIds: readonly string[];
+}) {
+  const gw = useContext(GatewayContext);
+  const scopeKey = `${filterAgentId ?? ""}::${projectId}::${
+    unreadOnly ? "unread" : "all"
+  }::${membershipRevision}`;
+  const [scopedPages, setScopedPages] = useState<{
+    scopeKey: string;
+    pages: Record<string, SidebarFolderPage>;
+  }>({ scopeKey, pages: {} });
+  if (scopedPages.scopeKey !== scopeKey) {
+    setScopedPages({ scopeKey, pages: {} });
+  }
+  const pages = scopedPages.scopeKey === scopeKey
+    ? scopedPages.pages
+    : EMPTY_SIDEBAR_FOLDER_PAGES;
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
+  const activeScopeKeyRef = useRef(scopeKey);
+  activeScopeKeyRef.current = scopeKey;
+  const hasAgents = agents.length > 0;
+  const prefetchFolderKey = prefetchFolderIds.join("\u0000");
+  const prefetchFolderSet = useMemo(
+    () => new Set(prefetchFolderKey ? prefetchFolderKey.split("\u0000") : []),
+    [prefetchFolderKey],
+  );
+
+  useEffect(() => {
+    if (activeScopeKeyRef.current !== scopeKey) return;
+    const entries = Object.entries(prefetchedPages);
+    if (entries.length === 0) return;
+    const nextPages = { ...pagesRef.current };
+    for (const [folderId, seed] of entries) {
+      const current = nextPages[folderId];
+      const preserveTail = current?.loaded && current.sessions.length > SIDEBAR_PAGE;
+      const sessions = preserveTail
+        ? [
+            ...seed.sessions,
+            ...current.sessions
+              .slice(SIDEBAR_PAGE)
+              .filter((row) => !seed.sessions.some((head) => head.key === row.key)),
+          ]
+        : seed.sessions;
+      const nextCursor = preserveTail ? current.nextCursor : seed.nextCursor;
+      nextPages[folderId] = {
+        sessions,
+        nextCursor,
+        loaded: true,
+        loading: false,
+        hasMore: nextCursor !== null,
+      };
+    }
+    pagesRef.current = nextPages;
+    setScopedPages((state) => state.scopeKey === scopeKey
+      ? { ...state, pages: nextPages }
+      : state);
+  }, [prefetchedPages, scopeKey]);
+
+  const requestPage = useCallback((folderId: string, append: boolean) => {
+    const current = pagesRef.current[folderId];
+    if (
+      !scopeReady
+      || !hasAgents
+      || gw.status !== "connected"
+      || current?.loading
+      || (!append && prefetching && prefetchFolderSet.has(folderId))
+      || (append && (!current?.loaded || !current.nextCursor))
+      || (!append && current?.loaded)
+    ) {
+      return;
+    }
+    const cursor = append ? current?.nextCursor : null;
+    const requestScope = scopeKey;
+    const loadingPage: SidebarFolderPage = {
+      sessions: current?.sessions ?? [],
+      nextCursor: current?.nextCursor ?? null,
+      loaded: current?.loaded ?? false,
+      loading: true,
+      hasMore: current?.hasMore ?? false,
+    };
+    pagesRef.current = { ...pagesRef.current, [folderId]: loadingPage };
+    setScopedPages((state) => state.scopeKey === requestScope
+      ? { ...state, pages: { ...state.pages, [folderId]: loadingPage } }
+      : state);
+
+    const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
+    void gw.request("sidebar.chats.list", {
+      ...agentScope,
+      projectId,
+      folderId,
+      unreadOnly,
+      limit: SIDEBAR_PAGE,
+      cursor: cursor ?? undefined,
+      excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+      excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+      allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+    }).then((response) => {
+      if (
+        !response.ok
+        || !response.payload
+        || activeScopeKeyRef.current !== requestScope
+      ) {
+        return;
+      }
+      const payload = response.payload as SidebarChatPagePayload;
+      const added = (payload.sessions ?? [])
+        .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+        .map(rowToSidebarSession);
+      const previousRows = append ? (pagesRef.current[folderId]?.sessions ?? []) : [];
+      const known = new Set(previousRows.map((row) => row.key));
+      const nextCursor = payload.nextCursor ?? null;
+      const nextPage: SidebarFolderPage = {
+        sessions: [...previousRows, ...added.filter((row) => !known.has(row.key))],
+        nextCursor,
+        loaded: true,
+        loading: false,
+        hasMore: nextCursor !== null,
+      };
+      pagesRef.current = { ...pagesRef.current, [folderId]: nextPage };
+      setScopedPages((state) => state.scopeKey === requestScope
+        ? { ...state, pages: { ...state.pages, [folderId]: nextPage } }
+        : state);
+    }).catch(() => {
+      if (activeScopeKeyRef.current !== requestScope) return;
+      const failedPage: SidebarFolderPage = {
+        ...(pagesRef.current[folderId] ?? loadingPage),
+        loading: false,
+      };
+      pagesRef.current = { ...pagesRef.current, [folderId]: failedPage };
+      setScopedPages((state) => state.scopeKey === requestScope
+        ? { ...state, pages: { ...state.pages, [folderId]: failedPage } }
+        : state);
+    });
+  }, [
+    filterAgentId,
+    gw,
+    hasAgents,
+    projectId,
+    prefetchFolderSet,
+    prefetching,
+    scopeKey,
+    scopeReady,
+    unreadOnly,
+  ]);
+
+  const ensureFolder = useCallback(
+    (folderId: string) => requestPage(folderId, false),
+    [requestPage],
+  );
+  const loadMoreFolder = useCallback(
+    (folderId: string) => requestPage(folderId, true),
+    [requestPage],
+  );
+  const markReadLocal = useCallback((sessionKey: string) => {
+    const currentPages = pagesRef.current;
+    let changed = false;
+    const nextPages: Record<string, SidebarFolderPage> = {};
+    for (const [folderId, page] of Object.entries(currentPages)) {
+      const nextRows = markSidebarRowsRead(page.sessions, sessionKey, unreadOnly);
+      if (nextRows !== page.sessions) changed = true;
+      nextPages[folderId] = nextRows === page.sessions
+        ? page
+        : { ...page, sessions: nextRows };
+    }
+    if (!changed) return;
+    pagesRef.current = nextPages;
+    setScopedPages((state) => state.scopeKey === scopeKey
+      ? { ...state, pages: nextPages }
+      : state);
+  }, [scopeKey, unreadOnly]);
+  const removeLocal = useCallback((sessionKeys: Iterable<string>) => {
+    const removed = new Set(sessionKeys);
+    if (removed.size === 0) return;
+    const nextPages = Object.fromEntries(
+      Object.entries(pagesRef.current).map(([folderId, page]) => [
+        folderId,
+        {
+          ...page,
+          sessions: page.sessions.filter((row) => !removed.has(row.key)),
+        },
+      ]),
+    );
+    pagesRef.current = nextPages;
+    setScopedPages((state) => state.scopeKey === scopeKey
+      ? { ...state, pages: nextPages }
+      : state);
+  }, [scopeKey]);
+
+  const folderSessions = useMemo(
+    () => Object.values(pages).flatMap((page) => page.sessions),
+    [pages],
+  );
+  const folderPageStatus = useMemo(
+    () => {
+      const status = Object.fromEntries(
+        Object.entries(pages).map(([folderId, page]) => [
+          folderId,
+          {
+            loaded: page.loaded,
+            loading: page.loading,
+            hasMore: page.hasMore,
+          },
+        ]),
+      );
+      if (prefetching) {
+        for (const folderId of prefetchFolderSet) {
+          status[folderId] ??= {
+            loaded: false,
+            loading: true,
+            hasMore: false,
+          };
+        }
+      }
+      return status;
+    },
+    [pages, prefetchFolderSet, prefetching],
+  );
+
+  return {
+    folderSessions,
+    folderPageStatus,
+    ensureFolder,
+    loadMoreFolder,
+    markReadLocal,
+    removeLocal,
+  };
+}

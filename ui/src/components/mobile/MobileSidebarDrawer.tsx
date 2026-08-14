@@ -2,8 +2,8 @@ import { useCallback, useRef, type RefObject } from "react";
 import { X } from "lucide-react";
 
 import { useLocation } from "react-router-dom";
-import Sidebar from "@/components/Sidebar";
-import AdminSidebar from "@/components/AdminSidebar";
+import Sidebar from "@/components/sidebar/Sidebar";
+import AdminSidebar from "@/components/sidebar/AdminSidebar";
 import { isAdminPath } from "@/lib/admin-routes";
 import {
   Sheet,

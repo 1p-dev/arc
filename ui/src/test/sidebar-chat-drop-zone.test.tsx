@@ -3,7 +3,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { SidebarChatDropZone } from "@/components/sidebar/SidebarChatDropZone";
+import { SidebarChatDropZone } from "@/components/sidebar/recent-chats/SidebarChatDropZone";
 
 describe("SidebarChatDropZone", () => {
   it("moves a foldered selection back to Recent when dropped", () => {

@@ -33,7 +33,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FolderPickerPanel } from "@/components/sidebar/FolderPicker";
+import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import {
   Popover,

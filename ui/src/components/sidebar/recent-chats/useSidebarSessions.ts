@@ -1,0 +1,402 @@
+/** Fetches and paginates the sidebar's chat list for the current scope. */
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Folder } from "lucide-react";
+import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS, isEngramTerminalSessionChange } from "@/lib/sidebarSessions";
+import { GatewayContext } from "@/gateway/store";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { type ChatFolderStats } from "@/hooks/useChatFolders";
+import { PINNED_FETCH_LIMIT, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarScopeSeed } from "./session-rows";
+export function useSidebarSessions(
+  agents: { id: string }[],
+  filterAgentId: string | null | undefined,
+  projectId: string,
+  unreadOnly: boolean,
+  scopeReady: boolean,
+  folderMembershipRevision: number,
+  folderPrefetchIds: readonly string[],
+  loadAllPinned: boolean,
+) {
+  const folderPrefetchKey = folderPrefetchIds.join("\u0000");
+  const stableFolderPrefetchIds = useMemo(
+    () => folderPrefetchKey ? folderPrefetchKey.split("\u0000") : [],
+    [folderPrefetchKey],
+  );
+  const gw = useContext(GatewayContext);
+  const resolvedAllScopeKey = `${filterAgentId ?? ""}::${projectId ?? ""}::all`;
+  const allScopeKey = scopeReady ? resolvedAllScopeKey : "__pending__";
+  const scopeKey = !scopeReady
+    ? "__pending__"
+    : unreadOnly
+      ? `${filterAgentId ?? ""}::${projectId ?? ""}::unread`
+      : allScopeKey;
+  const initialSeed = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly) : undefined;
+  const [sessions, setSessions] = useState<SidebarSession[]>(() => initialSeed?.sessions ?? []);
+  const [pinned, setPinned] = useState<SidebarSession[]>(() => initialSeed?.pinned ?? []);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(() => initialSeed?.hasMore ?? false);
+  const [nextCursor, setNextCursor] = useState<SidebarChatCursor | null>(
+    () => initialSeed?.nextCursor ?? null,
+  );
+  const [folderStats, setFolderStats] = useState<Record<string, ChatFolderStats>>(
+    () => initialSeed?.folderStats ?? {},
+  );
+  const [prefetchedFolderPages, setPrefetchedFolderPages] = useState<
+    Record<string, SidebarFolderPageSeed>
+  >(() => initialSeed?.folderPages ?? {});
+  const everLoadedRef = useRef(false);
+
+  // Scope switch: adjust state during render (React's derived-state pattern)
+  // rather than in an effect -- an effect lands one paint late, which is what
+  // made the old opacity crossfade necessary in the first place.
+  const [seededScope, setSeededScope] = useState(scopeKey);
+  if (seededScope !== scopeKey) {
+    setSeededScope(scopeKey);
+    const cached = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly) : undefined;
+    setSessions(cached?.sessions ?? []);
+    setPinned(cached?.pinned ?? []);
+    setHasMore(cached?.hasMore ?? false);
+    setNextCursor(cached?.nextCursor ?? null);
+    setFolderStats(cached?.folderStats ?? {});
+    setPrefetchedFolderPages(cached?.folderPages ?? {});
+    setLoading(true);
+    setLoadingMore(false);
+  }
+  const fetchRef = useRef(0);
+  const activeScopeKeyRef = useRef(scopeKey);
+  activeScopeKeyRef.current = scopeKey;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
+  const nextCursorRef = useRef(nextCursor);
+  nextCursorRef.current = nextCursor;
+  const folderStatsRef = useRef(folderStats);
+  folderStatsRef.current = folderStats;
+  const prefetchedFolderPagesRef = useRef(prefetchedFolderPages);
+  prefetchedFolderPagesRef.current = prefetchedFolderPages;
+  const fetchedMembershipRevisionRef = useRef(folderMembershipRevision);
+  const latestDoFetchRef = useRef<() => void>(() => {});
+  // Collapse coincident triggers (mount + a session_index.updated event + the
+  // poll arriving together) into a single round-trip — this is what produced
+  // the duplicate recent+pinned bursts. pendingRef queues at most one trailing
+  // refresh so a refresh that lands mid-flight (e.g. a pin/unpin) isn't lost.
+  const inFlightRef = useRef(false);
+  const pendingRef = useRef(false);
+  const loadMoreInFlightRef = useRef(false);
+
+  const hasAgents = agents.length > 0;
+
+  const doFetch = useCallback(() => {
+    if (!scopeReady) {
+      setSessions([]); setPinned([]); setHasMore(false); setLoading(true); return;
+    }
+    if (!hasAgents || gw.status !== "connected") {
+      setSessions([]); setPinned([]); setLoading(false); return;
+    }
+    if (inFlightRef.current) { pendingRef.current = true; return; }
+    inFlightRef.current = true;
+    const id = ++fetchRef.current;
+    setLoading(true);
+    const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
+    const projectScope = { projectId };
+    const cachedBeforeFetch = SIDEBAR_SCOPE_CACHE.get(scopeKey);
+    const membershipChangedBeforeFetch =
+      fetchedMembershipRevisionRef.current !== folderMembershipRevision;
+    const shouldPrefetchFolders =
+      membershipChangedBeforeFetch
+      || cachedBeforeFetch === undefined
+      || stableFolderPrefetchIds.some(
+        (folderId) => cachedBeforeFetch.folderPages[folderId] === undefined,
+      );
+    const fetchPinned = async () => {
+      const sessions: SessionIndexListRow[] = [];
+      let offset = 0;
+      while (true) {
+        const response = await gw.request("session_index.list", {
+          ...agentScope,
+          ...projectScope,
+          isPinned: true,
+          isArchived: false,
+          limit: PINNED_FETCH_LIMIT,
+          offset,
+          orderBy: "updatedAt",
+          order: "desc",
+          micro: true,
+          includeTotal: false,
+          excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+          excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+          allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+        });
+        if (!response.ok || !response.payload) return response;
+        const page = (response.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [];
+        sessions.push(...page);
+        if (!loadAllPinned || page.length < PINNED_FETCH_LIMIT) {
+          return { ok: true, payload: { sessions } };
+        }
+        offset += page.length;
+      }
+    };
+    Promise.all([
+      // Folder-aware native query: foldered chats never consume the Recent
+      // page, and the aggregate is calculated without loading folder rows.
+      gw.request("sidebar.chats.list", {
+        ...agentScope,
+        ...projectScope,
+        folderId: null,
+        unreadOnly,
+        limit: SIDEBAR_PAGE,
+        includeFolderStats: true,
+        prefetchFolderIds: shouldPrefetchFolders
+          ? stableFolderPrefetchIds
+          : undefined,
+        excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+        excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+        allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+      }),
+      fetchPinned(),
+    ]).then(
+      ([recentRes, pinnedRes]) => {
+        if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
+        const recentPayload = recentRes.ok && recentRes.payload
+          ? recentRes.payload as SidebarChatPagePayload
+          : {};
+        const recentRows = recentPayload.sessions ?? [];
+        const pinnedRows = (pinnedRes.ok && pinnedRes.payload
+          ? ((pinnedRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
+          : []) as SessionIndexListRow[];
+        const visible = (rows: SessionIndexListRow[]) =>
+          rows.filter((r) => isSidebarSessionVisible(r.sessionKey, r.agentId));
+        const refreshedHead = visible(recentRows).map(rowToSidebarSession);
+        const nextPinned = visible(pinnedRows).map(rowToSidebarSession);
+        const membershipChanged = membershipChangedBeforeFetch;
+        fetchedMembershipRevisionRef.current = folderMembershipRevision;
+        const cachedScope = SIDEBAR_SCOPE_CACHE.get(scopeKey);
+        const previous = cachedScope?.sessions ?? sessionsRef.current;
+        const preserveTail =
+          !membershipChanged
+          && cachedScope !== undefined
+          && previous.length > SIDEBAR_PAGE;
+        const nextSessions = preserveTail
+          ? [
+              ...refreshedHead,
+              ...previous
+                .slice(SIDEBAR_PAGE)
+                .filter((row) => !refreshedHead.some((head) => head.key === row.key)),
+            ]
+          : refreshedHead;
+        const refreshedCursor = recentPayload.nextCursor ?? null;
+        const nextPageCursor = preserveTail ? nextCursorRef.current : refreshedCursor;
+        const nextHasMore = nextPageCursor !== null;
+        const nextFolderStats = recentPayload.folderStats ?? {};
+        const nextFolderPages = recentPayload.folderPages
+          ? Object.fromEntries(
+              Object.entries(recentPayload.folderPages).map(([folderId, page]) => [
+                folderId,
+                {
+                  sessions: (page.sessions ?? [])
+                    .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+                    .map(rowToSidebarSession),
+                  nextCursor: page.nextCursor ?? null,
+                },
+              ]),
+            )
+          : cachedScope?.folderPages ?? prefetchedFolderPagesRef.current;
+        const cache = {
+          sessions: nextSessions,
+          pinned: nextPinned,
+          hasMore: nextHasMore,
+          nextCursor: nextPageCursor,
+          folderStats: nextFolderStats,
+          folderPages: nextFolderPages,
+        };
+        SIDEBAR_SCOPE_CACHE.set(scopeKey, cache);
+        everLoadedRef.current = true;
+        setSessions(nextSessions);
+        setPinned(nextPinned);
+        setHasMore(nextHasMore);
+        setNextCursor(nextPageCursor);
+        setFolderStats(nextFolderStats);
+        setPrefetchedFolderPages(nextFolderPages);
+        setLoading(false);
+      },
+      () => {
+        if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
+        everLoadedRef.current = true;
+        setLoading(false);
+      },
+    ).finally(() => {
+      inFlightRef.current = false;
+      // Run the single queued trailing refresh, if one was coalesced.
+      // Use the latest callback rather than this request's closure: the agent
+      // scope may have changed while the request was in flight.
+      if (pendingRef.current) { pendingRef.current = false; latestDoFetchRef.current(); }
+    });
+  }, [
+    gw,
+    hasAgents,
+    loadAllPinned,
+    filterAgentId,
+    folderMembershipRevision,
+    projectId,
+    unreadOnly,
+    scopeKey,
+    scopeReady,
+    stableFolderPrefetchIds,
+  ]);
+  latestDoFetchRef.current = doFetch;
+
+  const loadMore = useCallback(() => {
+    const cursor = nextCursorRef.current;
+    if (
+      !cursor
+      || loadMoreInFlightRef.current
+      || gw.status !== "connected"
+      || !scopeReady
+    ) {
+      return;
+    }
+    loadMoreInFlightRef.current = true;
+    setLoadingMore(true);
+    const requestScope = scopeKey;
+    const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
+    void gw.request("sidebar.chats.list", {
+      ...agentScope,
+      projectId,
+      folderId: null,
+      unreadOnly,
+      limit: SIDEBAR_PAGE,
+      cursor,
+      excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+      excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+      allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+    }).then((response) => {
+      if (activeScopeKeyRef.current !== requestScope) return;
+      if (!response.ok || !response.payload) throw new Error("folder page unavailable");
+      const payload = response.payload as SidebarChatPagePayload;
+      const added = (payload.sessions ?? [])
+        .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+        .map(rowToSidebarSession);
+      const current = sessionsRef.current;
+      const known = new Set(current.map((row) => row.key));
+      const nextSessions = [...current, ...added.filter((row) => !known.has(row.key))];
+      const nextPageCursor = payload.nextCursor ?? null;
+      const nextHasMore = nextPageCursor !== null;
+      sessionsRef.current = nextSessions;
+      nextCursorRef.current = nextPageCursor;
+      SIDEBAR_SCOPE_CACHE.set(requestScope, {
+        sessions: nextSessions,
+        pinned: pinnedRef.current,
+        hasMore: nextHasMore,
+        nextCursor: nextPageCursor,
+        folderStats: folderStatsRef.current,
+        folderPages: prefetchedFolderPages,
+      });
+      setSessions(nextSessions);
+      setNextCursor(nextPageCursor);
+      setHasMore(nextHasMore);
+    }).finally(() => {
+      loadMoreInFlightRef.current = false;
+      if (activeScopeKeyRef.current === requestScope) setLoadingMore(false);
+    });
+  }, [
+    filterAgentId,
+    gw,
+    prefetchedFolderPages,
+    projectId,
+    scopeKey,
+    scopeReady,
+    unreadOnly,
+  ]);
+
+  // Opening a row is visibly read in the same interaction. The existing
+  // surface-presence attach persists it server-side; this only avoids waiting
+  // for the lightweight read event to return through the shared event stream.
+  const markReadLocal = useCallback((sessionKey: string) => {
+    setSessions((rows) => markSidebarRowsRead(rows, sessionKey, unreadOnly));
+    setPinned((rows) => markSidebarRowsRead(rows, sessionKey, false));
+    const updateCache = (cacheKey: string, remove: boolean) => {
+      const cached = SIDEBAR_SCOPE_CACHE.get(cacheKey);
+      if (!cached) return;
+      SIDEBAR_SCOPE_CACHE.set(cacheKey, {
+        ...cached,
+        sessions: markSidebarRowsRead(cached.sessions, sessionKey, remove),
+        pinned: markSidebarRowsRead(cached.pinned, sessionKey, false),
+        folderPages: markSidebarFolderSeedsRead(
+          cached.folderPages,
+          sessionKey,
+          remove,
+        ),
+      });
+    };
+    updateCache(scopeKey, unreadOnly);
+    if (allScopeKey !== scopeKey) updateCache(allScopeKey, false);
+  }, [allScopeKey, scopeKey, unreadOnly]);
+
+  const removeLocal = useCallback((sessionKeys: Iterable<string>) => {
+    const removed = new Set(sessionKeys);
+    if (removed.size === 0) return;
+    const removeRows = (rows: SidebarSession[]) =>
+      rows.filter((row) => !removed.has(row.key));
+    setSessions((rows) => removeRows(rows));
+    setPinned((rows) => removeRows(rows));
+    for (const cacheKey of [scopeKey, allScopeKey]) {
+      const cached = SIDEBAR_SCOPE_CACHE.get(cacheKey);
+      if (!cached) continue;
+      SIDEBAR_SCOPE_CACHE.set(cacheKey, {
+        ...cached,
+        sessions: removeRows(cached.sessions),
+        pinned: removeRows(cached.pinned),
+        folderPages: removeSidebarFolderSeedRows(cached.folderPages, removed),
+      });
+    }
+  }, [allScopeKey, scopeKey]);
+
+  // Initial fetch + refetch on gateway reconnect
+  useEffect(() => {
+    doFetch();
+    const unsub = gw.onStatus((status) => {
+      if (status === "connected") doFetch();
+    });
+    return unsub;
+  }, [gw, doFetch]);
+
+  // Light polling so new chats appear without manual refresh
+  useEffect(() => {
+    const timer = setInterval(doFetch, SIDEBAR_POLL_INTERVAL);
+    return () => clearInterval(timer);
+  }, [doFetch]);
+
+  // Refetch immediately when session_index changes (pin/unpin, title rename, etc.)
+  useOrchestrationEvents(useCallback((event) => {
+    if (event.type === "session_index.updated" || event.type === "session_index.read") doFetch();
+  }, [doFetch]));
+
+  // Engram deliberately bypasses generic plugin hooks and their index events.
+  // Its terminal gateway lifecycle event follows the native catalogue write.
+  useEffect(
+    () => gw.on("sessions.changed", (event) => {
+      if (isEngramTerminalSessionChange(event)) doFetch();
+    }),
+    [gw, doFetch],
+  );
+
+  // initialLoading: nothing has EVER loaded this mount and no cache seeded any
+  // rows -- the only case where the whole list area (incl. the agent switcher)
+  // may render blank. A scope switch mid-session must NOT trip this.
+  const initialLoading = loading && !everLoadedRef.current && sessions.length === 0 && pinned.length === 0;
+  return {
+    sessions,
+    pinned,
+    loading,
+    loadingMore,
+    initialLoading,
+    hasMore,
+    folderStats,
+    prefetchedFolderPages,
+    loadMore,
+    markReadLocal,
+    removeLocal,
+    refetch: doFetch,
+  };
+}

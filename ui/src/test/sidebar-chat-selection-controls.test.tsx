@@ -18,7 +18,7 @@ vi.mock("@/components/ProjectPicker", () => ({
   ),
 }));
 
-vi.mock("@/components/sidebar/FolderPicker", () => ({
+vi.mock("@/components/sidebar/recent-chats/FolderPicker", () => ({
   FolderPicker: ({
     onChange,
     trigger,
@@ -35,7 +35,7 @@ vi.mock("@/components/sidebar/FolderPicker", () => ({
   ),
 }));
 
-import { SidebarChatSelectionControls } from "@/components/sidebar/SidebarChatSelectionControls";
+import { SidebarChatSelectionControls } from "@/components/sidebar/recent-chats/SidebarChatSelectionControls";
 
 describe("SidebarChatSelectionControls", () => {
   it("offers the bounded bulk actions without a select-all control", () => {

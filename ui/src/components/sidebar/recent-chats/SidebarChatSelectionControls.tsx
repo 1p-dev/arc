@@ -1,6 +1,6 @@
 import { Archive, Folder, FolderInput, Loader2, Trash2, X } from "lucide-react";
 
-import { FolderPicker } from "@/components/sidebar/FolderPicker";
+import { FolderPicker } from "@/components/sidebar/recent-chats/FolderPicker";
 import { ProjectPicker, type ProjectPickerItem } from "@/components/ProjectPicker";
 import type { ChatFolder } from "@/hooks/useChatFolders";
 import {

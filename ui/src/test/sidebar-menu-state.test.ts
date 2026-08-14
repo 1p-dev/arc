@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   sidebarMenuStateForPath,
   sidebarNavItemsForPresentation,
-} from "@/components/Sidebar";
+} from "@/components/sidebar/nav-items";
 
 describe("sidebar presentation navigation", () => {
   it("keeps New chat and Dashboard on desktop but omits them from the drawer", () => {
