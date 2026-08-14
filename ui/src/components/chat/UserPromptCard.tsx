@@ -138,7 +138,13 @@ interface PromptField {
 export interface UserPromptArgs {
   title?: string;
   description?: string;
-  fields: PromptField[];
+  /**
+   * Unvalidated model output off a persisted tool call, NOT a trusted
+   * `PromptField[]` -- run it through `normalizePromptFields` before use. Typing
+   * it as an array is what let a `{ item: ... }` payload reach a `for...of` and
+   * black out the chat (#372).
+   */
+  fields?: unknown;
   skippable?: boolean;
   submitLabel?: string;
 }
@@ -580,6 +586,45 @@ const submittedPrompts = new Set<string>();
 
 type AnswerState = Record<string, unknown>;
 
+const PROMPT_FIELD_TYPES: ReadonlySet<string> = new Set<PromptField["type"]>([
+  "text",
+  "choice",
+  "multi-choice",
+  "confirm",
+  "secret",
+  "key-value",
+]);
+
+/**
+ * Keep only entries that are actually renderable fields.
+ *
+ * The args come straight off a persisted tool call, so they are model output,
+ * not a validated payload -- a `?? []` guard is not enough. Providers have been
+ * seen serialising the array XML-style (`fields: { item: {...} }`, arrays
+ * wrapped in a single `item` key) and as a raw JSON string. Both are truthy, so
+ * they used to slip through and blow up in `getInitialAnswers`, which iterates
+ * `fields` inside a `useState` initialiser. That throws during render, and with
+ * no boundary around the message cards React unmounted the entire chat surface:
+ * the transcript was intact but the chat area went black on every open, for good
+ * (issue #372).
+ *
+ * Anything that is not an array of field-shaped objects is dropped here so the
+ * card can show an inline notice instead of taking the chat down with it.
+ */
+function normalizePromptFields(raw: unknown): PromptField[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((field): field is PromptField => {
+    if (!field || typeof field !== "object" || Array.isArray(field)) return false;
+    const candidate = field as Partial<PromptField>;
+    return (
+      typeof candidate.id === "string" &&
+      candidate.id.length > 0 &&
+      typeof candidate.type === "string" &&
+      PROMPT_FIELD_TYPES.has(candidate.type)
+    );
+  });
+}
+
 function getInitialAnswers(fields: PromptField[]): AnswerState {
   const answers: AnswerState = {};
   for (const f of fields) {
@@ -715,7 +760,11 @@ export function UserPromptCard({
   agentId,
   projectId,
 }: UserPromptCardProps) {
-  const fields = useMemo(() => args.fields ?? [], [args.fields]);
+  const fields = useMemo(() => normalizePromptFields(args.fields), [args.fields]);
+  // The agent asked for a form but sent nothing renderable. The tool itself
+  // already rejected the call (`no_fields`), so there is no answer to give --
+  // say so instead of rendering an empty form.
+  const schemaUnusable = fields.length === 0;
   const skippable = args.skippable !== false;
   const promptId = result?.promptId ?? "";
   // Stable per-prompt key for the module-level submitted/secret maps. The
@@ -1130,6 +1179,22 @@ export function UserPromptCard({
             </div>
           );
         })}
+      </div>
+    );
+  }
+
+  // Malformed schema on a prompt that never settled: nothing to render and
+  // nothing to answer. Say so inline so the rest of the transcript still reads
+  // normally. Checked after `submitted` so an already-failed prompt stays hidden
+  // rather than resurfacing as a notice.
+  if (schemaUnusable) {
+    return (
+      <div
+        role="status"
+        className="my-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground"
+      >
+        This question could not be displayed because the agent sent it in an unreadable format. Ask
+        the agent to repeat it.
       </div>
     );
   }

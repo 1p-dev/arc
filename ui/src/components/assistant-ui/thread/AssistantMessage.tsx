@@ -11,6 +11,7 @@ import {
 import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TodoCard } from "@/components/chat/TodoCard";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -291,6 +292,99 @@ export const AssistantMessage = memo(function AssistantMessage() {
   }
   if (!hasAnyContent && !isRunning && !showArtifactIndicator) return null;
 
+  // Builds the element for one segment. Kept as a plain helper so each segment
+  // can be wrapped in its own ErrorBoundary below -- this only CREATES elements,
+  // so a faulty card throws inside its own render, where the boundary sees it.
+  const renderSegment = (seg: (typeof visibleSegments)[number]) => {
+    if (seg.kind === "text") {
+      return <SmartText text={seg.text} />;
+    }
+    if (seg.kind === "activity") {
+      const anyRunning = seg.parts.some((p) => p.isRunning);
+      // Teammate replies that came back inside sessions_send tool
+      // results exist ONLY in that JSON -- surface each as a
+      // team-chat message under the pills so the operator sees the
+      // reply even when the agent never quotes it (e.g. the relay
+      // turn died in a gateway restart).
+      const teammateReplies = seg.parts.flatMap((p) => {
+        if (p.type !== "tool-call") return [];
+        const parsed = extractTeammateReplyFromToolResult(p.toolName, p.result);
+        return parsed ? [parsed] : [];
+      });
+      return (
+        <Fragment>
+          <ActivityGroup
+            parts={seg.parts}
+            isActive={anyRunning}
+            model={msgModel}
+            usage={msgUsage}
+          />
+          {teammateReplies.map((r, j) => (
+            <TeamChatMessageCard
+              key={`${seg.key}-reply-${j}`}
+              embedded
+              sourceSessionKey={r.sessionKey}
+              text={r.reply}
+            />
+          ))}
+        </Fragment>
+      );
+    }
+    if (seg.kind === "user-prompt") {
+      return (
+        <UserPromptCardWrapper
+          args={seg.args}
+          toolCallId={seg.toolCallId}
+          result={seg.result}
+          isRunning={seg.isRunning}
+          agentId={agentName}
+        />
+      );
+    }
+    if (seg.kind === "todo") {
+      return (
+        <TodoCard
+          result={seg.result}
+          isRunning={seg.isRunning}
+          onConfirmedEmpty={() => setConfirmedEmptyTodoCallKey(seg.renderKey)}
+        />
+      );
+    }
+    if (seg.kind === "media") {
+      const fileParts = extractFileParts(seg.parts);
+      const imageParts = extractImageParts(seg.parts);
+      const audioUrls = extractAudioParts(seg.parts);
+      return (
+        <div className="my-2 space-y-2">
+          {fileParts.map((part, index) => (
+            <UserFilePart
+              key={`file-${seg.key}-${index}-${part.filename ?? "attachment"}`}
+              data={part.data}
+              filename={part.filename}
+              mimeType={part.mimeType}
+              workspaceId={part.workspaceId}
+              path={part.path}
+            />
+          ))}
+          {imageParts.map((part, index) => (
+            <UserImagePart
+              key={`image-${seg.key}-${index}-${part.filename ?? "image"}`}
+              image={part.image}
+              filename={part.filename}
+              mimeType={part.mimeType}
+              workspaceId={part.workspaceId}
+              path={part.path}
+            />
+          ))}
+          {audioUrls.map((url, index) => (
+            <AudioMessagePart key={`audio-${seg.key}-${index}`} url={url} />
+          ))}
+        </div>
+      );
+    }
+    return null;
+  };
+
   return (
     <div className="flex items-start gap-3">
       {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
@@ -329,97 +423,27 @@ export const AssistantMessage = memo(function AssistantMessage() {
           </button>
         </div>
         <div className="text-foreground pb-3 text-base">
-          {visibleSegments.map((seg) => {
-            if (seg.kind === "text") {
-              return <SmartText key={seg.key} text={seg.text} />;
-            }
-            if (seg.kind === "activity") {
-              const anyRunning = seg.parts.some((p) => p.isRunning);
-              // Teammate replies that came back inside sessions_send tool
-              // results exist ONLY in that JSON -- surface each as a
-              // team-chat message under the pills so the operator sees the
-              // reply even when the agent never quotes it (e.g. the relay
-              // turn died in a gateway restart).
-              const teammateReplies = seg.parts.flatMap((p) => {
-                if (p.type !== "tool-call") return [];
-                const parsed = extractTeammateReplyFromToolResult(p.toolName, p.result);
-                return parsed ? [parsed] : [];
-              });
-              return (
-                <Fragment key={seg.key}>
-                  <ActivityGroup
-                    parts={seg.parts}
-                    isActive={anyRunning}
-                    model={msgModel}
-                    usage={msgUsage}
-                  />
-                  {teammateReplies.map((r, j) => (
-                    <TeamChatMessageCard
-                      key={`${seg.key}-reply-${j}`}
-                      embedded
-                      sourceSessionKey={r.sessionKey}
-                      text={r.reply}
-                    />
-                  ))}
-                </Fragment>
-              );
-            }
-            if (seg.kind === "user-prompt") {
-              return (
-                <UserPromptCardWrapper
-                  key={seg.key}
-                  args={seg.args}
-                  toolCallId={seg.toolCallId}
-                  result={seg.result}
-                  isRunning={seg.isRunning}
-                  agentId={agentName}
-                />
-              );
-            }
-            if (seg.kind === "todo") {
-              return (
-                <TodoCard
-                  key={seg.key}
-                  result={seg.result}
-                  isRunning={seg.isRunning}
-                  onConfirmedEmpty={() => setConfirmedEmptyTodoCallKey(seg.renderKey)}
-                />
-              );
-            }
-            if (seg.kind === "media") {
-              const fileParts = extractFileParts(seg.parts);
-              const imageParts = extractImageParts(seg.parts);
-              const audioUrls = extractAudioParts(seg.parts);
-              return (
-                <div key={seg.key} className="my-2 space-y-2">
-                  {fileParts.map((part, index) => (
-                    <UserFilePart
-                      key={`file-${seg.key}-${index}-${part.filename ?? "attachment"}`}
-                      data={part.data}
-                      filename={part.filename}
-                      mimeType={part.mimeType}
-                      workspaceId={part.workspaceId}
-                      path={part.path}
-                    />
-                  ))}
-                  {imageParts.map((part, index) => (
-                    <UserImagePart
-                      key={`image-${seg.key}-${index}-${part.filename ?? "image"}`}
-                      image={part.image}
-                      filename={part.filename}
-                      mimeType={part.mimeType}
-                      workspaceId={part.workspaceId}
-                      path={part.path}
-                    />
-                  ))}
-                  {audioUrls.map((url, index) => (
-                    <AudioMessagePart key={`audio-${seg.key}-${index}`} url={url} />
-                  ))}
+          {visibleSegments.map((seg) => (
+            // One malformed card must not take the chat down with it. Card args
+            // are unvalidated model output off a persisted tool call, so a render
+            // fault is always possible; without a boundary here React unmounts
+            // the whole tree and the chat area goes black on every open, with the
+            // transcript perfectly intact (#372).
+            <ErrorBoundary
+              key={seg.key}
+              label={`chat-segment:${seg.kind}`}
+              fallback={
+                <div
+                  role="status"
+                  className="my-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground"
+                >
+                  This part of the message could not be displayed.
                 </div>
-              );
-            }
-            return null;
-          })}
+              }
+            >
+              {renderSegment(seg)}
+            </ErrorBoundary>
+          ))}
           {showArtifactIndicator && (
             <div className="mt-2">
               <ArtifactStreamingIndicator />
