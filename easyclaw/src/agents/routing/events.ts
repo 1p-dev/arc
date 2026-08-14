@@ -23,6 +23,14 @@ export type RouteEvent =
       where: string;
       reason: "not_in_catalog" | "model_not_found";
     }
+  /**
+   * Every model in a chain was flagged unavailable, so the compiler kept them
+   * rather than resolving to nothing. The flags are a cache of past dispatch
+   * failures and have been wrong before, so a chain that would otherwise be
+   * empty fails open onto them. Never silent: an operator seeing repeated
+   * dispatch failures on these models has a real quarantine, not a stale flag.
+   */
+  | { type: "route.quarantine_fail_open"; models: string[]; where: string }
   | {
       type: "route.capability_warning";
       model: string;

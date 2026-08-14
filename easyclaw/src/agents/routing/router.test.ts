@@ -6,6 +6,7 @@ import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveSubagentSpawnModelSelection } from "../model-selection.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { type RouteEvent, setRouteEventSink } from "./events.js";
 import {
   buildMigratedRoutingTable,
   hasLegacyModelConfig,
@@ -752,21 +753,27 @@ describe("routing store", () => {
     expect(purgeStaleUnavailable("new-signature")).toBe(0);
   });
 
-  it("a flagged fallback shrinks the default chain AND is reported as dropped (mai incident)", () => {
+  it("demotes a flagged fallback to last resort instead of losing it (mai incident)", () => {
     freshStore();
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
 
     const healthy = resolveRoute({ cfg: {}, context: {} });
     expect(healthy.fallbacks).toEqual([GPT]);
     expect(healthy.dropped).toBeUndefined();
+    expect(healthy.restoredQuarantined).toBeUndefined();
 
-    // Dispatch feedback flags the only fallback (e.g. model_not_found).
+    // Dispatch feedback flags the only fallback (e.g. model_not_found). The
+    // incident this test is named for was the chain then collapsing to a
+    // SINGLE entry, so a routine cooldown on Sonnet became a total failure.
+    // The flag still demotes GPT below every healthy model, but it no longer
+    // removes the only thing left to try when Sonnet fails.
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(route.source).toBe("default");
     expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
-    expect(route.fallbacks).toEqual([]);
+    expect(route.fallbacks).toEqual([GPT]);
     expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable" }]);
+    expect(route.restoredQuarantined).toEqual([GPT]);
   });
 
   it("marks a dropped configured primary separately from a dropped fallback", () => {
@@ -851,6 +858,189 @@ describe("routing store", () => {
       { ref: GPT, reason: "flagged_unavailable", wasPrimary: true },
       { ref: HAIKU, reason: "flagged_unavailable" },
     ]);
+  });
+});
+
+/**
+ * Quarantine is a CACHE of past dispatch failures, not operator policy, so a
+ * flagged model is demoted to the back of the chain rather than deleted from
+ * it (`appendLastResortQuarantined`). These cover the split that makes that
+ * safe: only `model_not_found` comes back, and only where it can dispatch.
+ * Background: agency-agent#346, and the 2026-07-29 false-quarantine fix.
+ */
+describe("quarantine last-resort demotion", () => {
+  it("prefers healthy models and appends the flagged one behind them", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [GPT, SONNET, HAIKU] } });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg: {}, context: {} });
+    // The flagged model loses the primary slot to a healthy model...
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    // ...and lands strictly after every healthy model, never between them.
+    expect(route.fallbacks).toEqual([HAIKU, GPT]);
+    expect(route.restoredQuarantined).toEqual([GPT]);
+  });
+
+  it("never resurrects an operator ignore", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET, GPT] } });
+    setModelIgnored(GPT, true);
+
+    const route = resolveRoute({ cfg: {}, context: {} });
+    // An operator ignore is deliberate intent, so it stays a hard block --
+    // this is the one case where "quarantined" really does mean unavailable.
+    expect(route.fallbacks).toEqual([]);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable" }]);
+    expect(route.restoredQuarantined).toBeUndefined();
+  });
+
+  it("restores only the automatic flag when both kinds are in one chain", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET, GPT, HAIKU] } });
+    setModelIgnored(GPT, true);
+    flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.fallbacks).toEqual([HAIKU]);
+    expect(route.restoredQuarantined).toEqual([HAIKU]);
+  });
+
+  it("never resurrects a model the catalogue does not know", () => {
+    freshStore();
+    const BOGUS = "anthropic/claude-does-not-exist";
+    _routerInternals.primedCatalogForTests = {
+      known: new Set([SONNET]),
+      capabilities: new Map(),
+      contextWindows: new Map(),
+      firstModelByProvider: new Map([["anthropic", "claude-sonnet-4-6"]]),
+      signature: "test",
+    };
+    try {
+      writeRoutingTable({ default: { models: [SONNET, BOGUS] } });
+      const route = resolveRoute({ cfg: {}, context: {} });
+      // not_in_catalog is undispatchable, so a retry buys nothing.
+      expect(readUnavailableModels()).toEqual([{ modelKey: BOGUS, reason: "not_in_catalog" }]);
+      expect(route.fallbacks).toEqual([]);
+      expect(route.restoredQuarantined).toBeUndefined();
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
+
+  it("keeps a collapsed per-chat pin usable after the healthy chain (agency-agent#346)", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET] } });
+    setSessionRoute("agent:main:pinned", { models: [GPT] });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:pinned" } });
+    // The pin still yields to a healthy model, which is right when the flag is
+    // correct -- but the user's pinned model is now tried rather than dropped,
+    // so a stale flag cannot end the run with nothing left.
+    expect(route.source).toBe("default");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.fallbacks).toEqual([GPT]);
+    expect(route.restoredQuarantined).toEqual([GPT]);
+  });
+
+  it("appends a model dropped by two tiers only once", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET, GPT] } });
+    setSessionRoute("agent:main:pinned", { models: [GPT] });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:pinned" } });
+    // GPT is reported dropped by both the collapsed pin and the default chain.
+    expect(route.dropped?.filter((entry) => entry.ref === GPT)).toHaveLength(2);
+    expect(route.fallbacks).toEqual([GPT]);
+    expect(route.restoredQuarantined).toEqual([GPT]);
+  });
+
+  it("keeps several flagged models in their configured order", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET, GPT, HAIKU] } });
+    flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.fallbacks).toEqual([GPT, HAIKU]);
+    expect(route.restoredQuarantined).toEqual([GPT, HAIKU]);
+  });
+
+  it("does not retry a flagged model whose provider is not connected", () => {
+    freshStore();
+    connectProvider("anthropic");
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+    } as unknown as OpenClawConfig;
+    writeRoutingTable({ default: { models: [SONNET, GPT] } });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg, context: {} });
+    // Connectivity is a hard fact, not a cached guess -- an unconnected
+    // provider cannot answer, so appending it would only add a failed attempt.
+    expect(route.fallbacks).toEqual([]);
+    expect(route.restoredQuarantined).toBeUndefined();
+  });
+
+  it("leaves a clean route untouched", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET, GPT] } });
+
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.fallbacks).toEqual([GPT]);
+    expect(route.dropped).toBeUndefined();
+    expect(route.restoredQuarantined).toBeUndefined();
+  });
+
+  it("stops retrying once the flag ages out, without changing the chain", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET, GPT] } });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "sig" });
+    expect(resolveRoute({ cfg: {}, context: {} }).restoredQuarantined).toEqual([GPT]);
+
+    // A catalogue change purges the flag; GPT is an ordinary fallback again.
+    purgeStaleUnavailable("new-signature");
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.fallbacks).toEqual([GPT]);
+    expect(route.dropped).toBeUndefined();
+    expect(route.restoredQuarantined).toBeUndefined();
+  });
+
+  it("announces the fail-open rather than doing it silently", () => {
+    freshStore();
+    const events: RouteEvent[] = [];
+    setRouteEventSink((event) => events.push(event));
+    try {
+      writeRoutingTable({ default: { models: [SONNET, GPT] } });
+      flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+      resolveRoute({ cfg: {}, context: {} });
+    } finally {
+      setRouteEventSink(null);
+    }
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "route.quarantine_fail_open", models: [GPT] }),
+    );
+  });
+
+  it("announces the fail-open once, not on every message", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET, GPT] } });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const events: RouteEvent[] = [];
+    setRouteEventSink((event) => events.push(event));
+    try {
+      // Resolution runs per message; a chat sitting on a quarantined model
+      // must not narrate itself every turn.
+      for (let i = 0; i < 5; i++) {
+        expect(resolveRoute({ cfg: {}, context: {} }).restoredQuarantined).toEqual([GPT]);
+      }
+    } finally {
+      setRouteEventSink(null);
+    }
+    expect(events.filter((e) => e.type === "route.quarantine_fail_open")).toHaveLength(1);
   });
 });
 

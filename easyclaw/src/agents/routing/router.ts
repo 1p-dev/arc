@@ -33,6 +33,7 @@ import {
   getSessionRoute,
   maintainRoutingStore,
   purgeStaleUnavailable,
+  readRetryableUnavailableModelKeys,
   readRoutingTable,
   readUnavailableModelKeys,
   resetRoutingStoreFailure,
@@ -104,6 +105,12 @@ export type ResolvedRoute = {
   voiceSpecific?: boolean;
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];
+  /**
+   * Quarantined models appended to the END of `fallbacks` as a last resort
+   * (absent when none). Present so an operator can tell a run that fell back
+   * onto a flagged model from a clean one. See `appendLastResortQuarantined`.
+   */
+  restoredQuarantined?: string[];
 };
 
 type CompiledChain = {
@@ -137,6 +144,8 @@ type CompiledRoutes = {
   providerOrder?: string[];
   aliasIndex: ModelAliasIndex;
   unavailable: Set<string>;
+  /** Of `unavailable`, the rows worth one more try -- see `appendLastResortQuarantined`. */
+  retryableUnavailable: Set<string>;
 };
 
 // ── Catalogue prime (async refresh, sync reads) ─────────────────────────────
@@ -287,11 +296,14 @@ export function markRouteModelUnavailable(provider: string, model: string): void
 
 let compiledCache: CompiledRoutes | null = null;
 const announcedProblems = new Set<string>();
+/** Dedupe for the per-message quarantine fail-open notice; see its emit site. */
+const announcedQuarantineFailOpen = new Set<string>();
 
 export function flushRouterCaches(): void {
   compiledCache = null;
   primedCatalog = null;
   announcedProblems.clear();
+  announcedQuarantineFailOpen.clear();
   resetRoutingStoreFailure();
 }
 
@@ -470,6 +482,7 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
     defaultChain: null,
     aliasIndex,
     unavailable,
+    retryableUnavailable: readRetryableUnavailableModelKeys(),
   };
 
   for (const [id, list] of Object.entries(table.lists ?? {})) {
@@ -854,6 +867,108 @@ function toResolved(params: {
  * usable routing data the platform default chain answers (fail-open).
  */
 export function resolveRoute(params: {
+  cfg: OpenClawConfig | undefined;
+  context: RoutingContext;
+}): ResolvedRoute {
+  const cfg = params.cfg ?? {};
+  const compiled = compileRoutes(cfg);
+  const route = resolveRouteTier(params);
+  return appendLastResortQuarantined({
+    route,
+    retryable: compiled.retryableUnavailable,
+    cacheKey: compiled.cacheKey,
+    cfg,
+  });
+}
+
+/**
+ * Give an automatically quarantined model one more chance, at the BACK.
+ *
+ * The precedence tiers drop a flagged model and fall through, so a chain that
+ * loses every entry lands on a lower tier's healthy models -- which is the
+ * right outcome when the flag is correct, and must not change. But it leaves a
+ * run whose healthy models all fail with nothing else to try, and that is how
+ * a stale flag becomes "No working model is configured": the flag is a cache
+ * of one past dispatch (`model_not_found`), it clears itself on a TTL sweep or
+ * catalogue change, and it has been wrong before -- until 2026-07-29 it matched
+ * on model id alone and benched healthy flagships on other providers.
+ *
+ * So the dropped-but-retryable models are appended after the healthy chain.
+ * Healthy models are still preferred and tried first, so the correct-flag case
+ * behaves exactly as before; when they are exhausted the flagged model is
+ * attempted rather than the run dying, and if it really is gone that attempt
+ * simply re-writes the flag. This also widens the chain that the 2026-07-02
+ * incident found collapsed to a single entry.
+ *
+ * Only `model_not_found` rows qualify (`readRetryableUnavailableModelKeys`):
+ * `operator_ignored` is deliberate intent and stays a hard block, and a model
+ * the catalogue does not know cannot be dispatched at all.
+ */
+function appendLastResortQuarantined(params: {
+  route: ResolvedRoute;
+  retryable: ReadonlySet<string>;
+  cacheKey: string;
+  cfg: OpenClawConfig;
+}): ResolvedRoute {
+  const route = params.route;
+  if (params.retryable.size === 0 || !route.dropped?.length) {
+    return route;
+  }
+  const inChain = new Set([
+    modelKey(route.primary.provider, route.primary.model),
+    ...route.fallbacks,
+  ]);
+  const candidates: string[] = [];
+  for (const entry of route.dropped) {
+    if (entry.reason !== "flagged_unavailable" || !params.retryable.has(entry.ref)) {
+      continue;
+    }
+    if (inChain.has(entry.ref)) {
+      continue;
+    }
+    inChain.add(entry.ref);
+    candidates.push(entry.ref);
+  }
+  if (candidates.length === 0) {
+    return route;
+  }
+  // Reached only when there is something to restore, so the providers read
+  // stays off the per-message path. Provider connectivity is a hard fact
+  // rather than a cached guess: retrying a model whose provider is not
+  // connected cannot succeed. An empty set means "no connection data", which
+  // restrictToConnectedProviders also treats as "do not filter".
+  const connected = new Set(connectedProviderIds(params.cfg));
+  const restored =
+    connected.size === 0
+      ? candidates
+      : candidates.filter((key) => connected.has(key.slice(0, key.indexOf("/"))));
+  if (restored.length === 0) {
+    return route;
+  }
+  // Resolution runs on EVERY message, so this must not narrate itself once a
+  // turn. Dedupe on the compiled cache key, which changes whenever the routing
+  // table, the catalogue or the flags themselves move -- exactly when an
+  // operator wants to hear about it again.
+  const announceKey = `${params.cacheKey}|${restored.join(",")}`;
+  if (!announcedQuarantineFailOpen.has(announceKey)) {
+    announcedQuarantineFailOpen.add(announceKey);
+    if (announcedQuarantineFailOpen.size > 512) {
+      announcedQuarantineFailOpen.clear();
+    }
+    emitRouteEvent({
+      type: "route.quarantine_fail_open",
+      models: restored,
+      where: `route:${route.source}`,
+    });
+  }
+  return {
+    ...route,
+    fallbacks: [...route.fallbacks, ...restored],
+    restoredQuarantined: restored,
+  };
+}
+
+function resolveRouteTier(params: {
   cfg: OpenClawConfig | undefined;
   context: RoutingContext;
 }): ResolvedRoute {

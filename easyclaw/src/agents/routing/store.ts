@@ -398,7 +398,10 @@ export function pruneRoutingReferences(params: {
       (pred) =>
         pred.provider === params.referenceKind &&
         (Array.isArray(pred.value) ? pred.value : [pred.value]).some(
-          (v) => String(v ?? "").trim().toLowerCase() === target,
+          (v) =>
+            String(v ?? "")
+              .trim()
+              .toLowerCase() === target,
         ),
     );
     if (references) {
@@ -680,6 +683,29 @@ export function setModelIgnored(modelKey: string, ignored: boolean): boolean {
     .run(modelKey, Date.now());
   bump(s);
   return true;
+}
+
+/**
+ * The subset of flags that are an automatic guess about a model that DOES
+ * exist in the catalogue: `model_not_found` records what one provider said on
+ * one dispatch. Those rows are a cache, they expire on their own, and they
+ * have been wrong before (until 2026-07-29 the match was on model id alone and
+ * benched healthy flagships), so the router is willing to try them again as a
+ * last resort rather than let a stale row deny the run a model.
+ *
+ * Deliberately excludes the other two reasons. `operator_ignored` is intent,
+ * not a guess, and must stay a hard block. `not_in_catalog` models cannot be
+ * dispatched at all, so retrying one buys nothing.
+ */
+export function readRetryableUnavailableModelKeys(): Set<string> {
+  const s = open();
+  if (!s) {
+    return new Set();
+  }
+  const rows = s.db
+    .prepare(`SELECT model_key FROM routing_unavailable WHERE reason = 'model_not_found'`)
+    .all() as Array<{ model_key: string }>;
+  return new Set(rows.map((r) => r.model_key));
 }
 
 export function readUnavailableModelKeys(): Set<string> {
