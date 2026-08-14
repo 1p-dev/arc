@@ -42,7 +42,11 @@ import {
   warn,
 } from "openclaw/plugin-sdk/runtime-env";
 import { createSubsystemLogger } from "openclaw/plugin-sdk/runtime-env";
-import { createNonExitingRuntime, type RuntimeEnv } from "openclaw/plugin-sdk/runtime-env";
+import {
+  createNonExitingRuntime,
+  registerUnhandledRejectionHandler,
+  type RuntimeEnv,
+} from "openclaw/plugin-sdk/runtime-env";
 import { summarizeStringEntries } from "openclaw/plugin-sdk/text-runtime";
 import { resolveDiscordAccount } from "../accounts.js";
 import { getDiscordGatewayEmitter } from "../monitor.gateway.js";
@@ -109,28 +113,27 @@ let discordProviderSessionRuntimePromise: Promise<DiscordProviderSessionRuntimeM
 
 // Carbon's gateway WS occasionally hits a transient Cloudflare 520 during the upgrade
 // handshake on reconnect. The error is emitted on the underlying ws ClientRequest before
-// Carbon attaches its listener, so it escapes as an uncaughtException and kills the
-// process. Swallow that one specific shape; let everything else crash normally.
+// Carbon attaches its listener. Register the exact shape with the gateway's central
+// process-error policy so every near miss still reaches scoped quarantine or fatal handling.
 let carbonWsCrashGuardInstalled = false;
 function installCarbonWsCrashGuard(): void {
   if (carbonWsCrashGuardInstalled) {
     return;
   }
-  carbonWsCrashGuardInstalled = true;
-  process.on("uncaughtException", (err) => {
+  registerUnhandledRejectionHandler((reason) => {
     if (
-      err instanceof Error &&
-      err.message.startsWith("Unexpected server response:") &&
-      typeof err.stack === "string" &&
-      err.stack.includes("@buape/carbon") &&
-      err.stack.includes("ws/lib/websocket.js")
+      !(reason instanceof Error) ||
+      reason.message !== "Unexpected server response: 520" ||
+      typeof reason.stack !== "string" ||
+      !reason.stack.includes("@buape/carbon") ||
+      !reason.stack.includes("ws/lib/websocket.js")
     ) {
-      warn(`discord: swallowed transient carbon WS upgrade error: ${err.message}`);
-      return;
+      return false;
     }
-    console.error(err);
-    process.exit(1);
+    warn(`discord: swallowed transient carbon WS upgrade error: ${reason.message}`);
+    return true;
   });
+  carbonWsCrashGuardInstalled = true;
 }
 
 async function loadDiscordVoiceRuntime(): Promise<DiscordVoiceRuntimeModule> {

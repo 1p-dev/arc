@@ -382,6 +382,57 @@ describe("monitorDiscordProvider", () => {
     expect(String(lifecycleArgs.pendingGatewayErrors?.[0])).toContain("4014");
   });
 
+  it("registers only the exact Carbon 520 error without adding a process listener", async () => {
+    const runtimeEnv = await import("openclaw/plugin-sdk/runtime-env");
+    const registerHandler = vi
+      .spyOn(runtimeEnv, "registerUnhandledRejectionHandler")
+      .mockImplementation(() => () => {});
+    const listenerCountBefore = process.listenerCount("uncaughtException");
+    const { monitorDiscordProvider } = await import("./provider.js");
+
+    try {
+      await monitorDiscordProvider({
+        config: baseConfig(),
+        runtime: baseRuntime(),
+      });
+      await monitorDiscordProvider({
+        config: baseConfig(),
+        runtime: baseRuntime(),
+      });
+
+      expect(process.listenerCount("uncaughtException")).toBe(listenerCountBefore);
+      expect(registerHandler).toHaveBeenCalledTimes(1);
+
+      const handler = registerHandler.mock.calls[0]?.[0];
+      expect(handler).toBeTypeOf("function");
+      if (!handler) {
+        throw new Error("Carbon WS error handler was not registered");
+      }
+
+      const carbonStack =
+        "Error: Unexpected server response: 520\n" +
+        "    at @buape/carbon/gateway\n" +
+        "    at ws/lib/websocket.js:1:1";
+      const exact = new Error("Unexpected server response: 520");
+      exact.stack = carbonStack;
+      expect(handler(exact)).toBe(true);
+
+      const otherStatus = new Error("Unexpected server response: 521");
+      otherStatus.stack = carbonStack;
+      expect(handler(otherStatus)).toBe(false);
+
+      const nonCarbon = new Error("Unexpected server response: 520");
+      nonCarbon.stack = carbonStack.replace("@buape/carbon", "another-client");
+      expect(handler(nonCarbon)).toBe(false);
+
+      const nonWebSocket = new Error("Unexpected server response: 520");
+      nonWebSocket.stack = carbonStack.replace("ws/lib/websocket.js", "ws/lib/receiver.js");
+      expect(handler(nonWebSocket)).toBe(false);
+    } finally {
+      registerHandler.mockRestore();
+    }
+  });
+
   it("passes default eventQueue.listenerTimeout of 120s to Carbon Client", async () => {
     const { monitorDiscordProvider } = await import("./provider.js");
 
