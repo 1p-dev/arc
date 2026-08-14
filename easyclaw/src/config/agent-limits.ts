@@ -5,8 +5,14 @@ export const DEFAULT_SUBAGENT_MAX_CONCURRENT = 8;
 // Default nesting depth for spawned subagents. At this depth a subagent becomes
 // a leaf (cannot spawn further) -- the loop-guard that bounds spawn recursion.
 // Raised from 1 to 3 so spawned helpers can themselves spawn a bounded tree (the
-// "spawning is for all agents" decision); recursion still terminates at depth 3.
-export const DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH = 3;
+// "spawning is for all agents" decision), then to 8 for deeper orchestration.
+// Recursion still terminates, and DEFAULT_SUBAGENT_MAX_CONCURRENT remains the
+// throttle on how much of any tree runs at once.
+export const DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH = 8;
+
+// Maximum active children one requester session may hold at a time. Bounds
+// fan-out per agent; the global subagent lane still caps concurrent execution.
+export const DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT = 15;
 
 export function resolveAgentMaxConcurrent(cfg?: OpenClawConfig): number {
   const raw = cfg?.agents?.defaults?.maxConcurrent;

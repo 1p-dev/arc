@@ -1223,7 +1223,7 @@
         "security"
       ],
       "label": "Compaction Trigger Tokens",
-      "help": "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive a model-relative threshold from the effective window, reserve, mandatory prompt, retained-history target, and checkpoint reduction floor. Use an explicit value only for an earlier viable trigger; Easy raises values that would compact too little history and lowers values later than the derived default.",
+      "help": "Optional projected-input token threshold for Easy-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Easy raises values that would compact too little history and clamps values beyond the physical window.",
       "hasChildren": false
     },
     {
@@ -50414,8 +50414,8 @@
         "auth",
         "security"
       ],
-      "label": "Kimi Search API Key",
-      "help": "Moonshot/Kimi API key (fallback: KIMI_API_KEY or MOONSHOT_API_KEY env var).",
+      "label": "Kimi API search key",
+      "help": "Pay-as-you-go Kimi API key (fallback: MOONSHOT_API_KEY env var). Kimi Code keys are not compatible.",
       "hasChildren": false
     },
     {

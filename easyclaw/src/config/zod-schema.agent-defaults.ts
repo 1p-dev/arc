@@ -167,10 +167,10 @@ export const AgentDefaultsSchema = z
           .number()
           .int()
           .min(1)
-          .max(5)
+          .max(16)
           .optional()
           .describe(
-            "Maximum nesting depth for sub-agent spawning. 1 = no nesting (default), 2 = sub-agents can spawn sub-sub-agents.",
+            "Maximum nesting depth for sub-agent spawning (default: 8). 1 = no nesting, 2 = sub-agents can spawn sub-sub-agents.",
           ),
         maxChildrenPerAgent: z
           .number()
@@ -179,7 +179,7 @@ export const AgentDefaultsSchema = z
           .max(20)
           .optional()
           .describe(
-            "Maximum number of active children a single agent session can spawn (default: 5).",
+            "Maximum number of active children a single agent session can spawn (default: 15).",
           ),
         archiveAfterMinutes: z.number().int().min(0).optional(),
         model: AgentModelSchema.optional(),

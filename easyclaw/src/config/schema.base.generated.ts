@@ -2976,14 +2976,14 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   },
                   maxSpawnDepth: {
                     description:
-                      "Maximum nesting depth for sub-agent spawning. 1 = no nesting (default), 2 = sub-agents can spawn sub-sub-agents.",
+                      "Maximum nesting depth for sub-agent spawning (default: 8). 1 = no nesting, 2 = sub-agents can spawn sub-sub-agents.",
                     type: "integer",
                     minimum: 1,
-                    maximum: 5,
+                    maximum: 16,
                   },
                   maxChildrenPerAgent: {
                     description:
-                      "Maximum number of active children a single agent session can spawn (default: 5).",
+                      "Maximum number of active children a single agent session can spawn (default: 15).",
                     type: "integer",
                     minimum: 1,
                     maximum: 20,
@@ -15196,7 +15196,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.defaults.compaction.triggerTokens": {
       label: "Compaction Trigger Tokens",
-      help: "Optional projected-input token threshold for Easy-owned compaction. Leave unset to derive a model-relative threshold from the effective window, reserve, mandatory prompt, retained-history target, and checkpoint reduction floor. Use an explicit value only for an earlier viable trigger; Easy raises values that would compact too little history and lowers values later than the derived default.",
+      help: "Optional projected-input token threshold for Easy-owned compaction. Managed safeguard mode leaves it unset by default and waits for the provider output-allowance guard at the physical context boundary. Set a lower threshold only when earlier compaction is worth the added latency; Easy raises values that would compact too little history and clamps values beyond the physical window.",
       tags: ["security", "auth"],
     },
     "agents.defaults.compaction.checkpointOutputAllowanceTokens": {
