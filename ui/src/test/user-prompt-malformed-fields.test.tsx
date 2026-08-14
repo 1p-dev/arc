@@ -63,6 +63,7 @@ describe("user prompt malformed fields", () => {
         args={{ fields: { item: { type: "choice", name: "c" } } } as { fields?: unknown }}
         toolCallId="settled-malformed"
         result={{ promptId: "p1", status: "error" }}
+        isRunning={false}
         onSubmit={vi.fn()}
       />,
     );
