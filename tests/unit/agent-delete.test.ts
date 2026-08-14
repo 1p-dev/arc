@@ -170,6 +170,53 @@ describe("agent_delete confirm lock", () => {
     expect(res.steps.find((s: any) => s.step === "registration_prune")?.ok).toBe(true);
   });
 
+  it("unregisters Memory Spaces owned by or living inside the deleted agent's workspace", async () => {
+    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { registerMemorySystem, getMemorySystem } = await import(
+      "../../plugin/src/memory-systems.js"
+    );
+    writeAgentFile("scratch-mem");
+    const ws = path.join(stateDir, "ws", "scratch-mem");
+    const owned = path.join(ws, "fold");
+    const outside = path.join(stateDir, "ws", "keeper", "fold");
+    for (const root of [owned, outside]) {
+      fs.mkdirSync(path.join(root, "system"), { recursive: true });
+      for (const file of ["README.md", "READ.md", "WRITE.md"]) {
+        fs.writeFileSync(path.join(root, file), `# ${file}\n`);
+      }
+      fs.writeFileSync(
+        path.join(root, "system", "access.json"),
+        JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: true } } }),
+      );
+    }
+    registerMemorySystem({
+      slug: "scratch-mem-engram",
+      workspace_path: ws,
+      system_root: owned,
+      is_legacy_engram: true,
+    });
+    registerMemorySystem({
+      slug: "keeper-engram",
+      workspace_path: path.join(stateDir, "ws", "keeper"),
+      system_root: outside,
+      is_legacy_engram: true,
+    });
+
+    const res = parse(
+      await createAgentDeleteTool().execute("t", {
+        agentId: "scratch-mem",
+        confirm: "scratch-mem",
+      }),
+    );
+
+    expect(res.deleted).toBe(true);
+    // The registration inside the deleted workspace goes, so no Engram scan is
+    // left resolving a root that teardown removed. A Space elsewhere is intact.
+    expect(getMemorySystem("scratch-mem-engram")).toBeNull();
+    expect(getMemorySystem("keeper-engram")).toBeTruthy();
+    expect(res.steps.find((s: any) => s.step === "memory_space_registrations")?.ok).toBe(true);
+  });
+
   it("refuses main, core agents, and the default agent even with confirm", async () => {
     const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
     const tool = createAgentDeleteTool();

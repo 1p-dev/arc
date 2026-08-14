@@ -834,12 +834,21 @@ export class EngramCoordinator {
       try {
         current = await adapter.resolveTargetBinding(active.slug);
       } catch (error) {
-        const episode = await this.failSuspicious(
-          active,
-          `Engram target binding could not be verified during supervision: ${asError(error)}`,
-          "failed",
-        );
-        return episode.applied;
+        // Route through the shared preflight handler rather than stringifying
+        // the error into a reason. A target whose root has permanently gone
+        // raises a classified MemorySpacePermanentFaultError here exactly as it
+        // does during the pending-work scan, and stringifying it dropped the
+        // classification, so a per-space fault counted against the global
+        // circuit (the escalation issue #342 fixed for the scan path).
+        // Either outcome ends this scan: the queue changed underneath us, and
+        // the next scan is a second away.
+        await this.handlePreflightFailure({
+          slug: active.slug,
+          error,
+          context: "Engram target binding could not be verified during supervision",
+          trigger: active,
+        });
+        return true;
       }
       if (!sameTargetBinding(active.targetBinding, current)) {
         const episode = await this.failSuspicious(

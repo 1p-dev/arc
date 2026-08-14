@@ -160,6 +160,30 @@ export async function teardownAgentRegistration(params: {
 
   // 6) Plugin DB records.
   try {
+    // Memory Space registrations first, while the workspace rows that locate
+    // them are still here. A row left pointing at a workspace that teardown is
+    // about to remove becomes an unresolvable root, and an unresolvable root
+    // faults its Space on every Engram scan (issue #342). Ownership covers
+    // agent-primary Spaces; containment covers shared Spaces registered inside
+    // the agent's workspace, which carry no owner and would otherwise survive.
+    const { listMemorySystems, deleteMemorySystem } = await import("./memory-systems.js");
+    const orphaned = listMemorySystems().filter((row) => {
+      if (row.owner_agent_id === agentId) return true;
+      if (!agentWorkspace) return false;
+      const relative = nodePath.relative(agentWorkspace, row.system_root);
+      return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
+    });
+    for (const row of orphaned) deleteMemorySystem(row.slug);
+    record(
+      "memory_space_registrations",
+      true,
+      orphaned.length ? `unregistered ${orphaned.map((row) => row.slug).join(", ")}` : "none",
+    );
+  } catch (err) {
+    record("memory_space_registrations", false, String(err));
+  }
+
+  try {
     const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
     for (const ws of wsRows) {
       db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);

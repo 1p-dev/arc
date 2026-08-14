@@ -2834,6 +2834,52 @@ describe("Engram coordinator safety loop", () => {
     expect(notifyOperator).not.toHaveBeenCalled();
   });
 
+  it("isolates a permanent target fault raised during supervision", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legal-memory", "travel-memory"]);
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn().mockResolvedValue(undefined);
+    const adapter = createAdapter(() => ({
+      hasWork: true,
+      inboxFiles: 1,
+      pendingKeys: ["inbox:item.md"],
+      hasZoneWork: false,
+    }));
+    adapter.resolveTargetBinding = vi.fn(() => {
+      throw Object.assign(new Error(LOCAL_PERMANENT_FAILURE.reason), {
+        engramFailure: LOCAL_PERMANENT_FAILURE,
+      });
+    });
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    startStoredRun({ coordinator, db, slug: "legal-memory" });
+    const internal = coordinator as unknown as {
+      failChangedActiveTarget(runtime: EngramRuntimeAdapter): Promise<boolean>;
+    };
+
+    await expect(internal.failChangedActiveTarget(adapter)).resolves.toBe(true);
+    await flushMicrotasks();
+
+    // The broken Space is disabled with its classification intact, and the
+    // global circuit is untouched so every other Space keeps running.
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      sleepEnabled: false,
+      faultScope: "memory_space",
+      faultPermanence: "permanent",
+      faultCode: LOCAL_PERMANENT_FAILURE.code,
+    });
+    expect(getEngramMemorySettings("travel-memory", db)?.sleepEnabled).toBe(true);
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 0,
+      cooldownUntil: null,
+      circuitDisabledAt: null,
+    });
+  });
+
   it("treats an unclassified manual pending-scan failure as global", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory", "travel-memory"]);
