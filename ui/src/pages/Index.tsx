@@ -1228,25 +1228,35 @@ export default function Dashboard() {
       sessionKeyFromPath !== startedSessionKey &&
       activeSession?.key !== sessionKeyFromPath);
 
-  // Release the text-chat freeze if the URL navigates to a different session
-  // than the one we just started (e.g. clicking a different chat in the
-  // sidebar). The new session needs a clean remount.
-  useEffect(() => {
-    if (!startedSessionKey) return;
-    if (sessionKeyFromPath && sessionKeyFromPath !== startedSessionKey) {
-      setStartedSessionKey(null);
-      setFrozenRuntimeKey(null);
-    }
-  }, [sessionKeyFromPath, startedSessionKey]);
+  // Release the text-chat freeze at RENDER time when the URL names a different
+  // session than the one we just started (e.g. clicking a different chat in
+  // the sidebar). The new session needs a clean remount IN THE SAME COMMIT as
+  // the route change: an effect-based release lands one commit late, so CAW
+  // spends a frame holding the old frozen key while every prop already says
+  // the new session -- an in-place session swap inside the old runtime, then a
+  // second remount. With the revisit seed cache painting instantly, that
+  // intermediate frame is visible as the old chat flashing back before the
+  // destination appears. (See the derived-state idiom in ui/AGENTS.md.)
+  if (
+    startedSessionKey &&
+    sessionKeyFromPath &&
+    sessionKeyFromPath !== startedSessionKey
+  ) {
+    setStartedSessionKey(null);
+    setFrozenRuntimeKey(null);
+  }
 
   // Any caller of resetChat() bumps chatNonce. The Sidebar's "New chat" button
   // and the topbar logo both go through resetChat() without touching the
   // Index-local freeze, so without this the runtimeKey would stay pinned to
-  // the prior session's frozen value and CAW would not remount.
-  useEffect(() => {
+  // the prior session's frozen value and CAW would not remount. Render-time
+  // for the same single-commit reason as the release above.
+  const [freezeReleaseNonce, setFreezeReleaseNonce] = useState(chatNonce);
+  if (freezeReleaseNonce !== chatNonce) {
+    setFreezeReleaseNonce(chatNonce);
     setStartedSessionKey(null);
     setFrozenRuntimeKey(null);
-  }, [chatNonce]);
+  }
   const [persistedSessionKind, setPersistedSessionKind] = useState<string | null>(null);
 
   useEffect(() => {
