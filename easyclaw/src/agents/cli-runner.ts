@@ -6,6 +6,7 @@ import { shouldLogVerbose } from "../globals.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
+import { grantPrincipalReadAccess } from "../infra/principal-read-grant.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { resolveSessionAgentIds } from "./agent-scope.js";
@@ -378,6 +379,15 @@ export async function runCliAgent(params: {
             throw new Error(
               `CLI backend execution requires OS identity separation (${runtime.identityReason})`,
             );
+          }
+          if (runtime.mode === "isolated" && preparedBackend.mcpConfigDir) {
+            // The merged mcp.json lives in a 0700 gateway-owned managed temp
+            // dir; the backend runs as the runtime principal and cannot read
+            // it without an explicit grant.
+            await grantPrincipalReadAccess({
+              directory: preparedBackend.mcpConfigDir,
+              username: runtime.principal.username,
+            });
           }
           const argv =
             runtime.mode === "isolated" ? runtime.transportArgv : [backend.command, ...args];

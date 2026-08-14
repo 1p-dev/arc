@@ -13,6 +13,11 @@ import {
 type PreparedCliBundleMcpConfig = {
   backend: CliBackendConfig;
   cleanup?: () => Promise<void>;
+  /** Managed temp dir holding the merged mcp.json, when one was written. The
+   * caller must grant the runtime principal read access before an isolated
+   * spawn: the dir is 0700 gateway-owned and the backend runs as its own OS
+   * user. */
+  mcpConfigDir?: string;
 };
 
 async function readExternalMcpConfig(configPath: string): Promise<BundleMcpConfig> {
@@ -113,6 +118,7 @@ export async function prepareCliBundleMcpConfig(params: {
         mcpConfigPath,
       ),
     },
+    mcpConfigDir: tempDir,
     cleanup: async () => {
       await fs.rm(tempDir, { recursive: true, force: true });
     },
