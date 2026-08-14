@@ -179,7 +179,7 @@ describe("ActiveAgents", () => {
 
     const allProjects = screen.getByRole("switch", { name: "All projects" });
     const refresh = screen.getByRole("button", { name: "Refresh" });
-    const pageHeading = screen.getByRole("heading", { name: "Active agents" });
+    const pageHeading = screen.getByRole("heading", { name: "Active Agents" });
     const projectFilter = screen.getByRole("combobox", { name: "Filter by project" });
 
     expect(allProjects.compareDocumentPosition(pageHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -224,7 +224,7 @@ describe("ActiveAgents", () => {
     state.projectsEnabled = false;
     renderPage("/manage/active-agents/by-project/project-two");
 
-    const pageHeading = screen.getByRole("heading", { name: "Active agents" });
+    const pageHeading = screen.getByRole("heading", { name: "Active Agents" });
     const projectFilter = screen.getByRole("combobox", { name: "Filter by project" });
     expect(pageHeading.compareDocumentPosition(projectFilter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();

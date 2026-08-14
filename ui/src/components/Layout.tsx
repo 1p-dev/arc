@@ -101,7 +101,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/flows/providers": { title: "Flows", subtitle: "Flow management" },
   "/admin/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
   "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
-  "/manage/active-agents/by-project": { title: "Active agents", subtitle: "Live conversations by project" },
+  "/manage/active-agents/by-project": { title: "Active Agents", subtitle: "Live conversations by project" },
   "/admin/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
   "/admin/endpoints": { title: "LLM Endpoints", subtitle: "OpenAI-compatible raw model streams, not Easy agents or sandboxed sessions" },
   "/admin/channels": { title: "Communications", subtitle: "Connected platforms and accounts" },

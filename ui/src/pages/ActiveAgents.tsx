@@ -49,7 +49,7 @@ const ACTIVE_AGENTS_ROUTE = "/manage/active-agents/by-project";
 
 const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
   id: "active-agents",
-  title: "Active agents",
+  title: "Active Agents",
   coverage: {
     level: "partial",
     notes:
@@ -61,7 +61,7 @@ const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
     "Use All projects or the project, agent and sort selectors to change the URL-backed live scope. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams.",
   skills: ["ui-active-agents"],
   panel: {
-    title: "Active agents",
+    title: "Active Agents",
     placeholder: "Ask about the agents working now…",
   },
 });
@@ -386,7 +386,7 @@ export default function ActiveAgents() {
           </div>
           <PageHeader
             icon={Bot}
-            title="Active agents"
+            title="Active Agents"
             description={pageDescription}
           />
         </div>

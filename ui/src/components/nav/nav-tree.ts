@@ -98,7 +98,7 @@ export const MAIN_NAV: NavNode[] = [
     icon: LayoutGrid,
     children: [
       { key: "agents", to: "/agents", label: "Agents", icon: MessageCircle },
-      { key: "active-agents", to: "/manage/active-agents/by-project", label: "Active agents", icon: Bot },
+      { key: "active-agents", to: "/manage/active-agents/by-project", label: "Active Agents", icon: Bot },
       { key: "project", to: PROJECT_ROUTE, label: "Project", icon: FolderOpen, gate: "projects" },
       { key: "memories", to: "/manage/memories", label: "Memories", icon: Brain },
       { key: "workspaces", to: "/workspaces", label: "Workspaces", icon: HardDrive },

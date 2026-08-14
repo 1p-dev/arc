@@ -31,7 +31,7 @@ The **agent scope switcher** by the chat list is a finer filter nested inside th
 The left navigation, grouped:
 
 - **Everyday** -- Dashboard, New chat, Agents, and **Automations** (which expands to Active, Flows, Jobs, and Scheduled).
-- **Manage** -- Project, Memories, Workspaces and Contacts. Its nested **System** section contains Active agents, Alerts, Webhooks, Communications, Vault, Skills, Usage, Resources, Engram, Messages, Devices and Backups. Active agents is the live cross-project monitor; it is separate from the recent-chat history below the navigation.
+- **Manage** -- Project, Memories, Workspaces and Contacts. Its nested **System** section contains Active Agents, Alerts, Webhooks, Communications, Vault, Skills, Usage, Resources, Engram, Messages, Devices and Backups. Active Agents is the live cross-project monitor; it is separate from the recent-chat history below the navigation.
 - **Advanced** -- Fold and LLM Endpoints are always available here. Fold opens the global health, indexed-content and token-usage overview at `/admin/fold`. System Logs and Voice join it when developer mode is enabled; Observe appears when the development build and the operator's Development toggle both allow it.
 
 Only one section opens at a time -- opening one collapses the rest.
