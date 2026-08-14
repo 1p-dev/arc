@@ -279,7 +279,7 @@ export function createToolsLoadTool(
         // recovery tools_load then no-ops on alreadyPresent -> permanent deadlock
         // (the live bug). Refuse the load up-front instead of lying with
         // status:ok. Mirrors the dispatch gate exactly (senderIsOwner !== true =>
-        // stripped). See planning/tool-loading-move-to-easyclaw.md.
+        // stripped). See planning/tools/tool-loading-move-to-easyclaw.md.
         const isOwner = registrationSenderIsOwner === true;
         let ownerOnlyBlocked: string[] = [];
         if (!isOwner) {

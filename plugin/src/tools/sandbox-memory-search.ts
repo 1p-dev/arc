@@ -6,7 +6,7 @@
  * CAP_SYS_ADMIN the k8s pods don't have, and the fs-bridge never whitelisted
  * the mounts anyway, so jailed agents could not reach their knowledge base at
  * all (live incident: easy-support-2, 2026-07-03; full analysis in
- * planning/sandbox-kb-pipeline-fix-prompt.md). Operator decision (2026-07-03):
+ * planning/sandbox-fixes/sandbox-kb-pipeline-fix-prompt.md). Operator decision (2026-07-03):
  * serve knowledge through HOST-SIDE tools instead of OS-level sharing. No
  * mounts, no ACL copies, no staleness (every read hits the live file), instant
  * revocation (drop the grant row / access flag).

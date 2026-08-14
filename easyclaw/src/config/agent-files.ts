@@ -13,7 +13,7 @@
 // entries (arrays merge wholesale), and one malformed entry fails the whole
 // strict-schema config, crash-looping the gateway. Per-agent files make
 // concurrent creates safe by construction and shrink the blast radius of a
-// bad entry to that one agent. See planning/agent-storage-redesign.md.
+// bad entry to that one agent. See planning/agent-storage/agent-storage-redesign.md.
 //
 // Gated by OPENCLAW_AGENT_FILES (opt-in: "1"/"true"/"yes"/"on"). When the
 // gate is off, or no files exist, every function here is a no-op and

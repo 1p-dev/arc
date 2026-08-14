@@ -591,7 +591,7 @@ const teamOrchestration = {
 
     // Dynamic surface viewers (web UI chat view, site-assist panel) report
     // attach/refresh/detach here; feeds the standing [Active surfaces: ...]
-    // prompt line. See src/surface-presence.ts + planning/surface-presence.md.
+    // prompt line. See src/surface-presence.ts + planning/chat-surface/surface-presence.md.
     installSurfaceRpcs(api);
 
     // Session-scoped interaction modes such as webchat speak-back.

@@ -652,7 +652,7 @@ async function startOwnedGatewayServer(
 
   // Split agents.list[] into per-agent files (idempotent, never modifies the
   // config -- the array stays as the rollback artifact). No-op unless
-  // OPENCLAW_AGENT_FILES is enabled. See planning/agent-storage-redesign.md.
+  // OPENCLAW_AGENT_FILES is enabled. See planning/agent-storage/agent-storage-redesign.md.
   try {
     await migrateAgentsListToFiles({
       config: configSnapshot.config,

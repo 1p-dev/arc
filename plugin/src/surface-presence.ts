@@ -10,7 +10,7 @@ import { extractGatewayChannelFromSessionKey } from "./session-key-channel.js";
  * (webchat, telegram, whatsapp, ...), viewed in the web UI, spoken over a
  * voice call, open beside the app in the site-assist panel. This module keeps
  * the LLM aware of the full set with two complementary parts
- * (planning/surface-presence.md):
+ * (planning/chat-surface/surface-presence.md):
  *
  * 1. A standing `[Active surfaces: ...]` line rendered into every prompt
  *    build (buildSurfaceContext). Regenerated each turn from the registry, so

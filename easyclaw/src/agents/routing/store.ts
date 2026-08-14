@@ -16,7 +16,7 @@ const log = createSubsystemLogger("model-router");
 
 /**
  * The routing store -- ALL Model Router data lives here as rows, none of it
- * in openclaw.json (operator decision; see planning/model-router.md): rules,
+ * in openclaw.json (operator decision; see planning/models/model-router.md): rules,
  * lists, the default chain, per-chat routes, scoped activations, and
  * unavailable-model flags. SQLite via node:sqlite (sync, fast point queries),
  * file `<state>/routing.db`, gateway process is the single writer.

@@ -14,7 +14,7 @@ import { sessionIndexMarkRead } from "../session-index.js";
 /**
  * `surface.presence` -- dynamic viewers report themselves on a session so the
  * standing `[Active surfaces: ...]` prompt line stays true
- * (planning/surface-presence.md).
+ * (planning/chat-surface/surface-presence.md).
  *
  * Callers: the web UI's chat view (surface `webchat`, registry-only) and the
  * site-assist panel (surface `site-assist`, entry-worthy); easy-rider later.

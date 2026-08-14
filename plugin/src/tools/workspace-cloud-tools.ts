@@ -8,7 +8,7 @@
 //
 // Credentials NEVER pass through agents: connect returns a browser consent
 // URL for the USER to open; the OAuth secret exchange stays in the
-// relay/gateway. See planning/agent-cloud-tools.md for the full design.
+// relay/gateway. See planning/cloud-drives/agent-cloud-tools.md for the full design.
 
 import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "../types.js";
 import { getDb } from "../db.js";

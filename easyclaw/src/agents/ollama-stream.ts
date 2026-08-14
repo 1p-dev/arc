@@ -465,7 +465,7 @@ function resolveOllamaModelHeaders(model: {
 
 /**
  * Resolve the Ollama `think` field from the catalogue effort spec. Which form
- * a model accepts is PER MODEL (verified in planning/effort-control-research.md):
+ * a model accepts is PER MODEL (verified in planning/models/effort-control-research.md):
  * boolean for the binary-thinking models, "high"/"max" strings for the
  * level-capable ones (DeepSeek V4's three modes, GLM 5.2), nothing at all for
  * non-reasoning and always-on models (kimi-k2.7-code errors on think:false).

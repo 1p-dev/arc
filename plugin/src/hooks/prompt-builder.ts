@@ -318,7 +318,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // attached to this session -- birth channel plus dynamic viewers (voice
     // call, web UI viewer, site-assist panel). It changes only on
     // attach/detach transitions, so the prompt prefix stays stable between
-    // them. See planning/surface-presence.md.
+    // them. See planning/chat-surface/surface-presence.md.
     const surfaceContext = buildSurfaceContext(sessionKey, isFirstTurn);
     const conversationModeContext = buildConversationModeContext(agentId, sessionKey);
 

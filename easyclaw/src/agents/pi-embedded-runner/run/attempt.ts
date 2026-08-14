@@ -2128,7 +2128,7 @@ export async function runEmbeddedAttempt(
         // owner-only strip (or a registration gap) into an invisible "Tool X not
         // found" loop the model couldn't escape. Capture + WARN so the divergence
         // is never silent again. (Phase 0; the move makes this impossible — see
-        // planning/tool-loading-move-to-easyclaw.md.)
+        // planning/tools/tool-loading-move-to-easyclaw.md.)
         const droppedFromAllow: string[] = [];
         for (const name of toolsFilter.allow) {
           if (seen.has(name) || denySet.has(name)) {
