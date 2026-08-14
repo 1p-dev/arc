@@ -171,11 +171,15 @@ interface ChatHistoryState {
   loading: boolean;
   messageCount: number;
   historyKey: string;
+  /** Mount painted from the revisit transcript cache: rows are the exact tail
+   *  rendered moments ago, so Thread reveals without the settle heuristic. */
+  seededFromRevisitCache: boolean;
 }
 const ChatHistoryContext = createContext<ChatHistoryState>({
   loading: false,
   messageCount: 0,
   historyKey: "",
+  seededFromRevisitCache: false,
 });
 export function useChatHistoryState() { return useContext(ChatHistoryContext); }
 export function useChatLoadingHistory() { return useChatHistoryState().loading; }
@@ -463,6 +467,7 @@ export function AgentRuntimeProvider({
     isCompacting,
     isLoadingHistory,
     initialHistoryReady,
+    seededFromRevisitCache,
     isQueuePaused,
     modelOverride,
     sessionThinkingLevel,
@@ -1303,7 +1308,8 @@ export function AgentRuntimeProvider({
     loading: isLoadingHistory,
     messageCount: messages.length,
     historyKey: effectiveKey,
-  }), [effectiveKey, isLoadingHistory, messages.length]);
+    seededFromRevisitCache,
+  }), [effectiveKey, isLoadingHistory, messages.length, seededFromRevisitCache]);
 
   return (
     <AudioRecordingProvider onSendAudio={handleSendAudio} onSendAudioChunk={handleSendAudioChunk}>

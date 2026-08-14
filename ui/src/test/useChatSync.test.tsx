@@ -4442,6 +4442,7 @@ describe("useChatSync", () => {
 
     // First visit: authoritative open completes, unmount stores the tail.
     const first = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
+    expect(first.result.current.seededFromRevisitCache).toBe(false);
     await waitFor(() => expect(first.result.current.initialHistoryReady).toBe(true));
     expect(first.result.current.messages).toHaveLength(3);
     first.unmount();
@@ -4458,9 +4459,11 @@ describe("useChatSync", () => {
     const second = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
 
     // Cached tail paints synchronously: no skeleton, three rows, not ready yet.
+    // The revisit provenance drives Thread's instant reveal.
     expect(second.result.current.isLoadingHistory).toBe(false);
     expect(second.result.current.messages).toHaveLength(3);
     expect(second.result.current.initialHistoryReady).toBe(false);
+    expect(second.result.current.seededFromRevisitCache).toBe(true);
 
     await act(async () => {
       openGate.resolve();

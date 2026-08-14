@@ -351,6 +351,11 @@ export interface UseChatSyncResult {
    *  has completed. Unlike `isLoadingHistory`, this is false for seeded
    *  sessions until the server baseline is confirmed. */
   initialHistoryReady: boolean;
+  /** True when this mount painted from the revisit transcript cache. Those
+   *  rows are the full-fidelity tail rendered moments ago, so the thread can
+   *  reveal without the settle heuristic. False for `initialMessages` seeds,
+   *  whose lossy rows churn when the authoritative page lands. */
+  seededFromRevisitCache: boolean;
   isQueuePaused: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
   modelOverride: string | null;
@@ -2486,10 +2491,21 @@ export function useChatSync(
   // continue-session flow), otherwise the short-lived transcript cache written
   // when this chat last closed (revisit flow). Either way the authoritative
   // open below still runs and replaces it -- the seed is only the first paint.
-  const [transcriptSeed] = useState<RawChatMessage[] | null>(() => {
-    if (options?.initialMessages?.length) return options.initialMessages;
-    return sessionKey ? readTranscriptSeed(gateway, sessionKey) : null;
+  // `fromCache` marks the revisit source, whose rows are exact enough for the
+  // thread's instant reveal.
+  const [transcriptSeedSource] = useState<{
+    messages: RawChatMessage[] | null;
+    fromCache: boolean;
+  }>(() => {
+    if (options?.initialMessages?.length) {
+      return { messages: options.initialMessages, fromCache: false };
+    }
+    const cached = sessionKey ? readTranscriptSeed(gateway, sessionKey) : null;
+    return { messages: cached, fromCache: cached !== null };
   });
+  const transcriptSeed = transcriptSeedSource.messages;
+  const seededFromRevisitCache =
+    transcriptSeedSource.fromCache && (transcriptSeed?.length ?? 0) > 0;
   // Canonical messages from server
   const [serverMessages, setServerMessages] = useState<RawChatMessage[]>(
     () => transcriptSeed ?? [],
@@ -6990,6 +7006,7 @@ export function useChatSync(
     isCompacting,
     isLoadingHistory,
     initialHistoryReady,
+    seededFromRevisitCache,
     isQueuePaused,
     modelOverride,
     sessionThinkingLevel,

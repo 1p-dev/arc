@@ -670,6 +670,7 @@ const Thread = ({
     loading: isLoadingHistory,
     messageCount: loadedHistoryMessageCount,
     historyKey,
+    seededFromRevisitCache,
   } = useChatHistoryState();
   const historyPending =
     !!historyLoading ||
@@ -1007,6 +1008,16 @@ const Thread = ({
   useEffect(() => {
     if (threadRevealed || messageCount === 0) return;
     if (suppressAutoScroll) { setThreadRevealed(true); return; }
+    // Revisit-cache seeds are the exact rows rendered moments ago, so there is
+    // no load churn to hide: pin the bottom once and reveal on the next frame
+    // instead of waiting out the stable-height heuristic (which the atomic
+    // open's arrival mid-settle can stretch to ~half a second).
+    if (seededFromRevisitCache) {
+      const el = viewportRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+      setThreadRevealed(true);
+      return;
+    }
     let raf = 0;
     let stableFrames = 0;
     let lastH = -1;
@@ -1025,7 +1036,7 @@ const Thread = ({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [messageCount, threadRevealed, suppressAutoScroll]);
+  }, [messageCount, threadRevealed, suppressAutoScroll, seededFromRevisitCache]);
 
   useLayoutEffect(() => {
     if (
