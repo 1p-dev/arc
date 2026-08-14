@@ -471,6 +471,14 @@ export function repairToolUseResultPairing(
           }
           pushToolResult(result);
         }
+      } else if (spanResultsById.size > 0) {
+        // Dropping the captured results must both count them (compaction
+        // reports dropped messages from this figure) and mark the transcript
+        // changed -- without `changed` the function returns the ORIGINAL
+        // messages and the orphans were never actually removed, which strict
+        // providers reject with "unexpected tool_use_id".
+        droppedOrphanCount += spanResultsById.size;
+        changed = true;
       }
       for (const rem of remainder) {
         out.push(rem);

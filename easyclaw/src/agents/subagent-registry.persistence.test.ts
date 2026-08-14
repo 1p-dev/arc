@@ -313,8 +313,14 @@ describe("subagent registry persistence", () => {
 
     await flushQueuedRegistryWork();
 
-    const store = await readSessionStore(storePath);
-    const persisted = store["agent:main:subagent:timing"];
+    // The registry persists through the sessions store API, which is
+    // SQLite-backed; the raw sessions.json this suite seeds is consumed by the
+    // migration on first product touch. Assert through the same API the
+    // product wrote through, not the leftover file.
+    const { getSessionEntry } = await import("../config/sessions/store.js");
+    const persisted = getSessionEntry(storePath, "agent:main:subagent:timing") as
+      | Record<string, number | string>
+      | undefined;
     expect(persisted?.endedAt).toBe(endedAt);
     expect(persisted?.runtimeMs).toBe(500);
     expect(persisted?.status).toBe("done");
