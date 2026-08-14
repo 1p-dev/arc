@@ -1,6 +1,6 @@
 ---
 name: audio-respond
-description: "Reply with inline audio in webchat using the `audio_say` tool. A successful call appears automatically as a compact player, so never construct or paste audio HTML yourself. Use when the operator asks you to 'say it / read this out / send an audio / voice this / pronounce / speak that' or when the answer is genuinely better heard than read (pronunciations, accent demos, short voice messages). Auto-detects whichever TTS provider has a credential configured; if none, load `voice-setup`, complete its provider and credential flow, then retry. NEVER use `oc_tts` for inline webchat audio; that tool is for live voice calls and silently produces nothing visible in chat."
+description: "Reply with inline audio in webchat using the `audio_say` tool. A successful call appears automatically as a compact player, so never construct or paste audio HTML yourself. Use when the operator asks you to 'say it / read this out / send an audio / voice this / pronounce / speak that' or when the answer is genuinely better heard than read (pronunciations, accent demos, short voice messages). Auto-detects whichever TTS provider has a credential configured; if none, load `voice-setup`, complete its provider and credential flow, then retry. NEVER use `oc_tts` for inline webchat audio; that tool attaches audio to a reply payload for messaging channels and produces nothing visible in webchat."
 metadata:
   openclaw:
     emoji: "🔊"
@@ -43,9 +43,9 @@ Speak-back mode. Do not call `skills_load` or `tools_load` for them.
 
 ## When NOT to use this
 
-- **Live voice calls** -- the operator started a real voice call. That's
-  `oc_tts` and the voice pipeline, not this. `audio_say` is for inline
-  chat bubbles only.
+- **Live voice calls** -- the operator started a real voice call. The voice
+  pipeline speaks your reply text itself, so you need no audio tool at all.
+  `audio_say` is for inline chat bubbles only.
 - **Long-form narration** -- if it's more than a few sentences, ask first.
   Inline audio is for short clips; long clips bloat the workspace and
   burn provider credits.
@@ -55,10 +55,15 @@ Speak-back mode. Do not call `skills_load` or `tools_load` for them.
 
 ## NEVER use `oc_tts` for inline chat
 
-`oc_tts` is wired into the live voice-call pipeline. In webchat it will
-return *"Generated audio reply"* and produce nothing the operator can
-hear or see. If you find yourself thinking *"the audio reply didn't
-show up"*, you reached for the wrong tool. Switch to `audio_say`.
+`oc_tts` attaches audio to a reply payload, which suits messaging channels
+that deliver voice notes -- Telegram, WhatsApp, Signal, Discord. Webchat
+does not render that attachment, so the tool returns *"Generated audio
+reply"* and produces nothing the operator can hear or see. If you find
+yourself thinking *"the audio reply didn't show up"*, you reached for the
+wrong tool. Switch to `audio_say`.
+
+It is not available on live voice calls, and does not need to be: that
+pipeline synthesises your reply text itself.
 
 ## Workflow
 
@@ -116,7 +121,7 @@ via `voice_setup list_voices` first, then pass the id to `audio_say`).
   six minutes on exactly this path before the agent stumbled onto the env
   var. `audio_say` is the one move.
 - **Don't** call `oc_tts` and trust its "Generated audio reply" message in
-  webchat. It is silently a no-op there.
+  webchat. Webchat does not render its attachment, so it is a no-op there.
 - **Don't** save the MP3 to `/tmp` or return only a file-card link. Let
   `audio_say` finish and let the web UI render its successful result.
 - **Don't** construct, predict, or paste audio HTML. A guessed path can be

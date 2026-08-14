@@ -69,7 +69,12 @@ function isOpenAIProvider(provider?: string) {
 }
 
 const TOOL_DENY_BY_MESSAGE_PROVIDER: Readonly<Record<string, readonly string[]>> = {
-  voice: ["tts"],
+  // The voice pipeline extracts spoken text only and synthesises it itself, so
+  // a TTS tool call on a live call produces audio nothing consumes. Worse, the
+  // tool tells the agent to reply silently afterwards, which leaves the caller
+  // hearing nothing. Registered name, not the canonical one -- the oc_ rename
+  // silently disabled this entry for months.
+  voice: ["oc_tts"],
 };
 const TOOL_DENY_FOR_XAI_PROVIDERS = new Set(["web_search"]);
 const TOOLS_LOAD_NAME = "tools_load";
