@@ -25,7 +25,7 @@ export const PI_CODING_AGENT_PATCH_PATH = "patches/@earendil-works__pi-coding-ag
 // them statically; without it npm fails closed at postinstall while pnpm fails
 // OPEN, silently installing the previous patch.
 export const PI_CODING_AGENT_PATCH_SHA256 =
-  "21871480f8d6637a19da63012711ef710aa77b8d5e81941f894d02728fec4237";
+  "d46358b7c6ebb6c2864198e326f12f8de1af1a3a1d1ec18c6acb780b55327805";
 export const PI_CODING_AGENT_PATCH_CONTRACT =
   "planning/coding-harness/pi-headless-runtime-patch.md";
 export const PI_CODING_AGENT_PATCH_CONTRACT_URL =
@@ -42,7 +42,7 @@ export const PI_CODING_AGENT_PATCH_TARGETS = [
   {
     relativePath: "package.json",
     pristineSha256: "031b6774e3c212780dce1ac1a4b78a186d385b7878dca1897b45bd557ac68492",
-    patchedSha256: "4518509fc5da326223506991ea38cd353a4b7b3427a76a1f057290c7589fb4ac",
+    patchedSha256: "405026bf90e9b2056a0da44c7787b09aacaf0cf6f46944c1eb7a837a89399da6",
   },
   {
     relativePath: "dist/index.js",
