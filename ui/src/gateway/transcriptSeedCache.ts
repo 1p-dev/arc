@@ -8,7 +8,7 @@ import type { RawChatMessage } from "@/lib/message-converter";
  * presence and read state are untouched).
  *
  * Deliberately tiny and short-lived -- operator decision 2026-08-14: at most
- * 3 sessions, gone after 120s. Long enough to make flick-back navigation feel
+ * 4 sessions, gone after 120s. Long enough to make flick-back navigation feel
  * instant, short enough that a stale seed is only ever briefly visible before
  * the open response reconciles it.
  *
@@ -20,7 +20,7 @@ import type { RawChatMessage } from "@/lib/message-converter";
  */
 
 export const TRANSCRIPT_SEED_TTL_MS = 120_000;
-export const TRANSCRIPT_SEED_MAX_ENTRIES = 3;
+export const TRANSCRIPT_SEED_MAX_ENTRIES = 4;
 
 type TranscriptSeedGateway = { httpBaseUrl: string };
 

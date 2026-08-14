@@ -43,10 +43,12 @@ describe("transcriptSeedCache", () => {
 
   it("keeps at most the cap, evicting the oldest store", () => {
     const gateway = fakeGateway();
-    const keys = ["agent:a:1", "agent:a:2", "agent:a:3", "agent:a:4"];
+    const keys = Array.from(
+      { length: TRANSCRIPT_SEED_MAX_ENTRIES + 1 },
+      (_, index) => `agent:a:${index + 1}`,
+    );
     for (const key of keys) storeTranscriptSeed(gateway, key, rows(key, 1));
-    expect(TRANSCRIPT_SEED_MAX_ENTRIES).toBe(3);
-    expect(readTranscriptSeed(gateway, "agent:a:1")).toBeNull();
+    expect(readTranscriptSeed(gateway, keys[0])).toBeNull();
     for (const key of keys.slice(1)) {
       expect(readTranscriptSeed(gateway, key)).not.toBeNull();
     }
@@ -54,16 +56,19 @@ describe("transcriptSeedCache", () => {
 
   it("re-storing refreshes a session's eviction slot", () => {
     const gateway = fakeGateway();
-    storeTranscriptSeed(gateway, "agent:a:1", rows("one", 1));
-    storeTranscriptSeed(gateway, "agent:a:2", rows("two", 1));
-    storeTranscriptSeed(gateway, "agent:a:3", rows("three", 1));
-    storeTranscriptSeed(gateway, "agent:a:1", rows("one-again", 1));
-    storeTranscriptSeed(gateway, "agent:a:4", rows("four", 1));
-    // 2 was the oldest untouched entry; the re-stored 1 survives.
-    expect(readTranscriptSeed(gateway, "agent:a:2")).toBeNull();
-    expect(readTranscriptSeed(gateway, "agent:a:1")).not.toBeNull();
-    expect(readTranscriptSeed(gateway, "agent:a:3")).not.toBeNull();
-    expect(readTranscriptSeed(gateway, "agent:a:4")).not.toBeNull();
+    // Fill the cache, re-store the oldest, then add one more: the second
+    // store becomes the oldest untouched entry and is the one evicted.
+    const keys = Array.from(
+      { length: TRANSCRIPT_SEED_MAX_ENTRIES },
+      (_, index) => `agent:a:${index + 1}`,
+    );
+    for (const key of keys) storeTranscriptSeed(gateway, key, rows(key, 1));
+    storeTranscriptSeed(gateway, keys[0], rows("again", 1));
+    storeTranscriptSeed(gateway, "agent:a:extra", rows("extra", 1));
+    expect(readTranscriptSeed(gateway, keys[1])).toBeNull();
+    for (const key of [keys[0], ...keys.slice(2), "agent:a:extra"]) {
+      expect(readTranscriptSeed(gateway, key)).not.toBeNull();
+    }
   });
 
   it("an empty tail deletes the previous entry instead of storing", () => {
