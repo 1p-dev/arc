@@ -6,6 +6,7 @@ import {
   setRuntimeConfigSnapshot,
   type OpenClawConfig,
 } from "../config/config.js";
+import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
 import { createFixtureSuite } from "../test-utils/fixture-suite.js";
 import { createTempHomeEnv, type TempHomeEnv } from "../test-utils/temp-home.js";
 import { writeSkill } from "./skills.e2e-test-helpers.js";
@@ -186,6 +187,12 @@ describe("buildWorkspaceSkillCommandSpecs", () => {
       ].join("\n"),
       "utf-8",
     );
+    // Earlier cases in this file resolve plugins while ~/.openclaw/extensions does
+    // not exist yet, and that empty result is held by two independent 60s caches
+    // (discovery candidates and the manifest registry). Writing a bundle straight
+    // to disk signals neither, so without this the fixture is invisible. The
+    // install/uninstall flows call the same helper, which clears both.
+    clearPluginManifestRegistryCache();
 
     const commands = buildWorkspaceSkillCommandSpecs(workspaceDir, {
       ...resolveTestSkillDirs(workspaceDir),
