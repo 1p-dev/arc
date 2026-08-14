@@ -294,7 +294,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
   const liveJobs = liveJobCards.length;
   const onlyLiveJob = liveJobCards.length === 1 ? liveJobCards[0] : null;
   const liveJobsHref = onlyLiveJob?.href ?? "/jobs/view/active";
-  const liveHref = liveCards.length === 1 ? liveCards[0].href : "/automations?tab=active";
+  const liveHref = liveCards.length === 1 ? liveCards[0].href : "/automations/active";
   const providerAttention = collectProviderAttentionItems(
     providerHealth.data,
     providerUsage.data,
@@ -317,7 +317,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
     ? attentionCards[0].href
     : onlyProviderCategory
       ? "/admin/providers"
-      : "/automations?tab=active";
+      : "/automations/active";
 
   const snapshot = resources.data?.snapshot ?? null;
   const resourceReady = Boolean(resources.data?.available && snapshot);
@@ -398,7 +398,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
               label: "Automations",
               value: automationAttentionCount ?? "–",
               detail: attentionCards.length === 1 ? attentionCards[0].title : undefined,
-              href: "/automations?tab=active",
+              href: "/automations/active",
               ariaLabel: "Open automations needing attention",
             },
             {

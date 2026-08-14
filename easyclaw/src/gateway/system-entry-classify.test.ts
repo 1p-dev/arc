@@ -110,7 +110,7 @@ describe("classifyRunErrorToSystemEntry", () => {
       provider: "anthropic",
       title: "Anthropic connection expired",
       message: "Reconnect Anthropic under Settings → Providers.",
-      action: { label: "Reconnect provider", path: "/settings/providers" as const },
+      action: { label: "Reconnect provider", path: "/admin/providers" as const },
       attempts: [
         {
           provider: "anthropic",

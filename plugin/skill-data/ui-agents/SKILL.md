@@ -1,6 +1,6 @@
 ---
 name: ui-agents
-description: "The Agents gallery (/agents) and the All agents tab (/agents/all): project-scoped and all-project views of the default and forged team, how the operator finds and organises agents by tag, how to build a new one, and the site-wide ALL-AGENTS.md instruction file. Building runs through Forge -- the create-agent skill is the build router and the forge skill drives the panel. Per-agent editing lives on the agent's own detail page (no dedicated assist panel there; chatting with an agent happens on the main chat surface)."
+description: "The Agents gallery (/agents) and the All agents page (/agents/all): project-scoped and all-project views of the default and forged team, how the operator finds and organises agents by tag, how to build a new one, and the site-wide ALL-AGENTS.md instruction file. Building runs through Forge -- the create-agent skill is the build router and the forge skill drives the panel. Per-agent editing lives on the agent's own detail page (no dedicated assist panel there; chatting with an agent happens on the main chat surface)."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -16,7 +16,7 @@ The gallery of the selected project's agents -- the default team and any the ope
 
 ## All agents (`/agents/all`)
 
-The second top-level tab beside the gallery. It edits `ALL-AGENTS.md`, the instruction file loaded into **every** agent's prompt on this site, ahead of the project's `PROJECT-AGENTS.md` and the agent's own `AGENTS.md`. Every agent prompt already carries the resolved path of all three files, so an agent can write the right one itself; use the narrowest scope that fits, and tell the operator before a shared-scope write that it costs recurring prompt tokens on every future turn in that scope. The `nano-saving-memory` skill carries the full scope rule.
+Reached from **All agents** in the gallery's page header, top right; that page links back the same way. (There is no longer a tab strip above the two.) It edits `ALL-AGENTS.md`, the instruction file loaded into **every** agent's prompt on this site, ahead of the project's `PROJECT-AGENTS.md` and the agent's own `AGENTS.md`. Every agent prompt already carries the resolved path of all three files, so an agent can write the right one itself; use the narrowest scope that fits, and tell the operator before a shared-scope write that it costs recurring prompt tokens on every future turn in that scope. The `nano-saving-memory` skill carries the full scope rule.
 
 ## What you can do here
 

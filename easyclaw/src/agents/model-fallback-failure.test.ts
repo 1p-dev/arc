@@ -18,7 +18,7 @@ describe("presentTerminalModelFailure", () => {
       reason: "auth",
       provider: "anthropic",
       title: "Claude credentials rejected",
-      action: { label: "Reconnect provider", path: "/settings/providers" },
+      action: { label: "Reconnect provider", path: "/admin/providers" },
     });
     expect(result.message).toContain("Reconnect this Claude account");
     expect(result.message).not.toContain("401");
@@ -28,17 +28,17 @@ describe("presentTerminalModelFailure", () => {
     {
       reason: "billing" as const,
       title: "Claude credits exhausted",
-      actionPath: "/settings/providers",
+      actionPath: "/admin/providers",
     },
     {
       reason: "rate_limit" as const,
       title: "Claude usage limit reached",
-      actionPath: "/settings/providers",
+      actionPath: "/admin/providers",
     },
     {
       reason: "model_not_found" as const,
       title: "No working model is configured",
-      actionPath: "/settings/models",
+      actionPath: "/admin/models",
     },
   ])("uses distinct $reason recovery copy", ({ reason, title, actionPath }) => {
     const result = presentTerminalModelFailure({
@@ -75,7 +75,7 @@ describe("presentTerminalModelFailure", () => {
       provider: "easy-dev-fake",
       title: "Conversation does not fit the configured models",
       message: "Compact the conversation, or choose a model with a larger context window.",
-      action: { label: "Choose a larger model", path: "/settings/models" },
+      action: { label: "Choose a larger model", path: "/admin/models" },
     });
     expect(result.message).not.toContain("not in this agent's model chain");
     expect(result.message).not.toContain("No working model");

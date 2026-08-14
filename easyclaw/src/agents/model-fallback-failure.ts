@@ -14,7 +14,7 @@ export type AvailableFallbackProvider = {
 
 export type TerminalModelFailureAction = {
   label: string;
-  path: "/settings/providers" | "/settings/models";
+  path: "/admin/providers" | "/admin/models";
 };
 
 export type TerminalModelFailurePresentation = {
@@ -166,7 +166,7 @@ export function presentTerminalModelFailure(params: {
           `Reconnect ${formatProviderList(providers)} under Settings → Providers.`,
         hint,
       ),
-      action: { label: "Reconnect provider", path: "/settings/providers" },
+      action: { label: "Reconnect provider", path: "/admin/providers" },
       attempts,
       availableProviders,
     };
@@ -182,7 +182,7 @@ export function presentTerminalModelFailure(params: {
           `Add credits for ${formatProviderList(providers)}, or switch to another connected provider.`,
         hint,
       ),
-      action: { label: "Review provider", path: "/settings/providers" },
+      action: { label: "Review provider", path: "/admin/providers" },
       attempts,
       availableProviders,
     };
@@ -197,7 +197,7 @@ export function presentTerminalModelFailure(params: {
         `Wait for ${formatProviderList(providers)} to reset, or switch to another connected provider.`,
         hint,
       ),
-      action: { label: "Review providers", path: "/settings/providers" },
+      action: { label: "Review providers", path: "/admin/providers" },
       attempts,
       availableProviders,
     };
@@ -212,7 +212,7 @@ export function presentTerminalModelFailure(params: {
         "The providers are temporarily unavailable. Try again shortly or switch models.",
         hint,
       ),
-      action: { label: "Review model routing", path: "/settings/models" },
+      action: { label: "Review model routing", path: "/admin/models" },
       attempts,
       availableProviders,
     };
@@ -224,7 +224,7 @@ export function presentTerminalModelFailure(params: {
       provider,
       title: "Conversation does not fit the configured models",
       message: "Compact the conversation, or choose a model with a larger context window.",
-      action: { label: "Choose a larger model", path: "/settings/models" },
+      action: { label: "Choose a larger model", path: "/admin/models" },
       attempts,
       availableProviders,
     };
@@ -238,7 +238,7 @@ export function presentTerminalModelFailure(params: {
       "Choose another model or update this agent's fallback chain under Settings → Models.",
       hint,
     ),
-    action: { label: "Review model routing", path: "/settings/models" },
+    action: { label: "Review model routing", path: "/admin/models" },
     attempts,
     availableProviders,
   };

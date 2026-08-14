@@ -399,7 +399,7 @@ describe("Site Assist skill scope", () => {
       {
         prompt: [
           "Help with routing",
-          '<!-- site-context: {"path":"/settings/models","surface":"settings-models"} -->',
+          '<!-- site-context: {"path":"/admin/models","surface":"Admin \u203a Agent Models"} -->',
           "<!-- clientId:first-panel-send -->",
         ].join("\n"),
         messages: [],
@@ -419,7 +419,7 @@ describe("Site Assist skill scope", () => {
         messages: [
           {
             role: "user",
-            content: 'Earlier panel turn\n<!-- site-context: {"path":"/settings/models"} -->',
+            content: 'Earlier panel turn\n<!-- site-context: {"path":"/admin/models"} -->',
           },
         ],
       },

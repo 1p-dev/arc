@@ -2,7 +2,7 @@
 
 import type { HTMLAttributes, ReactNode } from "react";
 import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -60,7 +60,12 @@ function Wrapper({ children }: { children: ReactNode }) {
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location-search">{location.search}</output>;
+  return (
+    <>
+      <output data-testid="location-search">{location.search}</output>
+      <output data-testid="location-path">{location.pathname}</output>
+    </>
+  );
 }
 
 beforeEach(() => {
@@ -177,10 +182,15 @@ describe("Automations project scope", () => {
   });
 
   it("renders the Active page header and preserves scope while changing tabs", async () => {
+    // Real routes: the views are paths now, so mounting the page bare would
+    // leave useParams empty and quietly assert nothing about the tab.
     render(
-      <MemoryRouter initialEntries={["/automations?tab=failed&scope=all"]}>
+      <MemoryRouter initialEntries={["/automations/failed?scope=all"]}>
         <Wrapper>
-          <AutomationsHub />
+          <Routes>
+            <Route path="/automations" element={<AutomationsHub />} />
+            <Route path="/automations/:view" element={<AutomationsHub />} />
+          </Routes>
           <LocationProbe />
         </Wrapper>
       </MemoryRouter>,
@@ -199,6 +209,8 @@ describe("Automations project scope", () => {
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
 
     await waitFor(() => {
+      // Overview is the bare path, and the scope survives the tab change.
+      expect(screen.getByTestId("location-path")).toHaveTextContent("/automations");
       const params = new URLSearchParams(screen.getByTestId("location-search").textContent ?? "");
       expect(params.get("tab")).toBeNull();
       expect(params.get("scope")).toBe("all");

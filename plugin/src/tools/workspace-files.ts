@@ -1254,7 +1254,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       "Other: " +
       "'panel.open' (requires tool, e.g. \"forge\" - opens that visualiser in the right panel). " +
       "'panel.close' (closes whatever right-panel tool is active). " +
-      "'page.navigate' (requires path - a root-relative UI route like /settings/models) moves the operator's " +
+      "'page.navigate' (requires path - a root-relative UI route like /admin/models) moves the operator's " +
       "current browser page. CONSENT IS MANDATORY: call it only when the operator explicitly asked to be taken " +
       "somewhere, or has just said yes to your offer. In every other case give them a root-relative markdown " +
       "link instead -- clicking it is their consent. Web UI only: with no browser viewing this session the " +
@@ -1302,7 +1302,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
         if (!/^\/(?!\/)/.test(path) || path.includes("://") || /[\n\r]/.test(path)) {
           return err(
             "bad_path",
-            "path must be a root-relative UI route like /settings/models (no scheme or host). Get routes from the web-ui-pages skill.",
+            "path must be a root-relative UI route like /admin/models (no scheme or host). Get routes from the web-ui-pages skill.",
           );
         }
       }

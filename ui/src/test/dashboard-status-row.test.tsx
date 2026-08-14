@@ -298,7 +298,7 @@ describe("DashboardStatusRow", () => {
 
     expect(screen.getByRole("link", { name: "Open active automations" })).toHaveAttribute(
       "href",
-      "/automations?tab=active",
+      "/automations/active",
     );
     expect(screen.getByRole("link", { name: "Open automations needing attention" }))
       .toHaveTextContent("0Automations");
