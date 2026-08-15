@@ -511,6 +511,12 @@ describe("gateway server hooks", () => {
       list: [{ id: "main", default: true }, { id: "hooks" }],
     };
     await withGatewayServer(async ({ port }) => {
+      // Assert on the DELTA, not on the store being empty. Unrelated subsystems
+      // emit into the main session while the harness boots (an Engram coordinator
+      // fault fires here because the Memory Space provider is unavailable under
+      // test), and an absolute assertion turns that ambient noise into a failure
+      // of a hook-policy test that never touched the session.
+      drainSystemEvents(resolveMainKey());
       const resDenied = await postHook(port, "/hooks/agent", {
         message: "Denied",
         agentId: "hooks",
