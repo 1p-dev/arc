@@ -308,7 +308,17 @@ export async function dispatchCronDelivery(
   // Shared callers can treat a matching message-tool send as the completed
   // delivery path. Cron-owned callers keep this false so direct cron delivery
   // remains the only source of delivered state.
-  let delivered: boolean | undefined = skipMessagingToolDelivery ? true : undefined;
+  //
+  // Delivery state stays undefined ONLY while delivery was never requested, so
+  // mode "none" persists as "not-requested". Once it was requested, the state
+  // starts false: a request that never reaches the delivery block (suppressed
+  // by sentry / HEARTBEAT_OK) is a miss and must persist as "not-delivered",
+  // not fall through to resolveDeliveryStatus's "unknown" branch.
+  let delivered: boolean | undefined = skipMessagingToolDelivery
+    ? true
+    : params.deliveryRequested
+      ? false
+      : undefined;
   let deliveryAttempted = skipMessagingToolDelivery;
   const failDeliveryTarget = (error: string) =>
     params.withRunSession({

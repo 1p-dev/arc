@@ -1,0 +1,78 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Guards the isolation the test harness is supposed to provide.
+ *
+ * These are not style checks. Each assertion here corresponds to a real defect
+ * where a suite measured the developer's machine instead of the code, and so
+ * passed or failed depending on who ran it:
+ *
+ * - provider credential env vars gate curated model registration, so a shell
+ *   exporting GEMINI_API_KEY silently changed which providers registered;
+ * - a leaked $HOME let auth suites read and write the developer's real
+ *   ~/.openclaw store.
+ */
+
+const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+// Kept in sync with resolveCuratedProviderGates (src/agents/pi-model-discovery.ts),
+// which reads these straight off process.env.
+const PROVIDER_API_KEY_ENV_KEYS = [
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "XAI_API_KEY",
+  "ZAI_API_KEY",
+  "Z_AI_API_KEY",
+  "MOONSHOT_API_KEY",
+  "KIMI_API_KEY",
+  "KIMICODE_API_KEY",
+] as const;
+
+describe("test environment isolation", () => {
+  it("clears every provider credential the curated gates read", () => {
+    const leaked = PROVIDER_API_KEY_ENV_KEYS.filter(
+      (key) => (process.env[key] ?? "").trim().length > 0,
+    );
+    expect(leaked).toEqual([]);
+  });
+
+  it("keeps the gate list in step with the discovery source", () => {
+    // If a new provider gate starts reading an env var, it has to be cleared
+    // too, or the auth-gate suites silently start measuring the shell again.
+    const discovery = fs.readFileSync(
+      path.join(repoRoot, "src", "agents", "pi-model-discovery.ts"),
+      "utf8",
+    );
+    const gateSection = discovery.slice(
+      discovery.indexOf("registerMoonshot: boolean"),
+      discovery.indexOf("const credentials = resolvePiCredentials"),
+    );
+    expect(gateSection.length).toBeGreaterThan(0);
+    const referenced = [...gateSection.matchAll(/process\.env\[?["']?([A-Z][A-Z0-9_]+)["']?\]?/g)]
+      .map((match) => match[1])
+      .filter((name): name is string => Boolean(name));
+    const uncleared = [...new Set(referenced)].filter(
+      (name) => !(PROVIDER_API_KEY_ENV_KEYS as readonly string[]).includes(name),
+    );
+    expect(uncleared).toEqual([]);
+  });
+
+  it("points HOME at a temp directory, never the developer's real home", () => {
+    const home = process.env.HOME ?? "";
+    expect(home).not.toBe("");
+    expect(process.env.OPENCLAW_TEST_HOME).toBe(home);
+    // The harness mkdtemps under the OS temp dir; a real home would not be there.
+    expect(path.resolve(home).startsWith(path.resolve(os.tmpdir()))).toBe(true);
+  });
+
+  it("leaves the config and state paths unset so they derive from the temp HOME", () => {
+    expect(process.env.OPENCLAW_CONFIG_PATH).toBeUndefined();
+    if (process.platform !== "win32") {
+      expect(process.env.OPENCLAW_STATE_DIR).toBeUndefined();
+    }
+  });
+});

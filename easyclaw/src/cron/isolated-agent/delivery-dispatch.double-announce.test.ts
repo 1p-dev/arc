@@ -14,7 +14,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // --- Module mocks (must be hoisted before imports) ---
 
-vi.mock("../../agents/subagent-registry.js", () => ({
+// Partial mock: a wholesale factory drops every export it does not list, which
+// breaks whichever sibling file shares this fork in the non-isolated lanes.
+vi.mock("../../agents/subagent-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/subagent-registry.js")>()),
   countActiveDescendantRunsSince: vi.fn().mockReturnValue(0),
 }));
 
@@ -92,6 +95,7 @@ function makeBaseParams(overrides: {
   synthesizedText?: string;
   deliveryRequested?: boolean;
   runSessionId?: string;
+  skipHeartbeatDelivery?: boolean;
 }) {
   const resolvedDelivery = makeResolvedDelivery();
   return {
@@ -112,7 +116,7 @@ function makeBaseParams(overrides: {
     timeoutMs: 30_000,
     resolvedDelivery,
     deliveryRequested: overrides.deliveryRequested ?? true,
-    skipHeartbeatDelivery: false,
+    skipHeartbeatDelivery: overrides.skipHeartbeatDelivery ?? false,
     deliveryBestEffort: false,
     deliveryPayloadHasStructuredContent: false,
     deliveryPayloads: overrides.synthesizedText ? [{ text: overrides.synthesizedText }] : [],
@@ -402,6 +406,28 @@ describe("dispatchCronDelivery — double-announce guard", () => {
     expect(deliverOutboundPayloads).not.toHaveBeenCalled();
     expect(state.deliveryAttempted).toBe(false);
     expect(state.delivered).toBeUndefined();
+  });
+
+  // The three delivery states are distinct and the timer maps them to
+  // different persisted statuses (src/cron/service/timer.ts resolveDeliveryStatus):
+  //   undefined + not requested -> "not-requested"
+  //   false                     -> "not-delivered"
+  //   true                      -> "delivered"
+  // undefined must therefore mean ONLY "never requested". A requested delivery
+  // suppressed before the delivery block is a miss, so it has to be false; when
+  // it was undefined the timer fell through to "unknown" and sentry-suppressed
+  // runs were mis-logged.
+  it("a requested delivery suppressed by the heartbeat gate records a miss, not unknown", async () => {
+    const params = makeBaseParams({
+      synthesizedText: "HEARTBEAT_OK",
+      deliveryRequested: true,
+      skipHeartbeatDelivery: true,
+    });
+    const state = await dispatchCronDelivery(params);
+
+    expect(deliverOutboundPayloads).not.toHaveBeenCalled();
+    expect(state.delivered).toBe(false);
+    expect(state.delivered).not.toBeUndefined();
   });
 
   it("text delivery always bypasses the write-ahead queue", async () => {
