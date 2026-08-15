@@ -5,6 +5,21 @@ import path from "node:path";
 
 type RestoreEntry = { key: string; value: string | undefined };
 
+/**
+ * Provider credential env vars that gate curated model registration. Kept in
+ * sync with resolveCuratedProviderGates (src/agents/pi-model-discovery.ts).
+ */
+const PROVIDER_API_KEY_ENV_KEYS = [
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "XAI_API_KEY",
+  "ZAI_API_KEY",
+  "Z_AI_API_KEY",
+  "MOONSHOT_API_KEY",
+  "KIMI_API_KEY",
+  "KIMICODE_API_KEY",
+] as const;
+
 function restoreEnv(entries: RestoreEntry[]): void {
   for (const { key, value } of entries) {
     if (value === undefined) {
@@ -89,6 +104,7 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
     { key: "GH_TOKEN", value: process.env.GH_TOKEN },
     { key: "GITHUB_TOKEN", value: process.env.GITHUB_TOKEN },
     { key: "NODE_OPTIONS", value: process.env.NODE_OPTIONS },
+    ...PROVIDER_API_KEY_ENV_KEYS.map((key) => ({ key, value: process.env[key] })),
   ];
 
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-test-home-"));
@@ -117,6 +133,13 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   delete process.env.COPILOT_GITHUB_TOKEN;
   delete process.env.GH_TOKEN;
   delete process.env.GITHUB_TOKEN;
+  // These gate curated provider registration (resolveCuratedProviderGates in
+  // src/agents/pi-model-discovery.ts reads them straight off process.env), so
+  // leaving them set makes the auth-gate suites measure the developer's shell
+  // instead of the code.
+  for (const key of PROVIDER_API_KEY_ENV_KEYS) {
+    delete process.env[key];
+  }
   // Avoid leaking local dev tooling flags into tests (e.g. --inspect).
   delete process.env.NODE_OPTIONS;
 
