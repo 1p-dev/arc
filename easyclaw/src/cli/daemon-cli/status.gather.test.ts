@@ -69,7 +69,11 @@ let cliLoadedConfig: Record<string, unknown> = {
   },
 };
 
-vi.mock("../../config/config.js", () => ({
+// Partial mock: other modules in this graph (e.g. gateway/call.ts) import
+// loadConfig from here, and a wholesale replacement drops it, which fails the
+// whole file at load time in the shared-worker lane.
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
   createConfigIO: ({ configPath }: { configPath: string }) => {
     const isDaemon = configPath.includes("/openclaw-daemon/");
     return {

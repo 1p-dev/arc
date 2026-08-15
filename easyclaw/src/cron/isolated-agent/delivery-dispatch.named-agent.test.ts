@@ -5,7 +5,10 @@ import { matchesMessagingToolDeliveryTarget } from "./delivery-dispatch.js";
 vi.mock("../../agents/subagent-announce.js", () => ({
   runSubagentAnnounceFlow: vi.fn(),
 }));
-vi.mock("../../agents/subagent-registry.js", () => ({
+// Partial mock: this graph also needs listSubagentRunsForController and
+// friends, and a wholesale replacement drops them, failing the file at load.
+vi.mock("../../agents/subagent-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/subagent-registry.js")>()),
   countActiveDescendantRunsSince: vi.fn().mockReturnValue(0),
 }));
 

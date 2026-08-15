@@ -1,14 +1,20 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 
-vi.mock("../../config/sessions.js", () => ({
-  loadSessionStore: vi.fn().mockReturnValue({}),
-  resolveAgentMainSessionKey: vi.fn().mockReturnValue("agent:test:main"),
-  resolveStorePath: vi.fn().mockReturnValue("/tmp/test-store.json"),
-  // Production reads sessions via point queries (SessionStore.get) post the
-  // SQLite migration; the mock must expose it or every test errors at load.
-  SessionStore: { get: vi.fn() },
-}));
+// Partial mock: a wholesale replacement drops exports this graph needs
+// (mutateSessionStoreEntry, reached via compact.ts), failing the file at load.
+vi.mock("../../config/sessions.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config/sessions.js")>();
+  return {
+    ...actual,
+    loadSessionStore: vi.fn().mockReturnValue({}),
+    resolveAgentMainSessionKey: vi.fn().mockReturnValue("agent:test:main"),
+    resolveStorePath: vi.fn().mockReturnValue("/tmp/test-store.json"),
+    // Production reads sessions via point queries (SessionStore.get) post the
+    // SQLite migration; the mock must expose it or every test errors at load.
+    SessionStore: { ...actual.SessionStore, get: vi.fn() },
+  };
+});
 
 vi.mock("../../infra/outbound/channel-selection.js", () => ({
   resolveMessageChannelSelection: vi

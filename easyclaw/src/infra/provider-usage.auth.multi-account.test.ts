@@ -5,8 +5,10 @@ import {
   replaceRuntimeAuthProfileStoreSnapshots,
 } from "../agents/auth-profiles.js";
 
-const resolveProviderUsageAuthWithPluginMock = vi.fn(
-  async (..._args: unknown[]): Promise<unknown> => null,
+// vi.hoisted: vi.mock is lifted above plain const declarations, so a factory
+// closing over one hits the temporal dead zone and the file fails to collect.
+const resolveProviderUsageAuthWithPluginMock = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<unknown> => null),
 );
 
 vi.mock("../plugins/provider-runtime.js", () => ({
