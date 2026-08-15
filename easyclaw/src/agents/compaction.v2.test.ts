@@ -125,6 +125,78 @@ describe("source unit construction", () => {
   });
 });
 
+describe("thinking cap in the serialised source", () => {
+  const cap = __testing.capThinkingBlocks;
+
+  const thinkingMessage = (thinking: string): AgentMessage =>
+    ({
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking },
+        { type: "text", text: "visible answer" },
+      ],
+      timestamp: Date.now(),
+    }) as AgentMessage;
+
+  it("caps a long thinking block and marks the omission", () => {
+    const long = "r".repeat(10_000);
+    const [capped] = cap([thinkingMessage(long)], 4_000);
+    const block = (capped as { content: Array<{ type: string; thinking?: string }> }).content[0];
+    expect(block?.thinking?.length).toBeLessThan(4_100);
+    expect(block?.thinking).toContain("chars of reasoning omitted");
+    expect(block?.thinking?.startsWith("rrrr")).toBe(true);
+  });
+
+  it("leaves short thinking, text blocks and non-assistant messages alone", () => {
+    const short = thinkingMessage("brief plan");
+    const user = { role: "user", content: "hello", timestamp: 1 } as AgentMessage;
+    const [a, b] = cap([short, user], 4_000);
+    // Identity preserved when nothing changed -- no needless cloning.
+    expect(a).toBe(short);
+    expect(b).toBe(user);
+  });
+
+  it("never mutates the caller's message", () => {
+    const long = "r".repeat(10_000);
+    const original = thinkingMessage(long);
+    cap([original], 4_000);
+    const block = (original as { content: Array<{ thinking?: string }> }).content[0];
+    expect(block?.thinking).toHaveLength(10_000);
+  });
+
+  it("serialises the capped trace into the compactor source", async () => {
+    // End to end: the unit text the compactor reads carries the capped
+    // thinking, not the full trace, and the omission is visible to the model.
+    let seenUserMessage = "";
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      seenUserMessage = request.userMessage;
+      return carrierResult(
+        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    const long = "reasoning detail ".repeat(1_000); // 17k chars
+    const marked = prefixCompactionMarkerToMessage(
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: long },
+          { type: "text", text: "visible answer" },
+        ],
+        timestamp: Date.now(),
+      } as AgentMessage,
+      marker("entry-think", 0),
+    );
+
+    await summarizeInStagesV2(baseParams([markedUser("entry-a", 1), marked]));
+
+    expect(seenUserMessage).toContain("chars of reasoning omitted");
+    expect(seenUserMessage.length).toBeLessThan(30_000);
+    __testing.setRunEasyCompactorCallForTest();
+  });
+});
+
 describe("single-pass v2 compaction", () => {
   afterEach(() => {
     __testing.setRunEasyCompactorCallForTest();

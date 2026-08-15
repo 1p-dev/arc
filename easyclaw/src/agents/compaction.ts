@@ -81,6 +81,44 @@ const DEFAULT_PARTS = 2;
 const SPLIT_TURN_STAGING_INSTRUCTIONS =
   "Platform split-prefix contract: every source fragment is from the discarded prefix of one split turn. Preserve the original request, early progress and context required to understand the retained suffix. Apply this contract to partial checkpoints and their final merge.";
 
+/**
+ * Compaction keeps at most this much of each thinking block.
+ *
+ * Tool RESULTS have been capped at 2,000 chars in the serialised source for a
+ * long time; thinking never was. On Codex-family models the live wire drops
+ * historical thinking entirely, so every serialised trace is pure inflation
+ * over what the model still carries; on Anthropic-family models traces are
+ * enormous. Reasoning is also the least durable content a checkpoint could
+ * cite -- decisions worth keeping surface in visible text and tool calls.
+ * 4,000 chars keeps the shape of a long deliberation without paying for its
+ * bulk. Head-only, because a trace fronts its plan and trails into detail.
+ */
+export const COMPACTION_THINKING_MAX_CHARS = 4_000;
+
+function capThinkingBlocks(messages: AgentMessage[], maxChars: number): AgentMessage[] {
+  return messages.map((message) => {
+    const content = (message as { content?: unknown }).content;
+    if ((message as { role?: unknown }).role !== "assistant" || !Array.isArray(content)) {
+      return message;
+    }
+    let changed = false;
+    const capped = content.map((block) => {
+      if (!block || typeof block !== "object") return block;
+      const typed = block as { type?: unknown; thinking?: unknown };
+      if (typed.type !== "thinking" || typeof typed.thinking !== "string") return block;
+      if (typed.thinking.length <= maxChars) return block;
+      changed = true;
+      const omitted = typed.thinking.length - maxChars;
+      return {
+        ...block,
+        thinking: `${typed.thinking.slice(0, maxChars)}\n[... ${omitted} chars of reasoning omitted for compaction ...]`,
+      };
+    });
+    // Never mutate the caller's messages: these are the live session objects.
+    return changed ? ({ ...message, content: capped } as AgentMessage) : message;
+  });
+}
+
 export type CompactionSummarizationInstructions = {
   identifierPolicy?: AgentCompactionIdentifierPolicy;
   identifierInstructions?: string;
@@ -381,7 +419,10 @@ export async function summarizeInStagesV2(params: {
       reportStatus: "valid",
     };
   }
-  const safeMessages = stripToolResultDetails(params.messages);
+  const safeMessages = capThinkingBlocks(
+    stripToolResultDetails(params.messages),
+    COMPACTION_THINKING_MAX_CHARS,
+  );
   // One unit per message, so the summariser can divide at a boundary it never
   // has to understand. The joined units ARE the source of record: validation
   // and the covered range read exactly the string the model was shown, so a
@@ -630,6 +671,7 @@ export function resolveContextWindowTokens(model?: ExtensionContext["model"]): n
 }
 
 export const __testing = {
+  capThinkingBlocks,
   setRunEasyCompactorCallForTest(next?: typeof runEasyCompactorCall): void {
     compactionDeps.runEasyCompactorCall = next ?? runEasyCompactorCall;
   },
