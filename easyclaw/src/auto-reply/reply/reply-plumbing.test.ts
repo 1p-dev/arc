@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { slackPlugin } from "../../../extensions/slack/index.js";
 import type { SubagentRunRecord } from "../../agents/subagent-registry.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { formatDurationCompact } from "../../infra/format-time/format-duration.js";
+import { createEmptyPluginRegistry } from "../../plugins/registry-empty.js";
+import { setActivePluginRegistry } from "../../plugins/runtime.js";
+import { createTestRegistry } from "../../test-utils/channel-plugins.js";
 import type { TemplateContext } from "../templating.js";
 import { buildThreadingToolContext } from "./agent-runner-utils.js";
 import { applyReplyThreading } from "./reply-payloads.js";
@@ -12,10 +16,30 @@ import {
   sortSubagentRuns,
 } from "./subagents-utils.js";
 
+/**
+ * Per-channel threading now lives in the channel plugins
+ * (`plugin.threading.buildToolContext` / `allowExplicitReplyTagsWhenOff`), so the
+ * cases that exercise a channel's own rules have to register that plugin. Slack is
+ * the reference implementation: it owns both surfaces.
+ */
+function activateSlackPlugin() {
+  setActivePluginRegistry(
+    createTestRegistry([{ pluginId: "slack", source: "test", plugin: slackPlugin }]),
+  );
+}
+
+afterEach(() => {
+  // Back to the process default so the channel-plugin lookups of any sibling
+  // suite sharing this fork see what they saw before.
+  setActivePluginRegistry(createEmptyPluginRegistry());
+});
+
 describe("buildThreadingToolContext", () => {
   const cfg = {} as OpenClawConfig;
 
-  it("uses conversation id for WhatsApp", () => {
+  it("falls back to the origin target for channels without a threading adapter", () => {
+    // WhatsApp ships no threading adapter, so core keeps the origin target
+    // (OriginatingTo ?? To) rather than deriving a channel-specific id.
     const sessionCtx = {
       Provider: "whatsapp",
       From: "123@g.us",
@@ -28,7 +52,10 @@ describe("buildThreadingToolContext", () => {
       hasRepliedRef: undefined,
     });
 
-    expect(result.currentChannelId).toBe("123@g.us");
+    expect(result).toMatchObject({
+      currentChannelId: "+15550001",
+      currentChannelProvider: "whatsapp",
+    });
   });
 
   it("falls back to To for WhatsApp when From is missing", () => {
@@ -62,74 +89,64 @@ describe("buildThreadingToolContext", () => {
     expect(result.currentChannelId).toBe("chat:99");
   });
 
-  it("normalizes signal direct targets for tool context", () => {
-    const sessionCtx = {
-      Provider: "signal",
-      ChatType: "direct",
-      From: "signal:+15550001",
-      To: "signal:+15550002",
-    } as TemplateContext;
+  // Signal and iMessage ship no threading adapter either, so their targets reach
+  // the tools exactly as the inbound context carried them - prefixes and all.
+  const rawTargetCases: Array<{ label: string; sessionCtx: TemplateContext; expected: string }> = [
+    {
+      label: "signal direct",
+      sessionCtx: {
+        Provider: "signal",
+        ChatType: "direct",
+        From: "signal:+15550001",
+        To: "signal:+15550002",
+      } as TemplateContext,
+      expected: "signal:+15550002",
+    },
+    {
+      label: "signal group",
+      sessionCtx: {
+        Provider: "signal",
+        ChatType: "group",
+        To: "signal:group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=",
+      } as TemplateContext,
+      expected: "signal:group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=",
+    },
+    {
+      label: "imessage direct",
+      sessionCtx: {
+        Provider: "imessage",
+        ChatType: "direct",
+        From: "imessage:+15550001",
+        To: "chat_id:12",
+      } as TemplateContext,
+      expected: "chat_id:12",
+    },
+    {
+      label: "imessage group",
+      sessionCtx: {
+        Provider: "imessage",
+        ChatType: "group",
+        From: "imessage:group:7",
+        To: "chat_id:7",
+      } as TemplateContext,
+      expected: "chat_id:7",
+    },
+  ];
 
-    const result = buildThreadingToolContext({
-      sessionCtx,
-      config: cfg,
-      hasRepliedRef: undefined,
+  for (const testCase of rawTargetCases) {
+    it(`keeps the raw origin target for ${testCase.label} tool context`, () => {
+      const result = buildThreadingToolContext({
+        sessionCtx: testCase.sessionCtx,
+        config: cfg,
+        hasRepliedRef: undefined,
+      });
+
+      expect(result.currentChannelId).toBe(testCase.expected);
     });
-
-    expect(result.currentChannelId).toBe("+15550001");
-  });
-
-  it("preserves signal group ids for tool context", () => {
-    const sessionCtx = {
-      Provider: "signal",
-      ChatType: "group",
-      To: "signal:group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=",
-    } as TemplateContext;
-
-    const result = buildThreadingToolContext({
-      sessionCtx,
-      config: cfg,
-      hasRepliedRef: undefined,
-    });
-
-    expect(result.currentChannelId).toBe("group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=");
-  });
-
-  it("uses the sender handle for iMessage direct chats", () => {
-    const sessionCtx = {
-      Provider: "imessage",
-      ChatType: "direct",
-      From: "imessage:+15550001",
-      To: "chat_id:12",
-    } as TemplateContext;
-
-    const result = buildThreadingToolContext({
-      sessionCtx,
-      config: cfg,
-      hasRepliedRef: undefined,
-    });
-
-    expect(result.currentChannelId).toBe("imessage:+15550001");
-  });
-
-  it("uses chat_id for iMessage groups", () => {
-    const sessionCtx = {
-      Provider: "imessage",
-      ChatType: "group",
-      From: "imessage:group:7",
-      To: "chat_id:7",
-    } as TemplateContext;
-
-    const result = buildThreadingToolContext({
-      sessionCtx,
-      config: cfg,
-      hasRepliedRef: undefined,
-    });
-
-    expect(result.currentChannelId).toBe("chat_id:7");
-  });
+  }
 
   it("prefers MessageThreadId for Slack tool threading", () => {
+    activateSlackPlugin();
     const sessionCtx = {
       Provider: "slack",
       To: "channel:C1",
@@ -142,8 +159,10 @@ describe("buildThreadingToolContext", () => {
       hasRepliedRef: undefined,
     });
 
+    // The Slack plugin owns this shape: bare channel id, MessageThreadId as thread ts.
     expect(result.currentChannelId).toBe("C1");
     expect(result.currentThreadTs).toBe("123.456");
+    expect(result.currentChannelProvider).toBe("slack");
   });
 });
 
@@ -207,6 +226,8 @@ describe("applyReplyThreading auto-threading", () => {
   });
 
   it("strips explicit tags for Slack when off mode disallows tags", () => {
+    // allowExplicitReplyTagsWhenOff: false is declared by the Slack plugin.
+    activateSlackPlugin();
     const result = applyReplyThreading({
       payloads: [{ text: "[[reply_to_current]]A" }],
       replyToMode: "off",

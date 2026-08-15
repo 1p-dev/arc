@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeTestText } from "../../test/helpers/normalize-text.js";
 import { withTempHome } from "../../test/helpers/temp-home.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
+import {
+  resetModelFallbackFixture,
+  seedRoutingDefaultChain,
+} from "../agents/test-helpers/model-fallback-config-fixture.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { createSuccessfulImageMediaDecision } from "./media-understanding.test-fixtures.js";
@@ -27,10 +31,18 @@ vi.mock("../plugins/commands.js", () => ({
 afterEach(() => {
   vi.restoreAllMocks();
   MODEL_CONTEXT_TOKEN_CACHE.clear();
+  resetModelFallbackFixture();
 });
+
+// The selected model comes from the Model Router, not from `agents.defaults.model`
+// (resolveConfiguredModelRef is a compat accessor over resolveRoute now, and unit
+// tests never migrate legacy config into the store). Tests that care which model
+// the status line reports seed the routing default chain with it; session
+// provider/model overrides still win over the routed default without seeding.
 
 describe("buildStatusMessage", () => {
   it("summarizes agent readiness and context usage", () => {
+    seedRoutingDefaultChain(["anthropic/pi:opus"]);
     const text = buildStatusMessage({
       config: {
         models: {
@@ -133,6 +145,7 @@ describe("buildStatusMessage", () => {
   });
 
   it("notes channel model overrides in status output", () => {
+    seedRoutingDefaultChain(["openai/gpt-4.1"]);
     const text = buildStatusMessage({
       config: {
         channels: {
@@ -163,6 +176,7 @@ describe("buildStatusMessage", () => {
   });
 
   it("shows 1M context window when anthropic context1m is enabled", () => {
+    seedRoutingDefaultChain(["anthropic/claude-opus-4-6"]);
     const text = buildStatusMessage({
       config: {
         agents: {
@@ -667,6 +681,7 @@ describe("buildStatusMessage", () => {
   });
 
   it("omits active fallback details when runtime drift does not match fallback state", () => {
+    seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
     const text = buildStatusMessage({
       agent: {
         model: "openai/gpt-4.1-mini",
@@ -718,6 +733,7 @@ describe("buildStatusMessage", () => {
   });
 
   it("keeps provider prefix from configured model", () => {
+    seedRoutingDefaultChain(["google-antigravity/claude-sonnet-4-5"]);
     const text = buildStatusMessage({
       agent: {
         model: "google-antigravity/claude-sonnet-4-5",
@@ -1123,6 +1139,7 @@ describe("buildStatusMessage", () => {
 
   it("keeps provider-aware lookup for non-fallback runtime slash ids", () => {
     MODEL_CONTEXT_TOKEN_CACHE.clear();
+    seedRoutingDefaultChain(["openai/gpt-4o"]);
 
     const text = buildStatusMessage({
       config: {
@@ -1160,6 +1177,7 @@ describe("buildStatusMessage", () => {
       async (dir) => {
         MODEL_CONTEXT_TOKEN_CACHE.set("gemini-2.5-pro", 128_000);
         MODEL_CONTEXT_TOKEN_CACHE.set("google-gemini-cli/gemini-2.5-pro", 1_000_000);
+        seedRoutingDefaultChain(["google-gemini-cli/gemini-2.5-pro"]);
 
         const sessionId = "sess-google-bare-model";
         writeTranscriptUsageLog({

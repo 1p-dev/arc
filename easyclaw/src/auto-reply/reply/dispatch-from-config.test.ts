@@ -240,8 +240,29 @@ function setNoAbort() {
   mocks.tryFastAbortFromMessage.mockResolvedValue(noAbortResult);
 }
 
+/**
+ * Runtime controls the manager applies before every turn (session/set_mode +
+ * session/set_config_option). A double without them is treated as a backend
+ * that cannot honour the session's runtime options, and the turn aborts with
+ * ACP_BACKEND_UNSUPPORTED_CONTROL instead of streaming -- codex sessions on
+ * Linux always carry a runtimeMode ("agent-full-access") and config options
+ * (thought_level, routed model).
+ */
+function createAcpRuntimeControls() {
+  return {
+    getCapabilities: vi.fn(async () => ({
+      controls: ["session/set_mode", "session/set_config_option"] as Array<
+        "session/set_mode" | "session/set_config_option" | "session/status"
+      >,
+    })),
+    setMode: vi.fn(async () => {}),
+    setConfigOption: vi.fn(async () => {}),
+  };
+}
+
 function createAcpRuntime(events: Array<Record<string, unknown>>) {
   return {
+    ...createAcpRuntimeControls(),
     ensureSession: vi.fn(
       async (input: { sessionKey: string; mode: string; agent: string }) =>
         ({
@@ -1009,6 +1030,7 @@ describe("dispatchReplyFromConfig", () => {
       releaseTurn = resolve;
     });
     const runtime = {
+      ...createAcpRuntimeControls(),
       ensureSession: vi.fn(
         async (input: { sessionKey: string; mode: string; agent: string }) =>
           ({
