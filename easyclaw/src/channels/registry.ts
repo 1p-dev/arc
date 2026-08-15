@@ -60,7 +60,8 @@ const CHAT_CHANNEL_META: Record<ChatChannelId, ChannelMeta> = {
     detailLabel: "WhatsApp Web",
     docsPath: "/channels/whatsapp",
     docsLabel: "whatsapp",
-    blurb: "works with your own number; recommend a separate phone + eSIM.",
+    blurb:
+      "WhatsApp is extremely unreliable, as Meta are actively removing this functionality - we do not recommend using it.",
     systemImage: "message",
   },
   discord: {

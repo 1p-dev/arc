@@ -300,7 +300,8 @@ describe("channel plugin catalog", () => {
             selectionLabel: "WhatsApp (QR link)",
             detailLabel: "WhatsApp Web",
             docsPath: "/channels/whatsapp",
-            blurb: "works with your own number; recommend a separate phone + eSIM.",
+            blurb:
+              "WhatsApp is extremely unreliable, as Meta are actively removing this functionality - we do not recommend using it.",
           },
           install: {
             npmSpec: "@openclaw/whatsapp",
@@ -343,7 +344,8 @@ describe("channel plugin catalog", () => {
                 selectionLabel: "WhatsApp (QR link)",
                 detailLabel: "WhatsApp Web",
                 docsPath: "/channels/whatsapp",
-                blurb: "works with your own number; recommend a separate phone + eSIM.",
+                blurb:
+              "WhatsApp is extremely unreliable, as Meta are actively removing this functionality - we do not recommend using it.",
               },
               install: {
                 npmSpec: "@openclaw/whatsapp",
