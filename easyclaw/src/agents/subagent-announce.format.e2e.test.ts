@@ -61,6 +61,9 @@ const loadSessionStoreSpy = vi.spyOn(configSessions, "loadSessionStore");
 const resolveAgentIdFromSessionKeySpy = vi.spyOn(configSessions, "resolveAgentIdFromSessionKey");
 const resolveStorePathSpy = vi.spyOn(configSessions, "resolveStorePath");
 const resolveMainSessionKeySpy = vi.spyOn(configSessions, "resolveMainSessionKey");
+// The announce path point-queries entries through the SessionStore facade now;
+// spy its getter so it serves the same fixture the whole-map spy serves.
+const sessionStoreGetSpy = vi.spyOn(configSessions.SessionStore, "get");
 const callGatewaySpy = vi.spyOn(gatewayCall, "callGateway");
 const getGlobalHookRunnerSpy = vi.spyOn(hookRunnerGlobal, "getGlobalHookRunner");
 const readLatestAssistantReplySpy = vi.spyOn(agentStep, "readLatestAssistantReply");
@@ -106,6 +109,10 @@ const { subagentRegistryMock } = vi.hoisted(() => ({
       (_params: { previousRunId: string; nextRunId: string }) => true,
     ),
     resolveRequesterForChildSession: vi.fn((_sessionKey: string): RequesterResolution => null),
+    // Newer imports on the announce path; this suite formats announces and
+    // never lists controller runs or terminates bookkeeping.
+    listSubagentRunsForController: vi.fn(() => []),
+    markSubagentRunTerminated: vi.fn(() => 0),
   },
 }));
 const subagentDeliveryTargetHookMock = vi.fn(
@@ -251,6 +258,12 @@ describe("subagent announce formatting", () => {
     resolveAgentIdFromSessionKeySpy.mockReset().mockImplementation(() => "main");
     resolveStorePathSpy.mockReset().mockImplementation(() => "/tmp/sessions.json");
     resolveMainSessionKeySpy.mockReset().mockImplementation(() => "agent:main:main");
+    sessionStoreGetSpy
+      .mockReset()
+      .mockImplementation(
+        (_storePath: string, sessionKey: string) =>
+          (loadSessionStoreFixture() as Record<string, SessionEntry>)[sessionKey],
+      );
     getGlobalHookRunnerSpy
       .mockReset()
       .mockImplementation(
@@ -1390,7 +1403,13 @@ describe("subagent announce formatting", () => {
     expect(call?.params?.threadId).toBeUndefined();
   });
 
-  it("steers announcements into an active run when queue mode is steer", async () => {
+  it("delivers completion into an active steer-mode run via the internal agent event", async () => {
+    // Superseded contract: announce once steered a hidden custom_message
+    // directly into the active run (steerCustomEmbeddedPiMessage). That direct
+    // steer path was retired for the durable session-input route -- the
+    // announce posts ONE internal agent call to the requester session and the
+    // runtime handles mid-turn steering itself. steerCustomEmbeddedPiMessage
+    // has no production importers left.
     embeddedRunMock.isEmbeddedPiRunActive.mockReturnValue(true);
     embeddedRunMock.isEmbeddedPiRunStreaming.mockReturnValue(true);
     embeddedRunMock.steerCustomEmbeddedPiMessage.mockReturnValue({});
@@ -1412,19 +1431,15 @@ describe("subagent announce formatting", () => {
     });
 
     expect(didAnnounce).toBe(true);
-    // Delivered as a hidden custom_message (steerCustom), carrying both the
-    // runtime mid-turn marker and the internal completion event.
-    expect(embeddedRunMock.steerCustomEmbeddedPiMessage).toHaveBeenCalledWith(
-      "session-123",
-      expect.objectContaining({
-        content: expect.stringContaining("[Internal task completion event]"),
-      }),
-    );
-    expect(embeddedRunMock.steerCustomEmbeddedPiMessage).toHaveBeenCalledWith(
-      "session-123",
-      expect.objectContaining({ content: expect.stringContaining(MID_TURN_RUNTIME_HEADER) }),
-    );
-    expect(agentSpy).not.toHaveBeenCalled();
+    expect(embeddedRunMock.steerCustomEmbeddedPiMessage).not.toHaveBeenCalled();
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(agentSpy).toHaveBeenCalledTimes(1);
+    const call = agentSpy.mock.calls[0]?.[0] as {
+      params?: { sessionKey?: string; message?: string };
+    };
+    expect(call?.params?.sessionKey).toBe("agent:main:main");
+    expect(String(call?.params?.message ?? "")).toContain("[Internal task completion event]");
+    expect(String(call?.params?.message ?? "")).toContain("BEGIN_UNTRUSTED_CHILD_RESULT");
   });
 
   it("queues announce delivery with origin account routing", async () => {

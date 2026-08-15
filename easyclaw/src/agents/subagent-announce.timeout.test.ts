@@ -54,6 +54,11 @@ vi.mock("../config/sessions.js", () => ({
   resolveAgentIdFromSessionKey: () => "main",
   resolveStorePath: () => "/tmp/sessions-main.json",
   resolveMainSessionKey: () => "agent:main:main",
+  // The announce path point-queries entries through the SessionStore facade
+  // now; back it with the same in-memory record the whole-map mock serves.
+  SessionStore: {
+    get: (_storePath: string, sessionKey: string) => sessionStore[sessionKey],
+  },
 }));
 
 vi.mock("./subagent-depth.js", () => ({
@@ -64,6 +69,10 @@ vi.mock("./pi-embedded.js", () => ({
   isEmbeddedPiRunActive: () => false,
   queueEmbeddedPiMessage: () => false,
   waitForEmbeddedPiRunEnd: async () => true,
+  // Newer imports on the announce path; nothing here drives an abort or lane
+  // dispatch, so inert values suffice (same repair as the lifecycle suite).
+  abortEmbeddedPiRun: () => false,
+  resolveEmbeddedSessionLane: () => "subagent",
 }));
 
 vi.mock("./subagent-registry.js", () => ({
@@ -73,6 +82,10 @@ vi.mock("./subagent-registry.js", () => ({
   isSubagentSessionRunActive: () => subagentSessionRunActive,
   shouldIgnorePostCompletionAnnounceForSession: () => shouldIgnorePostCompletion,
   resolveRequesterForChildSession: () => fallbackRequesterResolution,
+  // Newer imports; this suite exercises announce timeouts, not controller
+  // listings or termination bookkeeping, so empty results are faithful.
+  listSubagentRunsForController: () => [],
+  markSubagentRunTerminated: () => 0,
 }));
 
 import { runSubagentAnnounceFlow } from "./subagent-announce.js";
@@ -195,7 +208,14 @@ describe("subagent announce timeout config", () => {
     expect(completionDirectAgentCall?.timeoutMs).toBe(90_000);
   });
 
-  it("does not retry gateway timeout for externally delivered completion announces", async () => {
+  it("retries transient gateway timeouts with a stable idempotency key", async () => {
+    // Superseded contract: this case once asserted no retry for externally
+    // delivered completion announces, on the premise that a retry could
+    // double-send to the user. Announce agent calls now carry a deterministic
+    // idempotency key that is IDENTICAL across attempts, so the gateway
+    // dedupes retries and the transient-error retry loop is safe for external
+    // delivery too. What is worth guarding now is exactly that: every attempt
+    // must reuse the same key, or retries become duplicates again.
     vi.useFakeTimers();
     try {
       callGatewayImpl = async (request) => {
@@ -205,20 +225,28 @@ describe("subagent announce timeout config", () => {
         throw new Error("gateway timeout after 90000ms");
       };
 
-      await expect(
-        runAnnounceFlowForTest("run-completion-timeout-no-retry", {
-          requesterOrigin: {
-            channel: "telegram",
-            to: "12345",
-          },
-          expectsCompletionMessage: true,
-        }),
-      ).resolves.toBe(false);
+      const flow = runAnnounceFlowForTest("run-completion-timeout-no-retry", {
+        requesterOrigin: {
+          channel: "telegram",
+          to: "12345",
+        },
+        expectsCompletionMessage: true,
+      });
+      await vi.runAllTimersAsync();
+      await expect(flow).resolves.toBe(false);
 
       const directAgentCalls = gatewayCalls.filter(
         (call) => call.method === "agent" && call.expectFinal === true,
       );
-      expect(directAgentCalls).toHaveLength(1);
+      // Initial attempt plus the full transient retry ladder.
+      expect(directAgentCalls).toHaveLength(4);
+      const keys = new Set(
+        directAgentCalls.map(
+          (call) => (call.params as { idempotencyKey?: string })?.idempotencyKey,
+        ),
+      );
+      expect(keys.size).toBe(1);
+      expect([...keys][0]).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
@@ -418,7 +446,12 @@ describe("subagent announce timeout config", () => {
     ).toBeUndefined();
   });
 
-  it("prefers NO_REPLY partial progress over a longer latest assistant reply", async () => {
+  it("announces a substantive reply that follows an earlier NO_REPLY", async () => {
+    // Ordered silent semantics: NO_REPLY only suppresses the announce when it
+    // is the LAST word (covered by the two preserves-NO_REPLY cases above). A
+    // later substantive assistant reply supersedes an earlier NO_REPLY and is
+    // announced -- the newest state wins. This case previously asserted the
+    // inverse, from before the selector became order-aware.
     chatHistoryMessages = [
       { role: "user", content: "do something" },
       {
@@ -435,17 +468,21 @@ describe("subagent announce timeout config", () => {
       },
       {
         role: "assistant",
-        content: [{ type: "text", text: "A longer partial summary that should stay silent." }],
+        content: [{ type: "text", text: "A later substantive summary that should be announced." }],
       },
     ];
 
-    await runAnnounceFlowForTest("run-timeout-no-reply-overrides-latest-text", {
+    await runAnnounceFlowForTest("run-timeout-later-reply-overrides-no-reply", {
       outcome: { status: "timeout" },
       roundOneReply: undefined,
     });
 
-    expect(
-      findGatewayCall((call) => call.method === "agent" && call.expectFinal === true),
-    ).toBeUndefined();
+    const announce = findGatewayCall(
+      (call) => call.method === "agent" && call.expectFinal === true,
+    );
+    expect(announce).toBeDefined();
+    expect(String((announce?.params as { message?: string })?.message ?? "")).toContain(
+      "A later substantive summary that should be announced.",
+    );
   });
 });

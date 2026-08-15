@@ -118,6 +118,9 @@ vi.mock("./pi-embedded.js", () => ({
   isEmbeddedPiRunActive: () => false,
   queueEmbeddedPiMessage: () => false,
   waitForEmbeddedPiRunEnd: async () => true,
+  // Newer imports; nothing here drives an abort or lane dispatch.
+  abortEmbeddedPiRun: () => false,
+  resolveEmbeddedSessionLane: () => "subagent",
 }));
 
 vi.mock("./subagent-depth.js", () => ({
@@ -152,6 +155,11 @@ describe("subagent registry lifecycle error grace", () => {
       resolveStorePath: () => "/tmp/test-store",
       resolveMainSessionKey: () => "agent:main:main",
       updateSessionStore: vi.fn(),
+      // Point-query facade over the same in-memory record the map mock serves.
+      SessionStore: {
+        get: (_storePath: string, sessionKey: string) =>
+          (sessionStore as Record<string, unknown>)[sessionKey],
+      },
     }));
     vi.doMock("../plugins/hook-runner-global.js", () => ({
       getGlobalHookRunner: vi.fn(() => null),
@@ -160,6 +168,8 @@ describe("subagent registry lifecycle error grace", () => {
       isEmbeddedPiRunActive: () => false,
       queueEmbeddedPiMessage: () => false,
       waitForEmbeddedPiRunEnd: async () => true,
+      abortEmbeddedPiRun: () => false,
+      resolveEmbeddedSessionLane: () => "subagent",
     }));
     vi.doMock("./subagent-depth.js", () => ({
       getSubagentDepthFromSessionStore: () => 0,
@@ -248,7 +258,10 @@ describe("subagent registry lifecycle error grace", () => {
   };
 
   const waitForAgentCallCount = async (expectedCount: number) => {
-    for (let attempt = 0; attempt < 80; attempt += 1) {
+    // Fake time, not real: the announce path parks on multi-second timers
+    // (delivery backoff, announce timeout), so the loop must cover minutes of
+    // fake time. 100ms steps keep grace-window assertions elsewhere precise.
+    for (let attempt = 0; attempt < 1200; attempt += 1) {
       if (getAgentCalls().length >= expectedCount) {
         return;
       }
