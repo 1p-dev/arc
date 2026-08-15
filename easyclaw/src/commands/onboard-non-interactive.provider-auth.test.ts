@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { OpenClawConfig } from "../config/config.js";
+import type { SecretRef } from "../config/types.secrets.js";
 import {
   MINIMAX_API_BASE_URL,
   MINIMAX_CN_API_BASE_URL,
@@ -11,8 +13,10 @@ import {
   ZAI_DEFAULT_MODEL_ID,
   ZAI_GLOBAL_BASE_URL,
 } from "../plugins/provider-model-definitions.js";
+import { resolveSecretRefString } from "../secrets/resolve.js";
 import { makeTempWorkspace } from "../test-helpers/workspace.js";
 import { withEnvAsync } from "../test-utils/env.js";
+import { closeVaultRuntimeForTests, createVaultSecretRefResolver } from "../vault/runtime.js";
 import {
   createThrowingRuntime,
   readJsonFile,
@@ -147,6 +151,9 @@ async function withOnboardEnv(
       },
     );
   } finally {
+    // Each case gets a fresh state dir; drop the process-global vault runtime so
+    // the next one cannot inherit a store rooted in a deleted directory.
+    closeVaultRuntimeForTests();
     await removeDirWithRetry(tempHome);
   }
 }
@@ -205,20 +212,126 @@ async function readCustomLocalProviderApiKeyInput(
   return cfg.models?.providers?.[CUSTOM_LOCAL_PROVIDER_ID]?.apiKey;
 }
 
+/**
+ * Provider secrets are captured into the encrypted vault, so a stored api_key
+ * profile keeps a native VaultRef instead of inline material
+ * (src/agents/auth-profiles/profiles.ts upsertAuthProfileVaultBacked). Resolve
+ * it the way the runtime would, and ignore the vault's own metadata bookkeeping.
+ */
+async function resolveStoredSecret(params: {
+  value?: string;
+  ref?: unknown;
+  provider?: string;
+}): Promise<string | undefined> {
+  if (typeof params.value === "string") {
+    return params.value;
+  }
+  const ref = params.ref as SecretRef | undefined;
+  if (!ref || ref.source !== "vault") {
+    return undefined;
+  }
+  const integrationId = `provider:${(params.provider ?? "").trim().toLowerCase()}`;
+  try {
+    return await resolveSecretRefString(ref, {
+      config: {} as OpenClawConfig,
+      env: process.env,
+      vaultResolver: createVaultSecretRefResolver({
+        principalType: "integration",
+        principalId: integrationId,
+        consumer: integrationId,
+        purpose: "onboard test read-back",
+      }),
+    });
+  } catch {
+    return await resolvePluginGraphVaultSecret(ref, integrationId);
+  }
+}
+
+/**
+ * Provider plugins load through the plugin loader's jiti instance, which
+ * compiles `openclaw/plugin-sdk/*` into its OWN module registry. Core singletons
+ * therefore exist twice in one process, the vault runtime included, and under
+ * vitest the vault's default DB is `:memory:` (defaultDbPath in
+ * src/vault/store.ts) rather than a shared file. A plugin-driven onboarding flow
+ * consequently stores its credential in the plugin-side vault, out of reach of
+ * this file's canonical import, so read it back through the same loader the flow
+ * used and keep asserting the material rather than the shape of the reference.
+ */
+/** Where the plugin loader parks its jiti instances (src/plugins/loader.ts). */
+const JITI_LOADER_CACHE_KEY = "__jitiLoaderCache";
+
+async function resolvePluginGraphVaultSecret(
+  ref: SecretRef,
+  integrationId: string,
+): Promise<string | undefined> {
+  const loaders = (globalThis as unknown as Record<string, unknown>)[JITI_LOADER_CACHE_KEY] as
+    | Map<string, { import: (id: string, options?: unknown) => Promise<unknown> }>
+    | undefined;
+  for (const loader of loaders?.values() ?? []) {
+    try {
+      const vault = (await loader.import("openclaw/plugin-sdk/vault", { default: false })) as {
+        getVaultService: () => Promise<{
+          resolveForIntegration: (context: unknown, itemId: string) => Promise<Buffer>;
+        }>;
+      };
+      const service = await vault.getVaultService();
+      const material = await service.resolveForIntegration(
+        {
+          principalType: "integration",
+          principalId: integrationId,
+          consumer: integrationId,
+          purpose: "onboard test read-back",
+        },
+        ref.id,
+      );
+      return material.toString("utf8");
+    } catch {
+      // Not this loader's vault; try the next one.
+    }
+  }
+  return undefined;
+}
+
+function stripVaultMetadata(metadata: Record<string, string> | undefined) {
+  if (!metadata) {
+    return metadata;
+  }
+  return Object.fromEntries(Object.entries(metadata).filter(([key]) => !key.startsWith("vault")));
+}
+
 async function expectApiKeyProfile(params: {
   profileId: string;
   provider: string;
   key: string;
   metadata?: Record<string, string>;
+  /**
+   * Set only where the flow runs with `VITEST` unset: `src/plugin-sdk/root-alias.cjs`
+   * then serves the BUNDLED sdk instead of source, so the plugin writes into a
+   * third vault copy that this process cannot address at all. The stored
+   * reference is still checked; the material simply is not reachable from here.
+   */
+  materialUnreachableAcrossSdkGraphs?: boolean;
 }): Promise<void> {
   const store = ensureAuthProfileStore();
   const profile = store.profiles[params.profileId];
   expect(profile?.type).toBe("api_key");
   if (profile?.type === "api_key") {
     expect(profile.provider).toBe(params.provider);
-    expect(profile.key).toBe(params.key);
+    if (params.materialUnreachableAcrossSdkGraphs) {
+      // Never inline plaintext, always a native Easy VaultRef.
+      expect(profile.key).toBeUndefined();
+      expect(profile.keyRef).toMatchObject({ source: "vault", provider: "easy" });
+    } else {
+      expect(
+        await resolveStoredSecret({
+          value: profile.key,
+          ref: profile.keyRef,
+          provider: profile.provider,
+        }),
+      ).toBe(params.key);
+    }
     if (params.metadata) {
-      expect(profile.metadata).toEqual(params.metadata);
+      expect(stripVaultMetadata(profile.metadata)).toEqual(params.metadata);
     }
   }
 }
@@ -287,6 +400,7 @@ describe("onboard (non-interactive): provider auth", () => {
             profileId: "zai:default",
             provider: "zai",
             key: "zai-test-key",
+            materialUnreachableAcrossSdkGraphs: true,
           });
         }),
     );
@@ -427,7 +541,13 @@ describe("onboard (non-interactive): provider auth", () => {
       expect(profile?.type).toBe("token");
       if (profile?.type === "token") {
         expect(profile.provider).toBe("anthropic");
-        expect(profile.token).toBe(cleanToken);
+        expect(
+          await resolveStoredSecret({
+            value: profile.token,
+            ref: profile.tokenRef,
+            provider: profile.provider,
+          }),
+        ).toBe(cleanToken);
       }
     });
   });

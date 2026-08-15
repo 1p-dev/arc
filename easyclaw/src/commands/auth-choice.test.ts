@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import anthropicPlugin from "../../extensions/anthropic/index.js";
 import chutesPlugin from "../../extensions/chutes/index.js";
 import cloudflareAiGatewayPlugin from "../../extensions/cloudflare-ai-gateway/index.js";
@@ -26,7 +26,9 @@ import xiaomiPlugin from "../../extensions/xiaomi/index.js";
 import { setDetectZaiEndpointForTesting } from "../../extensions/zai/detect.js";
 import zaiPlugin from "../../extensions/zai/index.js";
 import { resolveAgentDir } from "../agents/agent-scope.js";
+import type { OpenClawConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
+import type { SecretRef } from "../config/types.secrets.js";
 import {
   MINIMAX_CN_API_BASE_URL,
   XAI_DEFAULT_MODEL_ID,
@@ -35,7 +37,10 @@ import {
   ZAI_DEFAULT_MODEL_ID,
 } from "../plugins/provider-model-definitions.js";
 import type { ProviderPlugin } from "../plugins/types.js";
+import { resolveSecretRefString } from "../secrets/resolve.js";
 import { registerProviderPlugins } from "../test-utils/plugin-registration.js";
+import { resolveOAuthCredential } from "../vault/oauth-credentials.js";
+import { createVaultSecretRefResolver } from "../vault/runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { applyAuthChoice, resolvePreferredProviderForAuthChoice } from "./auth-choice.js";
 import { GOOGLE_GEMINI_DEFAULT_MODEL } from "./google-gemini-model-default.js";
@@ -51,6 +56,22 @@ import {
 } from "./test-wizard-helpers.js";
 
 type DetectZaiEndpoint = typeof import("./zai-endpoint-detect.js").detectZaiEndpoint;
+
+// These fixtures assert what landed in the PER-AGENT auth store under the temp
+// state dir. The system default is now the single canonical HOME-relative store
+// (src/agents/auth-profiles/paths.ts), which would both hide the writes from
+// these assertions and leak profiles between cases in this file. Opt out at
+// module scope: the decision is memoised on first resolveAuthStorePath call.
+const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
+afterAll(() => {
+  if (previousSingleStore === undefined) {
+    delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+  } else {
+    process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+  }
+});
 
 vi.mock("../../extensions/github-copilot/login.js", () => ({
   githubCopilotLoginCommand: vi.fn(async () => {}),
@@ -81,6 +102,7 @@ vi.mock("./zai-endpoint-detect.js", () => ({
 type StoredAuthProfile = {
   key?: string;
   keyRef?: { source: string; provider: string; id: string };
+  oauthRef?: { source: string; provider: string; id: string };
   access?: string;
   refresh?: string;
   provider?: string;
@@ -88,6 +110,60 @@ type StoredAuthProfile = {
   email?: string;
   metadata?: Record<string, string>;
 };
+
+/**
+ * Secret material no longer sits inline in auth-profiles.json: the wizard now
+ * writes it to the encrypted vault and persists only a native VaultRef
+ * (src/agents/auth-profiles/profiles.ts upsertAuthProfileVaultBacked, plus the
+ * stripping in saveAuthProfileStore). These helpers resolve a stored profile
+ * back to the material the runtime would see, so the fixtures keep asserting
+ * "the wizard captured THIS secret" rather than "the file contains it".
+ */
+async function resolveStoredApiKey(profile: StoredAuthProfile | undefined) {
+  if (!profile) {
+    return undefined;
+  }
+  if (typeof profile.key === "string") {
+    return profile.key;
+  }
+  const ref = profile.keyRef;
+  if (!ref || ref.source !== "vault") {
+    return undefined;
+  }
+  const integrationId = `provider:${(profile.provider ?? "").trim().toLowerCase()}`;
+  return await resolveSecretRefString(ref as SecretRef, {
+    config: {} as OpenClawConfig,
+    env: process.env,
+    vaultResolver: createVaultSecretRefResolver({
+      principalType: "integration",
+      principalId: integrationId,
+      consumer: integrationId,
+      purpose: "auth wizard test read-back",
+    }),
+  });
+}
+
+function stripVaultMetadata(metadata: Record<string, string> | undefined) {
+  if (!metadata) {
+    return metadata;
+  }
+  return Object.fromEntries(
+    Object.entries(metadata).filter(([key]) => !key.startsWith("vault")),
+  ) as Record<string, string>;
+}
+
+async function resolveStoredOAuth(profileId: string, profile: StoredAuthProfile | undefined) {
+  if (!profile) {
+    return undefined;
+  }
+  if (typeof profile.access === "string" && typeof profile.refresh === "string") {
+    return profile;
+  }
+  return (await resolveOAuthCredential({
+    profileId,
+    credential: profile as never,
+  })) as unknown as StoredAuthProfile;
+}
 
 function createDefaultProviderPlugins() {
   return registerProviderPlugins(
@@ -303,7 +379,12 @@ describe("applyAuthChoice", () => {
       mode: "oauth",
     });
     expect(result.config.auth?.profiles?.["openai-codex:default"]).toBeUndefined();
-    expect(await readAuthProfile("openai-codex:user@example.com")).toMatchObject({
+    expect(
+      await resolveStoredOAuth(
+        "openai-codex:user@example.com",
+        await readAuthProfile("openai-codex:user@example.com"),
+      ),
+    ).toMatchObject({
       type: "oauth",
       provider: "openai-codex",
       refresh: "refresh-token",
@@ -390,7 +471,7 @@ describe("applyAuthChoice", () => {
           ),
         ).toBe(true);
       }
-      expect((await readAuthProfile(scenario.profileId))?.key).toBe(scenario.token);
+      expect(await resolveStoredApiKey(await readAuthProfile(scenario.profileId))).toBe(scenario.token);
     }
   });
 
@@ -494,7 +575,7 @@ describe("applyAuthChoice", () => {
         );
       }
       if (scenario.authChoice === "zai-api-key") {
-        expect((await readAuthProfile("zai:default"))?.key).toBe(scenario.token);
+        expect(await resolveStoredApiKey(await readAuthProfile("zai:default"))).toBe(scenario.token);
       }
     }
   });
@@ -583,7 +664,7 @@ describe("applyAuthChoice", () => {
       }
       expect(text).not.toHaveBeenCalled();
       expect(confirm).not.toHaveBeenCalled();
-      expect((await readAuthProfile(scenario.profileId))?.key).toBe(scenario.token);
+      expect(await resolveStoredApiKey(await readAuthProfile(scenario.profileId))).toBe(scenario.token);
     }
   });
 
@@ -693,9 +774,9 @@ describe("applyAuthChoice", () => {
           modelPrefix,
         ),
       ).toBe(true);
-      expect((await readAuthProfile(profileId))?.key).toBe(token);
+      expect(await resolveStoredApiKey(await readAuthProfile(profileId))).toBe(token);
       for (const extraProfile of extraProfiles ?? []) {
-        expect((await readAuthProfile(extraProfile))?.key).toBe(token);
+        expect(await resolveStoredApiKey(await readAuthProfile(extraProfile))).toBe(token);
       }
     },
   );
@@ -729,7 +810,7 @@ describe("applyAuthChoice", () => {
       "openai/gpt-4o-mini",
     );
     expect(result.agentModelOverride).toBe(GOOGLE_GEMINI_DEFAULT_MODEL);
-    expect((await readAuthProfile("google:default"))?.key).toBe("sk-gemini-test");
+    expect(await resolveStoredApiKey(await readAuthProfile("google:default"))).toBe("sk-gemini-test");
   });
 
   it("prompts for Venice API key and shows the Venice note when no token is provided", async () => {
@@ -762,7 +843,7 @@ describe("applyAuthChoice", () => {
       provider: "venice",
       mode: "api_key",
     });
-    expect((await readAuthProfile("venice:default"))?.key).toBe("sk-venice-manual");
+    expect(await resolveStoredApiKey(await readAuthProfile("venice:default"))).toBe("sk-venice-manual");
   });
 
   it("uses existing env API keys for selected providers", async () => {
@@ -877,8 +958,11 @@ describe("applyAuthChoice", () => {
         expect(profile?.keyRef).toEqual(scenario.expectedKeyRef);
         expect(profile?.key).toBeUndefined();
       } else {
-        expect(profile?.key).toBe(scenario.expectedKey);
-        expect(profile?.keyRef).toBeUndefined();
+        // A literal key is captured into the vault, so the file holds a native
+        // VaultRef and no plaintext; the material must still round-trip.
+        expect(profile?.key).toBeUndefined();
+        expect(profile?.keyRef?.source).toBe("vault");
+        expect(await resolveStoredApiKey(profile)).toBe(scenario.expectedKey);
       }
     }
   });
@@ -1025,7 +1109,9 @@ describe("applyAuthChoice", () => {
                 resolveAgentDir(result.config, scenario.agentId),
               )
             : await readAuthProfiles();
-        expect(profileStore.profiles?.[scenario.profileId]?.key).toBe(scenario.token);
+        expect(await resolveStoredApiKey(profileStore.profiles?.[scenario.profileId])).toBe(
+          scenario.token,
+        );
       }
       if (scenario.extraProfileId) {
         const profileStore =
@@ -1034,7 +1120,9 @@ describe("applyAuthChoice", () => {
                 resolveAgentDir(result.config, scenario.agentId),
               )
             : await readAuthProfiles();
-        expect(profileStore.profiles?.[scenario.extraProfileId]?.key).toBe(scenario.token);
+        expect(await resolveStoredApiKey(profileStore.profiles?.[scenario.extraProfileId])).toBe(
+          scenario.token,
+        );
       }
       if (scenario.expectProviderConfigUndefined) {
         expect(
@@ -1206,10 +1294,9 @@ describe("applyAuthChoice", () => {
       mode: "api_key",
     });
 
-    expect(await readAuthProfile("litellm:default")).toMatchObject({
-      type: "api_key",
-      key: "sk-litellm-test",
-    });
+    const litellmProfile = await readAuthProfile("litellm:default");
+    expect(litellmProfile).toMatchObject({ type: "api_key" });
+    expect(await resolveStoredApiKey(litellmProfile)).toBe("sk-litellm-test");
   });
 
   it("configures cloudflare ai gateway via env key and explicit opts", async () => {
@@ -1318,9 +1405,11 @@ describe("applyAuthChoice", () => {
       if (scenario.expectedKeyRef) {
         expect(profile?.keyRef).toEqual(scenario.expectedKeyRef);
       } else {
-        expect(profile?.key).toBe(scenario.expectedKey);
+        expect(await resolveStoredApiKey(profile)).toBe(scenario.expectedKey);
       }
-      expect(profile?.metadata).toEqual(scenario.expectedMetadata);
+      // Vault-backed writes stamp their own bookkeeping keys onto metadata;
+      // assert on the provider-owned entries the wizard is responsible for.
+      expect(stripVaultMetadata(profile?.metadata)).toEqual(scenario.expectedMetadata);
     }
     delete process.env.CLOUDFLARE_AI_GATEWAY_API_KEY;
   });
@@ -1387,7 +1476,9 @@ describe("applyAuthChoice", () => {
       mode: "oauth",
     });
 
-    expect(await readAuthProfile("chutes:remote-user")).toMatchObject({
+    expect(
+      await resolveStoredOAuth("chutes:remote-user", await readAuthProfile("chutes:remote-user")),
+    ).toMatchObject({
       provider: "chutes",
       access: "at_test",
       refresh: "rt_test",
@@ -1505,7 +1596,9 @@ describe("applyAuthChoice", () => {
         baseUrl: scenario.baseUrl,
         apiKey: scenario.apiKey,
       });
-      expect(await readAuthProfile(scenario.profileId)).toMatchObject({
+      expect(
+        await resolveStoredOAuth(scenario.profileId, await readAuthProfile(scenario.profileId)),
+      ).toMatchObject({
         provider: scenario.providerId,
         access: "access",
         refresh: "refresh",

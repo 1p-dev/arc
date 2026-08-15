@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
+import { loadSessionStore } from "../config/sessions/store.js";
 import {
   autoMigrateLegacyStateDir,
   autoMigrateLegacyState,
@@ -101,8 +102,12 @@ async function detectAndRunMigrations(params: {
   });
 }
 
+// Sessions live in SQLite now; the store path is only an identity for the
+// namespace and the JSON file is a degraded-boot fallback that never gets
+// written when the DB is available (saveSessionStoreUnlocked in
+// src/config/sessions/store.ts). Read through the store API.
 function readSessionsStore(targetDir: string) {
-  return JSON.parse(fs.readFileSync(path.join(targetDir, "sessions.json"), "utf-8")) as Record<
+  return loadSessionStore(path.join(targetDir, "sessions.json")) as Record<
     string,
     { sessionId: string }
   >;
@@ -224,9 +229,7 @@ describe("doctor legacy state migrations", () => {
     expect(fs.existsSync(path.join(targetDir, "b.jsonl"))).toBe(true);
     expect(fs.existsSync(path.join(legacySessionsDir, "a.jsonl"))).toBe(false);
 
-    const store = JSON.parse(
-      fs.readFileSync(path.join(targetDir, "sessions.json"), "utf-8"),
-    ) as Record<string, { sessionId: string }>;
+    const store = readSessionsStore(targetDir);
     expect(store["agent:main:main"]?.sessionId).toBe("b");
     expect(store["agent:main:+1555"]?.sessionId).toBe("a");
     expect(store["agent:main:+1666"]?.sessionId).toBe("b");
@@ -291,7 +294,8 @@ describe("doctor legacy state migrations", () => {
     const targetDir = path.join(root, "agents", "main", "sessions");
     expect(fs.existsSync(path.join(targetDir, "a.jsonl"))).toBe(true);
     expect(fs.existsSync(path.join(legacySessionsDir, "a.jsonl"))).toBe(false);
-    expect(fs.existsSync(path.join(targetDir, "sessions.json"))).toBe(true);
+    // The merged store lands in SQLite, not in a sessions.json file.
+    expect(readSessionsStore(targetDir)["agent:main:main"]?.sessionId).toBe("a");
   });
 
   it("migrates legacy WhatsApp auth files without touching oauth.json", async () => {
@@ -499,9 +503,7 @@ describe("doctor legacy state migrations", () => {
 
     const { result, log } = await runAutoMigrateLegacyStateWithLog({ root, cfg });
 
-    const store = JSON.parse(
-      fs.readFileSync(path.join(targetDir, "sessions.json"), "utf-8"),
-    ) as Record<string, { sessionId: string }>;
+    const store = readSessionsStore(targetDir);
     expect(result.migrated).toBe(true);
     expect(log.info).toHaveBeenCalled();
     expect(store["main"]).toBeUndefined();

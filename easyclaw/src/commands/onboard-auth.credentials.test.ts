@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import type { OpenClawConfig } from "../config/config.js";
+import type { SecretRef } from "../config/types.secrets.js";
 import {
   setByteplusApiKey,
   setCloudflareAiGatewayConfig,
@@ -7,11 +9,59 @@ import {
   setOpenaiApiKey,
   setVolcengineApiKey,
 } from "../plugins/provider-auth-storage.js";
+import { resolveSecretRefString } from "../secrets/resolve.js";
+import { createVaultSecretRefResolver } from "../vault/runtime.js";
 import {
   createAuthTestLifecycle,
   readAuthProfilesForAgent,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
+
+// These cases read the PER-AGENT auth store under their temp state dir; the
+// system default now resolves the one canonical HOME-relative store
+// (src/agents/auth-profiles/paths.ts). Opt out at module scope -- the decision
+// is memoised on the first resolveAuthStorePath call.
+const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
+afterAll(() => {
+  if (previousSingleStore === undefined) {
+    delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+  } else {
+    process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+  }
+});
+
+/**
+ * Literal secrets are captured into the encrypted vault, so the stored profile
+ * keeps a native VaultRef rather than inline material
+ * (src/agents/auth-profiles/profiles.ts upsertAuthProfileVaultBacked). Resolve
+ * it the way the runtime would.
+ */
+async function resolveVaultBackedKey(profile: {
+  key?: string;
+  keyRef?: unknown;
+  provider?: string;
+}): Promise<string | undefined> {
+  if (typeof profile.key === "string") {
+    return profile.key;
+  }
+  const ref = profile.keyRef as SecretRef | undefined;
+  if (!ref || ref.source !== "vault") {
+    return undefined;
+  }
+  const integrationId = `provider:${(profile.provider ?? "").trim().toLowerCase()}`;
+  return await resolveSecretRefString(ref, {
+    config: {} as OpenClawConfig,
+    env: process.env,
+    vaultResolver: createVaultSecretRefResolver({
+      principalType: "integration",
+      principalId: integrationId,
+      consumer: integrationId,
+      purpose: "onboard auth credentials test read-back",
+    }),
+  });
+}
 
 describe("onboard auth credentials secret refs", () => {
   const lifecycle = createAuthTestLifecycle([
@@ -30,7 +80,12 @@ describe("onboard auth credentials secret refs", () => {
     await lifecycle.cleanup();
   });
 
-  type AuthProfileEntry = { key?: string; keyRef?: unknown; metadata?: unknown };
+  type AuthProfileEntry = {
+    key?: string;
+    keyRef?: unknown;
+    metadata?: unknown;
+    provider?: string;
+  };
 
   async function withAuthEnv(
     prefix: string,
@@ -57,8 +112,14 @@ describe("onboard auth credentials secret refs", () => {
     envValue?: string;
     profileId: string;
     apply: (agentDir: string) => Promise<void>;
-    expected: AuthProfileEntry;
+    expected?: AuthProfileEntry;
     absent?: Array<keyof AuthProfileEntry>;
+    /**
+     * The non-ref path captures the material itself. It is held in the vault, so
+     * the profile carries a native VaultRef and no inline key; assert that the
+     * captured material round-trips and that no ENV reference was recorded.
+     */
+    expectedMaterial?: string;
   }) {
     await withAuthEnv(params.prefix, async (env) => {
       if (params.envVar && params.envValue !== undefined) {
@@ -66,14 +127,21 @@ describe("onboard auth credentials secret refs", () => {
       }
       await params.apply(env.agentDir);
       const profile = await readProfile(env.agentDir, params.profileId);
-      expect(profile).toMatchObject(params.expected);
+      if (params.expected) {
+        expect(profile).toMatchObject(params.expected);
+      }
+      if (params.expectedMaterial !== undefined) {
+        expect(profile?.key).toBeUndefined();
+        expect(profile?.keyRef).toMatchObject({ source: "vault", provider: "easy" });
+        expect(await resolveVaultBackedKey(profile ?? {})).toBe(params.expectedMaterial);
+      }
       for (const key of params.absent ?? []) {
         expect(profile?.[key]).toBeUndefined();
       }
     });
   }
 
-  it("keeps env-backed moonshot key as plaintext by default", async () => {
+  it("captures an env-backed moonshot key as material, not an env ref, by default", async () => {
     await expectStoredAuthKey({
       prefix: "openclaw-onboard-auth-credentials-",
       envVar: "MOONSHOT_API_KEY",
@@ -82,10 +150,7 @@ describe("onboard auth credentials secret refs", () => {
       apply: async () => {
         await setMoonshotApiKey("sk-moonshot-env");
       },
-      expected: {
-        key: "sk-moonshot-env",
-      },
-      absent: ["keyRef"],
+      expectedMaterial: "sk-moonshot-env",
     });
   });
 
@@ -119,7 +184,7 @@ describe("onboard auth credentials secret refs", () => {
     });
   });
 
-  it("keeps plaintext moonshot key when no env ref applies", async () => {
+  it("captures a literal moonshot key as material when no env ref applies", async () => {
     await expectStoredAuthKey({
       prefix: "openclaw-onboard-auth-credentials-plaintext-",
       envVar: "MOONSHOT_API_KEY",
@@ -128,10 +193,7 @@ describe("onboard auth credentials secret refs", () => {
       apply: async () => {
         await setMoonshotApiKey("sk-moonshot-plaintext");
       },
-      expected: {
-        key: "sk-moonshot-plaintext",
-      },
-      absent: ["keyRef"],
+      expectedMaterial: "sk-moonshot-plaintext",
     });
   });
 
@@ -154,7 +216,7 @@ describe("onboard auth credentials secret refs", () => {
     expect(parsed.profiles?.["cloudflare-ai-gateway:default"]?.key).toBeUndefined();
   });
 
-  it("keeps env-backed openai key as plaintext by default", async () => {
+  it("captures an env-backed openai key as material, not an env ref, by default", async () => {
     await expectStoredAuthKey({
       prefix: "openclaw-onboard-auth-credentials-openai-",
       envVar: "OPENAI_API_KEY",
@@ -163,10 +225,7 @@ describe("onboard auth credentials secret refs", () => {
       apply: async () => {
         await setOpenaiApiKey("sk-openai-env");
       },
-      expected: {
-        key: "sk-openai-env",
-      },
-      absent: ["keyRef"],
+      expectedMaterial: "sk-openai-env",
     });
   });
 

@@ -15,6 +15,23 @@ const catalogMocks = vi.hoisted(() => ({
   listChannelPluginCatalogEntries: vi.fn((): ChannelPluginCatalogEntry[] => []),
 }));
 
+// Offset cleanup lives in the telegram plugin's lifecycle hook, which imports
+// its own update-offset store (extensions/telegram/src/channel.ts
+// onAccountConfigChanged); core no longer reaches into the extension api
+// module, so intercept the store the hook actually loads.
+const updateOffsetMocks = vi.hoisted(() => ({
+  deleteTelegramUpdateOffset: vi.fn(async () => {}),
+}));
+
+vi.mock("../../extensions/telegram/src/update-offset-store.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../extensions/telegram/src/update-offset-store.js")>();
+  return {
+    ...actual,
+    deleteTelegramUpdateOffset: updateOffsetMocks.deleteTelegramUpdateOffset,
+  };
+});
+
 const manifestRegistryMocks = vi.hoisted(() => ({
   loadPluginManifestRegistry: vi.fn(() => ({ plugins: [], diagnostics: [] })),
 }));
@@ -56,6 +73,7 @@ describe("channelsAddCommand", () => {
     configMocks.readConfigFileSnapshot.mockClear();
     configMocks.writeConfigFile.mockClear();
     offsetMocks.deleteTelegramUpdateOffset.mockClear();
+    updateOffsetMocks.deleteTelegramUpdateOffset.mockClear();
     runtime.log.mockClear();
     runtime.error.mockClear();
     runtime.exit.mockClear();
@@ -94,8 +112,10 @@ describe("channelsAddCommand", () => {
       { hasFlags: true },
     );
 
-    expect(offsetMocks.deleteTelegramUpdateOffset).toHaveBeenCalledTimes(1);
-    expect(offsetMocks.deleteTelegramUpdateOffset).toHaveBeenCalledWith({ accountId: "default" });
+    expect(updateOffsetMocks.deleteTelegramUpdateOffset).toHaveBeenCalledTimes(1);
+    expect(updateOffsetMocks.deleteTelegramUpdateOffset).toHaveBeenCalledWith({
+      accountId: "default",
+    });
   });
 
   it("does not clear telegram update offsets when the token is unchanged", async () => {
@@ -114,7 +134,7 @@ describe("channelsAddCommand", () => {
       { hasFlags: true },
     );
 
-    expect(offsetMocks.deleteTelegramUpdateOffset).not.toHaveBeenCalled();
+    expect(updateOffsetMocks.deleteTelegramUpdateOffset).not.toHaveBeenCalled();
   });
 
   it("falls back to a scoped snapshot after installing an external channel plugin", async () => {

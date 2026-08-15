@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import type { OpenClawConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
+import type { SecretRef } from "../config/types.secrets.js";
+import { resolveSecretRefString } from "../secrets/resolve.js";
+import { createVaultSecretRefResolver } from "../vault/runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { applyAuthChoice } from "./auth-choice.js";
 import {
@@ -10,6 +14,51 @@ import {
   requireOpenClawAgentDir,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
+
+// This fixture asserts the PER-AGENT auth store under its temp state dir; the
+// system default now resolves the one canonical HOME-relative store
+// (src/agents/auth-profiles/paths.ts). Opt out at module scope -- the decision
+// is memoised on the first resolveAuthStorePath call.
+const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
+afterAll(() => {
+  if (previousSingleStore === undefined) {
+    delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+  } else {
+    process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+  }
+});
+
+type StoredProfile = { key?: string; keyRef?: SecretRef; provider?: string };
+
+/**
+ * API keys are captured into the encrypted vault, so the profile on disk keeps
+ * only a native VaultRef. Resolve it the way the runtime would.
+ */
+async function resolveStoredApiKey(profile: StoredProfile | undefined) {
+  if (!profile) {
+    return undefined;
+  }
+  if (typeof profile.key === "string") {
+    return profile.key;
+  }
+  const ref = profile.keyRef;
+  if (!ref || ref.source !== "vault") {
+    return undefined;
+  }
+  const integrationId = `provider:${(profile.provider ?? "").trim().toLowerCase()}`;
+  return await resolveSecretRefString(ref, {
+    config: {} as OpenClawConfig,
+    env: process.env,
+    vaultResolver: createVaultSecretRefResolver({
+      principalType: "integration",
+      principalId: integrationId,
+      consumer: integrationId,
+      purpose: "auth wizard test read-back",
+    }),
+  });
+}
 
 function createPrompter(overrides: Partial<WizardPrompter>): WizardPrompter {
   return createWizardPrompter(overrides, { defaultSelect: "" });
@@ -31,7 +80,7 @@ describe("applyAuthChoice (moonshot)", () => {
 
   async function readAuthProfiles() {
     return await readAuthProfilesForAgent<{
-      profiles?: Record<string, { key?: string }>;
+      profiles?: Record<string, StoredProfile>;
     }>(requireOpenClawAgentDir());
   }
 
@@ -81,7 +130,9 @@ describe("applyAuthChoice (moonshot)", () => {
     expect(result.agentModelOverride).toBe("moonshot/kimi-k3");
 
     const parsed = await readAuthProfiles();
-    expect(parsed.profiles?.["moonshot:default"]?.key).toBe("sk-moonshot-cn-test");
+    expect(await resolveStoredApiKey(parsed.profiles?.["moonshot:default"])).toBe(
+      "sk-moonshot-cn-test",
+    );
   });
 
   it("sets the default model when setDefaultModel is true", async () => {
@@ -100,6 +151,8 @@ describe("applyAuthChoice (moonshot)", () => {
     expect(result.agentModelOverride).toBeUndefined();
 
     const parsed = await readAuthProfiles();
-    expect(parsed.profiles?.["moonshot:default"]?.key).toBe("sk-moonshot-cn-test");
+    expect(await resolveStoredApiKey(parsed.profiles?.["moonshot:default"])).toBe(
+      "sk-moonshot-cn-test",
+    );
   });
 });
