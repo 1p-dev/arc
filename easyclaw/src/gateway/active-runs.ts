@@ -43,6 +43,8 @@ import {
   SessionInputTargetNotFoundError,
 } from "../agents/session-input/types.js";
 import { resolveStateDir } from "../config/paths.js";
+import { ENGRAM_ADMISSION_REQUIRED_ERROR } from "../engram/admission.js";
+import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
@@ -550,6 +552,18 @@ export async function recoverInterruptedRuns(
   const settledSessions = new Set<string>();
 
   for (const [sessionKey, sessionRuns] of staleBySession) {
+    // The Engram coordinator owns restart recovery for its sessions: boot-time
+    // lease recovery faults or re-queues every interrupted run, and the input
+    // admission guard refuses un-admitted continuations by design. Replaying a
+    // marker here would be refused forever, so settle and discard it instead.
+    if (isEngramAgentId(resolveAgentIdFromSessionKey(sessionKey))) {
+      settledSessions.add(sessionKey);
+      summary.suppressed += 1;
+      log.info(
+        `gateway-restart: discarded marker for coordinator-owned Engram session ${sessionKey}`,
+      );
+      continue;
+    }
     const marker = newestRun(sessionRuns);
     const recovery = buildGatewayRestartInput(marker);
     try {
@@ -581,6 +595,18 @@ export async function recoverInterruptedRuns(
         settledSessions.add(sessionKey);
         summary.suppressed += 1;
         log.info(`gateway-restart: discarded stale marker for missing chat ${sessionKey}`);
+        continue;
+      }
+      // Backstop for markers the agent-id check above did not classify: an
+      // admission refusal is permanent for a restart replay (the coordinator's
+      // in-memory admission died with the old process), so retrying the same
+      // continuation on every boot can never succeed. Settle it.
+      if (error instanceof Error && error.message === ENGRAM_ADMISSION_REQUIRED_ERROR) {
+        settledSessions.add(sessionKey);
+        summary.suppressed += 1;
+        log.info(
+          `gateway-restart: discarded marker refused by Engram admission for ${sessionKey}`,
+        );
         continue;
       }
       summary.failed += 1;

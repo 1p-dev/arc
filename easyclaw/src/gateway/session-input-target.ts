@@ -11,6 +11,7 @@ import {
   mergeSessionEntry,
   SessionStore,
 } from "../config/sessions.js";
+import { ENGRAM_ADMISSION_REQUIRED_ERROR } from "../engram/admission.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { isAcpSessionKey } from "../routing/session-key.js";
@@ -39,7 +40,7 @@ export async function ensureSessionInputTarget(
     scanLegacyKeys: false,
   });
   if (isEngramAgentId(target.agentId)) {
-    throw new Error("engram_coordinator_admission_required");
+    throw new Error(ENGRAM_ADMISSION_REQUIRED_ERROR);
   }
   const existing = SessionStore.get(target.storePath, target.canonicalKey);
   if (!isAuthorizedSessionAgent({ cfg, sessionKey: requestedKey, entry: existing })) {

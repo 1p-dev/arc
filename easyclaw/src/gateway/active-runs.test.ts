@@ -321,6 +321,59 @@ describe("gateway restart notices", () => {
     expect(readStoredRuns()).toEqual([]);
   });
 
+  it("discards coordinator-owned engram markers without attempting delivery", async () => {
+    seedActiveRuns([
+      {
+        sessionKey: "agent:engram:sleep:general-mem:53ba1532",
+        runId: "interrupted-sleep",
+        instanceId: "previous-gateway",
+        startedAt: 123,
+      },
+      {
+        sessionKey: "agent:main:chat-a",
+        runId: "interrupted-chat",
+        instanceId: "previous-gateway",
+        startedAt: 456,
+      },
+    ]);
+    const deliver = vi.fn((params: { sessionKey: string }) => ({
+      deliveryId: `delivery:${params.sessionKey}`,
+      status: "queued" as const,
+    }));
+
+    const summary = await recoverWith(deliver);
+
+    expect(summary).toEqual({
+      found: 2,
+      queued: 1,
+      alreadyOwned: 0,
+      suppressed: 1,
+      failed: 0,
+    });
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: "agent:main:chat-a" }),
+    );
+    expect(readStoredRuns()).toEqual([]);
+  });
+
+  it("settles a marker whose delivery is refused by the engram admission guard", async () => {
+    seedInterruptedRun("agent:main:oddly-shaped-engram-target");
+
+    const summary = await recoverWith(() => {
+      throw new Error("engram_coordinator_admission_required");
+    });
+
+    expect(summary).toEqual({
+      found: 1,
+      queued: 0,
+      alreadyOwned: 0,
+      suppressed: 1,
+      failed: 0,
+    });
+    expect(readStoredRuns()).toEqual([]);
+  });
+
   it("reuses the same restart identity until the durable queue accepts ownership", async () => {
     seedInterruptedRun("agent:main:main");
     const idempotencyKeys: string[] = [];
