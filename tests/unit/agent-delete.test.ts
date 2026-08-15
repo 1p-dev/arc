@@ -201,6 +201,24 @@ describe("agent_delete confirm lock", () => {
       system_root: outside,
       is_legacy_engram: true,
     });
+    // A sibling whose path merely STARTS with the deleted agent's workspace
+    // path. A prefix test instead of a path-relative one would sweep this away
+    // and silently unregister an unrelated agent's memory.
+    const sibling = path.join(stateDir, "ws", "scratch-mem-other", "fold");
+    fs.mkdirSync(path.join(sibling, "system"), { recursive: true });
+    for (const file of ["README.md", "READ.md", "WRITE.md"]) {
+      fs.writeFileSync(path.join(sibling, file), `# ${file}\n`);
+    }
+    fs.writeFileSync(
+      path.join(sibling, "system", "access.json"),
+      JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: true } } }),
+    );
+    registerMemorySystem({
+      slug: "scratch-mem-other-engram",
+      workspace_path: path.join(stateDir, "ws", "scratch-mem-other"),
+      system_root: sibling,
+      is_legacy_engram: true,
+    });
 
     const res = parse(
       await createAgentDeleteTool().execute("t", {
@@ -214,6 +232,7 @@ describe("agent_delete confirm lock", () => {
     // left resolving a root that teardown removed. A Space elsewhere is intact.
     expect(getMemorySystem("scratch-mem-engram")).toBeNull();
     expect(getMemorySystem("keeper-engram")).toBeTruthy();
+    expect(getMemorySystem("scratch-mem-other-engram")).toBeTruthy();
     expect(res.steps.find((s: any) => s.step === "memory_space_registrations")?.ok).toBe(true);
   });
 

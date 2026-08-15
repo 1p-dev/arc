@@ -216,9 +216,24 @@ describe("memory-system registry identity", () => {
       .run("alias-memory", workspacePath, aliasRoot, JSON.stringify(original.access_json), now, now);
 
     expect(getMemorySystem("physical-memory")).not.toBeNull();
-    await expect(createMemorySpaceProvider().getSnapshot({ slug: "physical-memory" })).rejects.toThrow(
-      "memory_system_physical_root_ambiguous:alias-memory",
-    );
+    // Ambiguity is a permanent fault of THIS Space, not a global one. Before
+    // issue #342 the raw `memory_system_physical_root_ambiguous:<slug>` escaped
+    // unclassified and counted against the Engram circuit, which safety-locked
+    // every Space on a live tenant. The conflicting slug still has to reach the
+    // operator, so assert it survives into the reason.
+    await expect(
+      createMemorySpaceProvider().getSnapshot({ slug: "physical-memory" }),
+    ).rejects.toMatchObject({
+      name: "MemorySpacePermanentFaultError",
+      engramFailure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "configuration",
+        code: "memory_space_root_ambiguous",
+        reason: expect.stringContaining("alias-memory"),
+        remediation: expect.any(String),
+      },
+    });
   });
 
   it("freezes every physically nested Memory Space and detects alias retargeting", async ({
@@ -246,10 +261,21 @@ describe("memory-system registry identity", () => {
     }
     await workspaceCreate({ name: "Nested memory workspace", localPath: workspacePath });
 
+    // A snapshot needs a resolvable Fold source, otherwise it faults with
+    // memory_fold_source_missing before it gets anywhere near the nested-root
+    // freezing this test is about.
+    const { upsertSource } = await import("../../plugin/src/context-sources.js");
+    upsertSource({
+      id: "fold:parent-memory",
+      type: "fold",
+      name: "parent-memory",
+      config: { slug: "parent-memory" },
+    });
     registerMemorySystem({
       slug: "parent-memory",
       workspace_path: workspacePath,
       system_root: parentRoot,
+      fold_project: "parent-memory",
     });
     registerMemorySystem({
       slug: "child-memory",

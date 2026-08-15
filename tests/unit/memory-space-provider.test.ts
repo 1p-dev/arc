@@ -697,6 +697,89 @@ describe("Memory Space provider", () => {
     });
   });
 
+  // Issue #342 was a token the classifier did not know about: it escaped
+  // unclassified, counted against the GLOBAL Engram circuit and safety-locked
+  // every Memory Space on a live tenant for three weeks. The same shape then
+  // turned up twice more. This guard reads the source rather than a hand-kept
+  // list, so a NEW machine code cannot be added without someone deciding which
+  // side of the line it belongs on.
+  //
+  // Adding a token here is a real decision, not a formality:
+  //   - permanent and specific to ONE Space (bad layout, missing root, unsafe
+  //     contract) -> classify it in permanentTargetFaultDetails
+  //   - transient, or not a property of the Space at all (a failed read, a
+  //     registration-time conflict, a file-operation error) -> add it below
+  //     with the reason, and it stays global
+  const INTENTIONALLY_UNCLASSIFIED = new Map([
+    // A read that failed is a transient I/O condition, not a permanent property
+    // of the Space. Disabling a Space on one EACCES/EIO would be wrong; these
+    // must stay retryable.
+    ["engram_pending_inbox_entry_unreadable", "transient read failure"],
+    ["engram_pending_inbox_unreadable", "transient read failure"],
+    ["engram_pending_manifest_unreadable", "transient read failure"],
+    ["engram_pending_zone_unreadable", "transient read failure"],
+    ["engram_sleep_contract_unreadable", "transient read failure"],
+    ["engram_sleep_settings_unreadable", "transient read failure"],
+    // Raised by registerMemorySystem at registration time, never from a
+    // snapshot, so it never reaches the coordinator as a run fault.
+    ["memory_system_physical_root_conflict", "registration-time validation"],
+    // Internal marker thrown inside physicalMemorySystemRoot's own try block.
+    // Its catch converts it to memory_system_physical_root_unavailable, so it
+    // never escapes to a caller.
+    ["not_directory", "never escapes its own catch"],
+    // File-operation and lookup errors from the files API. They answer one
+    // request; they say nothing about the Space's health.
+    ["memory_recall_root_missing", "file-operation error"],
+    ["memory_space_edit_noop", "file-operation error"],
+    ["memory_space_edit_old_string_empty", "file-operation error"],
+    ["memory_space_edit_old_string_not_found", "file-operation error"],
+    ["memory_space_edit_old_string_not_unique", "file-operation error"],
+    ["memory_space_not_found", "lookup error"],
+    ["memory_space_path_belongs_to_nested_space", "file-operation error"],
+  ]);
+
+  it("classifies every machine code the Memory Space path can throw, or explicitly does not", async () => {
+    const sources = ["memory-systems.ts", "memory-space-provider.ts"].map((file) =>
+      readFileSync(join(import.meta.dirname, "..", "..", "plugin", "src", file), "utf8"),
+    );
+    // `throw new Error("token")` / `throw new Error(`token:${detail}`)`. Machine
+    // codes are snake_case with no spaces; prose messages are ignored.
+    const tokens = new Set<string>();
+    for (const source of sources) {
+      for (const match of source.matchAll(/throw new Error\(\s*[`"]([a-z][a-z0-9_]{6,})[`":]/g)) {
+        tokens.add(match[1]);
+      }
+    }
+    expect(tokens.size).toBeGreaterThan(15);
+
+    const provider = createMemorySpaceProvider();
+    const misclassified: string[] = [];
+    for (const token of tokens) {
+      // Any error out of the snapshot path reaches the same boundary, and the
+      // classifier keys off the leading token, so one throw site exercises them
+      // all without pretending to know where each is raised.
+      mocks.nestedRootsError = new Error(token);
+      const error = await provider.getSnapshot({ slug: mocks.row.slug }).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      const failure = (error as { engramFailure?: { scope?: string; permanence?: string } })
+        ?.engramFailure;
+      const classified =
+        failure?.scope === "memory_space" && failure?.permanence === "permanent";
+      if (classified === INTENTIONALLY_UNCLASSIFIED.has(token)) {
+        misclassified.push(
+          classified
+            ? `${token} is classified per-space but listed as intentionally global`
+            : `${token} escapes unclassified and would count against the GLOBAL Engram circuit`,
+        );
+      }
+    }
+    mocks.nestedRootsError = null;
+
+    expect(misclassified).toEqual([]);
+  });
+
   it("leaves an unknown ENOENT read error unclassified while the root still exists", async () => {
     const transientReadError = Object.assign(new Error("temporary settings read failure"), {
       code: "ENOENT",
