@@ -170,6 +170,9 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
       await runSkillFilterCase({
         cfg: {
           agents: {
+            // "scout" must be registered: the registration-authority gate
+            // rejects an unknown agent id before the model override is read.
+            list: [{ id: "scout" }],
             defaults: {
               model: { primary: "openai-codex/gpt-5.4", fallbacks: defaultFallbacks },
             },
