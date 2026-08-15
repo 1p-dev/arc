@@ -10,10 +10,11 @@ import {
   makeRestrictedElevatedDisabledConfig,
   makeWhatsAppDirectiveConfig,
   replyText,
+  runEmbeddedPiAgentMock,
   sessionStorePath,
+  TEST_MODEL_REF,
   withTempHome,
 } from "./reply.directive.directive-behavior.e2e-harness.js";
-import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { getReplyFromConfig } from "./reply.js";
 
 const COMMAND_MESSAGE_BASE = {
@@ -33,7 +34,7 @@ async function runCommand(
     makeWhatsAppDirectiveConfig(
       home,
       {
-        model: "anthropic/claude-opus-4-5",
+        model: TEST_MODEL_REF,
         ...options.defaults,
       },
       options.extra ?? {},
@@ -58,7 +59,7 @@ function makeWorkElevatedAllowlistConfig(home: string) {
   const base = makeWhatsAppDirectiveConfig(
     home,
     {
-      model: "anthropic/claude-opus-4-5",
+      model: TEST_MODEL_REF,
     },
     {
       tools: {
@@ -95,7 +96,7 @@ function makeAllowlistedElevatedConfig(
   return makeWhatsAppDirectiveConfig(
     home,
     {
-      model: "anthropic/claude-opus-4-5",
+      model: TEST_MODEL_REF,
       ...defaults,
     },
     {
@@ -129,7 +130,7 @@ describe("directive behavior", () => {
       const fastText = await runCommand(home, "/fast", {
         defaults: {
           models: {
-            "anthropic/claude-opus-4-5": {
+            [TEST_MODEL_REF]: {
               params: { fastMode: true },
             },
           },

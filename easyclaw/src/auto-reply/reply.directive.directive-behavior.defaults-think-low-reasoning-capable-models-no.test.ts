@@ -1,5 +1,6 @@
 import "./reply.directive.directive-behavior.e2e-mocks.js";
 import { describe, expect, it, vi } from "vitest";
+import { curatedEffortSpec } from "../catalog/curated-models.js";
 import { loadSessionStore } from "../config/sessions.js";
 import {
   assertModelSelection,
@@ -10,25 +11,36 @@ import {
   mockEmbeddedTextResult,
   replyText,
   replyTexts,
-  runEmbeddedPiAgent,
+  runEmbeddedPiAgentMock,
   sessionStorePath,
+  TEST_MODEL_ID,
+  TEST_MODEL_PROVIDER,
+  TEST_MODEL_REF,
   withTempHome,
 } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runModelDirectiveText } from "./reply.directive.directive-behavior.model-directive-test-utils.js";
 import { getReplyFromConfig } from "./reply.js";
 
+// The curated catalogue owns the thinking default and the level list for every
+// model it knows, so the "reasoning capability decides the default" contract
+// this file covers only applies to models the catalogue does NOT carry. This id
+// is deliberately synthetic on a real provider: the catalogue can never claim
+// it, so the uncurated fallback stays exercised across catalogue moves.
+const UNCURATED_MODEL_ID = "test-uncurated-model";
+const UNCURATED_MODEL_REF = `${TEST_MODEL_PROVIDER}/${UNCURATED_MODEL_ID}`;
+
 function makeDefaultModelConfig(home: string) {
   return makeWhatsAppDirectiveConfig(home, {
-    model: { primary: "anthropic/claude-opus-4-5" },
+    model: { primary: TEST_MODEL_REF },
     models: {
-      "anthropic/claude-opus-4-5": {},
+      [TEST_MODEL_REF]: {},
       "openai/gpt-4.1-mini": {},
     },
   });
 }
 
 async function runReplyToCurrentCase(home: string, text: string) {
-  vi.mocked(runEmbeddedPiAgent).mockResolvedValue(makeEmbeddedTextResult(text));
+  runEmbeddedPiAgentMock.mockResolvedValue(makeEmbeddedTextResult(text));
 
   const res = await getReplyFromConfig(
     {
@@ -38,43 +50,62 @@ async function runReplyToCurrentCase(home: string, text: string) {
       MessageSid: "msg-123",
     },
     {},
-    makeWhatsAppDirectiveConfig(home, { model: "anthropic/claude-opus-4-5" }),
+    makeWhatsAppDirectiveConfig(home, { model: TEST_MODEL_REF }),
   );
 
   return Array.isArray(res) ? res[0] : res;
 }
 
-async function expectThinkStatusForReasoningModel(params: {
+async function runThinkStatus(home: string, modelRef: string): Promise<string | undefined> {
+  const res = await getReplyFromConfig(
+    { Body: "/think", From: "+1222", To: "+1222", CommandAuthorized: true },
+    {},
+    makeWhatsAppDirectiveConfig(home, { model: modelRef }),
+  );
+  return replyText(res);
+}
+
+async function expectThinkStatusForCuratedModel(home: string): Promise<void> {
+  const spec = curatedEffortSpec(TEST_MODEL_PROVIDER, TEST_MODEL_ID);
+  expect(spec, `${TEST_MODEL_REF} must be a curated model`).toBeDefined();
+  vi.mocked(loadModelCatalog).mockResolvedValue([
+    {
+      id: TEST_MODEL_ID,
+      name: "Primary",
+      provider: TEST_MODEL_PROVIDER,
+      reasoning: true,
+    },
+  ]);
+
+  const text = await runThinkStatus(home, TEST_MODEL_REF);
+  expect(text).toContain(`Current thinking level: ${spec?.default}`);
+  expect(text).toContain(`Options: ${spec?.levels.join(", ")}.`);
+}
+
+async function expectThinkStatusForUncuratedModel(params: {
   home: string;
   reasoning: boolean;
   expectedLevel: "low" | "off";
 }): Promise<void> {
-  vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+  vi.mocked(loadModelCatalog).mockResolvedValue([
     {
-      id: "claude-opus-4-5",
-      name: "Opus 4.5",
-      provider: "anthropic",
+      id: UNCURATED_MODEL_ID,
+      name: "Uncurated Test Model",
+      provider: TEST_MODEL_PROVIDER,
       reasoning: params.reasoning,
     },
   ]);
 
-  const res = await getReplyFromConfig(
-    { Body: "/think", From: "+1222", To: "+1222", CommandAuthorized: true },
-    {},
-    makeWhatsAppDirectiveConfig(params.home, { model: "anthropic/claude-opus-4-5" }),
-  );
-
-  const text = replyText(res);
+  const text = await runThinkStatus(params.home, UNCURATED_MODEL_REF);
   expect(text).toContain(`Current thinking level: ${params.expectedLevel}`);
-  expect(text).toContain("Options: off, minimal, low, medium, high, adaptive.");
 }
 
 function mockReasoningCapableCatalog() {
-  vi.mocked(loadModelCatalog).mockResolvedValueOnce([
+  vi.mocked(loadModelCatalog).mockResolvedValue([
     {
-      id: "claude-opus-4-5",
-      name: "Opus 4.5",
-      provider: "anthropic",
+      id: UNCURATED_MODEL_ID,
+      name: "Uncurated Test Model",
+      provider: TEST_MODEL_PROVIDER,
       reasoning: true,
     },
   ]);
@@ -86,7 +117,7 @@ async function runReasoningDefaultCase(params: {
   expectedReasoningLevel: "off" | "on";
   thinkingDefault?: "off" | "low" | "medium" | "high";
 }) {
-  vi.mocked(runEmbeddedPiAgent).mockClear();
+  runEmbeddedPiAgentMock.mockClear();
   mockEmbeddedTextResult("done");
   mockReasoningCapableCatalog();
 
@@ -98,13 +129,13 @@ async function runReasoningDefaultCase(params: {
     },
     {},
     makeWhatsAppDirectiveConfig(params.home, {
-      model: { primary: "anthropic/claude-opus-4-5" },
+      model: { primary: UNCURATED_MODEL_REF },
       ...(params.thinkingDefault ? { thinkingDefault: params.thinkingDefault } : {}),
     }),
   );
 
-  expect(runEmbeddedPiAgent).toHaveBeenCalledOnce();
-  const call = vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0];
+  expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
+  const call = runEmbeddedPiAgentMock.mock.calls[0]?.[0];
   expect(call?.thinkLevel).toBe(params.expectedThinkLevel);
   expect(call?.reasoningLevel).toBe(params.expectedReasoningLevel);
 }
@@ -114,19 +145,20 @@ describe("directive behavior", () => {
 
   it("covers /think status and reasoning defaults for reasoning and non-reasoning models", async () => {
     await withTempHome(async (home) => {
-      await expectThinkStatusForReasoningModel({
+      await expectThinkStatusForCuratedModel(home);
+      await expectThinkStatusForUncuratedModel({
         home,
         reasoning: true,
         expectedLevel: "low",
       });
-      await expectThinkStatusForReasoningModel({
+      await expectThinkStatusForUncuratedModel({
         home,
         reasoning: false,
         expectedLevel: "off",
       });
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
 
-      vi.mocked(runEmbeddedPiAgent).mockClear();
+      runEmbeddedPiAgentMock.mockClear();
 
       for (const scenario of [
         {
@@ -157,7 +189,7 @@ describe("directive behavior", () => {
 
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([]);
       const unavailableCatalogText = await runModelDirectiveText(home, "/model");
-      expect(unavailableCatalogText).toContain("Current: anthropic/claude-opus-4-5");
+      expect(unavailableCatalogText).toContain(`Current: ${TEST_MODEL_REF}`);
       expect(unavailableCatalogText).toContain("Switch: /model <provider/model>");
       expect(unavailableCatalogText).toContain(
         "Browse: /models (providers) or /models <provider> (models)",
@@ -167,20 +199,23 @@ describe("directive behavior", () => {
       const allowlistedStatusText = await runModelDirectiveText(home, "/model status", {
         includeSessionStore: false,
       });
-      expect(allowlistedStatusText).toContain("anthropic/claude-opus-4-5");
+      expect(allowlistedStatusText).toContain(TEST_MODEL_REF);
       expect(allowlistedStatusText).toContain("openai/gpt-4.1-mini");
-      expect(allowlistedStatusText).not.toContain("claude-sonnet-4-1");
+      // `agents.defaults.models` EXTENDS the gateway catalogue and never
+      // narrows it (buildAllowedModelSet), so a catalogue row absent from the
+      // allowlist stays selectable and listed.
+      expect(allowlistedStatusText).toContain("anthropic/claude-sonnet-4-1");
       expect(allowlistedStatusText).toContain("auth:");
 
       vi.mocked(loadModelCatalog).mockResolvedValue([
-        { id: "claude-opus-4-5", name: "Opus 4.5", provider: "anthropic" },
+        { id: TEST_MODEL_ID, name: "Primary", provider: TEST_MODEL_PROVIDER },
         { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
         { id: "grok-4", name: "Grok 4", provider: "xai" },
       ]);
       const noAllowlistText = await runModelDirectiveText(home, "/model list", {
         defaults: {
           model: {
-            primary: "anthropic/claude-opus-4-5",
+            primary: TEST_MODEL_REF,
             fallbacks: ["openai/gpt-4.1-mini"],
           },
           imageModel: { primary: "minimax/MiniMax-M2.7" },
@@ -195,16 +230,16 @@ describe("directive behavior", () => {
 
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([
         {
-          provider: "anthropic",
-          id: "claude-opus-4-5",
-          name: "Claude Opus 4.5",
+          provider: TEST_MODEL_PROVIDER,
+          id: TEST_MODEL_ID,
+          name: "Primary",
         },
         { provider: "openai", id: "gpt-4.1-mini", name: "GPT-4.1 mini" },
       ]);
       const configOnlyProviderText = await runModelDirectiveText(home, "/models minimax", {
         defaults: {
           models: {
-            "anthropic/claude-opus-4-5": {},
+            [TEST_MODEL_REF]: {},
             "openai/gpt-4.1-mini": {},
             "minimax/MiniMax-M2.7": { alias: "minimax" },
           },
@@ -231,13 +266,13 @@ describe("directive behavior", () => {
       const missingAuthText = await runModelDirectiveText(home, "/model list", {
         defaults: {
           models: {
-            "anthropic/claude-opus-4-5": {},
+            [TEST_MODEL_REF]: {},
           },
         },
       });
       expect(missingAuthText).toContain("Providers:");
       expect(missingAuthText).not.toContain("missing (missing)");
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
   it("sets model override on /model directive", async () => {
@@ -250,9 +285,9 @@ describe("directive behavior", () => {
         makeWhatsAppDirectiveConfig(
           home,
           {
-            model: { primary: "anthropic/claude-opus-4-5" },
+            model: { primary: TEST_MODEL_REF },
             models: {
-              "anthropic/claude-opus-4-5": {},
+              [TEST_MODEL_REF]: {},
               "openai/gpt-4.1-mini": {},
             },
           },
@@ -264,7 +299,7 @@ describe("directive behavior", () => {
         model: "gpt-4.1-mini",
         provider: "openai",
       });
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
   it("ignores inline /model and /think directives while still running agent content", async () => {
@@ -283,11 +318,11 @@ describe("directive behavior", () => {
 
       const texts = replyTexts(inlineModelRes);
       expect(texts).toContain("done");
-      expect(runEmbeddedPiAgent).toHaveBeenCalledOnce();
-      const call = vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0];
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
+      const call = runEmbeddedPiAgentMock.mock.calls[0]?.[0];
       expect(call?.provider).toBe("anthropic");
-      expect(call?.model).toBe("claude-opus-4-5");
-      vi.mocked(runEmbeddedPiAgent).mockClear();
+      expect(call?.model).toBe(TEST_MODEL_ID);
+      runEmbeddedPiAgentMock.mockClear();
 
       mockEmbeddedTextResult("done");
       const inlineThinkRes = await getReplyFromConfig(
@@ -297,11 +332,11 @@ describe("directive behavior", () => {
           To: "+2000",
         },
         {},
-        makeWhatsAppDirectiveConfig(home, { model: { primary: "anthropic/claude-opus-4-5" } }),
+        makeWhatsAppDirectiveConfig(home, { model: { primary: TEST_MODEL_REF } }),
       );
 
       expect(replyTexts(inlineThinkRes)).toContain("done");
-      expect(runEmbeddedPiAgent).toHaveBeenCalledOnce();
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
     });
   });
   it("passes elevated defaults when sender is approved", async () => {
@@ -319,7 +354,7 @@ describe("directive behavior", () => {
         {},
         makeWhatsAppDirectiveConfig(
           home,
-          { model: { primary: "anthropic/claude-opus-4-5" } },
+          { model: { primary: TEST_MODEL_REF } },
           {
             tools: {
               elevated: {
@@ -330,8 +365,8 @@ describe("directive behavior", () => {
         ),
       );
 
-      expect(runEmbeddedPiAgent).toHaveBeenCalledOnce();
-      const call = vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0];
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
+      const call = runEmbeddedPiAgentMock.mock.calls[0]?.[0];
       expect(call?.bashElevated).toEqual({
         enabled: true,
         allowed: true,
@@ -398,8 +433,8 @@ describe("directive behavior", () => {
         config,
       );
 
-      expect(runEmbeddedPiAgent).toHaveBeenCalledOnce();
-      const call = vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0];
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
+      const call = runEmbeddedPiAgentMock.mock.calls[0]?.[0];
       expect(call?.reasoningLevel).toBe("off");
     });
   });
@@ -411,7 +446,7 @@ describe("directive behavior", () => {
         expect(payload?.replyToId).toBe("msg-123");
       }
 
-      vi.mocked(runEmbeddedPiAgent).mockResolvedValue(
+      runEmbeddedPiAgentMock.mockResolvedValue(
         makeEmbeddedTextResult("hi [[reply_to_current]] [[reply_to:abc-456]]"),
       );
 
@@ -423,7 +458,7 @@ describe("directive behavior", () => {
           MessageSid: "msg-123",
         },
         {},
-        makeWhatsAppDirectiveConfig(home, { model: { primary: "anthropic/claude-opus-4-5" } }),
+        makeWhatsAppDirectiveConfig(home, { model: { primary: TEST_MODEL_REF } }),
       );
 
       const payload = Array.isArray(res) ? res[0] : res;

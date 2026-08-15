@@ -1,22 +1,33 @@
 import path from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
-import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
+import { flushRouterCaches } from "../agents/routing/router.js";
+import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
+import type { OpenClawConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 
 export { loadModelCatalog } from "../agents/model-catalog.js";
-export { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+export { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 
 export const MAIN_SESSION_KEY = "agent:main:main";
+
+// The active model for these e2e configs. Derived from the platform defaults
+// (agents/defaults.ts, bumped alongside the curated flagship) so a catalogue
+// move cannot desync the fixture from the model the router actually resolves.
+export const TEST_MODEL_PROVIDER = DEFAULT_PROVIDER;
+export const TEST_MODEL_ID = DEFAULT_MODEL;
+export const TEST_MODEL_REF = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
 
 export const DEFAULT_TEST_MODEL_CATALOG: Array<{
   id: string;
   name: string;
   provider: string;
 }> = [
-  { id: "claude-opus-4-5", name: "Opus 4.5", provider: "anthropic" },
+  { id: TEST_MODEL_ID, name: "Primary", provider: TEST_MODEL_PROVIDER },
   { id: "claude-sonnet-4-1", name: "Sonnet 4.1", provider: "anthropic" },
   { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
 ];
@@ -48,7 +59,26 @@ export function makeEmbeddedTextResult(text = "done") {
 }
 
 export function mockEmbeddedTextResult(text = "done") {
-  vi.mocked(runEmbeddedPiAgent).mockResolvedValue(makeEmbeddedTextResult(text));
+  runEmbeddedPiAgentMock.mockResolvedValue(makeEmbeddedTextResult(text));
+}
+
+/**
+ * The model chain lives in the Model Router's routing store, not in config:
+ * `agents.defaults.model` is legacy and the gateway migrates it into the store
+ * once at startup (`migrateLegacyRoutingIntoStore`). These fixtures still
+ * express the chain the legacy way, so replay that same migration for the
+ * config under test -- without it the router ignores the fixture's model and
+ * resolves the implicit platform default instead.
+ *
+ * The store is pointed at a per-temp-home file through OPENCLAW_TEST_ROUTING_DB
+ * (see `withTempHome` below), because `setRoutingDbPathForTests` only reaches
+ * one module instance and these suites run behind a mock graph.
+ */
+export function seedLegacyModelRouting<T>(cfg: T): T {
+  closeRoutingStore();
+  flushRouterCaches();
+  writeRoutingTable(buildMigratedRoutingTable(cfg as OpenClawConfig));
+  return cfg;
 }
 
 export async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
@@ -60,6 +90,7 @@ export async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise
       env: {
         OPENCLAW_AGENT_DIR: (home) => path.join(home, ".openclaw", "agent"),
         PI_CODING_AGENT_DIR: (home) => path.join(home, ".openclaw", "agent"),
+        OPENCLAW_TEST_ROUTING_DB: (home) => path.join(home, "routing.db"),
       },
       prefix: "openclaw-reply-",
     },
@@ -75,7 +106,7 @@ export function makeWhatsAppDirectiveConfig(
   defaults: Record<string, unknown>,
   extra: Record<string, unknown> = {},
 ) {
-  return {
+  return seedLegacyModelRouting({
     agents: {
       defaults: {
         workspace: path.join(home, "openclaw"),
@@ -85,7 +116,7 @@ export function makeWhatsAppDirectiveConfig(
     channels: { whatsapp: { allowFrom: ["*"] } },
     session: { store: sessionStorePath(home) },
     ...extra,
-  };
+  });
 }
 
 export const AUTHORIZED_WHATSAPP_COMMAND = {
@@ -100,7 +131,7 @@ export function makeElevatedDirectiveConfig(home: string) {
   return makeWhatsAppDirectiveConfig(
     home,
     {
-      model: "anthropic/claude-opus-4-5",
+      model: TEST_MODEL_REF,
       elevatedDefault: "on",
     },
     {
@@ -145,10 +176,10 @@ export function installDirectiveBehaviorE2EHooks() {
 }
 
 export function makeRestrictedElevatedDisabledConfig(home: string) {
-  return {
+  return seedLegacyModelRouting({
     agents: {
       defaults: {
-        model: "anthropic/claude-opus-4-5",
+        model: TEST_MODEL_REF,
         workspace: path.join(home, "openclaw"),
       },
       list: [
@@ -167,5 +198,5 @@ export function makeRestrictedElevatedDisabledConfig(home: string) {
     },
     channels: { whatsapp: { allowFrom: ["+1222"] } },
     session: { store: path.join(home, "sessions.json") },
-  } as const;
+  } as const);
 }

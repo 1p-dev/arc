@@ -1,7 +1,8 @@
 import "./reply.directive.directive-behavior.e2e-mocks.js";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { CURATED, curatedEffortSpec } from "../catalog/curated-models.js";
 import { loadSessionStore, resolveSessionKey, saveSessionStore } from "../config/sessions.js";
 import {
   installDirectiveBehaviorE2EHooks,
@@ -9,11 +10,21 @@ import {
   makeWhatsAppDirectiveConfig,
   replyText,
   replyTexts,
-  runEmbeddedPiAgent,
+  runEmbeddedPiAgentMock,
   sessionStorePath,
+  TEST_MODEL_ID,
+  TEST_MODEL_PROVIDER,
+  TEST_MODEL_REF,
   withTempHome,
 } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { getReplyFromConfig } from "./reply.js";
+
+// One xhigh-capable model per curated provider group, read from the catalogue
+// so the matrix follows the catalogue instead of pinning ids that get retired.
+const XHIGH_MODEL_REFS = Object.values(CURATED)
+  .map((rows) => rows.find((row) => row.effort?.levels.includes("xhigh")))
+  .filter((row) => row !== undefined)
+  .map((row) => `${row.provider}/${row.id}`);
 
 async function writeSkill(params: { workspaceDir: string; name: string; description: string }) {
   const { workspaceDir, name, description } = params;
@@ -45,7 +56,7 @@ async function runThinkDirectiveAndGetText(home: string): Promise<string | undef
     { Body: "/think", From: "+1222", To: "+1222", CommandAuthorized: true },
     {},
     makeWhatsAppDirectiveConfig(home, {
-      model: "anthropic/claude-opus-4-5",
+      model: TEST_MODEL_REF,
       thinkingDefault: "high",
     }),
   );
@@ -53,7 +64,7 @@ async function runThinkDirectiveAndGetText(home: string): Promise<string | undef
 }
 
 function mockEmbeddedResponse(text: string) {
-  vi.mocked(runEmbeddedPiAgent).mockResolvedValue(makeEmbeddedTextResult(text));
+  runEmbeddedPiAgentMock.mockResolvedValue(makeEmbeddedTextResult(text));
 }
 
 async function runInlineReasoningMessage(params: {
@@ -78,7 +89,7 @@ async function runInlineReasoningMessage(params: {
     },
     makeWhatsAppDirectiveConfig(
       params.home,
-      { model: "anthropic/claude-opus-4-5" },
+      { model: TEST_MODEL_REF },
       {
         session: { store: params.storePath },
       },
@@ -89,7 +100,7 @@ async function runInlineReasoningMessage(params: {
 function makeRunConfig(home: string, storePath: string) {
   return makeWhatsAppDirectiveConfig(
     home,
-    { model: "anthropic/claude-opus-4-5" },
+    { model: TEST_MODEL_REF },
     { session: { store: storePath } },
   );
 }
@@ -112,7 +123,7 @@ async function runInFlightVerboseToggleCase(params: {
     "main",
   );
 
-  vi.mocked(runEmbeddedPiAgent).mockImplementation(async (agentParams) => {
+  runEmbeddedPiAgentMock.mockImplementation(async (agentParams) => {
     const shouldEmit = agentParams.shouldEmitToolResult;
     expect(shouldEmit?.()).toBe(params.shouldEmitBefore);
     const store = loadSessionStore(storePath);
@@ -167,7 +178,7 @@ describe("directive behavior", () => {
         blockReplies,
       });
 
-      expect(runEmbeddedPiAgent).toHaveBeenCalledTimes(2);
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(2);
       expect(blockReplies.length).toBe(0);
     });
   });
@@ -178,7 +189,7 @@ describe("directive behavior", () => {
       const enabledRes = await getReplyFromConfig(
         { Body: "/verbose on", From: "+1222", To: "+1222", CommandAuthorized: true },
         {},
-        makeWhatsAppDirectiveConfig(home, { model: "anthropic/claude-opus-4-5" }),
+        makeWhatsAppDirectiveConfig(home, { model: TEST_MODEL_REF }),
       );
       expect(replyText(enabledRes)).toMatch(/^⚙️ Verbose logging enabled\./);
 
@@ -187,7 +198,7 @@ describe("directive behavior", () => {
         {},
         makeWhatsAppDirectiveConfig(
           home,
-          { model: "anthropic/claude-opus-4-5" },
+          { model: TEST_MODEL_REF },
           {
             session: { store: storePath },
           },
@@ -199,7 +210,7 @@ describe("directive behavior", () => {
       const store = loadSessionStore(storePath);
       const entry = Object.values(store)[0];
       expect(entry?.verboseLevel).toBe("off");
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
   it("updates tool verbose during in-flight runs for toggle on/off", async () => {
@@ -215,14 +226,14 @@ describe("directive behavior", () => {
           seedVerboseOn: true,
         },
       ]) {
-        vi.mocked(runEmbeddedPiAgent).mockClear();
+        runEmbeddedPiAgentMock.mockClear();
         const { res } = await runInFlightVerboseToggleCase({
           home,
           ...testCase,
         });
         const texts = replyTexts(res);
         expect(texts).toContain("done");
-        expect(runEmbeddedPiAgent).toHaveBeenCalledOnce();
+        expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
       }
     });
   });
@@ -230,23 +241,29 @@ describe("directive behavior", () => {
     await withTempHome(async (home) => {
       const text = await runThinkDirectiveAndGetText(home);
       expect(text).toContain("Current thinking level: high");
-      expect(text).toContain("Options: off, minimal, low, medium, high, adaptive.");
+      // The offered levels come from the curated catalogue's effort spec for
+      // the active model, so read them from the catalogue rather than pinning
+      // a list that the next catalogue move invalidates.
+      const spec = curatedEffortSpec(TEST_MODEL_PROVIDER, TEST_MODEL_ID);
+      expect(spec, `${TEST_MODEL_REF} must be a curated model`).toBeDefined();
+      expect(text).toContain(`Options: ${spec?.levels.join(", ")}.`);
 
-      for (const model of [
-        "openai-codex/gpt-5.2-codex",
-        "openai/gpt-5.2",
-        "openai/gpt-5.4-mini",
-        "openai/gpt-5.4-nano",
-      ]) {
+      expect(XHIGH_MODEL_REFS.length).toBeGreaterThan(0);
+      for (const model of XHIGH_MODEL_REFS) {
         const texts = await runThinkingDirective(home, model);
         expect(texts).toContain("Thinking level set to xhigh.");
       }
 
+      // A model that does not advertise xhigh CLAMPS with a notice rather than
+      // refusing (clamp-and-notice policy, auto-reply/thinking.ts
+      // reconcileThinkLevel); the clamp target is whatever the model's own
+      // level list tops out at, so only the shape is pinned here.
       const unsupportedModelTexts = await runThinkingDirective(home, "openai/gpt-4.1-mini");
-      expect(unsupportedModelTexts).toContain(
-        'Thinking level "xhigh" is only supported for openai/gpt-5.4, openai/gpt-5.4-pro, openai/gpt-5.4-mini, openai/gpt-5.4-nano, openai/gpt-5.2, openai-codex/gpt-5.4, openai-codex/gpt-5.3-codex-spark, openai-codex/gpt-5.2-codex, openai-codex/gpt-5.1-codex, github-copilot/gpt-5.2-codex or github-copilot/gpt-5.2.',
+      expect(unsupportedModelTexts).toHaveLength(1);
+      expect(unsupportedModelTexts[0]).toMatch(
+        /^Thinking level set to (?!xhigh)[a-z]+ \(xhigh is not supported on this model\)\.$/,
       );
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
   it("keeps reserved command aliases from matching after trimming", async () => {
@@ -262,9 +279,9 @@ describe("directive behavior", () => {
         makeWhatsAppDirectiveConfig(
           home,
           {
-            model: "anthropic/claude-opus-4-5",
+            model: TEST_MODEL_REF,
             models: {
-              "anthropic/claude-opus-4-5": { alias: " help " },
+              [TEST_MODEL_REF]: { alias: " help " },
             },
           },
           { session: { store: sessionStorePath(home) } },
@@ -273,7 +290,7 @@ describe("directive behavior", () => {
 
       const text = replyText(res);
       expect(text).toContain("Help");
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
   it("treats skill commands as reserved for model aliases", async () => {
@@ -296,18 +313,18 @@ describe("directive behavior", () => {
         makeWhatsAppDirectiveConfig(
           home,
           {
-            model: "anthropic/claude-opus-4-5",
+            model: TEST_MODEL_REF,
             workspace,
             models: {
-              "anthropic/claude-opus-4-5": { alias: "demo_skill" },
+              [TEST_MODEL_REF]: { alias: "demo_skill" },
             },
           },
           { session: { store: sessionStorePath(home) } },
         ),
       );
 
-      expect(runEmbeddedPiAgent).toHaveBeenCalled();
-      const prompt = vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0]?.prompt ?? "";
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalled();
+      const prompt = runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.prompt ?? "";
       expect(prompt).toContain('Use the "demo-skill" skill');
     });
   });
@@ -323,7 +340,7 @@ describe("directive behavior", () => {
         {},
         makeWhatsAppDirectiveConfig(
           home,
-          { model: "anthropic/claude-opus-4-5" },
+          { model: TEST_MODEL_REF },
           {
             session: { store: sessionStorePath(home) },
           },
@@ -346,7 +363,7 @@ describe("directive behavior", () => {
         {},
         makeWhatsAppDirectiveConfig(
           home,
-          { model: "anthropic/claude-opus-4-5" },
+          { model: TEST_MODEL_REF },
           {
             messages: {
               queue: {
@@ -368,7 +385,7 @@ describe("directive behavior", () => {
       expect(text).toContain(
         "Options: modes steer, followup, collect, steer+backlog, interrupt; debounce:<ms|s|m>, cap:<n>, drop:old|new|summarize.",
       );
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
 });

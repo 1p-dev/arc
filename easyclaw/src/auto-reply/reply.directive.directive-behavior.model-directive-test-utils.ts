@@ -2,6 +2,7 @@ import {
   makeWhatsAppDirectiveConfig,
   replyText,
   sessionStorePath,
+  TEST_MODEL_REF,
 } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { getReplyFromConfig } from "./reply.js";
 
@@ -20,9 +21,9 @@ export async function runModelDirectiveText(
     makeWhatsAppDirectiveConfig(
       home,
       {
-        model: { primary: "anthropic/claude-opus-4-5" },
+        model: { primary: TEST_MODEL_REF },
         models: {
-          "anthropic/claude-opus-4-5": {},
+          [TEST_MODEL_REF]: {},
           "openai/gpt-4.1-mini": {},
         },
         ...options.defaults,

@@ -2,6 +2,7 @@ import "./reply.directive.directive-behavior.e2e-mocks.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
@@ -12,8 +13,10 @@ import {
   MAIN_SESSION_KEY,
   makeWhatsAppDirectiveConfig,
   replyText,
-  runEmbeddedPiAgent,
+  runEmbeddedPiAgentMock,
+  seedLegacyModelRouting,
   sessionStorePath,
+  TEST_MODEL_REF,
   withTempHome,
 } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { getReplyFromConfig } from "./reply.js";
@@ -30,24 +33,37 @@ function makeModelDefinition(id: string, name: string): ModelDefinitionConfig {
   };
 }
 
+/**
+ * A provider entry that only carries a credential: enough for the router to
+ * count the provider as CONNECTED (connectedProviderIds) without adding models.
+ */
+function makeConnectedProvider(baseUrl: string) {
+  return {
+    baseUrl,
+    apiKey: "sk-test", // pragma: allowlist secret
+    api: "anthropic-messages" as const,
+    models: [],
+  };
+}
+
 function makeModelSwitchConfig(home: string) {
   return makeWhatsAppDirectiveConfig(home, {
     model: { primary: "openai/gpt-4.1-mini" },
     models: {
       "openai/gpt-4.1-mini": {},
-      "anthropic/claude-opus-4-5": { alias: "Opus" },
+      [TEST_MODEL_REF]: { alias: "Opus" },
     },
   });
 }
 
 function makeMoonshotConfig(home: string, storePath: string) {
-  return {
+  return seedLegacyModelRouting({
     agents: {
       defaults: {
-        model: { primary: "anthropic/claude-opus-4-5" },
+        model: { primary: TEST_MODEL_REF },
         workspace: path.join(home, "openclaw"),
         models: {
-          "anthropic/claude-opus-4-5": {},
+          [TEST_MODEL_REF]: {},
           "moonshot/kimi-k2-0905-preview": {},
         },
       },
@@ -55,6 +71,10 @@ function makeMoonshotConfig(home: string, storePath: string) {
     models: {
       mode: "merge",
       providers: {
+        // The chain's primary provider must be CONNECTED or the router drops it
+        // and falls through to the implicit chain (which would make the moonshot
+        // model the default, turning "Model set to" into "Model reset to").
+        anthropic: makeConnectedProvider("https://api.anthropic.com"),
         moonshot: {
           baseUrl: "https://api.moonshot.ai/v1",
           apiKey: "sk-test", // pragma: allowlist secret
@@ -64,7 +84,7 @@ function makeMoonshotConfig(home: string, storePath: string) {
       },
     },
     session: { store: storePath },
-  } as unknown as OpenClawConfig;
+  } as unknown as OpenClawConfig);
 }
 
 describe("directive behavior", () => {
@@ -92,7 +112,7 @@ describe("directive behavior", () => {
       provider: "moonshot",
       model: "kimi-k2-0905-preview",
     });
-    expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+    expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
   }
 
   it("supports unambiguous fuzzy model matches across /model forms", async () => {
@@ -107,7 +127,7 @@ describe("directive behavior", () => {
         });
         expectMoonshotSelectionFromResponse({ response: res, storePath });
       }
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
   it("picks the best fuzzy match for global and provider-scoped minimax queries", async () => {
@@ -116,6 +136,9 @@ describe("directive behavior", () => {
         {
           body: "/model minimax",
           storePath: path.join(home, "sessions-global-fuzzy.json"),
+          // Resolves to the chain's primary, so the directive clears the
+          // session override rather than pinning one ("reset to default").
+          expected: {} as { provider?: string; model?: string },
           config: {
             agents: {
               defaults: {
@@ -154,6 +177,9 @@ describe("directive behavior", () => {
         {
           body: "/model minimax/m2.5",
           storePath: path.join(home, "sessions-provider-fuzzy.json"),
+          // Provider-scoped fuzzy match: "m2.5" beats "m2.5-highspeed" and is
+          // not the primary, so it is pinned on the session.
+          expected: { provider: "minimax", model: "MiniMax-M2.5" },
           config: {
             agents: {
               defaults: {
@@ -187,14 +213,14 @@ describe("directive behavior", () => {
         await getReplyFromConfig(
           { Body: testCase.body, From: "+1222", To: "+1222", CommandAuthorized: true },
           {},
-          {
+          seedLegacyModelRouting({
             ...testCase.config,
             session: { store: testCase.storePath },
-          } as unknown as OpenClawConfig,
+          } as unknown as OpenClawConfig),
         );
-        assertModelSelection(testCase.storePath);
+        assertModelSelection(testCase.storePath, testCase.expected);
       }
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
   it("prefers alias matches when fuzzy selection is ambiguous", async () => {
@@ -204,13 +230,13 @@ describe("directive behavior", () => {
       const res = await getReplyFromConfig(
         { Body: "/model ki", From: "+1222", To: "+1222", CommandAuthorized: true },
         {},
-        {
+        seedLegacyModelRouting({
           agents: {
             defaults: {
-              model: { primary: "anthropic/claude-opus-4-5" },
+              model: { primary: TEST_MODEL_REF },
               workspace: path.join(home, "openclaw"),
               models: {
-                "anthropic/claude-opus-4-5": {},
+                [TEST_MODEL_REF]: {},
                 "moonshot/kimi-k2-0905-preview": { alias: "Kimi" },
                 "lmstudio/kimi-k2-0905-preview": {},
               },
@@ -219,6 +245,8 @@ describe("directive behavior", () => {
           models: {
             mode: "merge",
             providers: {
+              // Keeps the chain's primary provider connected -- see makeMoonshotConfig.
+              anthropic: makeConnectedProvider("https://api.anthropic.com"),
               moonshot: {
                 baseUrl: "https://api.moonshot.ai/v1",
                 apiKey: "sk-test", // pragma: allowlist secret
@@ -234,7 +262,7 @@ describe("directive behavior", () => {
             },
           },
           session: { store: storePath },
-        },
+        }),
       );
 
       const text = replyText(res);
@@ -243,16 +271,21 @@ describe("directive behavior", () => {
         provider: "moonshot",
         model: "kimi-k2-0905-preview",
       });
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
   it("stores auth profile overrides on /model directive", async () => {
     await withTempHome(async (home) => {
       const storePath = sessionStorePath(home);
-      const authDir = path.join(home, ".openclaw", "agents", "main", "agent");
-      await fs.mkdir(authDir, { recursive: true, mode: 0o700 });
+      // Auth resolution is single-store by default: it reads ONE canonical
+      // HOME-relative file rather than the per-agent copy. Ask the platform
+      // resolver where the store lives instead of rebuilding the layout here.
+      const authStorePath = resolveAuthStorePath(
+        path.join(home, ".openclaw", "agents", "main", "agent"),
+      );
+      await fs.mkdir(path.dirname(authStorePath), { recursive: true, mode: 0o700 });
       await fs.writeFile(
-        path.join(authDir, "auth-profiles.json"),
+        authStorePath,
         JSON.stringify(
           {
             version: 1,
@@ -280,7 +313,7 @@ describe("directive behavior", () => {
       const store = loadSessionStore(storePath);
       const entry = store["agent:main:main"];
       expect(entry.authProfileOverride).toBe("anthropic:work");
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
   it("queues system events for model, elevated, and reasoning directives", async () => {
@@ -293,7 +326,7 @@ describe("directive behavior", () => {
       );
 
       let events = drainSystemEvents(MAIN_SESSION_KEY);
-      expect(events).toContain("Model switched to Opus (anthropic/claude-opus-4-5).");
+      expect(events).toContain(`Model switched to Opus (${TEST_MODEL_REF}).`);
 
       drainSystemEvents(MAIN_SESSION_KEY);
 
@@ -332,7 +365,7 @@ describe("directive behavior", () => {
 
       events = drainSystemEvents(MAIN_SESSION_KEY);
       expect(events.some((e) => e.includes("Reasoning STREAM"))).toBe(true);
-      expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
   });
 });
