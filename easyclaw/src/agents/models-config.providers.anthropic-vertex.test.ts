@@ -13,6 +13,8 @@ import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import { captureEnv } from "../test-utils/env.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
+import { mergeProviders } from "./models-config.merge.js";
+import { resolveImplicitProviders } from "./models-config.providers.js";
 
 describe("anthropic-vertex implicit provider", () => {
   it("offers Claude models when GOOGLE_CLOUD_PROJECT_ID is set", async () => {
@@ -130,18 +132,22 @@ describe("anthropic-vertex implicit provider", () => {
 
   it("accepts explicit metadata auth opt-in without local credential files", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
-    const envSnapshot = captureEnv(["ANTHROPIC_VERTEX_USE_GCP_METADATA", "GOOGLE_CLOUD_LOCATION"]);
-    process.env.ANTHROPIC_VERTEX_USE_GCP_METADATA = "true";
-    process.env.GOOGLE_CLOUD_LOCATION = "us-east5";
 
-    try {
-      const providers = await resolveImplicitProvidersForTest({ agentDir });
-      expect(providers?.["anthropic-vertex"]?.baseUrl).toBe(
-        "https://us-east5-aiplatform.googleapis.com",
-      );
-    } finally {
-      envSnapshot.restore();
-    }
+    // ANTHROPIC_VERTEX_USE_GCP_METADATA is not on the harness's implicit env
+    // allowlist (MODELS_CONFIG_IMPLICIT_ENV_VARS), so the snapshot inside
+    // resolveImplicitProvidersForTest would silently drop it. Call the
+    // resolver with an explicit env instead; that also keeps the ambient
+    // environment out of the assertion entirely.
+    const providers = await resolveImplicitProviders({
+      agentDir,
+      env: {
+        ANTHROPIC_VERTEX_USE_GCP_METADATA: "true",
+        GOOGLE_CLOUD_LOCATION: "us-east5",
+      },
+    });
+    expect(providers?.["anthropic-vertex"]?.baseUrl).toBe(
+      "https://us-east5-aiplatform.googleapis.com",
+    );
   });
 
   it("merges the bundled catalog into explicit anthropic-vertex provider overrides", async () => {
@@ -154,19 +160,24 @@ describe("anthropic-vertex implicit provider", () => {
     process.env.GOOGLE_CLOUD_LOCATION = "us-east5";
 
     try {
-      const providers = await resolveImplicitProvidersForTest({
+      // Explicit provider overrides are applied by mergeProviders at the
+      // models.json planning stage (models-config.plan.ts), not inside
+      // implicit resolution, so the test mirrors that pipeline: resolve the
+      // implicit set, then merge the explicit overrides on top.
+      const explicitProviders = {
+        "anthropic-vertex": {
+          baseUrl: "https://europe-west4-aiplatform.googleapis.com",
+          headers: { "x-test-header": "1" },
+        },
+      };
+      const implicit = await resolveImplicitProvidersForTest({
         agentDir,
         config: {
-          models: {
-            providers: {
-              "anthropic-vertex": {
-                baseUrl: "https://europe-west4-aiplatform.googleapis.com",
-                headers: { "x-test-header": "1" },
-              },
-            },
-          },
+          models: { providers: explicitProviders },
         } as unknown as OpenClawConfig,
+        explicitProviders,
       });
+      const providers = mergeProviders({ implicit, explicit: explicitProviders });
 
       expect(providers?.["anthropic-vertex"]?.baseUrl).toBe(
         "https://europe-west4-aiplatform.googleapis.com",

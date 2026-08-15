@@ -46,6 +46,11 @@ vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => {
     prepareProviderDynamicModel: (params: unknown) => prepareProviderDynamicModelMock(params),
     resolveProviderRuntimePlugin: (params: unknown) => resolveProviderRuntimePluginMock(params),
     runProviderDynamicModel: (params: unknown) => runProviderDynamicModelMock(params),
+    // buildUnknownModelError consults suppression via model-suppression.js,
+    // which would otherwise load the real extension registry (tens of
+    // seconds under vitest). No policy hook exists in-tree, so undefined is
+    // the real answer.
+    resolveProviderBuiltInModelSuppression: () => undefined,
   };
 });
 
@@ -80,7 +85,10 @@ describe("resolveModelAsync startup retry", () => {
       api: "openai-codex-responses",
     });
     expect(clearProviderRuntimeHookCacheMock).toHaveBeenCalledTimes(1);
-    expect(resolveProviderRuntimePluginMock).toHaveBeenCalledTimes(2);
+    // model.ts drives the prepare/run hook pair per attempt; it no longer
+    // resolves the plugin itself (runProviderDynamicModel does that
+    // internally in production, and is mocked whole here).
+    expect(prepareProviderDynamicModelMock).toHaveBeenCalledTimes(2);
     expect(runProviderDynamicModelMock).toHaveBeenCalledTimes(2);
   });
 
@@ -92,7 +100,7 @@ describe("resolveModelAsync startup retry", () => {
     expect(result.model).toBeUndefined();
     expect(result.error).toBe("Unknown model: openai-codex/gpt-5.4");
     expect(clearProviderRuntimeHookCacheMock).not.toHaveBeenCalled();
-    expect(resolveProviderRuntimePluginMock).toHaveBeenCalledTimes(1);
+    expect(prepareProviderDynamicModelMock).toHaveBeenCalledTimes(1);
     expect(runProviderDynamicModelMock).toHaveBeenCalledTimes(1);
   });
 });

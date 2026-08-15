@@ -7,6 +7,20 @@ vi.mock("../pi-model-discovery.js", () => ({
   discoverModels: vi.fn(() => ({ find: vi.fn(() => null) })),
 }));
 
+// Built-in-model suppression POLICY lives out of tree (the agency-agent
+// plugin's removed-models.ts owns which ids are withdrawn; nothing in this
+// repo registers a suppressBuiltInModel hook any more). This suite tests the
+// in-tree MECHANISM, so the hook is mocked with per-test synthetic rules --
+// this also keeps the suite from loading the real extension registry on every
+// unknown-model path, which is what pushed it towards a minute.
+const suppressionRules = vi.hoisted(() => new Map<string, string>());
+vi.mock("../model-suppression.js", () => ({
+  shouldSuppressBuiltInModel: (params: { provider?: string | null; id?: string | null }) =>
+    suppressionRules.has(`${params.provider}/${params.id}`),
+  buildSuppressedBuiltInModelError: (params: { provider?: string | null; id?: string | null }) =>
+    suppressionRules.get(`${params.provider}/${params.id}`),
+}));
+
 import type { OpenRouterModelCapabilities } from "./openrouter-model-capabilities.js";
 
 const mockGetOpenRouterModelCapabilities = vi.fn<
@@ -33,6 +47,7 @@ import {
 
 beforeEach(() => {
   resetMockDiscoverModels();
+  suppressionRules.clear();
   mockGetOpenRouterModelCapabilities.mockReset();
   mockGetOpenRouterModelCapabilities.mockReturnValue(undefined);
   mockLoadOpenRouterModelCapabilities.mockReset();
@@ -755,6 +770,12 @@ describe("resolveModel", () => {
   });
 
   it("rejects stale direct openai gpt-5.3-codex-spark discovery rows", () => {
+    // Synthetic suppression rule mirroring the out-of-tree policy hook: the
+    // mechanism under test is that suppression beats a stale discovery row.
+    suppressionRules.set(
+      "openai/gpt-5.3-codex-spark",
+      "Unknown model: openai/gpt-5.3-codex-spark. gpt-5.3-codex-spark is only supported via openai-codex OAuth. Use openai-codex/gpt-5.3-codex-spark.",
+    );
     mockDiscoveredModel({
       provider: "openai",
       modelId: "gpt-5.3-codex-spark",

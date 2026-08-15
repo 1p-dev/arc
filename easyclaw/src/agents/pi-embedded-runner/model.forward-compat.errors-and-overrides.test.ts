@@ -6,6 +6,20 @@ vi.mock("../pi-model-discovery.js", () => ({
   discoverModels: vi.fn(() => ({ find: vi.fn(() => null) })),
 }));
 
+// Built-in-model suppression POLICY lives out of tree (the agency-agent
+// plugin's removed-models.ts owns which ids are withdrawn; nothing in this
+// repo registers a suppressBuiltInModel hook any more). These suites test the
+// in-tree MECHANISM, so the hook is mocked with per-test synthetic rules --
+// this also keeps the suite from loading the real extension registry on every
+// unknown-model path, which is what made it take a minute.
+const suppressionRules = vi.hoisted(() => new Map<string, string>());
+vi.mock("../model-suppression.js", () => ({
+  shouldSuppressBuiltInModel: (params: { provider?: string | null; id?: string | null }) =>
+    suppressionRules.has(`${params.provider}/${params.id}`),
+  buildSuppressedBuiltInModelError: (params: { provider?: string | null; id?: string | null }) =>
+    suppressionRules.get(`${params.provider}/${params.id}`),
+}));
+
 import type { OpenClawConfig } from "../../config/config.js";
 import { discoverModels, type DiscoveredModelRegistry } from "../pi-model-discovery.js";
 import {
@@ -22,7 +36,18 @@ import {
 
 beforeEach(() => {
   resetMockDiscoverModels();
+  suppressionRules.clear();
 });
+
+// Mirrors the message shape the out-of-tree suppression hook produces for a
+// withdrawn id; synthetic here because the suite verifies the mechanism
+// (suppression beats registry rows and provider fallback), not the policy.
+function seedSparkSuppression(provider: string) {
+  suppressionRules.set(
+    `${provider}/gpt-5.3-codex-spark`,
+    `Unknown model: ${provider}/gpt-5.3-codex-spark. gpt-5.3-codex-spark is only supported via openai-codex OAuth. Use openai-codex/gpt-5.3-codex-spark.`,
+  );
+}
 
 function createRuntimeHooks() {
   return createProviderRuntimeTestMock({
@@ -47,16 +72,15 @@ function resolveModelForTest(
 }
 
 describe("resolveModel forward-compat errors and overrides", () => {
-  it("resolves supported antigravity thinking model ids", () => {
-    expectResolvedForwardCompatFallbackResult({
-      result: resolveModelForTest("google-antigravity", "claude-opus-4-6-thinking", "/tmp/agent"),
-      expectedModel: {
-        provider: "google-antigravity",
-        id: "claude-opus-4-6-thinking",
-        api: "google-gemini-cli",
-        reasoning: true,
-      },
-    });
+  it("keeps unknown-model errors for retired antigravity thinking model ids", () => {
+    // google-antigravity left the built-in catalogue with the pi 0.82
+    // upgrade and no plugin resolves it dynamically; a stale thinking-id pin
+    // must fail as unknown instead of dispatching to a retired provider.
+    expectUnknownModelErrorResult(
+      resolveModelForTest("google-antigravity", "claude-opus-4-6-thinking", "/tmp/agent"),
+      "google-antigravity",
+      "claude-opus-4-6-thinking",
+    );
   });
 
   it("keeps unknown-model errors when no antigravity non-thinking template exists", () => {
@@ -76,6 +100,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
   });
 
   it("rejects direct openai gpt-5.3-codex-spark with a codex-only hint", () => {
+    seedSparkSuppression("openai");
     const result = resolveModelForTest("openai", "gpt-5.3-codex-spark", "/tmp/agent");
 
     expect(result.model).toBeUndefined();
@@ -85,6 +110,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
   });
 
   it("keeps suppressed openai gpt-5.3-codex-spark from falling through provider fallback", () => {
+    seedSparkSuppression("openai");
     const cfg = {
       models: {
         providers: {
@@ -106,6 +132,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
   });
 
   it("rejects azure openai gpt-5.3-codex-spark with a codex-only hint", () => {
+    seedSparkSuppression("azure-openai-responses");
     const result = resolveModelForTest(
       "azure-openai-responses",
       "gpt-5.3-codex-spark",

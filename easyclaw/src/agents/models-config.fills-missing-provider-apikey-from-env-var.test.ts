@@ -10,6 +10,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { CURATED } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { validateConfigObject } from "../config/validation.js";
 import { resolveOpenClawAgentDir } from "./agent-paths.js";
@@ -163,6 +164,25 @@ async function expectCustomProviderApiKeyRewrite(params: {
   });
 }
 
+// The implicit moonshot provider is built from the curated catalogue, so the
+// refresh tests must pin a CURATED id (kimi-k2.5 sunset 2026-08-31 and left
+// the catalogue, which silently turned these merges into no-ops). Derive the
+// row instead of hard-coding an id, and pick one whose implicit context
+// window sits below the 350k explicit override so the "explicit larger
+// limits" case keeps exercising a real conflict.
+const MOONSHOT_REFRESH_MODEL = (() => {
+  const model = CURATED.moonshot.find((entry) => entry.contextWindow < 350_000);
+  if (!model) {
+    throw new Error("no curated moonshot model with contextWindow < 350000");
+  }
+  return model;
+})();
+// mergeProviderModels refreshes `input` from the implicit row, which the
+// moonshot plugin builds from the curated row minus "document".
+const MOONSHOT_REFRESH_MODEL_INPUT = MOONSHOT_REFRESH_MODEL.input.filter(
+  (value) => value !== "document",
+);
+
 function createMoonshotConfig(overrides: {
   contextWindow: number;
   maxTokens: number;
@@ -175,8 +195,8 @@ function createMoonshotConfig(overrides: {
           api: "openai-completions",
           models: [
             {
-              id: "kimi-k2.5",
-              name: "Kimi K2.5",
+              id: MOONSHOT_REFRESH_MODEL.id,
+              name: MOONSHOT_REFRESH_MODEL.name,
               reasoning: false,
               input: ["text"],
               cost: { input: 123, output: 456, cacheRead: 0, cacheWrite: 0 },
@@ -269,7 +289,9 @@ async function expectMoonshotTokenLimits(params: {
           }
         >;
       }>();
-      const kimi = parsed.providers.moonshot?.models?.find((model) => model.id === "kimi-k2.5");
+      const kimi = parsed.providers.moonshot?.models?.find(
+        (model) => model.id === MOONSHOT_REFRESH_MODEL.id,
+      );
       expect(kimi?.contextWindow).toBe(params.expectedContextWindow);
       expect(kimi?.maxTokens).toBe(params.expectedMaxTokens);
     });
@@ -574,8 +596,10 @@ describe("models-config", () => {
             }
           >;
         }>();
-        const kimi = parsed.providers.moonshot?.models?.find((model) => model.id === "kimi-k2.5");
-        expect(kimi?.input).toEqual(["text", "image"]);
+        const kimi = parsed.providers.moonshot?.models?.find(
+          (model) => model.id === MOONSHOT_REFRESH_MODEL.id,
+        );
+        expect(kimi?.input).toEqual(MOONSHOT_REFRESH_MODEL_INPUT);
         expect(kimi?.reasoning).toBe(false);
         expect(kimi?.contextWindow).toBe(1024);
         expect(kimi?.maxTokens).toBe(256);
@@ -607,8 +631,8 @@ describe("models-config", () => {
     await expectMoonshotTokenLimits({
       contextWindow: 0,
       maxTokens: -1,
-      expectedContextWindow: 256000,
-      expectedMaxTokens: 8192,
+      expectedContextWindow: MOONSHOT_REFRESH_MODEL.contextWindow,
+      expectedMaxTokens: MOONSHOT_REFRESH_MODEL.maxTokens,
     });
   });
 });
