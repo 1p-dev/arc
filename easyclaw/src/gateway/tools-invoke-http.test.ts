@@ -23,11 +23,13 @@ let cfg: Record<string, unknown> = {};
 let lastCreateOpenClawToolsContext: Record<string, unknown> | undefined;
 
 // Perf: keep this suite pure unit. Mock heavyweight config/session modules.
-vi.mock("../config/config.js", () => ({
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => cfg,
 }));
 
-vi.mock("../config/sessions.js", () => ({
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/sessions.js")>()),
   resolveMainSessionKey: (params?: {
     session?: { scope?: string; mainKey?: string };
     agents?: { list?: Array<{ id?: string; default?: boolean }> };
@@ -49,25 +51,30 @@ vi.mock("../config/sessions.js", () => ({
   },
 }));
 
-vi.mock("./auth.js", () => ({
+vi.mock("./auth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth.js")>()),
   authorizeHttpGatewayConnect: async () => ({ ok: true }),
 }));
 
-vi.mock("../logger.js", () => ({
+vi.mock("../logger.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../logger.js")>()),
   logWarn: () => {},
 }));
 
-vi.mock("../plugins/config-state.js", () => ({
+vi.mock("../plugins/config-state.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/config-state.js")>()),
   isTestDefaultMemorySlotDisabled: () => false,
 }));
 
-vi.mock("../plugins/tools.js", () => ({
+vi.mock("../plugins/tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/tools.js")>()),
   getPluginToolMeta: () => undefined,
 }));
 
 // Perf: the real tool factory instantiates many tools per request; for these HTTP
 // routing/policy tests we only need a small set of tool names.
-vi.mock("../agents/openclaw-tools.js", () => {
+vi.mock("../agents/openclaw-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/openclaw-tools.js")>();
   const toolInputError = (message: string) => {
     const err = new Error(message);
     err.name = "ToolInputError";
@@ -170,6 +177,7 @@ vi.mock("../agents/openclaw-tools.js", () => {
   ];
 
   return {
+    ...actual,
     createOpenClawTools: (ctx: Record<string, unknown>) => {
       lastCreateOpenClawToolsContext = ctx;
       return tools;
@@ -177,11 +185,13 @@ vi.mock("../agents/openclaw-tools.js", () => {
   };
 });
 
-vi.mock("../agents/pi-tools.js", () => ({
+vi.mock("../agents/pi-tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/pi-tools.js")>()),
   resolveToolLoopDetectionConfig: hookMocks.resolveToolLoopDetectionConfig,
 }));
 
-vi.mock("../agents/pi-tools.before-tool-call.js", () => ({
+vi.mock("../agents/pi-tools.before-tool-call.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/pi-tools.before-tool-call.js")>()),
   runBeforeToolCallHook: hookMocks.runBeforeToolCallHook,
 }));
 

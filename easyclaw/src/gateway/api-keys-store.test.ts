@@ -38,13 +38,20 @@ function storedRecord(id: string) {
 describe("api_keys migration", () => {
   it("creates the api_keys table idempotently and keeps the current schema version", () => {
     const db = getEasyDb();
+    const readSchemaVersion = () =>
+      (db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get() as
+        | { value?: string }
+        | undefined)?.value;
+    const afterFirstMigration = readSchemaVersion();
     migrateEasyDb(db); // Second run must be a no-op.
     expect(
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'api_keys'").get(),
     ).toEqual({ name: "api_keys" });
-    expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "32",
-    });
+    // Idempotency: re-running the migration must not advance the stamp.
+    expect(readSchemaVersion()).toBe(afterFirstMigration);
+    // Current head of the chain, EASY_DB_SCHEMA_VERSION in src/easy-db/schema.ts
+    // (unexported, so this literal has to be bumped alongside a new migration).
+    expect(readSchemaVersion()).toBe("36");
   });
 });
 

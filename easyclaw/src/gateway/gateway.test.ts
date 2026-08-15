@@ -92,6 +92,9 @@ describe("gateway e2e", () => {
 
       const cfg = {
         agents: {
+          // The registration-authority gate rejects a session key whose agent is
+          // not in agents.list, so "dev" has to be registered explicitly.
+          list: [{ id: "dev" }],
           defaults: {
             workspace: workspaceDir,
             model: { primary: mockProvider.modelRef },

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import type { GetReplyOptions } from "../auto-reply/types.js";
-import { loadSessionStore } from "../config/sessions.js";
+import { resolveSessionEntryByKey } from "../config/sessions.js";
 import { __setMaxChatHistoryMessagesBytesForTest } from "./server-constants.js";
 import {
   connectOk,
@@ -62,10 +62,10 @@ async function withGatewayChatHarness(
   }
 }
 
-async function writeMainSessionStore() {
+async function writeMainSessionStore(extra?: Record<string, unknown>) {
   await writeSessionStore({
     entries: {
-      main: { sessionId: "sess-main", updatedAt: Date.now() },
+      main: { sessionId: "sess-main", updatedAt: Date.now(), ...extra },
     },
   });
 }
@@ -89,13 +89,14 @@ async function prepareMainHistoryHarness(params: {
   ws: Awaited<ReturnType<typeof startServerWithClient>>["ws"];
   createSessionDir: () => Promise<string>;
   historyMaxBytes?: number;
+  entry?: Record<string, unknown>;
 }) {
   if (params.historyMaxBytes !== undefined) {
     __setMaxChatHistoryMessagesBytesForTest(params.historyMaxBytes);
   }
   await connectOk(params.ws);
   const sessionDir = await params.createSessionDir();
-  await writeMainSessionStore();
+  await writeMainSessionStore(params.entry);
   return sessionDir;
 }
 
@@ -107,6 +108,10 @@ describe("gateway server chat", () => {
         ws,
         createSessionDir,
         historyMaxBytes,
+        // Seed the routing metadata with the initial entry: seeding the same
+        // store path twice is a no-op now that the legacy JSON is migrated into
+        // the SQLite store on first read.
+        entry: { lastChannel: "whatsapp", lastTo: "+1555" },
       });
 
       const bigText = "x".repeat(2_000);
@@ -128,17 +133,6 @@ describe("gateway server chat", () => {
       expect(bytes).toBeLessThanOrEqual(historyMaxBytes);
       expect(messages.length).toBeLessThan(45);
 
-      await writeSessionStore({
-        entries: {
-          main: {
-            sessionId: "sess-main",
-            updatedAt: Date.now(),
-            lastChannel: "whatsapp",
-            lastTo: "+1555",
-          },
-        },
-      });
-
       const sendRes = await rpcReq(ws, "chat.send", {
         sessionKey: "main",
         message: "hello",
@@ -150,12 +144,13 @@ describe("gateway server chat", () => {
       if (!sessionStorePath) {
         throw new Error("expected session store path");
       }
-      const stored = loadSessionStore(sessionStorePath) as Record<
-        string,
-        { lastChannel?: string; lastTo?: string } | undefined
-      >;
-      expect(stored["agent:main:main"]?.lastChannel).toBe("whatsapp");
-      expect(stored["agent:main:main"]?.lastTo).toBe("+1555");
+      // Session state is SQLite-backed; loadSessionStore only sees the legacy
+      // JSON, which the migration has already consumed.
+      const stored = resolveSessionEntryByKey(sessionStorePath, "agent:main:main")?.entry as
+        | { lastChannel?: string; lastTo?: string }
+        | undefined;
+      expect(stored?.lastChannel).toBe("whatsapp");
+      expect(stored?.lastTo).toBe("+1555");
     });
   });
 

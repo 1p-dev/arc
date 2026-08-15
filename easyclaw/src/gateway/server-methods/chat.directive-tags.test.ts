@@ -1274,21 +1274,17 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
       expectBroadcast: false,
     });
 
+    // On the agent-run path the embedded runner owns the user turn now; the
+    // gateway only injects one when no agent run starts (slash commands), and
+    // afterwards rewrites media paths onto the runner-written turn (covered by
+    // "rewrites the persisted user turn with saved media paths after dispatch").
     const userUpdate = mockState.emittedTranscriptUpdates.find(
       (update) =>
         typeof update.message === "object" &&
         update.message !== null &&
         (update.message as { role?: unknown }).role === "user",
     );
-    expect(userUpdate).toMatchObject({
-      sessionFile: expect.stringMatching(/sess\.jsonl$/),
-      sessionKey: "main",
-      message: {
-        role: "user",
-        content: "hello from dashboard",
-        timestamp: expect.any(Number),
-      },
-    });
+    expect(userUpdate).toBeUndefined();
     expect(readTranscriptMessages().filter((message) => message.role === "user")).toHaveLength(0);
   });
 
@@ -1326,16 +1322,6 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     });
 
     await waitForAssertion(() => {
-      const userUpdate = mockState.emittedTranscriptUpdates.find(
-        (update) =>
-          typeof update.message === "object" &&
-          update.message !== null &&
-          (update.message as { role?: unknown }).role === "user",
-      );
-      expect(userUpdate).toMatchObject({
-        sessionFile: expect.stringMatching(/sess\.jsonl$/),
-        sessionKey: "main",
-      });
       expect(mockState.savedMediaCalls).toEqual([
         expect.objectContaining({ contentType: "image/png", subdir: "inbound" }),
         expect.objectContaining({ contentType: "image/jpeg", subdir: "inbound" }),
@@ -1344,24 +1330,17 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         expect.any(Number),
         expect.any(Number),
       ]);
-      const message = userUpdate?.message as
-        | {
-            content?: unknown;
-            MediaPath?: string;
-            MediaPaths?: string[];
-            MediaType?: string;
-            MediaTypes?: string[];
-          }
-        | undefined;
-      expect(message).toBeDefined();
-      expect(message?.content).toBe("edit these");
-      expect(message?.MediaPath).toBe("/tmp/chat-send-image-a.png");
-      expect(message?.MediaPaths).toEqual([
-        "/tmp/chat-send-image-a.png",
-        "/tmp/chat-send-image-b.jpg",
-      ]);
-      expect(message?.MediaType).toBe("image/png");
-      expect(message?.MediaTypes).toEqual(["image/png", "image/jpeg"]);
+    // On the agent-run path the embedded runner owns the user turn now; the
+    // gateway only injects one when no agent run starts (slash commands), and
+    // afterwards rewrites media paths onto the runner-written turn (covered by
+    // "rewrites the persisted user turn with saved media paths after dispatch").
+      const userUpdate = mockState.emittedTranscriptUpdates.find(
+        (update) =>
+          typeof update.message === "object" &&
+          update.message !== null &&
+          (update.message as { role?: unknown }).role === "user",
+      );
+      expect(userUpdate).toBeUndefined();
       expect(mockState.lastDispatchCtx?.MediaPath).toBeUndefined();
       expect(mockState.lastDispatchCtx?.MediaPaths).toBeUndefined();
       expect(mockState.lastDispatchImages).toHaveLength(2);
@@ -1472,12 +1451,11 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
           (update.message as { role?: unknown }).role === "user",
       );
       expect(mockState.savedMediaCalls).toEqual([]);
-      expect(userUpdate).toMatchObject({
-        message: {
-          role: "user",
-          content: "bridge image",
-        },
-      });
+    // On the agent-run path the embedded runner owns the user turn now; the
+    // gateway only injects one when no agent run starts (slash commands), and
+    // afterwards rewrites media paths onto the runner-written turn (covered by
+    // "rewrites the persisted user turn with saved media paths after dispatch").
+      expect(userUpdate).toBeUndefined();
     });
   });
 
@@ -1591,9 +1569,10 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         update.message !== null &&
         (update.message as { role?: unknown }).role === "user",
     );
+    // emitSessionTranscriptUpdate no longer carries sessionKey (it emits
+    // sessionFile / message / messageId / messageSeq).
     expect(userUpdate).toMatchObject({
       sessionFile: expect.stringMatching(/sess\.jsonl$/),
-      sessionKey: "main",
       message: {
         role: "user",
         content: "quick command",

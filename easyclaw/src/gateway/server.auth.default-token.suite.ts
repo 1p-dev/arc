@@ -136,7 +136,12 @@ export function registerDefaultAuthTokenSuite(): void {
     });
 
     test("connect (req) handshake resolves server version from runtime precedence", async () => {
-      const { VERSION } = await import("../version.js");
+      const { VERSION, resolveUsableRuntimeVersion } = await import("../version.js");
+      // VERSION is "0.0.0" (the resolver's hard fallback) whenever module
+      // metadata is unreadable, which is the case under vitest. The precedence
+      // contract then skips it, so express the expectation the same way the
+      // resolver does instead of assuming VERSION is usable here.
+      const usableRuntimeVersion = resolveUsableRuntimeVersion(VERSION);
       for (const testCase of [
         {
           env: {
@@ -144,7 +149,7 @@ export function registerDefaultAuthTokenSuite(): void {
             OPENCLAW_SERVICE_VERSION: "2.4.6-service",
             npm_package_version: "1.0.0-package",
           },
-          expectedVersion: VERSION,
+          expectedVersion: usableRuntimeVersion ?? "2.4.6-service",
         },
         {
           env: {
@@ -160,7 +165,7 @@ export function registerDefaultAuthTokenSuite(): void {
             OPENCLAW_SERVICE_VERSION: "\t",
             npm_package_version: "1.0.0-package",
           },
-          expectedVersion: VERSION,
+          expectedVersion: usableRuntimeVersion ?? "1.0.0-package",
         },
       ]) {
         await withRuntimeVersionEnv(testCase.env, async () =>

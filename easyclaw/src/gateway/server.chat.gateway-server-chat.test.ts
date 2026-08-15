@@ -612,7 +612,15 @@ describe("gateway server chat", () => {
         sessionKey: "main",
       });
       expect(historyRes.ok).toBe(true);
-      expect(historyRes.payload?.messages ?? []).toEqual([]);
+      // The user's own turn is persisted like any other chat.send. What must NOT
+      // be injected is the /btw exchange itself: no assistant turn and no answer
+      // text in the transcript, because it was delivered as a side result.
+      const messages = (historyRes.payload?.messages ?? []) as Array<{
+        role?: string;
+        content?: unknown;
+      }>;
+      expect(messages.map((message) => message.role)).toEqual(["user"]);
+      expect(JSON.stringify(messages)).not.toContain("323");
     });
   });
 

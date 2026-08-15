@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { resolveSessionEntryByKey } from "../config/sessions.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { createChannelTestPluginBase } from "../test-utils/channel-plugins.js";
 import { setRegistry } from "./server.agent.gateway-server-agent.mocks.js";
@@ -22,6 +23,7 @@ let server: Awaited<ReturnType<typeof startServerWithClient>>["server"];
 let ws: Awaited<ReturnType<typeof startServerWithClient>>["ws"];
 let sharedSessionStoreDir: string;
 let sharedSessionStorePath: string;
+let sessionStoreSeq = 0;
 
 beforeAll(async () => {
   const started = await startServerWithClient();
@@ -54,6 +56,11 @@ async function setTestSessionStore(params: {
   entries: Record<string, Record<string, unknown>>;
   agentId?: string;
 }) {
+  // Session state is SQLite-backed: seeding sessions.json migrates it into the
+  // per-state-dir DB and consumes the legacy file. Reusing one store path across
+  // tests therefore leaks the first test's entries into every later test, so give
+  // each seeding call its own store path.
+  sharedSessionStorePath = path.join(sharedSessionStoreDir, `sessions-${sessionStoreSeq++}.json`);
   testState.sessionStorePath = sharedSessionStorePath;
   await writeSessionStore({
     entries: params.entries,
@@ -235,13 +242,14 @@ describe("gateway server agent", () => {
     });
     expect(res.ok).toBe(true);
 
-    const raw = await fs.readFile(sharedSessionStorePath, "utf-8");
-    const persisted = JSON.parse(raw) as Record<
-      string,
-      { spawnDepth?: number; spawnedBy?: string }
-    >;
-    expect(persisted["agent:main:subagent:depth"]?.spawnDepth).toBe(2);
-    expect(persisted["agent:main:subagent:depth"]?.spawnedBy).toBe("agent:main:main");
+    // The legacy JSON is consumed by the SQLite migration; read the persisted
+    // entry back through the store facade instead of the on-disk file.
+    const persisted = resolveSessionEntryByKey(
+      sharedSessionStorePath,
+      "agent:main:subagent:depth",
+    )?.entry as { spawnDepth?: number; spawnedBy?: string } | undefined;
+    expect(persisted?.spawnDepth).toBe(2);
+    expect(persisted?.spawnedBy).toBe("agent:main:main");
   });
 
   test("agent derives sessionKey from agentId", async () => {
@@ -284,7 +292,9 @@ describe("gateway server agent", () => {
 
   test("agent rejects mismatched agentId and sessionKey", async () => {
     setRegistry(defaultRegistry);
-    testState.agentsConfig = { list: [{ id: "ops" }] };
+    // Both agents must be registered: the registration-authority gate (9f6192539)
+    // rejects an unregistered session-key agent before the mismatch check runs.
+    testState.agentsConfig = { list: [{ id: "main" }, { id: "ops" }] };
     const res = await rpcReq(ws, "agent", {
       message: "hi",
       agentId: "ops",

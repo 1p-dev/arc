@@ -518,7 +518,10 @@ describe("buildGatewayConnectionDetails", () => {
     expect((thrown as Error).message).toContain("plaintext ws://");
     expect((thrown as Error).message).toContain("wss://");
     expect((thrown as Error).message).toContain("Tailscale Serve/Funnel");
-    expect((thrown as Error).message).toContain("openclaw doctor --fix");
+    // doctor was disabled (002d343cf) and its hints reworded away (d3c7a1d31);
+    // the error must still carry actionable remediation, just not via doctor.
+    expect((thrown as Error).message).toContain("Fix: Use wss://");
+    expect((thrown as Error).message).not.toContain("openclaw doctor");
   });
 
   it("allows ws:// private remote URLs only when OPENCLAW_ALLOW_INSECURE_PRIVATE_WS=1", () => {

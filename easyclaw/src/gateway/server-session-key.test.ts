@@ -7,7 +7,8 @@ const hoisted = vi.hoisted(() => ({
   loadCombinedSessionStoreForGatewayMock: vi.fn(),
 }));
 
-vi.mock("../config/config.js", () => ({
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => hoisted.loadConfigMock(),
 }));
 

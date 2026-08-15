@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { SessionStore } from "../config/sessions.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
-import { getEasyDb } from "../easy-db/database.js";
+import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { createApiKey } from "./api-keys-store.js";
 import { readHistoryPage } from "./chat-history-index.js";
@@ -505,6 +505,12 @@ describe("session history HTTP endpoints", () => {
 
   test("serves derived compaction reports without scanning the transcript", async () => {
     await seedSession({ text: "report source" });
+    // The harness reset unlinks the state dir between tests, so a getEasyDb()
+    // handle cached by an earlier test still points at the deleted inode and
+    // this row would be invisible to the server. Drop the cached handle, then
+    // start the gateway so both sides open the same live database file.
+    closeEasyDb();
+    const harness = await createGatewaySuiteHarness();
     getEasyDb()
       .prepare(
         `INSERT INTO compaction_reports
@@ -527,7 +533,6 @@ describe("session history HTTP endpoints", () => {
         "2026-08-02T10:00:00.000Z",
       );
 
-    const harness = await createGatewaySuiteHarness();
     try {
       const response = await fetch(
         `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/reports`,

@@ -154,7 +154,10 @@ function expectSecurityConnectError(
     }),
   );
   const error = onConnectError.mock.calls[0]?.[0] as Error;
-  expect(error.message).toContain("openclaw doctor --fix");
+  // doctor was disabled (002d343cf) and its hints reworded away (d3c7a1d31);
+  // the error must still carry actionable remediation, just not via doctor.
+  expect(error.message).toContain("Check the gateway config for the reported issue");
+  expect(error.message).not.toContain("openclaw doctor");
   if (params?.expectTailscaleHint) {
     expect(error.message).toContain("Tailscale Serve/Funnel");
   }

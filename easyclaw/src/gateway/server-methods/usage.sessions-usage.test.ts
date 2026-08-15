@@ -4,8 +4,9 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withEnvAsync } from "../../test-utils/env.js";
 
-vi.mock("../../config/config.js", () => {
+vi.mock("../../config/config.js", async (importOriginal) => {
   return {
+    ...(await importOriginal<typeof import("../../config/config.js")>()),
     loadConfig: vi.fn(() => ({
       agents: {
         list: [{ id: "main" }, { id: "opus" }],

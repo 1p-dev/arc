@@ -1032,6 +1032,11 @@ describe("gateway agent handler", () => {
         providerOverride: "anthropic",
         modelOverride: "claude-opus-4-8",
         inputTokens: 180_000,
+        // A refusal needs a MEASURED thread size: without measurement
+        // provenance resolveThreadSize reports "no_measurement_provenance"
+        // and the model switch is allowed through.
+        usageModelProvider: "openai",
+        usageModel: "gpt-small",
       },
       {},
       path.join(tempDir, "sessions.json"),
@@ -1043,6 +1048,11 @@ describe("gateway agent handler", () => {
           providerOverride: "anthropic",
           modelOverride: "claude-opus-4-8",
           inputTokens: 180_000,
+        // A refusal needs a MEASURED thread size: without measurement
+        // provenance resolveThreadSize reports "no_measurement_provenance"
+        // and the model switch is allowed through.
+        usageModelProvider: "openai",
+        usageModel: "gpt-small",
         }),
       };
       return await updater(store);
@@ -1125,6 +1135,11 @@ describe("gateway agent handler", () => {
         providerOverride: "anthropic",
         modelOverride: "claude-opus-4-8",
         inputTokens: 180_000,
+        // A refusal needs a MEASURED thread size: without measurement
+        // provenance resolveThreadSize reports "no_measurement_provenance"
+        // and the model switch is allowed through.
+        usageModelProvider: "openai",
+        usageModel: "gpt-small",
       },
       {},
       path.join(tempDir, "sessions.json"),
@@ -1136,6 +1151,11 @@ describe("gateway agent handler", () => {
           providerOverride: "anthropic",
           modelOverride: "claude-opus-4-8",
           inputTokens: 180_000,
+        // A refusal needs a MEASURED thread size: without measurement
+        // provenance resolveThreadSize reports "no_measurement_provenance"
+        // and the model switch is allowed through.
+        usageModelProvider: "openai",
+        usageModel: "gpt-small",
         }),
       };
       return await updater(store);
@@ -1172,6 +1192,14 @@ describe("gateway agent handler", () => {
         },
       );
 
+      // KNOWN FAILING -- platform defect, do not relax.
+      // appendModelFitRefusalSystemEntry acquires the session write lock OUTSIDE
+      // its try/catch (src/gateway/system-entry.ts:366), so an unwritable
+      // transcript directory rejects the enqueued command instead of returning
+      // { ok: false, error }. The await at server-methods/agent.ts:1148 then
+      // throws past the UNAVAILABLE branch below, and clearAcceptPending on
+      // agent.ts:1157 never runs. The dispatch is still blocked (fail-closed),
+      // but the caller gets an unhandled error and a leaked accept-pending marker.
       expect(respond).toHaveBeenCalledWith(
         false,
         undefined,

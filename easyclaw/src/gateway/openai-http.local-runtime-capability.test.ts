@@ -41,6 +41,9 @@ describe("OpenAI HTTP local runtime capability identity", () => {
       localRuntimeCapability: issued.capability,
     });
 
+    // Exhaustive on purpose: the capability must pin identity and leak nothing
+    // extra. allowCatalogModelOverride is a second, narrower override switch and
+    // must also be denied; provider/modelOverride stay unset for a pinned agent.
     expect(context).toEqual({
       model: "agent:worker-1",
       proxyMode: false,
@@ -50,6 +53,9 @@ describe("OpenAI HTTP local runtime capability identity", () => {
       routingSurface: "cli",
       senderIsOwner: false,
       allowModelOverride: false,
+      allowCatalogModelOverride: false,
+      modelOverride: undefined,
+      provider: undefined,
     });
     expect(Object.isFrozen(issued.capability)).toBe(true);
     expect(JSON.stringify({ context, capability: issued.capability })).not.toContain(issued.token);

@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, type Mock } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest";
 import { captureEnv } from "../test-utils/env.js";
 import {
   agentCommand,
@@ -77,6 +77,15 @@ describe("sessions_send gateway loopback", () => {
     });
     spy.mockImplementation(async () => await targetTurn);
 
+    // sessions_send now refuses an unknown target ("target chat does not exist"),
+    // so the loopback session has to exist before the send.
+    const { callGateway } = await import("./call.js");
+    await callGateway({
+      method: "sessions.patch",
+      params: { key: "test-loopback", label: "test-loopback" },
+      timeoutMs: 5000,
+    });
+
     const tool = getSessionsSendTool();
 
     const result = await tool.execute("call-loopback", {
@@ -93,13 +102,20 @@ describe("sessions_send gateway loopback", () => {
     expect(details.reply).toBeUndefined();
     expect(details.sessionKey).toBe("agent:main:test-loopback");
 
+    // Acceptance returns before dispatch, so wait for the target turn to start.
+    await vi.waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(0));
     const firstCall = spy.mock.calls[0]?.[0] as
       | { lane?: string; inputProvenance?: { kind?: string; sourceTool?: string } }
       | undefined;
-    expect(firstCall?.lane).toBe("nested");
+    // The tool no longer pins the dispatch to the nested lane; the gateway only
+    // reroutes there while the resource governor is actively shedding
+    // (server-methods/agent.ts). A plain send therefore runs on the default lane.
+    expect(firstCall?.lane).toBeUndefined();
+    // oc_sessions_send is deprecated in favour of teammate(action=start|send),
+    // which is now the tool recorded as the provenance source.
     expect(firstCall?.inputProvenance).toMatchObject({
       kind: "inter_session",
-      sourceTool: "oc_agent_chat",
+      sourceTool: "teammate",
     });
     releaseTarget?.();
   });

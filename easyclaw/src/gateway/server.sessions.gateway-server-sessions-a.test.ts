@@ -6,6 +6,10 @@ import { WebSocket } from "ws";
 import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import {
+  resetModelFallbackFixture,
+  seedRoutingDefaultChain,
+} from "../agents/test-helpers/model-fallback-config-fixture.js";
+import {
   deleteChats,
   getChat,
   importChats,
@@ -943,6 +947,12 @@ describe("gateway server sessions", () => {
           inputTokens: 455_804,
           totalTokens: 180_000,
           totalTokensFresh: true,
+          // The fit check refuses only on a MEASURED thread size, which needs
+          // measurement provenance in the same tokenizer family as the
+          // candidate; without it resolveThreadSize reports
+          // "no_measurement_provenance" and the switch is allowed through.
+          usageModelProvider: "openai",
+          usageModel: "gpt-small",
         },
       },
     });
@@ -1572,6 +1582,9 @@ describe("gateway server sessions", () => {
         primary: "openai/gpt-test-a",
       },
     };
+    // The default model chain lives in the DB-backed routing store now; the
+    // config-only agents.defaults.model above is no longer consulted.
+    seedRoutingDefaultChain(["openai/gpt-test-a"]);
 
     await writeSessionStore({
       entries: {
@@ -1600,6 +1613,7 @@ describe("gateway server sessions", () => {
     expect(reset.payload?.entry.contextTokens).toBeUndefined();
 
     ws.close();
+    resetModelFallbackFixture();
   });
 
   test("sessions.preview resolves legacy mixed-case main alias with custom mainKey", async () => {

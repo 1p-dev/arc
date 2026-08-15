@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { createGatewayCloseHandler } from "./server-close.js";
 
-vi.mock("../channels/plugins/index.js", () => ({
+vi.mock("../channels/plugins/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../channels/plugins/index.js")>()),
   listChannelPlugins: () => [],
 }));
 
-vi.mock("../hooks/gmail-watcher.js", () => ({
+vi.mock("../hooks/gmail-watcher.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../hooks/gmail-watcher.js")>()),
   stopGmailWatcher: vi.fn(async () => undefined),
 }));
 

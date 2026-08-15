@@ -28,6 +28,8 @@ describe("chat.history.page core ownership", () => {
         code: "INVALID_REQUEST",
         message: expect.stringContaining("invalid chat.history.page params"),
       }),
+      // respond now takes a trailing meta argument.
+      undefined,
     );
   });
 });

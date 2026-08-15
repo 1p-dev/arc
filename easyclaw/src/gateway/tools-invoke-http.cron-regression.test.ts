@@ -10,31 +10,38 @@ const disableDefaultMemorySlot = () => false;
 const noPluginToolMeta = () => undefined;
 const noWarnLog = () => {};
 
-vi.mock("../config/config.js", () => ({
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => cfg,
 }));
 
-vi.mock("../config/sessions.js", () => ({
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/sessions.js")>()),
   resolveMainSessionKey: () => "agent:main:main",
 }));
 
-vi.mock("./auth.js", () => ({
+vi.mock("./auth.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth.js")>()),
   authorizeHttpGatewayConnect: alwaysAuthorized,
 }));
 
-vi.mock("../logger.js", () => ({
+vi.mock("../logger.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../logger.js")>()),
   logWarn: noWarnLog,
 }));
 
-vi.mock("../plugins/config-state.js", () => ({
+vi.mock("../plugins/config-state.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/config-state.js")>()),
   isTestDefaultMemorySlotDisabled: disableDefaultMemorySlot,
 }));
 
-vi.mock("../plugins/tools.js", () => ({
+vi.mock("../plugins/tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/tools.js")>()),
   getPluginToolMeta: noPluginToolMeta,
 }));
 
-vi.mock("../agents/openclaw-tools.js", () => {
+vi.mock("../agents/openclaw-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/openclaw-tools.js")>();
   const tools = [
     {
       name: "cron",
@@ -48,6 +55,7 @@ vi.mock("../agents/openclaw-tools.js", () => {
     },
   ];
   return {
+    ...actual,
     createOpenClawTools: () => tools,
   };
 });

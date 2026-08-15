@@ -737,7 +737,13 @@ describe("gateway chat history index forward cursor lineage", () => {
   });
 
   it("rotates lineage on a same-size rewrite", () => {
+    // Pin the mtime on BOTH writes instead of restoring it after the second.
+    // utimesSync round-trips through the filesystem's own timestamp precision,
+    // so replaying a captured mtimeMs can land a millisecond low (seen on WSL2)
+    // and the size+floored-mtime key this test needs to hold identical drifts.
+    const pinnedMtime = new Date(1_700_000_000_000);
     writeTranscript([msg("e1", null, "user", "one")]);
+    nodeFs.utimesSync(transcriptPath, pinnedMtime, pinnedMtime);
     const initialStat = nodeFs.statSync(transcriptPath);
     const initialMtimeFloor = Math.floor(initialStat.mtimeMs);
     const initial = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
@@ -745,7 +751,7 @@ describe("gateway chat history index forward cursor lineage", () => {
     writeTranscript([msg("e1", null, "user", "six")]);
     // Restore the old millisecond-level mtime key. The former size+floored-
     // mtime detector missed this class; exact ctime/mtime identity must not.
-    nodeFs.utimesSync(transcriptPath, initialStat.atime, new Date(initialMtimeFloor));
+    nodeFs.utimesSync(transcriptPath, pinnedMtime, pinnedMtime);
     const rewrittenStat = nodeFs.statSync(transcriptPath);
     expect(rewrittenStat.size).toBe(initialStat.size);
     expect(Math.floor(rewrittenStat.mtimeMs)).toBe(initialMtimeFloor);

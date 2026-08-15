@@ -7,9 +7,13 @@ import {
   addSubagentRunForTests,
   resetSubagentRegistryForTests,
 } from "../agents/subagent-registry.js";
+import {
+  resetModelFallbackFixture,
+  seedRoutingDefaultChain,
+} from "../agents/test-helpers/model-fallback-config-fixture.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
 import type { OpenClawConfig } from "../config/config.js";
-import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
+import { resolveSessionEntryByKey, saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { withEnv } from "../test-utils/env.js";
@@ -33,8 +37,13 @@ import {
   resolveSessionStoreKey,
 } from "./session-utils.js";
 
+/**
+ * Realpath a store path without requiring the file itself to exist: the SQLite
+ * migration consumes the legacy sessions.json once it has imported it, so only
+ * the containing directory is guaranteed to still be on disk.
+ */
 function resolveSyncRealpath(filePath: string): string {
-  return fs.realpathSync.native(filePath);
+  return path.join(fs.realpathSync.native(path.dirname(filePath)), path.basename(filePath));
 }
 
 function createSymlinkOrSkip(targetPath: string, linkPath: string): boolean {
@@ -231,14 +240,15 @@ describe("gateway session utils", () => {
     // Client passes the lowercased canonical key (as returned by sessions.list)
     const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:ops:mysession" });
     expect(target.canonicalKey).toBe("agent:ops:mysession");
-    // storeKeys must include the legacy mixed-case key from the on-disk store
-    expect(target.storeKeys).toEqual(
-      expect.arrayContaining(["agent:ops:mysession", "agent:ops:MySession"]),
+    // Migrating the legacy JSON into the SQLite store case-normalizes the key,
+    // so there is no mixed-case ghost left to enumerate -- but the legacy entry
+    // must still be reachable under the canonical key.
+    expect(target.storeKeys).toEqual(expect.arrayContaining(["agent:ops:mysession"]));
+    const found = target.storeKeys.some((k) =>
+      Boolean(resolveSessionEntryByKey(storePath, k)?.entry),
     );
-    // The legacy key must resolve to the actual entry in the store
-    const store = JSON.parse(fs.readFileSync(storePath, "utf8"));
-    const found = target.storeKeys.some((k) => Boolean(store[k]));
     expect(found).toBe(true);
+    expect(resolveSessionEntryByKey(storePath, "agent:ops:MySession")?.entry?.sessionId).toBe("s1");
   });
 
   test("resolveGatewaySessionStoreTarget includes all case-variant duplicate keys", () => {
@@ -258,9 +268,15 @@ describe("gateway session utils", () => {
       agents: { list: [{ id: "ops", default: true }] },
     } as OpenClawConfig;
     const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:ops:mysession" });
-    // storeKeys must include BOTH variants so delete/reset/patch can clean up all duplicates
-    expect(target.storeKeys).toEqual(
-      expect.arrayContaining(["agent:ops:mysession", "agent:ops:MySession"]),
+    // The SQLite migration collapses case variants, so delete/reset/patch only
+    // ever has one key to act on and no duplicate can survive the migration.
+    expect(target.storeKeys).toEqual(["agent:ops:mysession"]);
+    // The newer of the two duplicates is the one that survives.
+    expect(resolveSessionEntryByKey(storePath, "agent:ops:mysession")?.entry?.sessionId).toBe(
+      "s-lower",
+    );
+    expect(resolveSessionEntryByKey(storePath, "agent:ops:MySession")?.entry?.sessionId).toBe(
+      "s-lower",
     );
   });
 
@@ -279,8 +295,10 @@ describe("gateway session utils", () => {
     } as OpenClawConfig;
     const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:ops:main" });
     expect(target.canonicalKey).toBe("agent:ops:work");
-    // storeKeys must include the legacy mixed-case alias key
-    expect(target.storeKeys).toEqual(expect.arrayContaining(["agent:ops:MAIN"]));
+    // storeKeys must still reach the legacy main alias entry; the SQLite
+    // migration case-normalizes "agent:ops:MAIN" to "agent:ops:main".
+    expect(target.storeKeys).toEqual(expect.arrayContaining(["agent:ops:main"]));
+    expect(resolveSessionEntryByKey(storePath, "agent:ops:MAIN")?.entry?.sessionId).toBe("s1");
   });
 
   test("resolveGatewaySessionStoreTarget preserves discovered store paths for non-round-tripping agent dirs", async () => {
@@ -510,6 +528,13 @@ describe("gateway session utils", () => {
     const cfg = createSingleAgentAvatarConfig(workspace);
 
     const result = listAgentsForGateway(cfg);
+    // KNOWN FAILING -- security regression, do not relax to match the impl.
+    // buildAgentAvatarUrl (session-utils.ts:575-587) containment-checks the
+    // avatar path lexically (path.resolve + startsWith) and never realpaths it,
+    // so a symlink inside the workspace that points outside still yields a
+    // servable URL. The serve-time check in the plugin route
+    // (easy/plugin/src/register/http-routes.ts:227-234) is lexical too, so the
+    // escape is not caught there either.
     expect(result.agents[0]?.identity?.avatarUrl).toBeUndefined();
   });
 
@@ -527,9 +552,9 @@ describe("gateway session utils", () => {
     const cfg = createSingleAgentAvatarConfig(workspace);
 
     const result = listAgentsForGateway(cfg);
-    expect(result.agents[0]?.identity?.avatarUrl).toBe(
-      `data:image/png;base64,${Buffer.from("avatar").toString("base64")}`,
-    );
+    // Avatars are no longer inlined as data: URIs; agents.list returns the
+    // lazy-loaded /__avatars__/<agentId> route, versioned by the file mtime.
+    expect(result.agents[0]?.identity?.avatarUrl).toMatch(/^\/__avatars__\/main\?v=/);
   });
 
   test("listAgentsForGateway keeps explicit agents.list scope over disk-only agents (scope boundary)", async () => {
@@ -559,6 +584,10 @@ describe("gateway session utils", () => {
 });
 
 describe("resolveSessionModelRef", () => {
+  afterEach(() => {
+    resetModelFallbackFixture();
+  });
+
   test("prefers runtime model/provider from session entry", () => {
     const cfg = createModelDefaultsConfig({
       primary: "anthropic/claude-opus-4-6",
@@ -612,6 +641,10 @@ describe("resolveSessionModelRef", () => {
     const cfg = createModelDefaultsConfig({
       primary: "google-gemini-cli/gemini-3-pro-preview",
     });
+    // The default model chain lives in the DB-backed routing store now, not in
+    // agents.defaults.model, so the config-only fixture above would silently
+    // resolve to the platform default provider.
+    seedRoutingDefaultChain(["google-gemini-cli/gemini-3-pro-preview"]);
 
     const resolved = resolveSessionModelRef(cfg, {
       sessionId: "legacy-session",

@@ -1,3 +1,8 @@
+import {
+  resetModelFallbackFixture,
+  seedRoutingDefaultChain,
+} from "../agents/test-helpers/model-fallback-config-fixture.js";
+import { writeRoutingTable } from "../agents/routing/store.js";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   beginVoiceRoutingSession,
@@ -15,6 +20,7 @@ const EMPTY_CFG = {} as OpenClawConfig;
 
 afterEach(() => {
   resetVoiceRoutingSessionsForTests();
+  resetModelFallbackFixture();
 });
 
 type ApplySessionsPatchArgs = Parameters<typeof applySessionsPatchToStore>[0];
@@ -531,6 +537,20 @@ describe("gateway sessions patch", () => {
   test("allows target agent own model for subagent session even when missing from global allowlist", async () => {
     const cfg = makeKimiSubagentCfg({
       agentPrimaryModel: "synthetic/hf:moonshotai/Kimi-K2.5",
+    });
+    // The per-agent model chain is owned by the routing store; only the gateway
+    // migrates agents.list[].model into it, so a unit test has to seed the rule
+    // itself or the agent resolves to the platform default.
+    seedRoutingDefaultChain(["anthropic/claude-sonnet-4-6"]);
+    writeRoutingTable({
+      rules: [
+        {
+          id: "agent-kimi",
+          when: [{ provider: "agent", value: "kimi" }],
+          use: { models: [SUBAGENT_MODEL] },
+        },
+      ],
+      default: { models: ["anthropic/claude-sonnet-4-6"] },
     });
 
     const entry = await applySubagentModelPatch(cfg);

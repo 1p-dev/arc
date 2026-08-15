@@ -232,6 +232,23 @@ function applyGatewaySkipEnv() {
     : "openclaw-test-no-bundled-extensions";
 }
 
+/**
+ * `auto-reply/reply/queue/cleanup.ts` snapshots `resolveEmbeddedSessionLane` from
+ * the `agents/pi-embedded.js` barrel into its default dependency object at import
+ * time. This harness replaces that barrel with a `vi.mock` factory, and the module
+ * graph can evaluate cleanup.ts before the factory has resolved, so it captures
+ * `undefined` and every later session reset fails with
+ * "queueCleanupDeps.resolveEmbeddedSessionLane is not a function". Repair the
+ * binding through the module's own test seam.
+ */
+async function repairQueueCleanupDeps(): Promise<void> {
+  const [{ __testing }, { resolveEmbeddedSessionLane }] = await Promise.all([
+    import("../auto-reply/reply/queue/cleanup.js"),
+    import("../agents/pi-embedded.js"),
+  ]);
+  __testing.setDepsForTests({ resolveEmbeddedSessionLane });
+}
+
 async function resetGatewayTestState(options: { uniqueConfigRoot: boolean }) {
   // Some tests intentionally use fake timers; ensure they don't leak into gateway suites.
   vi.useRealTimers();
@@ -316,6 +333,7 @@ async function resetGatewayTestState(options: { uniqueConfigRoot: boolean }) {
     drainSystemEvents(sessionKey);
   }
   resetAgentRunContextForTest();
+  await repairQueueCleanupDeps();
   const mod = await getServerModule();
   mod.__resetModelCatalogCacheForTest();
   piSdkMock.enabled = false;
@@ -895,13 +913,23 @@ export async function rpcReq<T extends Record<string, unknown>>(
   );
 }
 
-export async function waitForSystemEvent(timeoutMs = 2000) {
+/**
+ * Resolve with the queued system events for a main session key.
+ *
+ * Pass `match` when waiting for a specific event: without it the first queued
+ * batch wins, which races any unrelated system event the gateway emits first.
+ */
+export async function waitForSystemEvent(
+  timeoutMs = 2000,
+  opts?: { match?: (event: string) => boolean },
+) {
   const sessionKeys = resolveGatewayTestMainSessionKeys();
+  const match = opts?.match;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     for (const sessionKey of sessionKeys) {
       const events = peekSystemEvents(sessionKey);
-      if (events.length > 0) {
+      if (events.length > 0 && (!match || events.some((event) => match(event)))) {
         return events;
       }
     }

@@ -25,11 +25,13 @@ import {
   createToolEventRecipientRegistry,
 } from "./server-chat.js";
 
-vi.mock("../config/config.js", () => ({
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: vi.fn(() => ({})),
 }));
 
-vi.mock("../infra/sentry-visibility.js", () => ({
+vi.mock("../infra/sentry-visibility.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/sentry-visibility.js")>()),
   resolveSentryVisibility: vi.fn(() => ({
     showOk: false,
     showAlerts: true,

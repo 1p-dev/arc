@@ -32,31 +32,38 @@ const loadOrCreateDeviceIdentityMock = vi.hoisted(() =>
   })),
 );
 
-vi.mock("../agents/session-input/system-delivery.js", () => ({
+vi.mock("../agents/session-input/system-delivery.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/session-input/system-delivery.js")>()),
   deliverSystemSessionInput: vi.fn(async () => ({
     deliveryId: "delivery-1",
     status: "queued",
   })),
 }));
-vi.mock("../commands/agent.js", () => ({
+vi.mock("../commands/agent.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../commands/agent.js")>()),
   agentCommand: ingressAgentCommandMock,
   agentCommandFromIngress: ingressAgentCommandMock,
 }));
-vi.mock("../config/config.js", () => ({
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: vi.fn(() => ({ session: { mainKey: "agent:main:main" } })),
   STATE_DIR: "/tmp/openclaw-state",
 }));
-vi.mock("../config/sessions.js", () => ({
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/sessions.js")>()),
   CURRENT_EASY_SESSION_VERSION: 1,
   updateSessionStore: vi.fn(),
 }));
-vi.mock("../infra/push-apns.js", () => ({
+vi.mock("../infra/push-apns.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/push-apns.js")>()),
   registerApnsRegistration: registerApnsRegistrationMock,
 }));
-vi.mock("../infra/device-identity.js", () => ({
+vi.mock("../infra/device-identity.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/device-identity.js")>()),
   loadOrCreateDeviceIdentity: loadOrCreateDeviceIdentityMock,
 }));
-vi.mock("./session-utils.js", () => ({
+vi.mock("./session-utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./session-utils.js")>()),
   loadSessionEntry: vi.fn((sessionKey: string) => buildSessionLookup(sessionKey)),
   migrateAndPruneGatewaySessionStoreKey: vi.fn(
     ({ key, store }: { key: string; store: Record<string, unknown> }) => ({

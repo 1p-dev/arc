@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  resetModelFallbackFixture,
+  seedRoutingDefaultChain,
+} from "../agents/test-helpers/model-fallback-config-fixture.js";
 import type { OpenClawConfig } from "../config/config.js";
 
 const ensureOpenClawModelsJsonMock = vi.fn<
@@ -20,16 +24,19 @@ const resolveModelAsyncMock = vi.fn<
   },
 }));
 
-vi.mock("../agents/agent-paths.js", () => ({
+vi.mock("../agents/agent-paths.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/agent-paths.js")>()),
   resolveOpenClawAgentDir: () => "/tmp/agent",
 }));
 
-vi.mock("../agents/models-config.js", () => ({
+vi.mock("../agents/models-config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/models-config.js")>()),
   ensureOpenClawModelsJson: (config: unknown, agentDir: unknown) =>
     ensureOpenClawModelsJsonMock(config, agentDir),
 }));
 
-vi.mock("../agents/pi-embedded-runner/model.js", () => ({
+vi.mock("../agents/pi-embedded-runner/model.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/pi-embedded-runner/model.js")>()),
   resolveModelAsync: (
     provider: unknown,
     modelId: unknown,
@@ -45,6 +52,10 @@ describe("gateway startup primary model warmup", () => {
     resolveModelAsyncMock.mockClear();
   });
 
+  afterEach(() => {
+    resetModelFallbackFixture();
+  });
+
   it("prewarms an explicit configured primary model", async () => {
     const { __testing } = await import("./server-startup.js");
     const cfg = {
@@ -56,6 +67,10 @@ describe("gateway startup primary model warmup", () => {
         },
       },
     } as OpenClawConfig;
+    // Warmup keys off the router, not agents.defaults.model: without an
+    // explicitly configured chain in the routing store the route reads as
+    // "platform" and warmup is skipped by design.
+    seedRoutingDefaultChain(["openai-codex/gpt-5.4"]);
 
     await __testing.prewarmConfiguredPrimaryModel({
       cfg,

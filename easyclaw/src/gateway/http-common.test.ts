@@ -18,9 +18,11 @@ describe("setDefaultSecurityHeaders", () => {
   it("sets Permissions-Policy", () => {
     const { res, setHeader } = makeMockHttpResponse();
     setDefaultSecurityHeaders(res);
+    // camera and geolocation stay fully denied; the microphone is granted to the
+    // gateway's own origin only (the Control UI audio recorder), never to embeds.
     expect(setHeader).toHaveBeenCalledWith(
       "Permissions-Policy",
-      "camera=(), microphone=(), geolocation=()",
+      "camera=(), microphone=(self), geolocation=()",
     );
   });
 
