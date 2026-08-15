@@ -767,14 +767,16 @@ describe("compaction envelope invariant", () => {
     const markerCount = serialized.split("<easy-entry").length - 1;
     // Two boundaries per turn (user takes over, agent takes over) -- never one
     // per message. 8 messages per turn here, so per-message marking would be 4x.
-    expect(markerCount).toBeLessThanOrEqual(TURNS * 2);
+    // +1: the final unit is always marked so citation ranges can span to the
+    // end of the covered prefix.
+    expect(markerCount).toBeLessThanOrEqual(TURNS * 2 + 1);
     expect(markerCount).toBeGreaterThanOrEqual(TURNS * 2 - 2);
     // Budget: the whole marker envelope stays under ~130 chars per boundary.
     const markerChars = (serialized.match(/<easy-entry[^>]*>/g) ?? []).reduce(
       (sum, marker) => sum + marker.length,
       0,
     );
-    expect(markerChars).toBeLessThan(TURNS * 2 * 130);
+    expect(markerChars).toBeLessThan((TURNS * 2 + 1) * 130);
   });
 });
 

@@ -222,7 +222,11 @@ function buildMarkedCompactionSource(params: {
             ? "user"
             : "agent";
       const startsBoundary = lane !== previousLane;
-      if (!startsBoundary) {
+      // The FINAL unit is always marked even mid-lane: checkpoint citations are
+      // ranges, and without a citable last id no range can span to the end of
+      // the covered prefix -- the acceptance's span check caught exactly that.
+      const isFinalUnit = index === sources.length - 1;
+      if (!startsBoundary && !isFinalUnit) {
         markedMessages.push(expectedMessage);
         originalMessageByMarkedMessage.set(expectedMessage, expectedMessage);
         continue;
