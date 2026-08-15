@@ -1,6 +1,6 @@
 ---
 name: cloud-drives
-description: "Connect and manage cloud drive sync (Google Drive, Dropbox, OneDrive, Box) for workspaces using the workspace_cloud_* tools. Read this when the user asks to connect a cloud drive or cloud account, sync a folder with Google Drive / Dropbox / OneDrive / Box, attach or detach a cloud folder, or asks why their files aren't syncing. Covers the connect flow (browser OAuth), folder attach conventions, sync monitoring, and how to read sync errors."
+description: "Connect and manage cloud drive sync (Google Drive, Dropbox, OneDrive, Box) for workspaces using the workspace_cloud_* tools. Read this when the user asks to connect a cloud drive or cloud account, sync a folder with Google Drive / Dropbox / OneDrive / Box, attach or detach a cloud folder, or asks why their files aren't syncing. Covers the connect flow (browser OAuth), creating a cloud folder, folder attach conventions, where to write files so they actually sync, sync monitoring, and how to read sync errors."
 metadata:
   openclaw:
     emoji: "☁️"
@@ -61,6 +61,22 @@ Conventions that matter:
   publishing workspace output to the cloud.
 - The first sync starts by itself after attach — no need to call sync.
 
+## Putting files INTO a synced folder
+
+This is the step that goes wrong most often, so get it right first time.
+
+A synced folder is addressed **from the workspace root**, never from wherever
+you happen to be working. `workspace_cloud_status` gives you its absolute
+`workspacePath` — read that before you write anything.
+
+When you are working inside a job, a relative path resolves against the job's
+own folder, so `path: "Google Drive/Backlog/clip.mp4"` with a `basePath` set
+creates a *lookalike* folder inside the job. It is a different folder. It never
+syncs. Writing there is refused with `cloud_sync_folder_shadowed`; repeat the
+call with the same `path` and **no `basePath`** to reach the real one. If you
+genuinely want a scratch copy that does not sync, use a folder name that does
+not start with the mounted folder's name.
+
 ## Syncing and monitoring
 
 Syncs also run on a schedule; `workspace_cloud_sync` is for "sync it now".
@@ -74,6 +90,11 @@ doesn't fix), and warn the user it can take a long time on big folders.
 
 - `collision` — benign: another sync of that folder was already running.
   Nothing is wrong; don't retry, don't alarm the user.
+- **"Nothing was uploaded: … is empty"** in a `warning` or summary — the sync
+  worked and there was simply nothing there. On a push or two-way folder this
+  almost always means the files went somewhere else; check the absolute
+  `workspacePath` against where you actually wrote them. Never report this as a
+  successful transfer. `bytesTransferred: 0` says the same thing.
 - `auth` — the account needs reconnecting: run the connect flow again.
 - `permissions` — a file wasn't writable; this is a server-side setup problem
   (sync service running as the wrong user). Operator territory — report it,
