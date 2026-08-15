@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
-import "./test-helpers/fast-core-tools.js";
 import {
   getCallGatewayMock,
   getSessionsSpawnTool,
   resetSessionsSpawnConfigOverride,
   setSessionsSpawnConfigOverride,
 } from "./openclaw-tools.subagents.sessions-spawn.test-harness.js";
+import "./test-helpers/fast-core-tools.js";
 import { resetSubagentRegistryForTests } from "./subagent-registry.js";
 import { SUBAGENT_SPAWN_ACCEPTED_NOTE } from "./subagent-spawn.js";
 
@@ -261,18 +261,56 @@ describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
   });
 
   it("sessions_spawn prefers target agent primary model over global default", async () => {
-    await expectSpawnUsesConfiguredModel({
-      config: {
-        session: { mainKey: "main", scope: "per-sender" },
-        agents: {
-          defaults: { model: { primary: "minimax/MiniMax-M2.7" } },
-          list: [{ id: "research", model: { primary: "opencode/claude" } }],
+    // agents.*.model.primary is a LEGACY key: the Model Router resolves from
+    // the routing store, and config reaches it only through the one-time
+    // migration the gateway runs at boot. Seed the equivalent rule instead.
+    //
+    // The store MUST be env-pointed at a file: vitest instantiates the routing
+    // module several times under this harness's mock graph (four instances
+    // observed), each with its own :memory: db, so a rule written through any
+    // imported module instance is invisible to the instance the spawn path
+    // uses. The env var is process-wide, so every instance opens the same file.
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-spawn-routing-"));
+    process.env.OPENCLAW_TEST_ROUTING_DB = path.join(dir, "routing.db");
+    // Curated model: the router drops chain entries the catalogue does not know.
+    const routedPrimary = "zai/glm-4.7";
+    const store = await import("./routing/store.js");
+    const { flushRouterCaches } = await import("./routing/router.js");
+    store.closeRoutingStore();
+    flushRouterCaches();
+    store.writeRoutingTable({
+      lists: {},
+      rules: [
+        {
+          id: "test-research-primary",
+          position: 0,
+          enabled: true,
+          when: [{ provider: "agent", value: "research" }],
+          use: { models: [routedPrimary] },
         },
-      },
-      runId: "run-agent-primary-model",
-      callId: "call-agent-primary-model",
-      expectedModel: "opencode/claude",
-    });
+      ],
+    } as never);
+    try {
+      await expectSpawnUsesConfiguredModel({
+        config: {
+          session: { mainKey: "main", scope: "per-sender" },
+          agents: {
+            defaults: { model: { primary: "minimax/MiniMax-M2.7" } },
+            list: [{ id: "research", model: { primary: routedPrimary } }],
+          },
+        },
+        runId: "run-agent-primary-model",
+        callId: "call-agent-primary-model",
+        expectedModel: routedPrimary,
+      });
+    } finally {
+      delete process.env.OPENCLAW_TEST_ROUTING_DB;
+      store.closeRoutingStore();
+      flushRouterCaches();
+    }
   });
 
   it("sessions_spawn fails when model patch is rejected", async () => {

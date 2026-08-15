@@ -60,7 +60,7 @@ function withRegisteredSpawnAgents(next: SessionsSpawnTestConfig): SessionsSpawn
   }
   return {
     ...next,
-    agents: { ...agents, list: [{ id: "test" }, { id: "main" }] },
+    agents: { ...agents, list: [{ id: "test" }, { id: "main" }, { id: "research" }] },
   } as SessionsSpawnTestConfig;
 }
 

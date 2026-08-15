@@ -21,6 +21,11 @@ vi.mock("./pi-embedded.js", () => ({
   isEmbeddedPiRunStreaming: () => false,
   queueEmbeddedPiMessage: () => false,
   waitForEmbeddedPiRunEnd: async () => true,
+  // The subagent registry's lifecycle path imports these; nothing in this
+  // suite drives an abort or lane dispatch, so inert values suffice. The lane
+  // string mirrors the real resolver's shape for subagent keys.
+  abortEmbeddedPiRun: () => false,
+  resolveEmbeddedSessionLane: () => "subagent",
 }));
 
 vi.mock("./tools/agent-step.js", () => ({
@@ -141,7 +146,10 @@ describe("openclaw-tools: subagents (sessions_spawn lifecycle)", () => {
     });
 
     const tool = await getSessionsSpawnTool({
-      agentSessionKey: "main",
+      // Explicit: the harness's default agent is "test", so a bare "main"
+      // canonicalizes to agent:test:main and every agent:main:* expectation
+      // below would be asserting the wrong tree.
+      agentSessionKey: "agent:main:main",
       agentChannel: "whatsapp",
     });
 
@@ -336,10 +344,15 @@ describe("openclaw-tools: subagents (sessions_spawn lifecycle)", () => {
   });
 
   it("sessions_spawn announces with requester accountId", async () => {
-    const ctx = setupSessionsSpawnGatewayMock({});
+    // The announce step reads the child transcript before triggering the main
+    // agent; without these the gateway mock answers {} and the announce aborts.
+    const ctx = setupSessionsSpawnGatewayMock({
+      includeSessionsList: true,
+      includeChatHistory: true,
+    });
 
     const tool = await getSessionsSpawnTool({
-      agentSessionKey: "main",
+      agentSessionKey: "agent:main:main",
       agentChannel: "whatsapp",
       agentAccountId: "kev",
     });
@@ -360,6 +373,9 @@ describe("openclaw-tools: subagents (sessions_spawn lifecycle)", () => {
       endedAt: 2000,
     });
 
+    // The announce finishes on real microtasks after the fake-timer flush;
+    // poll like the cleanup-flow case instead of asserting the instant after.
+    await waitFor(() => ctx.calls.filter((call) => call.method === "agent").length >= 2);
     const agentCalls = ctx.calls.filter((call) => call.method === "agent");
     expect(agentCalls).toHaveLength(2);
     const announceParams = agentCalls[1]?.params as

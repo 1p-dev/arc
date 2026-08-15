@@ -74,6 +74,16 @@ function routingDbPath(): string {
   if (dbPathOverride) {
     return dbPathOverride;
   }
+  // Env-pointed test store. setRoutingDbPathForTests only reaches ONE module
+  // instance, and vitest mock graphs have been observed instantiating this
+  // module four times in a single suite -- each with its own :memory: store, so
+  // a rule seeded through one instance is invisible to the router another
+  // instance serves. The environment is shared by every instance, so a suite
+  // that must seed routing state points this at a temp file instead.
+  const testDb = process.env.OPENCLAW_TEST_ROUTING_DB?.trim();
+  if (testDb) {
+    return testDb;
+  }
   // Hermetic tests: unit tests that don't explicitly seed a store (via
   // setRoutingDbPathForTests) must never read a developer's real routing.db --
   // they get an empty in-memory store (= implicit-default routing).
