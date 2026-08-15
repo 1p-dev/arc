@@ -56,6 +56,10 @@ const browserLoginMocks = vi.hoisted(() => ({
     resumed: true,
   })),
   getBrowserLoginStatus: vi.fn((..._args: unknown[]) => null),
+  humanLoginSessionRecoveryHint: vi.fn(
+    (profileName: string) =>
+      `Call start_login for profile "${profileName}" to get the existing session link. If the operator needs control and no preview is open, open that link with preview_url. Otherwise wait for Hand back, or call finish_login after the operator is done.`,
+  ),
   isBrowserLoginActive: vi.fn((..._args: unknown[]) => false),
   startBrowserLogin: vi.fn(async (..._args: unknown[]) => ({
     active: true,

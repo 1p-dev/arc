@@ -12,6 +12,35 @@ vi.mock("../gateway/call.js", () => ({
   callGateway: (opts: unknown) => callGatewayMock(opts),
 }));
 
+// Team-chat delivery reaches the gateway through the plugin runtime session
+// input seam, which is unavailable outside a running gateway. Stub it so
+// sessions_send can accept deliveries in this suite.
+const sessionInputDeliverMock = vi.fn(async (_params?: unknown) => ({
+  deliveryId: "delivery-1",
+  status: "queued" as const,
+}));
+vi.mock("../plugins/runtime/index.js", () => ({
+  createPluginRuntime: () => ({
+    sessionInput: {
+      deliver: sessionInputDeliverMock,
+      ensureTarget: vi.fn(async () => ({})),
+      deliveryStatus: vi.fn(async () => ({ status: "queued" })),
+      cancel: vi.fn(async () => ({})),
+    },
+  }),
+}));
+
+// Project admission has its own regressions elsewhere; here every registered
+// agent is a Project member so team chat can reach the fixture agents.
+vi.mock("./agent-project-scope.js", () => ({
+  resolveAgentProjectScope: ({ cfg }: { cfg: { agents?: { list?: Array<{ id?: string }> } } }) => ({
+    projectId: "default",
+    agentIds: new Set(
+      cfg.agents?.list?.flatMap((entry) => (entry.id ? [entry.id] : [])) ?? ["main"],
+    ),
+  }),
+}));
+
 vi.mock("../config/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/config.js")>();
   return {
@@ -22,6 +51,9 @@ vi.mock("../config/config.js", async (importOriginal) => {
         scope: "per-sender",
         agentToAgent: { maxPingPongTurns: 2 },
       },
+      // Registration authority rejects unregistered target agents before the
+      // A2A policy runs, so every agent this suite targets must be listed.
+      agents: { list: [{ id: "main" }, { id: "researcher" }] },
       tools: {
         // Keep sessions tools permissive in this suite; dedicated visibility tests cover defaults.
         sessions: { visibility: "all" },
@@ -43,6 +75,9 @@ const TEST_CONFIG = {
     scope: "per-sender",
     agentToAgent: { maxPingPongTurns: 2 },
   },
+  // Mirror the loadConfig mock: targeted agents must be registered or the
+  // registration authority returns status "error" before the A2A policy runs.
+  agents: { list: [{ id: "main" }, { id: "researcher" }] },
   tools: {
     sessions: { visibility: "all" },
     agentToAgent: { enabled: true },
@@ -58,6 +93,7 @@ describe("sessions tools", () => {
 
   beforeEach(() => {
     callGatewayMock.mockClear();
+    sessionInputDeliverMock.mockClear();
     openClawToolsTesting.setDepsForTest({
       callGateway: (opts: unknown) => callGatewayMock(opts),
       config: TEST_CONFIG,
@@ -656,14 +692,10 @@ describe("sessions tools", () => {
     callGatewayMock.mockImplementation(async (opts: unknown) => {
       const request = opts as { method?: string; params?: Record<string, unknown> };
       calls.push(request);
-      if (request.method === "agent") {
-        const runId = request.params?.message === "zero" ? "run-zero" : "run-legacy-300";
-        return { runId, status: "accepted", acceptedAt: 1234 };
-      }
       if (request.method === "sessions.list") {
         return { sessions: [] };
       }
-      throw new Error(`unexpected gateway method ${request.method}`);
+      return {};
     });
 
     const tool = createOpenClawTools({ agentSessionKey: requesterKey }).find(
@@ -681,12 +713,12 @@ describe("sessions tools", () => {
     });
     expect(zero.details).toMatchObject({
       status: "accepted",
-      runId: "run-zero",
       sessionKey: targetKey,
-      teamChatMessages: [
-        { message: "zero", teamChat: { direction: "outgoing", runId: "run-zero" } },
-      ],
+      teamChatMessages: [{ message: "zero", teamChat: { direction: "outgoing" } }],
     });
+    const zeroDetails = zero.details as { runId?: string; replyId?: string };
+    expect(typeof zeroDetails.runId).toBe("string");
+    expect(zeroDetails.runId).toBe(zeroDetails.replyId);
     expect(zero.details).not.toHaveProperty("reply");
     expect(zero.details).not.toHaveProperty("teamChatReplyPersisted");
     expect(zero.details).not.toHaveProperty("delivery");
@@ -698,35 +730,27 @@ describe("sessions tools", () => {
     });
     expect(legacy.details).toMatchObject({
       status: "accepted",
-      runId: "run-legacy-300",
       sessionKey: targetKey,
-      teamChatMessages: [
-        {
-          message: "legacy 300",
-          teamChat: { direction: "outgoing", runId: "run-legacy-300" },
-        },
-      ],
+      teamChatMessages: [{ message: "legacy 300", teamChat: { direction: "outgoing" } }],
     });
     expect(legacy.details).not.toHaveProperty("reply");
     expect(legacy.details).not.toHaveProperty("teamChatReplyPersisted");
     expect(legacy.details).not.toHaveProperty("delivery");
 
-    const agentCalls = calls.filter((call) => call.method === "agent");
-    expect(agentCalls).toHaveLength(2);
-    for (const call of agentCalls) {
-      expect(call.params).toMatchObject({
+    // Both sends deliver through the plugin runtime session-input seam and
+    // return immediately: no legacy `agent` dispatch, no `agent.wait` blocking,
+    // no `chat.history` polling.
+    expect(sessionInputDeliverMock).toHaveBeenCalledTimes(2);
+    for (const [index, text] of [
+      [0, "zero"],
+      [1, "legacy 300"],
+    ] as const) {
+      expect(sessionInputDeliverMock.mock.calls[index]?.[0]).toMatchObject({
         sessionKey: targetKey,
-        deliver: false,
-        lane: "nested",
-        inputProvenance: { kind: "inter_session", sourceTool: "oc_agent_chat" },
-        teamChat: {
-          record: { direction: "incoming" },
-          captureReply: true,
-          replyRoute: { deliver: false, channel: "webchat" },
-        },
+        input: { kind: "user", text },
       });
-      expect(call.params).not.toHaveProperty("extraSystemPrompt");
     }
+    expect(calls.filter((call) => call.method === "agent")).toHaveLength(0);
     expect(calls.filter((call) => call.method === "agent.wait")).toHaveLength(0);
     expect(calls.filter((call) => call.method === "chat.history")).toHaveLength(0);
     expect(calls.some((call) => call.method === "send")).toBe(false);
@@ -742,9 +766,6 @@ describe("sessions tools", () => {
       };
       if (request.method === "sessions.resolve") {
         return { key: targetKey };
-      }
-      if (request.method === "agent") {
-        return { runId: "run-1", acceptedAt: 123 };
       }
       return {};
     });
@@ -763,14 +784,19 @@ describe("sessions tools", () => {
       message: "ping",
       timeoutSeconds: 0,
     });
-    const details = result.details as { status?: string };
+    const details = result.details as { status?: string; sessionKey?: string };
     expect(details.status).toBe("accepted");
-    const agentCall = callGatewayMock.mock.calls.find(
-      (call) => (call[0] as { method?: string }).method === "agent",
+    // The sessionId input was resolved to the canonical key and the message was
+    // delivered to that resolved session.
+    expect(details.sessionKey).toBe(targetKey);
+    const resolveCall = callGatewayMock.mock.calls.find(
+      (call) => (call[0] as { method?: string }).method === "sessions.resolve",
     );
-    expect(agentCall?.[0]).toMatchObject({
-      method: "agent",
-      params: { sessionKey: targetKey },
+    expect(resolveCall).toBeDefined();
+    expect(sessionInputDeliverMock).toHaveBeenCalledTimes(1);
+    expect(sessionInputDeliverMock.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: targetKey,
+      input: { kind: "user", text: "ping" },
     });
   });
 
@@ -781,13 +807,10 @@ describe("sessions tools", () => {
     callGatewayMock.mockImplementation(async (opts: unknown) => {
       const request = opts as { method?: string; params?: Record<string, unknown> };
       calls.push(request);
-      if (request.method === "agent") {
-        return { runId: "run-current", status: "accepted", acceptedAt: 2000 };
-      }
       if (request.method === "sessions.list") {
         return { sessions: [] };
       }
-      throw new Error(`unexpected gateway method ${request.method}`);
+      return {};
     });
 
     const tool = createOpenClawTools({
@@ -814,36 +837,39 @@ describe("sessions tools", () => {
 
     expect(result.details).toMatchObject({
       status: "accepted",
-      runId: "run-current",
       teamChatMessages: [
         {
           message: "return after acceptance",
-          teamChat: { direction: "outgoing", runId: "run-current" },
+          teamChat: { direction: "outgoing" },
         },
       ],
     });
+    const details = result.details as {
+      runId?: string;
+      replyId?: string;
+      teamChatMessages?: Array<{ teamChat?: { replyId?: string } }>;
+    };
+    // The run id is the locally generated reply id, correlated onto the card.
+    expect(typeof details.runId).toBe("string");
+    expect(details.runId).toBe(details.replyId);
+    expect(details.teamChatMessages?.[0]?.teamChat?.replyId).toBe(details.runId);
     expect(result.details).not.toHaveProperty("reply");
     expect(result.details).not.toHaveProperty("teamChatReplyPersisted");
     expect(JSON.stringify(result.content)).not.toContain("teamChatMessages");
     expect(onUpdate).not.toHaveBeenCalled();
 
-    const agentCalls = calls.filter((call) => call.method === "agent");
-    expect(agentCalls).toHaveLength(1);
-    expect(agentCalls[0]?.params).toMatchObject({
-      teamChat: {
-        replyRoute: {
-          deliver: true,
-          channel: "telegram",
-          accountId: "ops",
-          to: "operator-chat",
-          threadId: "42",
-          groupId: "group-1",
-          groupChannel: "telegram",
-          groupSpace: "space-1",
-        },
+    // Delivery goes through the session-input seam; the tool returns as soon
+    // as the delivery is accepted, without waiting or polling.
+    expect(sessionInputDeliverMock).toHaveBeenCalledTimes(1);
+    expect(sessionInputDeliverMock.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: targetKey,
+      input: {
+        kind: "user",
+        text: "return after acceptance",
+        teamChat: { record: { direction: "incoming", toSessionKey: targetKey } },
       },
     });
-    expect(agentCalls[0]?.params).not.toHaveProperty("extraSystemPrompt");
+    expect(calls.filter((call) => call.method === "agent")).toHaveLength(0);
     expect(calls.filter((call) => call.method === "agent.wait")).toHaveLength(0);
     expect(calls.filter((call) => call.method === "chat.history")).toHaveLength(0);
     expect(calls.some((call) => call.method === "send")).toBe(false);

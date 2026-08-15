@@ -1,8 +1,40 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
+
+// The exec host-default tests run real commands through the gateway host. On
+// Linux exec refuses outright when OS identity separation is unavailable, and
+// this suite is about host-default resolution, not the identity boundary --
+// stub the runtime seam so commands run directly as the current user.
+vi.mock("../infra/exec-runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../infra/exec-runtime.js")>();
+  return {
+    ...actual,
+    prepareAgentExecRuntime: async (params: {
+      command: string;
+      workdir: string;
+      env: Record<string, string>;
+      usePty?: boolean;
+    }) => ({
+      mode: "isolated" as const,
+      identityStatus: "isolated" as const,
+      command: params.command,
+      execCommand: params.command,
+      workdir: params.workdir,
+      transportEnv: params.env,
+      env: params.env,
+      usePty: params.usePty ?? false,
+      runtimeIdentity: "uid:20001",
+      transportArgv: [],
+      principal: {
+        runtimeIdentity: "uid:20001",
+        homeDir: params.workdir,
+      },
+    }),
+  };
+});
 import type { OpenClawConfig } from "../config/config.js";
 import { createOpenClawCodingTools } from "./pi-tools.js";
 import type { SandboxDockerConfig } from "./sandbox.js";

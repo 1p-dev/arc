@@ -188,7 +188,7 @@ describe("createNodesTool screen_record duration guardrails", () => {
         mediaUrls: ["/tmp/camera-front.jpg"],
       },
     });
-    expect(JSON.stringify(result?.content ?? [])).not.toContain("MEDIA:");
+    expect(result?.content).toEqual([{ type: "text", text: "MEDIA:/tmp/camera-front.jpg" }]);
   });
 
   it("returns latest photos via details.media.mediaUrls", async () => {
@@ -243,6 +243,9 @@ describe("createNodesTool screen_record duration guardrails", () => {
         mediaUrls: ["/tmp/photo-1.jpg", "/tmp/photo-2.jpg"],
       },
     });
-    expect(JSON.stringify(result?.content ?? [])).not.toContain("MEDIA:");
+    expect(result?.content).toEqual([
+      { type: "text", text: "MEDIA:/tmp/photo-1.jpg" },
+      { type: "text", text: "MEDIA:/tmp/photo-2.jpg" },
+    ]);
   });
 });

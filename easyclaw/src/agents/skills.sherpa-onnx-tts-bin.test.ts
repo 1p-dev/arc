@@ -6,6 +6,8 @@ describe("skills/sherpa-onnx-tts bin script", () => {
   it("loads as ESM and falls through to usage output when env is missing", () => {
     const scriptPath = path.resolve(
       process.cwd(),
+      "..",
+      "plugin",
       "skills",
       "sherpa-onnx-tts",
       "bin",

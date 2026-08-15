@@ -75,13 +75,13 @@ test("exec tears down PTY resources on timeout", async () => {
     security: "full",
     ask: "off",
   });
-  await expect(
-    tool.execute("toolcall", {
-      command: "sleep 5",
-      pty: true,
-      timeout: 0.01,
-    }),
-  ).rejects.toThrow("Command timed out");
+  const result = await tool.execute("toolcall", {
+    command: "sleep 5",
+    pty: true,
+    timeout: 0.01,
+  });
+  expect(result.details.status).toBe("failed");
+  expect(JSON.stringify(result.content)).toContain("Command timed out");
   expect(kill).toHaveBeenCalledTimes(1);
   expect(disposeData).toHaveBeenCalledTimes(1);
   expect(disposeExit).toHaveBeenCalledTimes(1);

@@ -360,7 +360,11 @@ describe("web_search provider proxy dispatch", () => {
     global.fetch = priorFetch;
   });
 
-  it.each(["brave", "perplexity", "grok", "gemini", "kimi"] as const)(
+  // "grok" is intentionally absent: the xai extension ships no web-search
+  // register() hook (grok web search is disabled by operator decision, see
+  // src/plugins/bundled-web-search-provider-ids.ts), so a grok provider id
+  // silently falls back to auto-detect instead of dispatching to xAI.
+  it.each(["brave", "perplexity", "gemini", "kimi"] as const)(
     "uses proxy-aware dispatcher for %s provider when HTTP_PROXY is configured",
     async (provider) => {
       vi.stubEnv("HTTP_PROXY", "http://127.0.0.1:7890");

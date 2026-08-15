@@ -25,7 +25,10 @@ vi.mock("../infra/exec-runtime.js", () => ({
   prepareAgentExecRuntime: runtimeMocks.prepareAgentExecRuntime,
 }));
 
-vi.mock("../vault/agent-exec-use.js", () => ({
+vi.mock("../vault/agent-exec-use.js", async (importOriginal) => ({
+  findVaultReferenceOccurrences: (
+    await importOriginal<typeof import("../vault/agent-exec-use.js")>()
+  ).findVaultReferenceOccurrences,
   findVaultCommandRefs: runtimeMocks.findVaultCommandRefs,
   prepareAgentExecVaultConnection: runtimeMocks.prepareAgentExecVaultConnection,
   prepareAgentExecVaultImport: runtimeMocks.prepareAgentExecVaultImport,
