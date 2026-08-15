@@ -182,21 +182,47 @@ fi
 # over image versions, so a gated skip would strand newly-added root-owned dirs. The
 # first-boot safety net for any stray root-owned CONTENT is the gated recursive
 # `chown -R <state>` after pre-flight below.
+#
+# The per-manager PREFIX SKELETONS are part of that fixed dir set, not just the
+# manager roots. npm resolves NPM_CONFIG_PREFIX to `<prefix>/lib/node_modules` and
+# `<prefix>/bin`, two levels below the dir this list used to stop at, so whichever
+# process ran `npm i -g` first created them and owned them. NPM_CONFIG_PREFIX is a
+# container-wide Dockerfile ENV, so a root actor gets there first easily -- a root
+# `kubectl exec` install, or kubelet materialising a mount point -- and then every
+# install as `node` dies on `EACCES: mkdir '<prefix>/lib/node_modules/@scope'`
+# (#300, reported against @openai/codex). Creating the skeleton here means npm never
+# has to create it, and the non-recursive chown reclaims it if it drifted. pnpm, pipx
+# and yarn are named for the same reason: the Dockerfile points them at persistent
+# prefixes too, and they carry the identical trap.
 TOOLS_ROOT="$VAULT_STATE_DIR/tools"
 GWS_STATE_DIR="$VAULT_STATE_DIR/gws"
 SERVICE_CREDENTIALS_DIR="$VAULT_STATE_DIR/service-credentials"
 mkdir -p \
-  "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm" "$TOOLS_ROOT/pip" \
+  "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm/lib/node_modules" "$TOOLS_ROOT/npm/bin" \
+  "$TOOLS_ROOT/pip" "$TOOLS_ROOT/pipx" "$TOOLS_ROOT/pnpm" "$TOOLS_ROOT/yarn" \
   "$TOOLS_ROOT/cargo" "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" \
   "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache" \
   "$GWS_STATE_DIR" "$SERVICE_CREDENTIALS_DIR"
 chown node:node \
   "$TOOLS_ROOT" "$TOOLS_ROOT/uv" \
-  "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm" "$TOOLS_ROOT/pip" \
+  "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm" "$TOOLS_ROOT/npm/lib" \
+  "$TOOLS_ROOT/npm/lib/node_modules" "$TOOLS_ROOT/npm/bin" \
+  "$TOOLS_ROOT/pip" "$TOOLS_ROOT/pipx" "$TOOLS_ROOT/pnpm" "$TOOLS_ROOT/yarn" \
   "$TOOLS_ROOT/cargo" "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" \
   "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache" \
   "$GWS_STATE_DIR" "$SERVICE_CREDENTIALS_DIR"
 chmod 700 "$SERVICE_CREDENTIALS_DIR"
+
+# One level INSIDE node_modules is created by whoever ran the install, so a single
+# root `npm i -g` leaves a root-owned `@scope` or package dir that the fixed list
+# above cannot name and that blocks every later install into it. Reclaim exactly
+# that level every boot. It is O(installed globals) -- a readdir of one directory,
+# never the unbounded _cacache -- so it stays off the #89 recursive-chown trap that
+# the rest of this block exists to avoid. Sandbox and principal uids keep their own
+# installs, same policy as the volume sweep above.
+if ! reclaim_gateway_files "$TOOLS_ROOT/npm/lib/node_modules" -maxdepth 1; then
+    log "WARNING: could not reclaim ownership under $TOOLS_ROOT/npm/lib/node_modules; 'npm i -g' may fail with EACCES."
+fi
 
 # Make the Flowdown runtime CLI available to generated flow artifacts and
 # provider processes in both documented forms:
