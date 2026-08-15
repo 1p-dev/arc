@@ -17,6 +17,8 @@
 // pipeline (boot warning, gateway method, UI consumer) picks it up
 // without further code changes.
 
+import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
+
 export type FeatureStatus = {
   available: boolean;
   reason?: string;
@@ -51,15 +53,42 @@ export function getPublicBaseUrl(): string | null {
 
 function computeWebhooksCapability(): FeatureStatus {
   const publicUrl = getPublicBaseUrl();
-  if (publicUrl) return { available: true };
-  return {
-    available: false,
-    reason:
-      "OPENCLAW_PUBLIC_URL is not configured on this gateway. " +
-      "Set it to the gateway's externally-reachable base URL " +
-      "(e.g. https://your.host) so webhook URLs can be minted. " +
-      "See dev-skills/operations/SKILL.md → Public URL configuration.",
-  };
+  if (!publicUrl) {
+    return {
+      available: false,
+      reason:
+        "OPENCLAW_PUBLIC_URL is not configured on this gateway. " +
+        "Set it to the gateway's externally-reachable base URL " +
+        "(e.g. https://your.host) so webhook URLs can be minted. " +
+        "See dev-skills/operations/SKILL.md → Public URL configuration.",
+    };
+  }
+  // A public URL alone is not enough: with `hooks.enabled` off the gateway serves
+  // no inbound webhook at all, so reporting "available" here left the Webhooks page
+  // showing a live-ingress banner over endpoints that could never answer (ticket
+  // 2408). The gate is checked properly gateway-side on every create and request;
+  // this is the advisory copy, so a config read that fails stays out of the way
+  // rather than claiming the feature is off.
+  if (!areInboundHooksEnabled()) {
+    return {
+      available: false,
+      reason:
+        "Inbound webhooks are switched off on this gateway (hooks.enabled is false), " +
+        "so no webhook URL will accept a request until they are turned on. " +
+        "Ask your agent to switch inbound webhooks on -- it can do that itself, " +
+        "and it will set up the shared token at the same time.",
+    };
+  }
+  return { available: true };
+}
+
+/** `hooks.enabled` from live config; true when it cannot be read (advisory only). */
+function areInboundHooksEnabled(): boolean {
+  try {
+    return loadConfig().hooks?.enabled === true;
+  } catch {
+    return true;
+  }
 }
 
 /**
