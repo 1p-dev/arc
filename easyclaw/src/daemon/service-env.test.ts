@@ -439,16 +439,26 @@ describe("buildNodeServiceEnvironment", () => {
 });
 
 describe("shared Node TLS env defaults", () => {
+  // Pin execPath to a system Node. On Linux the builder deliberately injects
+  // the host CA bundle for version-manager runtimes (nvm-installed Node cannot
+  // find it on its own), so inheriting the real process.execPath makes these
+  // assertions depend on how the developer installed Node.
+  const SYSTEM_NODE_EXEC_PATH = "/usr/bin/node";
   const builders = [
     {
       name: "gateway service env",
       build: (env: Record<string, string | undefined>, platform?: NodeJS.Platform) =>
-        buildServiceEnvironment({ env, port: 18789, platform }),
+        buildServiceEnvironment({
+          env,
+          port: 18789,
+          platform,
+          execPath: SYSTEM_NODE_EXEC_PATH,
+        }),
     },
     {
       name: "node service env",
       build: (env: Record<string, string | undefined>, platform?: NodeJS.Platform) =>
-        buildNodeServiceEnvironment({ env, platform }),
+        buildNodeServiceEnvironment({ env, platform, execPath: SYSTEM_NODE_EXEC_PATH }),
     },
   ] as const;
 
