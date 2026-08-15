@@ -11,6 +11,15 @@ async function readStartSh(): Promise<string> {
   return await readFile(startShPath, "utf8");
 }
 
+/** A shell function body, from `name() {` to the closing brace in column 0. */
+function extractFunction(startSh: string, name: string): string {
+  const open = startSh.indexOf(`${name}() {`);
+  if (open === -1) throw new Error(`function ${name} not found in start.sh`);
+  const close = startSh.indexOf("\n}", open);
+  if (close === -1) throw new Error(`function ${name} is unterminated`);
+  return startSh.slice(open, close + 2);
+}
+
 /** The chowned dir list, sliced out of the tools block. */
 function toolsChownBlock(startSh: string): string {
   const chownStart = startSh.indexOf("chown node:node \\");
@@ -73,16 +82,44 @@ describe("deploy/start.sh persistent tool ownership", () => {
     }
   });
 
-  it("reclaims scope directories inside node_modules without an unbounded walk", async () => {
+  it("repairs a broken npm package deeply, but only scans package roots", async () => {
+    const startSh = await readStartSh();
+    expect(startSh).toContain(
+      'if ! reclaim_npm_global_packages "$TOOLS_ROOT/npm/lib/node_modules"; then',
+    );
+
+    const fn = extractFunction(startSh, "reclaim_npm_global_packages");
+    // Scanning stops at the package-root levels: one down, two for @scope packages.
+    // Deeper would walk every package's contents on every boot, which is the #89
+    // trap. The repair itself must stay recursive, because npm replaces a package
+    // by removing its old tree and that needs write inside it.
+    expect(fn).toContain('for npm_scope in "$npm_root" "$npm_root"/@*');
+    expect(fn).toContain("-mindepth 1 -maxdepth 1");
+    // Repair is delegated, so the sandbox and vault exclusions cannot drift apart.
+    expect(fn).toContain('reclaim_gateway_files "$npm_entry"');
+    expect(fn).not.toContain("chown");
+  });
+
+  it("keeps IFS scoped to the read builtin in the repair loop", async () => {
+    const fn = extractFunction(await readStartSh(), "reclaim_npm_global_packages");
+
+    // Proven on a root host: with IFS set to newline for the loop body, the
+    // space-separated $WRONG_OWNED_UIDS stops splitting and reaches find as ONE
+    // argument ("paths must precede expression"), so every repair fails while the
+    // detection still reports work to do. IFS must not survive into the loop body.
+    expect(fn).toContain("while IFS= read -r npm_entry");
+    expect(fn).not.toMatch(/^[ \t]*IFS=(?! read)/m);
+  });
+
+  it("expands the wrong-owned predicate unquoted so find sees separate arguments", async () => {
     const startSh = await readStartSh();
 
-    // -maxdepth 1 is load-bearing: it repairs a root-owned `@scope` dir left by a
-    // root `npm i -g` while staying off the unbounded _cacache walk that the #89
-    // boot-time chown trap is about. Reusing reclaim_gateway_files keeps sandbox
-    // and vault uids from being stolen.
-    expect(startSh).toContain(
-      'reclaim_gateway_files "$TOOLS_ROOT/npm/lib/node_modules" -maxdepth 1',
-    );
+    // One shared definition of the uid policy, used unquoted in both places.
+    // Quoting it collapses it into a single find argument, the same failure as above.
+    expect(startSh).toContain('WRONG_OWNED_UIDS="! -uid 1000 ! -uid +19999"');
+    expect(startSh).toContain("$WRONG_OWNED_UIDS -exec chown -h node:node {} +");
+    expect(startSh).toContain("-mindepth 1 -maxdepth 1 $WRONG_OWNED_UIDS -print");
+    expect(startSh).not.toContain('"$WRONG_OWNED_UIDS"');
   });
 
   it("owns the tools tree on every boot, not behind the one-time ownership marker", async () => {
@@ -91,7 +128,7 @@ describe("deploy/start.sh persistent tool ownership", () => {
     const gateEnd = startSh.indexOf("\nfi\n", gateStart);
     const toolsRoot = startSh.indexOf('TOOLS_ROOT="$VAULT_STATE_DIR/tools"');
     const npmReclaim = startSh.indexOf(
-      'reclaim_gateway_files "$TOOLS_ROOT/npm/lib/node_modules"',
+      'reclaim_npm_global_packages "$TOOLS_ROOT/npm/lib/node_modules"',
     );
 
     expect(gateStart).toBeGreaterThan(-1);

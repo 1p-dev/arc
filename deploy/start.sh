@@ -114,18 +114,45 @@ chown node:node /home/node/.openclaw/workspaces
 
 EASY_VAULT_UID="$(id -u easy-vault 2>/dev/null || true)"
 RUNTIME_PRINCIPAL_STATE="${OPENCLAW_STATE_DIR:-/data/state}/runtime-principals"
+# "Wrong-owned" is ONE policy, defined once and shared by every reclaim below:
+# not the gateway (uid 1000), not a sandbox or runtime principal (uid >= 20000,
+# SANDBOX_UID_MIN in sandbox-agent.sh), and not the vault broker. Used unquoted so
+# find sees separate arguments; every token is a literal or a numeric uid from
+# `id -u`, so there is nothing that can word-split badly.
+WRONG_OWNED_UIDS="! -uid 1000 ! -uid +19999"
+if [ -n "$EASY_VAULT_UID" ]; then
+    WRONG_OWNED_UIDS="$WRONG_OWNED_UIDS ! -uid $EASY_VAULT_UID"
+fi
+
 reclaim_gateway_files() {
     # Never dereference a symlink while repairing its owner. Its target may be
     # broker-owned or outside these roots even when the link itself is stale.
-    if [ -n "$EASY_VAULT_UID" ]; then
-        find "$@" \
-            \( -path "$RUNTIME_PRINCIPAL_STATE" -o -path "$RUNTIME_PRINCIPAL_STATE/*" \) -prune -o \
-            ! -uid 1000 ! -uid +19999 ! -uid "$EASY_VAULT_UID" -exec chown -h node:node {} +
-    else
-        find "$@" \
-            \( -path "$RUNTIME_PRINCIPAL_STATE" -o -path "$RUNTIME_PRINCIPAL_STATE/*" \) -prune -o \
-            ! -uid 1000 ! -uid +19999 -exec chown -h node:node {} +
-    fi
+    find "$@" \
+        \( -path "$RUNTIME_PRINCIPAL_STATE" -o -path "$RUNTIME_PRINCIPAL_STATE/*" \) -prune -o \
+        $WRONG_OWNED_UIDS -exec chown -h node:node {} +
+}
+
+# A root `npm i -g` creates the package directory AND everything inside it, so
+# chowning the package root alone is not enough: npm replaces a package by removing
+# its old tree first, and that needs write permission on the directories INSIDE it.
+# Detect shallowly, repair deeply. Only package roots are scanned -- one level down,
+# and two for `@scope` packages -- and any wrong-owned root is then handed to the
+# full reclaim above, which keeps the sandbox and vault exclusions. On a healthy
+# tenant nothing matches and this is a readdir of one directory per installed global
+# (2ms measured on a live tenant); the deep walk is paid only for a broken package.
+reclaim_npm_global_packages() {
+    npm_root="$1"
+    [ -d "$npm_root" ] || return 0
+    for npm_scope in "$npm_root" "$npm_root"/@*; do
+        [ -d "$npm_scope" ] || continue
+        find "$npm_scope" -mindepth 1 -maxdepth 1 $WRONG_OWNED_UIDS -print
+    done | while IFS= read -r npm_entry; do
+        # `IFS= read` scopes the empty IFS to the read builtin alone. Do NOT set IFS
+        # for the loop body: $WRONG_OWNED_UIDS has to keep splitting on spaces inside
+        # reclaim_gateway_files, and an IFS of newline silently passes the whole
+        # predicate to find as one argument, so every repair fails.
+        reclaim_gateway_files "$npm_entry" || exit 1
+    done
 }
 
 reclaim_all_persistent_gateway_files() {
@@ -213,14 +240,13 @@ chown node:node \
   "$GWS_STATE_DIR" "$SERVICE_CREDENTIALS_DIR"
 chmod 700 "$SERVICE_CREDENTIALS_DIR"
 
-# One level INSIDE node_modules is created by whoever ran the install, so a single
-# root `npm i -g` leaves a root-owned `@scope` or package dir that the fixed list
-# above cannot name and that blocks every later install into it. Reclaim exactly
-# that level every boot. It is O(installed globals) -- a readdir of one directory,
-# never the unbounded _cacache -- so it stays off the #89 recursive-chown trap that
-# the rest of this block exists to avoid. Sandbox and principal uids keep their own
-# installs, same policy as the volume sweep above.
-if ! reclaim_gateway_files "$TOOLS_ROOT/npm/lib/node_modules" -maxdepth 1; then
+# The packages INSIDE node_modules are created by whoever ran the install, so a
+# single root `npm i -g` leaves a root-owned package tree that the fixed list above
+# cannot name and that blocks every later install into it. Repair those every boot;
+# see reclaim_npm_global_packages for why this scans package roots only and never
+# the unbounded _cacache, which keeps it off the #89 recursive-chown trap that the
+# rest of this block exists to avoid.
+if ! reclaim_npm_global_packages "$TOOLS_ROOT/npm/lib/node_modules"; then
     log "WARNING: could not reclaim ownership under $TOOLS_ROOT/npm/lib/node_modules; 'npm i -g' may fail with EACCES."
 fi
 
