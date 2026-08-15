@@ -278,7 +278,13 @@ const RETRY_DELAY_CAP_PREFIX_RE =
   /^server requested \d+(?:\.\d+)?s? retry delay \(max: [^)]+\)\.?\s*/i;
 const CONTEXT_WINDOW_TOO_SMALL_RE = /context window.*(too small|minimum is)/i;
 const CONTEXT_OVERFLOW_HINT_RE =
-  /context.*overflow|context window.*(too (?:large|long)|exceed|over|limit|max(?:imum)?|requested|sent|tokens)|prompt.*(too (?:large|long)|exceed|over|limit|max(?:imum)?)|(?:request|input).*(?:context|window|length|token).*(too (?:large|long)|exceed|over|limit|max(?:imum)?)/i;
+  // The last alternative carries the EXCEED-FIRST word order. Every other
+  // branch expects the noun before the verb ("context window ... exceeded"),
+  // so OpenAI/Codex's "Your input exceeds the context window of this model"
+  // matched nothing and a plainly oversized request was not recognised as an
+  // overflow at all -- the compactor then failed outright instead of halving,
+  // stranding a 503k-token source on a 372k model (2026-08-15).
+  /context.*overflow|context window.*(too (?:large|long)|exceed|over|limit|max(?:imum)?|requested|sent|tokens)|prompt.*(too (?:large|long)|exceed|over|limit|max(?:imum)?)|(?:request|input).*(?:context|window|length|token).*(too (?:large|long)|exceed|over|limit|max(?:imum)?)|exceed\w*\s+(?:the\s+)?(?:model(?:'s)?\s+)?context\s+window/i;
 const RATE_LIMIT_HINT_RE =
   /rate limit|too many requests|requests per (?:minute|hour|day)|quota|throttl|429\b|tokens per day/i;
 

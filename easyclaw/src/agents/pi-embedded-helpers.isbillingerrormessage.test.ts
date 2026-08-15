@@ -447,6 +447,22 @@ describe("isLikelyContextOverflowError", () => {
     }
   });
 
+  it("matches the exceed-first wording OpenAI/Codex uses", () => {
+    // Every other alternative expects the noun before the verb ("context
+    // window ... exceeded"). Codex says it the other way round, so a plainly
+    // oversized request was not recognised as an overflow and the compactor
+    // failed outright instead of halving -- a 503k-token source stranded on a
+    // 372k model, observed live on 2026-08-15.
+    const samples = [
+      "Codex error: Your input exceeds the context window of this model. Please adjust your input and try again.",
+      "Your input exceeds the model's context window",
+      "This request exceeds the context window",
+    ];
+    for (const sample of samples) {
+      expect(isLikelyContextOverflowError(sample)).toBe(true);
+    }
+  });
+
   it("excludes context window too small errors", () => {
     const samples = [
       "Model context window too small (minimum is 128k tokens)",
