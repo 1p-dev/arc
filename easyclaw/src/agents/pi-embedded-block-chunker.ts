@@ -25,6 +25,74 @@ type ParagraphBreak = {
   length: number;
 };
 
+/**
+ * Absolute index where a fence's closing marker line begins, or undefined when
+ * the span is unterminated (nothing to protect) or the line is not reachable
+ * from this window.
+ */
+function fenceCloseLineStart(
+  window: string,
+  offset: number,
+  span: FenceSpan,
+): number | undefined {
+  const relativeEnd = span.end - offset;
+  if (relativeEnd <= 0 || relativeEnd > window.length) {
+    return undefined;
+  }
+  const relativeStart = window.lastIndexOf("\n", relativeEnd - 1) + 1;
+  const line = window.slice(relativeStart, relativeEnd);
+  // An unterminated span ends at the buffer end rather than on a marker line.
+  return /^ {0,3}(?:`{3,}|~{3,})\s*$/.test(line) ? offset + relativeStart : undefined;
+}
+
+/**
+ * Move a forced break clear of a fence marker's own characters.
+ *
+ * Splitting at maxChars is deliberately allowed to land inside fence CONTENT --
+ * the caller closes and reopens the fence around it. Landing inside a MARKER is
+ * different: the marker itself is torn in half, so the tail arrives wrapped in a
+ * reopened fence and the chunk carries an unbalanced ``` that renders as an
+ * unterminated code block. Pull the break back so the whole marker line travels
+ * to the next chunk, which keeps every emitted chunk balanced.
+ */
+function clampBreakOutOfFenceMarker(params: {
+  window: string;
+  fenceSpans: FenceSpan[];
+  offset: number;
+  index: number;
+}): number {
+  const { window, fenceSpans, offset, index } = params;
+  const absolute = offset + index;
+  const span = findFenceSpanAt(fenceSpans, absolute);
+  if (!span) {
+    return index;
+  }
+
+  const openLineEnd = span.start + span.openLine.length;
+  const closeLineStart = fenceCloseLineStart(window, offset, span);
+
+  let adjusted = absolute;
+  if (absolute > span.start && absolute <= openLineEnd) {
+    // Inside the opening line: hand the whole fence to the next chunk.
+    adjusted = span.start;
+  } else if (closeLineStart !== undefined && absolute > closeLineStart && absolute < span.end) {
+    // Inside the closing line: hand the whole marker to the next chunk.
+    adjusted = closeLineStart;
+  } else {
+    return index;
+  }
+
+  const relative = adjusted - offset;
+  // Pulling back must still make progress. When it cannot, keep the whole fence
+  // in this chunk instead: an oversized chunk is recoverable, a torn marker is
+  // not.
+  if (relative > 0) {
+    return relative;
+  }
+  const pastFence = span.end - offset;
+  return pastFence > 0 && pastFence <= window.length ? pastFence : index;
+}
+
 function findSafeSentenceBreakIndex(
   text: string,
   fenceSpans: FenceSpan[],
@@ -358,13 +426,22 @@ export class EmbeddedBlockChunker {
     }
 
     if (buffer.length >= maxChars) {
-      if (isSafeFenceBreak(fenceSpans, offset + maxChars)) {
-        return { index: maxChars };
+      // The forced split ignores fence safety, so on its own it can land inside
+      // a fence marker's own characters and tear it across two chunks. Pull the
+      // break clear of the marker first, then classify the adjusted index.
+      const breakIdx = clampBreakOutOfFenceMarker({
+        window: buffer,
+        fenceSpans,
+        offset,
+        index: maxChars,
+      });
+      if (isSafeFenceBreak(fenceSpans, offset + breakIdx)) {
+        return { index: breakIdx };
       }
-      const fence = findFenceSpanAt(fenceSpans, offset + maxChars);
+      const fence = findFenceSpanAt(fenceSpans, offset + breakIdx);
       if (fence) {
         return {
-          index: maxChars,
+          index: breakIdx,
           fenceSplit: {
             closeFenceLine: `${fence.indent}${fence.marker}`,
             reopenFenceLine: fence.openLine,
@@ -372,7 +449,7 @@ export class EmbeddedBlockChunker {
           },
         };
       }
-      return { index: maxChars };
+      return { index: breakIdx };
     }
 
     return { index: -1 };

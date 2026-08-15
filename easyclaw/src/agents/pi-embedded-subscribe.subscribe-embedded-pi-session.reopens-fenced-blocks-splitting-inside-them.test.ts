@@ -17,13 +17,11 @@ describe("subscribeEmbeddedPiSession", () => {
       },
     });
 
-    // 75 content chars force two mid-fence splits (maxChars 30) while keeping
-    // the forced break indices inside the fence CONTENT. With 80 chars the
-    // third forced break lands inside the closing ``` marker itself and the
-    // chunker emits a corrupt tail chunk -- a known chunker edge case
-    // (pi-embedded-block-chunker.ts #pickBreakIndex force-split path), not the
-    // reopen behaviour this test covers.
-    const text = `\`\`\`txt\n${"a".repeat(75)}\n\`\`\``;
+    // 80 content chars force three mid-fence splits at maxChars 30, the last of
+    // which lands on the closing ``` marker. That used to tear the marker and
+    // emit a corrupt tail chunk; the chunker now pulls the break clear of a
+    // marker line, so this also covers the boundary and not just fence content.
+    const text = `\`\`\`txt\n${"a".repeat(80)}\n\`\`\``;
     emitAssistantTextDeltaAndEnd({ emit, text });
     await flushBlockReplies();
     expectFencedChunks(onBlockReply.mock.calls, "```txt");
