@@ -125,6 +125,73 @@ describe("source unit construction", () => {
   });
 });
 
+describe("tool-call argument cap in the serialised source", () => {
+  const cap = __testing.capToolCallArguments;
+
+  const callMessage = (args: Record<string, unknown>): AgentMessage =>
+    ({
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "c1", name: "workspace_write_file", arguments: args },
+        { type: "text", text: "wrote it" },
+      ],
+      timestamp: Date.now(),
+    }) as AgentMessage;
+
+  it("caps a long string field head and tail and marks the omission", () => {
+    const body = `${"H".repeat(5_000)}${"T".repeat(5_000)}`;
+    const [capped] = cap([callMessage({ path: "jobs/plan.md", content: body })], 2_000);
+    const block = (capped as { content: Array<{ arguments?: Record<string, unknown> }> })
+      .content[0];
+    const content = block?.arguments?.content as string;
+    expect(content.length).toBeLessThan(2_200);
+    expect(content).toContain("chars omitted for compaction");
+    expect(content.startsWith("HHHH")).toBe(true);
+    expect(content.endsWith("TTTT")).toBe(true);
+    // The short field survives EXACTLY -- paths are identifiers.
+    expect(block?.arguments?.path).toBe("jobs/plan.md");
+  });
+
+  it("leaves short and non-string arguments alone, preserving identity", () => {
+    const small = callMessage({ path: "a.md", count: 42, nested: { deep: true } });
+    const [same] = cap([small], 2_000);
+    expect(same).toBe(small);
+  });
+
+  it("never mutates the caller's message", () => {
+    const body = "B".repeat(10_000);
+    const original = callMessage({ content: body });
+    cap([original], 2_000);
+    const block = (original as { content: Array<{ arguments?: Record<string, unknown> }> })
+      .content[0];
+    expect((block?.arguments?.content as string).length).toBe(10_000);
+  });
+
+  it("serialises the capped arguments into the compactor source", async () => {
+    let seenUserMessage = "";
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      seenUserMessage = request.userMessage;
+      return carrierResult(
+        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    const body = "F".repeat(30_000);
+    const marked = prefixCompactionMarkerToMessage(
+      callMessage({ path: "jobs/plan.md", content: body }),
+      marker("entry-call", 0),
+    );
+    await summarizeInStagesV2(baseParams([markedUser("entry-a", 1), marked]));
+
+    expect(seenUserMessage).toContain("workspace_write_file");
+    expect(seenUserMessage).toContain("jobs/plan.md");
+    expect(seenUserMessage).toContain("chars omitted for compaction");
+    expect(seenUserMessage.length).toBeLessThan(20_000);
+    __testing.setRunEasyCompactorCallForTest();
+  });
+});
+
 describe("thinking cap in the serialised source", () => {
   const cap = __testing.capThinkingBlocks;
 

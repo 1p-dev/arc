@@ -4,6 +4,7 @@ import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
@@ -695,6 +696,88 @@ describe("compaction-safeguard runtime registry", () => {
   });
 });
 
+describe("compaction envelope invariant", () => {
+  // The fence for the scaling law. Per-message markers once made Easy's
+  // envelope grow with MESSAGE COUNT while the base prompt it sheds stays
+  // constant, silently inverting the design's core invariant ("shed more than
+  // we add") on long sessions -- a thread at 87% of its window produced a
+  // source OVER the window and compaction refused forever. Markers now sit at
+  // USER<->AGENT boundaries, so the envelope scales with turns. This test
+  // fails if anyone reintroduces per-message growth.
+  it("marks user-agent boundaries, not messages, and stays within a per-turn budget", () => {
+    const TURNS = 12;
+    const entries: SessionEntry[] = [];
+    let parent: string | null = null;
+    let ts = Date.parse("2026-08-15T08:00:00Z");
+    const push = (id: string, message: unknown) => {
+      entries.push({
+        type: "message",
+        id,
+        parentId: parent,
+        timestamp: new Date((ts += 60_000)).toISOString(),
+        message,
+      } as unknown as SessionEntry);
+      parent = id;
+    };
+    for (let turn = 0; turn < TURNS; turn += 1) {
+      push(`u-${turn}`, { role: "user", content: `ask ${turn}`, timestamp: ts });
+      for (let step = 0; step < 3; step += 1) {
+        push(`a-${turn}-${step}`, {
+          role: "assistant",
+          content: [{ type: "toolCall", id: `c-${turn}-${step}`, name: "exec", arguments: {} }],
+          stopReason: "toolUse",
+          timestamp: ts,
+        });
+        push(`t-${turn}-${step}`, {
+          role: "toolResult",
+          toolCallId: `c-${turn}-${step}`,
+          toolName: "exec",
+          content: [{ type: "text", text: `out ${turn}.${step}` }],
+          timestamp: ts,
+        });
+      }
+      push(`done-${turn}`, {
+        role: "assistant",
+        content: [{ type: "text", text: `answer ${turn}` }],
+        stopReason: "stop",
+        timestamp: ts,
+      });
+    }
+
+    const messages = entries.map(
+      (entry) => (entry as unknown as { message: AgentMessage }).message,
+    );
+    const result = __testing.buildMarkedCompactionSource({
+      preparation: {
+        firstKeptEntryId: entries.at(-1)!.id,
+        messagesToSummarize: messages.slice(0, -1),
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        tokensBefore: 100,
+        fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+        settings: { enabled: true, reserveTokens: 4_000, keepRecentTokens: 1_000 },
+      },
+      branchEntries: entries,
+      operationId: "run-1:cmp-fence",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const serialized = JSON.stringify(result.source.preparation.messagesToSummarize);
+    const markerCount = serialized.split("<easy-entry").length - 1;
+    // Two boundaries per turn (user takes over, agent takes over) -- never one
+    // per message. 8 messages per turn here, so per-message marking would be 4x.
+    expect(markerCount).toBeLessThanOrEqual(TURNS * 2);
+    expect(markerCount).toBeGreaterThanOrEqual(TURNS * 2 - 2);
+    // Budget: the whole marker envelope stays under ~130 chars per boundary.
+    const markerChars = (serialized.match(/<easy-entry[^>]*>/g) ?? []).reduce(
+      (sum, marker) => sum + marker.length,
+      0,
+    );
+    expect(markerChars).toBeLessThan(TURNS * 2 * 130);
+  });
+});
+
 describe("compaction-safeguard recent-turn preservation", () => {
   it("preserves the most recent user/assistant messages", () => {
     const messages: AgentMessage[] = [
@@ -1013,7 +1096,11 @@ describe("compaction-safeguard recent-turn preservation", () => {
     });
 
     const priorUser = { role: "user" as const, content: "earlier ask", timestamp: 1 };
-    const priorAssistant = { role: "assistant" as const, content: [{ type: "text", text: "done" }], timestamp: 2 };
+    const priorAssistant = {
+      role: "assistant" as const,
+      content: [{ type: "text", text: "done" }],
+      timestamp: 2,
+    };
     const jobKickoff = { role: "user" as const, content: "run the long job", timestamp: 3 };
     const call1 = {
       role: "assistant" as const,
@@ -2293,7 +2380,17 @@ describe("compaction-safeguard native summary coverage", () => {
     expect(params).toBeDefined();
     if (!params) return;
     const summarizedIds = markerIdsFromMessages(params.messages, params.expectedNonce);
-    expect(summarizedIds).toEqual(Array.from({ length: 9 }, (_, index) => `source-entry-${index}`));
+    // Citation seams sit at USER<->AGENT boundaries, not on every message:
+    // the toolResult (2) and the same-lane assistant (7) carry no marker.
+    expect(summarizedIds).toEqual([
+      "source-entry-0",
+      "source-entry-1",
+      "source-entry-3",
+      "source-entry-4",
+      "source-entry-5",
+      "source-entry-6",
+      "source-entry-8",
+    ]);
     expect(params.variant).toBe("split_turn");
     expect(params.reportInstructions).toBe("Emphasise &lt;decisions&gt; and unresolved asks.");
     expect(params.continuityHints).toContain("Retained trail (remains verbatim after compaction)");

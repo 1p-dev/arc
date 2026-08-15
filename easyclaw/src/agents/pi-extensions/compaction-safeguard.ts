@@ -21,6 +21,7 @@ import {
   EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS,
   prefixCompactionMarkerToMessage,
   renderProvisionalCompactionEntryMarker,
+  shortCompactionMarkerNonce,
   validateCheckpointStructure,
   type CompactionCoveredRange,
 } from "../compaction-prompt.js";
@@ -204,13 +205,35 @@ function buildMarkedCompactionSource(params: {
       ) {
         return { ok: false, reason: "preparation_entry_identity_mismatch" };
       }
+      // Citation seams sit at the USER<->AGENT boundary, not on every message.
+      //
+      // Per-message markers made Easy's envelope scale with MESSAGE COUNT while
+      // the base prompt it sheds stays constant, which inverted the design's
+      // core invariant -- "shed more than we add" -- on any long session
+      // (measured: ~1,358 markers ~= 35-45k tokens on the thread that first
+      // failed; at boundaries the same thread carries ~70). Assistant and
+      // toolResult messages are one agent lane: a marker between a tool call
+      // and its result buys nothing a turn-level citation does not.
+      const lane = source.projectedMessage.role === "user" ? "user" : "agent";
+      const previousLane =
+        index === 0
+          ? undefined
+          : sources[index - 1]?.projectedMessage.role === "user"
+            ? "user"
+            : "agent";
+      const startsBoundary = lane !== previousLane;
+      if (!startsBoundary) {
+        markedMessages.push(expectedMessage);
+        originalMessageByMarkedMessage.set(expectedMessage, expectedMessage);
+        continue;
+      }
       const markerBlock = source.markerEntries
         .map((entry) =>
           renderProvisionalCompactionEntryMarker({
             entryId: entry.id,
             turnNo: readStampedTurnNo(entry),
             timestamp: entry.timestamp,
-            nonce: params.operationId,
+            nonce: shortCompactionMarkerNonce(params.operationId),
           }),
         )
         .join("\n");
@@ -1236,7 +1259,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             reportInstructions: summaryInstructions,
             variant: preparation.isSplitTurn ? "split_turn" : undefined,
             continuityHints: retainedTrailContinuityHint,
-            expectedNonce: operationId,
+            expectedNonce: shortCompactionMarkerNonce(operationId),
             sourceUntrusted: runtime?.compactorSourceUntrusted === true,
           }),
       });

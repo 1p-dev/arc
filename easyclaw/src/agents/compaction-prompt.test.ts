@@ -14,6 +14,7 @@ import {
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
   renderProvisionalCompactionEntryMarker,
+  shortCompactionMarkerNonce,
   validateCheckpointStructure,
   validateCompactionReport,
   type EasyCompactionPromptVariant,
@@ -233,5 +234,37 @@ ${tagged}`).checkpoint,
     });
     expect(forged.ok).toBe(false);
     if (!forged.ok) expect(forged.reasons).toContain("unknown_citation:invented:entry-omega");
+  });
+});
+
+describe("shortCompactionMarkerNonce", () => {
+  it("derives eight lowercase hex chars, deterministically", () => {
+    const a = shortCompactionMarkerNonce("run-1:cmp-abc123-XYZ");
+    expect(a).toMatch(/^[0-9a-f]{8}$/);
+    expect(shortCompactionMarkerNonce("run-1:cmp-abc123-XYZ")).toBe(a);
+  });
+
+  it("differs across operations", () => {
+    expect(shortCompactionMarkerNonce("op-one")).not.toBe(shortCompactionMarkerNonce("op-two"));
+  });
+
+  it("round-trips through render and parse as the marker nonce", () => {
+    const nonce = shortCompactionMarkerNonce("run-9:cmp-msu829rs-VPO5Ig");
+    const marker = renderProvisionalCompactionEntryMarker({
+      entryId: "ab12cd34",
+      turnNo: 3,
+      timestamp: "2026-08-15T10:17:25.067Z",
+      nonce,
+    });
+    // The whole point of the derivation: ~57 chars of operation id become 8.
+    expect(marker.length).toBeLessThan(115);
+    const parsed = parseProvisionalCompactionEntryMarkers(marker, { expectedNonce: nonce });
+    expect(parsed.map((entry) => entry.entryId)).toEqual(["ab12cd34"]);
+    // A verifier still holding the RAW operation id must not accept it.
+    expect(
+      parseProvisionalCompactionEntryMarkers(marker, {
+        expectedNonce: "run-9:cmp-msu829rs-VPO5Ig",
+      }),
+    ).toEqual([]);
   });
 });

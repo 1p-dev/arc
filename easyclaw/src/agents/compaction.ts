@@ -9,7 +9,7 @@ import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import type { AgentCompactionIdentifierPolicy } from "../config/types.agent-defaults.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { charsPerTokenForFamily } from "../sessions/tokenizer-calibration.js";
+import { charsPerTokenForFamily, describeCalibration } from "../sessions/tokenizer-calibration.js";
 import { isAuthProfileRotationWorthy } from "./auth-profile-rotation.js";
 import { resolveCompactorInputBudget } from "./compaction-policy.js";
 import {
@@ -94,6 +94,61 @@ const SPLIT_TURN_STAGING_INSTRUCTIONS =
  * bulk. Head-only, because a trace fronts its plan and trails into detail.
  */
 export const COMPACTION_THINKING_MAX_CHARS = 4_000;
+
+/**
+ * Compaction keeps at most this much of each string argument on a tool call.
+ *
+ * Tool-call arguments were the largest single component of the source that
+ * first exceeded a model window -- 600k chars / 41% on the measured session --
+ * because file bodies and long commands ride inside `arguments` and were never
+ * capped, while tool RESULTS have been capped at 2,000 chars all along. The
+ * checkpoint needs the narrative skeleton (which tool, against what target),
+ * not the payload: outcomes live in the capped results, and file operations
+ * are extracted separately into the request envelope. Head keeps paths and
+ * intent; a short tail keeps how the payload ended.
+ */
+// 2,000 to MATCH the tool-result cap that has bounded the other half of every
+// tool exchange all along: arguments and results now obey the same rule. The
+// operator sized this up from an initial 400 -- the invariant leaves ~45%
+// window headroom on the measured worst case, so arguments can afford real
+// context (paths, commands, the head of a file body), not just a stub.
+export const COMPACTION_TOOL_ARGUMENT_MAX_CHARS = 2_000;
+
+function capToolCallArguments(messages: AgentMessage[], maxChars: number): AgentMessage[] {
+  const head = Math.max(1, Math.floor(maxChars * 0.75));
+  const tail = Math.max(0, maxChars - head);
+  return messages.map((message) => {
+    const content = (message as { content?: unknown }).content;
+    if ((message as { role?: unknown }).role !== "assistant" || !Array.isArray(content)) {
+      return message;
+    }
+    let messageChanged = false;
+    const capped = content.map((block) => {
+      if (!block || typeof block !== "object") return block;
+      const typed = block as { type?: unknown; arguments?: unknown };
+      if (typed.type !== "toolCall" || !typed.arguments || typeof typed.arguments !== "object") {
+        return block;
+      }
+      let blockChanged = false;
+      const nextArguments: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(typed.arguments as Record<string, unknown>)) {
+        if (typeof value === "string" && value.length > maxChars) {
+          blockChanged = true;
+          const omitted = value.length - head - tail;
+          nextArguments[key] =
+            `${value.slice(0, head)} [... ${omitted} chars omitted for compaction ...]${tail > 0 ? ` ${value.slice(value.length - tail)}` : ""}`;
+        } else {
+          nextArguments[key] = value;
+        }
+      }
+      if (!blockChanged) return block;
+      messageChanged = true;
+      return { ...block, arguments: nextArguments };
+    });
+    // Never mutate the caller's messages: these are the live session objects.
+    return messageChanged ? ({ ...message, content: capped } as AgentMessage) : message;
+  });
+}
 
 function capThinkingBlocks(messages: AgentMessage[], maxChars: number): AgentMessage[] {
   return messages.map((message) => {
@@ -419,9 +474,9 @@ export async function summarizeInStagesV2(params: {
       reportStatus: "valid",
     };
   }
-  const safeMessages = capThinkingBlocks(
-    stripToolResultDetails(params.messages),
-    COMPACTION_THINKING_MAX_CHARS,
+  const safeMessages = capToolCallArguments(
+    capThinkingBlocks(stripToolResultDetails(params.messages), COMPACTION_THINKING_MAX_CHARS),
+    COMPACTION_TOOL_ARGUMENT_MAX_CHARS,
   );
   // One unit per message, so the summariser can divide at a boundary it never
   // has to understand. The joined units ARE the source of record: validation
@@ -480,6 +535,9 @@ export async function summarizeInStagesV2(params: {
     `model=${params.model.provider}/${params.model.id} window=${contextWindowTokens} ` +
     `charsPerToken=${charsPerToken} units=${units.length} sourceChars=${sourceChars} ` +
     `estimatedSourceTokens=${Math.ceil(sourceChars / charsPerToken)} ` + // secret-scan-ok -- token estimate
+    // Provenance beside every estimate that sits next to a provider verdict:
+    // a seed and thirty observed turns deserve very different trust.
+    `calibration="${describeCalibration(curatedTokenizerFamily(params.model?.provider ?? "", params.model?.id ?? "") ?? "")}" ` +
     `target=${targetTokens} fixedEnvelopeChars=${fixedEnvelope.length} ` +
     `instructionChars=${chunkInstructions.length}`;
 
@@ -672,6 +730,7 @@ export function resolveContextWindowTokens(model?: ExtensionContext["model"]): n
 
 export const __testing = {
   capThinkingBlocks,
+  capToolCallArguments,
   setRunEasyCompactorCallForTest(next?: typeof runEasyCompactorCall): void {
     compactionDeps.runEasyCompactorCall = next ?? runEasyCompactorCall;
   },

@@ -221,6 +221,25 @@ export function renderEasyCompactionRequestEnvelope(params: {
   ].join("\n");
 }
 
+/**
+ * Derive the short per-operation nonce the markers carry.
+ *
+ * The full operation id ("runId:diagId", ~57 chars) was the fattest attribute
+ * on every marker -- pure envelope, repeated once per citation seam. The nonce
+ * only has to be unpredictable WITHIN one compaction request, so pasted
+ * content cannot pre-carry a valid marker: eight hex chars of FNV-1a over the
+ * operation id keeps that property at a seventh of the cost. Renderer and
+ * verifier must both receive THIS value, never the raw operation id.
+ */
+export function shortCompactionMarkerNonce(operationId: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < operationId.length; index += 1) {
+    hash ^= operationId.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
 export function renderProvisionalCompactionEntryMarker(params: {
   entryId: string;
   turnNo?: number;
