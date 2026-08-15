@@ -14,6 +14,7 @@ import VoiceOrb from "@/components/voice/VoiceOrb";
 import FlowingRope from "@/components/FlowingRope";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { OpenedChatLoadingState } from "@/components/chat/OpenedChatLoadingState";
+import { useThreadReveal } from "./useThreadReveal";
 import { CompactionDivider } from "@/components/chat/CompactionDivider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
@@ -615,16 +616,7 @@ const Thread = ({
   const latestTodoCallKey = useAuiState((s) =>
     findLatestTodoCallRenderKey(s.thread.messages),
   );
-  const [threadRevealed, setThreadRevealed] = useState(false);
-
-  // Arm only after the initial bottom pin settles. Once armed, approaching the
-  // top widens the local window and then pages older history from the server.
-  const [sentinelArmed, setSentinelArmed] = useState(false);
-  useEffect(() => {
-    if (!threadRevealed || sentinelArmed) return;
-    const t = setTimeout(() => setSentinelArmed(true), 500);
-    return () => clearTimeout(t);
-  }, [threadRevealed, sentinelArmed]);
+  // threadRevealed comes from useThreadReveal below (after its inputs exist).
 
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -676,18 +668,6 @@ const Thread = ({
     !!historyLoading ||
     isLoadingHistory ||
     (messageCount === 0 && loadedHistoryMessageCount > 0);
-  // Keep an opened transcript blank while history hands off into the hidden
-  // settling thread. The composer remains available below it. The boolean
-  // stays true across the handoff, so the shared loader has one continuous
-  // delay rather than restarting when messages arrive.
-  const openedChatPending =
-    Boolean(voiceSessionKey) &&
-    entryNavigation.state === "idle" &&
-    !centered &&
-    !threadRevealed &&
-    (historyPending || messageCount > 0);
-  const emptyStatePending = historyPending || threadIsRunning;
-
   // A deep-link owns initial scroll only while its one fetch or exact-card
   // scroll is pending. Typed misses are terminal and release this immediately.
   const [completedNavigationKey, setCompletedNavigationKey] = useState("");
@@ -713,6 +693,34 @@ const Thread = ({
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  const threadRevealed = useThreadReveal({
+    messageCount,
+    suppressAutoScroll,
+    seededFromRevisitCache,
+    viewportRef,
+  });
+
+  // Arm only after the initial bottom pin settles. Once armed, approaching the
+  // top widens the local window and then pages older history from the server.
+  const [sentinelArmed, setSentinelArmed] = useState(false);
+  useEffect(() => {
+    if (!threadRevealed || sentinelArmed) return;
+    const t = setTimeout(() => setSentinelArmed(true), 500);
+    return () => clearTimeout(t);
+  }, [threadRevealed, sentinelArmed]);
+
+  // Keep an opened transcript blank while history hands off into the hidden
+  // settling thread. The composer remains available below it. The boolean
+  // stays true across the handoff, so the shared loader has one continuous
+  // delay rather than restarting when messages arrive.
+  const openedChatPending =
+    Boolean(voiceSessionKey) &&
+    entryNavigation.state === "idle" &&
+    !centered &&
+    !threadRevealed &&
+    (historyPending || messageCount > 0);
+  const emptyStatePending = historyPending || threadIsRunning;
 
   // Report scrolled-away-from-top to the host (see `onScrolledChange`). A scroll
   // listener alone is enough: when content shrinks below the fold the browser
@@ -1004,39 +1012,8 @@ const Thread = ({
   // and the dev-only StrictMode double seed/fetch -- so the operator never sees
   // the "shows an earlier part, then jumps to the end" flash or the scrollbar
   // jumping. A scroll target (search deep-link) reveals immediately without
-  // force-pinning, so it doesn't fight the scroll-to-message.
-  useEffect(() => {
-    if (threadRevealed || messageCount === 0) return;
-    if (suppressAutoScroll) { setThreadRevealed(true); return; }
-    // Revisit-cache seeds are the exact rows rendered moments ago, so there is
-    // no load churn to hide: pin the bottom once and reveal on the next frame
-    // instead of waiting out the stable-height heuristic (which the atomic
-    // open's arrival mid-settle can stretch to ~half a second).
-    if (seededFromRevisitCache) {
-      const el = viewportRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
-      setThreadRevealed(true);
-      return;
-    }
-    let raf = 0;
-    let stableFrames = 0;
-    let lastH = -1;
-    const start = Date.now();
-    const tick = () => {
-      const el = viewportRef.current;
-      if (!el) { setThreadRevealed(true); return; }
-      el.scrollTop = el.scrollHeight; // hold at the bottom while settling
-      const h = el.scrollHeight;
-      if (h === lastH) stableFrames += 1;
-      else { stableFrames = 0; lastH = h; }
-      // Reveal once height has held for a few frames, or after a safety cap so
-      // a never-quiet thread (e.g. actively streaming) still shows promptly.
-      if (stableFrames >= 3 || Date.now() - start > 450) { setThreadRevealed(true); return; }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [messageCount, threadRevealed, suppressAutoScroll, seededFromRevisitCache]);
+  // force-pinning, so it doesn't fight the scroll-to-message. Logic and
+  // rationale live in useThreadReveal (unit-tested).
 
   useLayoutEffect(() => {
     if (
