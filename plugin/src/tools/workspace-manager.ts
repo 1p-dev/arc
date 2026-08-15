@@ -963,6 +963,24 @@ export type WorkspaceSyncSummary = {
 };
 
 /**
+ * Did a sync pass actually run a mount? A pass in which every mount was skipped
+ * -- paced, backing off, or circuit open -- moved nothing, so announcing a
+ * change afterwards is simply false. It is also not free: the search-indexer
+ * answers `workspace.files.updated` with a full workspace crawl and scope
+ * replace, which on an idle tenant whose only mount is paced on every pass was
+ * 1,513 documents rebuilt and shipped for zero upserts, once a minute.
+ *
+ * A pass that genuinely ran a mount still announces, a failed one included: a
+ * failure can land after part of the transfer already happened. Gating on
+ * `bytesTransferred > 0` instead would be wrong for the same reason in
+ * reverse -- a remote deletion syncs with zero bytes transferred and must
+ * still reach the index.
+ */
+export function syncPassRanAnyMount(results: readonly WorkspaceSyncSummary[]): boolean {
+  return results.some((result) => result.status !== "skipped");
+}
+
+/**
  * Scheduling signals for a mount: consecutive trailing failures (a success or
  * empty history resets to 0), the start of the most recent attempt, and the
  * completion time + duration of the most recent FINISHED pass (any status) --
@@ -1130,7 +1148,9 @@ export async function workspaceSyncAll(params: {
   }
   const results = await Promise.all(tasks);
 
-  emitWorkspaceUpdated(params.workspaceId, { action: "sync_all", origin: "sync" });
-  emitWorkspaceFilesUpdated(params.workspaceId, { action: "sync_all", origin: "sync" });
+  if (syncPassRanAnyMount(results)) {
+    emitWorkspaceUpdated(params.workspaceId, { action: "sync_all", origin: "sync" });
+    emitWorkspaceFilesUpdated(params.workspaceId, { action: "sync_all", origin: "sync" });
+  }
   return results;
 }

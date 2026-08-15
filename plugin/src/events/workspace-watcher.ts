@@ -319,8 +319,37 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     }
   }
 
+  /** Drop every registration for a workspace id, so re-adding it cannot leave
+   *  a duplicate behind. Removes all matches rather than the first: a process
+   *  that has already accumulated duplicates heals on the next update. */
+  function forgetWorkspace(id: string): void {
+    const emptied: string[] = [];
+    for (const [root, entries] of watcherEntries) {
+      let kept = 0;
+      for (let i = 0; i < entries.length; i++) {
+        if (entries[i].id !== id) entries[kept++] = entries[i];
+      }
+      if (kept === entries.length) continue;
+      entries.length = kept;
+      if (kept === 0 && root !== workspaceBase) emptied.push(root);
+    }
+    // stopWatcher() deletes from watcherEntries, so collect before mutating.
+    for (const root of emptied) stopWatcher(root);
+  }
+
   function addWorkspace(ws: WorkspaceEntry): void {
     const resolved = nodePath.resolve(ws.localPath);
+
+    // A workspace is registered once, under exactly one root. This re-add path
+    // runs on every `workspace.updated` event, and a scheduled workspace sync
+    // emits one every 60s whether or not it moved a file -- so pushing
+    // unconditionally grew the root's array by one entry per minute for the
+    // life of the process. That array is scanned by matchWorkspace() on every
+    // filesystem event, so the duplicates cost CPU per event as well as memory.
+    // Forgetting first also lets a workspace move between roots when its
+    // localPath changes -- including a move onto a skipped path, which must
+    // drop the old registration rather than leave it pointing at the old tree.
+    forgetWorkspace(ws.id);
     if (isSkipped(resolved)) return;
     const entry = { ...ws, localPath: resolved };
 
