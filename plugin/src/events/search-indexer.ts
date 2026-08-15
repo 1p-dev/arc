@@ -1,7 +1,7 @@
 import http from "node:http";
 import https from "node:https";
 import type { PluginLogger } from "openclaw/plugin-sdk";
-import { buildJobSearchDocuments, buildTaskSearchDocuments, buildWorkspaceFileSearchDocuments } from "./search-documents.js";
+import { buildJobSearchDocuments, buildTaskSearchDocuments, buildWorkspaceFileSearchScope } from "./search-documents.js";
 import type { DomainEvent, DomainEventSink } from "./types.js";
 import { bootTime } from "../boot/boot-profiler.js";
 import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
@@ -95,6 +95,31 @@ type PendingSessionReindex = {
   inFlight?: Promise<void>;
 };
 
+/** Non-negative integer from the environment, falling back when unset or junk. */
+function readPositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+/**
+ * Generation counter for indexer-side rebuilds, anchored on globalThis because
+ * EasyClaw evaluates this plugin in more than one context per process: the sink
+ * caching fingerprints and the code triggering a full reindex are not
+ * guaranteed to share a module scope. Same pattern as the orchestration DB
+ * slot in db.ts.
+ */
+function fullReindexGeneration(): number {
+  const slot = globalThis as unknown as { __g1_searchFullReindexGeneration?: number };
+  return slot.__g1_searchFullReindexGeneration ?? 0;
+}
+
+function bumpFullReindexGeneration(): void {
+  const slot = globalThis as unknown as { __g1_searchFullReindexGeneration?: number };
+  slot.__g1_searchFullReindexGeneration = fullReindexGeneration() + 1;
+}
+
 type PendingWorkspaceReindex = {
   dirty: boolean;
   timer?: ReturnType<typeof setTimeout>;
@@ -186,9 +211,27 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     maybeDeletePendingSession(sessionKey);
   }
 
-  // Debounce workspace file reindexing (10s) -- prevents constant re-indexing of large workspaces
-  const WORKSPACE_DEBOUNCE_MS = 10_000;
+  // Debounce workspace file reindexing (10s) -- prevents constant re-indexing of
+  // large workspaces. Configurable because a test driving the real flush path
+  // otherwise has to fake the clock, and a shared fake clock lets one test's
+  // sink fire inside another's.
+  const WORKSPACE_DEBOUNCE_MS = readPositiveIntEnv("SEARCH_INDEXER_WORKSPACE_DEBOUNCE_MS", 10_000);
   const pendingWorkspaces = new Map<string, PendingWorkspaceReindex>();
+
+  // Fingerprint of the document set last shipped per workspace scope. Bounded
+  // by the number of workspaces, and cleared when a scope is deleted or when a
+  // full reindex invalidates what the indexer holds.
+  const shippedFingerprints = new Map<string, string>();
+  let fingerprintGeneration = fullReindexGeneration();
+
+  function forgetStaleFingerprints(): void {
+    const current = fullReindexGeneration();
+    if (current === fingerprintGeneration) return;
+    // A full reindex rebuilds the indexer's side from scratch, so what we last
+    // shipped is no longer evidence of what it holds.
+    fingerprintGeneration = current;
+    shippedFingerprints.clear();
+  }
 
   function maybeDeletePendingWorkspace(workspaceId: string): void {
     const state = pendingWorkspaces.get(workspaceId);
@@ -218,9 +261,25 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     }
 
     state.dirty = false;
-    logger?.info?.(`[events] search-indexer: flushing workspace reindex for ${workspaceId}`);
-    const run = bootTime(`search:ws-docs:${workspaceId}`, () => buildWorkspaceFileSearchDocuments(workspaceId))
-      .then((docs) => replaceScope(config, `workspace_files:${workspaceId}`, docs))
+    forgetStaleFingerprints();
+    const run = bootTime(`search:ws-docs:${workspaceId}`, () => buildWorkspaceFileSearchScope(workspaceId))
+      .then(async (scope) => {
+        // The crawl is what produced the fingerprint, so it has already run.
+        // What is skipped here is the expensive half: building a document per
+        // file, serialising them, posting them, and the indexer's own compare
+        // and write. A scheduled sync emits workspace.files.updated once a
+        // minute whether or not it moved a file, which is how an idle tenant
+        // came to rebuild 1,513 documents for zero upserts, 1,440 times a day.
+        if (shippedFingerprints.get(workspaceId) === scope.fingerprint) {
+          logger?.info?.(`[events] search-indexer: workspace ${workspaceId} unchanged (${scope.fileCount} files); skipped rebuild`);
+          return;
+        }
+        logger?.info?.(`[events] search-indexer: rebuilding workspace ${workspaceId} (${scope.fileCount} files)`);
+        await replaceScope(config, `workspace_files:${workspaceId}`, scope.documents());
+        // Recorded only after the replace lands. A failed post must re-send
+        // next pass rather than skip on the strength of what it meant to ship.
+        shippedFingerprints.set(workspaceId, scope.fingerprint);
+      })
       .catch((err) => {
         logger?.warn?.(`[events] search indexer workspace reindex failed for ${workspaceId}: ${err instanceof Error ? err.message : String(err)}`);
       })
@@ -284,6 +343,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           return;
         case "workspace.deleted":
           await replaceScope(config, `workspace_files:${event.entityId}`, []);
+          // A workspace id can be reused by a restore; without this the
+          // recreated scope would match its old fingerprint and never ship.
+          shippedFingerprints.delete(event.entityId);
           return;
         case "session_index.updated": {
           const sessionKey = event.entityId;
@@ -398,6 +460,10 @@ export async function triggerSearchIndexerFullReindex(): Promise<SearchIndexerRe
       error: "SEARCH_INDEXER_URL not set",
     };
   }
+
+  // Anything cached about what the indexer already holds stops being evidence
+  // the moment it rebuilds from scratch.
+  bumpFullReindexGeneration();
 
   const endpoint = new URL("/admin/reindex/full", config.url);
   const payload = await requestJson<{

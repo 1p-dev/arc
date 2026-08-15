@@ -451,7 +451,9 @@ describe("incrementCompactionCount", () => {
     tempDirs.push(tmp);
     const storePath = path.join(tmp, "sessions.json");
     const sessionKey = "main";
-    const unsafePath = path.join(tmp, "outside", "s1.jsonl");
+    // "Unsafe" means OUTSIDE the sessions directory (a nested subdirectory of it
+    // is still contained and is kept as-is), so escape the store dir entirely.
+    const unsafePath = path.join(tmp, "..", `${path.basename(tmp)}-outside`, "s1.jsonl");
     const entry = {
       sessionId: "s1",
       sessionFile: unsafePath,

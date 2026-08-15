@@ -1525,7 +1525,17 @@ describe("followup queue drain restart after idle window", () => {
 
     // Simulate the race: a new message arrives AFTER the drain finished and
     // deleted the queue, but WITHOUT calling scheduleFollowupDrain again.
-    enqueueFollowupRun(key, createRun({ prompt: "after-idle" }), settings);
+    // The callback's lifetime is tied to the queue's: drain.ts drops the cached
+    // callback in the same branch that deletes the emptied queue, so the
+    // restart runs on the callback the enqueue carries -- which is exactly what
+    // both agent-runner.ts call sites pass.
+    enqueueFollowupRun(
+      key,
+      createRun({ prompt: "after-idle" }),
+      settings,
+      "message-id",
+      runFollowup,
+    );
 
     // kickFollowupDrainIfIdle should have restarted the drain automatically.
     await secondProcessed.promise;
@@ -1639,7 +1649,15 @@ describe("followup queue drain restart after idle window", () => {
 
       await new Promise<void>((resolve) => setImmediate(resolve));
 
-      enqueueB.enqueueFollowupRun(key, createRun({ prompt: "after-idle" }), settings);
+      // Same contract as the single-module case above: the emptied drain drops
+      // its cached callback, so the restarting enqueue carries it.
+      enqueueB.enqueueFollowupRun(
+        key,
+        createRun({ prompt: "after-idle" }),
+        settings,
+        "message-id",
+        runFollowup,
+      );
 
       await vi.waitFor(
         () => {

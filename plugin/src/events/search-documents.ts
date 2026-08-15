@@ -82,29 +82,80 @@ export async function buildTaskSearchDocuments(jobId: string): Promise<SearchDoc
   }));
 }
 
-export async function buildWorkspaceFileSearchDocuments(workspaceId: string): Promise<SearchDocument[]> {
+/** Fingerprint stand-in for a workspace that has no indexable directory. It has
+ *  to be a distinct value rather than the hash of an empty crawl, so that a
+ *  workspace which disappears still clears its scope exactly once. */
+const ABSENT_WORKSPACE_FINGERPRINT = "absent";
+
+export type WorkspaceFileScope = {
+  /** Changes if and only if the documents this crawl would produce change. */
+  fingerprint: string;
+  fileCount: number;
+  /** Deferred: a caller whose fingerprint already matches never pays for this. */
+  documents: () => SearchDocument[];
+};
+
+/**
+ * Crawl a workspace once and return its fingerprint plus a deferred document
+ * builder.
+ *
+ * The caller compares the fingerprint against the last one it shipped and skips
+ * everything downstream when they match. That matters because this scope is
+ * rebuilt on every `workspace.files.updated`, which a scheduled sync emits once
+ * a minute per mounted workspace: on an idle tenant that meant 1,513 documents
+ * built, serialised and posted for zero upserts, 1,440 times a day. The crawl
+ * itself still runs -- it is how the fingerprint is obtained -- but the
+ * allocation-heavy half stops.
+ *
+ * The fingerprint covers everything a document's contents depend on: the
+ * workspace name, slug and description all appear in the body, so renaming a
+ * workspace without touching a file still forces the rebuild it needs.
+ */
+export async function buildWorkspaceFileSearchScope(workspaceId: string): Promise<WorkspaceFileScope> {
+  const absent: WorkspaceFileScope = {
+    fingerprint: ABSENT_WORKSPACE_FINGERPRINT,
+    fileCount: 0,
+    documents: () => [],
+  };
+
   const workspace = await workspaceGet(workspaceId);
-  if (!workspace) return [];
-  if (!workspace.localPath || !fs.existsSync(workspace.localPath)) return [];
+  if (!workspace) return absent;
+  if (!workspace.localPath || !fs.existsSync(workspace.localPath)) return absent;
 
   const entries = await crawlWorkspaceFiles(workspace.localPath);
-  return entries.map((entry) => ({
-    id: truncateId(`workspace_file:${workspaceId}:${entry.relativePath}`),
-    type: "workspace_file",
-    source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
-    title: entry.name,
-    body: [
-      entry.relativePath,
-      workspace.name,
-      workspace.slug,
-      workspace.description,
-    ].filter(Boolean).join("\n"),
-    scope_key: `workspace_files:${workspaceId}`,
-    updated_at: entry.modifiedAt,
-    workspace_id: workspaceId,
-    workspace_path: entry.relativePath,
-    tags: compactTags(["workspace_file", entry.extension || "noext"]),
-  }));
+
+  // crawlWorkspaceFiles walks a stack, so its order depends on directory
+  // iteration and is not stable between runs. Sort before hashing or an
+  // unchanged tree would fingerprint differently each pass.
+  const ordered = [...entries].sort((a, b) => (a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0));
+  const hash = crypto.createHash("sha256");
+  hash.update(`${workspace.name ?? ""}\u0000${workspace.slug ?? ""}\u0000${workspace.description ?? ""}\n`);
+  for (const entry of ordered) {
+    hash.update(`${entry.relativePath}\u0000${entry.size}\u0000${entry.modifiedAt}\n`);
+  }
+
+  return {
+    fingerprint: hash.digest("hex"),
+    fileCount: entries.length,
+    documents: () =>
+      entries.map((entry) => ({
+        id: truncateId(`workspace_file:${workspaceId}:${entry.relativePath}`),
+        type: "workspace_file",
+        source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
+        title: entry.name,
+        body: [
+          entry.relativePath,
+          workspace.name,
+          workspace.slug,
+          workspace.description,
+        ].filter(Boolean).join("\n"),
+        scope_key: `workspace_files:${workspaceId}`,
+        updated_at: entry.modifiedAt,
+        workspace_id: workspaceId,
+        workspace_path: entry.relativePath,
+        tags: compactTags(["workspace_file", entry.extension || "noext"]),
+      })),
+  };
 }
 
 export async function findOwningWorkspaceIdForLocalPath(localPath: string): Promise<string | null> {
@@ -187,12 +238,14 @@ async function crawlWorkspaceFiles(root: string): Promise<Array<{
   name: string;
   extension: string;
   modifiedAt: string;
+  size: number;
 }>> {
   const results: Array<{
     relativePath: string;
     name: string;
     extension: string;
     modifiedAt: string;
+    size: number;
   }> = [];
   const stack = [root];
   let scanned = 0;
@@ -238,6 +291,9 @@ async function crawlWorkspaceFiles(root: string): Promise<Array<{
         name: entry.name,
         extension: path.extname(entry.name).replace(/^\./, "").toLowerCase(),
         modifiedAt: stat.mtime.toISOString(),
+        // Carried for the scope fingerprint: mtime alone misses a same-second
+        // rewrite, and the stat is already paid for here.
+        size: stat.size,
       });
 
       if (results.length >= MAX_WORKSPACE_FILES) return results;

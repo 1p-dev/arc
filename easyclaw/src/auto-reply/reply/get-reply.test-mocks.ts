@@ -29,7 +29,10 @@ export function registerGetReplyCommonMocks(): void {
   vi.mock("../command-auth.js", () => ({
     resolveCommandAuthorization: vi.fn(() => ({ isAuthorizedSender: true })),
   }));
-  vi.mock("./directive-handling.js", () => ({
+  // `resolveDefaultModel` moved out of the `directive-handling.js` barrel into its
+  // own module (20cefd52c, DB-backed Model Router); `get-reply.ts` imports it from
+  // there directly, so the stub has to sit on the module that actually gets loaded.
+  vi.mock("./directive-handling.defaults.js", () => ({
     resolveDefaultModel: vi.fn(() => ({
       defaultProvider: "openai",
       defaultModel: "gpt-4o-mini",

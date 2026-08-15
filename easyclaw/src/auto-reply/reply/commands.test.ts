@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
-import { updateSessionStore, type SessionEntry } from "../../config/sessions.js";
+import type { SessionEntry } from "../../config/sessions.js";
 import { typedCases } from "../../test-utils/typed-cases.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import type { MsgContext } from "../templating.js";
@@ -107,6 +107,12 @@ vi.mock("./commands-context-report.js", () => ({
 
 vi.resetModules();
 
+// Everything below must be imported AFTER the reset. The session store is
+// SQLite-backed and hermetic tests get a `:memory:` database, so a module
+// instance created before `vi.resetModules()` owns a DIFFERENT database from
+// the one the command handlers read through -- a seed written via a statically
+// imported `updateSessionStore` is simply invisible to them.
+const { updateSessionStore } = await import("../../config/sessions.js");
 const { addSubagentRunForTests, listSubagentRunsForRequester, resetSubagentRegistryForTests } =
   await import("../../agents/subagent-registry.js");
 const { setDefaultChannelPluginRegistryForTests } =
@@ -1486,26 +1492,57 @@ describe("/models command", () => {
     expect(result.reply?.text).not.toContain("Unknown provider");
   });
 
+  // Per-agent model choice is no longer read off `agents.list[].model`: the
+  // DB-backed Model Router owns it (20cefd52c), and legacy config is migrated
+  // into an `agent` rule. So the agent scoping this asserts now has to be
+  // seeded as a routing rule rather than as config.
   it("threads the routed agent through /models replies", async () => {
-    const scopedCfg = {
-      commands: { text: true },
-      agents: {
-        defaults: { model: { primary: "anthropic/claude-opus-4-5" } },
-        list: [{ id: "support", model: "localai/ultra-chat" }],
-      },
-    } as unknown as OpenClawConfig;
-    const params = buildPolicyParams("/models", scopedCfg, {
-      Provider: "discord",
-      Surface: "discord",
+    const { readRoutingTable, writeRoutingTable } = await import("../../agents/routing/store.js");
+    const { flushRouterCaches } = await import("../../agents/routing/router.js");
+    const { CURATED } = await import("../../catalog/curated-models.js");
+    // Source-of-truth model id: any curated provider the mocked catalog above
+    // does not list, so seeing it proves the agent rule (not the catalog) drove
+    // the reply.
+    const routed = CURATED.xai[0];
+    const routedProvider = routed.provider;
+    const previousTable = readRoutingTable();
+    writeRoutingTable({
+      ...previousTable,
+      rules: [
+        ...(previousTable.rules ?? []),
+        {
+          id: "agent-support",
+          when: [{ provider: "agent", value: "support" }],
+          use: { models: [`${routedProvider}/${routed.id}`] },
+        },
+      ],
     });
+    flushRouterCaches();
+    try {
+      const scopedCfg = { commands: { text: true } } as unknown as OpenClawConfig;
+      const params = buildPolicyParams("/models", scopedCfg, {
+        Provider: "discord",
+        Surface: "discord",
+      });
 
-    const result = await handleCommands({
-      ...params,
-      agentId: "support",
-      sessionKey: "agent:support:main",
-    });
+      const routedResult = await handleCommands({
+        ...params,
+        agentId: "support",
+        sessionKey: "agent:support:main",
+      });
+      expect(routedResult.reply?.text).toContain(routedProvider);
 
-    expect(result.reply?.text).toContain("localai");
+      // An agent with no rule must not inherit the routed agent's provider.
+      const unroutedResult = await handleCommands({
+        ...params,
+        agentId: "other",
+        sessionKey: "agent:other:main",
+      });
+      expect(unroutedResult.reply?.text).not.toContain(routedProvider);
+    } finally {
+      writeRoutingTable(previousTable);
+      flushRouterCaches();
+    }
   });
 });
 

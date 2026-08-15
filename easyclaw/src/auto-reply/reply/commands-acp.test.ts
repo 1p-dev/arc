@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpRuntimeError } from "../../acp/runtime/errors.js";
 import { setDefaultChannelPluginRegistryForTests } from "../../commands/channel-test-helpers.js";
 import type { OpenClawConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 
@@ -93,6 +94,30 @@ vi.mock("../../config/sessions.js", async () => {
   return {
     ...actual,
     loadSessionStore: (...args: unknown[]) => hoisted.loadSessionStoreMock(...args),
+    SessionStore: {
+      ...actual.SessionStore,
+      // `/acp sessions` no longer materialises the whole map: it streams the
+      // store newest-first via `SessionStore.forEach`. Project the same
+      // map-shaped fixture through the streaming reader so the tests keep
+      // seeding one place.
+      forEach: (
+        storePath: string,
+        visit: (row: { sessionKey: string; entry: SessionEntry }) => void | boolean,
+      ) => {
+        const store = (hoisted.loadSessionStoreMock(storePath) ?? {}) as Record<
+          string,
+          SessionEntry
+        >;
+        const rows = Object.entries(store).toSorted(
+          ([, a], [, b]) => (b?.updatedAt ?? 0) - (a?.updatedAt ?? 0),
+        );
+        for (const [sessionKey, entry] of rows) {
+          if (visit({ sessionKey, entry }) === false) {
+            return;
+          }
+        }
+      },
+    },
   };
 });
 
@@ -881,7 +906,18 @@ describe("/acp command", () => {
 
     expect(result?.reply?.text).toContain("spawnAcpSessions=true");
     expect(hoisted.closeMock).toHaveBeenCalledTimes(2);
-    expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
+    // The rejected spawn must persist nothing. It now rolls its own ephemeral
+    // session back (acp/control-plane/spawn.ts: a surviving row keeps its label
+    // reserved), so the ephemeral delete is the ONLY gateway call allowed here.
+    expect(hoisted.callGatewayMock.mock.calls.map((call) => call[0]?.method)).toEqual([
+      "sessions.delete",
+    ]);
+    expect(hoisted.callGatewayMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "sessions.delete",
+        params: expect.objectContaining({ internalDeleteKind: "ephemeral" }),
+      }),
+    );
     expect(hoisted.callGatewayMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ method: "sessions.patch" }),
     );

@@ -28,7 +28,12 @@ vi.mock("../../agents/skills/refresh.js", () => ({
   getSkillsSnapshotVersion: vi.fn(() => "test-snapshot"),
 }));
 
-vi.mock("../../agents/agent-scope.js", () => ({
+// Partial: the bundle now also reaches agent-scope through the real
+// projects/skill-context -> agents/sandbox/runtime-status chain (which bypasses
+// the agents/sandbox.js barrel mocked below), so a wholesale replacement drops
+// `resolveSessionAgentId` and crashes before the first assertion.
+vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
   resolveSessionAgentIds: vi.fn(() => ({ sessionAgentId: "main" })),
 }));
 

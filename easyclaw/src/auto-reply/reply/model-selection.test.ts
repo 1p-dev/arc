@@ -411,6 +411,12 @@ describe("createModelSelectionState respects session model override", () => {
   });
 
   it("normalizes deprecated xai beta session overrides before allowlist checks", async () => {
+    // The alias target is owned by agents/model-id-normalization.ts; read it
+    // from there so a later rename of the xai beta id does not re-break this.
+    const { normalizeXaiModelId } = await import("../../agents/model-id-normalization.js");
+    const deprecatedXaiModelId = "grok-4.20-experimental-beta-0304-reasoning";
+    const normalizedXaiModelId = normalizeXaiModelId(deprecatedXaiModelId);
+    expect(normalizedXaiModelId).not.toBe(deprecatedXaiModelId);
     const cfg = {
       agents: {
         defaults: {
@@ -419,7 +425,7 @@ describe("createModelSelectionState respects session model override", () => {
           },
           models: {
             "xai/grok-4": {},
-            "xai/grok-4.20-experimental-beta-0304-reasoning": {},
+            [`xai/${deprecatedXaiModelId}`]: {},
           },
         },
       },
@@ -427,7 +433,7 @@ describe("createModelSelectionState respects session model override", () => {
     const sessionKey = "agent:main:telegram:group:123:topic:99";
     const sessionEntry = makeEntry({
       providerOverride: "xai",
-      modelOverride: "grok-4.20-experimental-beta-0304-reasoning",
+      modelOverride: deprecatedXaiModelId,
     });
     const sessionStore = { [sessionKey]: sessionEntry };
 
@@ -445,7 +451,7 @@ describe("createModelSelectionState respects session model override", () => {
     });
 
     expect(state.provider).toBe("xai");
-    expect(state.model).toBe("grok-4.20-reasoning");
+    expect(state.model).toBe(normalizedXaiModelId);
     expect(state.resetModelOverride).toBe(false);
   });
 
