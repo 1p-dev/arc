@@ -3,16 +3,21 @@ import type { ReplyPayload } from "../types.js";
 import type { TypingSignaler } from "./typing-mode.js";
 
 const hoisted = vi.hoisted(() => {
-  const loadSessionStoreMock = vi.fn();
+  const sessionEntryMock = vi.fn();
   const scheduleFollowupDrainMock = vi.fn();
-  return { loadSessionStoreMock, scheduleFollowupDrainMock };
+  return { sessionEntryMock, scheduleFollowupDrainMock };
 });
 
+// The verbose gate point-queries the SQLite-backed store via SessionStore.get,
+// not the whole-map loadSessionStore reader.
 vi.mock("../../config/sessions.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../config/sessions.js")>();
   return {
     ...actual,
-    loadSessionStore: (...args: unknown[]) => hoisted.loadSessionStoreMock(...args),
+    SessionStore: {
+      ...actual.SessionStore,
+      get: (...args: unknown[]) => hoisted.sessionEntryMock(...args),
+    },
   };
 });
 
@@ -34,7 +39,7 @@ const {
 
 describe("agent runner helpers", () => {
   beforeEach(() => {
-    hoisted.loadSessionStoreMock.mockClear();
+    hoisted.sessionEntryMock.mockReset();
     hoisted.scheduleFollowupDrainMock.mockClear();
   });
 
@@ -52,9 +57,7 @@ describe("agent runner helpers", () => {
   });
 
   it("uses session verbose level when present", () => {
-    hoisted.loadSessionStoreMock.mockReturnValue({
-      "agent:main:main": { verboseLevel: "full" },
-    });
+    hoisted.sessionEntryMock.mockReturnValue({ verboseLevel: "full" });
     const shouldEmitResult = createShouldEmitToolResult({
       sessionKey: "agent:main:main",
       storePath: "/tmp/store.json",
@@ -70,7 +73,7 @@ describe("agent runner helpers", () => {
   });
 
   it("falls back when store read fails or session value is invalid", () => {
-    hoisted.loadSessionStoreMock.mockImplementation(() => {
+    hoisted.sessionEntryMock.mockImplementation(() => {
       throw new Error("boom");
     });
     const fallbackOn = createShouldEmitToolResult({
@@ -80,10 +83,8 @@ describe("agent runner helpers", () => {
     });
     expect(fallbackOn()).toBe(true);
 
-    hoisted.loadSessionStoreMock.mockClear();
-    hoisted.loadSessionStoreMock.mockReturnValue({
-      "agent:main:main": { verboseLevel: "weird" },
-    });
+    hoisted.sessionEntryMock.mockReset();
+    hoisted.sessionEntryMock.mockReturnValue({ verboseLevel: "weird" });
     const fallbackFull = createShouldEmitToolOutput({
       sessionKey: "agent:main:main",
       storePath: "/tmp/store.json",

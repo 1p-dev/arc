@@ -41,11 +41,45 @@ vi.mock("../../../../src/channels/plugins/whatsapp-sentry.js", () => ({
   resolveWhatsAppSentryRecipients: () => [],
 }));
 
+// Session state is SQLite-backed and reached through the SessionStore point-write
+// API, so the fake store has to be installed there rather than on the old
+// whole-map readers/writers in src/config/sessions.js.
 vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>();
+  type FakeEntry = { updatedAt?: number; sessionId?: string };
   return {
     ...actual,
     loadConfig: () => ({ agents: { defaults: {} }, session: {} }),
+    resolveStorePath: () => "/tmp/store.json",
+    SessionStore: {
+      ...actual.SessionStore,
+      get: (_storePath: string, sessionKey: string) => state.store[sessionKey],
+      update: async (
+        _storePath: string,
+        sessionKey: string,
+        update: (entry: FakeEntry) => Promise<Partial<FakeEntry> | null>,
+      ) => {
+        const current = state.store[sessionKey] ?? {};
+        const patch = await update(current as never);
+        if (!patch) {
+          return null;
+        }
+        state.store[sessionKey] = { ...current, ...patch };
+        return state.store[sessionKey];
+      },
+      mutate: async (
+        _storePath: string,
+        sessionKey: string,
+        mutate: (existing: FakeEntry | undefined) => FakeEntry | undefined,
+      ) => {
+        const next = mutate(state.store[sessionKey]);
+        if (!next) {
+          return null;
+        }
+        state.store[sessionKey] = next;
+        return next;
+      },
+    },
   };
 });
 
@@ -95,7 +129,8 @@ vi.mock("../../../../src/auto-reply/reply.js", () => ({
   getReplyFromConfig: vi.fn(async () => undefined),
 }));
 
-vi.mock("../../../../src/config/sessions.js", () => ({
+vi.mock("../../../../src/config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/config/sessions.js")>()),
   loadSessionStore: () => state.store,
   resolveSessionKey: () => "k",
   resolveStorePath: () => "/tmp/store.json",
@@ -202,7 +237,7 @@ describe("runWebSentryOnce", () => {
   it("injects a cron-style Current time line into the heartbeat prompt", async () => {
     await runWebSentryOnce(
       buildRunArgs({
-        cfg: { agents: { defaults: { heartbeat: { prompt: "Ops check" } } }, session: {} } as never,
+        cfg: { agents: { defaults: { sentry: { prompt: "Ops check" } } }, session: {} } as never,
         dryRun: true,
       }),
     );

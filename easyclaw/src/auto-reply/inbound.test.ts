@@ -2,8 +2,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { resolveDiscordGroupRequireMention } from "../../extensions/discord/src/group-policy.js";
+import { resolveSlackGroupRequireMention } from "../../extensions/slack/src/group-policy.js";
+import type { ChannelPlugin } from "../channels/plugins/types.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { GroupKeyResolution } from "../config/sessions.js";
+import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
+import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createInboundDebouncer } from "./inbound-debounce.js";
 import { resolveGroupRequireMention } from "./reply/groups.js";
 import { finalizeInboundContext } from "./reply/inbound-context.js";
@@ -871,7 +876,32 @@ describe("mention helpers", () => {
 });
 
 describe("resolveGroupRequireMention", () => {
+  // Channel-shaped group policy (Discord guilds/channels, Slack channels) lives in
+  // the channel plugins, not in core config. test/setup.ts registers stub plugins
+  // without a groups resolver, so install the real one for the channel under test.
+  // The default registry is restored by the shared afterEach hook.
+  function installGroupPolicyPlugin(
+    id: string,
+    resolveRequireMention: NonNullable<
+      NonNullable<ChannelPlugin["groups"]>["resolveRequireMention"]
+    >,
+  ) {
+    const registry = createEmptyPluginRegistry();
+    const plugin = {
+      id,
+      meta: { id, label: id },
+      groups: { resolveRequireMention },
+    } as unknown as ChannelPlugin;
+    (registry.channels as unknown as Array<Record<string, unknown>>).push({
+      pluginId: id,
+      plugin,
+      source: "test",
+    });
+    setActivePluginRegistry(registry, `group-policy-${id}`);
+  }
+
   it("respects Discord guild/channel requireMention settings", () => {
+    installGroupPolicyPlugin("discord", resolveDiscordGroupRequireMention);
     const cfg: OpenClawConfig = {
       channels: {
         discord: {
@@ -902,6 +932,7 @@ describe("resolveGroupRequireMention", () => {
   });
 
   it("respects Slack channel requireMention settings", () => {
+    installGroupPolicyPlugin("slack", resolveSlackGroupRequireMention);
     const cfg: OpenClawConfig = {
       channels: {
         slack: {

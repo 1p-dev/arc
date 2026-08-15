@@ -208,7 +208,6 @@ describe("handleInlineActions", () => {
       abortedLastRun: true,
     };
     const sessionStore = { "s:main": sessionEntry };
-    handleCommandsMock.mockResolvedValue({ shouldContinue: false, reply: { text: "ok" } });
     const ctx = buildTestCtx({
       Body: "new message",
       CommandBody: "new message",
@@ -231,10 +230,12 @@ describe("handleInlineActions", () => {
       }),
     );
 
-    expect(result).toEqual({ kind: "reply", reply: { text: "ok" } });
+    // The cutoff clears before the command gate; a plain (non-slash) message
+    // then falls through to the agent instead of running command handlers.
+    expect(result).toMatchObject({ kind: "continue", abortedLastRun: false });
     expect(sessionStore["s:main"]?.abortCutoffMessageSid).toBeUndefined();
     expect(sessionStore["s:main"]?.abortCutoffTimestamp).toBeUndefined();
-    expect(handleCommandsMock).toHaveBeenCalledTimes(1);
+    expect(handleCommandsMock).not.toHaveBeenCalled();
   });
 
   it("rewrites Claude bundle markdown commands into a native agent prompt", async () => {

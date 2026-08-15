@@ -1498,7 +1498,7 @@ describe("runReplyAgent messaging tool suppression", () => {
     expect(store[sessionKey]?.model).toBe("claude-opus-4-5");
   });
 
-  it("persists totalTokens from promptTokens when provider omits usage", async () => {
+  it("blocks admission instead of persisting totalTokens when provider omits usage", async () => {
     const storePath = path.join(
       await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")),
       "sessions.json",
@@ -1529,10 +1529,13 @@ describe("runReplyAgent messaging tool suppression", () => {
 
     expect(result).toBeUndefined();
     const store = loadSessionStore(storePath, { skipCache: true });
-    expect(store[sessionKey]?.totalTokens).toBe(41_000);
-    expect(store[sessionKey]?.totalTokensFresh).toBe(true);
-    expect(store[sessionKey]?.inputTokens).toBe(111);
-    expect(store[sessionKey]?.outputTokens).toBe(22);
+    // A promptTokens override with no completion telemetry leaves occupancy
+    // unknown: the snapshot refuses to invent a total and poisons the input
+    // count so the next admission goes through compaction instead.
+    // See deriveSessionTokenUsageSnapshot in src/agents/usage.ts.
+    expect(store[sessionKey]?.totalTokens).toBeUndefined();
+    expect(store[sessionKey]?.totalTokensFresh).toBe(false);
+    expect(store[sessionKey]?.inputTokens).toBe(Number.MAX_SAFE_INTEGER);
   });
 });
 

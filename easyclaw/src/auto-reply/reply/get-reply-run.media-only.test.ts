@@ -268,6 +268,7 @@ describe("runPreparedReply media-only handling", () => {
         },
         command: {
           isAuthorizedSender: true,
+          commandBodyNormalized: "",
           abortKey: "session-key",
           ownerList: [],
           senderIsOwner: false,

@@ -15,8 +15,24 @@ const childProcessMocks = vi.hoisted(() => ({
   spawn: vi.fn(),
 }));
 
-vi.mock("../agents/sandbox.js", () => sandboxMocks);
-vi.mock("node:child_process", () => childProcessMocks);
+vi.mock("../agents/sandbox.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/sandbox.js")>()),
+  ...sandboxMocks,
+}));
+
+// Only records spawns; the real spawn still runs. Safe file writes now go
+// through the spawned pinned-write helper (infra/fs-pinned-write-helper.ts),
+// so a stubbed spawn would silently break every staging copy.
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof actual.spawn>) => {
+      childProcessMocks.spawn(...args);
+      return actual.spawn(...args);
+    },
+  };
+});
 
 import { ensureSandboxWorkspaceForSession } from "../agents/sandbox.js";
 import { stageSandboxMedia } from "./reply/stage-sandbox-media.js";

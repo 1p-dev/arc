@@ -1,17 +1,17 @@
+import "./reply.directive.directive-behavior.e2e-mocks.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
+import {
+  DEFAULT_TEST_MODEL_CATALOG,
+  loadModelCatalog,
+} from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { createTempHomeHarness, makeReplyConfig } from "./reply.test-harness.js";
 
 const agentMocks = vi.hoisted(() => ({
-  loadModelCatalog: vi.fn(),
   webAuthExists: vi.fn().mockResolvedValue(true),
   getWebAuthAgeMs: vi.fn().mockReturnValue(120_000),
   readWebSelfId: vi.fn().mockReturnValue({ e164: "+1999" }),
-}));
-
-vi.mock("../agents/model-catalog.js", () => ({
-  loadModelCatalog: agentMocks.loadModelCatalog,
 }));
 
 vi.mock("../../extensions/whatsapp/src/session.js", () => ({
@@ -28,10 +28,8 @@ describe("RawBody directive parsing", () => {
   beforeEach(() => {
     vi.stubEnv("OPENCLAW_TEST_FAST", "1");
     runEmbeddedPiAgentMock.mockClear();
-    agentMocks.loadModelCatalog.mockClear();
-    agentMocks.loadModelCatalog.mockResolvedValue([
-      { id: "claude-opus-4-5", name: "Opus 4.5", provider: "anthropic" },
-    ]);
+    vi.mocked(loadModelCatalog).mockReset();
+    vi.mocked(loadModelCatalog).mockResolvedValue(DEFAULT_TEST_MODEL_CATALOG);
   });
 
   afterEach(() => {
@@ -71,12 +69,18 @@ describe("RawBody directive parsing", () => {
       const text = Array.isArray(res) ? res[0]?.text : res?.text;
       expect(text).toBe("ok");
       expect(runEmbeddedPiAgentMock).toHaveBeenCalledOnce();
-      const prompt =
-        (runEmbeddedPiAgentMock.mock.calls[0]?.[0] as { prompt?: string } | undefined)?.prompt ??
-        "";
-      expect(prompt).toContain("Chat history since last reply (untrusted, for context):");
-      expect(prompt).toContain('"sender": "Peter"');
-      expect(prompt).toContain('"body": "hello"');
+      const call = runEmbeddedPiAgentMock.mock.calls[0]?.[0] as
+        | { prompt?: string; inboundSystemContext?: string }
+        | undefined;
+      const prompt = call?.prompt ?? "";
+      // Inbound history rides a hidden entry injected just before the clean
+      // turn, never the visible prompt body (see get-reply-run.ts).
+      const inboundSystemContext = call?.inboundSystemContext ?? "";
+      expect(inboundSystemContext).toContain(
+        "Chat history since last reply (untrusted, for context):",
+      );
+      expect(inboundSystemContext).toContain('"sender": "Peter"');
+      expect(inboundSystemContext).toContain('"body": "hello"');
       expect(prompt).toContain("status please");
       expect(prompt).not.toContain("/think:high");
     });

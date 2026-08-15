@@ -21,7 +21,8 @@ vi.mock(
   async () => await import("../../test-utils/model-fallback.mock.js"),
 );
 
-vi.mock("../../agents/pi-embedded.js", () => ({
+vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
   runEmbeddedPiAgent: (params: unknown) => runEmbeddedPiAgentMock(params),
 }));
 
