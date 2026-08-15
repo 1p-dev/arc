@@ -22,20 +22,23 @@ if (process.getMaxListeners() > 0 && process.getMaxListeners() < TEST_PROCESS_MA
   process.setMaxListeners(TEST_PROCESS_MAX_LISTENERS);
 }
 
-import { resetContextWindowCacheForTest } from "../src/agents/context.js";
-import { resetModelsJsonReadyCacheForTest } from "../src/agents/models-config.js";
-import { resetSessionWriteLockStateForTest } from "../src/agents/session-write-lock.js";
-import { clearSessionStoreCacheForTest } from "../src/config/sessions/store.js";
-import { createTopLevelChannelReplyToModeResolver } from "../src/channels/plugins/threading-helpers.js";
+// IMPORTANT: this setup file must not STATICALLY import runtime OpenClaw
+// modules (anything under src/ with runtime exports). Setup executes before
+// each test file registers its vi.mock factories, so a static import here
+// instantiates the module's entire dependency graph UNMOCKED; call sites
+// inside that graph then keep real bindings for the whole worker and the
+// test's mocks silently never apply (dead mocks -- e.g. the auth-profiles
+// store graph via models-config -> providers -> oauth -> vault). Type-only
+// imports are fine (they erase at compile time). Runtime helpers are imported
+// lazily inside hooks below, which run after the test file's mocks exist.
+import { createTopLevelChannelReplyToModeResolver } from "../src/channels/plugins/threading-helpers.js"; // type-only deps; safe
 import type {
   ChannelId,
   ChannelOutboundAdapter,
   ChannelPlugin,
 } from "../src/channels/plugins/types.js";
 import type { OpenClawConfig } from "../src/config/config.js";
-import { resetFileLockStateForTest } from "../src/infra/file-lock.js";
 import type { OutboundSendDeps } from "../src/infra/outbound/deliver.js";
-import { installProcessWarningFilter } from "../src/infra/warning-filter.js";
 import type { PluginRegistry } from "../src/plugins/registry.js";
 import { withIsolatedTestHome } from "./test-env.js";
 
@@ -46,7 +49,25 @@ afterAll(() => {
   testEnv.cleanup();
 });
 
-installProcessWarningFilter();
+// A test file may mock one of the reset-helper modules with a partial factory,
+// so treat every export as optional when calling it from a hook.
+async function runLazyTestResets(): Promise<void> {
+  const [context, fileLock, modelsConfig, writeLock, sessionStore] = await Promise.all([
+    import("../src/agents/context.js").catch(() => null),
+    import("../src/infra/file-lock.js").catch(() => null),
+    import("../src/agents/models-config.js").catch(() => null),
+    import("../src/agents/session-write-lock.js").catch(() => null),
+    import("../src/config/sessions/store.js").catch(() => null),
+  ]);
+  context?.resetContextWindowCacheForTest?.();
+  fileLock?.resetFileLockStateForTest?.();
+  modelsConfig?.resetModelsJsonReadyCacheForTest?.();
+  writeLock?.resetSessionWriteLockStateForTest?.();
+  // Reset the SQLite session store + migration markers between tests. The test
+  // DB is a shared :memory: instance and every fixture shares the "main" agent
+  // namespace, so without this a prior test's migration marker + rows leak.
+  sessionStore?.clearSessionStoreCacheForTest?.();
+}
 
 const REGISTRY_STATE = Symbol.for("openclaw.pluginRegistryState");
 
@@ -330,19 +351,14 @@ function installDefaultPluginRegistry(): void {
   }
 }
 
-beforeAll(() => {
+beforeAll(async () => {
+  const warningFilter = await import("../src/infra/warning-filter.js").catch(() => null);
+  warningFilter?.installProcessWarningFilter?.();
   installDefaultPluginRegistry();
 });
 
-afterEach(() => {
-  resetContextWindowCacheForTest();
-  resetFileLockStateForTest();
-  resetModelsJsonReadyCacheForTest();
-  resetSessionWriteLockStateForTest();
-  // Reset the SQLite session store + migration markers between tests. The test
-  // DB is a shared :memory: instance and every fixture shares the "main" agent
-  // namespace, so without this a prior test's migration marker + rows leak.
-  clearSessionStoreCacheForTest();
+afterEach(async () => {
+  await runLazyTestResets();
   if (globalRegistryState.registry !== DEFAULT_PLUGIN_REGISTRY) {
     installDefaultPluginRegistry();
     globalRegistryState.key = null;
@@ -350,7 +366,11 @@ afterEach(() => {
   }
 });
 
-afterAll(() => {
-  resetFileLockStateForTest();
-  resetSessionWriteLockStateForTest();
+afterAll(async () => {
+  const [fileLock, writeLock] = await Promise.all([
+    import("../src/infra/file-lock.js").catch(() => null),
+    import("../src/agents/session-write-lock.js").catch(() => null),
+  ]);
+  fileLock?.resetFileLockStateForTest?.();
+  writeLock?.resetSessionWriteLockStateForTest?.();
 });
