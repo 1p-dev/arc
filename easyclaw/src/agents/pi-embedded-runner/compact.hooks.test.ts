@@ -763,6 +763,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     sessionCompactImpl.mockImplementation(async () => {
       expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:diag-1", {
         forcedFirstKeptEntryId: undefined,
+        compactorSourceUntrusted: false,
       });
       expect(clearOperationId).not.toHaveBeenCalled();
       return {
@@ -814,6 +815,97 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
 
     expect(result.ok, JSON.stringify(result)).toBe(true);
     expect(createTestHarnessContextWrapperMock).toHaveBeenCalledOnce();
+  });
+
+  it("emits the live compaction activity from the manual direct path", async () => {
+    // A manual /compact takes THIS path, not the in-run one. The 2026-08-08
+    // liveness work missed it, so the durable notice appeared with no banner
+    // and no activity bars until a reload. Every outcome must pair one start
+    // with one terminal end so the indicator can never latch.
+    const { onAgentEvent } = await import("../../infra/agent-events.js");
+    const seen: Array<{ phase?: string; completed?: boolean }> = [];
+    const unsubscribe = onAgentEvent((event) => {
+      if (event.stream === "compaction") {
+        seen.push(event.data as { phase?: string; completed?: boolean });
+      }
+    });
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, {
+        getBranch: vi.fn(() => branch),
+      });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+
+    try {
+      const result = await compactEmbeddedPiSessionDirect({
+        sessionId: "session-1",
+        runId: "run-1",
+        diagId: "manual-live-signal",
+        sessionKey: "agent:main:session-1",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        trigger: "manual",
+        force: true,
+        tokenBudget: 32_000,
+      });
+
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      const phases = seen.map((event) => event.phase);
+      expect(phases[0]).toBe("start");
+      expect(phases.at(-1)).toBe("end");
+      // Exactly one start and one end -- a skip or retry must never stack them.
+      expect(phases.filter((phase) => phase === "start")).toHaveLength(1);
+      expect(phases.filter((phase) => phase === "end")).toHaveLength(1);
+      expect(seen.at(-1)?.completed).toBe(true);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("hands a single-turn thread to pi's intra-turn cut instead of refusing", async () => {
@@ -993,6 +1085,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       expect(keepRecentTokens).toBeLessThan(20_000);
       expect(bindOperationId).toHaveBeenCalledWith(expect.anything(), "run-1:manual-policy", {
         forcedFirstKeptEntryId: "turn-2-user",
+        compactorSourceUntrusted: false,
       });
       expect(clearOperationId).toHaveBeenCalledOnce();
     } finally {

@@ -537,10 +537,18 @@ export async function loadCompactHooksHarness(): Promise<{
     })),
   }));
 
-  vi.doMock("../compaction-status.js", () => ({
-    appendCompactionStatusToLiveSession: vi.fn(() => ({ ok: true })),
-    appendCompactionStatusToTranscript: vi.fn(() => ({ ok: true })),
-  }));
+  vi.doMock("../compaction-status.js", async () => {
+    // The durable writers stay stubbed, but the LIVE activity signal goes
+    // through the real agent-event bus so tests can assert the manual path
+    // actually tells attached clients a compaction started and ended.
+    const actual =
+      await vi.importActual<typeof import("../compaction-status.js")>("../compaction-status.js");
+    return {
+      appendCompactionStatusToLiveSession: vi.fn(() => ({ ok: true })),
+      appendCompactionStatusToTranscript: vi.fn(() => ({ ok: true })),
+      emitCompactionActivity: actual.emitCompactionActivity,
+    };
+  });
 
   vi.doMock("../pi-model-discovery.js", () => ({
     ensureRuntimeAuthForModel: vi.fn(async () => {}),

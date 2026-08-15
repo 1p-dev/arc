@@ -84,6 +84,7 @@ import {
 import {
   appendCompactionStatusToLiveSession,
   appendCompactionStatusToTranscript,
+  emitCompactionActivity,
   type CompactionStatusCompletedDiagnostics,
   type CompactionStatusDetails,
   type CompactionStatusReductivenessDiagnostics,
@@ -1417,6 +1418,18 @@ export async function compactEmbeddedPiSessionDirect(
         report?: CompactionStatusCompletedDiagnostics,
         reason?: string,
       ): boolean => {
+        // The live signal rides with the durable record from the ONE seam every
+        // outcome already passes through. The 2026-08-08 liveness work wired
+        // the auto paths (in-run and overflow) but missed this DIRECT path, so
+        // a manual /compact showed its durable notice with no banner and no
+        // activity bars until a reload -- the operator saw a dead-looking chat
+        // while a compaction ran. "running" starts the indicator; every
+        // terminal state ends it, so a skip or failure can never latch it on.
+        emitCompactionActivity(
+          state === "running"
+            ? { runId, phase: "start" }
+            : { runId, phase: "end", completed: state === "completed" },
+        );
         const statusResult = appendCompactionStatusToLiveSession({
           sessionManager,
           agent: session.agent,
