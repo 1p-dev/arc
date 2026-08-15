@@ -27,6 +27,7 @@ import {
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
 } from "./projects.js";
+import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
 
 /**
  * Render ceiling per scope. Writes through the gateway service are already
@@ -35,6 +36,33 @@ import {
  * file can never dominate the injected-context budget.
  */
 export const INSTRUCTION_RENDER_MAX_CHARS = 20_000;
+
+/**
+ * Whether this agent gets the site → project → agent instruction hierarchy.
+ *
+ * The prompt builder renders the hierarchy, and the `agent:bootstrap` hook
+ * strips `AGENTS.md` from the native bootstrap list for exactly the same
+ * agents, so the two MUST agree: if the builder renders while the hook keeps,
+ * `AGENTS.md` is injected twice; if the hook strips while the builder skips,
+ * an excluded agent loses its own instructions entirely. One predicate, so
+ * they cannot drift.
+ *
+ * Excluded:
+ *   - sandboxed (jailed) agents, whose operating contract is the sandbox
+ *     kernel plus their own `AGENTS.md`, and which must not be handed
+ *     host-side instructions or their filesystem locations.
+ *   - engram, which runs on a gateway-owned prompt boundary.
+ *
+ * Passthrough never reaches either call site: its base prompt is suppressed
+ * upstream.
+ */
+export function rendersInstructionHierarchy(params: {
+  agentId: string;
+  sandboxed: boolean;
+}): boolean {
+  return !params.sandboxed && params.agentId !== ENGRAM_AGENT_ID;
+}
+
 const HEAD_RATIO = 0.7;
 const TAIL_RATIO = 0.2;
 

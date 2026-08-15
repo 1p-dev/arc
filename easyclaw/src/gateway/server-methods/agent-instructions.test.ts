@@ -1,0 +1,197 @@
+import fs from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { createProject } from "../../projects/store.js";
+import { INSTRUCTION_FILE_MAX_BYTES, readInstructionFile } from "../../instructions/store.js";
+import { agentInstructionsHandlers } from "./agent-instructions.js";
+
+/**
+ * The RPC boundary for the persistent instruction files. The store has its own
+ * unit tests; these cover the handler contract the UI and any scripted caller
+ * actually depend on -- parameter validation, revision passthrough, and the
+ * destructive empty-content path.
+ */
+
+type Response = { ok: boolean; payload?: unknown; error?: { message?: string } };
+
+async function call(method: string, params: Record<string, unknown>): Promise<Response> {
+  const handler = agentInstructionsHandlers[method];
+  if (!handler) throw new Error(`no handler registered for ${method}`);
+  let captured: Response | undefined;
+  await handler({
+    params,
+    respond: (ok: boolean, payload?: unknown, error?: { message?: string }) => {
+      captured = { ok, payload, error };
+    },
+  } as never);
+  if (!captured) throw new Error(`${method} did not respond`);
+  return captured;
+}
+
+let fixtureRoot = "";
+let previousStateDir: string | undefined;
+
+beforeEach(async () => {
+  fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "instruction-rpc-"));
+  const stateDir = path.join(fixtureRoot, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = stateDir;
+  setEasyDbPathForTests(path.join(fixtureRoot, "easy.db"));
+});
+
+afterEach(async () => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  await rm(fixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
+});
+
+describe("instructions.get", () => {
+  it("returns a missing site file without creating it", async () => {
+    const response = await call("instructions.get", { scope: "site" });
+
+    expect(response.ok).toBe(true);
+    const payload = response.payload as { exists: boolean; filePath: string; revision: null };
+    expect(payload.exists).toBe(false);
+    expect(payload.revision).toBeNull();
+    expect(fs.existsSync(payload.filePath)).toBe(false);
+  });
+
+  it("rejects an unknown scope and a project scope with no project id", async () => {
+    expect((await call("instructions.get", { scope: "agent" })).error?.message).toContain(
+      "invalid_instruction_scope",
+    );
+    expect((await call("instructions.get", {})).error?.message).toContain(
+      "invalid_instruction_scope",
+    );
+    expect((await call("instructions.get", { scope: "project" })).error?.message).toContain(
+      "project_id_required",
+    );
+  });
+
+  it("rejects an unregistered project rather than inventing a path", async () => {
+    const response = await call("instructions.get", {
+      scope: "project",
+      projectId: "no-such-project",
+    });
+
+    expect(response.ok).toBe(false);
+    expect(response.error?.message).toContain("project_not_found");
+  });
+});
+
+describe("instructions.set", () => {
+  it("creates the file and returns the new revision", async () => {
+    const response = await call("instructions.set", {
+      scope: "site",
+      content: "Answer in British English.",
+      expectedRevision: null,
+    });
+
+    expect(response.ok).toBe(true);
+    const payload = response.payload as { exists: boolean; revision: string; content: string };
+    expect(payload.exists).toBe(true);
+    expect(payload.revision).toEqual(expect.any(String));
+    expect(payload.content).toBe("Answer in British English.\n");
+  });
+
+  it("requires string content", async () => {
+    const response = await call("instructions.set", { scope: "site", content: 42 });
+
+    expect(response.ok).toBe(false);
+    expect(response.error?.message).toContain("instruction_content_required");
+  });
+
+  it("passes a stale revision through to the conflict guard", async () => {
+    await call("instructions.set", { scope: "site", content: "first", expectedRevision: null });
+
+    const response = await call("instructions.set", {
+      scope: "site",
+      content: "second",
+      expectedRevision: "not-the-current-revision",
+    });
+
+    expect(response.ok).toBe(false);
+    expect(response.error?.message).toContain("instruction_file_revision_conflict");
+    expect((await readInstructionFile({ scope: "site" })).content).toBe("first\n");
+  });
+
+  it("treats an omitted expectedRevision as a deliberate unconditional replace", async () => {
+    await call("instructions.set", { scope: "site", content: "first", expectedRevision: null });
+
+    const response = await call("instructions.set", { scope: "site", content: "second" });
+
+    expect(response.ok).toBe(true);
+    expect((await readInstructionFile({ scope: "site" })).content).toBe("second\n");
+  });
+
+  it("refuses content over the shared ceiling and leaves the file untouched", async () => {
+    await call("instructions.set", { scope: "site", content: "keep me", expectedRevision: null });
+
+    const response = await call("instructions.set", {
+      scope: "site",
+      content: "x".repeat(INSTRUCTION_FILE_MAX_BYTES + 1),
+    });
+
+    expect(response.ok).toBe(false);
+    expect(response.error?.message).toContain("instruction_file_too_large");
+    expect((await readInstructionFile({ scope: "site" })).content).toBe("keep me\n");
+  });
+
+  it("DELETES the file when content is empty -- the destructive path", async () => {
+    // This is how an operator clears a scope from the editor, and it is
+    // genuinely destructive: an empty save removes the file rather than
+    // writing an empty one. Pinned deliberately so nobody makes it silent.
+    const created = await call("instructions.set", {
+      scope: "site",
+      content: "a standing rule",
+      expectedRevision: null,
+    });
+    const filePath = (created.payload as { filePath: string }).filePath;
+    expect(fs.existsSync(filePath)).toBe(true);
+
+    const cleared = await call("instructions.set", { scope: "site", content: "   \n\n" });
+
+    expect(cleared.ok).toBe(true);
+    expect((cleared.payload as { exists: boolean }).exists).toBe(false);
+    expect(fs.existsSync(filePath)).toBe(false);
+  });
+
+  it("keeps project scopes independent", async () => {
+    const alpha = createProject({ name: "Alpha" });
+    const beta = createProject({ name: "Beta" });
+
+    await call("instructions.set", {
+      scope: "project",
+      projectId: alpha.id,
+      content: "alpha only",
+    });
+
+    expect(
+      (
+        (await call("instructions.get", { scope: "project", projectId: beta.id }))
+          .payload as { exists: boolean }
+      ).exists,
+    ).toBe(false);
+    expect(
+      (
+        (await call("instructions.get", { scope: "project", projectId: alpha.id }))
+          .payload as { content: string }
+      ).content,
+    ).toBe("alpha only\n");
+  });
+});
+
+describe("instructions.limits", () => {
+  it("reports the write ceiling the editors enforce", async () => {
+    const response = await call("instructions.limits", {});
+
+    expect(response.ok).toBe(true);
+    expect(response.payload).toEqual({ maxBytes: INSTRUCTION_FILE_MAX_BYTES });
+  });
+});

@@ -68,8 +68,10 @@ import { buildSandboxStatusLine } from "../sandbox.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
 import { readFileCached } from "../file-cache.js";
 import { readCachedDiskSafeguardStatus } from "../disk-safeguard-seam.js";
-import { buildPersistentInstructionsSection } from "../instruction-files.js";
-import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+import {
+  buildPersistentInstructionsSection,
+  rendersInstructionHierarchy,
+} from "../instruction-files.js";
 
 const DISK_SAFEGUARD_SKILL = "heal-diskspace";
 const DISK_SAFEGUARD_DIRECTIVE_LINES = [
@@ -652,11 +654,9 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       return noTitleH1.trim().length > 0;
     };
     // Which agents get the site -> project -> agent instruction hierarchy.
-    // Sandboxed (jailed) agents keep the sandbox kernel as their whole
-    // operating contract and never see host-side instructions or their paths;
-    // engram owns a gateway-side prompt boundary. Both still render their own
-    // workspace AGENTS.md through the ordinary bootstrap block below.
-    const rendersInstructionHierarchy = !sandboxed && agentId !== ENGRAM_AGENT_ID;
+    // Shared with the agent:bootstrap hook so the two cannot disagree about
+    // who owns rendering AGENTS.md -- see instruction-files.ts.
+    const rendersHierarchy = rendersInstructionHierarchy({ agentId, sandboxed });
 
     const tBootstrap = Date.now();
     const bootstrapBlock = await (async () => {
@@ -675,7 +675,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // locked order under their own scope headings; rendering it here too
         // would inject it twice. Sandbox and engram agents skip the hierarchy
         // and keep their own AGENTS.md here, which is all they ever see.
-        if (filename === "AGENTS.md" && rendersInstructionHierarchy) continue;
+        if (filename === "AGENTS.md" && rendersHierarchy) continue;
         if (!isBootstrapFileEnabled(promptConfig, filename)) continue;
         const content = await readFileCached(nodePath.join(workspaceDir, filename));
         const trimmed = content?.trim();
@@ -701,7 +701,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // engram keep only their own AGENTS.md, and passthrough already returned a
     // suppressed prompt further up.
     const tInstructions = Date.now();
-    const instructionsBlock = rendersInstructionHierarchy
+    const instructionsBlock = rendersHierarchy
       ? (
           await buildPersistentInstructionsSection({
             sessionKey,

@@ -207,6 +207,57 @@ describe("InstructionsEditor", () => {
     confirmSpy.mockRestore();
   });
 
+  it("loads once for an inline target prop, instead of looping on every render", async () => {
+    // Regression: `target` is passed as an object literal by both call sites,
+    // so memoising the request params on the object identity rebuilt them on
+    // every render and re-fired the load effect forever, hammering the gateway
+    // and pinning the editor in its loading state.
+    state.request.mockResolvedValue({ ok: true, payload: MISSING_SITE_FILE });
+    const { rerender } = renderEditor();
+
+    await screen.findByText("ALL-AGENTS.md");
+    for (let i = 0; i < 5; i += 1) {
+      rerender(
+        <MemoryRouter>
+          <InstructionsEditor
+            target={{ scope: "site" }}
+            surfaceLabel="Agents › All agents"
+            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Easy site, on every turn."
+          />
+        </MemoryRouter>,
+      );
+    }
+    await waitFor(() => expect(screen.getByText("ALL-AGENTS.md")).toBeInTheDocument());
+
+    const loads = state.request.mock.calls.filter(([method]) => method === "instructions.get");
+    expect(loads).toHaveLength(1);
+  });
+
+  it("reloads exactly once when the target scope actually changes", async () => {
+    state.request.mockResolvedValue({ ok: true, payload: MISSING_SITE_FILE });
+    const { rerender } = renderEditor();
+    await screen.findByText("ALL-AGENTS.md");
+
+    rerender(
+      <MemoryRouter>
+        <InstructionsEditor
+          target={{ scope: "project", projectId: "project-9" }}
+          surfaceLabel="Manage Project > Instructions"
+          description="Project instructions."
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith("instructions.get", {
+        scope: "project",
+        projectId: "project-9",
+      }),
+    );
+    const loads = state.request.mock.calls.filter(([method]) => method === "instructions.get");
+    expect(loads).toHaveLength(2);
+  });
+
   it("targets the selected project for the project scope", async () => {
     state.request.mockResolvedValue({
       ok: true,

@@ -11,7 +11,7 @@ import {
 } from "../prompt-config.js";
 import { resolveRoleHint } from "../role-resolvers.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-import { ENGRAM_AGENT_ID } from "../system-agent-policy.js";
+import { rendersInstructionHierarchy } from "../instruction-files.js";
 
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.
@@ -41,9 +41,12 @@ export function installAgentBootstrapHook(api: OpenClawPluginApi): void {
       // Agents that get the site -> project -> agent instruction hierarchy have
       // their AGENTS.md rendered by the prompt builder, in that order. Sandbox
       // and engram agents skip the hierarchy and keep AGENTS.md here, which is
-      // the only instruction file they ever see.
-      const rendersInstructionHierarchy =
-        !isAgentSandboxed(ctx.agentId) && ctx.agentId !== ENGRAM_AGENT_ID;
+      // the only instruction file they ever see. Shared predicate so the two
+      // call sites cannot disagree -- see instruction-files.ts.
+      const rendersHierarchy = rendersInstructionHierarchy({
+        agentId: ctx.agentId,
+        sandboxed: isAgentSandboxed(ctx.agentId),
+      });
 
       // Filter bootstrap files: remove missing files and apply config toggles
       ctx.bootstrapFiles = (ctx.bootstrapFiles ?? []).filter((f: any) => {
@@ -53,7 +56,7 @@ export function installAgentBootstrapHook(api: OpenClawPluginApi): void {
         // The prompt builder renders AGENTS.md alongside ALL-AGENTS.md and
         // PROJECT-AGENTS.md so the three keep their locked order. Leaving it
         // here would inject it a second time under the native renderer.
-        if (name === "AGENTS.md" && rendersInstructionHierarchy) return false;
+        if (name === "AGENTS.md" && rendersHierarchy) return false;
         // Force-disabled files are always stripped, regardless of config
         if ((FORCE_DISABLED_FILES as readonly string[]).includes(name)) return false;
         if ((STANDARD_BOOTSTRAP_FILES as readonly string[]).includes(name)) {
