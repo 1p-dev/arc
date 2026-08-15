@@ -4587,6 +4587,71 @@ describe("useChatSync", () => {
     second.unmount();
   });
 
+  it("seeds a revisit of a chat that started in place (null -> real key)", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    const sessionKey = "agent:test:aa:transcript-seed-inplace-start";
+    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
+    const wrapper = createWrapper(gateway);
+
+    // The live started-chat shape: the hook mounts for a NEW chat with no
+    // session key, then the key arrives in place when the URL flips under the
+    // frozen runtime key -- no remount.
+    const first = renderHook(
+      ({ key }: { key: string | null }) => useChatSync(key, { agentId: "test" }),
+      { wrapper, initialProps: { key: null as string | null } },
+    );
+    first.rerender({ key: sessionKey });
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "inplace-start question",
+          __openclaw: { id: "inplace-1", seq: 1 },
+        },
+      });
+      gateway.emit("session.message", {
+        sessionKey,
+        messageSeq: 2,
+        message: {
+          role: "assistant",
+          content: "inplace-start reply",
+          __openclaw: { id: "inplace-2", seq: 2 },
+        },
+      });
+    });
+    await waitFor(() => expect(first.result.current.messages.length).toBeGreaterThanOrEqual(2));
+    first.unmount();
+
+    // Revisit with the open gated: only the close-time store can paint.
+    gateway.messagesOpenGate = deferred().promise;
+    const second = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), { wrapper });
+    expect(second.result.current.seededFromRevisitCache).toBe(true);
+    expect(second.result.current.isLoadingHistory).toBe(false);
+    expect(JSON.stringify(second.result.current.messages)).toContain("inplace-start reply");
+    second.unmount();
+  });
+
+  it("marks initialMessages seeds as not revisit-cache (no instant reveal)", () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenGate = deferred().promise;
+    const { result, unmount } = renderHook(
+      () => useChatSync("agent:test:aa:transcript-seed-initial-messages", {
+        agentId: "test",
+        initialMessages: historyRows("session-context", 2) as never,
+      }),
+      { wrapper: createWrapper(gateway) },
+    );
+    // Painted (no skeleton) but lossy: the settle heuristic must stay on.
+    expect(result.current.isLoadingHistory).toBe(false);
+    expect(result.current.messages).toHaveLength(2);
+    expect(result.current.seededFromRevisitCache).toBe(false);
+    unmount();
+  });
+
   it("does not re-store a seed-only visit whose authoritative open never settled", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["sessions.messages.open"], events: [] };

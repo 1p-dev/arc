@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   sendNowFromQueue: vi.fn(),
   setChatActive: vi.fn(),
   uploadChatAttachment: vi.fn(),
+  chatSyncOverrides: {} as Record<string, unknown>,
 }));
 
 vi.mock("@assistant-ui/react", () => ({
@@ -70,6 +71,8 @@ vi.mock("@/hooks/useChatSync", () => ({
     pauseQueue: vi.fn(),
     resumeQueue: vi.fn(),
     cancelRun: state.cancelRun,
+    // Per-test field overrides (e.g. seededFromRevisitCache) -- spread last.
+    ...state.chatSyncOverrides,
   }),
 }));
 
@@ -122,6 +125,7 @@ vi.mock("@/monitors/projects", () => ({
 import {
   AgentRuntimeProvider,
   useChatComposer,
+  useChatHistoryState,
 } from "@/components/assistant-ui/AgentRuntimeProvider";
 
 function ProgrammaticSubmitProbe() {
@@ -138,6 +142,7 @@ function ProgrammaticSubmitProbe() {
 beforeEach(() => {
   vi.clearAllMocks();
   state.runtimeOptions = null;
+  state.chatSyncOverrides = {};
   state.buildSignedWorkspaceFileUrl.mockResolvedValue("https://example.test/signed/interview.m4a");
   state.sendMessage.mockResolvedValue(undefined);
   state.sendNowFromQueue.mockResolvedValue(undefined);
@@ -226,5 +231,30 @@ describe("AgentRuntimeProvider audio attachment transport", () => {
     );
     const submittedAttachment = state.sendMessage.mock.calls[0]?.[2]?.[0];
     expect(submittedAttachment).not.toHaveProperty("content");
+  });
+});
+
+// The revisit-cache provenance flag must survive the hook -> ChatHistoryState
+// context hop, or Thread silently loses its instant reveal (a soft regression
+// no other test would catch).
+describe("ChatHistoryState plumbing", () => {
+  function SeededProbe({ onValue }: { onValue: (seeded: boolean) => void }) {
+    const { seededFromRevisitCache } = useChatHistoryState();
+    useEffect(() => {
+      onValue(seededFromRevisitCache);
+    }, [onValue, seededFromRevisitCache]);
+    return null;
+  }
+
+  it("carries seededFromRevisitCache from useChatSync into the context", async () => {
+    state.chatSyncOverrides = { seededFromRevisitCache: true };
+    const seen: boolean[] = [];
+    render(
+      <AgentRuntimeProvider agentName="engram" sessionKey="agent:engram:aa:seeded-1" readOnly>
+        <SeededProbe onValue={(value) => seen.push(value)} />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    expect(seen.at(-1)).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import { Search, ChevronDown } from "lucide-react";
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useChatRuntimeKey } from "@/hooks/useChatRuntimeKey";
 
 import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import {
@@ -942,9 +943,8 @@ export default function Dashboard() {
   // to the voice session (CAW's voiceSessionKey state), so the transcript
   // streams into the thread live and the composer keeps targeting the same
   // session after the call ends.
-  const [startedSessionKey, setStartedSessionKey] = useState<string | null>(null);
-  const [frozenRuntimeKey, setFrozenRuntimeKey] = useState<string | null>(null);
-  const runtimeKeyRef = useRef<string>("");
+  // State + release timing live in useChatRuntimeKey (unit-tested); the
+  // rationale comments moved with them.
 
   // The /chat/* splat carries one of three shapes, disambiguated purely by
   // structure (so they never collide under the single catch-all route):
@@ -982,34 +982,6 @@ export default function Dashboard() {
   useEffect(() => {
     if (!sessionKeyFromPath) clearSession();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Companion to the mount effect above, for CLIENT-SIDE navigation. Clicking a
-  // plain in-app link to a new-chat route (bare `/chat` or `/chat/<agent-id>`)
-  // while an existing session is on screen must drop that session and open the
-  // fresh chat. The mount effect only fires on first load; the Sidebar's "New
-  // chat" bumps chatNonce (handled below); but a raw `<Link to="/chat/dina">` is
-  // neither -- it only changes the URL. Without this the stale `activeSession`
-  // keeps `renderSessionKey` pinned to the old key (and any in-flight send-freeze
-  // keeps the old `runtimeKey`), so CAW never remounts: the URL updates but the
-  // chat looks frozen until a manual reload.
-  //
-  // Fire ONLY on the session -> new-chat transition (previous path was a session
-  // key, now it's null). The chat-start URL flip goes the other way (null -> new
-  // session key) and must keep its freeze, so tracking the previous value -- not
-  // just "is null now" -- is what keeps this from tearing down a chat mid-send.
-  const prevSessionPathRef = useRef(sessionKeyFromPath);
-  useEffect(() => {
-    const prevSessionPath = prevSessionPathRef.current;
-    prevSessionPathRef.current = sessionKeyFromPath;
-    if (sessionKeyFromPath) return; // on a session route: nothing to reset
-    if (!prevSessionPath) return; // already on a new-chat route: no stale session
-    // Just left a session for a new-chat route: clear it and release any freeze
-    // so the runtime key falls back to the URL's agent and the surface remounts
-    // blank. (The /chat/<agent-id> effect below re-selects the agent.)
-    if (activeSession) clearSession();
-    setStartedSessionKey(null);
-    setFrozenRuntimeKey(null);
-  }, [sessionKeyFromPath, activeSession, clearSession]);
 
   // Pick up session key from /chat/... URL and load it
   const sessionConsumedRef = useRef<string | null>(null);
@@ -1102,34 +1074,6 @@ export default function Dashboard() {
   }, [agents, sessionKeyFromPath, newChatAgentId, activeSession?.agentId, selectedAgentId, selectedIndex]);
 
 
-  // Helper: reset chat and clear session from URL
-  const handleResetChat = useCallback(() => {
-    setStartedSessionKey(null);
-    setFrozenRuntimeKey(null);
-    resetChat();
-    navigate("/", { replace: true });
-  }, [resetChat, navigate]);
-
-  // When the first message is sent (text or audio), update the URL immediately
-  // so the system knows we're on a chat page. Pre-set sessionConsumedRef so the
-  // deep-link effect doesn't fire continueSession (which would remount).
-  // Also freeze the React key on CAW at its pre-navigate value so the URL flip
-  // does not remount the chat subtree (which would wipe the optimistic user
-  // message and surface a ChatSkeleton until chat.history reloads).
-  const handleChatStarted = useCallback((newSessionKey: string) => {
-    sessionConsumedRef.current = newSessionKey;
-    setStartedSessionKey(newSessionKey);
-    setFrozenRuntimeKey(runtimeKeyRef.current);
-    // Usage is recorded centrally in AgentRuntimeProvider's chat-start path, so
-    // every surface (homepage, agent detail, agents page) counts -- no record here.
-    // Preserve ?forge=gallery across the first-send URL flip: dropping it flips
-    // isForgeBootstrap (-> forgeGallery) true->false, whose close-edge effect
-    // tears down the forge preview and kills the site-context marker. Real
-    // navigate-away (home / normal chat) strips it, so the pane still closes then.
-    const forgeQs = isForgeBootstrap ? "?forge=gallery" : "";
-    navigate(`/chat/${newSessionKey.replaceAll(":", "/")}${forgeQs}`, { replace: true });
-  }, [navigate, isForgeBootstrap]);
-
   // Sync dropdown when activeSession changes (e.g. loading a former session)
   useEffect(() => {
     if (!activeSession?.agentId || agents.length === 0) return;
@@ -1204,12 +1148,64 @@ export default function Dashboard() {
   // a brand-new Forge session that has no persisted history yet.
   const renderSessionKey = sessionKeyFromPath ?? activeSession?.key ?? undefined;
   const baseRuntimeKey = `${selected?.id ?? "none"}:${chatNonce}`;
-  // While a chat (text or voice) is mid-start from this page mount,
-  // `frozenRuntimeKey` holds the pre-navigate value so the `/` ->
-  // `/chat/<key>` URL flip doesn't remount the chat subtree (which would
-  // wipe the optimistic message, or kill the VoiceOrb mid-call).
-  const runtimeKey = frozenRuntimeKey ?? renderSessionKey ?? baseRuntimeKey;
-  runtimeKeyRef.current = runtimeKey;
+  // Freeze semantics and both render-time releases live in the hook.
+  const { runtimeKey, startedSessionKey, markChatStarted, clearFreeze } =
+    useChatRuntimeKey({ sessionKeyFromPath, renderSessionKey, baseRuntimeKey, chatNonce });
+
+  // Helper: reset chat and clear session from URL
+  const handleResetChat = useCallback(() => {
+    clearFreeze();
+    resetChat();
+    navigate("/", { replace: true });
+  }, [clearFreeze, resetChat, navigate]);
+
+  // When the first message is sent (text or audio), update the URL immediately
+  // so the system knows we're on a chat page. Pre-set sessionConsumedRef so the
+  // deep-link effect doesn't fire continueSession (which would remount).
+  // Also freeze the React key on CAW at its pre-navigate value so the URL flip
+  // does not remount the chat subtree (which would wipe the optimistic user
+  // message and surface a ChatSkeleton until chat.history reloads).
+  const handleChatStarted = useCallback((newSessionKey: string) => {
+    sessionConsumedRef.current = newSessionKey;
+    markChatStarted(newSessionKey);
+    // Usage is recorded centrally in AgentRuntimeProvider's chat-start path, so
+    // every surface (homepage, agent detail, agents page) counts -- no record here.
+    // Preserve ?forge=gallery across the first-send URL flip: dropping it flips
+    // isForgeBootstrap (-> forgeGallery) true->false, whose close-edge effect
+    // tears down the forge preview and kills the site-context marker. Real
+    // navigate-away (home / normal chat) strips it, so the pane still closes then.
+    const forgeQs = isForgeBootstrap ? "?forge=gallery" : "";
+    navigate(`/chat/${newSessionKey.replaceAll(":", "/")}${forgeQs}`, { replace: true });
+  }, [markChatStarted, navigate, isForgeBootstrap]);
+
+  // Companion to the blank-chat mount effect, for CLIENT-SIDE navigation.
+  // Clicking a plain in-app link to a new-chat route (bare `/chat` or
+  // `/chat/<agent-id>`) while an existing session is on screen must drop that
+  // session and open the fresh chat. The mount effect only fires on first
+  // load; the Sidebar's "New chat" bumps chatNonce (handled by the hook); but
+  // a raw `<Link to="/chat/dina">` is neither -- it only changes the URL.
+  // Without this the stale `activeSession` keeps `renderSessionKey` pinned to
+  // the old key (and any in-flight send-freeze keeps the old `runtimeKey`), so
+  // CAW never remounts: the URL updates but the chat looks frozen until a
+  // manual reload.
+  //
+  // Fire ONLY on the session -> new-chat transition (previous path was a
+  // session key, now it's null). The chat-start URL flip goes the other way
+  // (null -> new session key) and must keep its freeze, so tracking the
+  // previous value -- not just "is null now" -- is what keeps this from
+  // tearing down a chat mid-send.
+  const prevSessionPathRef = useRef(sessionKeyFromPath);
+  useEffect(() => {
+    const prevSessionPath = prevSessionPathRef.current;
+    prevSessionPathRef.current = sessionKeyFromPath;
+    if (sessionKeyFromPath) return; // on a session route: nothing to reset
+    if (!prevSessionPath) return; // already on a new-chat route: no stale session
+    // Just left a session for a new-chat route: clear it and release any freeze
+    // so the runtime key falls back to the URL's agent and the surface remounts
+    // blank. (The /chat/<agent-id> effect below re-selects the agent.)
+    if (activeSession) clearSession();
+    clearFreeze();
+  }, [sessionKeyFromPath, activeSession, clearSession, clearFreeze]);
 
   // Drive the chat's loading skeleton: we're loading either while the session
   // store fetch is in flight, or while a deep-linked session key hasn't yet
@@ -1227,36 +1223,6 @@ export default function Dashboard() {
       !flowEditPath &&
       sessionKeyFromPath !== startedSessionKey &&
       activeSession?.key !== sessionKeyFromPath);
-
-  // Release the text-chat freeze at RENDER time when the URL names a different
-  // session than the one we just started (e.g. clicking a different chat in
-  // the sidebar). The new session needs a clean remount IN THE SAME COMMIT as
-  // the route change: an effect-based release lands one commit late, so CAW
-  // spends a frame holding the old frozen key while every prop already says
-  // the new session -- an in-place session swap inside the old runtime, then a
-  // second remount. With the revisit seed cache painting instantly, that
-  // intermediate frame is visible as the old chat flashing back before the
-  // destination appears. (See the derived-state idiom in ui/AGENTS.md.)
-  if (
-    startedSessionKey &&
-    sessionKeyFromPath &&
-    sessionKeyFromPath !== startedSessionKey
-  ) {
-    setStartedSessionKey(null);
-    setFrozenRuntimeKey(null);
-  }
-
-  // Any caller of resetChat() bumps chatNonce. The Sidebar's "New chat" button
-  // and the topbar logo both go through resetChat() without touching the
-  // Index-local freeze, so without this the runtimeKey would stay pinned to
-  // the prior session's frozen value and CAW would not remount. Render-time
-  // for the same single-commit reason as the release above.
-  const [freezeReleaseNonce, setFreezeReleaseNonce] = useState(chatNonce);
-  if (freezeReleaseNonce !== chatNonce) {
-    setFreezeReleaseNonce(chatNonce);
-    setStartedSessionKey(null);
-    setFrozenRuntimeKey(null);
-  }
   const [persistedSessionKind, setPersistedSessionKind] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1383,8 +1349,7 @@ export default function Dashboard() {
     const nextAgentId = agents[index]?.id ?? "main";
     intendedAgentIdRef.current = nextAgentId;
     setSelectedIndex(index);
-    setStartedSessionKey(null);
-    setFrozenRuntimeKey(null);
+    clearFreeze();
     resetChat(nextAgentId);
     // Preserve flow-edit context: switching agent rewires the session
     // key to the new agent but keeps the flow params + deterministic
