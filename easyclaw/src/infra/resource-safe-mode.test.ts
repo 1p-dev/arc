@@ -410,6 +410,41 @@ describe("breaker-lock amnesty", () => {
     expect(isSafeModeActive(pressuredAt)).toBe(true);
   });
 
+  it("rate-limits the amnesty check to one marker read per minute", () => {
+    const base = Date.now();
+    lockViaThreeOomBoots(base);
+    setSafeModeUptimeForTests(61 * 60_000);
+
+    // First check sees a pressured marker: held, and the interval is consumed.
+    const firstAt = base + 61 * 60_000;
+    writeMarker("high", firstAt - 30_000);
+    expect(isSafeModeActive(firstAt)).toBe(true);
+
+    // The marker turns calm 20s later, but the rate limit must hold the lock:
+    // releasing on a sub-minute flicker would defeat the sustained-health test.
+    const flickerAt = firstAt + 20_000;
+    writeMarker("ok", flickerAt - 5_000);
+    expect(isSafeModeActive(flickerAt)).toBe(true);
+
+    // Past the interval the same calm marker releases.
+    const settledAt = firstAt + 61_000;
+    writeMarker("ok", settledAt - 5_000);
+    expect(isSafeModeActive(settledAt)).toBe(false);
+  });
+
+  it("still releases in-memory when boot-history is unreadable at amnesty time", () => {
+    const base = Date.now();
+    lockViaThreeOomBoots(base);
+    setSafeModeUptimeForTests(61 * 60_000);
+    fs.writeFileSync(path.join(stateDir, "resource-monitor", BOOT_HISTORY_FILENAME), "garbage");
+    const checkAt = base + 61 * 60_000;
+    writeMarker("ok", checkAt - 30_000);
+
+    // The hold itself must lift (fail open, matching clearSafeMode's contract);
+    // the unreadable file only costs the persistence of the release.
+    expect(isSafeModeActive(checkAt)).toBe(false);
+  });
+
   it("holds the lock when a recent pressure peak lingers on a calm marker", () => {
     const base = Date.now();
     lockViaThreeOomBoots(base);

@@ -337,6 +337,35 @@ describe("SystemResourcesMonitor", () => {
     expect(monitor.data?.stale).toBe(false);
   });
 
+  it("applyEvent keeps safeMode when a pressure broadcast replaces the snapshot", async () => {
+    // The pressure event payload carries no safeMode, so a rebuild that fails
+    // to spread the previous state silently drops the field -- the same
+    // mistake that once cost diskSafeguard. A dropped field un-renders the
+    // safe-mode banner in the middle of the exact situation it exists for.
+    const gateway = new MockGatewayClient();
+    gateway.statusPayload = {
+      ...gateway.statusPayload,
+      safeMode: {
+        active: true,
+        locked: true,
+        cause: "breaker-locked",
+        sinceMs: 900_000,
+        expiresAtMs: null,
+        probableOomBootsInWindow: 3,
+      },
+    };
+    const monitor = new SystemResourcesMonitor();
+    monitor.start(gateway as never);
+    await vi.waitFor(() => expect(monitor.data?.safeMode?.locked).toBe(true));
+
+    gateway.emit("system.resources.pressure", {
+      snapshot: { ...(monitor.data!.snapshot as object), atMs: 2_000_000 },
+      previous: "ok",
+    });
+
+    expect(monitor.data?.safeMode?.locked).toBe(true);
+  });
+
   it("ignores pressure broadcasts before any baseline snapshot exists", async () => {
     const gateway = new MockGatewayClient();
     gateway.statusFails = true;
