@@ -1,11 +1,22 @@
+/**
+ * Drive carries two prefixes because Google serves media on a separate path:
+ * metadata calls live under `/drive/v3/`, while every upload and media download
+ * goes to `/upload/drive/v3/files`. The broker matches prefixes positionally,
+ * so granting only `/drive/v3/` blocks all binary transfer through the
+ * connection.
+ */
 export const GOOGLE_WORKSPACE_API_TARGETS = {
-  calendar: { label: "Google Calendar", host: "www.googleapis.com", pathPrefix: "/calendar/v3/" },
-  docs: { label: "Google Docs", host: "docs.googleapis.com", pathPrefix: "/v1/" },
-  drive: { label: "Google Drive", host: "www.googleapis.com", pathPrefix: "/drive/v3/" },
-  gmail: { label: "Gmail", host: "gmail.googleapis.com", pathPrefix: "/gmail/v1/" },
-  sheets: { label: "Google Sheets", host: "sheets.googleapis.com", pathPrefix: "/v4/" },
-  slides: { label: "Google Slides", host: "slides.googleapis.com", pathPrefix: "/v1/" },
-  tasks: { label: "Google Tasks", host: "tasks.googleapis.com", pathPrefix: "/tasks/v1/" },
+  calendar: { label: "Google Calendar", host: "www.googleapis.com", pathPrefixes: ["/calendar/v3/"] },
+  docs: { label: "Google Docs", host: "docs.googleapis.com", pathPrefixes: ["/v1/"] },
+  drive: {
+    label: "Google Drive",
+    host: "www.googleapis.com",
+    pathPrefixes: ["/drive/v3/", "/upload/drive/v3/"],
+  },
+  gmail: { label: "Gmail", host: "gmail.googleapis.com", pathPrefixes: ["/gmail/v1/"] },
+  sheets: { label: "Google Sheets", host: "sheets.googleapis.com", pathPrefixes: ["/v4/"] },
+  slides: { label: "Google Slides", host: "slides.googleapis.com", pathPrefixes: ["/v1/"] },
+  tasks: { label: "Google Tasks", host: "tasks.googleapis.com", pathPrefixes: ["/tasks/v1/"] },
 } as const;
 
 export type GoogleWorkspaceApiCapability = keyof typeof GOOGLE_WORKSPACE_API_TARGETS;

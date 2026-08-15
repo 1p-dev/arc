@@ -28,6 +28,18 @@ describe("google workspace use policy", () => {
     expect(spec?.policy).not.toHaveProperty("publicTargets");
   });
 
+  it("grants Drive the media-upload path as well as the metadata path", () => {
+    const spec = adapter.use?.({ capability: "drive", access: "readwrite", transport: "proxy" });
+    const policy = normalizeVaultUsePolicy(
+      spec?.policy as VaultHttpUsePolicy,
+    ) as VaultHttpUsePolicy;
+    expect(policy.pathPrefixes).toEqual(["/drive/v3/", "/upload/drive/v3/"]);
+    // The broker matches prefixes positionally, so the upload path only passes
+    // when its own prefix is present -- "/drive/v3/" sits mid-string there.
+    const uploadPath = "/upload/drive/v3/files";
+    expect(policy.pathPrefixes.some((prefix: string) => uploadPath.startsWith(prefix))).toBe(true);
+  });
+
   it("produces a policy the vault normalizer accepts unchanged", () => {
     const spec = adapter.use?.({ capability: "calendar", access: "readwrite", transport: "proxy" });
     const normalized = normalizeVaultUsePolicy(spec?.policy as VaultHttpUsePolicy);

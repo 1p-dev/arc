@@ -190,7 +190,7 @@ function googleWorkspaceUse(input: {
       port: 443,
       methods:
         access === "readonly" ? ["GET", "HEAD"] : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
-      pathPrefixes: [target.pathPrefix],
+      pathPrefixes: [...target.pathPrefixes],
       // Proxy transport only: the gws CLI must fetch public discovery
       // documents before its first credentialed call, and only new brokers
       // understand the field (structured-lane callers build raw requests and
