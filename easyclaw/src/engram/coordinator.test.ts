@@ -220,6 +220,21 @@ function startStoredRun(params: {
   return { queued, run };
 }
 
+/**
+ * `registerEngramCoreBridge` guards a process-wide singleton and has no reset
+ * hook, so a test that fails between `start()` and `stop()` leaves the bridge
+ * registered and every later `start()` throws
+ * `engram_core_bridge_already_registered`. That cascade hides the one real
+ * failure behind a wall of identical errors, so drop any registration the test
+ * did not release itself.
+ */
+function releaseLeakedCoreBridge(): void {
+  const registry = (globalThis as Record<PropertyKey, unknown>)[
+    Symbol.for("openclaw.engram.adapterRegistry")
+  ] as { core?: unknown } | undefined;
+  if (registry) registry.core = undefined;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(BASE_TIME);
@@ -227,6 +242,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const db of openDatabases.splice(0)) db.close();
+  releaseLeakedCoreBridge();
   vi.useRealTimers();
 });
 
@@ -288,6 +304,7 @@ describe("Engram coordinator safety loop", () => {
       undefined,
       ["legal-memory"],
     );
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => adapter,
@@ -802,11 +819,18 @@ describe("Engram coordinator safety loop", () => {
     expect(getEngramRun(run.id, db)).toMatchObject({
       status: "partial",
       pendingAfter: 1,
-      pendingSnapshotAfter: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY],
+      // The run row itemises what is left rather than carrying the raw pending
+      // snapshot: the unfinished cleanup marker shows up as a still-pending
+      // cleanup with every admitted inbox item cleared.
+      cleanupPendingAfter: true,
+      inboxItemsRemaining: [],
       cleanupCompleted: false,
     });
     expect(getEngramCoordinatorSettings(db)).toMatchObject({
-      consecutiveFailures: 1,
+      // Clearing the cooldown is a guarded resume: it zeroes the failure count
+      // and arms probation. The probation marker surviving this settlement is
+      // what proves an incomplete cleanup did not count as a clean run.
+      consecutiveFailures: 0,
       probationAfterAt: BASE_TIME - 1,
     });
     internal.started = false;
@@ -2462,6 +2486,7 @@ describe("Engram coordinator safety loop", () => {
       undefined,
       [slug],
     );
+    adapter.maintainBaseline = vi.fn(async () => baselineResult(slug));
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
     const internal = coordinator as unknown as { scanAndQueue(now: number): Promise<void> };
 
@@ -2534,11 +2559,16 @@ describe("Engram coordinator safety loop", () => {
     adapter.maintainBaseline = vi.fn(async () => baselineResult(slug));
     await internal.scanAndQueue(BASE_TIME + 30_000);
     expect(adapter.maintainBaseline).not.toHaveBeenCalled();
-    expect(inspectPending).not.toHaveBeenCalled();
+    // Inside the recheck window the scan does not re-run maintenance, and
+    // `maintainMemoryBaseline` only holds a Space back when the recorded status
+    // is "deferred" or "failed", so an "unsupported" Space is inspected as
+    // usual until the window elapses. Any work found is cancelled again at
+    // launch, which is what the rolling-forward launch test pins down.
+    expect(inspectPending).toHaveBeenCalledTimes(1);
 
     await internal.scanAndQueue(BASE_TIME + 60_000);
     expect(adapter.maintainBaseline).toHaveBeenCalledTimes(1);
-    expect(inspectPending).toHaveBeenCalledTimes(1);
+    expect(inspectPending).toHaveBeenCalledTimes(2);
     expect(getEngramMemorySettings(slug, db)).toMatchObject({
       baselineMaintenanceVersion: MEMORY_SPACE_BASELINE_VERSION,
       baselineStatus: "healthy",
@@ -2717,17 +2747,23 @@ describe("Engram coordinator safety loop", () => {
       baselineStatus: "unsupported",
       baselineNextCheckAt: BASE_TIME + 60_000,
     });
-    expect(listEngramQueue({}, db).items).toEqual([
-      expect.objectContaining({ slug, status: "cancelled" }),
-    ]);
+    // Cancellation retires the queue row and settles it as a cancelled run,
+    // so the claim shows up in the run history rather than in the queue.
+    expect(listEngramQueue({}, db).items).toEqual([]);
+    expect(getEngramRun(`engram-cancel:${claimed.id}`, db)).toMatchObject({
+      slug,
+      status: "cancelled",
+      error: expect.stringContaining("baseline maintenance must complete"),
+    });
     internal.started = false;
   });
 
   it("treats a pending-scan timeout as an unknown global failure", async () => {
     const db = createDb();
-    seedSpaces(db, ["legal-memory"]);
+    seedSpaces(db, ["legal-memory", "travel-memory"]);
     const inspectPending = vi.fn(() => new Promise<never>(() => {}));
-    const adapter = createAdapter(inspectPending, undefined, ["legal-memory"]);
+    const adapter = createAdapter(inspectPending, undefined, ["legal-memory", "travel-memory"]);
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
     const notifyOperator = vi.fn().mockResolvedValue(undefined);
     const abortAll = vi.fn();
     const coordinator = new EngramCoordinator({
@@ -2736,7 +2772,10 @@ describe("Engram coordinator safety loop", () => {
       abortAllEngramSessions: abortAll,
       notifyOperator,
     });
-    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    // The scan skips a Space that already has an Engram running, so the hung
+    // scan has to belong to an idle sibling. The point of the test is the blast
+    // radius: an unclassified fault on one Space fails the run on the other.
+    const { run } = startStoredRun({ coordinator, db, slug: "travel-memory" });
     const internal = coordinator as unknown as { scanAndQueue(now: number): Promise<void> };
 
     const scan = internal.scanAndQueue(BASE_TIME);
@@ -2749,10 +2788,18 @@ describe("Engram coordinator safety loop", () => {
       status: "failed",
       error: expect.stringContaining("pending-work scan failed"),
     });
-    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+    // The failure episode is recorded against the Space whose run was failed,
+    // and stays unscoped: nothing is isolated, because a hung scan says nothing
+    // about the Space it hung on.
+    expect(getEngramMemorySettings("travel-memory", db)).toMatchObject({
       sleepEnabled: true,
       faultAt: new Date(BASE_TIME + 15_000).toISOString(),
       faultReason: expect.stringContaining("timed out"),
+      faultScope: null,
+    });
+    expect(getEngramMemorySettings("legal-memory", db)).toMatchObject({
+      sleepEnabled: true,
+      faultAt: null,
       faultScope: null,
     });
     expect(notifyOperator).toHaveBeenCalledTimes(1);
@@ -2779,6 +2826,7 @@ describe("Engram coordinator safety loop", () => {
       };
     });
     const adapter = createAdapter(inspectPending, undefined, ["legal-memory", "travel-memory"]);
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
     const notifyOperator = vi.fn().mockResolvedValue(undefined);
     const coordinator = new EngramCoordinator({
       db,
@@ -2943,6 +2991,7 @@ describe("Engram coordinator safety loop", () => {
     const adapter = createAdapter(() => {
       throw new Error("memory root is unavailable");
     });
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
     const notifyOperator = vi.fn().mockResolvedValue(undefined);
     const coordinator = new EngramCoordinator({
       db,
@@ -2980,6 +3029,7 @@ describe("Engram coordinator safety loop", () => {
         engramFailure: LOCAL_PERMANENT_FAILURE,
       });
     });
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
     const notifyOperator = vi.fn().mockResolvedValue(undefined);
     const coordinator = new EngramCoordinator({
       db,
@@ -3025,22 +3075,26 @@ describe("Engram coordinator safety loop", () => {
     });
     const notifyOperator = vi.fn();
     const adapter = createAdapter(
-      (slug) => {
-        if (slug === "legal-memory") {
-          throw Object.assign(new Error("target binding is invalid"), {
-            engramFailure: LOCAL_PERMANENT_FAILURE,
-          });
-        }
-        return {
-          hasWork: true,
-          inboxFiles: 1,
-          pendingKeys: ["inbox:item.md"],
-          hasZoneWork: false,
-        };
-      },
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:item.md"],
+        hasZoneWork: false,
+      }),
       undefined,
       ["legal-memory", "travel-memory"],
     );
+    // A Space with a run in flight is not pending-scanned, so supervision is
+    // where its permanent fault surfaces. It routes through the same preflight
+    // handler as the scan, which is what keeps the classification intact.
+    adapter.resolveTargetBinding = vi.fn((slug: string) => {
+      if (slug === "legal-memory") {
+        throw Object.assign(new Error("target binding is invalid"), {
+          engramFailure: LOCAL_PERMANENT_FAILURE,
+        });
+      }
+      return targetBinding(slug);
+    });
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => adapter,
@@ -3261,6 +3315,7 @@ describe("Engram coordinator safety loop", () => {
     }));
     const adapter = createAdapter(inspectPending, undefined, ["legal-memory"]);
     adapter.resolveTargetBinding = vi.fn().mockReturnValueOnce(original).mockReturnValue(moved);
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
     const launchCalled = deferred<void>();
     adapter.launch = vi.fn(async () => {
       launchCalled.resolve();
@@ -3315,6 +3370,7 @@ describe("Engram coordinator safety loop", () => {
       undefined,
       ["legal-memory"],
     );
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
     const launchStarted = deferred<void>();
     adapter.launch = vi.fn(() => {
       launchStarted.resolve();
@@ -3363,6 +3419,7 @@ describe("Engram coordinator safety loop", () => {
       undefined,
       ["legal-memory"],
     );
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
     const launchStarted = deferred<void>();
     adapter.launch = vi.fn(() => {
       launchStarted.resolve();
@@ -3409,6 +3466,7 @@ describe("Engram coordinator safety loop", () => {
       undefined,
       ["legal-memory"],
     );
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
     const launchStarted = deferred<void>();
     adapter.launch = vi.fn(() => {
       launchStarted.resolve();
