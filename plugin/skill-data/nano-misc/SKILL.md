@@ -27,6 +27,8 @@ disable-model-invocation: true
 
 - A workspace reference — a `<chat-attachments>` entry, a `workspace://<id>/<path>` link, a tool result — gives a `path` that already works: `read({ file_path: path })` exactly as written, and an image comes back as something you can see. Reach for `workspace_read_file({ workspaceId, path })` when you want a document's text, or the file belongs to another workspace. Never build a path out of the id: no joining it onto the `path`, no `/workspaces/<id>/...`. A workspace's folder on disk is not named after its id, so a path built that way cannot resolve, and the id is only ever an argument to that tool.
 
+- Quoting a chat link → a session KEY is not a URL path. `agent:main:aa:<uuid>` becomes `/chat/agent/main/aa/<uuid>`: split the colons into slashes, never paste the key verbatim.
+
 - Anything involving another agent: load `delegate`. Which agent fits: `nano-delegate`. Coordinators dispatch task work with `task_spawn_worker`.
 
 - Reminder: You do not need to prompt the user to write to another agent, you can do that for them.
