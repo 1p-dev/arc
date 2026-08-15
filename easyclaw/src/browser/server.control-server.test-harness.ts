@@ -167,6 +167,10 @@ const chromeMcpMocks = vi.hoisted(() => ({
   })),
   pressChromeMcpKey: vi.fn(async () => {}),
   resizeChromeMcpPage: vi.fn(async () => {}),
+  // Runtime lifecycle (createBrowserRuntimeState / stopBrowserRuntime) calls these on
+  // every server start and stop; stub them so the harness never touches real sessions.
+  resumeChromeMcpSessions: vi.fn(() => {}),
+  stopAllChromeMcpSessions: vi.fn(async () => {}),
   takeChromeMcpScreenshot: vi.fn(async () => Buffer.from("png")),
   takeChromeMcpSnapshot: vi.fn(async () => ({
     id: "root",
@@ -297,7 +301,13 @@ vi.mock("./cdp.js", () => ({
 
 vi.mock("./pw-ai.js", () => pwMocks);
 
-vi.mock("./chrome-mcp.js", () => chromeMcpMocks);
+// Partial mock: the server import graph pulls more chrome-mcp exports than this harness
+// overrides (runtime-lifecycle alone needs resume/stopAll), and a wholesale factory makes
+// every suite that loads the server crash at import time.
+vi.mock("./chrome-mcp.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./chrome-mcp.js")>()),
+  ...chromeMcpMocks,
+}));
 
 vi.mock("../media/store.js", () => ({
   MEDIA_MAX_BYTES: 5 * 1024 * 1024,

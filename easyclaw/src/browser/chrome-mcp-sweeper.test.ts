@@ -29,6 +29,11 @@ const sweeperMocks = {
 const NOW_MS = 1_800_000_000_000;
 const HOUR_MS = 60 * 60 * 1000;
 const MANAGED_ROOT = path.join(CONFIG_DIR, "browser");
+// These sweep tests are about how the tiers interact, not about the shipped default, so
+// they pin their own Tier 1 bar well above the Tier 2 pressure band (30 min). Inheriting
+// the config default instead would collapse the two tiers whenever that default moves --
+// it already dropped from 6h to 1h, which silently folded every Tier 2 fixture into Tier 1.
+const TIER1_IDLE_HOURS = 6;
 type Session = ChromeMcpSweepCandidates["tier1"][number];
 
 function session(overrides: Partial<Session> = {}): Session {
@@ -61,7 +66,7 @@ function resolved(options?: { enabled?: boolean; idleHours?: number }) {
   return resolveBrowserConfig({
     idleFailsafe: {
       enabled: options?.enabled,
-      idleHours: options?.idleHours,
+      idleHours: options?.idleHours ?? TIER1_IDLE_HOURS,
     },
   });
 }

@@ -135,7 +135,7 @@ describe("ensureBrowserControlAuth", () => {
     expect(mocks.writeConfigFile).not.toHaveBeenCalled();
   });
 
-  it("fails when gateway.auth.token SecretRef is unresolved", async () => {
+  it("recovers with a protected token when gateway.auth.token SecretRef is unresolved", async () => {
     const cfg: OpenClawConfig = {
       gateway: {
         auth: {
@@ -154,9 +154,17 @@ describe("ensureBrowserControlAuth", () => {
     };
     mocks.loadConfig.mockReturnValue(cfg);
 
-    await expect(ensureBrowserControlAuth({ cfg, env: {} as NodeJS.ProcessEnv })).rejects.toThrow(
-      /MISSING_GW_TOKEN/i,
+    // An unresolvable credential must not leave the control server unauthenticated, and it
+    // must not block startup either: ensureGatewayStartupAuth replaces the dead ref with a
+    // freshly generated protected token and persists it. See src/gateway/startup-auth.ts.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = await ensureBrowserControlAuth({ cfg, env: {} as NodeJS.ProcessEnv });
+
+    expectGeneratedTokenPersisted(result);
+    expect(result.auth.password).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
     );
-    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
   });
 });
