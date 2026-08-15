@@ -179,7 +179,10 @@ export function emitAssistantLifecycleErrorAndEnd(params: {
     ...(params.model ? { model: params.model } : {}),
   } as AssistantMessage;
   params.emit({ type: "message_update", message: assistantMessage });
-  params.emit({ type: "agent_end", messages: [] });
+  // handleAgentEnd derives the attempt outcome from the messages carried on
+  // agent_end (the real runtime always sends the attempt's messages), so the
+  // errored assistant message must ride along or the error is invisible.
+  params.emit({ type: "agent_end", messages: [assistantMessage] });
 }
 
 export function createReasoningFinalAnswerMessage(): AssistantMessage {

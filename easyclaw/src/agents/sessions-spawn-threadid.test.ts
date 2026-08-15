@@ -5,10 +5,7 @@ import {
   getSessionsSpawnTool,
   setSessionsSpawnConfigOverride,
 } from "./openclaw-tools.subagents.sessions-spawn.test-harness.js";
-import {
-  listSubagentRunsForRequester,
-  resetSubagentRegistryForTests,
-} from "./subagent-registry.js";
+import { resetSubagentRegistryForTests } from "./subagent-registry.js";
 
 describe("sessions_spawn requesterOrigin threading", () => {
   const spawnAndReadRequesterRun = async (opts?: { agentThreadId?: number }) => {
@@ -24,6 +21,11 @@ describe("sessions_spawn requesterOrigin threading", () => {
     });
     expect(result.details).toMatchObject({ status: "accepted", runId: "run-1" });
 
+    // getSessionsSpawnTool calls vi.resetModules() before importing the tool,
+    // so the registry the spawn writes to is a fresh module instance. Import
+    // the registry AFTER tool creation to read that same instance; the static
+    // top-of-file import points at the pre-reset instance and stays empty.
+    const { listSubagentRunsForRequester } = await import("./subagent-registry.js");
     const runs = listSubagentRunsForRequester("main");
     expect(runs).toHaveLength(1);
     return runs[0];

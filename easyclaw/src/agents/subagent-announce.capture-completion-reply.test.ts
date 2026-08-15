@@ -54,7 +54,11 @@ describe("captureSubagentCompletionReply", () => {
 
   it("polls briefly and returns late tool output once available", async () => {
     vi.useFakeTimers();
-    chatHistoryMock.mockResolvedValueOnce({ messages: [] }).mockResolvedValueOnce({
+    // The first read sees no output yet. readSubagentOutput then probes
+    // chat.history a second time via the readLatestAssistantReply fallback
+    // (which ignores toolResult messages), so keep returning the late tool
+    // output for every call after the first instead of queueing it once.
+    chatHistoryMock.mockResolvedValueOnce({ messages: [] }).mockResolvedValue({
       messages: [
         {
           role: "toolResult",
@@ -73,7 +77,9 @@ describe("captureSubagentCompletionReply", () => {
     const result = await pending;
 
     expect(result).toBe("Late tool result completion");
-    expect(chatHistoryMock).toHaveBeenCalledTimes(2);
+    // Two chat.history reads for the empty immediate pass (select + assistant
+    // fallback), then the retry pass returns the tool output.
+    expect(chatHistoryMock).toHaveBeenCalledTimes(3);
     vi.useRealTimers();
   });
 

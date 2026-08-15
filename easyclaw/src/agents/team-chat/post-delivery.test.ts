@@ -67,6 +67,9 @@ describe("next-turn team chat delivery", () => {
       .getEntries()
       .filter((entry) => entry.type === "message")
       .map((entry) => entry.message as AgentMessage);
+    // Every incoming post gets a `:context` guidance entry: the reply route is
+    // attached on each delivery, while the etiquette rules are rationed by
+    // replyGuidance (full text on post-1, route-only on post-2).
     expect(messages).toMatchObject([
       { role: "user", content: "First", teamChat: { deliveryMode: "next-turn" } },
       {
@@ -76,6 +79,12 @@ describe("next-turn team chat delivery", () => {
         openclawSystem: { type: "team-chat-guidance" },
       },
       { role: "user", content: "Second", teamChat: { deliveryMode: "next-turn" } },
+      {
+        role: "user",
+        idempotencyKey: "team-chat-post:post-2:context",
+        provenance: { kind: "internal_system" },
+        openclawSystem: { type: "team-chat-guidance" },
+      },
     ]);
     expect(
       sessionManager
@@ -88,9 +97,12 @@ describe("next-turn team chat delivery", () => {
     ).toEqual([
       "message:First",
       expect.stringContaining(
-        'message:[system] [Team chat: message from agent "main", not the operator]',
+        'message:[system] Use teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
       ),
       "message:Second",
+      expect.stringContaining(
+        'message:[system] Use teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
+      ),
     ]);
     expect(sessionManager.getEntries()[0]).toMatchObject({
       type: "message",
@@ -108,6 +120,12 @@ describe("next-turn team chat delivery", () => {
         ),
       },
     });
+    // post-1 carries the full etiquette; post-2 (replyGuidance: false) only
+    // repeats the reply route.
+    const guidanceContent = (index: number) =>
+      String((sessionManager.getEntries()[index] as { message?: { content?: unknown } }).message?.content);
+    expect(guidanceContent(1)).toContain("Otherwise stay silent.");
+    expect(guidanceContent(3)).not.toContain("Otherwise stay silent.");
     expect(listPendingTeamChatPosts(thread.targetSessionKey)).toEqual([]);
     expect(
       drainPendingTeamChatPostsIntoSessionManager(sessionManager, thread.targetSessionKey),
