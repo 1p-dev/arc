@@ -7,6 +7,7 @@
 process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { ModelProviderConfig } from "../config/types.models.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -164,10 +165,15 @@ describe("anthropic-vertex implicit provider", () => {
       // models.json planning stage (models-config.plan.ts), not inside
       // implicit resolution, so the test mirrors that pipeline: resolve the
       // implicit set, then merge the explicit overrides on top.
-      const explicitProviders = {
+      // Annotated so the literal widens to the config's SecretInput-valued
+      // header map instead of inferring a narrow string record.
+      const explicitProviders: Record<string, ModelProviderConfig> = {
         "anthropic-vertex": {
           baseUrl: "https://europe-west4-aiplatform.googleapis.com",
           headers: { "x-test-header": "1" },
+          // Required by ModelProviderConfig; the merge under test only reads
+          // baseUrl and headers, so an empty list keeps the case unchanged.
+          models: [],
         },
       };
       const implicit = await resolveImplicitProvidersForTest({

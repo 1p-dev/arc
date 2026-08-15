@@ -171,11 +171,18 @@ async function expectCustomProviderApiKeyRewrite(params: {
 // window sits below the 350k explicit override so the "explicit larger
 // limits" case keeps exercising a real conflict.
 const MOONSHOT_REFRESH_MODEL = (() => {
-  const model = CURATED.moonshot.find((entry) => entry.contextWindow < 350_000);
-  if (!model) {
-    throw new Error("no curated moonshot model with contextWindow < 350000");
+  // contextWindow is optional on CuratedModel, so narrow before comparing --
+  // and narrow the RETURN too, so the expectation sites below get numbers.
+  const model = CURATED.moonshot.find(
+    (entry) =>
+      typeof entry.contextWindow === "number" &&
+      typeof entry.maxTokens === "number" &&
+      entry.contextWindow < 350_000,
+  );
+  if (!model || typeof model.contextWindow !== "number" || typeof model.maxTokens !== "number") {
+    throw new Error("no curated moonshot model with numeric contextWindow < 350000");
   }
-  return model;
+  return { ...model, contextWindow: model.contextWindow, maxTokens: model.maxTokens };
 })();
 // mergeProviderModels refreshes `input` from the implicit row, which the
 // moonshot plugin builds from the curated row minus "document".
