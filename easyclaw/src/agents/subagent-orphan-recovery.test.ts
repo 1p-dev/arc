@@ -6,6 +6,14 @@ import { recoverOrphanedSubagentSessions } from "./subagent-orphan-recovery.js";
 import * as subagentRegistry from "./subagent-registry.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
 
+// Backing state for the SessionStore facade mock. The implementation reads
+// and writes entries exclusively through SessionStore (the SQLite-backed
+// store API), never through the legacy whole-map loadSessionStore.
+const storeState = vi.hoisted(() => ({
+  entries: {} as Record<string, Record<string, unknown>>,
+  updateError: undefined as Error | undefined,
+}));
+
 // Mock dependencies before importing the module under test
 vi.mock("../config/config.js", () => ({
   loadConfig: vi.fn(() => ({
@@ -14,10 +22,26 @@ vi.mock("../config/config.js", () => ({
 }));
 
 vi.mock("../config/sessions.js", () => ({
-  loadSessionStore: vi.fn(() => ({})),
   resolveAgentIdFromSessionKey: vi.fn(() => "main"),
   resolveStorePath: vi.fn(() => "/tmp/test-sessions.json"),
-  updateSessionStore: vi.fn(async () => {}),
+  SessionStore: {
+    get: vi.fn((_storePath: string, key: string) => storeState.entries[key]),
+    update: vi.fn(
+      async (
+        _storePath: string,
+        key: string,
+        updater: (entry: Record<string, unknown>) => Record<string, unknown>,
+      ) => {
+        if (storeState.updateError) {
+          throw storeState.updateError;
+        }
+        const current = storeState.entries[key];
+        if (current) {
+          storeState.entries[key] = await updater(current);
+        }
+      },
+    ),
+  },
 }));
 
 vi.mock("../gateway/call.js", () => ({
@@ -31,6 +55,10 @@ vi.mock("../gateway/session-utils.fs.js", () => ({
 vi.mock("./subagent-registry.js", () => ({
   replaceSubagentRunAfterSteer: vi.fn(() => true),
 }));
+
+function seedStore(entries: Record<string, Record<string, unknown>>) {
+  storeState.entries = entries;
+}
 
 function createTestRunRecord(overrides: Partial<SubagentRunRecord> = {}): SubagentRunRecord {
   return {
@@ -49,6 +77,8 @@ function createTestRunRecord(overrides: Partial<SubagentRunRecord> = {}): Subage
 describe("subagent-orphan-recovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    storeState.entries = {};
+    storeState.updateError = undefined;
   });
 
   afterEach(() => {
@@ -56,14 +86,12 @@ describe("subagent-orphan-recovery", () => {
   });
 
   it("recovers orphaned sessions with abortedLastRun=true", async () => {
-    const sessionEntry = {
-      sessionId: "session-abc",
-      updatedAt: Date.now(),
-      abortedLastRun: true,
-    };
-
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({
-      "agent:main:subagent:test-session-1": sessionEntry,
+    seedStore({
+      "agent:main:subagent:test-session-1": {
+        sessionId: "session-abc",
+        updatedAt: Date.now(),
+        abortedLastRun: true,
+      },
     });
 
     const run = createTestRunRecord();
@@ -97,7 +125,7 @@ describe("subagent-orphan-recovery", () => {
   });
 
   it("skips sessions that are not aborted", async () => {
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({
+    seedStore({
       "agent:main:subagent:test-session-1": {
         sessionId: "session-abc",
         updatedAt: Date.now(),
@@ -135,7 +163,7 @@ describe("subagent-orphan-recovery", () => {
   });
 
   it("handles multiple orphaned sessions", async () => {
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({
+    seedStore({
       "agent:main:subagent:session-a": {
         sessionId: "id-a",
         updatedAt: Date.now(),
@@ -189,7 +217,7 @@ describe("subagent-orphan-recovery", () => {
   });
 
   it("handles callGateway failure gracefully and preserves abortedLastRun flag", async () => {
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({
+    seedStore({
       "agent:main:subagent:test-session-1": {
         sessionId: "session-abc",
         updatedAt: Date.now(),
@@ -211,7 +239,10 @@ describe("subagent-orphan-recovery", () => {
 
     // abortedLastRun flag should NOT be cleared on failure,
     // so the next restart can retry the recovery
-    expect(sessions.updateSessionStore).not.toHaveBeenCalled();
+    expect(sessions.SessionStore.update).not.toHaveBeenCalled();
+    expect(
+      storeState.entries["agent:main:subagent:test-session-1"]?.abortedLastRun,
+    ).toBe(true);
   });
 
   it("returns empty results when no active runs exist", async () => {
@@ -226,7 +257,7 @@ describe("subagent-orphan-recovery", () => {
 
   it("skips sessions with missing session entry in store", async () => {
     // Store has no matching entry
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({});
+    seedStore({});
 
     const activeRuns = new Map<string, SubagentRunRecord>();
     activeRuns.set("run-1", createTestRunRecord());
@@ -244,7 +275,7 @@ describe("subagent-orphan-recovery", () => {
     // Ensure callGateway succeeds for this test
     vi.mocked(gateway.callGateway).mockResolvedValue({ runId: "resumed-run" } as never);
 
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({
+    seedStore({
       "agent:main:subagent:test-session-1": {
         sessionId: "session-abc",
         updatedAt: Date.now(),
@@ -259,25 +290,19 @@ describe("subagent-orphan-recovery", () => {
       getActiveRuns: () => activeRuns,
     });
 
-    // updateSessionStore should have been called AFTER successful resume to clear the flag
-    expect(sessions.updateSessionStore).toHaveBeenCalledOnce();
-    const calls = vi.mocked(sessions.updateSessionStore).mock.calls;
-    const [storePath, updater] = calls[0];
+    // SessionStore.update should have been called AFTER successful resume
+    // to clear the flag, and the stored entry should reflect it.
+    expect(sessions.SessionStore.update).toHaveBeenCalledOnce();
+    const [storePath, key] = vi.mocked(sessions.SessionStore.update).mock.calls[0];
     expect(storePath).toBe("/tmp/test-sessions.json");
-
-    // Simulate the updater to verify it clears abortedLastRun
-    const mockStore: Record<string, { abortedLastRun?: boolean; updatedAt?: number }> = {
-      "agent:main:subagent:test-session-1": {
-        abortedLastRun: true,
-        updatedAt: 0,
-      },
-    };
-    (updater as (store: Record<string, unknown>) => void)(mockStore);
-    expect(mockStore["agent:main:subagent:test-session-1"]?.abortedLastRun).toBe(false);
+    expect(key).toBe("agent:main:subagent:test-session-1");
+    expect(
+      storeState.entries["agent:main:subagent:test-session-1"]?.abortedLastRun,
+    ).toBe(false);
   });
 
   it("truncates long task descriptions in resume message", async () => {
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({
+    seedStore({
       "agent:main:subagent:test-session-1": {
         sessionId: "session-abc",
         updatedAt: Date.now(),
@@ -303,7 +328,7 @@ describe("subagent-orphan-recovery", () => {
   });
 
   it("includes last human message in resume when available", async () => {
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({
+    seedStore({
       "agent:main:subagent:test-session-1": {
         sessionId: "session-abc",
         updatedAt: Date.now(),
@@ -332,7 +357,7 @@ describe("subagent-orphan-recovery", () => {
   });
 
   it("adds config change hint when assistant messages reference config modifications", async () => {
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({
+    seedStore({
       "agent:main:subagent:test-session-1": {
         sessionId: "session-abc",
         updatedAt: Date.now(),
@@ -356,11 +381,11 @@ describe("subagent-orphan-recovery", () => {
     expect(message).toContain("config changes from your previous run were already applied");
   });
 
-  it("prevents duplicate resume when updateSessionStore fails", async () => {
+  it("prevents duplicate resume when the store update fails", async () => {
     vi.mocked(gateway.callGateway).mockResolvedValue({ runId: "new-run" } as never);
-    vi.mocked(sessions.updateSessionStore).mockRejectedValue(new Error("write failed"));
+    storeState.updateError = new Error("write failed");
 
-    vi.mocked(sessions.loadSessionStore).mockReturnValue({
+    seedStore({
       "agent:main:subagent:test-session-1": {
         sessionId: "session-abc",
         updatedAt: Date.now(),

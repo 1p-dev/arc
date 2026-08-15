@@ -17,6 +17,11 @@ afterEach(() => {
 
 describe("logAuthProfileFailureStateChange", () => {
   it("sanitizes consoleMessage fields before logging", () => {
+    // The logger colourizes on rich consoles (TERM/COLORTERM), which would put
+    // legitimate ANSI codes in the line. Pin colours off so the escape-code
+    // assertions test the sanitization of the INJECTED sequences only.
+    vi.stubEnv("NO_COLOR", "1");
+    vi.stubEnv("FORCE_COLOR", "");
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     setLoggerOverride({ level: "silent", consoleLevel: "warn" });
 

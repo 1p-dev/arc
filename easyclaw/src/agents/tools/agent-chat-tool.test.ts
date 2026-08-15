@@ -24,8 +24,12 @@ describe("agent chat tool surface", () => {
   });
 
   it("honours an injected static config over the production live loader", async () => {
+    // Both configs register the target agent so the request clears the
+    // registration gate; only the A2A allow list separates them. The injected
+    // config forbids "researcher", the live loader would allow it.
     __testing.setDepsForTest({
       config: {
+        agents: { list: [{ id: "main" }, { id: "researcher" }] },
         tools: {
           sessions: { visibility: "all" },
           agentToAgent: { enabled: true, allow: ["main"] },
@@ -33,6 +37,7 @@ describe("agent chat tool surface", () => {
       } as OpenClawConfig,
       loadConfig: () =>
         ({
+          agents: { list: [{ id: "main" }, { id: "researcher" }] },
           tools: {
             sessions: { visibility: "all" },
             agentToAgent: { enabled: true, allow: ["*"] },

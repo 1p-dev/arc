@@ -10,6 +10,7 @@ vi.mock("../../gateway/call.js", () => ({
 
 type SessionsToolTestConfig = {
   session: { scope: "per-sender"; mainKey: string };
+  agents?: { list: Array<{ id: string }> };
   tools: {
     agentToAgent: { enabled: boolean };
     sessions?: { visibility: "all" | "own" };
@@ -362,6 +363,14 @@ describe("sessions_send gating", () => {
   });
 
   it("blocks cross-agent sends when tools.agentToAgent.enabled is false", async () => {
+    // "other" must be a registered agent: unregistered targets are rejected
+    // earlier with status "error" by the registration gate, and this test is
+    // about the A2A policy producing "forbidden".
+    loadConfigMock.mockReturnValue({
+      session: { scope: "per-sender", mainKey: "main" },
+      agents: { list: [{ id: "main" }, { id: "other" }] },
+      tools: { agentToAgent: { enabled: false } },
+    });
     const tool = createMainSessionsSendTool();
 
     const result = await tool.execute("call1", {
