@@ -10,6 +10,9 @@
 // URL for the USER to open; the OAuth secret exchange stays in the
 // relay/gateway. See planning/cloud-drives/agent-cloud-tools.md for the full design.
 
+import { readdir } from "node:fs/promises";
+import nodePath from "node:path";
+
 import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "../types.js";
 import { getDb } from "../db.js";
 import {
@@ -74,12 +77,57 @@ async function findRemote(remoteId: string, context: WorkspaceCallerContext): Pr
   return remote;
 }
 
+/**
+ * Does this local folder hold anything a sync could upload?
+ *
+ * Short-circuits on the first file, so a populated folder costs one readdir.
+ * A missing or unreadable folder returns false: we only report emptiness we
+ * are sure about, and never turn a permissions problem into a content claim.
+ */
+export async function localFolderHasFiles(localPath: string): Promise<boolean> {
+  let entries;
+  try {
+    entries = await readdir(localPath, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (entry.isFile() || entry.isSymbolicLink()) return true;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (await localFolderHasFiles(nodePath.join(localPath, entry.name))) return true;
+  }
+  return false;
+}
+
+/**
+ * A push or two-way sync of an empty folder succeeds having moved nothing,
+ * which reads exactly like a real transfer. Say so, and name the absolute path,
+ * because the usual cause is files written somewhere else -- a relative path
+ * inside a job resolves against the job directory, not the mount.
+ */
+export function emptySourceNote(params: {
+  direction: SyncDirection;
+  localFullPath: string;
+  hasFiles: boolean;
+}): string | undefined {
+  if (params.hasFiles) return undefined;
+  if (params.direction !== "push" && params.direction !== "bisync") return undefined;
+  return `Nothing was uploaded: ${params.localFullPath} is empty. Files to upload must be written to that exact path -- a relative path resolves against your current directory, which may be elsewhere.`;
+}
+
 /** Friendly per-mount sync line for lastSync / sync summaries. */
 function friendlySyncStatus(status: string, rawError?: string): string | undefined {
   if (status === "running") return "Sync in progress.";
   if (status === "done") return "Synced OK.";
   const classified = classifySyncError(rawError);
   return classified?.message ?? (status === "failed" ? "Failed." : undefined);
+}
+
+/** Resolve a mount's absolute local folder from its workspace. */
+function mountLocalFullPath(workspace: Workspace, localSubPath: string): string {
+  return localSubPath ? nodePath.join(workspace.localPath, localSubPath) : workspace.localPath;
 }
 
 // ---------------------------------------------------------------------------
@@ -111,23 +159,35 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
           syncDaemon: rclone.running ? { running: true } : { running: false, note: "The sync service (rclone) is not reachable — connects and syncs will fail until an operator starts it." },
           providers,
           accounts: remotes.map((r) => ({ remoteId: r.id, provider: r.provider, label: r.label || undefined, connectedAt: r.createdAt })),
-          mounts: mounts.map((m) => ({
-            mountId: m.id,
-            remoteId: m.remoteId,
-            cloudPath: m.remotePath || "(entire drive)",
-            workspaceFolder: m.localSubPath,
-            direction: m.direction,
-            label: m.label || undefined,
-            lastSync: m.lastSync
-              ? {
-                  status: m.lastSync.status,
-                  startedAt: m.lastSync.startedAt,
-                  completedAt: m.lastSync.completedAt,
-                  bytesTransferred: m.lastSync.bytesTransferred,
-                  summary: friendlySyncStatus(m.lastSync.status, m.lastSync.error),
-                  errorKind: m.lastSync.errorKind,
-                }
-              : undefined,
+          mounts: await Promise.all(mounts.map(async (m) => {
+            const localFullPath = mountLocalFullPath(ws, m.localSubPath);
+            const note = emptySourceNote({
+              direction: m.direction,
+              localFullPath,
+              hasFiles: await localFolderHasFiles(localFullPath),
+            });
+            return {
+              mountId: m.id,
+              remoteId: m.remoteId,
+              cloudPath: m.remotePath || "(entire drive)",
+              workspaceFolder: m.localSubPath,
+              workspacePath: localFullPath,
+              direction: m.direction,
+              label: m.label || undefined,
+              warning: note,
+              lastSync: m.lastSync
+                ? {
+                    status: m.lastSync.status,
+                    startedAt: m.lastSync.startedAt,
+                    completedAt: m.lastSync.completedAt,
+                    bytesTransferred: m.lastSync.bytesTransferred,
+                    summary: [friendlySyncStatus(m.lastSync.status, m.lastSync.error), m.lastSync.status === "done" ? note : undefined]
+                      .filter(Boolean)
+                      .join(" "),
+                    errorKind: m.lastSync.errorKind,
+                  }
+                : undefined,
+            };
           })),
         };
         if (remotes.length === 0) {
@@ -401,15 +461,34 @@ export function createWorkspaceCloudSyncTool(context: WorkspaceCallerContext = {
         if (summaries.length === 0) {
           return ok({ results: [], message: "No cloud folders are attached to this workspace." });
         }
+        const mounts = await workspaceMountList(ws.id);
         return ok({
-          results: summaries.map((s) => ({
-            mountId: s.mountId,
-            status: s.status,
-            bytesTransferred: s.bytesTransferred,
-            summary:
-              s.status === "running"
-                ? "Already syncing — a sync of this folder was in progress."
-                : friendlySyncStatus(s.status, s.error),
+          results: await Promise.all(summaries.map(async (s) => {
+            const mount = mounts.find((m) => m.id === s.mountId);
+            const localFullPath = mount ? mountLocalFullPath(ws, mount.localSubPath) : undefined;
+            const note =
+              mount && localFullPath && s.status === "done"
+                ? emptySourceNote({
+                    direction: mount.direction,
+                    localFullPath,
+                    hasFiles: await localFolderHasFiles(localFullPath),
+                  })
+                : undefined;
+            return {
+              mountId: s.mountId,
+              status: s.status,
+              bytesTransferred: s.bytesTransferred,
+              workspacePath: localFullPath,
+              warning: note,
+              summary: [
+                s.status === "running"
+                  ? "Already syncing — a sync of this folder was in progress."
+                  : friendlySyncStatus(s.status, s.error),
+                note,
+              ]
+                .filter(Boolean)
+                .join(" "),
+            };
           })),
         });
       } catch (error) {

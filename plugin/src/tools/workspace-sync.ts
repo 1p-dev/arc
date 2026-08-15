@@ -1347,7 +1347,21 @@ export async function refreshSyncOperation(
 
     const commandFailure = rcloneCoreCommandFailure(status.output);
     const success = status.success !== false && !status.error && !commandFailure;
-    const bytes = findBytesTransferred(status.output);
+    let bytes = findBytesTransferred(status.output);
+    if (bytes === undefined) {
+      // A core/command run reports only {error, result}: the transfer counters
+      // live in the job's stats group, so without this every sync through a
+      // connection-backed remote records NULL bytes and the UI cannot tell a
+      // real transfer from one that moved nothing.
+      try {
+        const stats = await rcloneRc<{ bytes?: unknown }>("core/stats", {
+          group: `job/${operation.rcloneJobId}`,
+        });
+        bytes = findBytesTransferred(stats?.bytes);
+      } catch {
+        // The group expires once the job is reaped; leave the count unknown.
+      }
+    }
     let errorText: string | null = null;
     if (!success) {
       errorText = redactGoogleWorkspaceDriveSecrets(

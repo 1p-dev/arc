@@ -31,7 +31,11 @@ const MUST_ADMIT: Record<GoogleWorkspaceApiCapability, string[]> = {
     "/upload/drive/v3/files?uploadType=resumable",
     "/upload/drive/v3/files/1a2b3c?uploadType=media",
   ],
-  gmail: ["/gmail/v1/users/me/messages/send"],
+  gmail: [
+    "/gmail/v1/users/me/messages/send",
+    // Attachments over ~5MB go to the upload path, as with Drive.
+    "/upload/gmail/v1/users/me/messages/send?uploadType=resumable",
+  ],
   sheets: ["/v4/spreadsheets/1a2b3c/values/A1"],
   slides: ["/v1/presentations/1a2b3c"],
   tasks: ["/tasks/v1/lists/@default/tasks"],
@@ -45,7 +49,7 @@ const MUST_DENY: Partial<Record<GoogleWorkspaceApiCapability, string[]>> = {
     "/upload/drive/v2/files",
     "/driveactivity/v2/activity:query",
   ],
-  gmail: ["/gmail/v2/users/me/messages", "/oauth2/v4/token"],
+  gmail: ["/gmail/v2/users/me/messages", "/upload/gmail/v2/users/me/messages", "/oauth2/v4/token"],
   calendar: ["/calendar/v2/calendars"],
 };
 
@@ -72,6 +76,17 @@ describe("google workspace api targets", () => {
         `${capability} must deny ${requestPath}`,
       ).toBe(false);
     }
+  });
+
+  it.each([
+    ["drive", "/drive/v3/", "/upload/drive/v3/"],
+    ["gmail", "/gmail/v1/", "/upload/gmail/v1/"],
+  ] as const)("gives %s both an API and a media prefix", (capability, api, upload) => {
+    // Neither prefix covers the other, so dropping either silently disables
+    // that half of the capability.
+    expect(GOOGLE_WORKSPACE_API_TARGETS[capability].pathPrefixes).toEqual([api, upload]);
+    expect(`${upload}files`.startsWith(api)).toBe(false);
+    expect(`${api}files`.startsWith(upload)).toBe(false);
   });
 
   it("keeps Drive's metadata and media prefixes distinct", () => {

@@ -1,9 +1,9 @@
 /**
- * Drive carries two prefixes because Google serves media on a separate path:
- * metadata calls live under `/drive/v3/`, while every upload and media download
- * goes to `/upload/drive/v3/files`. The broker matches prefixes positionally,
- * so granting only `/drive/v3/` blocks all binary transfer through the
- * connection.
+ * Drive and Gmail each carry two prefixes because Google serves media on a
+ * separate path: the ordinary API lives under `/drive/v3/` and `/gmail/v1/`,
+ * while uploads and media downloads go to `/upload/...`. The broker matches
+ * prefixes positionally, so granting only the ordinary prefix blocks every
+ * binary transfer through the connection.
  */
 export const GOOGLE_WORKSPACE_API_TARGETS = {
   calendar: { label: "Google Calendar", host: "www.googleapis.com", pathPrefixes: ["/calendar/v3/"] },
@@ -13,7 +13,13 @@ export const GOOGLE_WORKSPACE_API_TARGETS = {
     host: "www.googleapis.com",
     pathPrefixes: ["/drive/v3/", "/upload/drive/v3/"],
   },
-  gmail: { label: "Gmail", host: "gmail.googleapis.com", pathPrefixes: ["/gmail/v1/"] },
+  gmail: {
+    label: "Gmail",
+    host: "gmail.googleapis.com",
+    // Same split as Drive: a message with an attachment over about 5MB is sent
+    // to /upload/gmail/v1/..., which /gmail/v1/ does not cover.
+    pathPrefixes: ["/gmail/v1/", "/upload/gmail/v1/"],
+  },
   sheets: { label: "Google Sheets", host: "sheets.googleapis.com", pathPrefixes: ["/v4/"] },
   slides: { label: "Google Slides", host: "slides.googleapis.com", pathPrefixes: ["/v1/"] },
   tasks: { label: "Google Tasks", host: "tasks.googleapis.com", pathPrefixes: ["/tasks/v1/"] },

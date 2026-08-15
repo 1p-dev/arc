@@ -131,6 +131,47 @@ describe("workspace sync completion", () => {
     expect(operation?.bytesTransferred).toBe(2_048);
   });
 
+  it("takes the byte count from the job's stats group when the output carries none", async () => {
+    // A core/command run reports only {error, result}: without the stats
+    // fallback every connection-backed sync records NULL bytes, so the UI
+    // cannot tell a real transfer from one that moved nothing.
+    const id = insertRunningOperation(42_600);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/core/stats")) {
+        return new Response(JSON.stringify({ bytes: 4_096, transfers: 2 }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ finished: true, success: true, error: "", output: { error: false, result: "" } }),
+        { status: 200 },
+      );
+    });
+
+    const operation = await refreshSyncOperation({ operationId: id });
+
+    expect(operation?.status).toBe("done");
+    expect(operation?.bytesTransferred).toBe(4_096);
+  });
+
+  it("still completes when the stats group has already expired", async () => {
+    const id = insertRunningOperation(42_601);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/core/stats")) {
+        return new Response(JSON.stringify({ error: "group not found" }), { status: 500 });
+      }
+      return new Response(
+        JSON.stringify({ finished: true, success: true, error: "", output: { error: false, result: "" } }),
+        { status: 200 },
+      );
+    });
+
+    const operation = await refreshSyncOperation({ operationId: id });
+
+    expect(operation?.status).toBe("done");
+    expect(operation?.bytesTransferred ?? null).toBeNull();
+  });
+
   it("closes an operation whose rclone job was evicted before it was read", async () => {
     const id = insertRunningOperation(42_500);
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
