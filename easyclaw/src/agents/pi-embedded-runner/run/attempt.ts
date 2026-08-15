@@ -234,6 +234,7 @@ import {
 } from "./compaction-timeout.js";
 import {
   continueFailedTurn,
+  fallbackContinuationEntryMissing,
   prepareFallbackTransitionContext,
   stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
@@ -3815,6 +3816,7 @@ export async function runEmbeddedAttempt(
                 activeSession.agent.state.messages = retryMessages;
               }
             }
+            const suppressModelContext = isEngramAgentId(sessionAgentId);
             fallbackSystemEntry = prepareFallbackTransitionContext({
               session: activeSession,
               sessionManager,
@@ -3822,9 +3824,15 @@ export async function runEmbeddedAttempt(
               fallbackTransition: params.fallbackTransition,
               runId: params.runId,
               resumeFailedTurn: true,
-              suppressModelContext: isEngramAgentId(sessionAgentId),
+              suppressModelContext,
             });
-            if (params.fallbackTransition && !fallbackSystemEntry?.idempotencyKey) {
+            if (
+              fallbackContinuationEntryMissing({
+                fallbackTransition: params.fallbackTransition,
+                suppressModelContext,
+                entry: fallbackSystemEntry,
+              })
+            ) {
               throw new Error("Fallback continuation is missing its typed system entry");
             }
             await abortable(continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey));

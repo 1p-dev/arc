@@ -330,6 +330,32 @@ export function prepareFallbackTransitionContext(params: {
   return params.fallbackTransition ? stagedFallbackEntries.at(-1) : undefined;
 }
 
+/**
+ * Should the fallback continuation refuse to proceed because its typed system
+ * entry is missing? The guard exists because a lost entry once replaced user
+ * prompts with generic placeholders (the 2026-03 context-loss incident), so a
+ * continuation with a transition but no persisted entry must fail loudly.
+ *
+ * Suppression is the one legitimate no-entry state: Engram runs deliberately
+ * keep model-change context out of their transcripts, so for them "no entry"
+ * is the intended outcome, not a lost continuation -- and continueFailedTurn
+ * accepts an undefined key for exactly that case. Before this exemption every
+ * Engram fallback threw here structurally, which turned any transient primary
+ * failure into "All models failed", a 24-hour safety cooldown and an
+ * unconsolidated Memory Space (reported 2026-08-15; introduced 2026-07-21 in
+ * 6fede8bb5, a week after the guard itself).
+ */
+export function fallbackContinuationEntryMissing(params: {
+  fallbackTransition: ModelFallbackTransition | undefined;
+  suppressModelContext: boolean;
+  entry: Pick<SystemEntryAgentMessage, "idempotencyKey"> | undefined;
+}): boolean {
+  if (!params.fallbackTransition || params.suppressModelContext) {
+    return false;
+  }
+  return !params.entry?.idempotencyKey;
+}
+
 /** Continue an already-persisted turn without appending another user prompt. */
 export async function continueFailedTurn(
   session: AgentSession,

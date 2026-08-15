@@ -7,6 +7,7 @@ import { prepareSystemMessagesForModel } from "../../system-message-context.js";
 import {
   appendFallbackTransitionSystemEntry,
   continueFailedTurn,
+  fallbackContinuationEntryMissing,
   prepareFallbackTransitionContext,
   stageFallbackTransitionSystemEntriesForPrompt,
   stripTrailingFailedAssistantMessages,
@@ -495,6 +496,117 @@ describe("fallback continuation", () => {
     await expect(continueFailedTurn(harness.session, entry.idempotencyKey!)).rejects.toThrow(
       "Fallback continuation requires its typed system entry and an actionable current turn",
     );
+    expect(harness.continueRun).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The guard exemption for suppressed (Engram) continuations. Suppression makes
+ * prepareFallbackTransitionContext return no entry BY DESIGN, and the guard in
+ * runEmbeddedAttempt used to read that as a lost continuation: every Engram
+ * fallback threw "Fallback continuation is missing its typed system entry",
+ * so one transient primary failure became "All models failed", a 24-hour
+ * safety cooldown, and an unconsolidated Memory Space (2026-08-15 report;
+ * reproduced live on the development gateway the same day).
+ */
+describe("fallbackContinuationEntryMissing", () => {
+  const entryWithKey = { idempotencyKey: "fallback:run:1" };
+
+  it("does NOT fire for a suppressed continuation with no entry (the Engram fix)", () => {
+    expect(
+      fallbackContinuationEntryMissing({
+        fallbackTransition: transition,
+        suppressModelContext: true,
+        entry: undefined,
+      }),
+    ).toBe(false);
+  });
+
+  it("still fires for an unsuppressed continuation that lost its entry", () => {
+    expect(
+      fallbackContinuationEntryMissing({
+        fallbackTransition: transition,
+        suppressModelContext: false,
+        entry: undefined,
+      }),
+    ).toBe(true);
+  });
+
+  it("still fires when the entry exists but carries no idempotency key", () => {
+    expect(
+      fallbackContinuationEntryMissing({
+        fallbackTransition: transition,
+        suppressModelContext: false,
+        entry: {} as never,
+      }),
+    ).toBe(true);
+  });
+
+  it("does not fire for an unsuppressed continuation with its entry", () => {
+    expect(
+      fallbackContinuationEntryMissing({
+        fallbackTransition: transition,
+        suppressModelContext: false,
+        entry: entryWithKey as never,
+      }),
+    ).toBe(false);
+  });
+
+  it("does not fire when there is no fallback transition at all", () => {
+    for (const suppressModelContext of [true, false]) {
+      expect(
+        fallbackContinuationEntryMissing({
+          fallbackTransition: undefined,
+          suppressModelContext,
+          entry: undefined,
+        }),
+      ).toBe(false);
+    }
+  });
+
+  it("an Engram fallback continues end-to-end: no entry, no transition text, run continued", async () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    // The exact sequence runEmbeddedAttempt performs for a fallback retry on
+    // an Engram session: prepare (suppressed) -> guard -> continueFailedTurn.
+    const entry = prepareFallbackTransitionContext({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      fallbackTransition: transition,
+      runId: "engram-fallback-continue",
+      resumeFailedTurn: true,
+      suppressModelContext: true,
+    });
+    expect(entry).toBeUndefined();
+    expect(
+      fallbackContinuationEntryMissing({
+        fallbackTransition: transition,
+        suppressModelContext: true,
+        entry,
+      }),
+    ).toBe(false);
+
+    await continueFailedTurn(harness.session, entry?.idempotencyKey);
+
+    // The failed assistant is stripped, the run continues, and neither the
+    // agent context nor the transcript gains any model-change text.
+    expect(harness.getAgentMessages()).toEqual([userMessage]);
+    expect(harness.continueRun).toHaveBeenCalledTimes(1);
+    expect(harness.appendToTranscript).not.toHaveBeenCalled();
+    expect(JSON.stringify(harness.getAgentMessages())).not.toContain(transition.toModel);
+  });
+
+  it("a non-Engram fallback still refuses to continue without its typed entry", () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    // Simulate the lost-entry state the guard exists for (the 2026-03
+    // context-loss incident): unsuppressed, transition present, no entry.
+    const missing = fallbackContinuationEntryMissing({
+      fallbackTransition: transition,
+      suppressModelContext: false,
+      entry: undefined,
+    });
+    expect(missing).toBe(true);
     expect(harness.continueRun).not.toHaveBeenCalled();
   });
 });
