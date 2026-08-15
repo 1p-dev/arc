@@ -28,6 +28,17 @@ export interface SessionActivity {
   sessionKey: string;
   state: SessionActivityState;
   active: boolean;
+  /**
+   * A compaction is running for this session RIGHT NOW.
+   *
+   * Carried alongside `state` rather than as a new state value, so every
+   * existing consumer of the state machine is untouched. It exists because the
+   * live `compaction` event stream only reaches clients that were CONNECTED
+   * when the compaction began: a page opened mid-compaction saw nothing until
+   * the end frame, which on a long thread is minutes of a chat that looks
+   * frozen. This lets a fresh page adopt the in-flight state from history.
+   */
+  compacting: boolean;
   awaitingUser: boolean;
   source: SessionActivitySource;
   activeRunId?: string;
@@ -38,8 +49,69 @@ export interface SessionActivity {
   updatedAt: number;
 }
 
+/**
+ * Sessions with a compaction in flight, mapped to when it started.
+ *
+ * In-memory ON PURPOSE. A compaction cannot outlive the process running it, so
+ * a restart clearing this is correct: the alternative -- inferring from a
+ * durable "running" status entry with no terminal pair -- reports a compaction
+ * that died with the process as though it were still going, forever.
+ *
+ * Reliability rests on two INDEPENDENT guarantees, because a stuck entry shows
+ * a permanent "compacting" indicator on a session that is idle:
+ *
+ *   1. The caller clears in a `finally`, so every exit -- success, refusal,
+ *      failure, abort, throw -- clears it.
+ *   2. Entries expire. Even if (1) were ever bypassed, an entry older than the
+ *      compaction safety timeout is treated as gone, because no compaction
+ *      outlives that timeout by definition.
+ *
+ * (1) alone would be a promise about every future code path; (2) makes the
+ * failure self-healing rather than permanent.
+ */
+const COMPACTING_ENTRY_MAX_AGE_MS = 900_000;
+const compactingSessions = new Map<string, number>();
+
+export function markSessionCompacting(
+  sessionKey: string | undefined,
+  compacting: boolean,
+  now = Date.now(),
+): void {
+  // Undefined is a real case: a compaction can run on a session the caller
+  // never named. It cannot be routed to a client either, so silently doing
+  // nothing is the honest behaviour, not a swallowed error.
+  const key = sessionKey?.trim();
+  if (!key) {
+    return;
+  }
+  if (compacting) {
+    compactingSessions.set(key, now);
+  } else {
+    compactingSessions.delete(key);
+  }
+}
+
+export function isSessionCompacting(sessionKey: string, now = Date.now()): boolean {
+  const key = sessionKey.trim();
+  const startedAt = compactingSessions.get(key);
+  if (startedAt === undefined) {
+    return false;
+  }
+  if (now - startedAt > COMPACTING_ENTRY_MAX_AGE_MS) {
+    compactingSessions.delete(key);
+    return false;
+  }
+  return true;
+}
+
+export function resetCompactingSessionsForTest(): void {
+  compactingSessions.clear();
+}
+
 export interface ResolveSessionActivityParams {
   sessionKey: string;
+  /** Overrides the in-flight registry. Tests pass it; production omits it. */
+  compacting?: boolean;
   activeRunId?: string | null;
   queuedRunPending?: boolean;
   /**
@@ -103,7 +175,9 @@ function contentObject(content: unknown): Record<string, unknown> | null {
   return text ? parseJsonObject(text) : null;
 }
 
-function promptFromWaitingToolResult(message: Record<string, unknown>): SessionActivityPrompt | null {
+function promptFromWaitingToolResult(
+  message: Record<string, unknown>,
+): SessionActivityPrompt | null {
   if (message.role !== "toolResult") {
     return null;
   }
@@ -134,7 +208,9 @@ function promptFromWaitingToolResult(message: Record<string, unknown>): SessionA
   };
 }
 
-export function deriveWaitingUserPrompt(messages: readonly unknown[] = []): SessionActivityPrompt | null {
+export function deriveWaitingUserPrompt(
+  messages: readonly unknown[] = [],
+): SessionActivityPrompt | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = asRecord(messages[i]);
     if (!message) {
@@ -157,7 +233,9 @@ export function deriveWaitingUserPrompt(messages: readonly unknown[] = []): Sess
   return null;
 }
 
-function baseActivity(params: ResolveSessionActivityParams): Pick<SessionActivity, "sessionKey" | "status" | "updatedAt"> {
+function baseActivity(
+  params: ResolveSessionActivityParams,
+): Pick<SessionActivity, "sessionKey" | "status" | "updatedAt"> {
   return {
     sessionKey: params.sessionKey,
     status: params.status ?? null,
@@ -166,6 +244,7 @@ function baseActivity(params: ResolveSessionActivityParams): Pick<SessionActivit
 }
 
 export function resolveSessionActivity(params: ResolveSessionActivityParams): SessionActivity {
+  const compacting = params.compacting ?? isSessionCompacting(params.sessionKey);
   const activeRunId = asString(params.activeRunId);
   const queuedRunPending = params.queuedRunPending === true;
   const autoContinuationPending = params.autoContinuationPending ?? null;
@@ -176,6 +255,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "running",
       active: true,
+      compacting,
       awaitingUser: false,
       source: "active_run",
       activeRunId,
@@ -188,6 +268,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "queued",
       active: true,
+      compacting,
       awaitingUser: false,
       source: "queue",
       queuedRunPending: true,
@@ -207,6 +288,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "queued",
       active: true,
+      compacting,
       awaitingUser: false,
       source: "queue",
       queuedRunPending: true,
@@ -219,6 +301,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "tool_continuation",
       active: true,
+      compacting,
       awaitingUser: false,
       source: "auto_continuation",
       autoContinuationPending,
@@ -231,6 +314,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "waiting_for_user",
       active: false,
+      compacting,
       awaitingUser: true,
       source: "user_prompt",
       prompt,
@@ -243,6 +327,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "failed",
       active: false,
+      compacting,
       awaitingUser: false,
       source: "session_status",
     };
@@ -252,6 +337,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       ...base,
       state: "stopped",
       active: false,
+      compacting,
       awaitingUser: false,
       source: "session_status",
     };
@@ -261,6 +347,7 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
     ...base,
     state: "idle",
     active: false,
+    compacting,
     awaitingUser: false,
     source: "idle",
   };

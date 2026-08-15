@@ -2519,6 +2519,74 @@ describe("useChatSync", () => {
     expect(JSON.stringify(result.current.messages)).toContain("replacement reply survives");
   });
 
+  it("adopts an in-flight compaction from session activity on a fresh load", async () => {
+    // A page opened MID-compaction never saw the start frame, so the server's
+    // in-flight flag is its only source. Without this a freshly loaded tab
+    // showed a frozen-looking chat until the compaction ended.
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:compaction-adopt";
+    gateway.historyPayload = {
+      messages: [],
+      status: null,
+      activeRunId: null,
+      sessionActivity: {
+        sessionKey,
+        state: "idle",
+        active: false,
+        compacting: true,
+        awaitingUser: false,
+        source: "idle",
+        updatedAt: Date.now(),
+      },
+    };
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+
+    await waitFor(() => expect(result.current.isCompacting).toBe(true));
+  });
+
+  it("does not clear a live compaction when a stale activity snapshot says otherwise", async () => {
+    // Adoption is SET-ONLY. An activity snapshot can predate a start frame the
+    // client already processed; clearing on that stale false would blank the
+    // indicator for the rest of the compaction.
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:compaction-stale";
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-compaction",
+        stream: "compaction",
+        data: { phase: "start" },
+      });
+    });
+    await waitFor(() => expect(result.current.isCompacting).toBe(true));
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "update",
+        sessionActivity: {
+          sessionKey,
+          state: "running",
+          active: true,
+          compacting: false,
+          awaitingUser: false,
+          source: "active_run",
+          updatedAt: Date.now() - 60_000,
+        },
+      });
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(result.current.isCompacting).toBe(true);
+  });
+
   it("reports a compaction as live activity even with no tracked run", async () => {
     // Compaction can start without this client tracking a run (a manual
     // /compact, or another tab's run). The untracked-run guard drops every

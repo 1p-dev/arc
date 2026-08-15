@@ -577,6 +577,11 @@ type SessionActivityState =
   | "idle";
 
 interface SessionActivityInfo {
+  /** A compaction is running server-side right now (see gateway
+   *  session-activity). Lets a page opened MID-compaction adopt the state:
+   *  the live `compaction` stream only reaches clients that were already
+   *  connected when it began. */
+  compacting: boolean;
   state: SessionActivityState;
   active: boolean;
   awaitingUser: boolean;
@@ -698,6 +703,7 @@ function normalizeSessionActivity(raw: unknown): SessionActivityInfo | null {
   return {
     state,
     active,
+    compacting: data.compacting === true,
     awaitingUser: data.awaitingUser === true || state === "waiting_for_user",
     source: typeof data.source === "string" ? data.source : undefined,
     activeRunId: typeof data.activeRunId === "string" ? data.activeRunId : undefined,
@@ -3424,6 +3430,18 @@ export function useChatSync(
       // Don't re-adopt a "running" status if we just cleared isRunning
       // from a lifecycle:end event -- the server may not have cleaned up
       // its abort controller yet (race condition).
+      // A page opened MID-compaction never received the start frame, so the
+      // server's in-flight flag is the only way it can know. Adopting here is
+      // what stops a freshly loaded tab showing a frozen-looking chat until
+      // the compaction ends.
+      // SET-ONLY, never clear. An activity snapshot can be older than a start
+      // frame this client already processed, and clearing on that stale false
+      // would blank the indicator for the rest of the compaction -- exactly
+      // the bug being fixed. Clearing is already guaranteed twice locally: the
+      // end frame, and setIsRunning(false).
+      if (activity?.compacting === true) {
+        setIsCompacting(true);
+      }
       const recentlyClearedRun = Date.now() - lastRunClearedAtRef.current < 5000;
       const serverRunning = activity ? activity.active : result.status === "running";
       const serverQueuedRunning = activity?.state === "queued" || result.queuedRunPending === true;
@@ -5022,6 +5040,10 @@ export function useChatSync(
         }
       }
 
+      // Set-only, for the same reason as the history path above.
+      if (activity?.compacting === true) {
+        setIsCompacting(true);
+      }
       if (activity?.state === "queued" && activity.active && !isRunningRef.current) {
         activeRunIdRef.current = null;
         queuedSendGraceUntilRef.current = 0;

@@ -817,6 +817,34 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(createTestHarnessContextWrapperMock).toHaveBeenCalledOnce();
   });
 
+  it("clears the in-flight compaction mark even when compaction throws", async () => {
+    // The registry's whole risk is a mark that never clears: it would pin a
+    // "compacting" indicator on an idle session. The clear lives in a finally
+    // precisely so success, refusal, failure and THROW all clear it.
+    const { isSessionCompacting, resetCompactingSessionsForTest } =
+      await import("../../gateway/session-activity.js");
+    resetCompactingSessionsForTest();
+    const sessionKey = "agent:main:aa:throwing-compaction";
+    sanitizeSessionHistoryMock.mockImplementation(async () => {
+      throw new Error("sanitise exploded mid-compaction");
+    });
+
+    const result = await compactEmbeddedPiSessionDirect({
+      sessionId: "session-throw",
+      runId: "session-throw",
+      diagId: "manual-throw",
+      sessionKey,
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      trigger: "manual",
+      force: true,
+      tokenBudget: 32_000,
+    });
+
+    expect(result.compacted).toBe(false);
+    expect(isSessionCompacting(sessionKey)).toBe(false);
+  });
+
   it("binds the canonical session key so the live activity can be routed", async () => {
     // The emission alone is not enough: clients filter agent events by EXACT
     // session key. On the manual path runId is the session id, which no chat

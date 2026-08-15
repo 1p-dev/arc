@@ -78,6 +78,7 @@ import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
  */
 const COMPACTOR_FIXED_INPUT_ALLOWANCE_TOKENS = 1_500; // secret-scan-ok -- token allowance
 import { registerAgentRunContext } from "../../infra/agent-events.js";
+import { markSessionCompacting } from "../../gateway/session-activity.js";
 import {
   hasMeaningfulConversationContent,
   isRealConversationMessage,
@@ -1435,6 +1436,10 @@ export async function compactEmbeddedPiSessionDirect(
         // paired start/end events that nothing could route. Verified on the
         // wire 2026-08-15 -- emitted=2, routableToSession=0.
         registerAgentRunContext(runId, { sessionKey: params.sessionKey });
+        // In-flight registry for clients that were NOT connected when this
+        // began -- a page opened mid-compaction has no start frame to adopt.
+        // Cleared unconditionally in the finally below, never only here.
+        markSessionCompacting(params.sessionKey, state === "running");
         emitCompactionActivity(
           state === "running"
             ? { runId, phase: "start" }
@@ -1887,6 +1892,11 @@ export async function compactEmbeddedPiSessionDirect(
         }
         throw error;
       } finally {
+        // Every exit clears it: success, refusal, failure, abort or throw. The
+        // registry also expires entries, so even a path that somehow skipped
+        // this self-heals rather than pinning a "compacting" indicator on an
+        // idle session.
+        markSessionCompacting(params.sessionKey, false);
         await flushPendingToolResultsAfterIdle({
           agent: session?.agent,
           sessionManager,
