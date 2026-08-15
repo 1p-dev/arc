@@ -72,6 +72,23 @@ afterAll(() => {
   vi.resetModules();
 });
 
+/**
+ * Worker threads share the parent's process title and ignore writes to it, so
+ * the threads pool cannot observe the rename the preaction hook performs.
+ * Forks can. Probe once rather than keying off the pool name.
+ */
+const PROCESS_TITLE_WRITABLE = (() => {
+  const before = process.title;
+  try {
+    process.title = `${before}-writable-probe`;
+    return process.title !== before;
+  } catch {
+    return false;
+  } finally {
+    process.title = before;
+  }
+})();
+
 beforeEach(() => {
   vi.clearAllMocks();
   originalProcessArgv = [...process.argv];
@@ -187,7 +204,13 @@ describe("registerPreActionHooks", () => {
       commandPath: ["status"],
     });
     expect(ensurePluginRegistryLoadedMock).toHaveBeenCalledWith({ scope: "channels" });
-    expect(process.title).toBe("openclaw-status");
+    // process.title is only writable in a real process. Under vitest's threads
+    // pool the assignment inside a worker is silently ignored (verified: the
+    // value stays "node"), so assert the rename only where the runtime honours
+    // it rather than inventing a lane-dependent failure.
+    if (PROCESS_TITLE_WRITABLE) {
+      expect(process.title).toBe("openclaw-status");
+    }
 
     vi.clearAllMocks();
     await runPreAction({

@@ -1,3 +1,12 @@
+// The auth single-store decision is memoised per process, so in a shared
+// (non-isolated) fork whichever file resolves an auth path first decides for
+// every later file. With it enabled, resolveAuthStorePath(<temp agentDir>)
+// returns the canonical HOME store instead of this test's empty temp dir, and
+// a sibling's credential makes the "no credential present" cases register
+// providers they should not. Pin the opt-out before the first path
+// resolution -- module scope, above the imports.
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
