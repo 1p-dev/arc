@@ -110,6 +110,21 @@ describe("session input target creation", () => {
     expect(SessionStore.get(ghostStorePath, ghostKey)).toBeUndefined();
   });
 
+  it("refuses an engram session before touching any store state", async () => {
+    // Gateway-restart recovery (active-runs.ts) relies on this exact refusal
+    // to settle markers for coordinator-owned sessions instead of retrying
+    // them on every boot. Changing the error string breaks that backstop.
+    const engramKey = "agent:engram:sleep:general-mem:53ba1532";
+
+    await expect(ensureSessionInputTarget({ sessionKey: engramKey })).rejects.toThrow(
+      "engram_coordinator_admission_required",
+    );
+
+    const engramStorePath = path.join(stateDir, "agents", "engram", "sessions", "sessions.json");
+    expect(SessionStore.get(engramStorePath, engramKey)).toBeUndefined();
+    expect(transcriptFiles()).toEqual([]);
+  });
+
   it("does not resurrect a tombstoned catalogue row", async () => {
     recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
     updateChat(SESSION_KEY, {

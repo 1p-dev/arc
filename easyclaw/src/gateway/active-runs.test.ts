@@ -357,6 +357,20 @@ describe("gateway restart notices", () => {
     expect(readStoredRuns()).toEqual([]);
   });
 
+  it("keeps a live engram marker owned by the current gateway process", async () => {
+    markRunActive({
+      sessionKey: "agent:engram:sleep:general-mem:53ba1532",
+      runId: "live-sleep",
+    });
+    const deliver = vi.fn(() => ({ deliveryId: "live", status: "queued" as const }));
+
+    const summary = await recoverWith(deliver);
+
+    expect(summary.found).toBe(0);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(readStoredRuns()).toHaveLength(1);
+  });
+
   it("settles a marker whose delivery is refused by the engram admission guard", async () => {
     seedInterruptedRun("agent:main:oddly-shaped-engram-target");
 
