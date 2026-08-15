@@ -641,17 +641,19 @@ export function createHooksRequestHandler(
     // trigger and consumer rows, so an alias request whose name we do not own must
     // fall through to it completely untouched -- resolve the name BEFORE the query
     // token, method and empty-path guards, or we would answer for the plugin.
-    const onAlias =
-      !onBasePath &&
-      (url.pathname === PUBLIC_HOOKS_PREFIX ||
-        url.pathname.startsWith(`${PUBLIC_HOOKS_PREFIX}/`));
-    if (!onBasePath && !onAlias) {
+    // Deliberately not `!onBasePath &&`: an operator who sets hooks.path to
+    // /webhooks makes both true, and the ownership check has to win there or the
+    // gateway would answer 401 for every plugin-owned endpoint on the prefix.
+    const onPublicPrefix =
+      url.pathname === PUBLIC_HOOKS_PREFIX ||
+      url.pathname.startsWith(`${PUBLIC_HOOKS_PREFIX}/`);
+    if (!onBasePath && !onPublicPrefix) {
       return false;
     }
 
     const matchedPrefix = onBasePath ? basePath : PUBLIC_HOOKS_PREFIX;
     const subPath = url.pathname.slice(matchedPrefix.length).replace(/^\/+/, "");
-    if (onAlias && !isGatewayOwnedHookName(subPath, hooksConfig)) {
+    if (onPublicPrefix && !isGatewayOwnedHookName(subPath, hooksConfig)) {
       return false;
     }
 

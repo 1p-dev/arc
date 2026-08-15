@@ -619,4 +619,76 @@ describe("gateway server hooks", () => {
       expect(get.status).not.toBe(405);
     });
   });
+
+  // Operator-declared mappings are reachable on the public prefix too, not just the
+  // built-ins. This is the surface most tenants actually use (ThriveCart, CI, forms).
+  test("serves operator hook mappings on the public /webhooks prefix", async () => {
+    testState.hooksConfig = {
+      enabled: true,
+      token: HOOK_TOKEN,
+      mappings: [
+        {
+          match: { path: "mapped" },
+          action: "agent",
+          agentId: "main",
+          messageTemplate: "Mapped: {{payload.subject}}",
+        },
+      ],
+    };
+    setMainAndHooksAgents();
+    await withGatewayServer(async ({ port }) => {
+      mockIsolatedRunOkOnce();
+      const res = await postHook(port, "/webhooks/mapped", { subject: "hello" });
+      expect(res.status).toBe(200);
+      await waitForSystemEvent();
+      drainSystemEvents(resolveMainKey());
+
+      // ...and the mapping is still gated by the shared bearer on the alias.
+      const noAuth = await postHook(port, "/webhooks/mapped", { subject: "x" }, { token: null });
+      expect(noAuth.status).toBe(401);
+    });
+  });
+
+  // Guard-ordering canary. The ownership check has to run BEFORE the query-token,
+  // method and empty-subpath guards. If it ever moves after them, bare /webhooks and
+  // unknown names start returning gateway errors instead of reaching the plugin,
+  // which is precisely the breakage this whole change set was fixing.
+  test("applies the gateway's own guards only to names it owns on /webhooks", async () => {
+    testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
+    setMainAndHooksAgents();
+    await withGatewayServer(async ({ port }) => {
+      // Bare prefix belongs to the plugin, so the method guard must not claim it.
+      // (Asserting on the POST status cannot discriminate here: an unhandled path
+      // and the gateway's own empty-subpath branch both answer a bare 404.)
+      const bareGet = await fetch(`http://127.0.0.1:${port}/webhooks`, { method: "GET" });
+      expect(bareGet.status).not.toBe(405);
+
+      // A GET for a name we DO own still gets the gateway's method guard.
+      const ownedGet = await fetch(`http://127.0.0.1:${port}/webhooks/wake`, { method: "GET" });
+      expect(ownedGet.status).toBe(405);
+
+      // Query-token rejection applies to owned names, not to the plugin's.
+      const ownedQuery = await postHook(port, "/webhooks/wake?token=nope", { text: "x" });
+      expect(ownedQuery.status).toBe(400);
+      const unownedQuery = await postHook(port, "/webhooks/plugin-name?token=nope", {});
+      expect(unownedQuery.status).not.toBe(400);
+    });
+  });
+
+  // An operator setting hooks.path to /webhooks makes basePath and the public prefix
+  // the same string. The ownership check must still win, or the gateway swallows the
+  // whole prefix and answers 401 for every plugin-owned endpoint on it.
+  test("still defers to the plugin when hooks.path is itself /webhooks", async () => {
+    testState.hooksConfig = { enabled: true, token: HOOK_TOKEN, path: "/webhooks" };
+    setMainAndHooksAgents();
+    await withGatewayServer(async ({ port }) => {
+      const owned = await postHook(port, "/webhooks/wake", { text: "Ping" });
+      expect(owned.status).toBe(200);
+      await waitForSystemEvent();
+      drainSystemEvents(resolveMainKey());
+
+      const unowned = await postHook(port, "/webhooks/plugin-name", {}, { token: null });
+      expect(unowned.status).not.toBe(401);
+    });
+  });
 });
