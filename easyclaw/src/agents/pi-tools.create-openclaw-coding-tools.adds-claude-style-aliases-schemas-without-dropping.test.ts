@@ -290,8 +290,28 @@ describe("createOpenClawCodingTools", () => {
     expect(parentId?.anyOf).toBeUndefined();
     expect(count?.oneOf).toBeUndefined();
   });
-  it("avoids anyOf/oneOf/allOf in tool schemas", () => {
-    expect(findUnionKeywordOffenders(defaultTools)).toEqual([]);
+  it("keeps tool schema roots union-free", () => {
+    // The hazard is a TOP-LEVEL union: OpenAI rejects a function tool whose
+    // root is not type:"object" (TypeBox root unions compile to a bare anyOf
+    // with no type), and Gemini rejects `type` alongside `anyOf`.
+    //
+    // NESTED unions are supported: several tools use them deliberately for
+    // discriminated or enum-like parameters (exec's connectionRef,
+    // vaultImport.kind and memoryClass; sessions_list's updatedAfter and
+    // updatedBefore; sessions_history's format; agent_chat's action;
+    // teammate's cursor.direction). normalizeToolParameters cleans those per
+    // provider, and "keeps raw core tool schemas union-free" still pins the
+    // core surface.
+    for (const tool of defaultTools) {
+      const schema = tool.parameters as Record<string, unknown> | undefined;
+      expect({ name: tool.name, anyOf: schema?.anyOf }).toEqual({
+        name: tool.name,
+        anyOf: undefined,
+      });
+      expect(schema?.oneOf).toBeUndefined();
+      expect(schema?.allOf).toBeUndefined();
+      expect(schema?.type).toBe("object");
+    }
   });
   it("keeps raw core tool schemas union-free", () => {
     const tools = createOpenClawTools();
@@ -393,17 +413,21 @@ describe("createOpenClawCodingTools", () => {
         },
       },
     });
-    expect(tools.map((tool) => tool.name)).toEqual(["read"]);
+    // teammate is the A2A reply floor: a subagent-scoped allow list is not the
+    // exclusive agent-level `allow` that suppresses it (see
+    // pi-tools-runtime-floor.test.ts for the full contract).
+    expect(tools.map((tool) => tool.name)).toEqual(["read", "teammate"]);
   });
 
   it("applies tool profiles before allow/deny policies", () => {
     const tools = createOpenClawCodingTools({
       config: { tools: { profile: "messaging" } },
     });
+    // Core OpenClaw tools carry the oc_ prefix unless they are on KEEP_NAMES.
     const names = new Set(tools.map((tool) => tool.name));
-    expect(names.has("message")).toBe(true);
-    expect(names.has("sessions_send")).toBe(true);
-    expect(names.has("sessions_spawn")).toBe(false);
+    expect(names.has("oc_message")).toBe(true);
+    expect(names.has("oc_sessions_send")).toBe(true);
+    expect(names.has("oc_sessions_spawn")).toBe(false);
     expect(names.has("exec")).toBe(false);
     expect(names.has("browser")).toBe(false);
   });
@@ -439,7 +463,7 @@ describe("createOpenClawCodingTools", () => {
       },
     });
     const names = new Set(tools.map((tool) => tool.name));
-    expect(names.has("message")).toBe(true);
+    expect(names.has("oc_message")).toBe(true);
     expect(names.has("exec")).toBe(false);
     expect(names.has("read")).toBe(false);
   });

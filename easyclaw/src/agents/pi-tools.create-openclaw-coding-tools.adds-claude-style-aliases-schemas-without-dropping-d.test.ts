@@ -8,8 +8,12 @@ import { createHostSandboxFsBridge } from "./test-helpers/host-sandbox-fs-bridge
 import { createPiToolsSandboxContext } from "./test-helpers/pi-tools-sandbox-context.js";
 
 const defaultTools = createOpenClawCodingTools();
+// An 8x8 PNG, not a 1x1: the image pipeline resizes through photon (WASM),
+// whose decoder traps on a degenerate 1x1 image. That trap is caught and the
+// image is dropped with "[Image omitted: could not be resized ...]", so a 1x1
+// fixture cannot exercise the image path at all.
 const tinyPngBuffer = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO2f7z8AAAAASUVORK5CYII=",
+  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAA/ElEQVR4Ae3AA6AkWZbG8f937o3IzKdyS2Oubdu2bdu2bdu2bWmMnpZKr54yMyLu+Xa3anqmhztr1a8CLrNNymyTMtukzDYps03KbJMy26Re98rvTJltUmablNkmZbZJmW1SZpuU2Sb1uld+Z8pskzLbpMw2KbNNymyTMtukzDap173yO1Nmm5TZJmW2SZltUmablNkmZbZJve6V35ky26TMNimzTcpskzLbpMw2KbNN6nWv/M6U2SZltkmZbVJmm5RX3qTMNimzTfTVb33cZbZJmW1SZpuU2SZltkmZbVJmm9TrXvmdKbNNymyTMtukzDYps03KbJMy2+QfAR6TC8UJ+qf6AAAAAElFTkSuQmCC",
   "base64",
 );
 
