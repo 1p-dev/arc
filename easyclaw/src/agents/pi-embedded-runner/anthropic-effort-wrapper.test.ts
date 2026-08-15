@@ -79,9 +79,12 @@ describe("anthropic effort wrapper", () => {
     expect(payload.output_config).toEqual({ effort: "low" });
   });
 
-  it("off omits thinking on the 4.x line and keeps sampling params", () => {
+  // Opus 4.8 is the curated model whose provider default is thinking-OFF
+  // (native "off"): off means omit the param, no explicit opt-out, sampling
+  // params untouched. (The 4.6 rows left the catalogue in 269404a3e.)
+  it("off omits thinking where the provider default is off and keeps sampling params", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-4-6",
+      modelId: "claude-opus-4-8",
       thinkingLevel: "off",
       payload: { thinking: { type: "enabled", budget_tokens: 2048 }, temperature: 0.5 },
     });
@@ -109,14 +112,18 @@ describe("anthropic effort wrapper", () => {
     expect(payload.output_config).toEqual({ effort: "low" });
   });
 
-  it("clamps xhigh to max-less models (4.6 has max, not xhigh)", () => {
+  // Defensive re-clamp: a level the spec does not offer resolves to the
+  // nearest offered tier. The original case (xhigh on the max-topped 4.6
+  // line) left the catalogue in 269404a3e; Opus 5 offers no "minimal", so
+  // requesting it clamps to "low".
+  it("clamps a level the model does not offer to the nearest tier (Opus 5 has low, not minimal)", () => {
     const payload = patchPayload({
-      modelId: "claude-sonnet-4-6",
-      thinkingLevel: "xhigh",
+      modelId: "claude-opus-5",
+      thinkingLevel: "minimal",
       payload: legacyBudgetPayload(),
     });
     expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
-    expect(payload.output_config).toEqual({ effort: "max" });
+    expect(payload.output_config).toEqual({ effort: "low" });
   });
 
   it("resolves dated snapshot ids to their catalogue row", () => {

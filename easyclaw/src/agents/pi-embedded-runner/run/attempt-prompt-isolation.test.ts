@@ -9,19 +9,22 @@ import {
   shouldLoadAttemptPromptImages,
 } from "./attempt-prompt-isolation.js";
 
+// pi 0.82 moved the reply-time seam: dequeueSteeringMessages/
+// dequeueFollowUpMessages became PendingMessageQueue objects on stable
+// instance fields; installAgentReplyTimeContext wraps queue.drain (3ff5295d0).
 function createReplyTimeAgent() {
-  const dequeueSteeringMessages = vi.fn(() => []);
-  const dequeueFollowUpMessages = vi.fn(() => []);
+  const steeringDrain = vi.fn(() => []);
+  const followUpDrain = vi.fn(() => []);
   const subscribe = vi.fn((_listener: (event: unknown) => void) => vi.fn());
   return {
     agent: {
       state: { messages: [] },
       subscribe,
-      dequeueSteeringMessages,
-      dequeueFollowUpMessages,
+      steeringQueue: { drain: steeringDrain },
+      followUpQueue: { drain: followUpDrain },
     },
-    dequeueSteeringMessages,
-    dequeueFollowUpMessages,
+    steeringDrain,
+    followUpDrain,
     subscribe,
   };
 }
@@ -62,10 +65,10 @@ describe("Engram attempt prompt isolation", () => {
     expect(
       installAttemptReplyTimeContext({ agentId: "engram", agent: replyTime.agent as never }),
     ).toBeUndefined();
-    expect(replyTime.agent.dequeueSteeringMessages).toBe(replyTime.dequeueSteeringMessages);
-    expect(replyTime.agent.dequeueFollowUpMessages).toBe(replyTime.dequeueFollowUpMessages);
+    expect(replyTime.agent.steeringQueue.drain).toBe(replyTime.steeringDrain);
+    expect(replyTime.agent.followUpQueue.drain).toBe(replyTime.followUpDrain);
     expect(replyTime.subscribe).not.toHaveBeenCalled();
-    expect(replyTime.agent.dequeueSteeringMessages()).toEqual([]);
+    expect(replyTime.agent.steeringQueue.drain()).toEqual([]);
 
     const sendCustomMessage = vi.fn(async () => {});
     await expect(
@@ -148,14 +151,16 @@ describe("Engram attempt prompt isolation", () => {
       agent: replyTime.agent as never,
     });
     expect(remove).toBeTypeOf("function");
-    expect(replyTime.agent.dequeueSteeringMessages).not.toBe(replyTime.dequeueSteeringMessages);
-    expect(replyTime.agent.dequeueFollowUpMessages).not.toBe(replyTime.dequeueFollowUpMessages);
+    expect(replyTime.agent.steeringQueue.drain).not.toBe(replyTime.steeringDrain);
+    expect(replyTime.agent.followUpQueue.drain).not.toBe(replyTime.followUpDrain);
     expect(replyTime.subscribe).toHaveBeenCalledOnce();
     replyTime.subscribe.mock.calls[0]?.[0]({ type: "agent_start" });
-    expect(replyTime.agent.dequeueSteeringMessages()).toEqual([
+    expect(replyTime.agent.steeringQueue.drain()).toEqual([
       expect.objectContaining({ customType: "openclaw.reply_time_context", display: false }),
     ]);
     remove?.();
+    expect(replyTime.agent.steeringQueue.drain).toBe(replyTime.steeringDrain);
+    expect(replyTime.agent.followUpQueue.drain).toBe(replyTime.followUpDrain);
 
     const sendCustomMessage = vi.fn(async () => {});
     await expect(

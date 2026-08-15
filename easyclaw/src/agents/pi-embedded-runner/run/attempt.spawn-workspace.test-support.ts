@@ -368,8 +368,27 @@ vi.mock("../thinking.js", () => ({
   dropThinkingBlocks: <T>(messages: T) => messages,
 }));
 
+// Mirror the real contract: since the transparent-autoload change the
+// allowlist is always a Set (buildLoadableToolNameSet dereferences it).
 vi.mock("../tool-name-allowlist.js", () => ({
-  collectAllowedToolNames: () => undefined,
+  collectAllowedToolNames: (params: {
+    tools: Array<{ name?: string }>;
+    clientTools?: Array<{ function?: { name?: string } }>;
+  }) => {
+    const names = new Set<string>();
+    for (const tool of params.tools) {
+      if (typeof tool.name === "string" && tool.name.trim()) {
+        names.add(tool.name.trim());
+      }
+    }
+    for (const tool of params.clientTools ?? []) {
+      const name = tool.function?.name;
+      if (typeof name === "string" && name.trim()) {
+        names.add(name.trim());
+      }
+    }
+    return names;
+  },
 }));
 
 vi.mock("../tool-split.js", () => ({

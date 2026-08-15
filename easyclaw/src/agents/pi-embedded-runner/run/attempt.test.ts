@@ -224,7 +224,6 @@ describe("sessions_yield helpers", () => {
   });
 
   it("strips trailing yield interrupt artifacts from memory and transcript state", () => {
-    const replaceMessages = vi.fn();
     const rewriteFile = vi.fn();
     const activeSession = {
       messages: [
@@ -232,7 +231,9 @@ describe("sessions_yield helpers", () => {
         { role: "custom", customType: "openclaw.sessions_yield_interrupt" },
         { role: "assistant", stopReason: "aborted" },
       ],
-      agent: { replaceMessages },
+      // pi 0.82 removed agent.replaceMessages; the impl now assigns
+      // agent.state.messages directly (d80480fcf).
+      agent: { state: { messages: [] as unknown[] } },
       sessionManager: {
         fileEntries: [
           { type: "session", id: "session-root" },
@@ -260,7 +261,7 @@ describe("sessions_yield helpers", () => {
 
     stripSessionsYieldArtifacts(activeSession as never);
 
-    expect(replaceMessages).toHaveBeenCalledWith([
+    expect(activeSession.agent.state.messages).toEqual([
       { role: "user", content: [{ type: "text", text: "hi" }] },
     ]);
     expect(activeSession.sessionManager.fileEntries).toEqual([
@@ -1077,7 +1078,9 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
 
     expect(baseFn).toHaveBeenCalledTimes(1);
     const seenContext = baseFn.mock.calls[0]?.[1] as { messages: unknown[] };
-    expect(seenContext.messages).toBe(messages);
+    // finalizeSystemMessagesForModel now always maps the provider payload
+    // (0ea9baafb), so content equality, not array identity, is the contract.
+    expect(seenContext.messages).toStrictEqual(messages);
   });
 
   it("preserves sessions_spawn attachment payloads on replay", async () => {
@@ -1145,7 +1148,9 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
 
     expect(baseFn).toHaveBeenCalledTimes(1);
     const seenContext = baseFn.mock.calls[0]?.[1] as { messages: unknown[] };
-    expect(seenContext.messages).toBe(messages);
+    // finalizeSystemMessagesForModel now always maps the provider payload
+    // (0ea9baafb), so content equality, not array identity, is the contract.
+    expect(seenContext.messages).toStrictEqual(messages);
   });
 
   it("normalizes provider-prefixed replayed tool names before provider replay", async () => {
@@ -1320,7 +1325,9 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     const seenContext = baseFn.mock.calls[0]?.[1] as {
       messages: Array<{ role?: string }>;
     };
-    expect(seenContext.messages).toBe(messages);
+    // finalizeSystemMessagesForModel now always maps the provider payload
+    // (0ea9baafb), so content equality, not array identity, is the contract.
+    expect(seenContext.messages).toStrictEqual(messages);
   });
   it("keeps registry-unknown replayed tool names paired with their results", async () => {
     const messages = [
@@ -1348,7 +1355,9 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
 
     expect(baseFn).toHaveBeenCalledTimes(1);
     const seenContext = baseFn.mock.calls[0]?.[1] as { messages: unknown[] };
-    expect(seenContext.messages).toBe(messages);
+    // finalizeSystemMessagesForModel now always maps the provider payload
+    // (0ea9baafb), so content equality, not array identity, is the contract.
+    expect(seenContext.messages).toStrictEqual(messages);
   });
 
   it("strips a trailing assistant turn for Anthropic-format policies", async () => {
@@ -1412,7 +1421,9 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
 
     expect(baseFn).toHaveBeenCalledTimes(1);
     const seenContext = baseFn.mock.calls[0]?.[1] as { messages: unknown[] };
-    expect(seenContext.messages).toBe(messages);
+    // finalizeSystemMessagesForModel now always maps the provider payload
+    // (0ea9baafb), so content equality, not array identity, is the contract.
+    expect(seenContext.messages).toStrictEqual(messages);
   });
 
   it("drops ambiguous mangled replay names instead of guessing a tool", async () => {

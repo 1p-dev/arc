@@ -18,6 +18,7 @@ import {
   mockedRunEmbeddedAttempt,
   mockedRunContextEngineMaintenance,
   resetRunOverflowCompactionHarnessMocks,
+  mockedIsLikelyContextOverflowError,
   mockedSessionLikelyHasOversizedToolResults,
   mockedTruncateOversizedToolResultsInSession,
   overflowBaseRunParams,
@@ -222,10 +223,34 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
   });
 
   it("does not accept a local preemptive guard as provider confirmation", async () => {
-    mockedRunEmbeddedAttempt.mockResolvedValue(
+    // The harness stub predates the preemptive guard: the real
+    // isLikelyContextOverflowError matches `context.*overflow`, which covers
+    // PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE ("Preemptive context overflow: ...").
+    // Mirror that here so the guard error is classified as an overflow and the
+    // provider-confirmation check is what decides the outcome.
+    mockedIsLikelyContextOverflowError.mockImplementation((msg?: string) => {
+      const lower = (msg ?? "").toLowerCase();
+      return (
+        lower.includes("request_too_large") ||
+        lower.includes("context window exceeded") ||
+        lower.includes("prompt is too long") ||
+        /context.*overflow/.test(lower)
+      );
+    });
+    const guardedOverflowAttempt = () =>
       makeAttemptResult({
         promptError: new PreemptiveContextOverflowError(),
         preflightImpossibleFitReason: "base_prompt_exceeds_model_window",
+      });
+    mockedRunEmbeddedAttempt
+      .mockResolvedValueOnce(guardedOverflowAttempt())
+      .mockResolvedValueOnce(guardedOverflowAttempt())
+      .mockResolvedValue(makeAttemptResult({ promptError: null }));
+    mockedCompactDirect.mockResolvedValue(
+      makeCompactionSuccess({
+        summary: "Compacted session",
+        firstKeptEntryId: "entry-5",
+        tokensBefore: 150_000,
       }),
     );
 
@@ -452,20 +477,36 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     }));
     mockedResolveFailoverStatus.mockReturnValue(429);
 
-    await expect(
-      runEmbeddedPiAgent({
-        ...overflowBaseRunParams,
-        config: {
-          agents: {
-            defaults: {
-              model: {
-                fallbacks: ["openai/gpt-5.2"],
-              },
-            },
-          },
-        },
-      }),
-    ).rejects.toBe(normalized);
+    // Legacy `agents.defaults.model.fallbacks` config is unread now: the
+    // DB-backed routing store is authoritative (20cefd52c). Seed a default
+    // chain through the shared test DB seam so fallbackConfigured resolves
+    // true, exactly as live dispatch would see it.
+    const fsMod = await import("node:fs");
+    const osMod = await import("node:os");
+    const pathMod = await import("node:path");
+    const dir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), "overflow-routing-"));
+    process.env.OPENCLAW_TEST_ROUTING_DB = pathMod.join(dir, "routing.db");
+    const store = await import("../routing/store.js");
+    const { flushRouterCaches } = await import("../routing/router.js");
+    store.closeRoutingStore();
+    flushRouterCaches();
+    store.writeRoutingTable({
+      // Curated ids: the router drops chain entries the catalogue does not know.
+      default: { models: ["anthropic/claude-opus-4-8", "anthropic/claude-sonnet-5"] },
+    } as never);
+
+    try {
+      await expect(
+        runEmbeddedPiAgent({
+          ...overflowBaseRunParams,
+          config: {},
+        }),
+      ).rejects.toBe(normalized);
+    } finally {
+      delete process.env.OPENCLAW_TEST_ROUTING_DB;
+      store.closeRoutingStore();
+      flushRouterCaches();
+    }
 
     expect(mockedCoerceToFailoverError).toHaveBeenCalledWith(
       promptError,
