@@ -5,8 +5,10 @@ import type { WorkspaceRef } from "../types.js";
 import {
   ensureDefaultWorkspace,
   workspaceDelete,
+  workspaceMountList,
   workspaceUpdate,
 } from "./workspace-manager.js";
+import { mountShadowWarning } from "./workspace-mount-shadow.js";
 import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
 import {
   deleteWorkspaceFile,
@@ -696,11 +698,29 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           consecutiveRewrites,
         });
 
+        // A job-scoped write whose path names a mounted folder lands beside the
+        // mount, not in it, and nothing downstream would ever say so: the sync
+        // keeps reporting success for the empty folder it watches.
+        let mountNote: string | undefined;
+        if (effectiveBasePath && relPath.includes("/")) {
+          try {
+            mountNote = mountShadowWarning({
+              workspaceRoot: resolved.workspaceRoot,
+              basePath: effectiveBasePath,
+              relativePath: relPath,
+              mounts: await workspaceMountList(effectiveWsId),
+            });
+          } catch {
+            // Advisory only: never fail a completed write over it.
+          }
+        }
+
         return ok({
           path: result.path,
           size: result.size,
           modifiedAt: result.modifiedAt,
           workspaceLink,
+          ...(mountNote ? { cloudSyncNote: mountNote } : {}),
           ...(payloadWarning ? { payloadNote: payloadWarning } : {}),
           message: `File written: ${result.path}`,
           hint: "ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. For media files (video, audio, images), also add an inline player using <video controls src=\"workspace://WORKSPACE_ID/PATH\"> or <audio controls src=\"workspace://WORKSPACE_ID/PATH\">. Before sending any message, check for bare file names (e.g. 'report.md') and replace them with workspace links.",
