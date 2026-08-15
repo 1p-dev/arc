@@ -32,9 +32,14 @@ describe("buildControlUiCspHeader", () => {
     expect(csp).toContain("script-src 'self' 'sha256-aaa' 'sha256-bbb'");
   });
 
-  it("falls back to plain script-src self when hashes array is empty", () => {
+  it("falls back to script-src self plus blob when hashes array is empty", () => {
     const csp = buildControlUiCspHeader({ inlineScriptHashes: [] });
-    expect(csp).toMatch(/script-src 'self'(?:;|$)/);
+    // blob: is required, not a loosening: the voice client loads its
+    // AudioWorklet with addModule(URL.createObjectURL(...)) and worklet scripts
+    // are governed by script-src (ui/src/components/voice/wsClient.ts).
+    expect(csp).toContain("script-src 'self' blob:");
+    // The part that matters stays pinned: no inline execution on this branch.
+    expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
   });
 });
 

@@ -233,6 +233,22 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
         res.end("invalid avatar path");
         return;
       }
+      // The check above normalises ".." but does not follow symlinks, and an
+      // agent can write a link inside its own workspace. Without this, a link
+      // whose path is contained but whose target is not would be read and
+      // served -- any file the gateway can read. Compare real paths; a missing
+      // file is left to the loader below, which falls back to avatar.webp.
+      try {
+        const realWorkspace = await fs.realpath(workspaceRoot);
+        const realAvatar = await fs.realpath(avatarPath);
+        if (realAvatar !== realWorkspace && !realAvatar.startsWith(realWorkspace + nodePath.sep)) {
+          res.writeHead(400, { "Content-Type": "text/plain" });
+          res.end("invalid avatar path");
+          return;
+        }
+      } catch {
+        // Unresolvable (usually not yet written): fall through to the loader.
+      }
       let image: AgentAvatarHttpImage;
       try {
         image = await loadAgentAvatarHttpImage(avatarPath);

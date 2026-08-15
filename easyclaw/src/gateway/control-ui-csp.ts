@@ -33,10 +33,20 @@ export function buildControlUiCspHeader(opts?: { inlineScriptHashes?: string[] }
     "base-uri 'none'",
     "object-src 'none'",
     "frame-ancestors 'none'",
-    // unsafe-inline: HTML artifacts use srcdoc iframes that inherit parent CSP
-    // blob: AudioWorklet processors loaded via URL.createObjectURL
-    // Hashes: upstream SHA-256 hashes for known inline scripts
-    `${scriptSrc} 'unsafe-inline' blob:`,
+    // blob: AudioWorklet processors are loaded with
+    // audioWorklet.addModule(URL.createObjectURL(...)), which blob: covers on
+    // its own (ui/src/components/voice/wsClient.ts).
+    // Hashes: SHA-256 hashes for the inline scripts actually present.
+    //
+    // No 'unsafe-inline': it never protected the UI. index.html carries an
+    // inline script, so the document always takes the hashed branch, where
+    // CSP3 ignores 'unsafe-inline' outright -- production already relies on
+    // hash pinning (see the comment in ui/index.html). On the no-hash branch it
+    // was live but unnecessary: that branch serves avatars, redirects, 404s and
+    // bundled assets, none of which execute inline script, and bundle code runs
+    // under 'self'. The srcdoc rationale it carried does not apply either;
+    // nothing in the served UI uses srcdoc.
+    `${scriptSrc} blob:`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: https: blob:",
     "font-src 'self' https://fonts.gstatic.com",

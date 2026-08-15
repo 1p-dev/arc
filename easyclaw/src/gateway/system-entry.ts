@@ -363,8 +363,15 @@ export function appendModelFitRefusalSystemEntry(params: {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
 
-    const sessionLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
+    // Acquire inside the try: taking the lock can itself fail (an unwritable
+    // transcript directory, for one), and outside it that rejection escaped
+    // this function's error boundary entirely. The caller awaits this, so it
+    // threw past the UNAVAILABLE branch and skipped clearAcceptPending,
+    // leaving a marker that shows a phantom queued turn. Dispatch was still
+    // blocked either way; the caller just could not see why.
+    let sessionLock: Awaited<ReturnType<typeof acquireSessionWriteLock>> | undefined;
     try {
+      sessionLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
       await params.beforeTranscriptWrite?.();
       await ensureSessionTranscriptHeader({
         sessionFile: transcriptPath,
@@ -387,7 +394,7 @@ export function appendModelFitRefusalSystemEntry(params: {
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     } finally {
-      await sessionLock.release();
+      await sessionLock?.release();
     }
   });
 }

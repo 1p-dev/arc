@@ -572,14 +572,34 @@ function isStorePathTemplate(store?: string): boolean {
 // stick -- without it the UI kept the old face until cache expiry, even
 // across reloads. A stat per agent per agents.list call is cheap (the
 // expensive thing this route replaced was read+base64 per agent).
-function buildAgentAvatarUrl(cfg: OpenClawConfig, agentId: string, avatarFile?: string): string {
+/**
+ * Returns undefined when the configured avatar is not contained by the
+ * workspace, so an escape advertises no URL at all. A merely MISSING file still
+ * returns the base URL, because the route falls back to avatar.webp there.
+ */
+function buildAgentAvatarUrl(
+  cfg: OpenClawConfig,
+  agentId: string,
+  avatarFile?: string,
+): string | undefined {
   const base = `/__avatars__/${encodeURIComponent(agentId)}`;
   try {
     const workspace = path.resolve(resolveAgentWorkspaceDir(cfg, agentId));
     const file = avatarFile?.trim() || "avatar.webp";
     const resolved = path.resolve(workspace, file);
     if (resolved !== workspace && !resolved.startsWith(workspace + path.sep)) {
-      return base;
+      return undefined;
+    }
+    // path.resolve normalises ".." but does not follow symlinks, so a lexical
+    // check alone passes for a link whose own path sits inside the workspace
+    // while its target does not. An agent can write that link itself, which
+    // would hand the route any file the gateway can read. Compare real paths.
+    const realWorkspace = tryResolveExistingPath(workspace);
+    const realResolved = tryResolveExistingPath(resolved);
+    if (realWorkspace && realResolved) {
+      if (realResolved !== realWorkspace && !realResolved.startsWith(realWorkspace + path.sep)) {
+        return undefined;
+      }
     }
     const st = fs.statSync(resolved);
     return `${base}?v=${Math.floor(st.mtimeMs).toString(36)}`;
