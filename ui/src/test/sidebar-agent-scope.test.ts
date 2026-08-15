@@ -9,6 +9,7 @@ import {
   resolveSidebarAgentScope,
   sidebarAgentSelectionAfterChatOpen,
   sidebarAgentIdForPath,
+  sidebarAgentRouteIntent,
   writeSidebarAgentSelection,
 } from "@/lib/sidebar-agent-scope";
 
@@ -137,6 +138,44 @@ describe("sidebarAgentIdForPath", () => {
   it("falls back safely when a route segment cannot be decoded", () => {
     expect(sidebarAgentIdForPath("/agents/%E0%A4%A", "main")).toBe("main");
   });
+
+  it("reads the all-agents page as the all-agents scope, not as an agent", () => {
+    expect(sidebarAgentIdForPath("/agents/all", "main")).toBeNull();
+    expect(sidebarAgentIdForPath("/agents/all", null)).toBeNull();
+  });
+
+  it("keeps the stored selection on a tag filter route", () => {
+    expect(sidebarAgentIdForPath("/agents/tag/Research", "travel")).toBe("travel");
+    expect(sidebarAgentIdForPath("/agents/tag/Research", null)).toBeNull();
+  });
+});
+
+describe("sidebarAgentRouteIntent", () => {
+  it("reports no opinion for routes without an agent", () => {
+    expect(sidebarAgentRouteIntent("/dashboard")).toEqual({ kind: "none" });
+    expect(sidebarAgentRouteIntent("/agents")).toEqual({ kind: "none" });
+    expect(sidebarAgentRouteIntent("/chat")).toEqual({ kind: "none" });
+  });
+
+  it("reports the agent named by a detail or new-chat route", () => {
+    expect(sidebarAgentRouteIntent("/agents/engram/advanced")).toEqual({
+      kind: "agent",
+      agentId: "engram",
+    });
+    expect(sidebarAgentRouteIntent("/chat/travel")).toEqual({ kind: "agent", agentId: "travel" });
+  });
+
+  it("separates the all-agents page from a route with no opinion", () => {
+    expect(sidebarAgentRouteIntent("/agents/all")).toEqual({ kind: "all" });
+  });
+
+  it("gives a reserved list page no scope opinion of its own", () => {
+    expect(sidebarAgentRouteIntent("/agents/tag/Research")).toEqual({ kind: "none" });
+  });
+
+  it("gives no opinion for an agent the policy rejects", () => {
+    expect(sidebarAgentRouteIntent("/chat/engram")).toEqual({ kind: "none" });
+  });
 });
 
 describe("initialSidebarAgentIdForPath", () => {
@@ -173,6 +212,16 @@ describe("agentPagePathForSelection", () => {
 
   it("does not rewrite unrelated routes", () => {
     expect(agentPagePathForSelection("/dashboard", "engram")).toBeNull();
+  });
+
+  it("stays on a reserved page for the all-agent selection", () => {
+    expect(agentPagePathForSelection("/agents/all", null)).toBeNull();
+    expect(agentPagePathForSelection("/agents/tag/Research", null)).toBeNull();
+  });
+
+  it("leaves a reserved page for a chosen agent without keeping its subpath", () => {
+    expect(agentPagePathForSelection("/agents/all", "travel")).toBe("/agents/travel");
+    expect(agentPagePathForSelection("/agents/tag/Research", "travel")).toBe("/agents/travel");
   });
 });
 

@@ -5,6 +5,21 @@ import {
 
 const SIDEBAR_AGENT_SELECTIONS_KEY = "aa:sidebarAgentSelections";
 
+const ALL_AGENTS_PATH_SEGMENT = "all";
+
+/**
+ * `/agents/<segment>` paths that the router resolves to a page rather than to
+ * an agent. App.tsx declares each of them before the `/agents/:name/*` splat
+ * (see pages/agents/agents-routes.ts). Reading an agent id out of one scopes
+ * the sidebar to an agent that cannot exist, and the readiness gate then holds
+ * the chat list empty for as long as the operator stays on the page. Add any
+ * new reserved page here at the same time as its route.
+ */
+const RESERVED_AGENT_PATH_SEGMENTS: ReadonlySet<string> = new Set([
+  ALL_AGENTS_PATH_SEGMENT,
+  "tag",
+]);
+
 /** Keep invalid values out while allowing read-only transcript scopes. */
 export function normaliseSidebarAgentSelection(
   agentId: string | null | undefined,
@@ -78,30 +93,58 @@ export function resolveSidebarAgentScope(
   return { agentId: safeAgentId, ready: true };
 }
 
+export type SidebarAgentRouteIntent =
+  | { kind: "none" }
+  | { kind: "all" }
+  | { kind: "agent"; agentId: string };
+
+const NO_ROUTE_INTENT: SidebarAgentRouteIntent = { kind: "none" };
+const ALL_AGENTS_ROUTE_INTENT: SidebarAgentRouteIntent = { kind: "all" };
+
 /**
- * Agent-detail and new-chat routes are immediate sidebar-scope intent. The
- * route is available before their lazy page can publish into SessionContext,
- * so prefer it during that cold-start gap.
+ * What a route says about the sidebar scope. Agent-detail and new-chat routes
+ * are immediate intent: the route is available before their lazy page can
+ * publish into SessionContext, so prefer it during that cold-start gap.
+ *
+ * Keep "this route has no opinion" distinct from "this route means every
+ * agent". A caller that falls back to the persisted selection cannot tell them
+ * apart from a bare null, and conflating them either strands the chat list or
+ * quietly overrides the operator's scope. A policy-rejected or undecodable id
+ * yields no opinion, so the persisted selection stands.
+ */
+export function sidebarAgentRouteIntent(pathname: string): SidebarAgentRouteIntent {
+  const agentPageMatch = /^\/agents\/([^/]+)(?:\/|$)/.exec(pathname);
+  const newChatMatch = /^\/chat\/([^/]+)\/?$/.exec(pathname);
+  const encodedAgentId = agentPageMatch?.[1] ?? newChatMatch?.[1];
+  if (!encodedAgentId) return NO_ROUTE_INTENT;
+  if (agentPageMatch && RESERVED_AGENT_PATH_SEGMENTS.has(encodedAgentId)) {
+    return encodedAgentId === ALL_AGENTS_PATH_SEGMENT ? ALL_AGENTS_ROUTE_INTENT : NO_ROUTE_INTENT;
+  }
+
+  try {
+    const routeAgentId = decodeURIComponent(encodedAgentId);
+    const usable = agentPageMatch
+      ? canBrowseAgentSessions(routeAgentId)
+      : canChatWithAgent(routeAgentId);
+    return usable ? { kind: "agent", agentId: routeAgentId } : NO_ROUTE_INTENT;
+  } catch {
+    return NO_ROUTE_INTENT;
+  }
+}
+
+/**
+ * The scope a route implies, falling back to the current selection when the
+ * route has no opinion. The all-agents page is that scope itself, so it
+ * resolves to the intentional null rather than to the fallback.
  */
 export function sidebarAgentIdForPath(
   pathname: string,
   selectedAgentId: string | null | undefined,
 ): string | null {
-  const fallbackAgentId = normaliseSidebarAgentSelection(selectedAgentId);
-  const agentPageMatch = /^\/agents\/([^/]+)(?:\/|$)/.exec(pathname);
-  const newChatMatch = /^\/chat\/([^/]+)\/?$/.exec(pathname);
-  const encodedAgentId = agentPageMatch?.[1] ?? newChatMatch?.[1];
-  if (!encodedAgentId) return fallbackAgentId;
-
-  try {
-    const routeAgentId = decodeURIComponent(encodedAgentId);
-    if (agentPageMatch) {
-      return canBrowseAgentSessions(routeAgentId) ? routeAgentId : fallbackAgentId;
-    }
-    return canChatWithAgent(routeAgentId) ? routeAgentId : fallbackAgentId;
-  } catch {
-    return fallbackAgentId;
-  }
+  const intent = sidebarAgentRouteIntent(pathname);
+  if (intent.kind === "agent") return intent.agentId;
+  if (intent.kind === "all") return null;
+  return normaliseSidebarAgentSelection(selectedAgentId);
 }
 
 /**
@@ -129,10 +172,16 @@ export function initialSidebarAgentIdForPath(
 
 /** Return the matching agent-detail URL when its sidebar selection changes. */
 export function agentPagePathForSelection(pathname: string, agentId: string | null): string | null {
-  const match = /^\/agents\/[^/]+(\/.*)?$/.exec(pathname);
+  const match = /^\/agents\/([^/]+)(\/.*)?$/.exec(pathname);
   if (!match) return null;
+  // A reserved page is nobody's detail page. Scoping to all agents leaves the
+  // operator on it, and scoping to one agent drops its subpath, because a tag
+  // filter is not an agent subtab.
+  if (RESERVED_AGENT_PATH_SEGMENTS.has(match[1])) {
+    return agentId ? `/agents/${encodeURIComponent(agentId)}` : null;
+  }
   if (!agentId) return "/agents";
-  return `/agents/${encodeURIComponent(agentId)}${match[1] ?? ""}`;
+  return `/agents/${encodeURIComponent(agentId)}${match[2] ?? ""}`;
 }
 
 /** Canonical new-chat URL for the shared agent selector. */

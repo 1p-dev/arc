@@ -9,7 +9,7 @@ import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { agentPagePathForSelection, newChatPathForSelection, resolveSidebarAgentScope, sidebarAgentIdForPath } from "@/lib/sidebar-agent-scope";
+import { agentPagePathForSelection, newChatPathForSelection, resolveSidebarAgentScope, sidebarAgentIdForPath, sidebarAgentRouteIntent } from "@/lib/sidebar-agent-scope";
 import { canChatWithAgent, filterSessionBrowsableAgents } from "@/lib/agent-detail-policy";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
@@ -102,8 +102,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     activeSessionKeys,
     refresh: refreshActiveSessionKeys,
   } = useActiveSessionKeys(selectionMode);
-  const routeAgentId = sidebarAgentIdForPath(location.pathname, null);
-  const requestedAgentId = routeAgentId ?? selectedAgentId;
+  const routeScopeIntent = sidebarAgentRouteIntent(location.pathname);
+  const requestedAgentId = sidebarAgentIdForPath(location.pathname, selectedAgentId);
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const folderPrefetchIds = useMemo(
@@ -200,12 +200,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // A project switch can leave the previous project's agent in the shared
   // session scope. Render from the validated selection immediately, then
   // clean the stale value after the authoritative membership lookup settles.
-  // Agent-detail and new-chat routes are separate immediate intent and must
-  // not clear the persisted selection while their agent is being resolved.
+  // A route that carries its own scope intent is separate immediate intent and
+  // must not clear the persisted selection: an agent route while its agent is
+  // still resolving, or the all-agents page, whose null scope is deliberate.
   useEffect(() => {
-    if (routeAgentId || !agentsReady || !selectedAgentId || projectSelectedAgentId) return;
+    if (routeScopeIntent.kind !== "none" || !agentsReady || !selectedAgentId || projectSelectedAgentId) return;
     setSelectedAgentId(sidebarAgents.some((agent) => agent.id === "main") ? "main" : null);
-  }, [agentsReady, sidebarAgents, projectSelectedAgentId, routeAgentId, selectedAgentId, setSelectedAgentId]);
+  }, [agentsReady, sidebarAgents, projectSelectedAgentId, routeScopeIntent.kind, selectedAgentId, setSelectedAgentId]);
 
   const [pickingAgent, setPickingAgent] = useState(false);
   // Clicking anything in the nav above collapses the picker back to the chat
