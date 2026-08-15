@@ -11,9 +11,15 @@
 // landed one directory away from the mount, while every sync honestly reported
 // success for the empty folder it was watching.
 //
-// This module only describes the collision. The write still happens exactly
-// where it was asked to happen -- silently redirecting it would cross the
-// caller's basePath boundary, which is a permission edge, not an ergonomic one.
+// A write that hits this collision is refused rather than redirected. Silently
+// redirecting would cross the caller's basePath boundary, which is a permission
+// edge rather than an ergonomic one, and a file that lands somewhere other than
+// where it was asked to go is its own kind of invisible. Refusing keeps the
+// caller in control: the error names the synced path and the exact call that
+// reaches it.
+//
+// Applies to every provider -- Google Drive, Dropbox, OneDrive, Box, WebDAV,
+// S3, SFTP -- because a mount is a mount whatever is behind it.
 
 /** Split a workspace-relative path into clean segments. */
 function segments(value: string): string[] {
@@ -31,13 +37,14 @@ function startsWithSegments(candidate: readonly string[], prefix: readonly strin
 }
 
 /**
- * Warn when a write lands outside a mount whose folder it appears to name.
+ * Describe the collision when a write would land outside a mount whose folder
+ * it appears to name. The caller refuses the write and returns this text.
  *
  * Returns undefined when there is no collision: no basePath (the path is
  * already workspace-root relative, so it IS the mount), or nothing matching a
  * mounted folder.
  */
-export function mountShadowWarning(params: {
+export function mountShadowConflict(params: {
   workspaceRoot: string;
   basePath?: string;
   relativePath: string;
@@ -57,11 +64,14 @@ export function mountShadowWarning(params: {
     if (!startsWithSegments(relativeSegments, mountSegments)) continue;
 
     const syncedPath = [params.workspaceRoot, ...mountSegments].join("/");
-    const writtenPath = [params.workspaceRoot, ...basePathSegments, ...relativeSegments].join("/");
+    const wouldWritePath = [params.workspaceRoot, ...basePathSegments, ...relativeSegments].join("/");
+    const relativeAsWritten = relativeSegments.join("/");
     return (
-      `'${mountSegments.join("/")}' is a cloud-synced folder at ${syncedPath}, ` +
-      `but this file was written to ${writtenPath}, which is not synced and will never upload. ` +
-      `To sync it, write to ${syncedPath} instead -- pass that folder as the path from the workspace root, not from your current directory.`
+      `'${mountSegments.join("/")}' is a cloud-synced folder at ${syncedPath}. ` +
+      `This call would instead create an unsynced copy at ${wouldWritePath}, which never uploads, so nothing was written. ` +
+      `To write into the synced folder, repeat this call with the same path '${relativeAsWritten}' and NO basePath -- ` +
+      `a mounted folder is addressed from the workspace root, not from your current directory. ` +
+      `If you genuinely want a private copy that is not synced, use a folder name that does not start with '${mountSegments.join("/")}'.`
     );
   }
 

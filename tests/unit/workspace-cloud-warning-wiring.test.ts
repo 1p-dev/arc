@@ -1,17 +1,25 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   closeEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
-import { DEFAULT_PROJECT_ID, setProjectLink } from "../../plugin/src/projects.js";
+import {
+  createProject,
+  DEFAULT_PROJECT_ID,
+  setProjectLink,
+  setSessionProjectId,
+} from "../../plugin/src/projects.js";
 import type { WorkspaceCallerContext } from "../../plugin/src/workspace-access.js";
-import { createWorkspaceCloudStatusTool } from "../../plugin/src/tools/workspace-cloud-tools.js";
+import {
+  createWorkspaceCloudMkdirTool,
+  createWorkspaceCloudStatusTool,
+} from "../../plugin/src/tools/workspace-cloud-tools.js";
 import { createWorkspaceWriteFileTool } from "../../plugin/src/tools/workspace-files.js";
 import { workspaceCreate } from "../../plugin/src/tools/workspace-manager.js";
 import type { Workspace } from "../../plugin/src/types.js";
@@ -36,6 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);
@@ -51,16 +60,18 @@ async function workspaceWithMount(input: {
   name: string;
   localSubPath: string;
   direction: "push" | "pull" | "bisync";
+  projectId?: string;
 }): Promise<Workspace> {
+  const projectId = input.projectId ?? DEFAULT_PROJECT_ID;
   const localPath = join(directory, input.name);
   mkdirSync(localPath, { recursive: true });
   const workspace = await workspaceCreate({
     name: input.name,
     localPath,
-    projectIds: [DEFAULT_PROJECT_ID],
+    projectIds: [projectId],
   });
   setProjectLink({
-    projectId: DEFAULT_PROJECT_ID,
+    projectId,
     entityType: "workspace",
     entityId: workspace.id,
     access: "manage",
@@ -131,7 +142,7 @@ describe("cloud sync warning wiring", () => {
     expect(result.mounts[0]!.warning).toBeUndefined();
   });
 
-  it("workspace_write_file returns cloudSyncNote when the write shadows the mount", async () => {
+  it("workspace_write_file REFUSES a write that shadows the mount, and writes nothing", async () => {
     const workspace = await workspaceWithMount({
       name: "shadow-write",
       localSubPath: "Google Drive/Backlog",
@@ -148,11 +159,13 @@ describe("cloud sync warning wiring", () => {
       }),
     );
 
-    expect(result.message).toBe("File written: Google Drive/Backlog/hello.txt");
-    expect(String(result.cloudSyncNote)).toContain("is a cloud-synced folder");
-    expect(String(result.cloudSyncNote)).toContain(
+    expect(result.error).toBe("cloud_sync_folder_shadowed");
+    expect(String(result.message)).toContain("is a cloud-synced folder");
+    expect(String(result.message)).toContain(
       join(workspace.localPath, "jobs/probe/Google Drive/Backlog/hello.txt"),
     );
+    // Refusing means refusing: no stray file, and no parent tree created for it.
+    expect(existsSync(join(workspace.localPath, "jobs/probe/Google Drive"))).toBe(false);
   });
 
   it("workspace_write_file leaves an ordinary job write alone", async () => {
@@ -172,7 +185,8 @@ describe("cloud sync warning wiring", () => {
       }),
     );
 
-    expect(result.cloudSyncNote).toBeUndefined();
+    expect(result.error).toBeUndefined();
+    expect(result.message).toBe("File written: notes/summary.md");
   });
 
   it("workspace_write_file leaves a write into the mount itself alone", async () => {
@@ -190,6 +204,79 @@ describe("cloud sync warning wiring", () => {
       }),
     );
 
-    expect(result.cloudSyncNote).toBeUndefined();
+    expect(result.error).toBeUndefined();
+    expect(result.message).toBe("File written: Google Drive/Backlog/hello.txt");
+  });
+
+  it("resolves the caller's own workspace when none is named and the default is out of reach", async () => {
+    // A caller inside a Project cannot reach the global default workspace.
+    // Falling back to it turned "which workspace?" into a bare
+    // workspace_not_found_or_inaccessible, which read as the cloud tools being
+    // broken. Verified live on mai before the fix.
+    const project = createProject({ name: "Cloud project" });
+    const context: WorkspaceCallerContext = {
+      agentId: "project-agent",
+      sessionKey: "agent:project-agent:cloud",
+    };
+    setSessionProjectId(context.sessionKey!, project.id);
+    const workspace = await workspaceWithMount({
+      name: "project-only",
+      localSubPath: "Dropbox/Assets",
+      direction: "push",
+      projectId: project.id,
+    });
+
+    const result = payload<{ workspace?: { id: string }; error?: string }>(
+      await createWorkspaceCloudStatusTool(context).execute("call", {}),
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.workspace?.id).toBe(workspace.id);
+  });
+
+  it("workspace_cloud_mkdir creates a cloud folder for any provider", async () => {
+    // An agent could create local folders but not remote ones, so attaching a
+    // pull or bisync mount to a folder that did not exist yet had no clean path.
+    await workspaceWithMount({
+      name: "mkdir-host",
+      localSubPath: "Dropbox/Assets",
+      direction: "bisync",
+    });
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), body: JSON.parse(String(init?.body ?? "{}")) });
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const result = payload<Record<string, unknown>>(
+      await createWorkspaceCloudMkdirTool(CONTEXT).execute("call", {
+        remoteId: "remote-1",
+        path: "/Clients/Acme/",
+      }),
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.path).toBe("Clients/Acme");
+    const mkdir = calls.find((call) => call.url.endsWith("/operations/mkdir"));
+    expect(mkdir?.body).toMatchObject({ remote: "Clients/Acme" });
+  });
+
+  it("workspace_cloud_mkdir refuses an empty path instead of touching the drive root", async () => {
+    await workspaceWithMount({
+      name: "mkdir-guard",
+      localSubPath: "Dropbox/Assets",
+      direction: "bisync",
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const result = payload<Record<string, unknown>>(
+      await createWorkspaceCloudMkdirTool(CONTEXT).execute("call", {
+        remoteId: "remote-1",
+        path: "  /  ",
+      }),
+    );
+
+    expect(result.error).toBe("invalid_params");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

@@ -31,6 +31,7 @@ import {
   workspaceProvidersList,
   workspaceRcloneStatus,
   workspaceRemoteListDir,
+  workspaceRemoteMkdir,
   workspaceRemotesList,
 } from "./workspace-sync.js";
 import {
@@ -40,10 +41,12 @@ import {
   WorkspaceCloudConnectStatusInput,
   WorkspaceCloudDetachInput,
   WorkspaceCloudHistoryInput,
+  WorkspaceCloudMkdirInput,
   WorkspaceCloudStatusInput,
   WorkspaceCloudSyncInput,
 } from "../tool-schemas.js";
 import {
+  listAccessibleWorkspaces,
   requireWorkspaceAccess,
   resolveWorkspaceCallerProjectId,
   type WorkspaceAccessRequirement,
@@ -64,8 +67,27 @@ async function resolveWorkspace(
   if (idOrSlug && idOrSlug.trim()) {
     return (await requireWorkspaceAccess(idOrSlug.trim(), context, requirement)).workspace;
   }
-  const workspace = await ensureDefaultWorkspace();
-  return (await requireWorkspaceAccess(workspace.id, context, requirement)).workspace;
+  const fallback = await ensureDefaultWorkspace();
+  try {
+    return (await requireWorkspaceAccess(fallback.id, context, requirement)).workspace;
+  } catch (error) {
+    // A caller working inside a Project usually cannot reach the global default
+    // workspace, so falling back to it turned "which workspace?" into a bare
+    // workspace_not_found_or_inaccessible. Use what this caller can actually
+    // reach: one candidate is unambiguous, several means we must ask.
+    const accessible = (await listAccessibleWorkspaces(context)).filter((entry) =>
+      requirement === "manage" ? entry.access.manage : entry.access.use,
+    );
+    if (accessible.length === 1) return accessible[0]!.workspace;
+    if (accessible.length > 1) {
+      throw new Error(
+        `workspace_required: name the workspace -- you can use ${accessible
+          .map((entry) => entry.workspace.slug)
+          .join(", ")}`,
+      );
+    }
+    throw error;
+  }
 }
 
 async function findRemote(remoteId: string, context: WorkspaceCallerContext): Promise<WorkspaceRemote> {
@@ -317,6 +339,43 @@ export function createWorkspaceCloudBrowseTool(context: WorkspaceCallerContext =
         });
       } catch (error) {
         return err("workspace_cloud_browse_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_cloud_mkdir — create a folder in the cloud account
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceCloudMkdirTool(context: WorkspaceCallerContext = {}) {
+  return {
+    name: "workspace_cloud_mkdir",
+    label: "Create Cloud Folder",
+    description:
+      "Create a folder in a connected cloud account, from the drive root (parents are created too). " +
+      "Use it before attaching a two-way or pull mount to a folder that does not exist yet: those directions need the " +
+      "cloud folder to be there already, while a push creates it on first sync. Works for every provider.",
+    parameters: WorkspaceCloudMkdirInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { remoteId, path } = params as { remoteId: string; path: string };
+      try {
+        const cleanPath = (path ?? "").trim().replace(/^\/+|\/+$/gu, "");
+        if (!cleanPath) {
+          return err("invalid_params", "path is required -- the drive root already exists.");
+        }
+        const projectId = resolveWorkspaceCallerProjectId(context) ?? undefined;
+        const remote = await findRemote(remoteId, context);
+        await workspaceRemoteMkdir({ remoteId: remote.id, path: cleanPath, projectId });
+        return ok({
+          remoteId: remote.id,
+          provider: remote.provider,
+          path: cleanPath,
+          message: `Created '${cleanPath}' in the cloud account.`,
+          hint: "Attach it with workspace_cloud_attach using this same path as remotePath.",
+        });
+      } catch (error) {
+        return err("workspace_cloud_mkdir_failed", (error as Error).message);
       }
     },
   };

@@ -39,7 +39,10 @@ none of the other tools.
 ## Attaching folders
 
 Browse with `workspace_cloud_browse` (folders only) to find the right cloud
-folder, then `workspace_cloud_attach`. Conventions that matter:
+folder, then `workspace_cloud_attach`. If the folder does not exist yet, create
+it with `workspace_cloud_mkdir` first: a `pull` or `bisync` mount needs the
+cloud folder to be there already, while a `push` creates it on the first sync.
+Conventions that matter:
 
 - **Let the local path default.** Omit `localSubPath` and the folder syncs
   into `<Account>/<cloud path>` inside the workspace (e.g.

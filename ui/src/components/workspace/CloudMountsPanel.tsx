@@ -457,7 +457,10 @@ export default function CloudMountsPanel({
                               <span className="text-muted-foreground shrink-0 tabular-nums">{ago}</span>
                               {run.status === "done" && (
                                 <span className="text-foreground truncate">
-                                  synced{typeof run.bytesTransferred === "number" && run.bytesTransferred > 0 ? ` · ${formatBytes(run.bytesTransferred)}` : ""}
+                                  {/* Show 0 B too: a run that moved nothing is exactly
+                                      what you want to see, and hiding it made a sync
+                                      that transferred nothing look like one that worked. */}
+                                  synced{typeof run.bytesTransferred === "number" ? ` · ${formatBytes(run.bytesTransferred)}` : ""}
                                   {run.durationMs ? ` · ${formatDuration(run.durationMs)}` : ""}
                                 </span>
                               )}
