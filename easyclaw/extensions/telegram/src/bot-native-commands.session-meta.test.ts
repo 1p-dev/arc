@@ -119,14 +119,17 @@ vi.mock("openclaw/plugin-sdk/reply-runtime", async (importOriginal) => {
     dispatchReplyWithBufferedBlockDispatcher: replyMocks.dispatchReplyWithBufferedBlockDispatcher,
   };
 });
-vi.mock("../../../src/config/sessions.js", () => ({
+vi.mock("../../../src/config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/config/sessions.js")>()),
   recordSessionMetaFromInbound: sessionMocks.recordSessionMetaFromInbound,
   resolveStorePath: sessionMocks.resolveStorePath,
 }));
-vi.mock("../../../src/pairing/pairing-store.js", () => ({
+vi.mock("../../../src/pairing/pairing-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/pairing/pairing-store.js")>()),
   readChannelAllowFromStore: vi.fn(async () => []),
 }));
-vi.mock("../../../src/infra/outbound/session-binding-service.js", () => ({
+vi.mock("../../../src/infra/outbound/session-binding-service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/infra/outbound/session-binding-service.js")>()),
   getSessionBindingService: () => ({
     bind: vi.fn(),
     getCapabilities: vi.fn(),
@@ -136,15 +139,18 @@ vi.mock("../../../src/infra/outbound/session-binding-service.js", () => ({
     unbind: vi.fn(),
   }),
 }));
-vi.mock("../../../src/plugins/commands.js", () => ({
+vi.mock("../../../src/plugins/commands.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/plugins/commands.js")>()),
   getPluginCommandSpecs: vi.fn(() => []),
   matchPluginCommand: vi.fn(() => null),
   executePluginCommand: vi.fn(async () => ({ text: "ok" })),
 }));
-vi.mock("./bot/delivery.js", () => ({
+vi.mock("./bot/delivery.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./bot/delivery.js")>()),
   deliverReplies: deliveryMocks.deliverReplies,
 }));
-vi.mock("./bot/delivery.replies.js", () => ({
+vi.mock("./bot/delivery.replies.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./bot/delivery.replies.js")>()),
   deliverReplies: deliveryMocks.deliverReplies,
 }));
 

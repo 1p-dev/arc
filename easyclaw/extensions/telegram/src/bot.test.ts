@@ -1,6 +1,12 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PluginInteractiveTelegramHandlerContext } from "openclaw/plugin-sdk/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../../src/agents/defaults.js";
+import { flushRouterCaches } from "../../../src/agents/routing/router.js";
+import { closeRoutingStore, writeRoutingTable } from "../../../src/agents/routing/store.js";
 import { expectChannelInboundContextContract as expectInboundContextContract } from "../../../src/channels/plugins/contracts/suites.js";
 import {
   clearPluginInteractiveHandlers,
@@ -45,6 +51,35 @@ function resolveSkillCommands(config: Parameters<typeof listNativeCommandSpecsFo
   >["skillCommands"];
 }
 
+/**
+ * Seed the DB-backed Model Router's default chain for one test.
+ *
+ * The router owns the default model now, so `agents.defaults.model` no longer
+ * decides it. Two details make this fiddly:
+ *  - the store is pointed at a temp FILE via `OPENCLAW_TEST_ROUTING_DB` rather
+ *    than `setRoutingDbPathForTests`, because the default is a per-module-
+ *    instance `:memory:` database and the mock graph loads the store more than
+ *    once;
+ *  - the seed goes through this file's own top-level imports, so it hits the
+ *    same module instance the harness captured. `vi.resetModules()` runs per
+ *    test, so a dynamic import inside a test body would seed a fresh instance
+ *    that the harness never reads.
+ */
+const routingDbDir = mkdtempSync(join(tmpdir(), "telegram-bot-routing-"));
+process.env.OPENCLAW_TEST_ROUTING_DB = join(routingDbDir, "routing.db");
+
+function seedRoutingDefault(models: string[]): () => void {
+  closeRoutingStore();
+  flushRouterCaches();
+  writeRoutingTable({ lists: {}, rules: [], default: { models } } as never);
+  flushRouterCaches();
+  return () => {
+    writeRoutingTable({ lists: {}, rules: [] } as never);
+    closeRoutingStore();
+    flushRouterCaches();
+  };
+}
+
 const ORIGINAL_TZ = process.env.TZ;
 describe("createTelegramBot", () => {
   beforeAll(() => {
@@ -52,6 +87,9 @@ describe("createTelegramBot", () => {
   });
   afterAll(() => {
     process.env.TZ = ORIGINAL_TZ;
+    closeRoutingStore();
+    delete process.env.OPENCLAW_TEST_ROUTING_DB;
+    rmSync(routingDbDir, { force: true, recursive: true });
   });
 
   beforeEach(() => {
@@ -581,6 +619,13 @@ describe("createTelegramBot", () => {
       },
     } satisfies NonNullable<Parameters<typeof createTelegramBot>[0]["config"]>;
 
+    // The default model is owned by the DB-backed Model Router, not by
+    // `agents.defaults.model`, so the "configured default" has to be seeded as
+    // a routing default for the callback to resolve it. The store is pointed at
+    // a temp file (not the per-instance :memory: default) because the mock graph
+    // instantiates the store module more than once per suite.
+    const restoreRouting = seedRoutingDefault([`bedrock/${modelId}`]);
+
     await rm(storePath, { force: true });
     try {
       loadConfig.mockReturnValue(config);
@@ -617,6 +662,7 @@ describe("createTelegramBot", () => {
       expect(entry?.modelOverride).toBeUndefined();
       expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-compact-1");
     } finally {
+      restoreRouting();
       await rm(storePath, { force: true });
     }
   });
@@ -627,6 +673,10 @@ describe("createTelegramBot", () => {
     editMessageTextSpy.mockClear();
 
     const storePath = `/tmp/openclaw-telegram-model-default-${process.pid}-${Date.now()}.json`;
+    // Router-owned default (see the compact-callback test above): the id comes
+    // from the platform defaults, never a literal.
+    const defaultRef = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+    const restoreRouting = seedRoutingDefault([defaultRef]);
 
     await rm(storePath, { force: true });
     try {
@@ -635,9 +685,8 @@ describe("createTelegramBot", () => {
         config: {
           agents: {
             defaults: {
-              model: "claude-opus-4-6",
               models: {
-                "anthropic/claude-opus-4-6": {},
+                [defaultRef]: {},
               },
             },
           },
@@ -660,7 +709,7 @@ describe("createTelegramBot", () => {
       await callbackHandler({
         callbackQuery: {
           id: "cbq-model-default-1",
-          data: "mdl_sel_anthropic/claude-opus-4-6",
+          data: `mdl_sel_${defaultRef}`,
           from: { id: 9, first_name: "Ada", username: "ada_bot" },
           message: {
             chat: { id: 1234, type: "private" },
@@ -681,6 +730,7 @@ describe("createTelegramBot", () => {
       expect(entry?.modelOverride).toBeUndefined();
       expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-default-1");
     } finally {
+      restoreRouting();
       await rm(storePath, { force: true });
     }
   });

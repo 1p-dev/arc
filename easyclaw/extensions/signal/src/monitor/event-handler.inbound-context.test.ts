@@ -31,6 +31,21 @@ vi.mock("../send.js", () => ({
   sendReadReceiptSignal: sendReadReceiptMock,
 }));
 
+// The handler imports dispatch through the plugin SDK, and the SDK's
+// `export … from "../auto-reply/dispatch.js"` re-export does NOT pick up a mock
+// of the underlying src module: without the SDK-level mock below the first test
+// in this file reached the real embedded agent and spent ~50s failing on the
+// developer's real auth store. Mock the specifier the implementation imports.
+vi.mock("openclaw/plugin-sdk/reply-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("openclaw/plugin-sdk/reply-runtime")>();
+  return {
+    ...actual,
+    dispatchInboundMessage: dispatchInboundMessageMock,
+    dispatchInboundMessageWithDispatcher: dispatchInboundMessageMock,
+    dispatchInboundMessageWithBufferedDispatcher: dispatchInboundMessageMock,
+  };
+});
+
 vi.mock("../../../../src/auto-reply/dispatch.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../src/auto-reply/dispatch.js")>();
   return {

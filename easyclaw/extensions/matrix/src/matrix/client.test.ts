@@ -62,12 +62,32 @@ describe("resolveMatrixConfig", () => {
       homeserver: "https://cfg.example.org",
       userId: "@cfg:example.org",
       accessToken: "cfg-token",
-      password: "cfg-pass",
+      // The configured password is inactive while an access token is
+      // configured, so it is no longer read (c8c52c05f, "isolate inactive
+      // secret refs"). Only the env value survives, and it is never used for
+      // login because the token wins.
+      password: "env-pass",
       deviceId: undefined,
       deviceName: "CfgDevice",
       initialSyncLimit: 5,
       encryption: false,
     });
+
+    // Password precedence still holds once the password is the active
+    // credential, i.e. with no configured access token.
+    const withoutToken = resolveMatrixConfig(
+      {
+        channels: {
+          matrix: {
+            homeserver: "https://cfg.example.org",
+            userId: "@cfg:example.org",
+            password: "cfg-pass", // pragma: allowlist secret
+          },
+        },
+      } as CoreConfig,
+      { MATRIX_PASSWORD: "env-pass" } as NodeJS.ProcessEnv,
+    );
+    expect(withoutToken.password).toBe("cfg-pass");
   });
 
   it("uses env when config is missing", () => {

@@ -498,7 +498,10 @@ describe("createTelegramBot", () => {
         expect(pairingText, testCase.name).toContain("Pairing code:");
         const code = pairingText.match(/Pairing code:\s*([A-Z2-9]{8})/)?.[1];
         expect(code, testCase.name).toBeDefined();
-        expect(pairingText, testCase.name).toContain(`openclaw pairing approve telegram ${code}`);
+        // The pairing reply no longer prints a CLI approve command (458edbffa):
+        // approval happens in Easy, so the reply just hands over the code.
+        expect(pairingText, testCase.name).toContain("Give this code to the Easy owner");
+        expect(pairingText, testCase.name).not.toContain("openclaw pairing approve");
         expect(pairingText, testCase.name).not.toContain("<code>");
       }
     });

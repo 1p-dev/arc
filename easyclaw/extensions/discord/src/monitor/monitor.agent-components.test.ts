@@ -110,7 +110,11 @@ describe("agent components", () => {
     expect(pairingText).toContain("Pairing code:");
     const code = pairingText.match(/Pairing code:\s*([A-Z2-9]{8})/)?.[1];
     expect(code).toBeDefined();
-    expect(pairingText).toContain(`openclaw pairing approve discord ${code}`);
+    // The pairing reply no longer prints a CLI approve command (458edbffa):
+    // approval happens in Easy, so the reply just hands over the code.
+    expect(code).toMatch(/^[A-Z2-9]{8}$/);
+    expect(pairingText).toContain("Give this code to the Easy owner");
+    expect(pairingText).not.toContain("openclaw pairing approve");
     expect(peekSystemEvents(defaultDmSessionKey)).toEqual([]);
     expect(readAllowFromStoreMock).toHaveBeenCalledWith("discord", "default");
   });

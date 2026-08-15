@@ -32,12 +32,19 @@ describe("google-shared convertTools", () => {
     } as unknown as Context;
 
     const contents = convertMessages(model, context);
-    expectConvertedRoles(contents, ["user", "model", "model"]);
+    // pi-ai 0.82 closes a dangling tool call by appending a synthetic user turn
+    // carrying a "No result provided" functionResponse, so the converted
+    // transcript ends on `user` rather than on the model's function call.
+    expectConvertedRoles(contents, ["user", "model", "model", "user"]);
     const toolCallPart = contents[2].parts?.find(
       (part) => typeof part === "object" && part !== null && "functionCall" in part,
     );
     const toolCall = asRecord(toolCallPart);
     expect(toolCall.functionCall).toBeTruthy();
+    const syntheticResponsePart = contents[3].parts?.find(
+      (part) => typeof part === "object" && part !== null && "functionResponse" in part,
+    );
+    expect(asRecord(syntheticResponsePart).functionResponse).toBeTruthy();
   });
 
   it("strips tool call and response ids for google-gemini-cli", () => {
