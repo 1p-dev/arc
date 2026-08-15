@@ -117,7 +117,10 @@ describe("compaction hook wiring", () => {
       entries.push({ type: "message", id, message });
       return id;
     });
-    const appendAgentMessage = vi.fn();
+    // pi 0.82.0's Agent has no appendMessage: the live agent is kept aligned by
+    // reassigning agent.state.messages (see src/gateway/system-entry.ts,
+    // changed in d80480fcf). The double mirrors that shape.
+    const agent = { state: { messages: [] as Array<Record<string, unknown>> } };
     const ctx = {
       params: {
         runId: "run-durable",
@@ -129,7 +132,7 @@ describe("compaction hook wiring", () => {
         session: {
           messages: [],
           sessionFile: "/tmp/durable.jsonl",
-          agent: { appendMessage: appendAgentMessage },
+          agent,
         },
       },
       state: {
@@ -185,7 +188,10 @@ describe("compaction hook wiring", () => {
         },
       },
     ]);
-    expect(appendAgentMessage).toHaveBeenCalledTimes(2);
+    // The live agent must see the same pair, so a continuation inside this run
+    // reads the status entries without re-reading the transcript.
+    expect(agent.state.messages).toEqual(entries.map((entry) => entry.message));
+    expect(ctx.log.warn).not.toHaveBeenCalled();
   });
 
   it("calls runAfterCompaction when willRetry is false", () => {

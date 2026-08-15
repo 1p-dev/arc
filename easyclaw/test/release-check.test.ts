@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PI_CODING_AGENT_PATCH_PATH } from "../scripts/apply-pi-coding-agent-patch.mjs";
 import { listBundledPluginPackArtifacts } from "../scripts/lib/bundled-plugin-build-entries.mjs";
 import { listPluginSdkDistArtifacts } from "../scripts/lib/plugin-sdk-entries.mjs";
 import {
@@ -19,6 +20,15 @@ function makePackResult(filename: string, unpackedSize: number) {
 
 const requiredPluginSdkPackPaths = [...listPluginSdkDistArtifacts(), "dist/plugin-sdk/compat.js"];
 const requiredBundledPluginPackPaths = listBundledPluginPackArtifacts();
+// c54e41c7d made the pinned Pi runtime patch and its installers part of the
+// shipped surface. The patch filename carries the Pi version, so it is read
+// from the installer that owns it rather than copied here -- a Pi bump must not
+// need a matching edit in this fixture.
+const requiredRuntimePatchPackPaths = [
+  PI_CODING_AGENT_PATCH_PATH,
+  "scripts/apply-pi-coding-agent-patch.mjs",
+  "scripts/patch-pi-ai-oauth-urls.mjs",
+];
 
 describe("collectAppcastSparkleVersionErrors", () => {
   it("accepts legacy 9-digit calver builds before lane-floor cutover", () => {
@@ -146,6 +156,7 @@ describe("collectMissingPackPaths", () => {
         "dist/extensions/whatsapp/runtime-api.js",
         "dist/extensions/whatsapp/openclaw.plugin.json",
         "dist/extensions/whatsapp/package.json",
+        ...requiredRuntimePatchPackPaths,
       ]),
     );
   });
@@ -158,6 +169,7 @@ describe("collectMissingPackPaths", () => {
         "dist/control-ui/index.html",
         ...requiredBundledPluginPackPaths,
         ...requiredPluginSdkPackPaths,
+        ...requiredRuntimePatchPackPaths,
         "dist/plugin-sdk/root-alias.cjs",
         "dist/build-info.json",
         "dist/channel-catalog.json",

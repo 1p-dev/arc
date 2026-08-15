@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { OPENAI_CODEX_DEFAULT_MODEL } from "../provider-model-defaults.js";
 import {
   expectCodexMissingAuthHint,
   openaiCodexCatalogEntries,
@@ -81,8 +82,11 @@ describe("provider catalog contract", { timeout: 600_000 }, () => {
 
   it("keeps codex-only missing-auth hints wired through the provider runtime", () => {
     const openaiProvider = requireProviderContractProvider("openai");
+    // The real provider recommends the curated-catalogue codex default, so the
+    // expected ref is derived from the same constant the hint is built from.
     expectCodexMissingAuthHint(
       (params) => openaiProvider.buildMissingAuthMessage?.(params.context) ?? undefined,
+      OPENAI_CODEX_DEFAULT_MODEL,
     );
   });
 

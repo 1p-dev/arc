@@ -80,8 +80,21 @@ describe("loadExtraExcludePatternsFromEnv", () => {
 });
 
 describe("unit vitest config", () => {
-  it("defaults unit tests to non-isolated mode", () => {
+  // 9076ac323 inverted this default: a shared worker registry made ~57% of the
+  // reported failures imaginary, so isolation is on unless someone opts out on
+  // purpose. Both halves are guarded -- flipping the default back must fail
+  // here rather than quietly restore the noise.
+  it("defaults unit tests to isolated mode", () => {
     const unitConfig = createUnitVitestConfig({});
-    expect(unitConfig.test?.isolate).toBe(false);
+    expect(unitConfig.test?.isolate).toBe(true);
+  });
+
+  it.each([
+    { OPENCLAW_TEST_NO_ISOLATE: "1" },
+    { OPENCLAW_TEST_NO_ISOLATE: "true" },
+    { OPENCLAW_TEST_ISOLATE: "0" },
+    { OPENCLAW_TEST_ISOLATE: "false" },
+  ])("opts out of isolation for %o", (env) => {
+    expect(createUnitVitestConfig(env).test?.isolate).toBe(false);
   });
 });

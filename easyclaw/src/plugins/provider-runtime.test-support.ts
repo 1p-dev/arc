@@ -34,6 +34,14 @@ export const expectedAugmentedOpenaiCodexCatalogEntries = [
   },
 ];
 
+/**
+ * Two callers drive this: provider-runtime.test.ts dispatches through a
+ * fixture plugin whose hint names the synthetic ref above, while
+ * contracts/catalog.contract.test.ts drives the real bundled openai provider,
+ * whose hint names the curated-catalogue default. The expected ref is
+ * therefore a parameter -- pinning one literal for both is what let the
+ * fixture-side rename break the contract suite.
+ */
 export function expectCodexMissingAuthHint(
   buildProviderMissingAuthMessageWithPlugin: (params: {
     provider: string;
@@ -44,6 +52,7 @@ export function expectCodexMissingAuthHint(
       listProfileIds: (providerId: string) => string[];
     };
   }) => string | undefined,
+  expectedModelRef: string = CODEX_MISSING_AUTH_HINT_REF,
 ) {
   expect(
     buildProviderMissingAuthMessageWithPlugin({
@@ -55,7 +64,7 @@ export function expectCodexMissingAuthHint(
         listProfileIds: (providerId) => (providerId === "openai-codex" ? ["p1"] : []),
       },
     }),
-  ).toContain(CODEX_MISSING_AUTH_HINT_REF);
+  ).toContain(expectedModelRef);
 }
 
 export function expectCodexBuiltInSuppression(

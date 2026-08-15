@@ -136,7 +136,9 @@ describe("ensureConfigReady", () => {
     const runtime = await runEnsureConfigReady(["message"]);
 
     expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
-    expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("doctor --fix"));
+    expect(runtime.error).toHaveBeenCalledWith(
+      expect.stringContaining("scripts/strip-unknown-config-keys.ts"),
+    );
     expect(runtime.exit).toHaveBeenCalledWith(1);
   });
 

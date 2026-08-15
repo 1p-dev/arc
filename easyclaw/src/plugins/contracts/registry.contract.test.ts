@@ -175,7 +175,10 @@ describe("plugin contract registry", () => {
   it("keeps bundled image-generation ownership explicit", () => {
     expect(findImageGenerationProviderIdsForPlugin("fal")).toEqual(["fal"]);
     expect(findImageGenerationProviderIdsForPlugin("google")).toEqual(["google"]);
-    expect(findImageGenerationProviderIdsForPlugin("openai")).toEqual(["openai"]);
+    // 5ef04d6b1 registered gpt-image-2 under openai-codex, so the openai plugin
+    // deliberately owns two image-generation provider ids: the API-key one and
+    // the ChatGPT-subscription one.
+    expect(findImageGenerationProviderIdsForPlugin("openai")).toEqual(["openai", "openai-codex"]);
   });
 
   it("keeps bundled provider and web search tool ownership explicit", () => {
@@ -224,7 +227,7 @@ describe("plugin contract registry", () => {
       providerIds: ["openai", "openai-codex"],
       speechProviderIds: ["openai"],
       mediaUnderstandingProviderIds: ["openai"],
-      imageGenerationProviderIds: ["openai"],
+      imageGenerationProviderIds: ["openai", "openai-codex"],
     });
     expect(findRegistrationForPlugin("elevenlabs")).toMatchObject({
       providerIds: [],

@@ -175,7 +175,10 @@ describe("provider runtime contract", () => {
       });
 
       expect(hint).toContain("suggested profile: anthropic:oauth-user@example.com");
-      expect(hint).toContain("openclaw doctor --yes");
+      // d3c7a1d31 replaced the `openclaw doctor --yes` remedy (doctor is
+      // disabled) with the remedy that still exists. The hint must still name
+      // one.
+      expect(hint).toContain("Fix: check the auth profile config, then restart the gateway.");
     });
 
     it("owns usage snapshot fetching", async () => {

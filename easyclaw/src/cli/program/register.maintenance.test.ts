@@ -2,6 +2,9 @@ import { Command } from "commander";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const doctorCommand = vi.fn();
+// Doctor is disabled: register.maintenance.ts must not pull the implementation
+// module in at all. The factory records whether anything imported it.
+let doctorModuleLoaded = false;
 const dashboardCommand = vi.fn();
 const resetCommand = vi.fn();
 const uninstallCommand = vi.fn();
@@ -12,9 +15,10 @@ const runtime = {
   exit: vi.fn(),
 };
 
-vi.mock("../../commands/doctor.js", () => ({
-  doctorCommand,
-}));
+vi.mock("../../commands/doctor.js", () => {
+  doctorModuleLoaded = true;
+  return { doctorCommand };
+});
 
 vi.mock("../../commands/dashboard.js", () => ({
   dashboardCommand,
@@ -64,42 +68,28 @@ describe("registerMaintenanceCommands doctor action", () => {
     vi.clearAllMocks();
   });
 
-  it("exits with code 0 after successful doctor run", async () => {
-    doctorCommand.mockResolvedValue(undefined);
-
-    await runMaintenanceCli(["doctor", "--non-interactive", "--yes"]);
-
-    expect(doctorCommand).toHaveBeenCalledWith(
-      runtime,
-      expect.objectContaining({
-        nonInteractive: true,
-        yes: true,
-      }),
-    );
-    expect(runtime.exit).toHaveBeenCalledWith(0);
-  });
-
-  it("exits with code 1 when doctor fails", async () => {
-    doctorCommand.mockRejectedValue(new Error("doctor failed"));
-
+  // Doctor was disabled in 002d343cf: it stays registered so it explains itself
+  // rather than looking like a broken install, but it must never run the old
+  // repair paths.
+  it("reports that doctor is disabled instead of running it", async () => {
     await runMaintenanceCli(["doctor"]);
 
-    expect(runtime.error).toHaveBeenCalledWith("Error: doctor failed");
-    expect(runtime.exit).toHaveBeenCalledWith(1);
-    expect(runtime.exit).not.toHaveBeenCalledWith(0);
+    expect(runtime.log).toHaveBeenCalledWith(
+      expect.stringContaining("openclaw doctor is disabled"),
+    );
+    expect(doctorCommand).not.toHaveBeenCalled();
+    expect(doctorModuleLoaded).toBe(false);
+    expect(runtime.error).not.toHaveBeenCalled();
+    expect(runtime.exit).not.toHaveBeenCalled();
   });
 
-  it("maps --fix to repair=true", async () => {
-    doctorCommand.mockResolvedValue(undefined);
+  it("no longer exposes the repair flags doctor used to take", () => {
+    const program = new Command();
+    registerMaintenanceCommands(program);
 
-    await runMaintenanceCli(["doctor", "--fix"]);
-
-    expect(doctorCommand).toHaveBeenCalledWith(
-      runtime,
-      expect.objectContaining({
-        repair: true,
-      }),
-    );
+    const doctor = program.commands.find((command) => command.name() === "doctor");
+    expect(doctor).toBeDefined();
+    expect(doctor?.options.map((option) => option.flags)).toEqual([]);
   });
 
   it("passes noOpen to dashboard command", async () => {
