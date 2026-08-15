@@ -423,7 +423,9 @@ describe("nodes photos_latest", () => {
       type: "text",
       text: expect.stringMatching(/^MEDIA:/),
     });
-    const details = Array.isArray(result.details) ? result.details : [];
+    // details moved from a bare array to { photos, media } when the structured
+    // media payload mechanism landed; the photo metadata lives under .photos.
+    const details = (result.details as { photos?: Array<Record<string, unknown>> })?.photos ?? [];
     expect(details[0]).toMatchObject({
       width: 1,
       height: 1,

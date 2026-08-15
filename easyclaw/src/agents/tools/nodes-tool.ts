@@ -310,6 +310,11 @@ export function createNodesTool(options?: {
                 expectedHost: resolvedNode.remoteIp,
                 invalidPayloadMessage: "invalid camera.snap payload",
               });
+              // Always report the capture as text: without it a no-vision model
+              // gets an empty tool result and has no idea where the photo went.
+              // MEDIA:<path> is the platform's parseable media-marker convention
+              // (media/parse.ts), so the path also survives into delivery.
+              content.push({ type: "text", text: `MEDIA:${filePath}` });
               if (options?.modelHasVision && payload.base64) {
                 content.push({
                   type: "image",
@@ -410,6 +415,9 @@ export function createNodesTool(options?: {
                 invalidPayloadMessage: "invalid photos.latest payload",
               });
 
+              // Same contract as camera_snap: the text report always lands,
+              // inline image data only when the model can see it.
+              content.push({ type: "text", text: `MEDIA:${filePath}` });
               if (options?.modelHasVision && photo.base64) {
                 content.push({
                   type: "image",
