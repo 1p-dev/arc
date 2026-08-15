@@ -1,3 +1,4 @@
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { AutoContinuationPending } from "./auto-continuation.js";
 
 export type SessionActivityState =
@@ -70,7 +71,36 @@ export interface SessionActivity {
  * failure self-healing rather than permanent.
  */
 const COMPACTING_ENTRY_MAX_AGE_MS = 900_000;
-const compactingSessions = new Map<string, number>();
+const COMPACTING_SESSIONS_KEY = Symbol.for("g1.gateway.compactingSessions");
+
+/**
+ * On `globalThis`, not module scope, for the same reason accept-pending is:
+ * a bundler can give the gateway and the embedded runner SEPARATE copies of
+ * this module, and the writer (compaction) and the reader (chat.history) live
+ * on opposite sides of that seam. Two copies means the flag is written into
+ * one map and read from another -- silently always false.
+ */
+function compactingSessions(): Map<string, number> {
+  return resolveGlobalSingleton(COMPACTING_SESSIONS_KEY, () => new Map<string, number>());
+}
+
+/**
+ * Drop expired entries. Growth is bounded by CONCURRENT compactions (a session
+ * lock serialises them per session), so this map holds a handful of entries in
+ * practice and every one is removed on the caller's finally. The sweep exists
+ * for the theoretical case where a clear is skipped AND that key is never read
+ * again: lazy expiry alone would never reclaim it, because lazy expiry only
+ * runs on a read of that same key. Cheap because it runs on compaction START,
+ * which is rare, over a map this small.
+ */
+function sweepExpired(now: number): void {
+  const map = compactingSessions();
+  for (const [key, startedAt] of map) {
+    if (now - startedAt > COMPACTING_ENTRY_MAX_AGE_MS) {
+      map.delete(key);
+    }
+  }
+}
 
 export function markSessionCompacting(
   sessionKey: string | undefined,
@@ -85,27 +115,33 @@ export function markSessionCompacting(
     return;
   }
   if (compacting) {
-    compactingSessions.set(key, now);
+    sweepExpired(now);
+    compactingSessions().set(key, now);
   } else {
-    compactingSessions.delete(key);
+    compactingSessions().delete(key);
   }
 }
 
 export function isSessionCompacting(sessionKey: string, now = Date.now()): boolean {
   const key = sessionKey.trim();
-  const startedAt = compactingSessions.get(key);
+  const startedAt = compactingSessions().get(key);
   if (startedAt === undefined) {
     return false;
   }
   if (now - startedAt > COMPACTING_ENTRY_MAX_AGE_MS) {
-    compactingSessions.delete(key);
+    compactingSessions().delete(key);
     return false;
   }
   return true;
 }
 
 export function resetCompactingSessionsForTest(): void {
-  compactingSessions.clear();
+  compactingSessions().clear();
+}
+
+/** Live entry count. Exposed so a test can prove growth is bounded. */
+export function compactingSessionCountForTest(): number {
+  return compactingSessions().size;
 }
 
 export interface ResolveSessionActivityParams {

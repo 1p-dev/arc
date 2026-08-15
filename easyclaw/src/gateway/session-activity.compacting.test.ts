@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import {
+  compactingSessionCountForTest,
   isSessionCompacting,
   markSessionCompacting,
   resetCompactingSessionsForTest,
@@ -58,5 +59,32 @@ describe("in-flight compaction registry", () => {
     expect(resolveSessionActivity({ sessionKey: KEY, compacting: true }).compacting).toBe(true);
     markSessionCompacting(KEY, true);
     expect(resolveSessionActivity({ sessionKey: KEY, compacting: false }).compacting).toBe(false);
+  });
+});
+
+describe("registry growth is bounded", () => {
+  it("reclaims leaked entries on the next compaction start", () => {
+    // The failure mode a lazy TTL alone cannot fix: a mark whose clear was
+    // skipped AND whose key is never read again would sit in the map forever,
+    // because lazy expiry only runs on a read of that same key.
+    const started = 2_000_000;
+    for (let index = 0; index < 500; index += 1) {
+      markSessionCompacting(`agent:main:aa:leaked-${index}`, true, started);
+    }
+    expect(compactingSessionCountForTest()).toBe(500);
+
+    // A later compaction start sweeps everything past the safety timeout.
+    markSessionCompacting("agent:main:aa:fresh", true, started + 901_000);
+    expect(compactingSessionCountForTest()).toBe(1);
+    expect(isSessionCompacting("agent:main:aa:fresh", started + 901_000)).toBe(true);
+  });
+
+  it("holds one entry per concurrent compaction, not per compaction ever run", () => {
+    for (let index = 0; index < 50; index += 1) {
+      const key = `agent:main:aa:sequential-${index}`;
+      markSessionCompacting(key, true);
+      markSessionCompacting(key, false);
+    }
+    expect(compactingSessionCountForTest()).toBe(0);
   });
 });
