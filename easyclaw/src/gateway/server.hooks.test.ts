@@ -574,4 +574,49 @@ describe("gateway server hooks", () => {
       drainSystemEvents(resolveMainKey());
     });
   });
+
+  // Ticket 2408: the Webhooks page and webhook.list advertise /webhooks/<name>,
+  // and tenant ingress only routes that prefix to the gateway, but the built-ins
+  // were served solely under hooks.path -- so the URL operators were given always
+  // came back 404 unknown_or_expired from the plugin ingress that owns /webhooks.
+  test("serves built-in hooks on the public /webhooks prefix as well as hooks.path", async () => {
+    testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
+    setMainAndHooksAgents();
+    await withGatewayServer(async ({ port }) => {
+      const resNoAuth = await postHook(port, "/webhooks/wake", { text: "Ping" }, { token: null });
+      expect(resNoAuth.status).toBe(401);
+
+      const resWake = await postHook(port, "/webhooks/wake", { text: "Aliased" });
+      expect(resWake.status).toBe(200);
+      const wakeEvents = await waitForSystemEvent();
+      expect(wakeEvents.some((e) => e.includes("Aliased"))).toBe(true);
+      drainSystemEvents(resolveMainKey());
+
+      mockIsolatedRunOkOnce();
+      const resAgent = await postHook(port, "/webhooks/agent", { message: "Do it", name: "Email" });
+      expect(resAgent.status).toBe(200);
+      await waitForSystemEvent();
+      drainSystemEvents(resolveMainKey());
+    });
+  });
+
+  // The plugin ingress owns /webhooks/* for its one-shot, flow-trigger and consumer
+  // rows. A name the gateway does not own must fall through untouched -- no 401 from
+  // the shared hook bearer, and no 405 on the GET the plugin answers with a hint.
+  test("leaves unknown /webhooks names to the plugin ingress", async () => {
+    testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
+    await withGatewayServer(async ({ port }) => {
+      const unowned = await postHook(
+        port,
+        "/webhooks/not-a-gateway-endpoint",
+        { hello: "world" },
+        { token: null },
+      );
+      expect(unowned.status).not.toBe(401);
+      expect(unowned.status).not.toBe(405);
+
+      const get = await fetch(`http://127.0.0.1:${port}/webhooks/not-a-gateway-endpoint`);
+      expect(get.status).not.toBe(405);
+    });
+  });
 });

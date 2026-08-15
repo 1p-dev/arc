@@ -50,7 +50,7 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
     expect(r).toMatchObject({ ok: false, error: "invalid_kind" });
   });
 
-  it("creates a notify endpoint when the target resolves, returning a /hooks URL", async () => {
+  it("creates a notify endpoint when the target resolves, returning a public /webhooks URL", async () => {
     const r = await createWebhookEndpoint(
       { name: "alerts", kind: "notify", target: { channel: "telegram", to: "123", messageTemplate: "{{payload.text}}" } },
       deps(),
@@ -58,7 +58,9 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.name).toBe("alerts");
-      expect(r.url).toBe("https://gw.example/hooks/alerts");
+      // Public prefix, not hooks.basePath: this is the URL an agent hands out, and
+      // it has to match the route tenant ingress forwards (ticket 2408).
+      expect(r.url).toBe("https://gw.example/webhooks/alerts");
       expect(r.kind).toBe("notify");
     }
     const row = getEndpointByName("alerts");

@@ -67,6 +67,7 @@ import {
   resolveHookTargetAgentId,
   resolveHookChannel,
   resolveHookDeliver,
+  PUBLIC_HOOKS_PREFIX,
 } from "./hooks.js";
 import { sendGatewayAuthFailure, setDefaultSecurityHeaders } from "./http-common.js";
 import { getBearerToken } from "./http-utils.js";
@@ -415,6 +416,32 @@ function buildPluginRequestStages(params: {
   ];
 }
 
+/**
+ * Does the gateway own this hook name, i.e. may it answer for it on the shared
+ * `/webhooks/` prefix? Only used for alias requests: the plugin ingress owns the
+ * same prefix for its own rows, so anything we do not positively recognise has to
+ * fall through to it. Built-ins and operator mappings are checked from config so a
+ * best-effort registry reconcile that failed cannot take the route down with it;
+ * the registry lookup then covers agent- and runtime-created endpoints. Any
+ * registry error means "not ours", which fails toward the plugin rather than 500.
+ */
+function isGatewayOwnedHookName(name: string, hooksConfig: HooksConfigResolved): boolean {
+  if (!name) {
+    return false;
+  }
+  if (name === "wake" || name === "agent") {
+    return true;
+  }
+  if (hooksConfig.mappings.some((mapping) => mapping.matchPath === name)) {
+    return true;
+  }
+  try {
+    return resolveEndpoint(name) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function createHooksRequestHandler(
   opts: {
     getHooksConfig: () => HooksConfigResolved | null;
@@ -607,7 +634,24 @@ export function createHooksRequestHandler(
     // representation (e.g. IPv6 wildcards) cannot break request parsing.
     const url = new URL(req.url ?? "/", "http://localhost");
     const basePath = hooksConfig.basePath;
-    if (url.pathname !== basePath && !url.pathname.startsWith(`${basePath}/`)) {
+    const onBasePath = url.pathname === basePath || url.pathname.startsWith(`${basePath}/`);
+    // Gateway hooks also answer on the public `/webhooks/` prefix, because that is
+    // the prefix tenant ingress actually routes here and the one webhook.list hands
+    // out. The plugin's own ingress owns the same prefix for its one-shot, flow
+    // trigger and consumer rows, so an alias request whose name we do not own must
+    // fall through to it completely untouched -- resolve the name BEFORE the query
+    // token, method and empty-path guards, or we would answer for the plugin.
+    const onAlias =
+      !onBasePath &&
+      (url.pathname === PUBLIC_HOOKS_PREFIX ||
+        url.pathname.startsWith(`${PUBLIC_HOOKS_PREFIX}/`));
+    if (!onBasePath && !onAlias) {
+      return false;
+    }
+
+    const matchedPrefix = onBasePath ? basePath : PUBLIC_HOOKS_PREFIX;
+    const subPath = url.pathname.slice(matchedPrefix.length).replace(/^\/+/, "");
+    if (onAlias && !isGatewayOwnedHookName(subPath, hooksConfig)) {
       return false;
     }
 
@@ -628,7 +672,6 @@ export function createHooksRequestHandler(
       return true;
     }
 
-    const subPath = url.pathname.slice(basePath.length).replace(/^\/+/, "");
     if (!subPath) {
       res.statusCode = 404;
       res.setHeader("Content-Type", "text/plain; charset=utf-8");

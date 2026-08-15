@@ -11,7 +11,13 @@
 // (section 10, gap 5: never block the reload; never mass-revoke on a parse miss).
 
 import type { OpenClawConfig } from "../config/config.js";
-import { reconcileEndpoints, type EndpointSpec } from "../infra/webhook-endpoints.js";
+import {
+  deriveEndpointId,
+  listActiveEndpointsBySource,
+  reconcileEndpoints,
+  setEndpointEnabled,
+  type EndpointSpec,
+} from "../infra/webhook-endpoints.js";
 import { getChildLogger } from "../logging.js";
 import { resolveHookMappings } from "./hooks-mapping.js";
 
@@ -19,13 +25,26 @@ const log = getChildLogger({ module: "webhook-sync" });
 
 /**
  * Reconcile the registry's `config`-source rows to match the current
- * `hooks.mappings` (+ the two built-in endpoints). No-op when hooks are disabled
- * (we do NOT mass-revoke on a disable toggle -- the rows simply stop being served
- * by the gateway).
+ * `hooks.mappings` (+ the two built-in endpoints). When hooks are disabled the rows
+ * are switched off rather than revoked: a disable toggle must not destroy operator
+ * config, but it must also stop the rows reporting themselves as live.
  */
 export function reconcileWebhookEndpointsFromConfig(cfg: OpenClawConfig): void {
   if (cfg.hooks?.enabled !== true) {
-    return; // hooks off: skip (avoid mass-revoking config rows on a toggle)
+    // Hooks off: the gateway serves none of these, so keep the rows (a toggle must
+    // not mass-revoke operator config) but switch them off, because a row left
+    // reading "On" while every POST to it 404s sends operators hunting a broken
+    // endpoint instead of a disabled subsystem.
+    try {
+      for (const row of listActiveEndpointsBySource("config")) {
+        if (row.enabled) {
+          setEndpointEnabled(row.id, false);
+        }
+      }
+    } catch (err) {
+      log.warn({ err: String(err) }, "webhook config disable on hooks-off failed (continuing)");
+    }
+    return;
   }
   try {
     const specs: EndpointSpec[] = [
@@ -90,6 +109,11 @@ export function reconcileWebhookEndpointsFromConfig(cfg: OpenClawConfig): void {
     }
 
     reconcileEndpoints("config", specs, { revokeMissing: true });
+    // upsert deliberately leaves `enabled` alone, so rows switched off by an
+    // earlier hooks-off pass have to be switched back on here by hand.
+    for (const spec of specs) {
+      setEndpointEnabled(deriveEndpointId("config", spec.key), true);
+    }
   } catch (err) {
     log.warn({ err: String(err) }, "webhook config reconcile failed (continuing)");
   }

@@ -24,7 +24,7 @@ import {
   type WebhookEndpoint,
   WebhookEndpointNameInUseError,
 } from "../infra/webhook-endpoints.js";
-import { isHookAgentAllowed, resolveHooksConfig } from "./hooks.js";
+import { isHookAgentAllowed, PUBLIC_HOOKS_PREFIX, resolveHooksConfig } from "./hooks.js";
 
 export type WebhookCreateKind = "notify" | "agent_turn";
 
@@ -181,7 +181,10 @@ export async function createWebhookEndpoint(
       ok: true,
       id: ep.id,
       name: ep.name,
-      url: `${baseUrl}${hooksConfig.basePath}/${ep.name}`,
+      // Hand out the public prefix, not hooks.basePath: it is what tenant ingress
+      // routes to the gateway and what webhook.list shows, so the URL an agent
+      // gives out matches the one the operator sees on the Webhooks page.
+      url: `${baseUrl}${PUBLIC_HOOKS_PREFIX}/${ep.name}`,
       kind: ep.kind as WebhookCreateKind,
       expiresAt: ep.expiresAt,
       auth: ep.auth,
