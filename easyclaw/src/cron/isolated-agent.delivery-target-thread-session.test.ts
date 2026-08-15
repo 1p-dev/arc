@@ -7,18 +7,26 @@ const mockStore: Record<string, Record<string, unknown>> = {};
 let resolveDeliveryTarget: typeof import("./isolated-agent/delivery-target.js").resolveDeliveryTarget;
 beforeEach(async () => {
   vi.resetModules();
-  vi.doMock("../config/sessions.js", () => ({
-    loadSessionStore: vi.fn((storePath: string) => mockStore[storePath] ?? {}),
-    resolveAgentMainSessionKey: vi.fn(
-      ({ agentId }: { agentId: string }) => `agent:${agentId}:main`,
-    ),
-    resolveStorePath: vi.fn((_store: unknown, _opts: unknown) => "/mock/store.json"),
-    // Production reads via point queries (SessionStore.get) post the SQLite
-    // migration; drive it from the same mockStore the seeds populate.
-    SessionStore: {
-      get: vi.fn((storePath: string, key: string) => mockStore[storePath]?.[key]),
-    },
-  }));
+  // Partial mock: the module graph pulled in here (pi-embedded-runner/compact.ts)
+  // imports other members of this module, so keep the real exports and override
+  // only the session lookups this suite drives.
+  vi.doMock("../config/sessions.js", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../config/sessions.js")>();
+    return {
+      ...actual,
+      loadSessionStore: vi.fn((storePath: string) => mockStore[storePath] ?? {}),
+      resolveAgentMainSessionKey: vi.fn(
+        ({ agentId }: { agentId: string }) => `agent:${agentId}:main`,
+      ),
+      resolveStorePath: vi.fn((_store: unknown, _opts: unknown) => "/mock/store.json"),
+      // Production reads via point queries (SessionStore.get) post the SQLite
+      // migration; drive it from the same mockStore the seeds populate.
+      SessionStore: {
+        ...actual.SessionStore,
+        get: vi.fn((storePath: string, key: string) => mockStore[storePath]?.[key]),
+      },
+    };
+  });
   vi.doMock("../infra/outbound/channel-selection.js", () => ({
     resolveMessageChannelSelection: vi.fn(async () => ({ channel: "telegram" })),
   }));

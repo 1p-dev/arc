@@ -282,15 +282,19 @@ vi.mock("./delivery-target.js", () => ({
   resolveDeliveryTarget: resolveDeliveryTargetMock,
 }));
 
-vi.mock("./helpers.js", () => ({
-  isSentryOnlyResponse: vi.fn().mockReturnValue(false),
-  pickLastDeliverablePayload: vi.fn().mockReturnValue(undefined),
-  pickLastNonEmptyTextFromPayloads: pickLastNonEmptyTextFromPayloadsMock,
-  pickSummaryFromOutput: vi.fn().mockReturnValue("summary"),
-  pickSummaryFromPayloads: vi.fn().mockReturnValue("summary"),
-  resolveCronPayloadOutcome: resolveCronPayloadOutcomeMock,
-  resolveSentryAckMaxChars: vi.fn().mockReturnValue(100),
-}));
+vi.mock("./helpers.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./helpers.js")>();
+  return {
+    ...actual,
+    isSentryOnlyResponse: vi.fn().mockReturnValue(false),
+    pickLastDeliverablePayload: vi.fn().mockReturnValue(undefined),
+    pickLastNonEmptyTextFromPayloads: pickLastNonEmptyTextFromPayloadsMock,
+    pickSummaryFromOutput: vi.fn().mockReturnValue("summary"),
+    pickSummaryFromPayloads: vi.fn().mockReturnValue("summary"),
+    resolveCronPayloadOutcome: resolveCronPayloadOutcomeMock,
+    resolveSentryAckMaxChars: vi.fn().mockReturnValue(100),
+  };
+});
 
 vi.mock("./session.js", () => ({
   resolveCronSession: resolveCronSessionMock,
