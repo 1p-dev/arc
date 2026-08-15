@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CURATED } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   __resetGatewayModelPricingCacheForTest,
@@ -234,9 +235,16 @@ describe("usage-format", () => {
     // openclaw.json / models.json, usage cost display still resolves from the
     // gateway catalogue, and it wins over gateway (OpenRouter) pricing for a
     // curated model.
-    expect(
-      resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" }),
-    ).toEqual({ input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 });
+    // The expected price comes from the catalogue row itself, not a literal:
+    // curated prices are re-audited regularly (Opus cacheWrite moved 6.25 -> 10
+    // when the 1h prompt cache became the default), and pinning a copy here only
+    // records how stale the test is.
+    const curatedCost = CURATED.anthropic.find((model) => model.id === "claude-opus-4-8")?.cost;
+    expect(curatedCost).toBeTruthy();
+
+    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" })).toEqual(
+      curatedCost,
+    );
 
     __setGatewayModelPricingForTest([
       {
@@ -245,8 +253,8 @@ describe("usage-format", () => {
         pricing: { input: 999, output: 999, cacheRead: 999, cacheWrite: 999 },
       },
     ]);
-    expect(
-      resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" }),
-    ).toEqual({ input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 });
+    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" })).toEqual(
+      curatedCost,
+    );
   });
 });

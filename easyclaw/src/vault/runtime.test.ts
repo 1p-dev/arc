@@ -55,19 +55,21 @@ describe("vault runtime", () => {
       }),
     });
     const service = await getVaultService();
-    const main = {
-      principalType: "agent" as const,
-      principalId: "main",
-      agentId: "main",
-      consumer: "agent-tool",
+    // Seeding runs as the operator: since project-scoped access control landed,
+    // agent contexts may neither create an unscoped item nor grant to an
+    // integration principal. The subject here is the resolver's bound context.
+    const management = {
+      principalType: "operator" as const,
+      principalId: "test-operator",
+      operator: true,
+      consumer: "test",
       purpose: "vault management",
-      mainAgent: true,
     };
-    const item = await service.createItem(main, {
+    const item = await service.createItem(management, {
       metadata: { kind: "api-key", title: "OpenAI", tags: [], aliases: [] },
       material: Buffer.from("runtime-provider-key"),
     });
-    await service.grantItem(main, {
+    await service.grantItem(management, {
       itemId: item.id,
       principalType: "integration",
       principalId: "provider:openai",

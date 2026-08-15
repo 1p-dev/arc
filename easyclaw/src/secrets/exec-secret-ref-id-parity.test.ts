@@ -81,6 +81,9 @@ describe("exec SecretRef id parity", () => {
     if (id.startsWith("gateway.remote.")) {
       return "gateway.remote";
     }
+    if (id.startsWith("hooks.")) {
+      return "hooks";
+    }
     if (id.startsWith("messages.")) {
       return "messages";
     }
@@ -105,6 +108,12 @@ describe("exec SecretRef id parity", () => {
     if (id.startsWith("tools.web.search.")) {
       return "tools.web.search";
     }
+    if (id.startsWith("plugins.entries.voice-call.")) {
+      return "plugins.voice-call";
+    }
+    // Deliberately exhaustive: a registry target that matches no class above
+    // fails the coverage test, so a new secret namespace has to be classified
+    // (and therefore traversal-tested) rather than silently skipped.
     return "unclassified";
   }
 

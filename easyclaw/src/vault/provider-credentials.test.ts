@@ -158,11 +158,21 @@ describe("provider vault credentials", () => {
       },
     });
     expect(JSON.stringify(linked)).not.toContain(secret);
+    // Capturing the item inside project-a already granted project-a its owning
+    // access; adopting the ref must add exactly one further grant -- a "use"-only
+    // grant for the provider integration -- and nothing wider.
     expect(await service.listItemGrants(projectOperator, captured.id)).toEqual([
+      expect.objectContaining({
+        principalType: "project",
+        principalId: "project-a",
+        projectId: "project-a",
+        effect: "allow",
+      }),
       expect.objectContaining({
         principalType: "integration",
         principalId: "provider:openai",
         actions: ["use"],
+        effect: "allow",
       }),
     ]);
 
@@ -189,7 +199,15 @@ describe("provider vault credentials", () => {
       ),
     ).toEqual([]);
     expect((await service.getManagedItem(projectOperator, captured.id)).status).toBe("active");
-    expect(await service.listItemGrants(projectOperator, captured.id)).toEqual([]);
+    // Disconnecting revokes the integration grant and leaves only the capturing
+    // project's own access behind.
+    expect(await service.listItemGrants(projectOperator, captured.id)).toEqual([
+      expect.objectContaining({
+        principalType: "project",
+        principalId: "project-a",
+        projectId: "project-a",
+      }),
+    ]);
     expect(
       (await service.getManagedItem(projectOperator, captured.id)).metadata.provenance?.consumers,
     ).toEqual([]);
@@ -207,6 +225,7 @@ describe("provider vault credentials", () => {
       },
       material: Buffer.from("project-a-secret", "utf8"),
     });
+    const grantsBeforeLink = await service.listItemGrants(projectA, captured.id);
 
     await expect(
       linkProviderVaultCredential(
@@ -219,7 +238,15 @@ describe("provider vault credentials", () => {
         { service, context: { ...operator, projectId: "project-b" } },
       ),
     ).rejects.toThrow(/different project/);
-    expect(await service.listItemGrants(projectA, captured.id)).toEqual([]);
+    // The rejected link must leave the grant set untouched: no integration grant,
+    // and nothing handed to project-b.
+    const grantsAfterLink = await service.listItemGrants(projectA, captured.id);
+    expect(grantsAfterLink).toEqual(grantsBeforeLink);
+    expect(
+      grantsAfterLink.filter(
+        (grant) => grant.principalType === "integration" || grant.projectId === "project-b",
+      ),
+    ).toEqual([]);
   });
 
   it("deletes only provider-connect items for the disconnected labels", async () => {

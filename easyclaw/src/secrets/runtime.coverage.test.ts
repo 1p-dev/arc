@@ -94,12 +94,24 @@ function buildTestWebSearchProviders(): PluginWebSearchProviderEntry[] {
   ];
 }
 
-function toConcretePathSegments(pathPattern: string): string[] {
+/**
+ * The generic web-search target wildcards over the plugin id, and the collector
+ * only walks plugin ids that a registered web-search provider owns. Sample it
+ * with a real provider plugin id instead of the generic "sample" segment.
+ */
+const WILDCARD_WEB_SEARCH_TARGET_ID = "plugins.entries.*.config.webSearch.apiKey";
+const WILDCARD_WEB_SEARCH_PLUGIN_ID = "brave";
+
+function wildcardSegmentFor(entry: SecretRegistryEntry): string {
+  return entry.id === WILDCARD_WEB_SEARCH_TARGET_ID ? WILDCARD_WEB_SEARCH_PLUGIN_ID : "sample";
+}
+
+function toConcretePathSegments(pathPattern: string, wildcardSegment = "sample"): string[] {
   const segments = pathPattern.split(".").filter(Boolean);
   const out: string[] = [];
   for (const segment of segments) {
     if (segment === "*") {
-      out.push("sample");
+      out.push(wildcardSegment);
       continue;
     }
     if (segment.endsWith("[]")) {
@@ -117,17 +129,27 @@ function buildConfigForOpenClawTarget(entry: SecretRegistryEntry, envId: string)
     entry.secretShape === "sibling_ref" && entry.refPathPattern // pragma: allowlist secret
       ? entry.refPathPattern
       : entry.pathPattern;
-  setPathCreateStrict(config, toConcretePathSegments(refTargetPath), {
+  setPathCreateStrict(config, toConcretePathSegments(refTargetPath, wildcardSegmentFor(entry)), {
     source: "env",
     provider: "default",
     id: envId,
   });
+  if (entry.id === WILDCARD_WEB_SEARCH_TARGET_ID) {
+    setPathCreateStrict(
+      config,
+      ["tools", "web", "search", "provider"],
+      WILDCARD_WEB_SEARCH_PLUGIN_ID,
+    );
+  }
   if (entry.id === "gateway.auth.password") {
     setPathCreateStrict(config, ["gateway", "auth", "mode"], "password");
   }
   if (entry.id === "gateway.remote.token" || entry.id === "gateway.remote.password") {
     setPathCreateStrict(config, ["gateway", "mode"], "remote");
     setPathCreateStrict(config, ["gateway", "remote", "url"], "wss://gateway.example");
+  }
+  if (entry.id === "hooks.token") {
+    setPathCreateStrict(config, ["hooks", "enabled"], true);
   }
   if (entry.id === "channels.telegram.webhookSecret") {
     setPathCreateStrict(config, ["channels", "telegram", "webhookUrl"], "https://example.com/hook");
@@ -174,6 +196,28 @@ function buildConfigForOpenClawTarget(entry: SecretRegistryEntry, envId: string)
       ["channels", "feishu", "accounts", "sample", "connectionMode"],
       "webhook",
     );
+  }
+  const voiceCallConfig = ["plugins", "entries", "voice-call", "config"];
+  if (entry.id === "plugins.entries.voice-call.config.telnyx.apiKey") {
+    setPathCreateStrict(config, [...voiceCallConfig, "provider"], "telnyx");
+  }
+  if (entry.id === "plugins.entries.voice-call.config.twilio.authToken") {
+    setPathCreateStrict(config, [...voiceCallConfig, "provider"], "twilio");
+  }
+  if (entry.id === "plugins.entries.voice-call.config.plivo.authToken") {
+    setPathCreateStrict(config, [...voiceCallConfig, "provider"], "plivo");
+  }
+  if (entry.id === "plugins.entries.voice-call.config.tunnel.ngrokAuthToken") {
+    setPathCreateStrict(config, [...voiceCallConfig, "tunnel", "provider"], "ngrok");
+  }
+  if (entry.id === "plugins.entries.voice-call.config.streaming.openaiApiKey") {
+    setPathCreateStrict(config, [...voiceCallConfig, "streaming", "enabled"], true);
+  }
+  if (entry.id === "plugins.entries.voice-call.config.tts.openai.apiKey") {
+    setPathCreateStrict(config, [...voiceCallConfig, "tts", "provider"], "openai");
+  }
+  if (entry.id === "plugins.entries.voice-call.config.tts.elevenlabs.apiKey") {
+    setPathCreateStrict(config, [...voiceCallConfig, "tts", "provider"], "elevenlabs");
   }
   if (entry.id === "plugins.entries.brave.config.webSearch.apiKey") {
     setPathCreateStrict(config, ["tools", "web", "search", "provider"], "brave");
@@ -278,7 +322,10 @@ describe("secrets runtime target coverage", () => {
         agentDirs: ["/tmp/openclaw-agent-main"],
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
-      const resolved = getPath(snapshot.config, toConcretePathSegments(entry.pathPattern));
+      const resolved = getPath(
+        snapshot.config,
+        toConcretePathSegments(entry.pathPattern, wildcardSegmentFor(entry)),
+      );
       if (entry.expectedResolvedValue === "string") {
         expect(resolved).toBe(expectedValue);
       } else {

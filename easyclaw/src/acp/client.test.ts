@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
 import type {
   issueLocalRuntimeGatewayCapability,
@@ -50,20 +50,39 @@ function makePermissionRequest(
 const tempDirs = createTrackedTempDirs();
 const createTempDir = () => tempDirs.make("openclaw-acp-client-test-");
 
+// buildAgentRuntimeBaseEnv forwards the whole environment minus platform
+// credentials under the legacy-compatible profile, which is the deliberate
+// compatibility runtime for installs that predate the vault. The spawn-env and
+// runtime-capability cases here assert the strict allowlist, so they have to pin
+// the profile: getVaultInstallationProfile reads the process env when no marker
+// file exists, and the isolated test home has none. Without this the suite
+// silently measures legacy behaviour. Stubbed rather than assigned at module
+// scope (as mcp-stdio.test.ts does) because the unit lane shares one worker
+// across files; `unstubEnvs` restores it after every test.
+beforeEach(() => {
+  vi.stubEnv("EASY_VAULT_INSTALLATION_PROFILE", "vault-native");
+});
+
 afterEach(async () => {
   await tempDirs.cleanup();
 });
 
 describe("resolveAcpClientSpawnEnv", () => {
   it("sets the ACP marker and preserves allowlisted compatibility values", () => {
+    // resolveAcpClientSpawnEnv has no platform seam, so only keys on the
+    // cross-platform part of the allowlist can be asserted here. The
+    // POSIX/Windows-specific halves are covered by agent-runtime-env.test.ts,
+    // which passes an explicit platform.
     const env = resolveAcpClientSpawnEnv({
       PATH: "/usr/bin",
-      USERPROFILE: "C:\\Users\\openclaw",
+      TERM: "xterm-256color",
+      CUSTOM_VALUE: "not-projected",
     });
 
     expect(env.OPENCLAW_SHELL).toBe("acp-client");
     expect(env.PATH).toBe("/usr/bin");
-    expect(env.USERPROFILE).toBe("C:\\Users\\openclaw");
+    expect(env.TERM).toBe("xterm-256color");
+    expect(env.CUSTOM_VALUE).toBeUndefined();
   });
 
   it("does not modify the source environment", () => {

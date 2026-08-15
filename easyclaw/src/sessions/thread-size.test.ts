@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANTHROPIC_TOKENIZER_4_7_PLUS,
+  ANTHROPIC_TOKENIZER_PRE_4_7,
+  curatedTokenizerFamily,
+} from "../catalog/curated-models.js";
+import {
   admissionTokens,
   describeThreadSize,
   type ModelRef,
@@ -7,19 +12,37 @@ import {
 } from "./thread-size.js";
 
 const HAIKU_4_5: ModelRef = { provider: "anthropic", model: "claude-haiku-4-5-20251001" };
-const SONNET_4_6: ModelRef = { provider: "anthropic", model: "claude-sonnet-4-6" };
 const SONNET_5: ModelRef = { provider: "anthropic", model: "claude-sonnet-5" };
 const OPUS_5: ModelRef = { provider: "anthropic", model: "claude-opus-5" };
 
 describe("resolveThreadSize", () => {
+  // These cases only mean what they say while the catalogue keeps Sonnet 5 and
+  // Opus 5 in one tokenizer family and Haiku 4.5 in another. Sonnet 4.6 used to
+  // be the second pre-4.7 row and was pulled from the active catalogue on
+  // 2026-08-09, which turned the same-family case below into a mismatch with no
+  // signal about why. Assert the fixture facts so a future catalogue move fails
+  // here first, naming the cause.
+  it("pins the tokenizer families the rest of these cases assume", () => {
+    expect(curatedTokenizerFamily(HAIKU_4_5.provider, HAIKU_4_5.model)).toBe(
+      ANTHROPIC_TOKENIZER_PRE_4_7,
+    );
+    expect(curatedTokenizerFamily(SONNET_5.provider, SONNET_5.model)).toBe(
+      ANTHROPIC_TOKENIZER_4_7_PLUS,
+    );
+    expect(curatedTokenizerFamily(OPUS_5.provider, OPUS_5.model)).toBe(
+      ANTHROPIC_TOKENIZER_4_7_PLUS,
+    );
+  });
+
   it("returns a measured size within one tokenizer family", () => {
+    // Two different models, one family: the measurement carries.
     const size = resolveThreadSize({
-      measurement: { tokens: 190_631, measuredOn: HAIKU_4_5 },
-      target: SONNET_4_6,
+      measurement: { tokens: 287_164, measuredOn: SONNET_5 },
+      target: OPUS_5,
     });
     expect(size.kind).toBe("measured");
-    expect(size).toMatchObject({ tokens: 190_631, family: "anthropic-pre-4.7" });
-    expect(admissionTokens(size)).toBe(190_631);
+    expect(size).toMatchObject({ tokens: 287_164, family: ANTHROPIC_TOKENIZER_4_7_PLUS });
+    expect(admissionTokens(size)).toBe(287_164);
   });
 
   it("returns a measured size for the very model that produced it", () => {
@@ -135,6 +158,8 @@ describe("resolveThreadSize", () => {
           target: HAIKU_4_5,
         }),
       ),
-    ).toBe("unknown: tokenizer_family_mismatch, measured 288090 (anthropic-4.7+ -> anthropic-pre-4.7)");
+    ).toBe(
+      "unknown: tokenizer_family_mismatch, measured 288090 (anthropic-4.7+ -> anthropic-pre-4.7)",
+    );
   });
 });
