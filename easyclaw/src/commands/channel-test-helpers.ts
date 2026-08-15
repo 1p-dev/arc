@@ -28,7 +28,16 @@ type PatchedSetupAdapterFields = {
   getStatus?: ChannelSetupWizardAdapter["getStatus"];
 };
 
-export function setDefaultChannelPluginRegistryForTests(): void {
+/**
+ * Registers the channel plugins bundled with core plus the in-repo extensions
+ * that ship alongside it. Channels that live outside that set (whatsapp, for
+ * one) are installed from the plugin catalog at runtime, so a suite that needs
+ * one must opt in via `extraChannelPlugins` rather than reaching for the
+ * catalog/install path, which prompts on stdin.
+ */
+export function setDefaultChannelPluginRegistryForTests(
+  extraChannelPlugins: readonly unknown[] = [],
+): void {
   setMatrixRuntime({
     state: {
       resolveStateDir: (_env, homeDir) => (homeDir ?? (() => "/tmp"))(),
@@ -40,6 +49,7 @@ export function setDefaultChannelPluginRegistryForTests(): void {
     msteamsPlugin,
     nostrPlugin,
     tlonPlugin,
+    ...(extraChannelPlugins as typeof bundledChannelPlugins),
   ].map((plugin) => ({
     pluginId: plugin.id,
     plugin,

@@ -56,6 +56,16 @@ export function writeStore(data: unknown, prefix = "sessions"): string {
   return file;
 }
 
+/**
+ * Sessions are SQLite-authoritative: the first read migrates the JSON store and
+ * renames it to `<store>.premigration.bak` (src/config/sessions/store.ts:541),
+ * so the original path is gone by the time a test cleans up. Remove both.
+ */
+export function removeStore(store: string): void {
+  fs.rmSync(store, { force: true });
+  fs.rmSync(`${store}.premigration.bak`, { force: true });
+}
+
 export async function runSessionsJson<T>(
   run: (
     opts: { json?: boolean; store?: string; active?: string },
@@ -77,7 +87,7 @@ export async function runSessionsJson<T>(
       runtime,
     );
   } finally {
-    fs.rmSync(store, { force: true });
+    removeStore(store);
   }
   return JSON.parse(logs[0] ?? "{}") as T;
 }

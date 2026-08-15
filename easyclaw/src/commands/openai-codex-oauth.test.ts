@@ -2,28 +2,39 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeEnv } from "../runtime.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 
+// pi 0.82 replaced the standalone `loginOpenAICodex` helper with the provider's
+// own OAuthAuth flow, loaded through `loadPiNativeOAuthProvider`. That loader is
+// the seam the command now goes through, so mocking the old helper left the real
+// (network-bound) flow running.
+type FakeAuthPrompt = { type?: string; message?: string; signal?: AbortSignal };
+type FakeAuthEvent = { type: string; url?: string; message?: string };
+type FakeLoginOptions = {
+  prompt: (prompt: FakeAuthPrompt) => Promise<string>;
+  notify: (event: FakeAuthEvent) => void;
+};
+
 const mocks = vi.hoisted(() => ({
-  loginOpenAICodex: vi.fn(),
+  piOAuthLogin: vi.fn(),
+  loadPiNativeOAuthProvider: vi.fn(),
   runOpenAIOAuthTlsPreflight: vi.fn(),
   formatOpenAIOAuthTlsPreflightFix: vi.fn(),
 }));
 
-vi.mock("@earendil-works/pi-ai/oauth", async () => {
-  const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>(
-    "@earendil-works/pi-ai/oauth",
-  );
-  return {
-    ...actual,
-    loginOpenAICodex: mocks.loginOpenAICodex,
-  };
-});
+vi.mock("../agents/pi-native-providers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/pi-native-providers.js")>()),
+  loadPiNativeOAuthProvider: mocks.loadPiNativeOAuthProvider,
+}));
 
-vi.mock("../plugins/provider-openai-codex-oauth-tls.js", () => ({
+vi.mock("../plugins/provider-openai-codex-oauth-tls.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/provider-openai-codex-oauth-tls.js")>()),
   runOpenAIOAuthTlsPreflight: mocks.runOpenAIOAuthTlsPreflight,
   formatOpenAIOAuthTlsPreflightFix: mocks.formatOpenAIOAuthTlsPreflightFix,
 }));
 
 import { loginOpenAICodexOAuth } from "../plugins/provider-openai-codex-oauth.js";
+
+/** `notify` dispatches `onAuth` without awaiting it; let those microtasks drain. */
+const flushAuthHandlers = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function createPrompter() {
   const spin = { update: vi.fn(), stop: vi.fn() };
@@ -65,6 +76,9 @@ describe("loginOpenAICodexOAuth", () => {
     vi.clearAllMocks();
     mocks.runOpenAIOAuthTlsPreflight.mockResolvedValue({ ok: true });
     mocks.formatOpenAIOAuthTlsPreflightFix.mockReturnValue("tls fix");
+    mocks.loadPiNativeOAuthProvider.mockResolvedValue({
+      auth: { oauth: { login: mocks.piOAuthLogin } },
+    });
   });
 
   it("returns credentials on successful oauth login", async () => {
@@ -75,12 +89,12 @@ describe("loginOpenAICodexOAuth", () => {
       expires: Date.now() + 60_000,
       email: "user@example.com",
     };
-    mocks.loginOpenAICodex.mockResolvedValue(creds);
+    mocks.piOAuthLogin.mockResolvedValue({ type: "oauth", ...creds });
 
     const { result, spin, runtime } = await runCodexOAuth({ isRemote: false });
 
     expect(result).toEqual(creds);
-    expect(mocks.loginOpenAICodex).toHaveBeenCalledOnce();
+    expect(mocks.piOAuthLogin).toHaveBeenCalledOnce();
     expect(spin.stop).toHaveBeenCalledWith("OpenAI OAuth complete");
     expect(runtime.error).not.toHaveBeenCalled();
   });
@@ -93,14 +107,14 @@ describe("loginOpenAICodexOAuth", () => {
       expires: Date.now() + 60_000,
       email: "user@example.com",
     };
-    mocks.loginOpenAICodex.mockImplementation(
-      async (opts: { onAuth: (event: { url: string }) => Promise<void> }) => {
-        await opts.onAuth({
-          url: "https://auth.openai.com/oauth/authorize?scope=openid+profile+email+offline_access&state=abc",
-        });
-        return creds;
-      },
-    );
+    mocks.piOAuthLogin.mockImplementation(async (opts: FakeLoginOptions) => {
+      opts.notify({
+        type: "auth_url",
+        url: "https://auth.openai.com/oauth/authorize?scope=openid+profile+email+offline_access&state=abc",
+      });
+      await flushAuthHandlers();
+      return { type: "oauth", ...creds };
+    });
 
     const openUrl = vi.fn(async () => {});
     const { runtime } = await runCodexOAuth({ isRemote: false, openUrl });
@@ -114,7 +128,7 @@ describe("loginOpenAICodexOAuth", () => {
   });
 
   it("reports oauth errors and rethrows", async () => {
-    mocks.loginOpenAICodex.mockRejectedValue(new Error("oauth failed"));
+    mocks.piOAuthLogin.mockRejectedValue(new Error("oauth failed"));
 
     const { prompter, spin } = createPrompter();
     const runtime = createRuntime();
@@ -143,19 +157,16 @@ describe("loginOpenAICodexOAuth", () => {
       expires: Date.now() + 60_000,
       email: "user@example.com",
     };
-    mocks.loginOpenAICodex.mockImplementation(
-      async (opts: {
-        onAuth: (event: { url: string }) => Promise<void>;
-        onManualCodeInput?: () => Promise<string>;
-      }) => {
-        await opts.onAuth({
-          url: "https://auth.openai.com/oauth/authorize?state=abc",
-        });
-        expect(opts.onManualCodeInput).toBeTypeOf("function");
-        await expect(opts.onManualCodeInput?.()).resolves.toContain("code=test");
-        return creds;
-      },
-    );
+    mocks.piOAuthLogin.mockImplementation(async (opts: FakeLoginOptions) => {
+      opts.notify({
+        type: "auth_url",
+        url: "https://auth.openai.com/oauth/authorize?state=abc",
+      });
+      await flushAuthHandlers();
+      // Remote flows must route the pi prompt back through the manual paste hook.
+      await expect(opts.prompt({ type: "text", message: "code?" })).resolves.toContain("code=test");
+      return { type: "oauth", ...creds };
+    });
 
     const { result, prompter } = await runCodexOAuth({ isRemote: true });
 
@@ -179,12 +190,12 @@ describe("loginOpenAICodexOAuth", () => {
       kind: "network",
       message: "Client network socket disconnected before secure TLS connection was established",
     });
-    mocks.loginOpenAICodex.mockResolvedValue(creds);
+    mocks.piOAuthLogin.mockResolvedValue({ type: "oauth", ...creds });
 
     const { result, prompter, runtime } = await runCodexOAuth({ isRemote: false });
 
     expect(result).toEqual(creds);
-    expect(mocks.loginOpenAICodex).toHaveBeenCalledOnce();
+    expect(mocks.piOAuthLogin).toHaveBeenCalledOnce();
     expect(runtime.error).not.toHaveBeenCalledWith("tls fix");
     expect(prompter.note).not.toHaveBeenCalledWith("tls fix", "OAuth prerequisites");
   });
@@ -210,7 +221,7 @@ describe("loginOpenAICodexOAuth", () => {
       }),
     ).rejects.toThrow("unable to get local issuer certificate");
 
-    expect(mocks.loginOpenAICodex).not.toHaveBeenCalled();
+    expect(mocks.piOAuthLogin).not.toHaveBeenCalled();
     expect(runtime.error).toHaveBeenCalledWith("Run brew postinstall openssl@3");
     expect(prompter.note).toHaveBeenCalledWith(
       "Run brew postinstall openssl@3",

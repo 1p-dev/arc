@@ -11,6 +11,16 @@ import {
   updateSessionStoreAfterAgentRun,
 } from "./session-store.js";
 
+/**
+ * Entries read back from the SQLite-authoritative store always carry the title
+ * columns, materialised as explicit nulls when unset
+ * (src/config/sessions/sessions-db.ts:409-417). In-memory fixtures do not, so
+ * normalise before comparing the two.
+ */
+function asStoredEntry(entry: SessionEntry): SessionEntry {
+  return { title: null, titleSource: null, titleUpdatedAt: null, ...entry } as SessionEntry;
+}
+
 function acpMeta() {
   return {
     backend: "acpx",
@@ -473,8 +483,10 @@ describe("updateSessionStoreAfterAgentRun", () => {
     };
 
     await updateSessionStoreAfterAgentRun(runParams);
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(replacement);
-    expect(sessionStore[sessionKey]).toEqual(replacement);
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(
+      asStoredEntry(replacement),
+    );
+    expect(sessionStore[sessionKey]).toEqual(asStoredEntry(replacement));
 
     await deleteSessionStoreEntries({ storePath, sessionKeys: [sessionKey] });
     sessionStore[sessionKey] = oldSession;
@@ -712,8 +724,10 @@ describe("promoteSessionFallbackModel", () => {
     };
     const replaced = await promoteSessionFallbackModel(params);
     expect(replaced.promoted).toBe(false);
-    expect(replaced.entry).toEqual(replacement);
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(replacement);
+    expect(replaced.entry).toEqual(asStoredEntry(replacement));
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(
+      asStoredEntry(replacement),
+    );
 
     await deleteSessionStoreEntries({ storePath, sessionKeys: [sessionKey] });
     sessionStore[sessionKey] = oldSession;

@@ -1,8 +1,8 @@
-import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   makeRuntime,
   mockSessionsConfig,
+  removeStore,
   runSessionsJson,
   writeStore,
 } from "./sessions.test-helpers.js";
@@ -40,7 +40,7 @@ describe("sessionsCommand", () => {
     const { runtime, logs } = makeRuntime();
     await sessionsCommand({ store }, runtime);
 
-    fs.rmSync(store);
+    removeStore(store);
 
     const tableHeader = logs.find((line) => line.includes("Tokens (ctx %"));
     expect(tableHeader).toBeTruthy();
@@ -63,7 +63,7 @@ describe("sessionsCommand", () => {
     const { runtime, logs } = makeRuntime();
     await sessionsCommand({ store }, runtime);
 
-    fs.rmSync(store);
+    removeStore(store);
 
     const row = logs.find((line) => line.includes("discord:group:demo")) ?? "";
     expect(row).toContain("unknown/32k (?%)");
@@ -146,6 +146,6 @@ describe("sessionsCommand", () => {
     await expect(sessionsCommand({ store, active: "0" }, runtime)).rejects.toThrow("exit 1");
     expect(errors[0]).toContain("--active must be a positive integer");
 
-    fs.rmSync(store);
+    removeStore(store);
   });
 });

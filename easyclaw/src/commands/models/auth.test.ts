@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   resolveAgentDir: vi.fn(),
   resolveAgentWorkspaceDir: vi.fn(),
   resolveDefaultAgentWorkspaceDir: vi.fn(),
-  upsertAuthProfile: vi.fn(),
+  upsertAuthProfileVaultBacked: vi.fn(),
+  storeProviderAuthProfile: vi.fn(),
   resolvePluginProviders: vi.fn(),
   createClackPrompter: vi.fn(),
   loadValidConfigOrThrow: vi.fn(),
@@ -25,11 +26,22 @@ const mocks = vi.hoisted(() => ({
   clearAuthProfileCooldown: vi.fn(),
 }));
 
-vi.mock("../../agents/auth-profiles.js", () => ({
+// Credentials are vault-backed: the paste-token path writes through
+// `upsertAuthProfileVaultBacked` (src/commands/models/auth.ts:390) and the
+// plugin-driven paths through `storeProviderAuthProfile`
+// (src/plugins/provider-auth-helpers.ts:37), which strips inline material and
+// leaves a ref behind. Both are mocked at the seam the command actually calls.
+vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
   loadAuthProfileStoreForRuntime: mocks.loadAuthProfileStoreForRuntime,
   listProfilesForProvider: mocks.listProfilesForProvider,
   clearAuthProfileCooldown: mocks.clearAuthProfileCooldown,
-  upsertAuthProfile: mocks.upsertAuthProfile,
+  upsertAuthProfileVaultBacked: mocks.upsertAuthProfileVaultBacked,
+}));
+
+vi.mock("../../plugins/provider-auth-helpers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugins/provider-auth-helpers.js")>()),
+  storeProviderAuthProfile: mocks.storeProviderAuthProfile,
 }));
 
 vi.mock("@clack/prompts", () => ({
@@ -141,7 +153,20 @@ describe("modelsAuthLoginCommand", () => {
     );
     mocks.clackSelect.mockReset();
     mocks.clackText.mockReset();
-    mocks.upsertAuthProfile.mockReset();
+    mocks.upsertAuthProfileVaultBacked.mockReset();
+    mocks.upsertAuthProfileVaultBacked.mockImplementation(
+      async ({ credential }: { credential: unknown }) => credential,
+    );
+    mocks.storeProviderAuthProfile.mockReset();
+    mocks.storeProviderAuthProfile.mockImplementation(
+      async ({
+        preferredProfileId,
+        credential,
+      }: {
+        preferredProfileId: string;
+        credential: unknown;
+      }) => ({ profileId: preferredProfileId, credential }),
+    );
 
     mocks.resolveDefaultAgentId.mockReturnValue("main");
     mocks.resolveAgentDir.mockReturnValue("/tmp/openclaw/agents/main");
@@ -198,8 +223,8 @@ describe("modelsAuthLoginCommand", () => {
     await modelsAuthLoginCommand({ provider: "openai-codex" }, runtime);
 
     expect(runProviderAuth).toHaveBeenCalledOnce();
-    expect(mocks.upsertAuthProfile).toHaveBeenCalledWith({
-      profileId: "openai-codex:user@example.com",
+    expect(mocks.storeProviderAuthProfile).toHaveBeenCalledWith({
+      preferredProfileId: "openai-codex:user@example.com",
       credential: expect.objectContaining({
         type: "oauth",
         provider: "openai-codex",
@@ -307,7 +332,7 @@ describe("modelsAuthLoginCommand", () => {
         "exit:0",
       );
 
-      expect(mocks.upsertAuthProfile).not.toHaveBeenCalled();
+      expect(mocks.upsertAuthProfileVaultBacked).not.toHaveBeenCalled();
       expect(mocks.updateConfig).not.toHaveBeenCalled();
       expect(mocks.logConfigUpdated).not.toHaveBeenCalled();
     } finally {
@@ -321,7 +346,7 @@ describe("modelsAuthLoginCommand", () => {
 
     await modelsAuthPasteTokenCommand({ provider: "openai" }, runtime);
 
-    expect(mocks.upsertAuthProfile).toHaveBeenCalledWith({
+    expect(mocks.upsertAuthProfileVaultBacked).toHaveBeenCalledWith({
       profileId: "openai:manual",
       credential: {
         type: "token",
@@ -364,8 +389,8 @@ describe("modelsAuthLoginCommand", () => {
     await modelsAuthSetupTokenCommand({ provider: "moonshot", yes: true }, runtime);
 
     expect(runTokenAuth).toHaveBeenCalledOnce();
-    expect(mocks.upsertAuthProfile).toHaveBeenCalledWith({
-      profileId: "moonshot:token",
+    expect(mocks.storeProviderAuthProfile).toHaveBeenCalledWith({
+      preferredProfileId: "moonshot:token",
       credential: {
         type: "token",
         provider: "moonshot",

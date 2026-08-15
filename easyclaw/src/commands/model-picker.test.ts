@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   applyModelAllowlist,
@@ -287,21 +288,27 @@ describe("applyModelAllowlist", () => {
 });
 
 describe("applyModelFallbacksFromSelection", () => {
+  // The resolved primary comes from the Model Router, not from
+  // `agents.defaults.model` (src/agents/model-selection.ts:271-294). With an
+  // empty routing store it answers with the platform defaults, so derive the
+  // key from the exported constants rather than hardcoding a model id.
+  const resolvedPrimary = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+
   it("sets fallbacks from selection when the primary is included", () => {
     const config = {
       agents: {
         defaults: {
-          model: { primary: "anthropic/claude-opus-4-5" },
+          model: { primary: resolvedPrimary },
         },
       },
     } as OpenClawConfig;
 
     const next = applyModelFallbacksFromSelection(config, [
-      "anthropic/claude-opus-4-5",
+      resolvedPrimary,
       "anthropic/claude-sonnet-4-5",
     ]);
     expect(next.agents?.defaults?.model).toEqual({
-      primary: "anthropic/claude-opus-4-5",
+      primary: resolvedPrimary,
       fallbacks: ["anthropic/claude-sonnet-4-5"],
     });
   });
@@ -310,14 +317,16 @@ describe("applyModelFallbacksFromSelection", () => {
     const config = {
       agents: {
         defaults: {
-          model: { primary: "anthropic/claude-opus-4-5", fallbacks: ["openai/gpt-5.2"] },
+          model: { primary: resolvedPrimary, fallbacks: ["openai/gpt-5.2"] },
         },
       },
     } as OpenClawConfig;
 
-    const next = applyModelFallbacksFromSelection(config, ["openai/gpt-5.2"]);
+    // Two entries so the multi-selection branch is actually reached, neither of
+    // which is the resolved primary.
+    const next = applyModelFallbacksFromSelection(config, ["openai/gpt-5.2", "openai/gpt-5.3"]);
     expect(next.agents?.defaults?.model).toEqual({
-      primary: "anthropic/claude-opus-4-5",
+      primary: resolvedPrimary,
       fallbacks: ["openai/gpt-5.2"],
     });
   });

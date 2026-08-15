@@ -448,30 +448,21 @@ describe("agentCommand ACP runtime routing", () => {
       >;
       const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
       const messages = readSessionMessages("acp-session-1", storePath, sessionFile);
+      // 928656d8e ("require explicit worker sends") stopped auto-stamping the
+      // final assistant text as an outgoing team-chat reply -- workers now send
+      // their own via teammate(send). The incoming record and the transcript
+      // event are still the contract here.
       expect(messages).toMatchObject([
         {
           role: "user",
           content: "Review this",
           teamChat: { direction: "incoming", runId: "acp-team-run" },
         },
-        {
-          role: "assistant",
-          teamChat: {
-            direction: "outgoing",
-            runId: "acp-team-run",
-            fromAgentId: "codex",
-            toAgentId: "main",
-          },
-        },
+        { role: "assistant" },
       ]);
+      expect(messages[1]).not.toHaveProperty("teamChat.direction", "outgoing");
       expect(transcriptMessages).toContainEqual(
-        expect.objectContaining({
-          role: "assistant",
-          teamChat: expect.objectContaining({
-            direction: "outgoing",
-            runId: "acp-team-run",
-          }),
-        }),
+        expect.objectContaining({ role: "assistant" }),
       );
     });
   });
@@ -582,12 +573,16 @@ describe("agentCommand ACP runtime routing", () => {
         },
       });
 
+      // 9f6192539 ("centralize registration authority") moved this fail-closed
+      // check ahead of the ACP manager: an ACP-shaped key whose entry carries no
+      // `acp` metadata is rejected by isAuthorizedSessionAgent
+      // (src/agents/session-agent-authority.ts:19-21) before resolveSession is
+      // ever consulted, so the generic authority error surfaces instead of the
+      // runtime's typed one. The boundary itself is unchanged: the turn must not
+      // reach either the ACP runtime or the embedded agent.
       await expect(
         agentCommand({ message: "ping", sessionKey: "agent:codex:acp:stale" }, runtime),
-      ).rejects.toMatchObject({
-        code: "ACP_SESSION_INIT_FAILED",
-        message: expect.stringContaining("ACP metadata is missing"),
-      });
+      ).rejects.toThrow(/Session agent is not registered or its ACP runtime is unavailable/);
       expect(runTurn).not.toHaveBeenCalled();
       expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();
     });

@@ -199,16 +199,21 @@ describe("setupSearch", () => {
     expect(readFirecrawlPluginApiKey(result)).toBe("fc-disabled-key");
   });
 
-  it("sets provider and key for grok", async () => {
+  // grok was dropped from the web-search options: the xai extension has no
+  // register() hook, so grok maps to no bundled plugin
+  // (src/plugins/bundled-web-search-provider-ids.ts:6-7). exa is the
+  // equivalent env-var-backed provider that replaced it in the list.
+  it("sets provider and key for exa", async () => {
     const cfg: OpenClawConfig = {};
     const { prompter } = createPrompter({
-      selectValue: "grok",
-      textValue: "xai-test",
+      selectValue: "exa",
+      textValue: "exa-test",
     });
     const result = await setupSearch(cfg, runtime, prompter);
-    expect(result.tools?.web?.search?.provider).toBe("grok");
+    expect(result.tools?.web?.search?.provider).toBe("exa");
     expect(result.tools?.web?.search?.enabled).toBe(true);
-    expect(result.tools?.web?.search?.grok?.apiKey).toBe("xai-test");
+    expect(pluginWebSearchApiKey(result, "exa")).toBe("exa-test");
+    expect(result.plugins?.entries?.exa?.enabled).toBe(true);
   });
 
   it("sets provider and key for kimi", async () => {
@@ -331,22 +336,22 @@ describe("setupSearch", () => {
   });
 
   it("quickstart falls through to key prompt when no key and no env var", async () => {
-    const original = process.env.XAI_API_KEY;
-    delete process.env.XAI_API_KEY;
+    const original = process.env.EXA_API_KEY;
+    delete process.env.EXA_API_KEY;
     try {
       const cfg: OpenClawConfig = {};
-      const { prompter } = createPrompter({ selectValue: "grok", textValue: "" });
+      const { prompter } = createPrompter({ selectValue: "exa", textValue: "" });
       const result = await setupSearch(cfg, runtime, prompter, {
         quickstartDefaults: true,
       });
       expect(prompter.text).toHaveBeenCalled();
-      expect(result.tools?.web?.search?.provider).toBe("grok");
+      expect(result.tools?.web?.search?.provider).toBe("exa");
       expect(result.tools?.web?.search?.enabled).toBeUndefined();
     } finally {
       if (original === undefined) {
-        delete process.env.XAI_API_KEY;
+        delete process.env.EXA_API_KEY;
       } else {
-        process.env.XAI_API_KEY = original;
+        process.env.EXA_API_KEY = original;
       }
     }
   });
@@ -555,14 +560,15 @@ describe("setupSearch", () => {
     expect(pluginWebSearchApiKey(result, "brave")).toBe("BSA-plain");
   });
 
-  it("exports all 7 providers in alphabetical order", () => {
+  it("exports all 8 providers in alphabetical order", () => {
     const values = SEARCH_PROVIDER_OPTIONS.map((e) => e.id);
-    expect(SEARCH_PROVIDER_OPTIONS).toHaveLength(7);
+    expect(SEARCH_PROVIDER_OPTIONS).toHaveLength(8);
     expect(values).toEqual([
       "brave",
+      "duckduckgo",
+      "exa",
       "firecrawl",
       "gemini",
-      "grok",
       "kimi",
       "perplexity",
       "tavily",

@@ -518,6 +518,12 @@ describe("agentCommand", () => {
           sessionFile,
           updatedAt: Date.now(),
           inputTokens: 180_000,
+          // Admission refuses only against a measurement taken inside the
+          // candidate's own tokenizer family (src/sessions/model-fit-check.ts
+          // assertSessionFitsCandidateModel); a snapshot without provenance is
+          // admitted by design, so record where the 180k was measured.
+          usageModelProvider: "openai",
+          usageModel: "gpt-small",
           providerOverride: "anthropic",
           modelOverride: "claude-opus-4-5",
         },
@@ -574,6 +580,12 @@ describe("agentCommand", () => {
           sessionFile,
           updatedAt: Date.now(),
           inputTokens: 180_000,
+          // Admission refuses only against a measurement taken inside the
+          // candidate's own tokenizer family (src/sessions/model-fit-check.ts
+          // assertSessionFitsCandidateModel); a snapshot without provenance is
+          // admitted by design, so record where the 180k was measured.
+          usageModelProvider: "openai",
+          usageModel: "gpt-small",
           providerOverride: "anthropic",
           modelOverride: "claude-opus-4-5",
         },
@@ -2719,7 +2731,6 @@ describe("agentCommand", () => {
       ],
       db,
     );
-    const now = Date.now();
     const leaseOwner = "coordinator:runtime-guard-test";
     const queued = enqueueEngram(
       {
@@ -2730,6 +2741,10 @@ describe("agentCommand", () => {
       },
       db,
     );
+    // enqueueEngram stamps not_before_at with its own Date.now(), and the claim
+    // only considers rows with not_before_at <= the supplied timestamp. Reading
+    // the clock before the enqueue made the claim race the millisecond boundary.
+    const now = Date.now();
     const claimed = claimNextEngram(2, leaseOwner, 5 * 60_000, now, db);
     expect(claimed?.id).toBe(queued.id);
     const sessionKey = `agent:engram:sleep:runtime-guard-memory:${queued.id}`;

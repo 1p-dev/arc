@@ -210,6 +210,10 @@ describe("runConfigureWizard", () => {
   });
 
   it("persists provider-owned web search config changes returned by applySearchKey", async () => {
+    // configure.wizard.ts:262 reads process.env directly (not the mocked
+    // hasKeyInEnv), so the env-var half of the prompt copy only appears when the
+    // variable is really set. Stub it rather than depend on the caller's shell.
+    vi.stubEnv("FIRECRAWL_API_KEY", "fc-env-key");
     mocks.readConfigFileSnapshot.mockResolvedValue({
       exists: false,
       valid: true,
@@ -297,6 +301,9 @@ describe("runConfigureWizard", () => {
   });
 
   it("applies provider selection side effects when a key already exists via secret ref or env", async () => {
+    // See above: the "or use FIRECRAWL_API_KEY" half of the prompt is driven by
+    // the real process.env, so pin it here instead of inheriting the shell.
+    vi.stubEnv("FIRECRAWL_API_KEY", "fc-env-key");
     mocks.readConfigFileSnapshot.mockResolvedValue({
       exists: false,
       valid: true,

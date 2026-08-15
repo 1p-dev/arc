@@ -412,21 +412,20 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
         skippedReason: "systemd-user-unavailable",
       });
 
+      // Under --json the failure payload goes through writeRuntimeJson, i.e.
+      // runtime.log, and failure is signalled by the non-zero exit code
+      // (src/commands/onboard-non-interactive/local/output.ts:104-118).
       let capturedError = "";
       const runtimeWithCapture: RuntimeEnv = {
-        log: () => {},
-        error: (...args: unknown[]) => {
+        log: (...args: unknown[]) => {
           const firstArg = args[0];
-          capturedError =
-            typeof firstArg === "string"
-              ? firstArg
-              : firstArg instanceof Error
-                ? firstArg.message
-                : (JSON.stringify(firstArg) ?? "");
-          throw new Error(capturedError);
+          if (typeof firstArg === "string" && firstArg.trimStart().startsWith("{")) {
+            capturedError = firstArg;
+          }
         },
-        exit: (_code: number) => {
-          throw new Error("exit should not be reached after runtime.error");
+        error: () => {},
+        exit: (code: number) => {
+          throw new Error(capturedError || `exit ${code} without a JSON payload`);
         },
       };
 
@@ -490,21 +489,20 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
         detail: "gateway closed (1006 abnormal closure (no close frame)): no close reason",
       }));
 
+      // Under --json the failure payload goes through writeRuntimeJson, i.e.
+      // runtime.log, and failure is signalled by the non-zero exit code
+      // (src/commands/onboard-non-interactive/local/output.ts:104-118).
       let capturedError = "";
       const runtimeWithCapture: RuntimeEnv = {
-        log: () => {},
-        error: (...args: unknown[]) => {
+        log: (...args: unknown[]) => {
           const firstArg = args[0];
-          capturedError =
-            typeof firstArg === "string"
-              ? firstArg
-              : firstArg instanceof Error
-                ? firstArg.message
-                : (JSON.stringify(firstArg) ?? "");
-          throw new Error(capturedError);
+          if (typeof firstArg === "string" && firstArg.trimStart().startsWith("{")) {
+            capturedError = firstArg;
+          }
         },
-        exit: (_code: number) => {
-          throw new Error("exit should not be reached after runtime.error");
+        error: () => {},
+        exit: (code: number) => {
+          throw new Error(capturedError || `exit ${code} without a JSON payload`);
         },
       };
 

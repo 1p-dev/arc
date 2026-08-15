@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { secretRefKey } from "../secrets/ref-contract.js";
+import type { SecretRef } from "../config/types.secrets.js";
 import { dashboardCommand } from "./dashboard.js";
 
 const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
@@ -176,6 +178,20 @@ describe("dashboardCommand", () => {
   it("resolves env-template gateway.auth.token before building dashboard URL", async () => {
     mockSnapshot("${CUSTOM_GATEWAY_TOKEN}");
     process.env.CUSTOM_GATEWAY_TOKEN = "resolved-secret-token";
+    // An `${ENV}` template is normalised to an env-source SecretRef and read
+    // through the secrets resolver, so the mocked resolver has to serve it.
+    resolveSecretRefValuesMock.mockImplementation(
+      async (refs: SecretRef[], opts?: { env?: NodeJS.ProcessEnv }) => {
+        const resolved = new Map<string, string>();
+        for (const ref of refs) {
+          const value = (opts?.env ?? process.env)[ref.id];
+          if (typeof value === "string") {
+            resolved.set(secretRefKey(ref), value);
+          }
+        }
+        return resolved;
+      },
+    );
     copyToClipboardMock.mockResolvedValue(true);
     detectBrowserOpenSupportMock.mockResolvedValue({ ok: true });
     openUrlMock.mockResolvedValue(true);

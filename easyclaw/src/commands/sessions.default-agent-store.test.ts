@@ -35,11 +35,21 @@ vi.mock("../config/config.js", async (importOriginal) => {
   };
 });
 
+// `resolveSessionStoreTargets` calls `resolveStorePath` from its sibling module
+// (src/config/sessions/targets.ts:12), not through the `config/sessions.js`
+// barrel, so the override has to land on the defining module to be seen.
+vi.mock("../config/sessions/paths.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/sessions/paths.js")>();
+  return {
+    ...actual,
+    resolveStorePath: resolveStorePathMock,
+  };
+});
+
 vi.mock("../config/sessions.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/sessions.js")>();
   return {
     ...actual,
-    resolveStorePath: resolveStorePathMock,
     loadSessionStore: loadSessionStoreMock,
   };
 });
@@ -126,9 +136,10 @@ describe("sessionsCommand default store agent selection", () => {
 
     await sessionsCommand({}, runtime);
 
-    expect(resolveStorePathMock).toHaveBeenCalledWith("/tmp/sessions-{agentId}.json", {
-      agentId: "voice",
-    });
+    expect(resolveStorePathMock).toHaveBeenCalledWith(
+      "/tmp/sessions-{agentId}.json",
+      expect.objectContaining({ agentId: "voice" }),
+    );
     expect(logs[0]).toContain("Session store: /tmp/sessions-voice.json");
   });
 
@@ -144,12 +155,14 @@ describe("sessionsCommand default store agent selection", () => {
 
     await sessionsCommand({ allAgents: true }, runtime);
 
-    expect(resolveStorePathMock).toHaveBeenCalledWith("/tmp/sessions-{agentId}.json", {
-      agentId: "main",
-    });
-    expect(resolveStorePathMock).toHaveBeenCalledWith("/tmp/sessions-{agentId}.json", {
-      agentId: "voice",
-    });
+    expect(resolveStorePathMock).toHaveBeenCalledWith(
+      "/tmp/sessions-{agentId}.json",
+      expect.objectContaining({ agentId: "main" }),
+    );
+    expect(resolveStorePathMock).toHaveBeenCalledWith(
+      "/tmp/sessions-{agentId}.json",
+      expect.objectContaining({ agentId: "voice" }),
+    );
     expect(logs[0]).toContain("Session stores: 2 (main, voice)");
     expect(logs[2]).toContain("Agent");
   });

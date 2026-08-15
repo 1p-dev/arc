@@ -3,7 +3,8 @@ import type { OpenClawConfig } from "../config/config.js";
 
 const pluginRegistry = vi.hoisted(() => ({ list: [] as unknown[] }));
 
-vi.mock("../channels/plugins/index.js", () => ({
+vi.mock("../channels/plugins/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../channels/plugins/index.js")>()),
   listChannelPlugins: () => pluginRegistry.list,
 }));
 
