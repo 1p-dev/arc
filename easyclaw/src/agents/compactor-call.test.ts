@@ -227,6 +227,7 @@ describe("transient provider errors during a compactor call", () => {
         estimatedSourceInputTokens: 1_000,
       }),
       signal: new AbortController().signal,
+      contextWindowTokens: 32_000,
       complete,
     });
 
@@ -255,6 +256,7 @@ describe("transient provider errors during a compactor call", () => {
           estimatedSourceInputTokens: 1_000,
         }),
         signal: new AbortController().signal,
+        contextWindowTokens: 32_000,
         complete,
       }),
     ).rejects.toBeInstanceOf(SummaryRequestOverflowError);
