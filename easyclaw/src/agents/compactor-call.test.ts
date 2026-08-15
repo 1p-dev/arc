@@ -198,3 +198,66 @@ describe("resolveCompactorReasoningLevel", () => {
     }
   });
 });
+
+describe("transient provider errors during a compactor call", () => {
+  it("retries a stopReason-error response and succeeds on the next attempt", async () => {
+    // completeSimple RESOLVES provider failures (stopReason "error") rather
+    // than throwing, and the old mapping threw AFTER the retry block -- so a
+    // single transient 529 during compaction failed the whole run in one shot.
+    let attempt = 0;
+    const complete: CompleteSimpleLike = async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return {
+          ...response(""),
+          stopReason: "error",
+          errorMessage:
+            '529: {"type":"overloaded_error","message":"Overloaded: the service is temporarily overloaded due to high demand."}',
+        } as AssistantMessage;
+      }
+      return response("recovered summary");
+    };
+
+    const result = await runEasyCompactorCall({
+      model,
+      request: buildEasyCompactorRequest({
+        systemInstruction: "summarise",
+        userEnvelope: "content",
+        estimatedFixedInputTokens: 100,
+        estimatedSourceInputTokens: 1_000,
+      }),
+      signal: new AbortController().signal,
+      complete,
+    });
+
+    expect(result.text).toBe("recovered summary");
+    expect(attempt).toBe(2);
+  });
+
+  it("maps an overflow stopReason-error to the typed refusal without retrying", async () => {
+    let attempt = 0;
+    const complete: CompleteSimpleLike = async () => {
+      attempt += 1;
+      return {
+        ...response(""),
+        stopReason: "error",
+        errorMessage: "Your input exceeds the context window of this model.",
+      } as AssistantMessage;
+    };
+
+    await expect(
+      runEasyCompactorCall({
+        model,
+        request: buildEasyCompactorRequest({
+          systemInstruction: "summarise",
+          userEnvelope: "content",
+          estimatedFixedInputTokens: 100,
+          estimatedSourceInputTokens: 1_000,
+        }),
+        signal: new AbortController().signal,
+        complete,
+      }),
+    ).rejects.toBeInstanceOf(SummaryRequestOverflowError);
+    expect(attempt).toBe(1);
+  });
+});

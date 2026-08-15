@@ -196,8 +196,8 @@ export async function runEasyCompactorCall(params: {
   let response: AssistantMessage;
   try {
     response = await retryAsync(
-      () =>
-        invoke(params.model, context, {
+      async () => {
+        const attempt = await invoke(params.model, context, {
           apiKey: params.apiKey,
           headers: params.headers,
           signal: params.signal,
@@ -206,7 +206,24 @@ export async function runEasyCompactorCall(params: {
           reasoning: resolveCompactorReasoningLevel(
             params.model,
           ) as SimpleStreamOptions["reasoning"],
-        }),
+        });
+        // completeSimple RESOLVES provider failures as a response with
+        // stopReason "error" rather than throwing. Mapping that to a throw
+        // used to happen AFTER this retry block, so the three attempts never
+        // saw it and a single transient 529 during compaction failed the
+        // whole run in one shot -- caught live by the fake-32k acceptance,
+        // whose overload injection landed exactly while a compaction ran.
+        if (attempt.stopReason === "error" || attempt.stopReason === "aborted") {
+          const message = attempt.errorMessage || `Compactor stopped with ${attempt.stopReason}.`;
+          if (attempt.stopReason === "aborted") {
+            const abort = new Error(message);
+            abort.name = "AbortError";
+            throw abort;
+          }
+          throw new Error(message);
+        }
+        return attempt;
+      },
       {
         attempts: 3,
         minDelayMs: 500,
@@ -224,13 +241,6 @@ export async function runEasyCompactorCall(params: {
     throw error;
   }
 
-  if (response.stopReason === "error" || response.stopReason === "aborted") {
-    const message = response.errorMessage || `Compactor stopped with ${response.stopReason}.`;
-    if (isLikelyContextOverflowError(message)) {
-      throw new SummaryRequestOverflowError(message, "provider");
-    }
-    throw new Error(message);
-  }
   const text = extractAssistantText(response).trim();
   if (!text) {
     throw new CompactorEmptyResponseError();
