@@ -817,6 +817,86 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(createTestHarnessContextWrapperMock).toHaveBeenCalledOnce();
   });
 
+  it("binds the canonical session key so the live activity can be routed", async () => {
+    // The emission alone is not enough: clients filter agent events by EXACT
+    // session key. On the manual path runId is the session id, which no chat
+    // run registered, so the gateway fell back to a store lookup returning the
+    // agent-REQUEST form ("aa:<chatId>") and every frame was silently
+    // discarded -- wire-measured emitted=2, routableToSession=0. Registering
+    // the canonical key makes the resolver's first branch hit instead.
+    const { getAgentRunContext } = await import("../../infra/agent-events.js");
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, {
+        getBranch: vi.fn(() => branch),
+      });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+
+    const result = await compactEmbeddedPiSessionDirect({
+      sessionId: "session-canonical",
+      runId: "session-canonical",
+      diagId: "manual-routing",
+      sessionKey: "agent:main:aa:canonical-chat-id",
+      sessionFile: "/tmp/session.jsonl",
+      workspaceDir: "/tmp",
+      trigger: "manual",
+      force: true,
+      tokenBudget: 32_000,
+    });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    // The FULL key, prefix intact -- not the "aa:<chatId>" request form.
+    expect(getAgentRunContext("session-canonical")?.sessionKey).toBe(
+      "agent:main:aa:canonical-chat-id",
+    );
+  });
+
   it("emits the live compaction activity from the manual direct path", async () => {
     // A manual /compact takes THIS path, not the in-run one. The 2026-08-08
     // liveness work missed it, so the durable notice appeared with no banner
