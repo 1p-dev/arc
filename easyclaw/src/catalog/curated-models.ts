@@ -139,6 +139,15 @@ export type TokenUsageTier = "low" | "average" | "high";
  * `tokenizerFamily` field doc on CuratedModel.
  */
 export const ANTHROPIC_TOKENIZER_PRE_4_7 = "anthropic-pre-4.7";
+/**
+ * OpenAI GPT-5.x direct and Codex transports share the o200k tokenizer, so a
+ * measurement taken on one is exact for the other. Carried on both builders:
+ * it makes openai<->openai-codex model switches TRUSTED for compaction source
+ * fit (same real tokenizer), and gives the calibration table a family key --
+ * without one, codex fell through to the legacy 3.33 seed and the compaction
+ * log printed token estimates ~30% high next to provider verdicts.
+ */
+export const OPENAI_TOKENIZER_O200K = "openai-o200k";
 export const ANTHROPIC_TOKENIZER_4_7_PLUS = "anthropic-4.7+";
 
 /**
@@ -645,6 +654,7 @@ const openaiRow = (
   large: boolean,
   meta: CuratedModelMeta,
 ): CuratedModel => ({
+  tokenizerFamily: OPENAI_TOKENIZER_O200K,
   id,
   name,
   provider: "openai",
@@ -826,6 +836,7 @@ const CODEX_CONTEXT_TOKENS = 272_000;
 const CODEX_MAX_TOKENS = 128_000;
 
 const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedModel => ({
+  tokenizerFamily: OPENAI_TOKENIZER_O200K,
   id,
   name,
   provider: "openai-codex",

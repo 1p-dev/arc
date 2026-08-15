@@ -17,11 +17,23 @@ describe("resolveCompactionCharsPerToken", () => {
     expect(pre).toBeGreaterThan(post);
   });
 
-  it("falls back to the legacy ratio for an unknown or absent model", () => {
+  it("falls back to the legacy ratio only for a genuinely unknown model", () => {
     const legacy = 4 / 1.2;
     expect(resolveCompactionCharsPerToken(undefined)).toBeCloseTo(legacy, 10);
     expect(
-      resolveCompactionCharsPerToken({ provider: "openai-codex", id: "gpt-5.5" } as ModelArg),
+      resolveCompactionCharsPerToken({ provider: "custom", id: "mystery-model" } as ModelArg),
     ).toBeCloseTo(legacy, 10);
+  });
+
+  it("resolves the o200k seed for OpenAI and Codex models", () => {
+    // Codex used to fall through to legacy 3.33 because its rows carried no
+    // tokenizer family; the compaction log then printed estimates ~30% high
+    // beside provider verdicts (measured ~4.3 on a production session).
+    expect(
+      resolveCompactionCharsPerToken({ provider: "openai-codex", id: "gpt-5.5" } as ModelArg),
+    ).toBeCloseTo(4.0, 10);
+    expect(
+      resolveCompactionCharsPerToken({ provider: "openai", id: "gpt-5.6-luna" } as ModelArg),
+    ).toBeCloseTo(4.0, 10);
   });
 });

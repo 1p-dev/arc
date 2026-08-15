@@ -43,9 +43,16 @@ export const LEGACY_CHARS_PER_TOKEN = 4 / 1.2;
  * by a controlled A/B. Treat them as a starting point that live traffic
  * corrects, never as authority.
  */
-const SEED_CHARS_PER_TOKEN: ReadonlyMap<string, number> = new Map([ // secret-scan-ok -- chars-per-token table
+const SEED_CHARS_PER_TOKEN: ReadonlyMap<string, number> = new Map([
+  // secret-scan-ok -- chars-per-token table
   ["anthropic-pre-4.7", 4.2],
   ["anthropic-4.7+", 2.9],
+  // Measured 2026-08-15 on a production gpt-5.6 session: 1.39M request chars
+  // against a provider-recorded 323,841 tokens = ~4.3. Seeded below the
+  // measurement per the convention above. Before this key existed, codex fell
+  // through to the 3.33 legacy ratio and compaction logs printed estimates
+  // ~30% high beside provider verdicts, which misdirected a live diagnosis.
+  ["openai-o200k", 4.0],
 ]);
 
 /** Ratios outside this band are not plausible for any tokenizer we have seen. */
