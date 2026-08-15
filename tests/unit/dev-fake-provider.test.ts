@@ -195,6 +195,7 @@ describe("dev-fake-provider command parsing", () => {
       ok: false,
       error: "A fake tool chain must contain exactly two calls.",
     });
+  });
 
   it("expands toolloop into N padded calls so one turn can overflow a window", () => {
     // toolchain is fixed at two calls, which cannot grow a context far enough
@@ -230,7 +231,6 @@ describe("dev-fake-provider command parsing", () => {
   it("leaves non-loop commands to the other parsers", () => {
     expect(parseToolLoopCommand("lorem 5")).toBeUndefined();
     expect(parseToolLoopCommand('toolchain [{"name":"exec","arguments":{}}]')).toBeUndefined();
-  });
   });
 });
 
@@ -313,10 +313,18 @@ describe("dev-fake-provider catalogue", () => {
     );
   });
 
-  it("overflow error body carries the context_window_exceeded marker", () => {
+  it("overflow error body carries the marker in code and Codex's wording in message", () => {
     const body = overflowErrorBody(50_000, 4_000, "echo-tiny");
+    // The machine-readable marker stays on `code`.
     expect(body.error.code).toBe("context_window_exceeded");
-    expect(body.error.message).toContain("context_window_exceeded");
+    // The MESSAGE mirrors Codex's real refusal verbatim. It used to repeat the
+    // code, which meant a live fake overflow exercised wording no provider
+    // actually sends -- and the exceed-first order Codex really uses evaded
+    // our overflow patterns in production (2026-08-15), so a 503k-token source
+    // failed outright instead of halving.
+    expect(body.error.message).toContain("exceeds the context window");
+    expect(body.error.message).toContain("50000");
+    expect(body.error.message).toContain("4000");
   });
 });
 
@@ -501,7 +509,9 @@ describe("dev-fake-provider compaction fixture", () => {
           },
         ],
       }),
-    ).toEqual({ ok: false, reason: "invalid_request_envelope" });
+      // Markers are no longer required on every carrier -- see the dedicated
+      // case below for why the premise changed.
+    ).toEqual({ ok: true, reportOnly: false });
   });
 
   it.each(["initial", "update", "split_turn"] as const)(
@@ -519,10 +529,18 @@ describe("dev-fake-provider compaction fixture", () => {
     },
   );
 
-  // The markerless allowance existed for the combine pass, which is gone:
-  // divided compactions concatenate their pieces instead of re-summarising
-  // them, so no carrier is ever handed markerless partials.
-  it("requires marked-up source on every carrier", () => {
+  // SUPERSEDED 2026-08-15. The old rule -- markers on every carrier -- held
+  // while EVERY message carried one, so any slice of the source contained
+  // some. Citation seams now sit at USER<->AGENT boundaries (the envelope had
+  // to stop scaling with message count, or it exceeded the base prompt it
+  // sheds and broke the design's core invariant), so a DIVIDED chunk can land
+  // wholly inside one agent lane and legitimately carry none. Observed live:
+  // a halved chunk was refused with invalid_request_envelope.
+  //
+  // The 2026-08-05 hazard the old rule guarded -- a model told to cite markers
+  // it does not have will invent them -- is now handled where it belongs, in
+  // the instructions: a slice with no markers omits citations entirely.
+  it("accepts a markerless carrier, because a divided chunk may have no seam", () => {
     const markerlessEnvelope = renderEasyCompactionRequestEnvelope({
       serializedConversation: "user: checkpoint fragment without locator metadata",
     });
@@ -537,8 +555,22 @@ describe("dev-fake-provider compaction fixture", () => {
             { role: "user", content: markerlessEnvelope },
           ],
         }),
-      ).toEqual({ ok: false, reason: "invalid_request_envelope" });
+      ).toEqual({ ok: true, reportOnly: false });
     }
+  });
+
+  it("still rejects a carrier whose ENVELOPE structure is wrong", () => {
+    // Relaxing the marker requirement must not relax the frame itself: the
+    // envelope tags are what prove this is a compaction request at all.
+    const messages = v2CompactionMessages();
+    expect(
+      validateV2CompactionTransport({
+        messages: [
+          messages[0],
+          { role: "user", content: "bare text with no compaction envelope at all" },
+        ],
+      }),
+    ).toEqual({ ok: false, reason: "invalid_request_envelope" });
   });
 
   it("parses unique real ids through the provisional marker seam", () => {

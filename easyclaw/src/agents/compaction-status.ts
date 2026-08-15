@@ -197,6 +197,11 @@ function skippedCompactionStatusText(reason?: string): string {
   }
 }
 
+/** Copy surfaces are user-facing contracts; exposed so tests can fence them. */
+export const __testing = {
+  skippedCompactionStatusText,
+};
+
 function compactionStatusText(state: CompactionStatusState, reason?: string): string {
   switch (state) {
     case "running":

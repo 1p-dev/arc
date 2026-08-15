@@ -125,6 +125,102 @@ describe("source unit construction", () => {
   });
 });
 
+describe("envelope invariant end to end", () => {
+  // THE assumption the whole design rests on: removing the base prompt buys
+  // more than the compaction envelope costs, so any thread the live model
+  // carries fits one compactor request. It broke once already, because what
+  // Easy ADDS scaled per message while what it sheds is constant. The
+  // per-piece fences (markers, thinking, arguments) each guard one term; this
+  // guards the SUM, which is what actually has to hold.
+  it("keeps a tool-heavy session's source far below the live content it describes", async () => {
+    let seenUserMessage = "";
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      seenUserMessage = request.userMessage;
+      return carrierResult(
+        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    // The shape that broke production: long reasoning, huge tool-call
+    // arguments (file bodies ride there), big results.
+    const messages: AgentMessage[] = [];
+    for (let turn = 0; turn < 12; turn += 1) {
+      messages.push(markedUser(`entry-u-${turn}`, turn, "please continue the job"));
+      messages.push(
+        prefixCompactionMarkerToMessage(
+          {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "deliberation ".repeat(2_000) },
+              {
+                type: "toolCall",
+                id: `c-${turn}`,
+                name: "workspace_write_file",
+                arguments: { path: `jobs/plan-${turn}.md`, content: "F".repeat(40_000) },
+              },
+            ],
+            stopReason: "toolUse",
+            timestamp: Date.now(),
+          } as AgentMessage,
+          marker(`entry-a-${turn}`, turn),
+        ),
+      );
+    }
+
+    const rawChars = JSON.stringify(messages).length;
+    await summarizeInStagesV2(baseParams(messages));
+
+    // Every cap fired: the source is a fraction of the raw content.
+    expect(seenUserMessage.length).toBeLessThan(rawChars / 3);
+    expect(seenUserMessage).toContain("chars of reasoning omitted");
+    expect(seenUserMessage).toContain("chars omitted for compaction");
+    // Identifiers survive -- the checkpoint still knows what happened.
+    expect(seenUserMessage).toContain("workspace_write_file");
+    expect(seenUserMessage).toContain("jobs/plan-0.md");
+    __testing.setRunEasyCompactorCallForTest();
+  });
+
+  it("keeps the envelope proportional to turns, not to messages", async () => {
+    // Marker cost must not grow with tool chatter. Two sessions with the SAME
+    // turn count but very different message counts should carry a comparable
+    // marker envelope; per-message marking made the second one explode.
+    const build = (stepsPerTurn: number): AgentMessage[] => {
+      const messages: AgentMessage[] = [];
+      for (let turn = 0; turn < 6; turn += 1) {
+        messages.push(markedUser(`u-${stepsPerTurn}-${turn}`, turn, "ask"));
+        for (let step = 0; step < stepsPerTurn; step += 1) {
+          messages.push({
+            role: "assistant",
+            content: [{ type: "text", text: `step ${step}` }],
+            timestamp: Date.now(),
+          } as AgentMessage);
+        }
+      }
+      return messages;
+    };
+
+    const countMarkers = async (messages: AgentMessage[]) => {
+      let seen = "";
+      const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+        seen = request.userMessage;
+        return carrierResult(
+          `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
+        );
+      });
+      __testing.setRunEasyCompactorCallForTest(run);
+      await summarizeInStagesV2(baseParams(messages));
+      __testing.setRunEasyCompactorCallForTest();
+      return seen.split("<easy-entry").length - 1;
+    };
+
+    const few = await countMarkers(build(1));
+    const many = await countMarkers(build(8));
+    // Eight times the messages must not mean eight times the markers.
+    expect(many).toBeLessThanOrEqual(few + 1);
+  });
+});
+
 describe("tool-call argument cap in the serialised source", () => {
   const cap = __testing.capToolCallArguments;
 
