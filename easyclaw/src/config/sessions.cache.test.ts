@@ -25,6 +25,17 @@ function createSingleSessionStore(
   return { [key]: entry };
 }
 
+// Session titles live in dedicated sessions.db columns, so every stored row comes back
+// carrying them; unset titles hydrate as explicit nulls rather than absent keys.
+function asStoredStore(store: Record<string, SessionEntry>): Record<string, SessionEntry> {
+  return Object.fromEntries(
+    Object.entries(store).map(([key, entry]) => [
+      key,
+      { title: null, titleSource: null, titleUpdatedAt: null, ...entry },
+    ]),
+  );
+}
+
 describe("Session Store Cache", () => {
   let fixtureRoot = "";
   let caseId = 0;
@@ -66,7 +77,7 @@ describe("Session Store Cache", () => {
 
     // Load it
     const loaded = loadSessionStore(storePath);
-    expect(loaded).toEqual(testStore);
+    expect(loaded).toEqual(asStoredStore(testStore));
   });
 
   it("should serve freshly saved session stores from cache without disk reads", async () => {
@@ -78,11 +89,11 @@ describe("Session Store Cache", () => {
 
     // First load - served from write-through cache
     const loaded1 = loadSessionStore(storePath);
-    expect(loaded1).toEqual(testStore);
+    expect(loaded1).toEqual(asStoredStore(testStore));
 
     // Second load - should stay cached (still no disk read)
     const loaded2 = loadSessionStore(storePath);
-    expect(loaded2).toEqual(testStore);
+    expect(loaded2).toEqual(asStoredStore(testStore));
     expect(readSpy).toHaveBeenCalledTimes(0);
     readSpy.mockRestore();
   });
@@ -118,7 +129,7 @@ describe("Session Store Cache", () => {
 
     // Load - should cache
     const loaded1 = loadSessionStore(storePath);
-    expect(loaded1).toEqual(testStore);
+    expect(loaded1).toEqual(asStoredStore(testStore));
 
     // Update store
     const updatedStore: Record<string, SessionEntry> = {

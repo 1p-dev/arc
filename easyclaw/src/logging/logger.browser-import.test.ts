@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { POSIX_OPENCLAW_TMP_DIR } from "../infra/tmp-openclaw-dir.js";
 
 type LoggerModule = typeof import("./logger.js");
+
+// The browser-safe path must fall back to the static constant rather than probing the
+// filesystem, so assert against the constant itself: hardcoding the literal only tracks
+// whatever the directory happened to be called when the test was written.
+const BROWSER_SAFE_LOG_FILE = `${POSIX_OPENCLAW_TMP_DIR}/openclaw.log`;
 
 const originalGetBuiltinModule = (
   process as NodeJS.Process & { getBuiltinModule?: (id: string) => unknown }
@@ -52,8 +58,8 @@ describe("logging/logger browser-safe import", () => {
     const { module, resolvePreferredOpenClawTmpDir } = await importBrowserSafeLogger();
 
     expect(resolvePreferredOpenClawTmpDir).not.toHaveBeenCalled();
-    expect(module.DEFAULT_LOG_DIR).toBe("/tmp/openclaw");
-    expect(module.DEFAULT_LOG_FILE).toBe("/tmp/openclaw/openclaw.log");
+    expect(module.DEFAULT_LOG_DIR).toBe(POSIX_OPENCLAW_TMP_DIR);
+    expect(module.DEFAULT_LOG_FILE).toBe(BROWSER_SAFE_LOG_FILE);
   });
 
   it("disables file logging when imported in a browser-like environment", async () => {
@@ -61,7 +67,7 @@ describe("logging/logger browser-safe import", () => {
 
     expect(module.getResolvedLoggerSettings()).toMatchObject({
       level: "silent",
-      file: "/tmp/openclaw/openclaw.log",
+      file: BROWSER_SAFE_LOG_FILE,
     });
     expect(module.isFileLogLevelEnabled("info")).toBe(false);
     expect(() => module.getLogger().info("browser-safe")).not.toThrow();

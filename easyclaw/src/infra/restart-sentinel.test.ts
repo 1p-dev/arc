@@ -189,9 +189,9 @@ describe("restart sentinel message dedup", () => {
     expect(result).toContain("Reason: /restart");
   });
 
-  it("formats the non-interactive doctor command", () => {
-    expect(formatDoctorNonInteractiveHint({ PATH: "/usr/bin:/bin" })).toContain(
-      "openclaw doctor --non-interactive",
-    );
+  it("points the operator at a command that exists rather than the disabled doctor", () => {
+    const hint = formatDoctorNonInteractiveHint({ PATH: "/usr/bin:/bin" });
+    expect(hint).toContain("openclaw gateway status");
+    expect(hint).not.toContain("doctor");
   });
 });

@@ -140,8 +140,11 @@ describe("state migrations", () => {
       env,
       homedir: () => root,
     });
+    // runLegacyStateMigrations refuses to run unless OPENCLAW_STATE_DIR is set, so the
+    // migration target is chosen deliberately rather than defaulting to $HOME/.openclaw.
     const result = await runLegacyStateMigrations({
       detected,
+      env,
       now: () => 1234,
     });
 

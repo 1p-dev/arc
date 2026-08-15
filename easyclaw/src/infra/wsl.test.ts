@@ -22,6 +22,11 @@ let resetWSLStateForTests: typeof import("./wsl.js").resetWSLStateForTests;
 
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
 
+// Detection reads these directly off process.env, so a developer box that really is WSL
+// would short-circuit every case that expects the /proc fallback to run. Start each test
+// from a cleared baseline and let the cases that want them opt in.
+const WSL_ENV_KEYS = ["WSL_INTEROP", "WSL_DISTRO_NAME", "WSLENV"] as const;
+
 function setPlatform(platform: NodeJS.Platform): void {
   Object.defineProperty(process, "platform", {
     value: platform,
@@ -34,7 +39,10 @@ describe("wsl detection", () => {
 
   beforeEach(() => {
     vi.resetModules();
-    envSnapshot = captureEnv(["WSL_INTEROP", "WSL_DISTRO_NAME", "WSLENV"]);
+    envSnapshot = captureEnv([...WSL_ENV_KEYS]);
+    for (const key of WSL_ENV_KEYS) {
+      delete process.env[key];
+    }
     readFileSyncMock.mockReset();
     readFileMock.mockReset();
     setPlatform("linux");

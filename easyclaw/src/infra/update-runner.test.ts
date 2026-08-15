@@ -50,16 +50,15 @@ describe("runGatewayUpdate", () => {
     // Shared fixtureRoot cleaned up in afterAll.
   });
 
-  async function createStableTagRunner(params: {
+  // The update flow no longer shells out to doctor, so this harness only models the
+  // package-manager and git commands the runner actually issues.
+  function createStableTagRunner(params: {
     stableTag: string;
     uiIndexPath: string;
-    onDoctor?: () => Promise<void>;
     onUiBuild?: (count: number) => Promise<void>;
   }) {
     const calls: string[] = [];
     let uiBuildCount = 0;
-    const doctorNodePath = await resolveStableNodePath(process.execPath);
-    const doctorKey = `${doctorNodePath} ${path.join(tempDir, "openclaw.mjs")} doctor --non-interactive --fix`;
 
     const runCommand = async (argv: string[]) => {
       const key = argv.join(" ");
@@ -94,17 +93,12 @@ describe("runGatewayUpdate", () => {
         await params.onUiBuild?.(uiBuildCount);
         return { stdout: "", stderr: "", code: 0 };
       }
-      if (key === doctorKey) {
-        await params.onDoctor?.();
-        return { stdout: "", stderr: "", code: 0 };
-      }
       return { stdout: "", stderr: "", code: 0 };
     };
 
     return {
       runCommand,
       calls,
-      doctorKey,
       getUiBuildCount: () => uiBuildCount,
     };
   }
@@ -793,12 +787,17 @@ describe("runGatewayUpdate", () => {
     expect(calls.some((call) => call.includes("status --porcelain"))).toBe(false);
   });
 
-  it("fails with a clear reason when openclaw.mjs is missing", async () => {
+  it("no longer requires the openclaw.mjs entry now that the doctor step is gone", async () => {
+    // The update flow used to invoke `openclaw doctor --non-interactive --fix` through
+    // openclaw.mjs, so a missing entry aborted the update. Doctor was removed from every
+    // execution site because its repairs assume a self-hosted single-tenant layout, and
+    // the update no longer depends on the CLI entry at all.
     await setupGitCheckout({ packageManager: "pnpm@8.0.0" });
+    await setupUiIndex();
     await fs.rm(path.join(tempDir, "openclaw.mjs"), { force: true });
 
     const stableTag = "v1.0.1-1";
-    const { runner } = createRunner({
+    const { runner, calls } = createRunner({
       ...buildStableTagResponses(stableTag),
       "pnpm install": { stdout: "" },
       "pnpm build": { stdout: "" },
@@ -807,24 +806,27 @@ describe("runGatewayUpdate", () => {
 
     const result = await runWithRunner(runner, { channel: "stable" });
 
-    expect(result.status).toBe("error");
-    expect(result.reason).toBe("doctor-entry-missing");
-    expect(result.steps.at(-1)?.name).toBe("openclaw doctor entry");
+    expect(result.status).toBe("ok");
+    expect(calls.some((call) => call.includes("doctor"))).toBe(false);
+    expect(result.steps.some((step) => step.name.includes("doctor entry"))).toBe(false);
   });
 
-  it("repairs UI assets when doctor run removes control-ui files", async () => {
+  it("repairs UI assets when the first ui:build leaves control-ui missing", async () => {
     await setupGitCheckout({ packageManager: "pnpm@8.0.0" });
     const uiIndexPath = await setupUiIndex();
 
     const stableTag = "v1.0.1-1";
-    const { runCommand, calls, doctorKey, getUiBuildCount } = await createStableTagRunner({
+    const { runCommand, getUiBuildCount } = createStableTagRunner({
       stableTag,
       uiIndexPath,
       onUiBuild: async (count) => {
+        if (count === 1) {
+          await removeControlUiAssets();
+          return;
+        }
         await fs.mkdir(path.dirname(uiIndexPath), { recursive: true });
         await fs.writeFile(uiIndexPath, `<html>${count}</html>`, "utf-8");
       },
-      onDoctor: removeControlUiAssets,
     });
 
     const result = await runWithCommand(runCommand, { channel: "stable" });
@@ -832,29 +834,24 @@ describe("runGatewayUpdate", () => {
     expect(result.status).toBe("ok");
     expect(getUiBuildCount()).toBe(2);
     expect(await pathExists(uiIndexPath)).toBe(true);
-    expect(calls).toContain(doctorKey);
+    expect(result.steps.some((step) => step.name === "ui:build (post-doctor repair)")).toBe(true);
   });
 
-  it("fails when UI assets are still missing after post-doctor repair", async () => {
+  it("fails when UI assets are still missing after the repair build", async () => {
     await setupGitCheckout({ packageManager: "pnpm@8.0.0" });
     const uiIndexPath = await setupUiIndex();
 
     const stableTag = "v1.0.1-1";
-    const { runCommand } = await createStableTagRunner({
+    const { runCommand, getUiBuildCount } = createStableTagRunner({
       stableTag,
       uiIndexPath,
-      onUiBuild: async (count) => {
-        if (count === 1) {
-          await fs.mkdir(path.dirname(uiIndexPath), { recursive: true });
-          await fs.writeFile(uiIndexPath, "<html>built</html>", "utf-8");
-        }
-      },
-      onDoctor: removeControlUiAssets,
+      onUiBuild: removeControlUiAssets,
     });
 
     const result = await runWithCommand(runCommand, { channel: "stable" });
 
     expect(result.status).toBe("error");
     expect(result.reason).toBe("ui-assets-missing");
+    expect(getUiBuildCount()).toBe(2);
   });
 });

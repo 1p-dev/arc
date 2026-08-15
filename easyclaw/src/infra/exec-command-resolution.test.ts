@@ -316,7 +316,10 @@ describe("exec-command-resolution", () => {
         env: { PATH: `${binDir}${path.delimiter}/bin:/usr/bin` },
         expectedExecutionPath: "/bin/sh",
         expectedPolicyPath: busybox,
-        expectedPlannedArgv: ["/bin/sh", "-lc", "echo hi"],
+        // Planned argv carries the resolved real path, and /bin/sh is a symlink on most
+        // distros (dash on Debian/Ubuntu, bash elsewhere), so resolve it rather than
+        // hardcoding whichever shell the developer box happens to link.
+        expectedPlannedArgv: [fs.realpathSync("/bin/sh"), "-lc", "echo hi"],
         allowlistPattern: busybox,
         allowlistSatisfied: true,
       },
