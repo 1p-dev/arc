@@ -71,3 +71,107 @@ describe("ensureSkillsWatcher", () => {
     expect(ignored.some((re) => re.test("/tmp/workspace/skills/my-skill/SKILL.md"))).toBe(false);
   });
 });
+
+describe("isWorkspaceLocalSkillPath", () => {
+  it("classifies the workspace's own skill roots as local", async () => {
+    const mod = await import("./refresh.js");
+    const ws = "/tmp/ws-a";
+    expect(mod.isWorkspaceLocalSkillPath(ws, "/tmp/ws-a/skills/foo/SKILL.md")).toBe(true);
+    expect(mod.isWorkspaceLocalSkillPath(ws, "/tmp/ws-a/.agents/skills/foo/SKILL.md")).toBe(true);
+  });
+
+  it("classifies shared and foreign paths as global", async () => {
+    const mod = await import("./refresh.js");
+    const ws = "/tmp/ws-a";
+    expect(mod.isWorkspaceLocalSkillPath(ws, path.join(os.homedir(), ".agents/skills/x/SKILL.md"))).toBe(
+      false,
+    );
+    expect(mod.isWorkspaceLocalSkillPath(ws, "/tmp/ws-b/skills/foo/SKILL.md")).toBe(false);
+    // Sibling dir whose name shares the prefix must not match.
+    expect(mod.isWorkspaceLocalSkillPath(ws, "/tmp/ws-a/skills-archive/foo/SKILL.md")).toBe(false);
+    // The root itself (rel === "") is not a skill file change.
+    expect(mod.isWorkspaceLocalSkillPath(ws, "/tmp/ws-a/skills")).toBe(false);
+  });
+});
+
+describe("bumpSkillsSnapshotVersion scope", () => {
+  it("keeps workspace-local bumps out of the shared invalidation epoch", async () => {
+    const mod = await import("./refresh.js");
+    const epochMod = await import("./invalidation-epoch.js");
+    const ws = "/tmp/ws-scope-test";
+
+    const before = epochMod.getSkillsInvalidationEpoch();
+    const v1 = mod.bumpSkillsSnapshotVersion({
+      workspaceDir: ws,
+      reason: "watch",
+      changedPath: `${ws}/skills/foo/SKILL.md`,
+      scope: "workspace-local",
+    });
+    expect(epochMod.getSkillsInvalidationEpoch()).toBe(before);
+    expect(mod.getSkillsSnapshotVersion(ws)).toBeGreaterThanOrEqual(v1);
+  });
+
+  it("bumps the epoch for global-scope and unscoped bumps", async () => {
+    const mod = await import("./refresh.js");
+    const epochMod = await import("./invalidation-epoch.js");
+    const ws = "/tmp/ws-scope-test";
+
+    let before = epochMod.getSkillsInvalidationEpoch();
+    mod.bumpSkillsSnapshotVersion({ workspaceDir: ws, reason: "watch", scope: "global" });
+    expect(epochMod.getSkillsInvalidationEpoch()).toBe(before + 1);
+
+    before = epochMod.getSkillsInvalidationEpoch();
+    mod.bumpSkillsSnapshotVersion({ workspaceDir: ws });
+    expect(epochMod.getSkillsInvalidationEpoch()).toBe(before + 1);
+
+    before = epochMod.getSkillsInvalidationEpoch();
+    mod.bumpSkillsSnapshotVersion();
+    expect(epochMod.getSkillsInvalidationEpoch()).toBe(before + 1);
+
+    // Scope without a workspace cannot be proven local: stays global.
+    before = epochMod.getSkillsInvalidationEpoch();
+    mod.bumpSkillsSnapshotVersion({ reason: "manual", scope: "workspace-local" });
+    expect(epochMod.getSkillsInvalidationEpoch()).toBe(before + 1);
+  });
+});
+
+describe("watcher burst scope coalescing", () => {
+  it("escalates a mixed burst to a global bump, keeps pure-local bursts local", async () => {
+    vi.useFakeTimers();
+    try {
+      const mod = await import("./refresh.js");
+      const epochMod = await import("./invalidation-epoch.js");
+      const ws = "/tmp/ws-burst-test";
+
+      const handlers = new Map<string, (p: string) => void>();
+      watchMock.mockImplementationOnce(() => ({
+        on: vi.fn((event: string, cb: (p: string) => void) => {
+          handlers.set(event, cb);
+        }),
+        close: vi.fn(async () => undefined),
+      }));
+      mod.ensureSkillsWatcher({ workspaceDir: ws });
+      const change = handlers.get("change");
+      expect(change).toBeTypeOf("function");
+
+      // Pure workspace-local burst: epoch untouched, workspace version bumped.
+      let epochBefore = epochMod.getSkillsInvalidationEpoch();
+      const versionBefore = mod.getSkillsSnapshotVersion(ws);
+      change?.(`${ws}/skills/a/SKILL.md`);
+      change?.(`${ws}/skills/b/SKILL.md`);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(epochMod.getSkillsInvalidationEpoch()).toBe(epochBefore);
+      expect(mod.getSkillsSnapshotVersion(ws)).toBeGreaterThan(versionBefore);
+
+      // Mixed burst: one shared-dir path escalates the whole burst.
+      epochBefore = epochMod.getSkillsInvalidationEpoch();
+      change?.(`${ws}/skills/a/SKILL.md`);
+      change?.(path.join(os.homedir(), ".agents/skills/x/SKILL.md"));
+      change?.(`${ws}/skills/b/SKILL.md`);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(epochMod.getSkillsInvalidationEpoch()).toBe(epochBefore + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

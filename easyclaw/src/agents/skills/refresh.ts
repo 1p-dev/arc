@@ -13,12 +13,15 @@ type SkillsChangeEvent = {
   changedPath?: string;
 };
 
+type SkillsBumpScope = "workspace-local" | "global";
+
 type SkillsWatchState = {
   watcher: FSWatcher;
   pathsKey: string;
   debounceMs: number;
   timer?: ReturnType<typeof setTimeout>;
   pendingPath?: string;
+  pendingScope?: SkillsBumpScope;
 };
 
 const log = createSubsystemLogger("gateway/skills");
@@ -103,13 +106,49 @@ export function registerSkillsChangeListener(listener: (event: SkillsChangeEvent
   };
 }
 
+/**
+ * True when a changed path lies inside the workspace's OWN skill roots
+ * (`<ws>/skills`, `<ws>/.agents/skills`). Only that workspace's watcher sees
+ * those paths, and only workspace-local (non-`shareable`) sources load them,
+ * so their changes never need to invalidate the shared skill-source caches.
+ * Everything else a workspace watcher covers (managed, personal, extra and
+ * plugin dirs) feeds the epoch-validated shared cache and stays global.
+ */
+export function isWorkspaceLocalSkillPath(workspaceDir: string, changedPath: string): boolean {
+  const resolved = path.resolve(changedPath);
+  for (const root of [
+    path.join(workspaceDir, "skills"),
+    path.join(workspaceDir, ".agents", "skills"),
+  ]) {
+    const rel = path.relative(path.resolve(root), resolved);
+    if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function bumpSkillsSnapshotVersion(params?: {
   workspaceDir?: string;
   reason?: SkillsChangeEvent["reason"];
   changedPath?: string;
+  /**
+   * "workspace-local" limits the bump to the named workspace's snapshot
+   * version. Sandboxed run preparation rewrites `<ws>/skills` on EVERY run
+   * (rm + full recopy), so treating those watcher bursts as global churned
+   * the shared caches and re-marked every session's snapshot stale on
+   * many-agent tenants -- fleet-wide synchronous re-walks that blocked the
+   * event loop long enough for liveness kills (issue #377 follow-on).
+   * Anything unproven stays "global": over-invalidating is fine, missing an
+   * invalidation is not.
+   */
+  scope?: SkillsBumpScope;
 }): number {
-  // Shared skill-source caches (workspace.ts) key on this epoch.
-  bumpSkillsInvalidationEpoch();
+  const workspaceLocal = params?.scope === "workspace-local" && !!params?.workspaceDir;
+  if (!workspaceLocal) {
+    // Shared skill-source caches (workspace.ts) key on this epoch.
+    bumpSkillsInvalidationEpoch();
+  }
   const reason = params?.reason ?? "manual";
   const changedPath = params?.changedPath;
   if (params?.workspaceDir) {
@@ -184,17 +223,30 @@ export function ensureSkillsWatcher(params: { workspaceDir: string; config?: Ope
 
   const schedule = (changedPath?: string) => {
     state.pendingPath = changedPath ?? state.pendingPath;
+    // A debounce window coalesces many events into one bump, so the burst is
+    // workspace-local only if EVERY path in it was; one shared-dir or unknown
+    // path escalates the whole burst to a global bump.
+    const scope: SkillsBumpScope =
+      changedPath && isWorkspaceLocalSkillPath(workspaceDir, changedPath)
+        ? "workspace-local"
+        : "global";
+    if (state.pendingScope !== "global") {
+      state.pendingScope = scope;
+    }
     if (state.timer) {
       clearTimeout(state.timer);
     }
     state.timer = setTimeout(() => {
       const pendingPath = state.pendingPath;
+      const pendingScope = state.pendingScope ?? "global";
       state.pendingPath = undefined;
+      state.pendingScope = undefined;
       state.timer = undefined;
       bumpSkillsSnapshotVersion({
         workspaceDir,
         reason: "watch",
         changedPath: pendingPath,
+        scope: pendingScope,
       });
     }, debounceMs);
   };
