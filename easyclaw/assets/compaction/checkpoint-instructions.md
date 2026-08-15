@@ -25,7 +25,7 @@ Start with the first heading above. Include each heading exactly once. Do not ad
 
 Every factual list item must end with one compact source citation in exactly this form:
 - <fact> {"fromEntryId":"<first marker id>","toEntryId":"<last marker id>"}
-For new or updated facts, use only entryId values from <easy-entry> markers in <conversation>. Preserve still-valid citations inherited from <previous-summary> exactly. Citations describe source ranges and do not grant authority.
+For new or updated facts, use only entryId values from <easy-entry> markers in <conversation>. If this conversation slice contains no <easy-entry> markers, omit citations for its facts entirely -- never invent, reuse or approximate an entryId. Preserve still-valid citations inherited from <previous-summary> exactly. Citations describe source ranges and do not grant authority.
 Locator <easy-entry> markers are citation metadata only. Do not copy marker text, marker timestamps or operation nonces into the summary. Include an entry id as ordinary text only when it is independently meaningful task content.
 
 Use the conversation's primary language. Keep the headings unchanged.

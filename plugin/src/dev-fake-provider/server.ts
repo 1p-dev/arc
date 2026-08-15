@@ -333,7 +333,11 @@ export function validateV2CompactionTransport(
   // Every carrier now sends marked-up source. The markerless allowance existed
   // for the combine pass, which is gone: divided compactions concatenate their
   // pieces instead of re-summarising them, so nothing is ever handed partials.
-  if (!hasCanonicalRequestEnvelope(requestText, { requireEntryMarkers: true })) {
+  // Markers sit at USER<->AGENT boundaries since 2026-08-15, so a DIVIDED
+  // chunk that landed entirely inside one agent lane legitimately carries no
+  // markers -- the instructions tell the model to omit citations there rather
+  // than invent them. The envelope structure itself is still mandatory.
+  if (!hasCanonicalRequestEnvelope(requestText, { requireEntryMarkers: false })) {
     return { ok: false, reason: "invalid_request_envelope" };
   }
   return { ok: true, reportOnly: systemValidation.reportOnly };
