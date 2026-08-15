@@ -49,24 +49,44 @@ afterAll(() => {
   testEnv.cleanup();
 });
 
-// A test file may mock one of the reset-helper modules with a partial factory,
-// so treat every export as optional when calling it from a hook.
+// A test file may mock one of the reset-helper modules with a partial factory.
+// Vitest's mocked-module namespace throws on ACCESS of a missing export (not
+// just on call), so both the import and the property access sit inside the
+// try. A mocked-away reset helper simply means there is no real module state
+// to reset, so skipping is correct.
+async function callOptionalReset(load: () => Promise<unknown>, name: string): Promise<void> {
+  try {
+    const mod = (await load()) as Record<string, unknown>;
+    const fn = mod[name];
+    if (typeof fn === "function") {
+      (fn as () => void)();
+    }
+  } catch {
+    // Mocked without this export, or the module itself is mocked to throw.
+  }
+}
+
 async function runLazyTestResets(): Promise<void> {
-  const [context, fileLock, modelsConfig, writeLock, sessionStore] = await Promise.all([
-    import("../src/agents/context.js").catch(() => null),
-    import("../src/infra/file-lock.js").catch(() => null),
-    import("../src/agents/models-config.js").catch(() => null),
-    import("../src/agents/session-write-lock.js").catch(() => null),
-    import("../src/config/sessions/store.js").catch(() => null),
+  await Promise.all([
+    callOptionalReset(() => import("../src/agents/context.js"), "resetContextWindowCacheForTest"),
+    callOptionalReset(() => import("../src/infra/file-lock.js"), "resetFileLockStateForTest"),
+    callOptionalReset(
+      () => import("../src/agents/models-config.js"),
+      "resetModelsJsonReadyCacheForTest",
+    ),
+    callOptionalReset(
+      () => import("../src/agents/session-write-lock.js"),
+      "resetSessionWriteLockStateForTest",
+    ),
+    // Reset the SQLite session store + migration markers between tests. The
+    // test DB is a shared :memory: instance and every fixture shares the
+    // "main" agent namespace, so without this a prior test's migration marker
+    // + rows leak.
+    callOptionalReset(
+      () => import("../src/config/sessions/store.js"),
+      "clearSessionStoreCacheForTest",
+    ),
   ]);
-  context?.resetContextWindowCacheForTest?.();
-  fileLock?.resetFileLockStateForTest?.();
-  modelsConfig?.resetModelsJsonReadyCacheForTest?.();
-  writeLock?.resetSessionWriteLockStateForTest?.();
-  // Reset the SQLite session store + migration markers between tests. The test
-  // DB is a shared :memory: instance and every fixture shares the "main" agent
-  // namespace, so without this a prior test's migration marker + rows leak.
-  sessionStore?.clearSessionStoreCacheForTest?.();
 }
 
 const REGISTRY_STATE = Symbol.for("openclaw.pluginRegistryState");
@@ -352,8 +372,10 @@ function installDefaultPluginRegistry(): void {
 }
 
 beforeAll(async () => {
-  const warningFilter = await import("../src/infra/warning-filter.js").catch(() => null);
-  warningFilter?.installProcessWarningFilter?.();
+  await callOptionalReset(
+    () => import("../src/infra/warning-filter.js"),
+    "installProcessWarningFilter",
+  );
   installDefaultPluginRegistry();
 });
 
@@ -367,10 +389,11 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  const [fileLock, writeLock] = await Promise.all([
-    import("../src/infra/file-lock.js").catch(() => null),
-    import("../src/agents/session-write-lock.js").catch(() => null),
+  await Promise.all([
+    callOptionalReset(() => import("../src/infra/file-lock.js"), "resetFileLockStateForTest"),
+    callOptionalReset(
+      () => import("../src/agents/session-write-lock.js"),
+      "resetSessionWriteLockStateForTest",
+    ),
   ]);
-  fileLock?.resetFileLockStateForTest?.();
-  writeLock?.resetSessionWriteLockStateForTest?.();
 });
