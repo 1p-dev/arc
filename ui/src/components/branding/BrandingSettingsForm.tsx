@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Camera, Check, Upload, X } from "lucide-react";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { BrandMark } from "@/components/BrandMark";
@@ -33,6 +33,75 @@ function getPreviewTextColor(hex: string | undefined): string {
   if ([r, g, b].some((v) => Number.isNaN(v))) return "#ffffff";
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return luminance < 0.55 ? "#ffffff" : "#232351";
+}
+
+/**
+ * One colour setting: swatch picker, hex box, reset, and an optional live
+ * preview. The three colours on the Branding page were three near-identical
+ * copies of this markup, which is how they drifted apart.
+ */
+function ColourField({
+  label,
+  description,
+  value,
+  onChange,
+  fallback,
+  placeholder,
+  resetLabel = "Reset to default",
+  preview,
+}: {
+  label: string;
+  description: string;
+  value: string | undefined;
+  onChange: (next: string | undefined) => void;
+  /** Shown in the swatch when nothing is set. */
+  fallback: string;
+  placeholder: string;
+  resetLabel?: string;
+  preview?: ReactNode;
+}) {
+  const valid = value && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
+  return (
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] sm:items-start">
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-foreground">{label}</div>
+        <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        {/* Native colour input: the system picker (eyedropper on macOS, full
+            wheel) plus a hex box so a value can be pasted from a brand guide.
+            Both drive the same state. */}
+        <label className="inline-flex cursor-pointer items-center gap-2">
+          <input
+            type="color"
+            value={valid}
+            onChange={(e) => onChange(e.target.value)}
+            className="h-10 w-10 cursor-pointer overflow-hidden rounded-full border border-border bg-transparent p-0"
+            aria-label={label}
+          />
+          <span className="sr-only">Pick</span>
+        </label>
+        <input
+          type="text"
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value.trim() || undefined)}
+          placeholder={placeholder}
+          className="h-9 w-32 rounded-full border border-border bg-background px-4 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
+          aria-label={`${label} hex`}
+        />
+        {value ? (
+          <button
+            type="button"
+            onClick={() => onChange(undefined)}
+            className="text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+          >
+            {resetLabel}
+          </button>
+        ) : null}
+        {preview}
+      </div>
+    </div>
+  );
 }
 
 function ImageUploadSlot({
@@ -321,7 +390,19 @@ export function BrandingSettingsForm({
 
   return (
     <div className={cn("space-y-6", className)}>
-      {/* ----- Brand: company info + independent display logo and app icon ----- */}
+      {/* Identity: what the instance is called and what it looks like. The
+          preview sits inside this section rather than floating above the page,
+          because these are the fields that drive it. */}
+      <div className="space-y-5">
+        {showSite && (
+          <div>
+            <h2 className="text-base font-semibold text-foreground mb-0.5">Identity</h2>
+            <p className="text-xs text-muted-foreground">
+              What this instance is called and the artwork it presents. The wide logo and the
+              square icon are used in different places, so they are set separately.
+            </p>
+          </div>
+        )}
       <div className="max-w-[500px] space-y-2">
         <div className="text-xs font-medium text-muted-foreground">App preview</div>
         <div className="rounded-lg border border-border bg-background p-4">
@@ -346,13 +427,10 @@ export function BrandingSettingsForm({
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         {/* Left: brand assets + company info */}
         {showSite && <div className="min-w-0 flex-1">
-          <div className="mb-3">
-            <h3 className="text-base font-semibold text-foreground">Brand assets</h3>
-            <p className="text-xs text-muted-foreground">
-              Use a proportional logo for display surfaces and a separate square icon for the app.
-            </p>
-          </div>
-          <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_9rem] sm:items-start">
+          {/* Sized to the artwork, not to the column. The logo slot used to be
+              w-full inside a greedy 1fr track, so it stretched the width of the
+              page for an image that is only ever a few hundred pixels wide. */}
+          <div className="flex flex-wrap items-start gap-5">
             <div className="min-w-0 space-y-1.5">
               <div className="text-xs font-medium text-muted-foreground">Display logo</div>
               <ImageUploadSlot
@@ -360,8 +438,8 @@ export function BrandingSettingsForm({
                 onFileChosen={(f) => validateAndStart(f, "site")}
                 onRemove={askRemoveLogo}
                 label="Display logo"
-                sizeClassName="h-32 w-full sm:h-36"
-                hint="Shown on the dashboard and login screen. Its original proportions are preserved."
+                sizeClassName="h-28 w-56 sm:w-64"
+                hint="The dashboard's branding card and the link-preview image shared to chat and social. Proportions are preserved, so a wide wordmark stays wide."
               />
             </div>
             <div className="space-y-1.5">
@@ -371,8 +449,8 @@ export function BrandingSettingsForm({
                 onFileChosen={(f) => validateAndStart(f, "icon")}
                 onRemove={askRemoveSiteIcon}
                 label="App icon"
-                sizeClassName="h-32 w-32 sm:h-36 sm:w-36"
-                hint="Square icon for browser tabs, installed apps, and shortcuts."
+                sizeClassName="h-28 w-28"
+                hint="Becomes the browser tab favicon, the apple-touch icon and the installed-app icon. Falls back to a generated icon from the name."
               />
             </div>
           </div>
@@ -386,6 +464,9 @@ export function BrandingSettingsForm({
                 onChange={(event) => setCompanyName(event.target.value)}
                 placeholder="Easy"
               />
+              <p className="text-[11px] text-muted-foreground">
+                The browser tab title, the dashboard card, and the fallback the app icon is generated from.
+              </p>
             </div>
 
             {showDescriptionField ? (
@@ -399,7 +480,7 @@ export function BrandingSettingsForm({
                   placeholder="AI agent orchestration platform"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Used for the page meta description, social sharing description, PWA manifest, and generated sharing image.
+                  The tagline under the dashboard card, and the page meta description used for search and link previews.
                 </p>
               </div>
             ) : null}
@@ -410,7 +491,7 @@ export function BrandingSettingsForm({
         {/* Right: your profile (sidebar user card) */}
         {showUser && <div className="min-w-0 flex-1 lg:border-l lg:border-border lg:pl-6">
           <div className="mb-3">
-            <h3 className="text-base font-semibold text-foreground">Your profile</h3>
+            <h2 className="text-base font-semibold text-foreground">Your profile</h2>
             <p className="text-xs text-muted-foreground">
               Shown in the sidebar user card. Distinct from the brand assets on the left.
             </p>
@@ -422,7 +503,7 @@ export function BrandingSettingsForm({
               onRemove={askRemoveUserAvatar}
               label="Avatar"
               sizeClassName="h-32 w-32"
-              hint="Square image (e.g. headshot). Falls back to your initials if empty."
+              hint="Shown in the sidebar user card and beside your chat messages. Falls back to your initials."
             />
             <div className="min-w-0 flex-1 space-y-4">
               <div className="space-y-1.5">
@@ -443,191 +524,75 @@ export function BrandingSettingsForm({
                   placeholder="Head of AI"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Shown as a small navy badge under your name in the sidebar user card.
+                  A small badge under your name in the sidebar user card.
                 </p>
               </div>
             </div>
           </div>
         </div>}
       </div>
+      </div>
 
-      {/* ----- Topbar color picker ----- */}
-      {showSite && <div className="border-t border-border pt-5">
-        <div className="mb-3">
-          <h3 className="text-base font-semibold text-foreground">Colours</h3>
-          <p className="text-xs text-muted-foreground">Leave any empty to use the default.</p>
-        </div>
-        <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-3">
-        <div className="mb-3">
-          <h3 className="text-base font-semibold text-foreground">Topbar</h3>
-          <p className="text-xs text-muted-foreground">
-            Pick a custom background color for the app's topbar. Leave empty to use the default brand navy.
-            Light colors automatically flip the topbar icons + text to dark for contrast.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {/*
-           * Native color input — provides the system color picker UX
-           * (eyedropper on macOS, full palette wheel). We display the
-           * value in a sibling text input so the operator can paste hex
-           * codes from a brand guide too. Both inputs stay in sync via
-           * the same `topbarColor` state.
-           */}
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="color"
-              value={topbarColor && /^#[0-9a-fA-F]{6}$/.test(topbarColor) ? topbarColor : "#232351"}
-              onChange={(e) => setTopbarColor(e.target.value)}
-              className="w-12 h-12 rounded-full border border-border cursor-pointer overflow-hidden p-0 bg-transparent"
-              aria-label="Topbar color"
-            />
-            <span className="text-xs text-muted-foreground">Pick</span>
-          </label>
-          <input
-            type="text"
-            value={topbarColor ?? ""}
-            onChange={(e) => setTopbarColor(e.target.value.trim() || undefined)}
+      {/* Colours. One heading, three fields under it: the sub-settings used to
+          be h3s under an h3 parent, so nothing read as belonging to anything. */}
+      {showSite && (
+        <div className="space-y-5 border-t border-border pt-6">
+          <div>
+            <h2 className="text-base font-semibold text-foreground mb-0.5">Colours</h2>
+            <p className="text-xs text-muted-foreground">
+              Applied across the app when you save. Leave any empty to use the default.
+            </p>
+          </div>
+
+          <ColourField
+            label="Topbar"
+            description="Background of the topbar across every page. A light colour flips its icons and text to dark for contrast."
+            value={topbarColor}
+            onChange={setTopbarColor}
+            fallback="#232351"
             placeholder="#232351"
-            className="h-9 w-32 rounded-full border border-border bg-background px-4 text-xs font-mono text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-            aria-label="Topbar color hex"
+            preview={(
+              <div
+                className="inline-flex min-w-[140px] items-center gap-2 rounded-full border border-border px-4 py-2"
+                style={{ backgroundColor: topbarColor || "hsl(var(--brand-950))" }}
+                aria-label="Topbar preview"
+              >
+                <span
+                  className="text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: getPreviewTextColor(topbarColor) }}
+                >
+                  Preview
+                </span>
+              </div>
+            )}
           />
-          {topbarColor && (
-            <button
-              type="button"
-              onClick={() => setTopbarColor(undefined)}
-              className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Reset to default
-            </button>
-          )}
-          {/* Live preview swatch — same shape as the topbar so the operator can preview before saving. */}
-          <div
-            className="ml-auto inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border min-w-[160px]"
-            style={{ backgroundColor: topbarColor || "hsl(var(--brand-950))" }}
-            aria-label="Topbar preview"
-          >
-            <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: getPreviewTextColor(topbarColor) }}>
-              Preview
-            </span>
-          </div>
-        </div>
-      </div>
 
-      {/* ----- Accent color picker -----
-           Drives the `--brand-icon` CSS variable at runtime via the
-           Layout effect, so every highlight surface in the app follows
-           the operator's brand: pills (Subagent toggle, In-app on-state
-           badge), sidebar nav icons, the right-panel toggle, voice
-           button, sparkle FABs, focus rings, status dots. */}
-        <div className="space-y-3">
-        <div className="mb-3">
-          <h3 className="text-base font-semibold text-foreground">Accent</h3>
-          <p className="text-xs text-muted-foreground">
-            Highlights across pills, sidebar icons, buttons and focus rings.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="color"
-              value={accentColor && /^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : "#5354D8"}
-              onChange={(e) => setAccentColor(e.target.value)}
-              className="w-12 h-12 rounded-full border border-border cursor-pointer overflow-hidden p-0 bg-transparent"
-              aria-label="Accent color"
-            />
-            <span className="text-xs text-muted-foreground">Pick</span>
-          </label>
-          <input
-            type="text"
-            value={accentColor ?? ""}
-            onChange={(e) => setAccentColor(e.target.value.trim() || undefined)}
-            placeholder="#5354D8"
-            className="h-9 w-32 rounded-full border border-border bg-background px-4 text-xs font-mono text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-            aria-label="Accent color hex"
-          />
-          {accentColor && (
-            <button
-              type="button"
-              onClick={() => setAccentColor(undefined)}
-              className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Reset to default
-            </button>
-          )}
-          {/* Live preview — three of the surfaces that pick up this
-              color so the operator sees the effect before saving. */}
-          <div className="ml-auto inline-flex items-center gap-2">
-            <span
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border"
-              style={{
-                backgroundColor: accentColor ? `${accentColor}1a` : "hsl(var(--brand-icon) / 0.1)",
-                color: accentColor || "hsl(var(--brand-icon))",
-                borderColor: accentColor ? `${accentColor}4d` : "hsl(var(--brand-icon) / 0.3)",
-              }}
-            >
-              <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: accentColor || "hsl(var(--brand-icon))" }} />
-              Pill
-            </span>
-            <span
-              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-white"
-              style={{ backgroundColor: accentColor || "hsl(var(--brand-icon))" }}
-              aria-label="Button preview"
-            >
-              ✓
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Topbar icon colour — manual override for the auto-contrast
-          icon/text colour inside the topbar. Layout.tsx normally picks
-          black or white via a relative-luminance check on the topbar
-          background; this override pins the colour for medium-saturated
-          brand colours (purples, teals) where that heuristic misfires
-          and leaves the icons unreadable. */}
-        <div className="space-y-3">
-        <div className="mb-3">
-          <h3 className="text-base font-semibold text-foreground">Topbar icons</h3>
-          <p className="text-xs text-muted-foreground">
-            Pins the topbar's icon and text colour, when auto black-or-white picks wrong.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="color"
-              value={topbarIconColor && /^#[0-9a-fA-F]{6}$/.test(topbarIconColor) ? topbarIconColor : "#FFFFFF"}
-              onChange={(e) => setTopbarIconColor(e.target.value)}
-              className="w-12 h-12 rounded-full border border-border cursor-pointer overflow-hidden p-0 bg-transparent"
-              aria-label="Topbar icon colour"
-            />
-            <span className="text-xs text-muted-foreground">Pick</span>
-          </label>
-          <input
-            type="text"
-            value={topbarIconColor ?? ""}
-            onChange={(e) => setTopbarIconColor(e.target.value.trim() || undefined)}
+          {/* Directly under Topbar because it only exists to correct that
+              colour's automatic black-or-white icon choice. */}
+          <ColourField
+            label="Topbar icons"
+            description="Overrides the automatic black-or-white choice above, for mid-tone brand colours where it reads badly."
+            value={topbarIconColor}
+            onChange={setTopbarIconColor}
+            fallback="#FFFFFF"
             placeholder="auto"
-            className="h-9 w-32 rounded-full border border-border bg-background px-4 text-xs font-mono text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-            aria-label="Topbar icon colour hex"
+            resetLabel="Reset to auto"
           />
-          {topbarIconColor && (
-            <button
-              type="button"
-              onClick={() => setTopbarIconColor(undefined)}
-              className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Reset to auto
-            </button>
-          )}
+
+          {/* Drives --brand-icon at runtime via the Layout effect, so every
+              highlight surface follows the operator's brand. */}
+          <ColourField
+            label="Accent"
+            description="Drives the accent everywhere: sidebar icons, pills, primary buttons, focus rings and status dots."
+            value={accentColor}
+            onChange={setAccentColor}
+            fallback="#5354D8"
+            placeholder="#5354D8"
+          />
         </div>
-      </div>
+      )}
 
-      </div>
-      </div>}
-
-      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border pt-5">
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-6">
         <Button type="button" onClick={handleSave} disabled={!canSave || saving}>
           <Check className="mr-2 h-4 w-4" />
           {saveLabel}

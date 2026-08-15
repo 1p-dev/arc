@@ -48,7 +48,7 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Branding** | `/admin/branding` | Instance branding (name, logo, accent colour), the workspace user name, theme, the Advanced and Development toggles, Flush Caches, a light Restart Gateway, and read-only component versions. |
+| **Branding** | `/admin/branding` | Instance identity (name, description, display logo, app icon) and colours, plus the browser-local theme. The **User** tab (`/admin/branding/user`) holds the operator's own name, role and avatar. The Advanced and Development toggles, Flush Caches, Restart Gateway and component versions are on **Gateway**, not here. |
 | **Gateway** | `/admin/gateway` | Connection details, session key and language, live connection status, and Restart Gateway. Was the Settings > Gateway tab. |
 | **Backups** | `/admin/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |
 | **Resources** | `/admin/resources` | Read-only live resource monitor — memory vs the machine's limit, CPU, disk per watched mount, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes by memory. Where to look when "is my machine overloaded?". |
@@ -159,7 +159,7 @@ Knowing the UI lets you give the user useful next-step pointers:
 - "I've started a flow — you can see it running live at `/manage/flows` and click through to watch the logs, result, and visualiser."
 - "Connect Slack at `/admin/channels` and I can ping you there when this finishes."
 - "Your **scheduled tasks** live at `/cron` — jump there to see what's set to run and when; you can run any of them now from the row actions."
-- "Enable Advanced in `Admin → Branding` to get the Search Index / System Logs surfaces; I can then point you at the exact session where that happened."
+- "Enable Advanced in `Admin → Gateway` to get the Search Index / System Logs surfaces; I can then point you at the exact session where that happened."
 - "Attach Fold to your workspace from `/workspaces/:id` and I'll start finding matches by meaning instead of keyword."
 
 ## Related skills

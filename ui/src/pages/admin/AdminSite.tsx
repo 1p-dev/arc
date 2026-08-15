@@ -32,8 +32,8 @@ const ASSIST_DEFS = [
       notes: "The name, logo and colours are config you can change with confirmation; the theme is a browser-local switch.",
     },
     summary:
-      "Admin > Branding > Site: the instance name, display logo and app icon, the topbar, accent and " +
-      "topbar-icon colours, and the light/dark theme.",
+      "Admin > Branding > Site: the instance name and description, the dashboard display logo and the " +
+      "app icon, the topbar, accent and topbar-icon colours, and the browser-local light/dark theme.",
     skills: ["ui-site"],
     panel: { autoOpen: true, title: "Branding", placeholder: "Ask about branding…" },
   }),
@@ -41,7 +41,9 @@ const ASSIST_DEFS = [
     id: "admin-branding-user",
     title: "User",
     coverage: { level: "partial", notes: "The workspace name is config you can change with confirmation." },
-    summary: "Admin > Branding > User: the display name the operator goes by on this instance.",
+    summary:
+      "Admin > Branding > User: the operator's own name, role badge and avatar, shown in the sidebar " +
+      "user card and beside their chat messages.",
     skills: ["ui-site"],
     panel: { autoOpen: true, title: "User", placeholder: "Ask about your workspace name…" },
   }),
@@ -69,7 +71,7 @@ export default function AdminSite() {
           icon={Globe}
           title="Branding"
           description={tab === "site"
-            ? "How this instance looks: its name, logo and colours, and the theme."
+            ? "The name, artwork and colours this instance presents, and the theme for your own browser."
             : "The name you go by in this workspace."}
         />
       )}
@@ -78,8 +80,11 @@ export default function AdminSite() {
         {tab === "site" ? (
           <>
             <BrandingSection />
-            <div className="border-t border-border" />
-            <AppearanceSection />
+            {/* The form ends with its own rule above the save button, so the
+                page adds only the gap before Theme. */}
+            <div className="border-t border-border pt-6">
+              <AppearanceSection />
+            </div>
           </>
         ) : (
           <UserSection />

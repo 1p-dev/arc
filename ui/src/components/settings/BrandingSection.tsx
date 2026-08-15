@@ -8,14 +8,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { BrandingSettingsForm } from "@/components/branding/BrandingSettingsForm";
 
 export function BrandingSection() {
-  return (
-    <div className="space-y-6">
-    {/* Branding */}
-    <div className="space-y-4 sm:space-y-5">
-      <BrandingSettingsForm scope="site" saveLabel="Save branding" />
-    </div>
-    </div>
-  );
+  return <BrandingSettingsForm scope="site" saveLabel="Save branding" />;
 }
 
 const themeOptions = [
@@ -28,12 +21,16 @@ export function AppearanceSection() {
   const { theme, setTheme } = useTheme();
 
   return (
-    <div className="space-y-4 sm:space-y-6">
-      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-3 sm:space-y-5">
-        <div>
-          <h2 className="text-base font-semibold text-foreground mb-0.5">Theme</h2>
-          <p className="text-xs text-muted-foreground">Choose how the interface looks.</p>
-        </div>
+    // Bare, like every other section on the page. It used to be the only one
+    // in a card, which made it read as a separate widget rather than part of
+    // the page -- and it sits after the Save button while saving nothing.
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-base font-semibold text-foreground mb-0.5">Theme</h2>
+        <p className="text-xs text-muted-foreground">
+          Light or dark for the app itself. Stored in this browser and applied immediately, so it needs no saving and does not change what other people see.
+        </p>
+      </div>
 
         {/* 3-up grid on mobile so the tiles fill the row width;
             reverts to inline flex on sm+. Each tile has a preview swatch
@@ -68,7 +65,6 @@ export function AppearanceSection() {
               </button>
             );
           })}
-        </div>
       </div>
     </div>
   );
