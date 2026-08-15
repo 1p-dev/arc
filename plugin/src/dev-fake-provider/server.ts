@@ -738,13 +738,22 @@ function writeJson(res: http.ServerResponse, status: number, body: unknown): voi
   res.end(payload);
 }
 
-/** OpenAI-style context-overflow error body (carries `context_window_exceeded`). */
+/**
+ * OpenAI-style context-overflow error body (carries `context_window_exceeded`).
+ *
+ * The message mirrors Codex's REAL refusal verbatim -- "Your input exceeds the
+ * context window of this model" -- because that exact exceed-first word order
+ * evaded the overflow patterns in production (2026-08-15: a 503k-token source
+ * failed outright instead of halving). The fixture speaks the wording that
+ * broke, so a live fake overflow exercises the same classification path a real
+ * Codex refusal takes; the token numbers ride behind it for debuggability.
+ */
 export function overflowErrorBody(estimate: number, contextWindow: number, modelId: string) {
   return {
     error: {
       type: "invalid_request_error",
       code: "context_window_exceeded",
-      message: `Prompt of ~${estimate} tokens exceeds the context_window_exceeded limit of ${contextWindow} for model ${modelId}.`,
+      message: `Your input exceeds the context window of this model. Please adjust your input and try again. (~${estimate} tokens > ${contextWindow} for ${modelId})`,
     },
   };
 }
