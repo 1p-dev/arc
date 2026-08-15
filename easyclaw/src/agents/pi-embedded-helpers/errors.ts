@@ -683,10 +683,7 @@ export function formatAssistantErrorText(
   }
 
   if (isContextOverflowError(raw)) {
-    return (
-      "Context overflow: prompt too large for the model. " +
-      "Try /reset (or /new) to start a fresh session, or use a larger-context model."
-    );
+    return "Context overflow: prompt too large for the model.";
   }
 
   if (isReasoningConstraintErrorMessage(raw)) {
@@ -797,10 +794,7 @@ export function sanitizeUserFacingText(text: string, opts?: { errorContext?: boo
     }
 
     if (shouldRewriteContextOverflowText(trimmed)) {
-      return (
-        "Context overflow: prompt too large for the model. " +
-        "Try /reset (or /new) to start a fresh session, or use a larger-context model."
-      );
+      return "Context overflow: prompt too large for the model.";
     }
 
     if (isBillingErrorMessage(trimmed)) {

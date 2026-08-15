@@ -397,9 +397,7 @@ function buildCompactionImpossibleFitRunResult(params: {
   return {
     payloads: [
       {
-        text:
-          "Context overflow: prompt too large for the model. " +
-          "Try /reset (or /new) to start a fresh session, or use a larger-context model.",
+        text: "Context overflow: prompt too large for the model.",
         isError: true,
       },
     ],
@@ -1915,9 +1913,7 @@ export async function runEmbeddedPiAgent(
             return {
               payloads: [
                 {
-                  text:
-                    "Context overflow: prompt too large for the model. " +
-                    "Try /reset (or /new) to start a fresh session, or use a larger-context model.",
+                  text: "Context overflow: prompt too large for the model.",
                   isError: true,
                 },
               ],
