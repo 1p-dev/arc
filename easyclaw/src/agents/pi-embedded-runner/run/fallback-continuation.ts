@@ -1,4 +1,5 @@
 import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import { isEngramAgentId } from "../../../engram/runtime-policy.js";
 import {
   buildSystemEntryMessage,
   normalizeSystemEntryMeta,
@@ -354,6 +355,47 @@ export function fallbackContinuationEntryMissing(params: {
     return false;
   }
   return !params.entry?.idempotencyKey;
+}
+
+/**
+ * The whole resume-path sequence as one call: derive suppression from the
+ * agent, prepare the transition context, and enforce the guard. Returns the
+ * entry to continue with (undefined is the legitimate suppressed state) or
+ * throws the guard error for a genuinely lost continuation.
+ *
+ * Exists so runEmbeddedAttempt carries no guard logic of its own -- the
+ * 2026-08-15 incident was exactly a call site combining these pieces with one
+ * condition missing, and an inline recombination would be invisible to the
+ * predicate's tests.
+ */
+export function prepareGuardedFallbackContinuation(params: {
+  session: AgentSession;
+  sessionManager: SessionManager;
+  preDispatchFallbackTransition?: ModelFallbackTransition;
+  fallbackTransition?: ModelFallbackTransition;
+  runId: string;
+  sessionAgentId: string;
+}): SystemEntryAgentMessage | undefined {
+  const suppressModelContext = isEngramAgentId(params.sessionAgentId);
+  const entry = prepareFallbackTransitionContext({
+    session: params.session,
+    sessionManager: params.sessionManager,
+    preDispatchFallbackTransition: params.preDispatchFallbackTransition,
+    fallbackTransition: params.fallbackTransition,
+    runId: params.runId,
+    resumeFailedTurn: true,
+    suppressModelContext,
+  });
+  if (
+    fallbackContinuationEntryMissing({
+      fallbackTransition: params.fallbackTransition,
+      suppressModelContext,
+      entry,
+    })
+  ) {
+    throw new Error("Fallback continuation is missing its typed system entry");
+  }
+  return entry;
 }
 
 /** Continue an already-persisted turn without appending another user prompt. */

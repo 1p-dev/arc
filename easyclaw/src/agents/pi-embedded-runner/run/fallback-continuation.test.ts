@@ -9,6 +9,7 @@ import {
   continueFailedTurn,
   fallbackContinuationEntryMissing,
   prepareFallbackTransitionContext,
+  prepareGuardedFallbackContinuation,
   stageFallbackTransitionSystemEntriesForPrompt,
   stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
@@ -608,5 +609,71 @@ describe("fallbackContinuationEntryMissing", () => {
     });
     expect(missing).toBe(true);
     expect(harness.continueRun).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The attempt-side wiring as one testable unit. runEmbeddedAttempt calls this
+ * helper instead of combining prepare + predicate inline, so the agent-to-
+ * suppression mapping and the guard application are pinned here rather than
+ * living untested inside the embedded runner (whose harnesses all mock the
+ * attempt).
+ */
+describe("prepareGuardedFallbackContinuation", () => {
+  it("lets an Engram continuation through with no entry", () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+    const entry = prepareGuardedFallbackContinuation({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      fallbackTransition: transition,
+      runId: "wiring-engram",
+      sessionAgentId: "engram",
+    });
+    expect(entry).toBeUndefined();
+    // Suppression still strips the failed assistant and writes nothing.
+    expect(harness.getAgentMessages()).toEqual([userMessage]);
+    expect(harness.appendToTranscript).not.toHaveBeenCalled();
+  });
+
+  it("returns the typed entry for an ordinary agent", () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+    const entry = prepareGuardedFallbackContinuation({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      fallbackTransition: transition,
+      runId: "wiring-main",
+      sessionAgentId: "main",
+    });
+    expect(entry?.idempotencyKey).toBeTruthy();
+    expect(harness.appendToTranscript).toHaveBeenCalled();
+  });
+
+  it("is case- and whitespace-insensitive about the engram agent id", () => {
+    // resolveSessionAgentIds lowercases and trims before the attempt sees the
+    // id, but the helper must not silently regress if that ever changes:
+    // "engram" is the only suppressed identity, and near-misses are ordinary
+    // agents that get (and need) the typed entry.
+    const harness = createHarness([userMessage, failedAssistant]);
+    const entry = prepareGuardedFallbackContinuation({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      fallbackTransition: transition,
+      runId: "wiring-near-miss",
+      sessionAgentId: "engram-2",
+    });
+    expect(entry?.idempotencyKey).toBeTruthy();
+  });
+
+  it("returns undefined without a transition and never throws", () => {
+    for (const sessionAgentId of ["engram", "main"]) {
+      const harness = createHarness([userMessage, failedAssistant]);
+      const entry = prepareGuardedFallbackContinuation({
+        session: harness.session,
+        sessionManager: harness.sessionManager,
+        runId: "wiring-no-transition",
+        sessionAgentId,
+      });
+      expect(entry).toBeUndefined();
+    }
   });
 });

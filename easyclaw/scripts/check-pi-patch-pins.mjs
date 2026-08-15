@@ -14,14 +14,18 @@
 // It also verifies the FOURTH pin, the per-file pristine/patched pairs in
 // PI_CODING_AGENT_PATCH_TARGETS. That one is the reason the same incident kept
 // failing after the three hashes above already agreed: the doc-path rewrite
-// landed inside the dist/core/sdk.js hunk, so the patched OUTPUT changed too and
-// the installer went on refusing. Verifying it needs no pristine reinstall --
-// see verifyTargetHashes below.
+// landed inside the dist/core/sdk.js hunk, so the patched OUTPUT changed too
+// and the installer went on refusing. Verifying it needs no pristine
+// reinstall -- see verifyTargetHashes below.
+//
+// Execution is gated behind a direct-invocation check so the self-test
+// (check-pi-patch-pins.selftest.test.ts) can import verifyTargetHashes
+// without running the repo-wide checks or risking a process.exit.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   applyUnifiedFilePatch,
   PI_CODING_AGENT_PATCH_CONTRACT,
@@ -34,60 +38,16 @@ const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const patchRelativePath = "patches/@earendil-works__pi-coding-agent@0.82.0.patch";
 const lockRelativePath = "pnpm-lock.yaml";
+const patchPath = path.join(packageRoot, patchRelativePath);
 
 function fail(lines) {
   console.error(`check-pi-patch-pins: FAILED\n${lines.join("\n")}`);
   process.exit(1);
 }
 
-const patchPath = path.join(packageRoot, patchRelativePath);
-let patchSha256;
-try {
-  patchSha256 = createHash("sha256").update(readFileSync(patchPath)).digest("hex");
-} catch (error) {
-  fail([
-    `  Could not read ${patchRelativePath}: ${error instanceof Error ? error.message : error}`,
-  ]);
-}
-
-const lockText = readFileSync(path.join(packageRoot, lockRelativePath), "utf8");
-// patchedDependencies:
-//   '<name>@<version>':
-//     hash: <sha256>
-//     path: patches/<file>.patch
-const lockEntry = new RegExp(
-  `hash:\\s*([a-f0-9]{64})\\s*\\n\\s*path:\\s*${patchRelativePath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\s*$`,
-  "mu",
-).exec(lockText);
-if (!lockEntry) {
-  fail([`  No patchedDependencies entry in ${lockRelativePath} for ${patchRelativePath}.`]);
-}
-const lockSha256 = lockEntry[1];
-
-const mismatches = [];
-if (PI_CODING_AGENT_PATCH_SHA256 !== patchSha256) {
-  mismatches.push(
-    `  scripts/apply-pi-coding-agent-patch.mjs PI_CODING_AGENT_PATCH_SHA256: ${PI_CODING_AGENT_PATCH_SHA256}`,
-  );
-}
-if (lockSha256 !== patchSha256) {
-  mismatches.push(`  ${lockRelativePath} patchedDependencies hash:            ${lockSha256}`);
-}
-
-if (mismatches.length > 0) {
-  fail([
-    `  ${patchRelativePath}: ${patchSha256}`,
-    ...mismatches,
-    "",
-    "  All three must hold the patch file's current SHA-256, landed in ONE commit.",
-    "  Re-stamp the constant, then run `pnpm install --lockfile-only` for the lock hash.",
-    "  The per-file target hashes are checked below and move in the same commit.",
-  ]);
-}
-
 /**
  * Verify each target's recorded (pristine, patched) pair against the CURRENT
- * patch text, which is the pin the three hashes above cannot see.
+ * patch text, which is the pin the three whole-file hashes cannot see.
  *
  * No pristine reinstall is needed, because the patch itself carries both views
  * of every hunk:
@@ -103,24 +63,30 @@ if (mismatches.length > 0) {
  * often the patch moved while node_modules still holds the previous payload,
  * which is exactly the state that makes a build fail later on subpaths the old
  * patch never added. Report it rather than silently passing.
+ *
+ * `options` is injectable for the self-test (targets, piRoot); production
+ * callers pass nothing.
  */
-function verifyTargetHashes(patchText) {
-  const piRoot = path.join(
-    packageRoot,
-    "node_modules",
-    "@earendil-works",
-    "pi-coding-agent", // pii-ok: scoped package path
-  );
+export function verifyTargetHashes(patchText, options = {}) {
+  const targets = options.targets ?? PI_CODING_AGENT_PATCH_TARGETS;
+  const piRoot =
+    options.piRoot ??
+    path.join(
+      packageRoot,
+      "node_modules",
+      "@earendil-works",
+      "pi-coding-agent", // pii-ok: scoped package path
+    );
   const installed = existsSync(piRoot);
   const problems = [];
   let checked = 0;
   let skipped = 0;
 
-  for (const target of PI_CODING_AGENT_PATCH_TARGETS) {
+  for (const target of targets) {
     const { relativePath, pristineSha256, patchedSha256 } = target;
-    const roundTrip = (source, options) => {
+    const roundTrip = (source, opts) => {
       try {
-        return sha256(applyUnifiedFilePatch(source, patchText, relativePath, options));
+        return sha256(applyUnifiedFilePatch(source, patchText, relativePath, opts));
       } catch (error) {
         // Reads as a corrupt patch, and almost never is. A context mismatch
         // here means the payload for THIS file moved while its recorded pair
@@ -209,21 +175,71 @@ function verifyTargetHashes(patchText) {
   return { problems, checked, skipped };
 }
 
-const patchText = readFileSync(patchPath, "utf8");
-const { problems, checked, skipped } = verifyTargetHashes(patchText);
-if (problems.length > 0) {
-  fail([
-    "  Per-file target hashes disagree with the patch payload:",
-    "",
-    ...problems,
-    "",
-    "  Re-stamp the offending pristine/patched pair in PI_CODING_AGENT_PATCH_TARGETS",
-    "  (scripts/apply-pi-coding-agent-patch.mjs), in the SAME commit as the patch and",
-    "  the three hashes above. Never loosen a hash to make installation pass:",
-    `  see ${PI_CODING_AGENT_PATCH_CONTRACT}.`,
-  ]);
+function main() {
+  let patchSha256;
+  try {
+    patchSha256 = createHash("sha256").update(readFileSync(patchPath)).digest("hex");
+  } catch (error) {
+    fail([
+      `  Could not read ${patchRelativePath}: ${error instanceof Error ? error.message : error}`,
+    ]);
+  }
+
+  const lockText = readFileSync(path.join(packageRoot, lockRelativePath), "utf8");
+  // patchedDependencies:
+  //   '<name>@<version>':
+  //     hash: <sha256>
+  //     path: patches/<file>.patch
+  const lockEntry = new RegExp(
+    `hash:\\s*([a-f0-9]{64})\\s*\\n\\s*path:\\s*${patchRelativePath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\s*$`,
+    "mu",
+  ).exec(lockText);
+  if (!lockEntry) {
+    fail([`  No patchedDependencies entry in ${lockRelativePath} for ${patchRelativePath}.`]);
+  }
+  const lockSha256 = lockEntry[1];
+
+  const mismatches = [];
+  if (PI_CODING_AGENT_PATCH_SHA256 !== patchSha256) {
+    mismatches.push(
+      `  scripts/apply-pi-coding-agent-patch.mjs PI_CODING_AGENT_PATCH_SHA256: ${PI_CODING_AGENT_PATCH_SHA256}`,
+    );
+  }
+  if (lockSha256 !== patchSha256) {
+    mismatches.push(`  ${lockRelativePath} patchedDependencies hash:            ${lockSha256}`);
+  }
+
+  if (mismatches.length > 0) {
+    fail([
+      `  ${patchRelativePath}: ${patchSha256}`,
+      ...mismatches,
+      "",
+      "  All three must hold the patch file's current SHA-256, landed in ONE commit.",
+      "  Re-stamp the constant, then run `pnpm install --lockfile-only` for the lock hash.",
+      "  The per-file target hashes are checked below and move in the same commit.",
+    ]);
+  }
+
+  const patchText = readFileSync(patchPath, "utf8");
+  const { problems, checked, skipped } = verifyTargetHashes(patchText);
+  if (problems.length > 0) {
+    fail([
+      "  Per-file target hashes disagree with the patch payload:",
+      "",
+      ...problems,
+      "",
+      "  Re-stamp the offending pristine/patched pair in PI_CODING_AGENT_PATCH_TARGETS",
+      "  (scripts/apply-pi-coding-agent-patch.mjs), in the SAME commit as the patch and",
+      "  the three hashes above. Never loosen a hash to make installation pass:",
+      `  see ${PI_CODING_AGENT_PATCH_CONTRACT}.`,
+    ]);
+  }
+
+  const targetNote =
+    skipped > 0 ? `${checked} target(s), ${skipped} need an install` : `${checked} targets`;
+  console.log(`check-pi-patch-pins: ok (${patchSha256.slice(0, 16)}…, ${targetNote})`);
 }
 
-const targetNote =
-  skipped > 0 ? `${checked} target(s), ${skipped} need an install` : `${checked} targets`;
-console.log(`check-pi-patch-pins: ok (${patchSha256.slice(0, 16)}…, ${targetNote})`);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}
