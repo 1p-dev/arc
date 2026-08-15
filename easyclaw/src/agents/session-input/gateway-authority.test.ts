@@ -3,6 +3,7 @@ import { migrateEasyDb } from "../../easy-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { createSessionInputQueueStore } from "./store.js";
+import { SessionInputTargetNotFoundError } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn((sessionKey: string) => ({
@@ -73,13 +74,21 @@ describe("trusted session input run authority", () => {
       runFromStoredAuthority: vi.fn(async () => ({ runId: "unused" })),
     });
 
-    expect(() =>
+    let thrown: unknown;
+    try {
       service.deliver({
         sessionKey: "agent:ghost:subagent:stale",
         idempotencyKey: "stale-agent-delivery",
         input: { kind: "user", text: "do not dispatch" },
-      }),
-    ).toThrow('target agent "ghost" is no longer registered');
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    // The TYPE is a settle contract: gateway-restart recovery (active-runs.ts)
+    // discards a stale run marker only on SessionInputTargetNotFoundError, so
+    // demoting this to a plain Error would retry that marker on every boot.
+    expect(thrown).toBeInstanceOf(SessionInputTargetNotFoundError);
+    expect((thrown as Error).message).toBe('target agent "ghost" is no longer registered');
     expect(db.prepare("SELECT COUNT(*) AS count FROM session_input_queue").get()).toMatchObject({
       count: 0,
     });
