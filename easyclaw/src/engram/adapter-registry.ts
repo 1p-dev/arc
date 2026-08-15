@@ -88,6 +88,23 @@ export function registerEngramCoreBridge(bridge: RegisteredEngramCoreBridge): ()
   };
 }
 
+/**
+ * Drop any core-bridge registration.
+ *
+ * Registration is process-global and the only release is the closure
+ * registerEngramCoreBridge returns, which the coordinator holds privately. A
+ * test that dies between start() and stop() therefore leaks it, and every later
+ * start() in that file fails with engram_core_bridge_already_registered --
+ * burying whatever actually went wrong. One hung coordinator test once turned
+ * ten real assertion failures into fifteen, and the cascade was recorded as the
+ * file's failure mode.
+ *
+ * Test-only: production releases through the returned closure.
+ */
+export function clearEngramCoreBridgeForTest(): void {
+  delete registry.core;
+}
+
 export function getEngramCoreBridge(): EngramCoreBridge {
   const bridge = registry.core?.value;
   if (!bridge) {

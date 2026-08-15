@@ -665,7 +665,15 @@ export class EngramCoordinator {
         now: input.now,
       });
     if (!due) {
-      return input.memory.baselineStatus === "deferred" || input.memory.baselineStatus === "failed"
+      // "unsupported" has to defer alongside "deferred" and "failed". Recording
+      // an unsupported result still advances baseline_checked_version, so the
+      // due check goes quiet for the rest of the recheck window; without this
+      // the Space reports ready, gets scanned and queued, and launchClaim's
+      // forced check cancels the work again -- churn plus a cancelled run row
+      // every cycle while a provider rolls forward.
+      return input.memory.baselineStatus === "deferred" ||
+        input.memory.baselineStatus === "failed" ||
+        input.memory.baselineStatus === "unsupported"
         ? "deferred"
         : "ready";
     }

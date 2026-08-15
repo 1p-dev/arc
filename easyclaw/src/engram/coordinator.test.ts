@@ -6,6 +6,7 @@ import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
 } from "../memory-spaces/provider.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
+import { clearEngramCoreBridgeForTest } from "./adapter-registry.js";
 import { EngramCoordinator } from "./coordinator.js";
 import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
 import {
@@ -221,18 +222,15 @@ function startStoredRun(params: {
 }
 
 /**
- * `registerEngramCoreBridge` guards a process-wide singleton and has no reset
- * hook, so a test that fails between `start()` and `stop()` leaves the bridge
- * registered and every later `start()` throws
- * `engram_core_bridge_already_registered`. That cascade hides the one real
- * failure behind a wall of identical errors, so drop any registration the test
- * did not release itself.
+ * `registerEngramCoreBridge` guards a process-wide singleton, so a test that
+ * fails between `start()` and `stop()` leaves the bridge registered and every
+ * later `start()` throws `engram_core_bridge_already_registered`, hiding the one
+ * real failure behind a wall of identical errors. Drop any registration the test
+ * did not release itself, through the module's own reset hook rather than by
+ * reaching into the global registry.
  */
 function releaseLeakedCoreBridge(): void {
-  const registry = (globalThis as Record<PropertyKey, unknown>)[
-    Symbol.for("openclaw.engram.adapterRegistry")
-  ] as { core?: unknown } | undefined;
-  if (registry) registry.core = undefined;
+  clearEngramCoreBridgeForTest();
 }
 
 beforeEach(() => {
@@ -2559,16 +2557,17 @@ describe("Engram coordinator safety loop", () => {
     adapter.maintainBaseline = vi.fn(async () => baselineResult(slug));
     await internal.scanAndQueue(BASE_TIME + 30_000);
     expect(adapter.maintainBaseline).not.toHaveBeenCalled();
-    // Inside the recheck window the scan does not re-run maintenance, and
-    // `maintainMemoryBaseline` only holds a Space back when the recorded status
-    // is "deferred" or "failed", so an "unsupported" Space is inspected as
-    // usual until the window elapses. Any work found is cancelled again at
-    // launch, which is what the rolling-forward launch test pins down.
-    expect(inspectPending).toHaveBeenCalledTimes(1);
+    // Inside the recheck window the scan does not re-run maintenance, and an
+    // "unsupported" Space stays deferred rather than being inspected. Without
+    // that the Space would be scanned and queued here only for launchClaim's
+    // forced check to cancel the work again, once per cycle.
+    expect(inspectPending).not.toHaveBeenCalled();
 
+    // Once the window elapses maintenance runs, the provider now supports it,
+    // and only then is the Space inspected -- the first inspection of the run.
     await internal.scanAndQueue(BASE_TIME + 60_000);
     expect(adapter.maintainBaseline).toHaveBeenCalledTimes(1);
-    expect(inspectPending).toHaveBeenCalledTimes(2);
+    expect(inspectPending).toHaveBeenCalledTimes(1);
     expect(getEngramMemorySettings(slug, db)).toMatchObject({
       baselineMaintenanceVersion: MEMORY_SPACE_BASELINE_VERSION,
       baselineStatus: "healthy",
