@@ -1152,6 +1152,72 @@ describe("catalogue-miss verdicts follow connectivity", () => {
       _routerInternals.primedCatalogForTests = null;
     }
   });
+
+  it("gates the route.model_unavailable EVENT exactly like the row", () => {
+    freshStore();
+    connectProvider("anthropic");
+    onlyKnows(SONNET);
+    const events: RouteEvent[] = [];
+    setRouteEventSink((event) => events.push(event));
+    try {
+      writeRoutingTable({ default: { models: [SONNET, GPT] } });
+      resolveRoute({ cfg: {}, context: {} });
+      // openai is unconnected, so neither the persistent row nor its event may
+      // fire -- a suppressed verdict that still announces itself would keep the
+      // operator-facing noise the gate exists to remove.
+      expect(events.filter((e) => e.type === "route.model_unavailable")).toEqual([]);
+
+      connectProvider("openai");
+      // flushRouterCaches also drops the primed catalogue; re-prime it or the
+      // known-set check never runs and nothing can flag at all.
+      flushRouterCaches();
+      onlyKnows(SONNET);
+      resolveRoute({ cfg: {}, context: {} });
+      // At least one: the flag write bumps the store revision, and the
+      // quarantine wrapper's own compileRoutes call can recompile and re-emit
+      // within a single resolution. Per-compile emission is pre-existing
+      // behaviour; this test pins fired-vs-silent, not the count.
+      expect(
+        events.filter(
+          (e) => e.type === "route.model_unavailable" && (e as { model: string }).model === GPT,
+        ).length,
+      ).toBeGreaterThanOrEqual(1);
+    } finally {
+      setRouteEventSink(null);
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
+
+  it("a capability resolution does not stamp the unsubscribed catalogue (the 15-row incident)", () => {
+    freshStore();
+    const CODERS = curatedModelsForRole("coding");
+    const providers = [...new Set(CODERS.map((ref) => ref.split("/")[0]))];
+    expect(providers.length).toBeGreaterThan(1);
+    const connectedId = providers[0];
+    connectProvider(connectedId);
+    // The primed catalogue knows ONLY the connected provider's coding models,
+    // exactly like a live instance that primes only credentialed providers. On
+    // 2026-08-14 one scope=coding resolution through this path stamped 15
+    // not_in_catalog rows across 6 unsubscribed providers on a tenant with one
+    // connected provider.
+    _routerInternals.primedCatalogForTests = {
+      known: new Set(CODERS.filter((ref) => ref.startsWith(`${connectedId}/`))),
+      capabilities: new Map(),
+      contextWindows: new Map(),
+      firstModelByProvider: new Map(),
+      signature: "capability-verdict-test",
+    };
+    try {
+      const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+      expect(route.source).toBe("capability");
+      expect(route.primary.provider).toBe(connectedId);
+      // Every unconnected provider's models missed the primed set, and not one
+      // of them may become a persistent verdict.
+      expect(flagged()).toEqual([]);
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
 });
 
 describe("legacy migration", () => {
@@ -1676,6 +1742,41 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:pinned" } });
     expect(route.source).toBe("session");
     expect(`${route.primary.provider}/${route.primary.model}`).toBe(GPT);
+  });
+
+  it("an explicit ACTIVATION is NOT filtered either", () => {
+    freshStore();
+    connectProvider("anthropic");
+    activateRoute({ sessionKey: "agent:main:activated", use: { models: [GPT] }, owner: "test" });
+
+    // Same contract as the session pin: an activation is a deliberate pick
+    // (voice takeovers, scoped overrides), so it dispatches and fails loudly
+    // rather than being silently rerouted. This is also what makes an
+    // unconnected provider reachable for controlled live probes.
+    const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:activated" } });
+    expect(route.source).toBe("activation");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(GPT);
+    deactivateRoute({ sessionKey: "agent:main:activated", owner: "test" });
+  });
+
+  it("a default chain that loses EVERYTHING to unconnected providers falls to platform with the report", () => {
+    freshStore();
+    connectProvider("anthropic");
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+    } as unknown as OpenClawConfig;
+    // Both configured entries name providers with no credentials, so the
+    // default tier collapses entirely; the connection-aware implicit default
+    // below it must answer, and the collapse must stay visible.
+    writeRoutingTable({ default: { models: [GPT, CODEX_GPT] } });
+
+    const route = resolveRoute({ cfg, context: {} });
+    expect(route.source).toBe("platform");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.dropped).toEqual([
+      { ref: GPT, reason: "provider_not_connected", wasPrimary: true },
+      { ref: CODEX_GPT, reason: "provider_not_connected" },
+    ]);
   });
 });
 
