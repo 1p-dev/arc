@@ -77,6 +77,7 @@ import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
  * and a correspondingly smaller retained trail.
  */
 const COMPACTOR_FIXED_INPUT_ALLOWANCE_TOKENS = 1_500; // secret-scan-ok -- token allowance
+import { registerAgentRunContext } from "../../infra/agent-events.js";
 import {
   hasMeaningfulConversationContent,
   isRealConversationMessage,
@@ -1425,6 +1426,15 @@ export async function compactEmbeddedPiSessionDirect(
         // activity bars until a reload -- the operator saw a dead-looking chat
         // while a compaction ran. "running" starts the indicator; every
         // terminal state ends it, so a skip or failure can never latch it on.
+        // Bind the CANONICAL session key to this run before emitting. On the
+        // manual path `runId` is the session id, which no chat run registered,
+        // so the gateway fell back to a store lookup that returns the
+        // agent-REQUEST form ("aa:<chatId>") with the "agent:<agentId>:"
+        // prefix stripped. Clients filter agent events by exact session key,
+        // so every frame was silently discarded: the fix emitted correctly
+        // paired start/end events that nothing could route. Verified on the
+        // wire 2026-08-15 -- emitted=2, routableToSession=0.
+        registerAgentRunContext(runId, { sessionKey: params.sessionKey });
         emitCompactionActivity(
           state === "running"
             ? { runId, phase: "start" }
