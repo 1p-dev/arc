@@ -103,7 +103,15 @@ export async function createWebhookEndpoint(
     return {
       ok: false,
       error: "feature_unavailable",
-      reason: "inbound hooks are disabled on this gateway (set hooks.enabled=true).",
+      // Name the route, not just the setting: an owner agent can turn this on
+      // itself, and the previous wording ("set hooks.enabled=true") read as
+      // something only an operator could do (ticket 2408).
+      reason:
+        "inbound hooks are disabled on this gateway. An owner agent can switch them " +
+        "on: load the config-safety skills, then gateway config.patch the `hooks` path " +
+        "with enabled true and a token (collect the token via user_prompt as a secret " +
+        "field and patch the returned secret ref, never a literal). This restarts the " +
+        "gateway.",
     };
   }
 

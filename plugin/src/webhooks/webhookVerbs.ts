@@ -29,7 +29,7 @@ import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
 import { listActiveWebhooks, registerWebhook, revokeWebhook } from "./webhook.js";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 import { listSubscriptions, unregisterSubscription } from "./subscriptions.js";
-import { getPublicBaseUrl } from "../runtime/capabilities.js";
+import { getPublicBaseUrl, getRuntimeCapabilities } from "../runtime/capabilities.js";
 
 export function registerWebhookVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "webhook.register", async (params) => {
@@ -194,8 +194,16 @@ export function registerWebhookVerbs(api: OpenClawPluginApi): void {
       revocable: e.source !== "flow_build",
     }));
 
+    // Carry the capability with the list. Without it a caller sees rows and no
+    // hint that the subsystem serving them is switched off, which is exactly how
+    // ticket 2408's reporter read "two endpoints, both On" as "both working".
+    // The UI renders this as a banner; the `webhook` agent tool returns it verbatim
+    // so an agent running `list` can tell the operator why nothing answers.
+    const webhooks = getRuntimeCapabilities().webhooks;
     return {
       publicUrl: baseUrl,
+      available: webhooks.available,
+      unavailableReason: webhooks.reason ?? null,
       counts: {
         oneShot: oneShots.length,
         flowTrigger: flowTriggers.length,
