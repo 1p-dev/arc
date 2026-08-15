@@ -474,6 +474,10 @@ export async function summarizeInStagesV2(params: {
         error instanceof SummaryRequestOverflowError ||
         error instanceof CompactorEmptyResponseError,
       conservativeChunkChars,
+      // We can see the source is over the line before we send it, so an
+      // unrecognised failure on the whole-source attempt is treated as the
+      // overflow it almost certainly is. Bounded to that first attempt.
+      sourceExceedsOneRequest: Math.ceil(sourceChars / charsPerToken) > contextWindowTokens,
       onOverflow: ({ units: overflowUnits, unitChars, reason }) => {
         // Warn, not info: dividing means the source genuinely did not fit one
         // request. It recovers, but it is the signal that this thread is past

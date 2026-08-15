@@ -93,6 +93,24 @@ export type SummariseParams = {
    * thing.
    */
   conservativeChunkChars?: number;
+  /**
+   * The caller's own arithmetic already says the whole source cannot fit one
+   * request. Set it and the FIRST attempt divides on any failure, not only on a
+   * refusal we managed to classify.
+   *
+   * Classification is pattern-matching on provider prose, and prose varies:
+   * OpenAI/Codex says "your input exceeds the context window of this model"
+   * where the patterns expected "context window ... exceeded", so a 503k-token
+   * source on a 372k model failed outright rather than halving. Whenever we can
+   * see for ourselves that the source is over the line, an unrecognised failure
+   * is far more likely to be that than anything else.
+   *
+   * Deliberately TOP-LEVEL ONLY. A genuine auth or billing failure then costs
+   * two wasted halves and stops, because the halves are no longer the whole
+   * source and fall back to needing a classified refusal. Without that bound,
+   * one dead credential would fan out into hundreds of doomed requests.
+   */
+  sourceExceedsOneRequest?: boolean;
   signal: AbortSignal;
   call: SummariseCall;
 };
@@ -203,7 +221,14 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
       });
       return [text.trim()];
     } catch (error) {
-      if (!params.isOverflow?.(error)) throw error;
+      // A refusal we recognised, or -- on the first attempt only -- any failure
+      // at all when our own arithmetic already said the source was too big.
+      const classified = params.isOverflow?.(error) === true;
+      const oversizedFirstAttempt =
+        !classified &&
+        params.sourceExceedsOneRequest === true &&
+        chunkUnits.length === units.length;
+      if (!classified && !oversizedFirstAttempt) throw error;
       // One unit left and it still will not fit. Halving cannot help -- units
       // are whole turns and are never split -- so this used to be the end of
       // the road: a single oversized turn threw away the ENTIRE compaction,

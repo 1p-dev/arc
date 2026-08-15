@@ -159,6 +159,55 @@ describe("single-pass v2 compaction", () => {
     expect(run.mock.calls[0]?.[0].request.systemPrompt).not.toContain("<easy-compaction-history>");
   });
 
+  it("divides an UNCLASSIFIED first-attempt failure when the source exceeds the window", async () => {
+    // The live 2026-08-15 failure: Codex refused a 503k-token source on a 372k
+    // model with wording no pattern recognised, and the compactor failed
+    // outright instead of halving. A stubbed carrier throwing a plain Error is
+    // exactly that shape: unclassified. Because summarizeInStagesV2 can see the
+    // source is over the window on its own arithmetic, the first attempt still
+    // divides.
+    let calls = 0;
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error("Your input exceeds the context window of this model.");
+      }
+      return carrierResult(
+        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
+      );
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    // 4 x 40k chars against a 32k-token window: over the line on any seed ratio.
+    const big = "natural source detail ".repeat(1_900);
+    const result = await summarizeInStagesV2(
+      baseParams([
+        markedUser("entry-a", 0, big),
+        markedUser("entry-b", 1, big),
+        markedUser("entry-c", 2, big),
+        markedUser("entry-d", 3, big),
+      ]),
+    );
+
+    // Whole-source attempt, then two halves.
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(result.checkpoint).toContain("## Goal");
+  });
+
+  it("rethrows an UNCLASSIFIED failure untouched when the source fits the window", async () => {
+    // A small source that fails strangely is NOT assumed to be overflow -- a
+    // dead credential must surface as itself, on the first attempt.
+    const run = vi.fn<typeof productionRunEasyCompactorCall>(async () => {
+      throw new Error("403 terminated");
+    });
+    __testing.setRunEasyCompactorCallForTest(run);
+
+    await expect(
+      summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)])),
+    ).rejects.toThrow(/403 terminated/);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it("supplies the retained trail for interpretation without requiring it in output", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
       expect(request.userMessage).toContain(

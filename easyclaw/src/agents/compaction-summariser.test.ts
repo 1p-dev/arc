@@ -184,6 +184,88 @@ describe("summariseSource", () => {
   });
 });
 
+describe("unclassified failure on an oversized source", () => {
+  /** A failure the summariser was NOT told it may divide on. */
+  class Unknown extends Error {}
+
+  it("divides the first attempt when the caller already knows it cannot fit", async () => {
+    // Codex phrases overflow as "your input exceeds the context window", which
+    // the hint patterns missed -- a 503k-token source on a 372k model failed
+    // outright instead of halving. When the caller's own arithmetic says the
+    // source is over the line, an unrecognised first-attempt failure is treated
+    // as the overflow it almost certainly is.
+    let attempt = 0;
+    const call = vi.fn<SummariseCall>(async () => {
+      attempt += 1;
+      if (attempt === 1) throw new Unknown("Your input exceeds the context window of this model");
+      return "piece";
+    });
+
+    const result = await summariseSource({
+      ...base(call, ["a", "b"]),
+      isOverflow,
+      sourceExceedsOneRequest: true,
+    });
+
+    expect(result.chunks).toBe(2);
+    // whole source, then two halves
+    expect(call).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not divide an unclassified failure when the source fits", async () => {
+    const call = vi.fn<SummariseCall>(async () => {
+      throw new Unknown("403 terminated");
+    });
+
+    await expect(
+      summariseSource({ ...base(call, ["a", "b"]), isOverflow, sourceExceedsOneRequest: false }),
+    ).rejects.toBeInstanceOf(Unknown);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("bounds the fallback to the first attempt so a dead credential cannot fan out", async () => {
+    // The halves are no longer the whole source, so dividing again needs a
+    // CLASSIFIED refusal. A genuine auth failure costs two wasted halves and
+    // stops; it does not recurse.
+    const call = vi.fn<SummariseCall>(async () => {
+      throw new Unknown("403 terminated");
+    });
+
+    await expect(
+      summariseSource({
+        ...base(call, ["a", "b", "c", "d"]),
+        isOverflow,
+        sourceExceedsOneRequest: true,
+      }),
+    ).rejects.toBeInstanceOf(Unknown);
+    // Whole source, then the FIRST half; its rethrow propagates before the
+    // second half is ever attempted. Two calls total, no fan-out.
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it("routes an oversized single-unit source into the truncate-once path", async () => {
+    // One unit, unclassified failure, caller says oversized: the existing
+    // truncation bound applies -- one shrunk retry, then the failure stands.
+    const huge = "x".repeat(200_000);
+    let attempt = 0;
+    const call = vi.fn<SummariseCall>(async () => {
+      attempt += 1;
+      if (attempt === 1) throw new Unknown("Your input exceeds the context window of this model");
+      return "summary of the truncated turn";
+    });
+
+    const result = await summariseSource({
+      ...base(call, [huge]),
+      isOverflow,
+      sourceExceedsOneRequest: true,
+    });
+
+    expect(result.summary).toBe("summary of the truncated turn");
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call.mock.calls[1]?.[0].text).toContain("characters omitted");
+  });
+});
+
 describe("oversized single unit", () => {
   const huge = "x".repeat(200_000);
 
