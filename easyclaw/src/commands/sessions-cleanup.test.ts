@@ -16,7 +16,11 @@ const mocks = vi.hoisted(() => ({
   enforceSessionDiskBudget: vi.fn(),
 }));
 
-vi.mock("../config/config.js", () => ({
+// Spread the original: a wholesale factory drops every other export, and this
+// file's graph reaches `resolveGatewayPort` through it, which failed collection
+// for the whole file rather than any single test.
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: mocks.loadConfig,
 }));
 
@@ -25,9 +29,11 @@ vi.mock("./session-store-targets.js", () => ({
   resolveSessionStoreTargetsOrExit: mocks.resolveSessionStoreTargetsOrExit,
 }));
 
-vi.mock("../config/sessions.js", () => ({
-  SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE:
-    "Destructive generic session maintenance is disabled because it bypasses typed Trash.",
+// Spread here too, and let the real trash-required message through rather than
+// restating it: a copy asserted against itself proves nothing if the production
+// constant changes.
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/sessions.js")>()),
   resolveMaintenanceConfig: mocks.resolveMaintenanceConfig,
   loadSessionStore: mocks.loadSessionStore,
   resolveSessionFilePath: mocks.resolveSessionFilePath,
