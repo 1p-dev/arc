@@ -32,10 +32,16 @@ webhook  action: "create"
   // ipAllowlist?, expiresMs?
 ```
 
-Returns `{ ok, name, url, kind, auth }` -- hand the user the `url`
-(`<public>/hooks/<name>`). A `POST` of `{"text":"..."}` to it delivers the text
-(notify) or runs a turn (agent_turn). Manage with `webhook action:"list"` and
-`webhook action:"revoke" id:"whk_..."`.
+Returns `{ ok, name, url, kind, auth }` -- hand the user the `url` exactly as
+returned (`<public>/webhooks/<name>`). A `POST` of `{"text":"..."}` to it delivers
+the text (notify) or runs a turn (agent_turn). Manage with `webhook action:"list"`
+and `webhook action:"revoke" id:"whk_..."`.
+
+> **Give out `/webhooks/...`, never `/hooks/...`.** Both prefixes reach the same
+> endpoints on the gateway, but only `/webhooks` is routed to it by tenant ingress:
+> on Kubernetes tenants `/hooks/...` falls through to the UI and answers `405`. The
+> tool already returns the right one, so pass `url` through unchanged rather than
+> rebuilding it. `hooks.path` stays the gateway's own setting and is unaffected.
 
 Notes:
 - Requires `OPENCLAW_PUBLIC_URL` on the gateway; otherwise `feature_unavailable`.
@@ -49,8 +55,9 @@ Notes:
   config (e.g. a standing GitHub integration), not minted on demand.
 - You need a JavaScript transform module, or the `wake`/`agent` built-in endpoints.
 
-Both land in the same unified registry and are served at `/hooks/<name>`; the tool
-is the on-demand agent path, config mappings are the declarative operator path.
+Both land in the same unified registry and are served at `/webhooks/<name>` (and at
+`hooks.path`, default `/hooks`, which is gateway-internal); the tool is the
+on-demand agent path, config mappings are the declarative operator path.
 
 > ⚠️ **The config `hooks.mappings` path below writes `openclaw.json`.** Before any
 > such edit, **load the `config-safety` skill first** (`skills_load config-safety`)
@@ -64,7 +71,7 @@ is the on-demand agent path, config mappings are the declarative operator path.
 
 ```
 External service (e.g. GitHub)
-    → HTTPS POST to <your-domain>/hooks/<name>
+    → HTTPS POST to <your-domain>/webhooks/<name>
     → Reverse proxy (Traefik/Caddy/Cloudflare)
     → Easy gateway (port 18789)
     → Hook auth check (Bearer token)
@@ -133,7 +140,7 @@ Ask the operator or configured external service to send the test request. If an 
 
 ## Endpoints
 
-### POST /hooks/wake
+### POST /webhooks/wake
 
 Injects a system event into the main session.
 
@@ -146,7 +153,7 @@ Injects a system event into the main session.
 | `text` | yes | Event description the agent sees |
 | `mode` | no | `"now"` (default) = immediate heartbeat; `"next-sentry"` = wait for next periodic check |
 
-### POST /hooks/agent
+### POST /webhooks/agent
 
 Runs an isolated agent turn.
 
@@ -178,7 +185,7 @@ Runs an isolated agent turn.
 | `thinking` | no | Thinking level: `low`, `medium`, `high` |
 | `timeoutSeconds` | no | Max run duration |
 
-### POST /hooks/\<name\> (mapped)
+### POST /webhooks/\<name\> (mapped)
 
 Custom named endpoints resolved via `hooks.mappings`. See Mappings section below.
 
@@ -215,7 +222,7 @@ Mappings let you create named endpoints that transform arbitrary payloads into `
     transformsDir: "~/.openclaw/hooks/transforms",
     mappings: [
       {
-        match: { path: "github" },        // matches POST /hooks/github
+        match: { path: "github" },        // matches POST /webhooks/github
         action: "agent",                   // "agent" or "wake"
         name: "GitHub",                    // label in session summaries
         agentId: "main",
@@ -237,7 +244,7 @@ Mappings let you create named endpoints that transform arbitrary payloads into `
 
 | Field | Description |
 |-------|-------------|
-| `match.path` | Sub-path after `/hooks/` (e.g. `"github"` matches `/hooks/github`) |
+| `match.path` | Sub-path after the prefix (e.g. `"github"` matches `/webhooks/github`) |
 | `match.source` | Match a field in the payload body for generic routing |
 
 ### Templates
@@ -391,7 +398,7 @@ In the GitHub repo settings → Webhooks → Add webhook:
 
 | Field | Value |
 |-------|-------|
-| Payload URL | `https://<your-domain>/hooks/github` |
+| Payload URL | `https://<your-domain>/webhooks/github` |
 | Content type | `application/json` |
 | Secret | *(leave blank — auth is via the token header, see below)* |
 | Events | Choose: Workflow runs, Pull requests, Issues (or "Send me everything") |
@@ -553,7 +560,7 @@ Use `action: "agent"` when the webhook payload needs analysis or a response:
 
 ### Multi-source generic endpoint
 
-Use `match.source` for a single `/hooks/ingest` endpoint that routes by payload field:
+Use `match.source` for a single `/webhooks/ingest` endpoint that routes by payload field:
 
 ```json5
 {

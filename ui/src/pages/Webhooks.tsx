@@ -130,15 +130,22 @@ const WEBHOOKS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "info",
     notes:
-      "The page lists inbound webhook endpoints; creating and wiring them up is mostly configuration.",
+      "The page lists and revokes inbound webhook endpoints; creating one is done by asking the agent.",
   },
   summary:
-    "The Webhooks page: inbound webhook endpoints that let an outside system trigger a flow, a one-shot " +
-    "run, or a consumer. Each row shows its URL, whether it is signed, and its fire count.",
+    "The Webhooks page: inbound webhook endpoints that let an outside system trigger an agent turn, a " +
+    "flow, a one-shot run, or a consumer. Each row shows its URL, whether it is signed, and its fire " +
+    "count. There is no create form by design -- ask me to make one and I will mint it and hand back " +
+    "the URL.",
   context:
     "The `webhooks` skill covers how inbound webhooks work and how they map to flows and triggers " +
-    "(one_shot / flow_trigger / consumer kinds). This page lists endpoints; wiring a webhook to a flow " +
-    "is the substantive task, and it lives in that skill and the `flow-router` skill.",
+    "(one_shot / flow_trigger / consumer kinds). Creating an endpoint is an agent action via the " +
+    "`webhook` tool, which owns naming, path-as-secret auth, expiry and the delivery abuse guard; this " +
+    "page is the list-and-revoke surface for what exists. Wiring a webhook to a flow lives in that " +
+    "skill and the `flow-router` skill. Endpoints answer on `/webhooks/<name>`; hand out that URL and " +
+    "not `hooks.path`, which tenant ingress does not route. Inbound webhooks also have to be switched " +
+    "on (`hooks.enabled`) or nothing will accept a request -- the page says so when they are off, and " +
+    "an owner agent can switch them on itself.",
   panel: {
     autoOpen: true,
     title: "Webhooks",
@@ -305,6 +312,16 @@ export default function Webhooks() {
             Webhook ingress is live at <code className="font-mono">{data.publicUrl}/webhooks/&lt;name&gt;</code>
           </div>
         )}
+
+        {/* There is no create form by design: minting an endpoint is an agent action
+            (the `webhook` tool owns naming, path-as-secret auth, expiry and the
+            delivery abuse guard). Operators went looking for a button and concluded
+            the feature was broken, so the page says where creation actually lives. */}
+        <div className="text-xs text-muted-foreground">
+          To add a webhook, ask your agent for one — for example “create an agent-turn webhook
+          pointing at the main agent”. It mints the URL and hands it back. This page is for
+          seeing and revoking what exists.
+        </div>
 
         {/* Two-row toolbar: filter pills + refresh on top, full-width search
             below. Refresh sits alongside the pills (where it can always be
@@ -531,8 +548,8 @@ export default function Webhooks() {
         <div className="text-xs text-slate-500 leading-relaxed">
           <p className="font-medium text-slate-700 mb-1">About the kinds</p>
           <ul className="list-disc list-inside space-y-1 pl-1">
-            <li><span className="font-medium text-slate-700">notify</span>: a gateway <code className="font-mono">/hooks/&lt;name&gt;</code> POST that renders a message and delivers it straight to a channel — no agent turn, no flow. Declared in <code className="font-mono">hooks.mappings</code>.</li>
-            <li><span className="font-medium text-slate-700">agent turn</span>: a gateway <code className="font-mono">/hooks</code> endpoint (the built-in <code className="font-mono">wake</code>/<code className="font-mono">agent</code> or a mapping) that runs an isolated agent turn on the payload.</li>
+            <li><span className="font-medium text-slate-700">notify</span>: a gateway <code className="font-mono">/webhooks/&lt;name&gt;</code> POST that renders a message and delivers it straight to a channel — no agent turn, no flow. Minted by the <code className="font-mono">webhook</code> tool or declared in <code className="font-mono">hooks.mappings</code>.</li>
+            <li><span className="font-medium text-slate-700">agent turn</span>: a gateway <code className="font-mono">/webhooks</code> endpoint (the built-in <code className="font-mono">wake</code>/<code className="font-mono">agent</code>, a minted one, or a mapping) that runs an isolated agent turn on the payload.</li>
             <li><span className="font-medium text-slate-700">one-shot</span>: per-run URL minted by <code className="font-mono">rt.webhook.register()</code> from inside a flow. Dies after one POST or expiry, whichever comes first.</li>
             <li><span className="font-medium text-slate-700">flow trigger</span>: persistent URL declared in a flow's <code className="font-mono">## Trigger</code>. Every POST starts a new flow run. Owned by <code className="font-mono">flow.build</code> — remove the flow to revoke.</li>
             <li><span className="font-medium text-slate-700">consumer</span>: non-flow callback or event-topic registered by another plugin / subsystem. Lifecycle owned by whatever subsystem registered it.</li>
