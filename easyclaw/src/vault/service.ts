@@ -699,10 +699,10 @@ export class VaultService {
     },
   ): Promise<VaultAccessRequestResult> {
     this.#requireAgentSurface(context);
-    const item = await this.#store.getItem(input.itemId);
-    if (!item || item.status !== "active") {
-      this.#deny(context, "access_request", undefined, "not_visible");
-    }
+    // Share the visibility gate with every other agent surface. Checking only
+    // `status` here let an expired item keep answering `already-granted` off its
+    // surviving grant rows, while search hid it and exec refused it (#316).
+    const item = await this.#itemOrDeny(input.itemId, context, "access_request");
     if (!context.projectId) {
       this.#deny(context, "access_request", item.id, "project_required");
     }

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaticVaultKeyProvider } from "./key-provider.js";
 import { VaultAccessDeniedError, VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
@@ -704,6 +704,54 @@ describe("vault service", () => {
         .listGrants(item.id)
         .filter((grant) => grant.principalType === "project" && grant.principalId === "project-b"),
     ).toEqual([]);
+  });
+
+  // #316: an item that expired mid-session vanished from search and was refused by
+  // exec, while `access_request` kept answering `already-granted` off the surviving
+  // grant rows. The agent re-requested six times over 47 minutes because the only
+  // surface it could ask was the one that never checked expiry.
+  it("stops reporting already-granted once the item behind the grant has expired", async () => {
+    const main = mainContext();
+    const worker = workerContext();
+    const expiresAt = Date.now() + 60_000;
+    const item = await service.createItem(main, {
+      metadata: metadata("Hosting control panel password"),
+      material: Buffer.from("expiring-hosting-secret"),
+      expiresAt,
+    });
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
+    });
+
+    // While the item is live, all three surfaces agree the worker may use it.
+    await expect(
+      service.checkItemAccess(worker, { itemId: item.id, mode: "use" }),
+    ).resolves.toMatchObject({ allowed: true });
+    await expect(
+      service.requestAccess(worker, { itemId: item.id, actions: ["discover", "use"] }),
+    ).resolves.toMatchObject({ status: "already-granted" });
+    expect((await service.search(worker, {})).map((entry) => entry.id)).toContain(item.id);
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime(expiresAt + 1_000);
+
+      // Search hides the expired item and exec refuses to use it ...
+      expect((await service.search(worker, {})).map((entry) => entry.id)).not.toContain(item.id);
+      await expect(
+        service.checkItemAccess(worker, { itemId: item.id, mode: "use" }),
+      ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+
+      // ... so the access request must not answer with a grant it cannot honour.
+      await expect(
+        service.requestAccess(worker, { itemId: item.id, actions: ["discover", "use"] }),
+      ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lets owners propose cross-project sharing while non-owners remain self-scoped", async () => {

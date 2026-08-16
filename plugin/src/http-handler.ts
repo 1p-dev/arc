@@ -85,7 +85,6 @@ const UPLOAD_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
 const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
-const TEMPORARY_CAPTURE_ITEM_TTL_MS = 24 * 60 * 60 * 1000;
 const VAULT_IMPORT_CAPABILITY_HEADER = "x-easy-vault-import-capability";
 const VAULT_IMPORT_RUNTIME_HEADER = "x-easy-vault-runtime-identity";
 
@@ -1835,7 +1834,11 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
             kind: persistent?.kind ?? "secret-text",
             tags: persistent?.tags,
             aliases: persistent?.aliases,
-            expiresAt: persistent ? undefined : Date.now() + TEMPORARY_CAPTURE_ITEM_TTL_MS,
+            // A captured secret never expires on its own. `persist` decides the
+            // item's naming and whether the agent gets a durable reference back,
+            // but the value is discoverable through vault search either way, so a
+            // TTL here retired a credential the user believed they had saved --
+            // silently, a day later, mid-session (#316).
           },
           { service, context },
         );
