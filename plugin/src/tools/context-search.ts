@@ -59,9 +59,11 @@ import {
 import { gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
 import {
   flowProjectEntityId,
+  getProject,
   getSessionProjectId,
   listGlobalLinks,
   listProjectSkills,
+  listProjectsForEntity,
   projectMembershipSet,
   readProjectSkillsConfig,
   resolveEntityLinks,
@@ -882,9 +884,46 @@ async function validateProjectSourceIds(
     : null;
 }
 
+/**
+ * Name the two Projects a cross-project rejection is actually about. The flat
+ * "outside the current project" text sent the 2026-08-16 shakedown
+ * investigation chasing a broken recall path: a Memory Space created with an
+ * explicit project_id from a chat sitting in another Project recalled nothing,
+ * and the refusal named neither Project nor a route. Mirrors
+ * describeInaccessibleWorkspace (workspace-access.ts); the access decision is
+ * unchanged, only the wording. Naming the owning Project confirms the
+ * resource's existence to a caller who cannot search it, the same deliberate
+ * trade as the Workspace refusal on a single-operator platform.
+ */
+function describeOutOfProjectRejection(
+  entry: EffectiveContextSources["rejected"][number],
+  context: { projectId?: string; snapshot?: ContextSourceResourceSnapshot },
+): string | null {
+  const memory = entry.reason === "memory_not_in_project";
+  const entityId = memory
+    ? context.snapshot?.memories.find((binding) => binding.sourceId === entry.sourceId)?.memoryId
+    : context.snapshot?.workspaces.find((binding) => binding.sourceId === entry.sourceId)?.workspaceId;
+  if (!entityId) return null;
+  try {
+    const kind = memory ? "Memory Space" : "Workspace";
+    const owners = listProjectsForEntity(memory ? "memory" : "workspace", entityId);
+    const currentProject = context.projectId ? getProject(context.projectId) : null;
+    const here = currentProject
+      ? `this chat is in project "${currentProject.name}"`
+      : "this chat has no project";
+    const owns = owners.length === 0
+      ? `backing ${kind} '${entityId}' is linked to no project`
+      : `backing ${kind} '${entityId}' belongs to project ${owners.map((project) => `"${project.name}"`).join(", ")}`;
+    return `${owns}; ${here}. Switch with project_current, or search from a chat in that project.`;
+  } catch {
+    return null;
+  }
+}
+
 function formatSourceRejections(
   heading: string,
   resolution: Pick<EffectiveContextSources, "rejected">,
+  context?: { projectId?: string; snapshot?: ContextSourceResourceSnapshot },
 ): string {
   const reasonText: Record<EffectiveContextSources["rejected"][number]["reason"], string> = {
     unknown_source: "unknown source",
@@ -897,7 +936,13 @@ function formatSourceRejections(
     source_not_connected_to_project: "ordinary source is not connected to the current project",
   };
   const details = resolution.rejected
-    .map((entry) => `${entry.sourceId} (${reasonText[entry.reason]})`)
+    .map((entry) => {
+      const crossProject =
+        entry.reason === "memory_not_in_project" || entry.reason === "workspace_not_in_project";
+      const text = (crossProject && context ? describeOutOfProjectRejection(entry, context) : null)
+        ?? reasonText[entry.reason];
+      return `${entry.sourceId} (${text})`;
+    })
     .join(", ");
   return formatError(`${heading}: ${details}`);
 }
@@ -1106,7 +1151,13 @@ export async function handleSearchWithHits(
     if (params.sources && resolution.rejected.length > 0) {
       // Return before any provider promise is constructed. A deliberate mixed
       // request must never degrade into a misleading partial search.
-      return { text: formatSourceRejections("explicit sources are unavailable", resolution), hits: [] };
+      return {
+        text: formatSourceRejections("explicit sources are unavailable", resolution, {
+          projectId,
+          snapshot: resourceSnapshot,
+        }),
+        hits: [],
+      };
     }
     dynamicSourceIds = resolution.allowedSourceIds;
   }

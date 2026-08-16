@@ -7,7 +7,7 @@ import {
   readSettingsForSleep,
   zonePolicyForPath,
 } from "../../plugin/src/memory-systems.js";
-import { bulkMembership } from "../../plugin/src/projects.js";
+import { bulkMembership, createProject, setSessionProjectId } from "../../plugin/src/projects.js";
 
 // The easy-support-kb incident (2026-07-03, ai.host.example.com): a memory system
 // created once before its owner agent existed (→ shared home) and once after
@@ -608,6 +608,49 @@ describe("memory_system_create re-create semantics", () => {
     const moved = await tool.execute("t", { slug: "kb-move", workspace_path: wsB, ...CREATE_BODY }) as any;
     expect(moved.status).toBe("error");
     expect(moved.error).toBe("exists_elsewhere");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cross-project creation note
+// ---------------------------------------------------------------------------
+
+// The 2026-08-16 shakedown finding: a Space created with an explicit
+// project_id from a chat sitting in another Project succeeds silently, and the
+// caller only learns at recall time that context_search (which follows the
+// chat's Project) cannot see it. Creation with an explicit Project stays an
+// informed choice; the result must say the chat and the Space now disagree.
+describe("memory_system_create cross-project note", () => {
+  it("says when the target Project is not the chat's current Project", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const here = createProject({ name: "Chat Here" }).id;
+    const elsewhere = createProject({ name: "Elsewhere" }).id;
+    const sessionKey = "agent:main:aa:create-note-repro";
+    setSessionProjectId(sessionKey, here);
+    const tool = createMemorySystemCreateTool(undefined, sessionKey);
+    const wsN = path.join(stateDir, "ws-note");
+
+    const crossed = await tool.execute("t", {
+      slug: "kb-elsewhere",
+      workspace_path: wsN,
+      ...CREATE_BODY,
+      project_id: elsewhere,
+    }) as any;
+    expect(crossed.status).toBe("ok");
+    expect(crossed.outside_current_chat_project).toBe(true);
+    expect(crossed.chat_project_id).toBe(here);
+    expect(String(crossed.message)).toContain('this chat is in project "Chat Here"');
+    expect(String(crossed.message)).toContain('"Elsewhere"');
+    expect(String(crossed.message)).toContain("project_current");
+
+    const local = await tool.execute("t", {
+      slug: "kb-local",
+      workspace_path: wsN,
+      ...CREATE_BODY,
+    }) as any;
+    expect(local.status).toBe("ok");
+    expect(local.outside_current_chat_project).toBeUndefined();
+    expect(String(local.message)).not.toContain("this chat is in project");
   });
 });
 

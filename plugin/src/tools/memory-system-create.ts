@@ -63,6 +63,7 @@ import {
   type MemoryLinkPolicy,
 } from "../memory-connections.js";
 import { resolveCreationProjectIds } from "./project-context.js";
+import { getProject, getSessionProjectId } from "../projects.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -681,6 +682,35 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           }
         }
 
+        // A Space connected to a Project this chat is not in is created
+        // correctly and still unreachable from here: context_search follows
+        // the chat's Project, so recall refuses at exactly the moment the
+        // caller has already trusted the write (shakedown, 2026-08-16, run
+        // shakedown-20260816-2000). An explicit project_id stays an informed
+        // choice; the result must say the chat and the Space now disagree.
+        let offProjectNote = "";
+        let offProjectFields: Record<string, unknown> = {};
+        if (!isAgentPrimary && connectionScope === "project" && sessionKey && projectIds.length > 0) {
+          try {
+            const chatProjectId = getSessionProjectId(sessionKey);
+            if (!projectIds.includes(chatProjectId)) {
+              const chatProject = getProject(chatProjectId);
+              const targets = projectIds
+                .map((id) => `"${getProject(id)?.name ?? id}"`)
+                .join(", ");
+              offProjectFields = {
+                outside_current_chat_project: true,
+                chat_project_id: chatProjectId,
+              };
+              offProjectNote =
+                ` NOTE: this chat is in project "${chatProject?.name ?? chatProjectId}" while the new Space is connected to project ${targets}, so context_search from THIS chat will not see it. Switch with project_current, or search from a chat in that project.`;
+            }
+          } catch {
+            // The Space is already created and linked; a failed lookup must
+            // not turn a successful create into an error.
+          }
+        }
+
         // `created` must be honest: a re-call on an existing system writes no
         // files and DROPS the supplied README (seed-once
         // by design) — reporting created:true there let callers believe their
@@ -708,12 +738,14 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
               : { scope: "project", linkPolicy, projectIds },
           ...(foldIndexing ? { fold_indexing: foldIndexing } : {}),
           ...(indexingFailed ? { fold_indexing_error: foldIndexing?.error ?? "fold index verification failed" } : {}),
+          ...offProjectFields,
           message: (createdNow
             ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
             : repairedExisting
               ? `Memory system "${slug}" already exists at ${systemRoot}. Its registry row was refreshed and ${wrote.length} missing scaffold files were repaired; existing files were preserved.`
               : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the README you passed was NOT applied (existing files win). Edit the files on disk (or the Memories page) to change it.`)
-            + (indexingFailed ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.` : ""),
+            + (indexingFailed ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.` : "")
+            + offProjectNote,
         });
       } catch (e: any) {
         return err("create_failed", e?.message ?? String(e));

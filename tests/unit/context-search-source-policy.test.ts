@@ -374,10 +374,55 @@ describe("context_search project source policy", () => {
       projectA,
     );
 
+    // Regression guard for the 2026-08-16 shakedown finding: the refusal must
+    // name both Projects and a route, not the flat "outside the current
+    // project" that sent an investigation chasing a broken recall path.
     expect(output).toContain("explicit sources are unavailable");
-    expect(output).toContain("backing Memory Space is outside the current project");
+    expect(output).toContain("backing Memory Space 'private-b' belongs to project \"Project B\"");
+    expect(output).toContain("this chat is in project \"Project A\"");
+    expect(output).toContain("project_current");
     expect(fetchSpy).not.toHaveBeenCalled();
     expectOneResourceSnapshot(preparedSql);
+  });
+
+  it("accepts an explicit Memory Space source from inside its own project", async () => {
+    // Regression guard, verified live on mai 2026-08-16 (passes pre-fix): a
+    // Memory Space created in a Project IS recallable from a chat in that same
+    // Project. The shakedown run's recall failure was caller-project
+    // divergence, not a broken recall path -- this pins the working half.
+    const { projectB } = seedMemorySource();
+    contextSourceMocks.getClientForSource.mockResolvedValue({
+      search: vi.fn().mockResolvedValue({
+        query: "private marker",
+        results: [
+          {
+            id: "private-hit",
+            title: "Private fact",
+            content: "the private marker fact",
+            snippet: "the private marker fact",
+            score: 0.8,
+            strength: 1,
+            combined_score: 0.8,
+            metadata: { file_path: "inbox/fact.md" },
+            created_at: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+
+    const output = await handleSearch(
+      "main",
+      {
+        query: "private marker",
+        sources: ["fold:private-b"],
+        providers: { ...noProviders, fold: 3 },
+      },
+      undefined,
+      projectB,
+    );
+
+    expect(output).not.toContain("explicit sources are unavailable");
+    expect(output).toContain("inbox/fact.md");
   });
 
   it("uses one resource snapshot while running built-in providers without Fold context", async () => {
