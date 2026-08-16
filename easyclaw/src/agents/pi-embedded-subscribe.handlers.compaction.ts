@@ -30,6 +30,11 @@ function appendDurableCompactionStatus(params: {
   });
   if (!result.ok) {
     params.ctx.log.warn(`compaction status entry not written: ${result.error ?? "unknown error"}`);
+  } else if (result.error) {
+    // Written durably but the live agent did not receive it, so this run's
+    // transcript and its in-memory messages have drifted apart. Distinct from
+    // "not written" and worth its own line: ok:true alone would hide it.
+    params.ctx.log.warn(`compaction status entry diverged from the live agent: ${result.error}`);
   }
 }
 

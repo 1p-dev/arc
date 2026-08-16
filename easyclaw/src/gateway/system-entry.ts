@@ -179,7 +179,26 @@ export function appendSystemEntryToSessionManager(
     });
     const appended = params.sessionManager.appendMessage(message);
     if (params.agent) {
-      params.agent.state.messages = [...params.agent.state.messages, message];
+      try {
+        params.agent.state.messages = [...params.agent.state.messages, message];
+      } catch (error) {
+        // The durable transcript entry is already written, and it is the record
+        // of truth (engram/concepts/projects/system-transcript-entries.md: these
+        // events "need durable transcript records", and the transcript stays
+        // append-only). So do NOT discard it just because the live agent could
+        // not be updated -- but do not swallow the divergence either, which is
+        // what used to happen: the whole call returned {ok:false}, the caller
+        // logged one warning, and the transcript and the running agent drifted
+        // apart with nothing to show for it. pi 0.82 already changed this
+        // object's shape once, so the mismatch will recur.
+        return {
+          ok: true,
+          ...(typeof appended === "string" ? { messageId: appended } : {}),
+          error: `transcript entry written but the live agent was not updated: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        };
+      }
     }
     return {
       ok: true,
