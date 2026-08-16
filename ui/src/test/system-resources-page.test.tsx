@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ResourceSnapshot, SystemResourcesState } from "@/monitors/system-resources";
 
 const state = vi.hoisted(() => ({
@@ -172,9 +173,13 @@ function resourcesState(): SystemResourcesState {
 
 function renderPage(path = "/admin/resources#browser-processes") {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <SystemResources />
-    </MemoryRouter>,
+    // App.tsx wraps every route in the tooltip provider; the storage bar's
+    // hover detail needs it here too.
+    <TooltipProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <SystemResources />
+      </MemoryRouter>
+    </TooltipProvider>,
   );
 }
 
@@ -211,7 +216,7 @@ describe("SystemResources page", () => {
       expect(section).toHaveClass("outline-offset-[5px]");
       expect(section).not.toHaveClass("rounded-lg", "bg-card", "border", "shadow-sm", "p-5");
     }
-    expect(screen.getByRole("heading", { name: "Browser processes" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Browser" })).toBeInTheDocument();
     expect(screen.getByText("Agent browser use")).toBeInTheDocument();
     expect(screen.getByText(/Recent high peak at 86%/)).toBeInTheDocument();
     expect(screen.getByText("research")).toBeInTheDocument();
@@ -219,7 +224,11 @@ describe("SystemResources page", () => {
     expect(screen.getByText(/1 externally managed browser session is visible/)).toBeInTheDocument();
     expect(screen.getByText(/shopping/)).toBeInTheDocument();
     expect(screen.getByText(/pages closed, sign-in kept/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Easy's own process" })).toBeInTheDocument();
+    // The gateway's own footprint reads as a line of the section description
+    // rather than its own heading.
+    expect(screen.getByText(/Easy itself is using/)).toHaveTextContent(
+      "Easy itself is using 476.8 MB resident memory.",
+    );
     expect(screen.getByText("Managed command")).toBeInTheDocument();
     expect(screen.getByText(/1 active command reservation protects/)).toBeInTheDocument();
   });
@@ -231,17 +240,73 @@ describe("SystemResources page", () => {
       act(() => vi.advanceTimersByTime(32));
 
       const browserSection = document.getElementById("browser-processes");
-      expect(browserSection).toHaveClass("outline-ring", "outline-offset-[5px]", "duration-0");
+      // A soft brand tint, not the heavy ring: this marks where you landed.
+      expect(browserSection).toHaveClass(
+        "outline-[hsl(var(--brand-icon)/0.35)]",
+        "outline-offset-[5px]",
+        "duration-0",
+      );
       expect(document.activeElement).toBe(browserSection);
 
-      act(() => vi.advanceTimersByTime(3_000));
+      act(() => vi.advanceTimersByTime(1_200));
 
-      expect(browserSection).toHaveClass("outline-transparent", "duration-700");
+      expect(browserSection).toHaveClass("outline-transparent", "duration-500");
       expect(document.activeElement).toBe(browserSection);
     } finally {
       rendered.unmount();
       vi.useRealTimers();
     }
+  });
+
+  it("dims both charts while a range fetch is in flight and restores them together", async () => {
+    // History and events are fetched together, so both must settle before
+    // Promise.all resolves and the charts come back.
+    const resolvers: Array<(value: unknown) => void> = [];
+    state.gateway.request = vi.fn(
+      () => new Promise((resolve) => { resolvers.push(resolve); }),
+    );
+
+    renderPage("/admin/resources");
+
+    // The request never resolves yet: the charts hold their old series at a
+    // reduced opacity rather than collapsing.
+    const dimmed = document.querySelectorAll(".h-64.opacity-40");
+    expect(dimmed).toHaveLength(2);
+    for (const chart of dimmed) {
+      expect(chart).toHaveClass("transition-opacity", "duration-150");
+    }
+
+    await act(async () => {
+      for (const resolve of resolvers) {
+        resolve({ ok: true, payload: { samples: [], events: [] } });
+      }
+    });
+
+    expect(document.querySelectorAll(".h-64.opacity-40")).toHaveLength(0);
+    expect(document.querySelectorAll(".h-64.opacity-100")).toHaveLength(2);
+  });
+
+  it("drops the release list entirely when nothing has been released", () => {
+    const base = resourcesState();
+    state.data = {
+      ...base,
+      browser: { ...base.browser!, recentReleases: [] },
+    };
+
+    renderPage("/admin/resources#browser-processes");
+
+    // An empty release log is the normal state, so the heading must not
+    // appear at all rather than introducing a "nothing here" line.
+    expect(screen.queryByText("Recent automatic releases")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No automatic browser release/)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Browser" })).toBeInTheDocument();
+  });
+
+  it("shows the release list once a release is recorded", () => {
+    renderPage("/admin/resources#browser-processes");
+
+    expect(screen.getByText("Recent automatic releases")).toBeInTheDocument();
+    expect(screen.getByText(/pages closed, sign-in kept/)).toBeInTheDocument();
   });
 
   it("keeps a formal browser area with an honest fallback for older gateways", () => {
@@ -254,7 +319,7 @@ describe("SystemResources page", () => {
 
     renderPage("/admin/resources#browser-processes");
 
-    expect(screen.getByRole("heading", { name: "Browser processes" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Browser" })).toBeInTheDocument();
     expect(screen.getByText(/Managed-browser diagnostics are unavailable/)).toBeInTheDocument();
   });
 

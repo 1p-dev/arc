@@ -265,8 +265,12 @@ export function attributeProcessesToRuns(
 /** At most one disk self-help pass per this window, even under sustained pressure. */
 const DISK_SELF_HELP_MIN_INTERVAL_MS = 10 * 60 * 1000;
 
-/** Attribution is a bounded directory walk: cache it, refresh under pressure. */
+/** Attribution is a bounded directory walk: cache it, refresh on a TTL. */
 const DISK_ATTRIBUTION_TTL_MS = 10 * 60 * 1000;
+/** Healthy-disk refresh: the Resources page draws its storage breakdown from
+ *  attribution at every state, so it is measured routinely — just on a slower
+ *  clock than during a pressure episode, where growers move quickly. */
+const DISK_ATTRIBUTION_HEALTHY_TTL_MS = 30 * 60 * 1000;
 
 /**
  * Whole-disk-sample deadline (statfs + self-help + re-measure + attribution).
@@ -623,7 +627,8 @@ export function startResourceMonitor(opts: {
    * self-help maintenance pass when the raw reading lands at high or
    * critical (space is reclaimed BEFORE anyone is alerted, then re-measured
    * so an alert only fires if pressure persists), refresh the cached
-   * attribution under pressure, and only then commit the disk state machine.
+   * attribution on its TTL (faster under pressure), and only then commit the
+   * disk state machine.
    *
    * Fully isolated fail-open: an error must never feed the shared tick
    * failure counter. Returns null when the sample errored, timed out, or
@@ -781,8 +786,9 @@ export function startResourceMonitor(opts: {
         diskTracker.current !== "ok";
       if (
         attributionFn !== null &&
-        underPressure &&
-        (attribution === undefined || atMs - (attributionAtMs ?? 0) >= DISK_ATTRIBUTION_TTL_MS)
+        (attribution === undefined ||
+          atMs - (attributionAtMs ?? 0) >=
+            (underPressure ? DISK_ATTRIBUTION_TTL_MS : DISK_ATTRIBUTION_HEALTHY_TTL_MS))
       ) {
         attribution = await attributionFn();
         if (token !== diskSampleToken) {
@@ -792,12 +798,6 @@ export function startResourceMonitor(opts: {
       }
 
       const update = diskTracker.update(fraction);
-      // A recovered disk drops its attribution: the breakdown belongs to the
-      // pressure episode, not to every healthy snapshot for days after.
-      if (update.state === "ok") {
-        attribution = undefined;
-        attributionAtMs = undefined;
-      }
       lastDisk = {
         state: update.state,
         atMs,

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Cpu } from "lucide-react";
-import { Link, useLocation } from "react-router-dom";
+import {
+  Cpu,
+  Globe,
+  HardDrive,
+  Info,
+  ListOrdered,
+  MemoryStick,
+  type LucideIcon,
+} from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Area,
   AreaChart,
@@ -14,6 +22,12 @@ import {
 } from "recharts";
 import PageShell from "@/components/PageShell";
 import { PageHeader } from "@/components/PageHeader";
+// Aliased: `Tooltip` is already recharts' chart tooltip in this file.
+import {
+  Tooltip as HoverTooltip,
+  TooltipContent as HoverTooltipContent,
+  TooltipTrigger as HoverTooltipTrigger,
+} from "@/components/ui/tooltip";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useFeatures, useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -21,10 +35,15 @@ import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useSystemResources } from "@/monitors/hooks";
 import { formatBytes } from "@/lib/bytes";
 import {
+  diskCategoryColorIndex,
+  diskCategoryName,
+  diskMountBreakdowns,
+  diskMountName,
   displayProcessName,
   isStale,
   pressureTone,
   type BrowserResourceStatus,
+  type DiskMountBreakdown,
   type PressureState,
 } from "@/monitors/system-resources";
 
@@ -153,6 +172,28 @@ function StatusPill({ tone, label }: { tone: StatusToneKey; label: string }) {
 // Chart helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Both charts share one Y-axis width, so their plot areas start at the same x
+ * and the two read as one stack.
+ *
+ * It is wider than the section title's 48px offset on purpose: at exactly 48
+ * a "4.20 GB" tick wrapped onto two lines. The band now holds the widest
+ * label this page produces (a three-digit gigabyte reading) on one line, and
+ * the axis line sits just right of the title rather than under it.
+ */
+const CHART_Y_AXIS_WIDTH = 64;
+const CHART_MARGIN = { top: 8, right: 8, bottom: 0, left: 0 } as const;
+
+/** Dim the plotted series while a new range is in flight, so the old data is
+ *  visibly stale instead of silently standing in for the new window. The
+ *  outgoing series stays mounted, so nothing collapses or jumps. */
+function chartBodyClassName(loading: boolean): string {
+  return [
+    "h-64 transition-opacity duration-150 motion-reduce:transition-none",
+    loading ? "opacity-40" : "opacity-100",
+  ].join(" ");
+}
+
 const TOOLTIP_STYLE = {
   backgroundColor: "hsl(var(--card))",
   border: "1px solid hsl(var(--border))",
@@ -241,6 +282,314 @@ function ChartEmpty({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * Section header: the page-header vocabulary (icon tile, title, description)
+ * one step down, so every section on this page announces itself the way the
+ * rest of the site does instead of a bare 13px bold line.
+ */
+function SectionHeader({
+  id,
+  icon: Icon,
+  title,
+  description,
+  actions,
+}: {
+  id: string;
+  icon: LucideIcon;
+  title: string;
+  description: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <div className="mb-5 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start">
+      <div className="flex min-w-0 flex-1 items-start gap-3 md:basis-96">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent">
+          <Icon className="h-[18px] w-[18px] text-brand-icon" strokeWidth={2} aria-hidden="true" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h2 id={id} className="text-lg font-semibold leading-tight text-foreground">
+            {title}
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            {description}
+          </p>
+        </div>
+      </div>
+      {actions ? (
+        <div className="flex flex-wrap items-center gap-2 md:ml-auto md:mt-1">{actions}</div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A block within a section. Its heading sits flush with the section header's
+ * icon tile, so every heading on the page shares one left edge and only the
+ * type size marks the level. Padding belongs to the cards inside, never to
+ * this wrapper.
+ */
+function SubSection({
+  title,
+  description,
+  actions,
+  children,
+}: {
+  title: string;
+  description?: string;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        {actions}
+      </div>
+      {description ? (
+        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
+      <div className="mt-3">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Detail that would otherwise be a paragraph of small print. Sits to the left
+ * of the sentence it qualifies, and is keyboard focusable so the note is not
+ * hover-only.
+ */
+function InfoHint({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <HoverTooltip delayDuration={0}>
+      <HoverTooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className="shrink-0 rounded-full text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Info className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </HoverTooltipTrigger>
+      <HoverTooltipContent side="top" arrow className="max-w-[280px]">
+        <p className="text-xs font-normal leading-relaxed text-muted-foreground">{children}</p>
+      </HoverTooltipContent>
+    </HoverTooltip>
+  );
+}
+
+/** One card treatment for every inset panel on this page. */
+const PANEL_CLASS = "rounded-lg bg-muted/45 px-3 py-2.5";
+
+/**
+ * Section bodies line up with their section title, not with the icon tile:
+ * 36px tile + 12px gap = pl-12. Dropped below `sm` where the extra indent
+ * would cost more width than the alignment is worth.
+ *
+ * The memory and CPU charts deliberately opt out and stay full width: their
+ * own Y axis already forms a strong left edge, and indenting the plot area
+ * costs horizontal resolution in the series without buying alignment.
+ */
+const SECTION_BODY_CLASS = "sm:pl-12";
+
+// ---------------------------------------------------------------------------
+// Disk storage bar
+// ---------------------------------------------------------------------------
+
+/** One hue per segment, distinct at 12px and in both themes. Free space is
+ *  never in here: it is the empty track, or destructive when nearly full. */
+const STORAGE_PALETTE = [
+  "hsl(var(--brand-icon))",
+  "hsl(var(--status-running))",
+  "hsl(var(--status-active))",
+  "hsl(var(--status-done))",
+  "hsl(var(--status-info))",
+  "hsl(var(--accent-orange))",
+  "hsl(var(--brand-400))",
+] as const;
+const STORAGE_SYSTEM_COLOR = "hsl(var(--muted-foreground) / 0.55)";
+/** Below this the segment is a sliver: it stays in the bar (the total must
+ *  stay honest) but its inline label is dropped in favour of the legend. */
+const STORAGE_LABEL_MIN_PERCENT = 9;
+
+interface StorageSegment {
+  key: string;
+  name: string;
+  bytes: number;
+  percent: number;
+  color: string;
+  truncated: boolean;
+  /** Extra line in the hover tooltip, when the segment needs explaining. */
+  description?: string;
+}
+
+function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
+  const { mount, entries, systemBytes } = breakdown;
+  const total = Math.max(1, mount.totalBytes);
+  const segments: StorageSegment[] = [];
+  // "System" is everything measured as used that no category claimed: the OS,
+  // other users' files, and anything the bounded walk could not reach. It
+  // leads the bar because it is the floor the categories stack on top of.
+  if (systemBytes > 0) {
+    segments.push({
+      key: "__system__",
+      name: "System",
+      bytes: systemBytes,
+      percent: (systemBytes / total) * 100,
+      color: STORAGE_SYSTEM_COLOR,
+      truncated: false,
+      description: "The operating system and anything outside Easy's own folders.",
+    });
+  }
+  for (const entry of entries) {
+    if (entry.bytes <= 0) continue;
+    segments.push({
+      key: entry.label,
+      name: diskCategoryName(entry.label),
+      bytes: entry.bytes,
+      percent: (entry.bytes / total) * 100,
+      color: STORAGE_PALETTE[diskCategoryColorIndex(entry.label, STORAGE_PALETTE.length)],
+      truncated: entry.truncated,
+      description: entry.truncated
+        ? "The scan hit its limit here, so the real size is larger."
+        : undefined,
+    });
+  }
+  return segments;
+}
+
+/** Hover/focus detail for one slice of the bar. The trigger stays a plain
+ *  block so the flex sizing that draws the bar is unaffected. */
+function StorageSegmentTooltip({
+  name,
+  detail,
+  description,
+  children,
+}: {
+  name: string;
+  detail: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    // Zero delay: the bar is one continuous control, so the detail must track
+    // the pointer as it crosses segments rather than re-arming a hover timer.
+    <HoverTooltip delayDuration={0}>
+      <HoverTooltipTrigger asChild>{children}</HoverTooltipTrigger>
+      <HoverTooltipContent side="top" arrow className="max-w-[220px]">
+        <div className="text-xs font-medium text-foreground">{name}</div>
+        <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">{detail}</div>
+        {description ? (
+          <div className="mt-1 text-[11px] leading-snug text-muted-foreground">{description}</div>
+        ) : null}
+      </HoverTooltipContent>
+    </HoverTooltip>
+  );
+}
+
+function StorageBar({
+  breakdown,
+  tone,
+}: {
+  breakdown: DiskMountBreakdown;
+  tone: StatusToneKey;
+}) {
+  const segments = storageSegments(breakdown);
+  const { mount } = breakdown;
+  const freePercent = Math.max(0, (mount.freeBytes / Math.max(1, mount.totalBytes)) * 100);
+  // Free space turns red only when the mount itself is in a bad state, which
+  // is the operator's cue that the empty part of the bar is the problem.
+  const freeColor =
+    tone === "bad"
+      ? "hsl(var(--destructive) / 0.22)"
+      : tone === "warn"
+        ? "hsl(var(--status-warn) / 0.22)"
+        : "hsl(var(--muted))";
+
+  return (
+    <div
+      className="flex h-12 w-full overflow-hidden rounded-xl bg-muted"
+      role="img"
+      aria-label={`${diskMountName(mount.label)}: ${segments
+        .map((segment) => `${segment.name} ${formatBytes(segment.bytes)}`)
+        .join(", ")}${segments.length ? ", " : ""}${formatBytes(mount.freeBytes)} free of ${formatBytes(mount.totalBytes)}`}
+    >
+      {segments.map((segment) => (
+        <StorageSegmentTooltip
+          key={segment.key}
+          name={segment.name}
+          detail={`${formatBytes(segment.bytes)}${segment.truncated ? "+" : ""} · ${
+            segment.percent < 0.1 ? "<0.1" : segment.percent.toFixed(1)
+          }% of this disk`}
+          description={segment.description}
+        >
+          {/* min-w keeps a real-but-tiny category visible, and hoverable,
+              instead of rounding it out of the bar entirely. */}
+          <div
+            className="flex min-w-[3px] cursor-default items-center justify-center overflow-hidden px-1 transition-[filter] hover:brightness-110 motion-reduce:transition-none"
+            style={{ width: `${segment.percent}%`, backgroundColor: segment.color }}
+          >
+            {segment.percent >= STORAGE_LABEL_MIN_PERCENT ? (
+              <span className="truncate text-[11px] font-medium text-white/95 drop-shadow-sm">
+                {segment.name}
+              </span>
+            ) : null}
+          </div>
+        </StorageSegmentTooltip>
+      ))}
+      <StorageSegmentTooltip
+        name="Free"
+        detail={`${formatBytes(mount.freeBytes)} · ${
+          freePercent < 0.1 ? "<0.1" : freePercent.toFixed(1)
+        }% of this disk`}
+        description={tone === "bad" ? "This disk is nearly full." : undefined}
+      >
+        <div
+          className="min-w-0 flex-1 cursor-default"
+          style={{ backgroundColor: freeColor }}
+        >
+          {freePercent >= STORAGE_LABEL_MIN_PERCENT ? (
+            <span
+              className={`flex h-full items-center justify-center truncate px-1 text-[11px] font-medium ${
+                tone === "bad" ? "text-destructive" : "text-muted-foreground"
+              }`}
+            >
+              Free
+            </span>
+          ) : null}
+        </div>
+      </StorageSegmentTooltip>
+    </div>
+  );
+}
+
+/** Legend below the bar. It carries every segment's exact size, so a sliver
+ *  too small to label inline is still fully readable, and it wraps rather
+ *  than truncating a long category list. */
+function StorageLegend({ breakdown }: { breakdown: DiskMountBreakdown }) {
+  const segments = storageSegments(breakdown);
+  if (segments.length === 0) return null;
+  return (
+    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
+      {segments.map((segment) => (
+        <li key={segment.key} className="flex min-w-0 items-center gap-1.5 text-xs">
+          <span
+            aria-hidden="true"
+            className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+            style={{ backgroundColor: segment.color }}
+          />
+          <span className="min-w-0 truncate text-muted-foreground">{segment.name}</span>
+          <span className="shrink-0 font-medium tabular-nums text-foreground">
+            {formatBytes(segment.bytes)}
+            {segment.truncated ? "+" : ""}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const RESOURCE_SECTION_IDS = new Set([
   "memory",
   "cpu",
@@ -248,12 +597,17 @@ const RESOURCE_SECTION_IDS = new Set([
   "browser-processes",
   "top-processes",
 ]);
-const RESOURCE_SECTION_HIGHLIGHT_MS = 3_000;
+/** Arriving from the header dropdown, the destination section flashes an
+ *  outline. It is an orientation cue, not a selection: a soft brand tint that
+ *  clears quickly, rather than a heavy ring that sits there looking modal. */
+const RESOURCE_SECTION_HIGHLIGHT_MS = 1_200;
 
 function resourceSectionClassName(id: string, highlightedId: string | null): string {
   return [
     "scroll-mt-6 border-t border-border pt-6 outline outline-2 outline-offset-[5px] transition-[outline-color] motion-reduce:transition-none",
-    highlightedId === id ? "outline-ring duration-0" : "outline-transparent duration-700",
+    highlightedId === id
+      ? "outline-[hsl(var(--brand-icon)/0.35)] duration-0"
+      : "outline-transparent duration-500",
   ].join(" ");
 }
 
@@ -338,6 +692,7 @@ const SYSTEM_ASSIST_DEF = defineAssist({
 export default function SystemResources() {
   useAssistDefinition(SYSTEM_ASSIST_DEF, "page");
   const location = useLocation();
+  const navigate = useNavigate();
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const features = useFeatures();
@@ -353,6 +708,10 @@ export default function SystemResources() {
   // was fetched for, so axis and data always move as one.
   const [chartWindow, setChartWindow] = useState<{ fromMs: number; toMs: number } | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  // Drives the charts' dimmed state while a range change is in flight. The
+  // 60s background refresh sets it too, but that resolves in a frame or two
+  // and the fade is short enough that it reads as a blink, not a flash.
+  const [historyLoading, setHistoryLoading] = useState(false);
   const fetchRef = useRef(0);
 
   const connected = status === "connected";
@@ -365,12 +724,14 @@ export default function SystemResources() {
     const toMs = Date.now();
     const fromMs = toMs - range.ms;
     const id = ++fetchRef.current;
+    setHistoryLoading(true);
     void Promise.all([
       gw.request("system.resources.history", { fromMs, resolution: range.resolution }),
       gw.request("system.resources.events", { fromMs }),
     ]).then(
       ([historyRes, eventsRes]) => {
         if (id !== fetchRef.current) return;
+        setHistoryLoading(false);
         if (historyRes.ok && historyRes.payload) {
           setSamples((historyRes.payload as { samples?: HistorySample[] }).samples ?? []);
           setChartWindow({ fromMs, toMs });
@@ -385,6 +746,7 @@ export default function SystemResources() {
       },
       (err) => {
         if (id !== fetchRef.current) return;
+        setHistoryLoading(false);
         setHistoryError(err instanceof Error ? err.message : String(err));
       },
     );
@@ -423,6 +785,17 @@ export default function SystemResources() {
         setHighlightedSectionId(id);
         highlightTimer = window.setTimeout(() => {
           setHighlightedSectionId((current) => (current === id ? null : current));
+          // Drop the fragment now that it has done its job, so a later
+          // re-render (or a return to this page) does not re-select the
+          // section. A replace navigation keeps this client-side: no reload,
+          // and no extra history entry to back through. It happens on the
+          // highlight's own timer rather than immediately because clearing
+          // the hash re-runs this effect, and that cleanup would otherwise
+          // cancel the timer and strand the outline on screen.
+          navigate(
+            { pathname: location.pathname, search: location.search },
+            { replace: true },
+          );
         }, RESOURCE_SECTION_HIGHLIGHT_MS);
       });
     });
@@ -431,7 +804,16 @@ export default function SystemResources() {
       if (secondFrame) window.cancelAnimationFrame(secondFrame);
       if (highlightTimer) window.clearTimeout(highlightTimer);
     };
-  }, [location.hash, location.key, connected, capable, data?.available]);
+  }, [
+    location.hash,
+    location.key,
+    location.pathname,
+    location.search,
+    navigate,
+    connected,
+    capable,
+    data?.available,
+  ]);
 
   const snapshot = data?.snapshot ?? null;
   const browser = data?.browser ?? null;
@@ -717,45 +1099,51 @@ export default function SystemResources() {
           tabIndex={-1}
           className={resourceSectionClassName("memory", highlightedSectionId)}
         >
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
-            <h2 id="memory-heading" className="text-sm font-semibold text-foreground">Memory (working set)</h2>
-            {snapshot &&
-            (snapshot.memory.anonBytes !== undefined ||
-              snapshot.memory.fileBytes !== undefined ||
-              snapshot.recentPressurePeak) ? (
-              <div className="text-right text-[11px] text-muted-foreground tabular-nums">
-                {snapshot.memory.anonBytes !== undefined || snapshot.memory.fileBytes !== undefined ? (
-                  <div>
-                    {snapshot.memory.anonBytes !== undefined && snapshot.memory.anonBytes !== null
-                      ? `${formatBytes(snapshot.memory.anonBytes)} private process memory`
-                      : "private process memory unknown"}
-                    {" · "}
-                    {snapshot.memory.fileBytes !== undefined && snapshot.memory.fileBytes !== null
-                      ? `${formatBytes(snapshot.memory.fileBytes)} file cache`
-                      : "file cache unknown"}
-                  </div>
-                ) : null}
-                {snapshot.recentPressurePeak ? (
-                  <div>
-                    Recent {snapshot.recentPressurePeak.state} peak
-                    {snapshot.recentPressurePeak.fraction !== null
-                      ? ` at ${Math.round(snapshot.recentPressurePeak.fraction * 100)}%`
-                      : ""}
-                    {" · "}
-                    {formatElapsed(snapshot.atMs - snapshot.recentPressurePeak.atMs)} ago
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-          <div className="h-64">
+          <SectionHeader
+            id="memory-heading"
+            icon={MemoryStick}
+            title="Memory"
+            description="Working set over time against the machine's limit, with shaded bands where pressure begins."
+            actions={
+              snapshot &&
+              (snapshot.memory.anonBytes !== undefined ||
+                snapshot.memory.fileBytes !== undefined ||
+                snapshot.recentPressurePeak) ? (
+                <div className="text-left text-[11px] tabular-nums text-muted-foreground md:text-right">
+                  {snapshot.memory.anonBytes !== undefined ||
+                  snapshot.memory.fileBytes !== undefined ? (
+                    <div>
+                      {snapshot.memory.anonBytes !== undefined && snapshot.memory.anonBytes !== null
+                        ? `${formatBytes(snapshot.memory.anonBytes)} private process memory`
+                        : "private process memory unknown"}
+                      {" · "}
+                      {snapshot.memory.fileBytes !== undefined && snapshot.memory.fileBytes !== null
+                        ? `${formatBytes(snapshot.memory.fileBytes)} file cache`
+                        : "file cache unknown"}
+                    </div>
+                  ) : null}
+                  {snapshot.recentPressurePeak ? (
+                    <div>
+                      Recent {snapshot.recentPressurePeak.state} peak
+                      {snapshot.recentPressurePeak.fraction !== null
+                        ? ` at ${Math.round(snapshot.recentPressurePeak.fraction * 100)}%`
+                        : ""}
+                      {" · "}
+                      {formatElapsed(snapshot.atMs - snapshot.recentPressurePeak.atMs)} ago
+                    </div>
+                  ) : null}
+                </div>
+              ) : undefined
+            }
+          />
+          <div className={chartBodyClassName(historyLoading)}>
             {historyError ? (
               <ChartEmpty>Failed to load history: {historyError}</ChartEmpty>
             ) : !hasMemSeries ? (
               <ChartEmpty>No history in this period yet</ChartEmpty>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={samples} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
+                <AreaChart data={samples} margin={CHART_MARGIN}>
                   <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" vertical={false} />
                   <XAxis
                     dataKey="atMs"
@@ -770,7 +1158,7 @@ export default function SystemResources() {
                     tickFormatter={(v: number) => formatBytes(v)}
                     tick={{ fontSize: 11 }}
                     stroke="hsl(var(--muted-foreground))"
-                    width={72}
+                    width={CHART_Y_AXIS_WIDTH}
                     domain={[0, memLimit ? Math.round(memLimit * 1.05) : "auto"]}
                   />
                   <Tooltip
@@ -842,34 +1230,39 @@ export default function SystemResources() {
           tabIndex={-1}
           className={resourceSectionClassName("cpu", highlightedSectionId)}
         >
-          <div className="flex items-center justify-between mb-4">
-            <h2 id="cpu-heading" className="text-sm font-semibold text-foreground">CPU</h2>
-            {/* Two series → legend so identity is never colour-alone. */}
-            <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className="inline-block w-2 h-2 rounded-full bg-[hsl(var(--chart-1))]"
-                />
-                usage
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className="inline-block w-2 h-2 rounded-full bg-[hsl(var(--chart-4))]"
-                />
-                throttled
-              </span>
-            </div>
-          </div>
-          <div className="h-64">
+          <SectionHeader
+            id="cpu-heading"
+            icon={Cpu}
+            title="CPU"
+            description="Processor use over the same window, and how much of it was held back by the container's limit."
+            actions={
+              /* Two series → legend so identity is never colour-alone. */
+              <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-2 w-2 rounded-full bg-[hsl(var(--chart-1))]"
+                  />
+                  usage
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-2 w-2 rounded-full bg-[hsl(var(--chart-4))]"
+                  />
+                  throttled
+                </span>
+              </div>
+            }
+          />
+          <div className={chartBodyClassName(historyLoading)}>
             {historyError ? (
               <ChartEmpty>Failed to load history: {historyError}</ChartEmpty>
             ) : !hasCpuSeries ? (
               <ChartEmpty>No history in this period yet</ChartEmpty>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={samples} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
+                <AreaChart data={samples} margin={CHART_MARGIN}>
                   <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" vertical={false} />
                   <XAxis
                     dataKey="atMs"
@@ -884,7 +1277,7 @@ export default function SystemResources() {
                     tickFormatter={(v: number) => `${v}%`}
                     tick={{ fontSize: 11 }}
                     stroke="hsl(var(--muted-foreground))"
-                    width={48}
+                    width={CHART_Y_AXIS_WIDTH}
                     domain={[0, 100]}
                   />
                   <Tooltip
@@ -929,93 +1322,76 @@ export default function SystemResources() {
           tabIndex={-1}
           className={resourceSectionClassName("disk", highlightedSectionId)}
         >
-          <div className="flex items-center justify-between mb-4">
-            <h2 id="disk-heading" className="text-sm font-semibold text-foreground">Disk</h2>
-            {snapshot?.disk ? (
-              <div className="flex items-center gap-2">
-                {/* Disk samples every Nth tick; surface the lag once it is
-                    clearly beyond the live sampling cadence. */}
-                {snapshot.atMs - snapshot.disk.atMs > 90_000 ? (
-                  <span className="text-[11px] text-muted-foreground">
-                    sampled {Math.round((snapshot.atMs - snapshot.disk.atMs) / 60_000)}m ago
-                  </span>
-                ) : null}
-                <StatusPill
-                  tone={stale ? "unknown" : pressureTone(snapshot.disk.state)}
-                  label={stale ? "stale" : snapshot.disk.state}
-                />
-              </div>
-            ) : null}
-          </div>
+          <SectionHeader
+            id="disk-heading"
+            icon={HardDrive}
+            title="Storage"
+            description="What is filling each disk. Sizes come from a bounded scan, so a very large folder can read slightly low."
+            actions={
+              snapshot?.disk ? (
+                <div className="flex items-center gap-2">
+                  {/* Disk samples every Nth tick; surface the lag once it is
+                      clearly beyond the live sampling cadence. */}
+                  {snapshot.atMs - snapshot.disk.atMs > 90_000 ? (
+                    <span className="text-[11px] text-muted-foreground">
+                      sampled {Math.round((snapshot.atMs - snapshot.disk.atMs) / 60_000)}m ago
+                    </span>
+                  ) : null}
+                  <StatusPill
+                    tone={stale ? "unknown" : pressureTone(snapshot.disk.state)}
+                    label={stale ? "stale" : snapshot.disk.state}
+                  />
+                </div>
+              ) : undefined
+            }
+          />
           {!snapshot?.disk || snapshot.disk.mounts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p className={`text-sm text-muted-foreground ${SECTION_BODY_CLASS}`}>
               {snapshot
                 ? "Disk usage is currently unknown — the watched mounts are unreadable, or this gateway predates disk monitoring."
                 : "No disk data available."}
             </p>
           ) : (
-            <div className="space-y-4">
-              <div className="space-y-3">
-                {snapshot.disk.mounts.map((mount) => {
+            <div className={`space-y-6 ${SECTION_BODY_CLASS}`}>
+              {diskMountBreakdowns(snapshot.disk.mounts, snapshot.disk.attribution).map(
+                (breakdown) => {
+                  const { mount } = breakdown;
                   // The overall disk state IS the worst mount's state, so
                   // only that mount's bar carries the pressure tone — a
                   // healthy mount must not render red because a sibling
                   // filled up.
                   const isWorst = mount.fraction === snapshot.disk?.fraction;
-                  const tone = isWorst ? pressureTone(snapshot.disk?.state ?? "ok") : "ok";
+                  const tone: StatusToneKey = isWorst
+                    ? pressureTone(snapshot.disk?.state ?? "ok")
+                    : "ok";
                   return (
                     <div key={mount.path}>
-                      <div className="flex items-baseline justify-between text-sm">
-                        <span className="text-foreground font-medium">{mount.label}</span>
-                        <span className="text-muted-foreground tabular-nums">
-                          {formatBytes(mount.freeBytes)} free of {formatBytes(mount.totalBytes)} ·{" "}
-                          {Math.round(mount.fraction * 100)}% used
+                      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <span
+                          className="min-w-0 truncate font-medium text-foreground"
+                          title={mount.path}
+                        >
+                          {diskMountName(mount.label)}
+                        </span>
+                        <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+                          {formatBytes(breakdown.usedBytes)} used ·{" "}
+                          <span className={tone === "bad" ? "font-medium text-destructive" : ""}>
+                            {formatBytes(mount.freeBytes)} free
+                          </span>{" "}
+                          of {formatBytes(mount.totalBytes)}
                         </span>
                       </div>
-                      <div
-                        className="mt-1 h-1.5 w-full rounded-full bg-muted overflow-hidden"
-                        title={mount.path}
-                      >
-                        <div
-                          className={`h-full rounded-full ${
-                            tone === "bad"
-                              ? "bg-destructive"
-                              : tone === "warn"
-                                ? "bg-[hsl(var(--status-warn))]"
-                                : "bg-[hsl(var(--status-running))]"
-                          }`}
-                          style={{ width: `${Math.min(100, Math.round(mount.fraction * 100))}%` }}
-                        />
-                      </div>
+                      <StorageBar breakdown={breakdown} tone={tone} />
+                      <StorageLegend breakdown={breakdown} />
                     </div>
                   );
-                })}
-              </div>
-              {snapshot.disk.attribution && snapshot.disk.attribution.length > 0 ? (
-                <table className="w-full">
-                  <thead>
-                    <tr className="text-xs text-muted-foreground uppercase tracking-wider">
-                      <th className="text-left pb-3 font-medium">What's using it</th>
-                      <th className="text-right pb-3 font-medium">Size</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {snapshot.disk.attribution.map((entry) => (
-                      <tr key={entry.label} className="border-t border-border">
-                        <td
-                          className="py-2 text-sm text-foreground truncate max-w-[240px]"
-                          title={entry.path}
-                        >
-                          {entry.label}
-                        </td>
-                        <td className="py-2 text-sm text-foreground tabular-nums text-right">
-                          {formatBytes(entry.bytes)}
-                          {entry.truncated ? "+" : ""}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                },
+              )}
+              {!snapshot.disk.attribution || snapshot.disk.attribution.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  The breakdown by category has not been measured yet. It appears after the next
+                  storage scan.
+                </p>
               ) : null}
             </div>
           )}
@@ -1027,35 +1403,32 @@ export default function SystemResources() {
           tabIndex={-1}
           className={resourceSectionClassName("browser-processes", highlightedSectionId)}
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 id="browser-processes-heading" className="text-sm font-semibold text-foreground">Browser processes</h2>
-              <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">
-                Chrome can remain open between agent actions and splits one managed profile across
-                several processes. Agent use shows a live automation attachment or work happening
-                now; opening a viewer alone does not count. Easy counts only processes whose
-                managed-profile ownership it can prove. Private memory excludes shared browser mappings.
-              </p>
-            </div>
-            <StatusPill
-              tone={managedBrowserRunning ? "ok" : "unknown"}
-              label={managedBrowserStatusLabel}
-            />
-          </div>
+          <SectionHeader
+            id="browser-processes-heading"
+            icon={Globe}
+            title="Browser"
+            description="Chrome can stay open between agent actions and splits one profile across several processes. Agent use means a live attachment or work happening now; opening a viewer alone does not count."
+            actions={
+              <StatusPill
+                tone={managedBrowserRunning ? "ok" : "unknown"}
+                label={managedBrowserStatusLabel}
+              />
+            }
+          />
 
           {!data ? (
-            <p className="mt-5 text-sm text-muted-foreground">
+            <p className={`text-sm text-muted-foreground ${SECTION_BODY_CLASS}`}>
               Waiting for managed-browser diagnostics…
             </p>
           ) : !browser ? (
-            <p className="mt-5 text-sm text-muted-foreground">
+            <p className={`text-sm text-muted-foreground ${SECTION_BODY_CLASS}`}>
               Managed-browser diagnostics are unavailable on this gateway. Update it to see warm
               sessions, ownership-proved process totals, and recent automatic releases.
             </p>
           ) : (
-            <div className="mt-5 space-y-5">
+            <div className={`space-y-6 ${SECTION_BODY_CLASS}`}>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-lg bg-muted/45 px-3 py-2.5">
+                <div className={PANEL_CLASS}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                     Managed Chrome
                   </div>
@@ -1063,7 +1436,7 @@ export default function SystemResources() {
                     {managedBrowserState}
                   </div>
                 </div>
-                <div className="rounded-lg bg-muted/45 px-3 py-2.5">
+                <div className={PANEL_CLASS}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                     Agent browser use
                   </div>
@@ -1071,7 +1444,7 @@ export default function SystemResources() {
                     {agentBrowserUseLabel}
                   </div>
                 </div>
-                <div className="rounded-lg bg-muted/45 px-3 py-2.5">
+                <div className={PANEL_CLASS}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                     Owned processes
                   </div>
@@ -1079,7 +1452,7 @@ export default function SystemResources() {
                     {browser.processes.count === null ? "Not measured" : browser.processes.count}
                   </div>
                 </div>
-                <div className="rounded-lg bg-muted/45 px-3 py-2.5">
+                <div className={PANEL_CLASS}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                     Private memory
                   </div>
@@ -1201,16 +1574,11 @@ export default function SystemResources() {
                 </p>
               ) : null}
 
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Recent automatic releases
-                </h3>
-                {recentBrowserReleases.length === 0 ? (
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    No automatic browser release is recorded in this gateway process.
-                  </p>
-                ) : (
-                  <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+              {/* Only shown once there is something to report: an empty
+                  release log is the normal state and says nothing useful. */}
+              {recentBrowserReleases.length > 0 ? (
+                <SubSection title="Recent automatic releases">
+                  <ul className="divide-y divide-border rounded-lg border border-border">
                     {recentBrowserReleases.map((release) => (
                       <li
                         key={`${release.atMs}:${release.profile}`}
@@ -1232,8 +1600,8 @@ export default function SystemResources() {
                       </li>
                     ))}
                   </ul>
-                )}
-              </div>
+                </SubSection>
+              ) : null}
             </div>
           )}
         </section>
@@ -1245,95 +1613,114 @@ export default function SystemResources() {
           tabIndex={-1}
           className={resourceSectionClassName("top-processes", highlightedSectionId)}
         >
-          <h2 id="top-processes-heading" className="text-sm font-semibold text-foreground">Top processes</h2>
-          <p className="mt-1 mb-4 text-xs text-muted-foreground">
-            Largest resident-memory processes in the latest sample. Chrome's ownership-proved managed
-            total is shown above because this list is intentionally limited to the eight heaviest processes.
-          </p>
+          <SectionHeader
+            id="top-processes-heading"
+            icon={ListOrdered}
+            title="Top processes"
+            description={(
+              <>
+                The eight largest processes by resident memory in the latest sample. Chrome's full
+                managed total is in the Browser section above, because it is spread across many
+                processes.
+                {snapshot?.gateway ? (
+                  <span className="mt-1 flex items-center gap-1.5 font-semibold text-foreground">
+                    <InfoHint label="What resident memory means">
+                      Resident memory includes code and runtime reservation, so a high figure is
+                      not by itself evidence of a leak. Live JS shows the objects the app is
+                      actively retaining.
+                    </InfoHint>
+                    Easy itself is using {formatBytes(snapshot.gateway.rssBytes)} resident memory.
+                  </span>
+                ) : null}
+              </>
+            )}
+          />
 
-          {snapshot?.gateway ? (
-            <div className="mb-5 rounded-lg border border-border bg-muted/25 p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-semibold text-foreground">Easy's own process</h3>
-                  <p className="mt-0.5 max-w-3xl text-[11px] leading-relaxed text-muted-foreground">
-                    Resident memory includes code and runtime reservation, so a high RSS is not by
-                    itself evidence of a leak. Live JS shows the objects the app is actively retaining.
-                  </p>
+          <div className={`space-y-6 ${SECTION_BODY_CLASS}`}>
+            {snapshot?.gateway ? (
+              <div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className={PANEL_CLASS}>
+                    <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Live JS
+                    </div>
+                    <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
+                      {formatBytes(snapshot.gateway.heapUsedBytes)}
+                    </div>
+                  </div>
+                  <div className={PANEL_CLASS}>
+                    <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      JS heap held
+                    </div>
+                    <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
+                      {formatBytes(snapshot.gateway.heapTotalBytes)}
+                    </div>
+                  </div>
+                  <div className={PANEL_CLASS}>
+                    <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      External data
+                    </div>
+                    <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
+                      {formatBytes(snapshot.gateway.externalBytes)}
+                    </div>
+                  </div>
+                  <div className={PANEL_CLASS}>
+                    <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Uptime
+                    </div>
+                    <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
+                      {formatElapsed(snapshot.gateway.uptimeSeconds * 1000)}
+                    </div>
+                  </div>
                 </div>
-                <span className="text-sm font-medium tabular-nums text-foreground">
-                  {formatBytes(snapshot.gateway.rssBytes)} resident
-                </span>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div>
-                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Live JS</div>
-                  <div className="text-xs tabular-nums text-foreground">
-                    {formatBytes(snapshot.gateway.heapUsedBytes)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">JS heap held</div>
-                  <div className="text-xs tabular-nums text-foreground">
-                    {formatBytes(snapshot.gateway.heapTotalBytes)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">External data</div>
-                  <div className="text-xs tabular-nums text-foreground">
-                    {formatBytes(snapshot.gateway.externalBytes)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Uptime</div>
-                  <div className="text-xs tabular-nums text-foreground">
-                    {formatElapsed(snapshot.gateway.uptimeSeconds * 1000)}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          {execReservations && execReservations.reservationCount > 0 ? (
-            <div className="mb-4 rounded-lg border border-border bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
-              {execReservations.reservationCount} active command reservation
-              {execReservations.reservationCount === 1 ? " protects" : "s protect"}{" "}
-              <span className="font-medium text-foreground tabular-nums">
-                {formatBytes(execReservations.activeReservedBytes)}
-              </span>{" "}
-              while those commands start or run.
-            </div>
-          ) : null}
+            <div>
+              {execReservations && execReservations.reservationCount > 0 ? (
+                <p className="mb-3 text-xs text-muted-foreground">
+                  {execReservations.reservationCount} active command reservation
+                  {execReservations.reservationCount === 1 ? " protects" : "s protect"}{" "}
+                  <span className="font-medium tabular-nums text-foreground">
+                    {formatBytes(execReservations.activeReservedBytes)}
+                  </span>{" "}
+                  while those commands start or run.
+                </p>
+              ) : null}
 
-          {!snapshot || snapshot.topProcesses.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No process data available.</p>
-          ) : (
-            <table className="w-full">
-              <thead>
-                <tr className="text-xs text-muted-foreground uppercase tracking-wider">
-                  <th className="text-left pb-3 font-medium">Process</th>
-                  <th className="text-left pb-3 font-medium">PID</th>
-                  <th className="text-right pb-3 font-medium">Memory (RSS)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {snapshot.topProcesses.map((proc) => (
-                  <tr key={proc.pid} className="border-t border-border">
-                    <td className="max-w-[320px] py-2 text-sm text-foreground">
-                      <div className="truncate">{displayProcessName(proc.name)}</div>
-                      {proc.owner ? (
-                        <div className="text-[11px] text-muted-foreground">Managed command</div>
-                      ) : null}
-                    </td>
-                    <td className="py-2 text-sm text-muted-foreground tabular-nums">{proc.pid}</td>
-                    <td className="py-2 text-sm text-foreground tabular-nums text-right">
-                      {formatBytes(proc.rssBytes)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+              {!snapshot || snapshot.topProcesses.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No process data available.</p>
+              ) : (
+                <table className="w-full">
+                  <thead>
+                    <tr className="text-xs uppercase tracking-wider text-muted-foreground">
+                      <th className="pb-3 text-left font-medium">Process</th>
+                      <th className="pb-3 text-left font-medium">PID</th>
+                      <th className="pb-3 text-right font-medium">Memory (RSS)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {snapshot.topProcesses.map((proc) => (
+                      <tr key={proc.pid} className="border-t border-border">
+                        <td className="max-w-[320px] py-2 text-sm text-foreground">
+                          <div className="truncate">{displayProcessName(proc.name)}</div>
+                          {proc.owner ? (
+                            <div className="text-[11px] text-muted-foreground">Managed command</div>
+                          ) : null}
+                        </td>
+                        <td className="py-2 text-sm tabular-nums text-muted-foreground">
+                          {proc.pid}
+                        </td>
+                        <td className="py-2 text-right text-sm tabular-nums text-foreground">
+                          {formatBytes(proc.rssBytes)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
         </section>
       </div>
     </PageShell>

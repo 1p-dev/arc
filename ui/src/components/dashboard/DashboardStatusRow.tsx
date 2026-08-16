@@ -417,9 +417,22 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
           accentClass={resourceReady ? resourceAccent : "text-muted-foreground"}
           className="sm:col-span-2 lg:col-span-2 2xl:col-span-1"
           metrics={[
-            { label: "CPU", value: cpu },
-            { label: "Memory", value: memory },
             {
+              label: "CPU",
+              value: cpu,
+              href: "/admin/resources#cpu",
+              ariaLabel: "Open CPU history",
+            },
+            {
+              label: "Memory",
+              value: memory,
+              href: "/admin/resources#memory",
+              ariaLabel: "Open memory history",
+            },
+            {
+              // No href: the card's own title already opens the page, and a
+              // second link with the same destination would repeat the
+              // accessible name for no navigational gain.
               label: "State",
               value: pressureLabel(snapshot?.state, resourceStale),
             },

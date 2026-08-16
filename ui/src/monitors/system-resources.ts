@@ -68,7 +68,8 @@ export interface DiskSnapshot {
   atMs: number;
   fraction: number | null;
   mounts: DiskMountSample[];
-  /** Grower attribution, largest first, only present under pressure. */
+  /** Storage breakdown, largest first. Refreshed on a slow TTL while healthy
+   *  and faster under pressure; absent on older gateways until first measured. */
   attribution?: DiskUsageEntry[];
   attributionAtMs?: number;
   selfHelpAtMs?: number;
@@ -327,6 +328,98 @@ export function pressureTone(state: PressureState): "ok" | "warn" | "bad" {
     case "critical":
       return "bad";
   }
+}
+
+// ---------------------------------------------------------------------------
+// Disk storage breakdown (Resources page)
+// ---------------------------------------------------------------------------
+
+/** Consumer names for the gateway's storage-breakdown labels. The wire keeps
+ *  the machine label; this is presentation only. */
+const DISK_CATEGORY_NAMES: Record<string, string> = {
+  workspace: "Workspace",
+  sessions: "Sessions",
+  media: "Media",
+  databases: "Databases",
+  jobs: "Jobs",
+  logs: "Logs",
+  memory: "Agent memory",
+  cron: "Scheduled tasks",
+  "resource-monitor": "Monitoring",
+};
+
+/** Stable colour identity: a category keeps its palette slot across samples
+ *  even as sizes reorder the segments. Unknown labels hash to a slot. */
+const DISK_CATEGORY_ORDER = Object.keys(DISK_CATEGORY_NAMES);
+
+export function diskCategoryName(label: string): string {
+  const known = DISK_CATEGORY_NAMES[label];
+  if (known) return known;
+  const clean = label.replace(/-+/g, " ").trim();
+  return clean ? clean[0].toUpperCase() + clean.slice(1) : label;
+}
+
+export function diskCategoryColorIndex(label: string, paletteSize: number): number {
+  if (paletteSize <= 0) return 0;
+  const known = DISK_CATEGORY_ORDER.indexOf(label);
+  if (known >= 0) return known % paletteSize;
+  let hash = 0;
+  for (let i = 0; i < label.length; i += 1) hash = (hash * 31 + label.charCodeAt(i)) | 0;
+  return Math.abs(hash) % paletteSize;
+}
+
+export function diskMountName(label: string): string {
+  if (label === "state") return "App data";
+  if (label === "workspace") return "Workspace";
+  return label;
+}
+
+export interface DiskMountBreakdown {
+  mount: DiskMountSample;
+  /** Breakdown entries on this mount, largest first (server order). */
+  entries: DiskUsageEntry[];
+  usedBytes: number;
+  /** Used bytes no entry accounts for — shown as "System". */
+  systemBytes: number;
+}
+
+/** Attach each breakdown entry to the mount whose path is its longest prefix.
+ *  The state dir and workspace usually share one filesystem, so in practice
+ *  everything lands on one bar; an entry that matches no mount falls back to
+ *  the first (state) mount rather than disappearing. */
+export function diskMountBreakdowns(
+  mounts: readonly DiskMountSample[],
+  attribution: readonly DiskUsageEntry[] | undefined,
+): DiskMountBreakdown[] {
+  const normalise = (p: string) => `${p.replace(/\\+/g, "/").replace(/\/+$/, "")}/`;
+  const byMountPath = new Map<string, DiskUsageEntry[]>(
+    mounts.map((mount) => [mount.path, []]),
+  );
+  for (const entry of attribution ?? []) {
+    let best: DiskMountSample | undefined;
+    let bestLength = -1;
+    const entryPath = entry.path ? normalise(entry.path) : "";
+    for (const mount of mounts) {
+      const mountPath = normalise(mount.path);
+      if (entryPath.startsWith(mountPath) && mountPath.length > bestLength) {
+        best = mount;
+        bestLength = mountPath.length;
+      }
+    }
+    const target = best ?? mounts[0];
+    if (target) byMountPath.get(target.path)?.push(entry);
+  }
+  return mounts.map((mount) => {
+    const entries = byMountPath.get(mount.path) ?? [];
+    const usedBytes = Math.max(0, mount.totalBytes - mount.freeBytes);
+    const attributed = entries.reduce((sum, entry) => sum + entry.bytes, 0);
+    return {
+      mount,
+      entries,
+      usedBytes,
+      systemBytes: Math.max(0, usedBytes - attributed),
+    };
+  });
 }
 
 /** ~40 points x 10s sampling covers a little over the 5-minute window the

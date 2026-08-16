@@ -256,8 +256,16 @@ describe("DashboardStatusRow", () => {
     expect(attentionCard).toHaveTextContent("1AutomationsApprove campaign");
     expect(attentionCard).toHaveTextContent("0Providers");
 
-    const system = screen.getByRole("link", { name: "Open system resources" });
-    expect(system).toHaveAttribute("href", "/admin/resources");
+    const systemTitle = screen.getByRole("link", { name: "Open system resources" });
+    expect(systemTitle).toHaveAttribute("href", "/admin/resources");
+    // CPU and Memory deep-link to their own sections on the Resources page.
+    expect(screen.getByRole("link", { name: "Open CPU history" }))
+      .toHaveAttribute("href", "/admin/resources#cpu");
+    expect(screen.getByRole("link", { name: "Open memory history" }))
+      .toHaveAttribute("href", "/admin/resources#memory");
+    // Metric links make the card a wrapper around the title link, so the
+    // card's own layout classes now sit on that wrapper.
+    const system = systemTitle.parentElement as HTMLElement;
     expect(system).toHaveClass(
       "w-full",
       "sm:col-span-2",
