@@ -56,7 +56,7 @@ function prune(records: FailureRecord[]): FailureRecord[] {
 export const TOOL_FAILURE_INLINE_HINT =
   "⚠ **The tool call below failed.**\n" +
   "\n" +
-  "Distil the failure into a reusable correction or workaround before your next user-facing message; leave the run history in the session. If the owning skill is already loaded, follow its `Saving changes:` line. Otherwise call `save_memory({ skill, lesson })`; use `save_memory({})` for other durable knowledge. Do not search or load a memory skill first. The error output follows this notice.\n" +
+  "Distil the failure into a reusable correction or workaround before your next user-facing message; leave the run history in the session. Route it: if it relates to a skill AND is needed on every load of that skill, it belongs there -- follow its loaded `Saving changes:` line, or call `save_memory({ skill, lesson })`. If it relates to a skill but is not needed every time, it is a Memory Space save via `save_memory({})`, found by search when it matters. Do not search or load a memory skill first. The error output follows this notice.\n" +
   "\n---\n";
 
 /**
@@ -69,7 +69,7 @@ export const TOOL_FAILURE_INLINE_HINT =
 export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
   "⚠ **This tool call succeeded AFTER a previous failure in this session.** You just figured out the workaround — that IS the learning.\n" +
   "\n" +
-  "Before you respond to the user, save the reusable correction or workaround; leave the run history in the session. If the owning skill is already loaded, follow its `Saving changes:` line. Otherwise call `save_memory({ skill, lesson })`; use `save_memory({})` for other durable knowledge. Do not search or load a memory skill first.\n" +
+  "Before you respond to the user, save the reusable correction or workaround; leave the run history in the session. Route it: if it relates to a skill AND is needed on every load of that skill, it belongs there -- follow its loaded `Saving changes:` line, or call `save_memory({ skill, lesson })`. If it relates to a skill but is not needed every time, it is a Memory Space save via `save_memory({})`. Do not search or load a memory skill first.\n" +
   "\n---\n";
 
 /**
@@ -492,9 +492,9 @@ export function buildFailuresWarning(sessionKey: string): string {
     "Failed:",
     ...lines,
     "",
-    "**First choice: save against the skill that owns this tool / API / area.** If that skill is already loaded, follow its `Saving changes:` line. A permitted body update is the complete save; do not also create a duplicate note.",
+    "**Both halves decide it: does this relate to the skill that owns this tool / API / area, AND is it needed on every load of that skill?** If yes, save it there: when the skill is already loaded, follow its `Saving changes:` line, and a permitted body update is the complete save -- do not also create a duplicate note. If the skill is not loaded or its route is uncertain, use `save_memory({ skill, lesson })` rather than searching only to classify it.",
     "",
-    "If the owning skill is not loaded or its route is uncertain, use `save_memory({ skill, lesson })` rather than searching only to classify it. Use `save_memory({})` for other durable knowledge, or edit the relevant `.flow.md` if a flow itself is broken.",
+    "If it relates to the skill but is not needed every time, it is a Memory Space save via `save_memory({})` instead -- search finds it there, while a skill note is prompt text every future load of that skill pays for. Edit the relevant `.flow.md` if a flow itself is broken.",
     "",
     "Do not skip the save before responding.",
   ].join("\n");

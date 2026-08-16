@@ -120,7 +120,7 @@ function hasNotes(notes: SkillNoteSources | null): boolean {
 }
 
 const SKILL_CHANGE_ELIGIBILITY =
-  "Only reusable guidance that changes future use of this skill belongs in the skill or its notes. Usage history stays in the task or session record; independently durable user or project facts use a Memory Space.";
+  "Only reusable guidance that changes future use of this skill belongs in the skill or its notes, and a note has to pass both halves of the test: it relates to this skill, AND it is needed on every load of it. Relating to the skill is only half -- a note is prompt text every future load pays for, so knowledge that is not needed every time is a Memory Space save, found by search when it matters. Usage history stays in the task or session record.";
 
 function formatChangeGuidance(
   name: string,

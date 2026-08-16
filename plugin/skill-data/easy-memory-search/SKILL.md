@@ -34,6 +34,8 @@ Sandboxed agents (support bots, voice bots) have a separate path — see `sandbo
 
 Memory is a routing problem. At save time, predict the recall cue: what question would a future agent ask that should surface this lesson? If no future search would hit the planned destination, fix the path (edit a skill, a flow, an AGENTS.md line) or don't save.
 
+**Resident or searched.** The destinations are paid for differently, and that is where the line falls. `AGENTS.md` is resident every turn; a skill's `NOTES.md` is resident on every load of that skill, for every agent that loads it, whether or not the note applies. A Memory Space costs nothing until a search reaches it. So a note has to clear both halves — it relates to that skill, *and* it is needed on every load of it — and anything clearing only the first half goes to memory. Routing on the first half alone ("this is about that skill") is what silently turns skills into unsearchable knowledge bases and taxes every turn that loads them.
+
 ## Building a memory system — the guided capture session
 
 Right after you create a memory system, Easy will offer to sit with you and help fill it. This is the `memory-building` skill: a short conversational loop where you paste content, drop files, or answer targeted gap-filling questions, and Easy saves each piece into the right place automatically.

@@ -378,7 +378,7 @@ export function createSaveMemoryTool(
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Save a learning. Call this directly when a save trigger fires; no memory search or memory skill load is required first. Skill notes hold only a concise reusable rule that changes future use of the skill; job facts, outputs, paths, IDs, dates and status stay in the task or session record, and durable user or project facts belong in a Memory Space. Each NOTES.md is capped at 4 KiB persisted UTF-8; consolidate rather than splitting material across notes, scopes or skills. Two destinations:\n" +
+      "Save a learning. Call this directly when a save trigger fires; no memory search or memory skill load is required first. A skill note has to pass both halves of the test: it relates to that skill, AND it is needed on every load of it. Relating to the skill is only half -- a note is prompt text every future load pays for, so anything not needed every time is a Memory Space save, found by search when it matters. Job facts, outputs, paths, IDs, dates and status stay in the task or session record. Each NOTES.md is capped at 4 KiB persisted UTF-8 -- a budget for the few rules that must be resident, not space to fill; consolidate rather than splitting material across notes, scopes or skills. Two destinations:\n" +
       "- `{ skill, lesson }`: appends one future-facing correction or addition to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope. The response includes the file's current text so you can spot stale or duplicated entries.\n" +
       "- `{ skill, notes }`: bulk edit — replaces that skill's NOTES.md for the resolved scope with exactly this text. Send the entries to keep (edited as needed); anything omitted is deleted, and an empty string clears the file.\n" +
       "- `{ target_slug }`: returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +
@@ -400,7 +400,7 @@ export function createSaveMemoryTool(
         lesson: {
           type: "string",
           description:
-            "One clear, future-facing correction or addition that could belong in the skill body. Distil incidents into reusable guidance. Usage history stays in the task or session record; independently durable user or project facts use a Memory Space. Required for the skill-notes route (`skill` + `lesson`). Max 1200 chars, and the resulting NOTES.md must fit the 4 KiB persisted UTF-8 file limit. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
+            "One clear, future-facing correction or addition that could belong in the skill body, and that is needed on every load of it. Distil incidents into reusable guidance. If it relates to the skill but is not needed every time, it is a Memory Space save instead. Usage history stays in the task or session record. Required for the skill-notes route (`skill` + `lesson`). Max 1200 chars, and the resulting NOTES.md must fit the 4 KiB persisted UTF-8 file limit. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
         },
         kind: {
           type: "string",
@@ -572,7 +572,7 @@ export function createSaveMemoryTool(
             limit_bytes: result.limitBytes,
             current_notes: await revealNotes(),
             message:
-              `Not saved: the proposed ${scope} NOTES.md would use ${result.proposedBytes.toLocaleString()} persisted UTF-8 bytes; the limit is ${result.limitBytes.toLocaleString()} bytes (current file: ${result.currentBytes.toLocaleString()} bytes). Existing notes are unchanged. Distil the complete notes and replace this same file with save_memory({ skill: "${skillName}", notes: "<full distilled text>" }). Do not spill them into another scope or skill. If current_notes is marked truncated, obtain the complete NOTES.md before replacing it.`,
+              `Not saved: the proposed ${scope} NOTES.md would use ${result.proposedBytes.toLocaleString()} persisted UTF-8 bytes; the limit is ${result.limitBytes.toLocaleString()} bytes (current file: ${result.currentBytes.toLocaleString()} bytes). Existing notes are unchanged. Reaching this cap usually means the notes are carrying knowledge that should be searchable instead: demote every entry that is not needed on every load into a Memory Space via save_memory({}), and keep here only what a reader of the skill needs in front of them each time. Then replace this same file with save_memory({ skill: "${skillName}", notes: "<full distilled text>" }). Do not spill them into another scope or skill. If current_notes is marked truncated, obtain the complete NOTES.md before replacing it.`,
           });
 
           if (notesEdit !== undefined) {
@@ -649,7 +649,7 @@ export function createSaveMemoryTool(
             ...(resultPath ? { path: resultPath } : {}),
             entry: skillEntry,
             current_notes: await revealNotes(),
-            message: `Saved to ${skillName}/NOTES.md in ${scopeLabel}. Future skills_load calls for '${skillName}' will surface this lesson under the skill-notes sections. Review current_notes for entries that are now stale, wrong or duplicated. ${bulkEditHint}`,
+            message: `Saved to ${skillName}/NOTES.md in ${scopeLabel}. Every future skills_load of '${skillName}' now carries this lesson in the prompt, for every agent that loads it. Review current_notes on that basis: drop entries that are stale, wrong or duplicated, and demote any that relate to the skill but are not needed on every load -- those belong in a Memory Space via save_memory({}), where search finds them when they matter. ${bulkEditHint}`,
           };
         }
 

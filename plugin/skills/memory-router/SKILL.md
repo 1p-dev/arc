@@ -19,6 +19,7 @@ Multiple **memory systems** exist on this instance: each agent has its own, plus
 
 ## Save — record a learning
 - **Ordinary save:** call the already-loaded `save_memory` tool directly and follow its result. The force-loaded `nano-saving-memory` section carries the destination rule; no memory search or skill load is required first.
+- **Where the line falls:** if it relates to that skill *and* is needed on every load, it's a note; otherwise it's a memory. A note is resident — every future load of that skill pays for it. A Memory Space is searched — free until a query reaches it, and it holds far more.
 
 ## Which memories you search
 You auto-search your canonical primary Memory, shared Memories connected to the current project or globally, and existing legacy direct grants. Every other agent's primary remains private to its owner.
