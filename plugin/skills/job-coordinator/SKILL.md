@@ -357,8 +357,8 @@ session. Shape:
 [[oc:task-event]] {"type":"completed","taskId":"...","jobId":"...","taskTitle":"..."}
 
 Task "<title>" completed. Read job_status, then either dispatch the
-next pending task with task_spawn_worker, or call run_complete if
-all tasks are terminal.
+next pending task with task_spawn_worker, or -- if the board is
+terminal AND the plan has nothing outstanding -- call run_complete.
 ```
 
 This fires within ~5-15 seconds of the worker's tool call -- much
@@ -629,6 +629,18 @@ plan.md is current, links work, then fixes anything broken.
 2. Read the returned `jobStatus` / `jobCompleted`. The final clean run auto-completes the job. When `jobCompleted` is true, **do not call `job_close`**; that would only retry a transition already completed.
 3. Announce to operator with workspace links + inline previews (see Operator communication).
 4. If the operator requests changes, create new tasks -- do not do the work yourself.
+
+### The plan decides when the job is done, not the task board
+
+A terminal task board only tells you that the work you *created* has finished. It says nothing about the work you never created. A job whose plan carried mandatory review, verification and synthesis stages once finished "clean" with all three missing, because every task on the board was `done`.
+
+So the run that would complete the job, and `job_close`, both refuse while `plan.md` still has unchecked items, returning `plan_stages_outstanding` with the list. Three ways forward, in order of preference:
+
+- **Do the work.** `task_add` + `task_spawn_worker` for the outstanding stage, then complete once it lands.
+- **Tick or strike the item in plan.md.** Tick what is already done; strike what is genuinely not needed as `- [-] <item> -- dropped: <why>`. Dropping a stage you judged unnecessary is a legitimate call -- record it in the plan so the decision survives, rather than leaving an open box behind.
+- **Override.** `planStagesResolved=true` with `planStagesResolvedReason`, which posts the reason to the operator's message board. For the case neither of the first two fits.
+
+A mid-pipeline `run_complete` is never gated: later phases are supposed to be unchecked while earlier runs finish. A job with no `plan.md` is never gated either -- trivial jobs skip planning by design.
 
 If the operator asks to cancel or the objective is met before all planned
 runs complete:

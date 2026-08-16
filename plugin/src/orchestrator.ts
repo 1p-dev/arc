@@ -1098,14 +1098,20 @@ export async function checkJob(
         return;
       }
       needsResume = true;
+      // A terminal task board is not a met objective (#272). job_status now
+      // reports what the plan still has outstanding, so send the coordinator
+      // there rather than asserting the run is finished -- the plan check lives
+      // in the tools, and the sweep stays free of per-tick file reads.
       resumeReason =
         `Re-read job_status. Only if run ${run.id} is still listed in runsAwaitingCompletion ` +
         `and has no active or pending tasks, call run_complete(jobId, runId="${run.id}", summary=...) to finalise it. ` +
-        "If that response says the job completed, do not call job_close.";
+        "If that entry reports outstanding plan items, the run is NOT finished: create the missing " +
+        "work, or tick / strike the items in plan.md, before completing. " +
+        "If the response says the job completed, do not call job_close.";
       resumeTrigger = { kind: "stale-active-run", runId: run.id };
       log.infoDedup(
         { evt: "stale-active-run", job: job.id, run: run.id, sig: run.id },
-        "all tasks terminal; coordinator must call run_complete",
+        "all tasks terminal; coordinator must reconcile the plan and complete the run",
       );
       break;
     }

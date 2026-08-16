@@ -16,6 +16,11 @@ import {
   hasPendingOperatorWork,
 } from "../job-safety.js";
 import {
+  describeOutstandingPlanItems,
+  MAX_LISTED_PLAN_ITEMS,
+  readJobPlanProgress,
+} from "../job-plan-progress.js";
+import {
   queueJobCompletionTurn,
   type JobCompletionTurnResult,
   type SessionInputDeliver,
@@ -29,10 +34,12 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
       "Mark a run as done with a summary and report downstream runs unblocked by completion.",
     parameters: RunCompleteInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, runId, summary } = params as {
+      const { jobId, runId, summary, planStagesResolved, planStagesResolvedReason } = params as {
         jobId: string;
         runId: string;
         summary: string;
+        planStagesResolved?: boolean;
+        planStagesResolvedReason?: string;
       };
 
       // Lock: reads all runs, updates target + unblocks downstream
@@ -71,6 +78,51 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
                 `Run ${runId} still has active task work: ` +
                 activeTasks.map((task) => `${task.id} (${task.status})`).join(", ") +
                 ". Re-read job_status and wait for those tasks to become terminal before calling run_complete.",
+            },
+          } as const;
+        }
+
+        // Completing this run may be what completes the JOB -- and a job that
+        // completes with mandatory plan stages never created is issue #272: the
+        // task board was terminal, so the objective read as met. Only gate the
+        // last run standing; a mid-pipeline run legitimately finishes with later
+        // phases still unchecked, and blocking it would stall every pipeline job.
+        const wouldCompleteJob = classifyTerminal(
+          runs.map((candidate) =>
+            candidate.id === runId ? { ...candidate, status: "done" as const } : candidate,
+          ),
+        ).allTerminal;
+        if (wouldCompleteJob && !planStagesResolved) {
+          const progress = await readJobPlanProgress(job);
+          if (progress.outstanding.length > 0 && progress.location) {
+            return {
+              error: {
+                error: "plan_stages_outstanding",
+                message:
+                  `Completing run ${runId} would complete this job, but its plan still has ` +
+                  `${progress.outstanding.length} unchecked item(s) in ${progress.location.relPath}:\n` +
+                  describeOutstandingPlanItems(progress.outstanding) +
+                  "\n\nDo the outstanding work (task_add + task_spawn_worker), or edit the plan: " +
+                  "tick an item that is already done, or strike one that is genuinely not needed " +
+                  "(`- [-] <item> -- dropped: <why>`) so the plan records the decision. " +
+                  "If neither fits, call run_complete again with planStagesResolved=true and " +
+                  "planStagesResolvedReason=<why>.",
+                planPath: progress.location.relPath,
+                workspaceId: progress.location.workspaceId ?? null,
+                outstanding: progress.outstanding.slice(0, MAX_LISTED_PLAN_ITEMS),
+                outstandingCount: progress.outstanding.length,
+              },
+            } as const;
+          }
+        }
+
+        if (planStagesResolved && !planStagesResolvedReason?.trim()) {
+          return {
+            error: {
+              error: "plan_override_needs_reason",
+              message:
+                "planStagesResolved=true requires planStagesResolvedReason explaining why the " +
+                "unchecked plan items do not block completion.",
             },
           } as const;
         }
@@ -210,6 +262,26 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
           sentAt: new Date().toISOString(),
           readBy: [],
         });
+
+        // An overridden plan gate is a judgement call about the objective, so it
+        // is recorded where the operator reads the job rather than only in a log.
+        if (planStagesResolved && planStagesResolvedReason?.trim()) {
+          messages.push({
+            id: randomUUID(),
+            jobId,
+            fromAgentId: "orchestrator",
+            toAgentId: "operator",
+            inputNeeded: false,
+            subject: `Run completed with plan items still unchecked: ${job.title}`,
+            body: [
+              `Run "${run.instruction}" (${run.id}) was completed while plan.md still had unchecked items.`,
+              `Coordinator's reason:\n${planStagesResolvedReason.trim()}`,
+            ].join("\n\n"),
+            sentAt: new Date().toISOString(),
+            readBy: [],
+          });
+        }
+
         await saveMessages(jobId, messages);
       }
 

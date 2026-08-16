@@ -1,7 +1,11 @@
 import { randomUUID } from "crypto";
-import { JobIdInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
 import { clearOperatorAttention } from "../job-safety.js";
+import {
+  describeOutstandingPlanItems,
+  MAX_LISTED_PLAN_ITEMS,
+  readJobPlanProgress,
+} from "../job-plan-progress.js";
 import { emitJobUpdated } from "../events/publishers.js";
 
 export function createJobCloseTool() {
@@ -20,10 +24,25 @@ export function createJobCloseTool() {
           type: "string",
           description: "Summary of what the job accomplished.",
         },
+        planStagesResolved: {
+          type: "boolean",
+          description:
+            "Set true only to close while plan.md still has unchecked items. Prefer editing plan.md instead -- tick an item that is done, or strike it (`- [-] ... dropped: <why>`) if it is genuinely not needed -- so the plan records the decision. Requires planStagesResolvedReason.",
+        },
+        planStagesResolvedReason: {
+          type: "string",
+          description:
+            "Why the unchecked plan items do not block closing. Required when planStagesResolved is true; recorded on the job's message board.",
+        },
       },
     } as const,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, summary } = params as { jobId: string; summary: string };
+      const { jobId, summary, planStagesResolved, planStagesResolvedReason } = params as {
+        jobId: string;
+        summary: string;
+        planStagesResolved?: boolean;
+        planStagesResolvedReason?: string;
+      };
 
       const job = await getJob(jobId);
       if (!job) {
@@ -48,6 +67,49 @@ export function createJobCloseTool() {
               error: "active_runs",
               message: "job_close refuses active runs. Use job_cancel to stop/cancel active work.",
               activeRunIds: activeRuns.map((run) => run.id),
+            }),
+          }],
+        };
+      }
+
+      // Same objective-vs-board rule as run_complete (#272). job_close is the
+      // blunter of the two: it also marks every planned/pending run "skipped",
+      // so closing over an unfinished plan discards work that was scheduled.
+      if (!planStagesResolved) {
+        const progress = await readJobPlanProgress(job);
+        if (progress.outstanding.length > 0 && progress.location) {
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "plan_stages_outstanding",
+                message:
+                  `This job's plan still has ${progress.outstanding.length} unchecked item(s) in ` +
+                  `${progress.location.relPath}:\n` +
+                  describeOutstandingPlanItems(progress.outstanding) +
+                  "\n\nDo the outstanding work, or edit the plan: tick an item that is already " +
+                  "done, or strike one that is genuinely not needed (`- [-] <item> -- dropped: <why>`) " +
+                  "so the plan records the decision. If neither fits, call job_close again with " +
+                  "planStagesResolved=true and planStagesResolvedReason=<why>.",
+                planPath: progress.location.relPath,
+                workspaceId: progress.location.workspaceId ?? null,
+                outstanding: progress.outstanding.slice(0, MAX_LISTED_PLAN_ITEMS),
+                outstandingCount: progress.outstanding.length,
+              }),
+            }],
+          };
+        }
+      }
+
+      if (planStagesResolved && !planStagesResolvedReason?.trim()) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "plan_override_needs_reason",
+              message:
+                "planStagesResolved=true requires planStagesResolvedReason explaining why the " +
+                "unchecked plan items do not block closing.",
             }),
           }],
         };
@@ -81,6 +143,24 @@ export function createJobCloseTool() {
         sentAt: new Date().toISOString(),
         readBy: [],
       });
+
+      if (planStagesResolved && planStagesResolvedReason?.trim()) {
+        messages.push({
+          id: randomUUID(),
+          jobId,
+          fromAgentId: "orchestrator",
+          toAgentId: "operator",
+          inputNeeded: false,
+          subject: `Job closed with plan items still unchecked: ${job.title}`,
+          body: [
+            `Job "${job.title}" was closed while plan.md still had unchecked items.`,
+            `Coordinator's reason:\n${planStagesResolvedReason.trim()}`,
+          ].join("\n\n"),
+          sentAt: new Date().toISOString(),
+          readBy: [],
+        });
+      }
+
       await saveMessages(jobId, messages);
 
       return {

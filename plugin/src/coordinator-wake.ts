@@ -113,7 +113,7 @@ function buildEventMessage(input: {
   // covers the recovery ladder in detail; this nudge just tells it the
   // event happened and which direction to look.
   const guidance = eventType === "completed"
-    ? `Task "${taskTitle}" completed. Read job_status, then either dispatch the next pending task with task_spawn_worker, or call run_complete if all tasks are terminal.`
+    ? `Task "${taskTitle}" completed. Read job_status, then either dispatch the next pending task with task_spawn_worker, or -- if the board is terminal AND the plan has nothing outstanding -- call run_complete.`
     : eventType === "failed"
     ? `Task "${taskTitle}" failed. Follow the recovery ladder: 1st attempt = retry as-is, 2nd = force decomposition, 3rd = operator_ask. Check recoveryAttempts in job_status before re-dispatching.`
     : `Task "${taskTitle}" was dropped (no longer needed). Check job_status to see what tasks remain and proceed normally.`;

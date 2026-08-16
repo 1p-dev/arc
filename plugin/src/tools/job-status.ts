@@ -3,6 +3,7 @@ import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
 import type { Job } from "../types.js";
 import { getAgentProfile } from "../agent-registry.js";
 import { deriveRunStatus } from "../job-safety.js";
+import { MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../job-plan-progress.js";
 import { orderJobRuns } from "../job-runs.js";
 import {
   ENGAGEMENT_WINDOW_MS,
@@ -145,12 +146,32 @@ export function createJobStatusTool() {
       for (const run of orderedRuns) {
         runsByStatus[run.status] = (runsByStatus[run.status] ?? 0) + 1;
       }
+      // The plan is what carries the objective; the task board only carries the
+      // work that was actually created from it. Recommending run_complete off
+      // the board alone is issue #272 -- a job whose mandatory review,
+      // verification and synthesis stages were never turned into tasks reads as
+      // finished. Say what is still outstanding instead of asserting done.
+      const planProgress = await readJobPlanProgress(job);
+      const planOutstanding = planProgress.outstanding.length;
+
       const runsAwaitingCompletion = orderedRuns
         .filter((run) => run.status === "active" && run.taskProgressStatus === "done")
         .map((run) => ({
           runId: run.id,
-          action: "run_complete",
-          reason: "All tasks are done, but the stored coordinator run is still active.",
+          action: planOutstanding > 0 ? "check_plan_then_run_complete" : "run_complete",
+          reason:
+            planOutstanding > 0
+              ? `Every task on this run is terminal, but ${planProgress.location?.relPath ?? "plan.md"} ` +
+                `still has ${planOutstanding} unchecked item(s). Create the outstanding work, or tick / ` +
+                "strike the items that are done or not needed, before completing the run."
+              : "All tasks are done, but the stored coordinator run is still active.",
+          ...(planOutstanding > 0
+            ? {
+                planPath: planProgress.location?.relPath ?? null,
+                outstanding: planProgress.outstanding.slice(0, MAX_LISTED_PLAN_ITEMS),
+                outstandingCount: planOutstanding,
+              }
+            : {}),
         }));
 
       // Enrich team members with capability data from the registry

@@ -1,11 +1,11 @@
 import * as fs from "fs/promises";
-import * as nodePath from "path";
 import { TaskClaimInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, upsertJobTeamMember, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
 import { getAgentProfile } from "../agent-registry.js";
 import { validateJobAgentMembership } from "../job-project-scope.js";
 import { getTaggedLogger } from "../log.js";
 import { governorCheck } from "../resource-governor.js";
+import { resolveJobPlanLocation } from "../job-plan-progress.js";
 import type { Job } from "../types.js";
 import { resumeWorkerSessionForActiveClaim } from "../worker-ledger.js";
 
@@ -28,19 +28,17 @@ async function buildPlanContext(job: Job): Promise<
   | { exists: true; path: string; link: string; instruction: string }
   | { exists: false; note: string }
 > {
-  const ws = job.workspaces?.[0];
-  if (!ws || ws.provider !== "local" || !ws.uri) {
+  // One resolver for where the plan lives, shared with the completion-path
+  // gate (#272), so a claim and a run_complete can never read different files.
+  const location = resolveJobPlanLocation(job);
+  if (!location) {
     return { exists: false, note: "Job has no local workspace; proceed from the task description." };
   }
-  const basePath = ws.path ?? "";
-  const planAbsPath = basePath
-    ? nodePath.join(ws.uri, basePath, "plan.md")
-    : nodePath.join(ws.uri, "plan.md");
+  const { absPath: planAbsPath, relPath: linkPath, basePath, workspaceId } = location;
   try {
     await fs.stat(planAbsPath);
-    const linkPath = basePath ? `${basePath}/plan.md` : "plan.md";
-    const link = ws.workspaceId
-      ? `workspace://${ws.workspaceId}/${linkPath}`
+    const link = workspaceId
+      ? `workspace://${workspaceId}/${linkPath}`
       : planAbsPath;
     return {
       exists: true,
@@ -48,7 +46,7 @@ async function buildPlanContext(job: Job): Promise<
       link,
       instruction:
         `BEFORE working on this task you MUST read the plan in full via ` +
-        `workspace_read_file(workspaceId: "${ws.workspaceId ?? ""}", basePath: "${basePath}", path: "plan.md"). ` +
+        `workspace_read_file(workspaceId: "${workspaceId ?? ""}", basePath: "${basePath}", path: "plan.md"). ` +
         `Do not skip this step. Your task is one phase of a larger plan; ` +
         `acting without reading the plan risks duplicating or contradicting other phases.`,
     };
