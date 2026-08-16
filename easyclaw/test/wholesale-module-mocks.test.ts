@@ -35,6 +35,26 @@ import { describe, expect, it } from "vitest";
  *     loadConfig: vi.fn(),
  *   }));
  *
+ * SOME WHOLESALE MOCKS ARE LOAD-BEARING. CHECK BEFORE CONVERTING.
+ *
+ * A wholesale factory is a defect when it is incidental -- the test does not care
+ * about that module, it just needed one function stubbed, and the missing exports
+ * break a sibling. It is DELIBERATE when the test is isolating itself from a graph
+ * it must not evaluate. Spreading the original there re-imports exactly what the
+ * mock exists to keep out, and the failure cascades into the next mock down.
+ *
+ * Worked example, 2026-08-16: the three files mocking
+ * pi-embedded-runner/model.js wholesale look like this defect and are not.
+ * Adding importOriginal pulls the real model.ts, which imports
+ * plugins/provider-runtime.js -- also mocked in the same file -- and the run dies
+ * on `No "prepareProviderDynamicModel" export ... on the mock`. Fixing that one
+ * too would pull the plugin runtime the suite is built to avoid. Reverted.
+ *
+ * So the test is not "does it spread the original", it is "would the real module
+ * be safe to evaluate here". If the answer is no, the wholesale factory is the
+ * right shape and the fix belongs elsewhere -- usually in whatever sibling the
+ * missing export broke.
+ *
  * Then delete its line from ALLOWED_WHOLESALE_MOCKS below.
  */
 
