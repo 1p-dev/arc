@@ -30,7 +30,7 @@ Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks a
 
 ## How a job runs
 
-1. **Create.** The originating agent follows `work-router` and calls `job_create` with a title, an outcome brief and `members: []`. The brief carries relevant context, deliverables, acceptance criteria and genuine constraints, including execution constraints the operator explicitly requested. Within those constraints and any specialist workflow contract, the coordinator owns task breakdown, agent selection, sequencing, tools, synthesis and verification. The tool creates the initial Run, sends the brief and starts its coordinator atomically. The job inherits the current chat's project; use `project_list` and pass `project_id` only to target another.
+1. **Create.** The originating agent follows `work-router` and calls `job_create` with a `title`, the outcome brief in `description`, and `members: []`. The brief carries relevant context, deliverables, acceptance criteria and genuine constraints, including execution constraints the operator explicitly requested. `description` is what the coordinator is handed as its instruction; `shortDescription` is only a list label, and there is no `instruction` parameter. Within those constraints and any specialist workflow contract, the coordinator owns task breakdown, agent selection, sequencing, tools, synthesis and verification. The tool creates the initial Run, sends the brief and starts its coordinator atomically. The job inherits the current chat's project; use `project_list` and pass `project_id` only to target another.
 2. **Plan.** The coordinator breaks the job into runs and tasks using rolling-wave planning — next phase in detail, later phases sketched.
 3. **Approve (optional).** Irreversible or sensitive phases can be gated with `task_approve_plan` / `task_reject_plan` so the operator has the final say.
 4. **Delegate.** The coordinator picks an agent based on their **strengths** text (positive matching only; no anti-patterns), then calls `task_spawn_worker` so claim + spawn are recorded atomically.
@@ -82,7 +82,7 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 
 | Tool | Who uses it | What it does |
 |------|-------------|--------------|
-| `job_create` | Trusted caller | Creates a job and initial Run, then starts its coordinator in the same call. Accepts `project_id` for another project. |
+| `job_create` | Trusted caller | Creates a job and initial Run, then starts its coordinator in the same call. `description` (required) is the coordinator's whole brief; `shortDescription` is a list label only. Refuses with `description_required` if the brief is missing. Accepts `project_id` for another project. |
 | `job_list` / `job_status` | Trusted caller | Lists jobs or returns one job's summary and task states |
 | `job_run` | Trusted caller | Starts a separate batch or resumes an existing run with `resumeRunId` |
 | `job_cancel` | Trusted caller | Pauses a live job and sends cooperative stop messages to known workers. Reversible with `job_resume` -- it destroys no run, task, session or workspace |
