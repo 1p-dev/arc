@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { composeAgentBody } from "./dispatch.js";
-import type { NormalisedInboundEmail } from "./types.js";
+import { composeAgentBody } from "../src/dispatch.js";
+import type { NormalisedInboundEmail } from "../src/types.js";
 
 function makeEmail(overrides: Partial<NormalisedInboundEmail> = {}): NormalisedInboundEmail {
   return {

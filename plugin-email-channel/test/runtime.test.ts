@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { setEmailRuntime, getEmailRuntime, hasEmailRuntime } from "./runtime.js";
+import { setEmailRuntime, getEmailRuntime, hasEmailRuntime } from "../src/runtime.js";
 import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 
 const fakeRuntime = { fake: true } as unknown as PluginRuntime;
@@ -28,8 +28,8 @@ describe("runtime container on globalThis", () => {
 
     // Simulate the second plugin evaluation by re-importing the module
     // with a cache-bust query. The container must still report the value.
-    const modUrl = new URL("./runtime.js", import.meta.url).href + `?reimport=${Date.now()}`;
-    const reimport = (await import(modUrl)) as typeof import("./runtime.js");
+    const modUrl = new URL("../src/runtime.js", import.meta.url).href + `?reimport=${Date.now()}`;
+    const reimport = (await import(modUrl)) as typeof import("../src/runtime.js");
     expect(reimport.hasEmailRuntime()).toBe(true);
     expect(reimport.getEmailRuntime()).toBe(fakeRuntime);
   });

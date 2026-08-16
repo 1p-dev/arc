@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { EmailFilterConfigSchema } from "./config-schema.js";
+import { EmailFilterConfigSchema } from "../src/config-schema.js";
 
 describe("EmailFilterConfigSchema", () => {
   it("defaults requireDmarc to 'off' so every inbound reaches flows", () => {
