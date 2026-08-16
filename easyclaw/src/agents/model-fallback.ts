@@ -35,6 +35,7 @@ import {
   shouldPreserveTransientCooldownProbeSlot,
   shouldUseTransientCooldownProbeSlot,
 } from "./failover-policy.js";
+import type { ModelInputType } from "./model-catalog.js";
 import {
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
@@ -57,6 +58,7 @@ import { providerDisplayName } from "./providers/provider-issue.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
+  getPrimedInputModalities,
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
@@ -470,6 +472,50 @@ function candidatePreservesToolSupport(params: {
     return true;
   }
   return !capabilitiesDeclareNoToolUse(params.candidateCapabilities);
+}
+
+/**
+ * Does this model's declared input list rule image input OUT?
+ *
+ * Only a NON-EMPTY list that omits "image" is an answer. An absent or empty
+ * list is the discovered/operator-defined case, where the catalogue simply does
+ * not know, and unknown must stay lenient -- the same stance unknown context
+ * windows and ungraded tool support already take.
+ */
+function declaresNoImageInput(inputs: ModelInputType[] | undefined): boolean {
+  return Array.isArray(inputs) && inputs.length > 0 && !inputs.includes("image");
+}
+
+/**
+ * Can this candidate accept the image this turn carries?
+ *
+ * An image travels with the PERSISTED user turn, so a fallback continuation
+ * resends it from history (`continueFailedTurn`) even though the runner stops
+ * attaching prompt images to a text-only model. The provider then rejects the
+ * whole request, which is agency-agent#242: a long multimodal conversation
+ * fails during fallback instead of routing to a model that can serve it.
+ *
+ * `input` is the same catalogue fact dispatch reads (`modelSupportsImages`), so
+ * the chain's decision and the request the runner sends cannot disagree.
+ *
+ * Scoped exactly like the tool-support gate: only a genuine LOSS is refused, so
+ * a turn with no image, a directly requested primary, and a chain whose primary
+ * is itself text-only all pass through untouched.
+ */
+function candidateAcceptsImageInput(params: {
+  requiresImageInput: boolean;
+  isRequestedPrimary: boolean;
+  primaryDeclaresNoImageInput: boolean;
+  candidateInputs: ModelInputType[] | undefined;
+}): boolean {
+  if (
+    !params.requiresImageInput ||
+    params.isRequestedPrimary ||
+    params.primaryDeclaresNoImageInput
+  ) {
+    return true;
+  }
+  return !declaresNoImageInput(params.candidateInputs);
 }
 
 function candidateFitsFallbackAdmission(params: {
@@ -924,6 +970,14 @@ export async function runWithModelFallback<T>(params: {
    * Callers that deliberately run tool-free pass false.
    */
   requiresTools?: boolean;
+  /**
+   * Does this run carry image input? Defaults false, an ordinary text turn.
+   * When set, a fallback candidate whose catalogue `input` list has no "image"
+   * is skipped rather than handed a request the provider rejects
+   * (agency-agent#242). The image reaches it either way: it travels with the
+   * persisted user turn a continuation resends.
+   */
+  requiresImageInput?: boolean;
   /** Compact immediately before dispatching a deferred undersized candidate. */
   beforeUndersizedCandidate?: (
     candidate: BeforeUndersizedCandidateParams,
@@ -997,6 +1051,14 @@ export async function runWithModelFallback<T>(params: {
         getPrimedCapabilities(primaryCandidate.provider, primaryCandidate.model),
       )
     : false;
+  // Same shape for image input: a chain whose primary already cannot take the
+  // image has nothing to preserve, so it must keep working exactly as before.
+  const requiresImageInput = params.requiresImageInput === true;
+  const primaryDeclaresNoImageInput = primaryCandidate
+    ? declaresNoImageInput(
+        getPrimedInputModalities(primaryCandidate.provider, primaryCandidate.model),
+      )
+    : false;
 
   while (
     sourceCandidateIndex < candidates.length ||
@@ -1035,6 +1097,42 @@ export async function runWithModelFallback<T>(params: {
         `${candidate.provider}/${candidate.model} cannot use tools, and ` +
         `${params.provider}/${params.model} could. Continuing here would leave ` +
         `this chat without any of its tools.`;
+      attempts.push({
+        provider: candidate.provider,
+        model: candidate.model,
+        error,
+        reason: "unknown",
+      });
+      logModelFallbackDecision({
+        decision: "skip_candidate",
+        runId: params.runId,
+        requestedProvider: params.provider,
+        requestedModel: params.model,
+        candidate,
+        attempt: i + 1,
+        total: candidates.length,
+        reason: "unknown",
+        error,
+        nextCandidate: candidates[i + 1],
+        isPrimary,
+        requestedModelMatched: requestedModel,
+        fallbackConfigured: hasFallbackCandidates,
+      });
+      continue;
+    }
+
+    if (
+      !candidateAcceptsImageInput({
+        requiresImageInput,
+        isRequestedPrimary,
+        primaryDeclaresNoImageInput,
+        candidateInputs: getPrimedInputModalities(candidate.provider, candidate.model),
+      })
+    ) {
+      const error =
+        `${candidate.provider}/${candidate.model} cannot accept image input, and ` +
+        `this turn carries an image. Continuing here would send it a request ` +
+        `its provider rejects.`;
       attempts.push({
         provider: candidate.provider,
         model: candidate.model,

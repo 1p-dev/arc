@@ -32,6 +32,7 @@ import {
   sanitizeUserFacingText,
 } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
+import { turnCarriesImageInput } from "../../agents/pi-embedded-runner/run/images.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import {
   deleteSessionStoreEntries,
@@ -327,6 +328,12 @@ async function runAgentTurnWithFallbackUnchecked(
         ...resolveModelFallbackOptions(params.followupRun.run),
         runId,
         includeFallbackTransition: true,
+        // The image travels with the persisted user turn, so a continuation
+        // resends it to whichever candidate answers (agency-agent#242).
+        requiresImageInput: turnCarriesImageInput({
+          prompt: params.commandBody,
+          images: params.opts?.images,
+        }),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
         activeCandidate: resolveSessionActiveModelCandidate(activeSessionEntryAtStart),

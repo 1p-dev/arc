@@ -70,7 +70,7 @@ export function buildTestHarnessProviderConfig(
     api: model.api,
     baseUrl: testHarnessBaseUrl(model.api, port),
     reasoning: false,
-    input: ["text"] as Array<"text">,
+    input: (model.input ?? ["text"]) as Array<"text" | "image">,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: model.contextWindow,
     maxTokens: model.maxTokens, // secret-scan-ok: model output-token limit

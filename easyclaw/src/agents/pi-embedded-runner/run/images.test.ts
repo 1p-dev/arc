@@ -9,6 +9,7 @@ import {
   detectImageReferences,
   loadImageFromRef,
   modelSupportsImages,
+  turnCarriesImageInput,
 } from "./images.js";
 
 function expectNoPromptImages(result: { detectedRefs: unknown[]; images: unknown[] }) {
@@ -227,6 +228,48 @@ describe("modelSupportsImages", () => {
   it("returns false when model input is empty", () => {
     const model = { input: [] };
     expect(modelSupportsImages(model)).toBe(false);
+  });
+});
+
+/**
+ * agency-agent#242 hinges on this answer. The fallback chain refuses a
+ * text-only candidate only when the turn actually carries an image, and a
+ * webchat upload carries it as a workspace REFERENCE in the message text --
+ * never as inline bytes. Reading only `images` answers "no" for the ordinary
+ * upload and leaves the reported case ungated.
+ */
+describe("turnCarriesImageInput", () => {
+  it("sees an inline attachment", () => {
+    expect(turnCarriesImageInput({ prompt: "what is this?", images: [{ type: "image" }] })).toBe(
+      true,
+    );
+  });
+
+  it("sees a webchat workspace reference carried in the message text", () => {
+    expect(
+      turnCarriesImageInput({
+        prompt: "[Image: source: /data/state/workspaces/main/uploads/screenshot.png] what is this?",
+      }),
+    ).toBe(true);
+  });
+
+  it("sees a media-attached path", () => {
+    expect(
+      turnCarriesImageInput({
+        prompt: "[media attached: /tmp/photo.jpg (image/jpeg)] describe it",
+      }),
+    ).toBe(true);
+  });
+
+  it("says no for an ordinary text turn", () => {
+    expect(turnCarriesImageInput({ prompt: "summarise the last release notes" })).toBe(false);
+    expect(turnCarriesImageInput({ prompt: "check report.pdf and notes.md", images: [] })).toBe(
+      false,
+    );
+  });
+
+  it("says no for a remote URL, which native image injection never loads", () => {
+    expect(turnCarriesImageInput({ prompt: "look at https://example.com/photo.png" })).toBe(false);
   });
 });
 

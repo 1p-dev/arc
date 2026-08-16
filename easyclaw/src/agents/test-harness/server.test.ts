@@ -82,9 +82,9 @@ describe("test harness command shorthand", () => {
 });
 
 describe("test harness catalogue and request context", () => {
-  it("registers four sized models and one tool-less model for each shipped wire API", () => {
+  it("registers four sized models, one tool-less and one vision model per wire API", () => {
     const config = buildTestHarnessProviderConfig(23456);
-    expect(config.models).toHaveLength(15);
+    expect(config.models).toHaveLength(18);
     expect(new Set(config.models?.map((model) => model.api))).toEqual(
       new Set(["openai-completions", "openai-responses", "anthropic-messages"]),
     );
@@ -112,6 +112,26 @@ describe("test harness catalogue and request context", () => {
     expect(config.models?.find((model) => model.id === "anthropic-128k-notools")?.baseUrl).toBe(
       "http://127.0.0.1:23456",
     );
+  });
+
+  it("registers a vision variant per wire API for the multimodal fallback path", () => {
+    const config = buildTestHarnessProviderConfig(23456);
+    const vision = config.models?.filter((model) => model.id.endsWith("-vision")) ?? [];
+    expect(vision.map((model) => model.id)).toEqual([
+      "chat-128k-vision",
+      "responses-128k-vision",
+      "anthropic-128k-vision",
+    ]);
+    for (const model of vision) {
+      expect(model.input).toEqual(["text", "image"]);
+    }
+    // Every other row stays text-only, which is what gives a chain led by a
+    // vision model an image surface to lose (agency-agent#242).
+    for (const model of config.models ?? []) {
+      if (!model.id.endsWith("-vision")) {
+        expect(model.input).toEqual(["text"]);
+      }
+    }
   });
 
   it("attaches the real session and run outside the prompt only for the harness provider", () => {

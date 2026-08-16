@@ -16,6 +16,8 @@ export interface TestHarnessModel {
   api: TestHarnessApi;
   contextWindow: number;
   maxTokens: number;
+  /** Declared input modalities; every model is text-only unless it says otherwise. */
+  input?: Array<"text" | "image">;
   compat?: { supportsToolSearch?: boolean; supportsTools?: boolean };
 }
 
@@ -34,6 +36,15 @@ const API_LABELS: Record<TestHarnessApi, string> = {
  * the widest window; the context size is irrelevant to what it exercises.
  */
 const TOOL_LESS_WINDOW = 128_000;
+
+/**
+ * The one model that declares image input. Every other harness row is text-only,
+ * which makes this the primary half of a multimodal fallback chain: put it ahead
+ * of any sized model and the chain has an image surface to lose, which is the
+ * fixture for agency-agent#242. Same window as the tool-less row, and for the
+ * same reason -- the context size is irrelevant to what it exercises.
+ */
+const VISION_WINDOW = 128_000;
 
 export const TEST_HARNESS_MODELS: readonly TestHarnessModel[] = TEST_HARNESS_APIS.flatMap((api) => {
   const transport = API_LABELS[api];
@@ -58,6 +69,14 @@ export const TEST_HARNESS_MODELS: readonly TestHarnessModel[] = TEST_HARNESS_API
       contextWindow: TOOL_LESS_WINDOW,
       maxTokens: 8_192, // secret-scan-ok: model output limit
       compat: { supportsTools: false },
+    },
+    {
+      id: `${transport}-${Math.floor(VISION_WINDOW / 1000)}k-vision`,
+      name: `Test Harness ${transport} ${Math.floor(VISION_WINDOW / 1000)}k (vision)`,
+      api,
+      contextWindow: VISION_WINDOW,
+      maxTokens: 8_192, // secret-scan-ok: model output limit
+      input: ["text", "image"],
     },
   ];
 });

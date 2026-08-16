@@ -189,6 +189,38 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
 }
 
 /**
+ * Does this turn put an image in front of the model?
+ *
+ * The two transports have to be asked together. Inline base64 attachments (API
+ * clients, some channels) arrive as `images`; a webchat upload arrives as a
+ * WORKSPACE REFERENCE, whose bytes never cross the RPC, so it reaches the model
+ * only as a path in the message text that `detectAndLoadPromptImages` then
+ * resolves. Asking about `images` alone answers "no" for the ordinary webchat
+ * upload, which is the exact case agency-agent#242 was reported against.
+ *
+ * Used by the fallback chain to refuse a text-only candidate before dispatch,
+ * so it deliberately mirrors what the attempt itself would load rather than
+ * re-deriving a second, quietly different notion of "has an image".
+ *
+ * Deliberately answered from the reference, not from whether the bytes turn out
+ * to be readable: resolving that here would mean filesystem work inside
+ * candidate admission, racing the attempt that is about to do it anyway. So a
+ * prompt naming an image path that does not exist reads as multimodal and can
+ * cost a text-only candidate its turn. The detector needs a real path SHAPE
+ * (`/`, `./`, `~/`, `file://`, or an attachment marker), so merely mentioning a
+ * file name does not trip it.
+ */
+export function turnCarriesImageInput(params: {
+  prompt: string;
+  images?: readonly unknown[];
+}): boolean {
+  if ((params.images?.length ?? 0) > 0) {
+    return true;
+  }
+  return detectImageReferences(params.prompt).length > 0;
+}
+
+/**
  * Loads an image from a file path and returns it as ImageContent.
  *
  * @param ref The detected image reference

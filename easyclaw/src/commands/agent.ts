@@ -84,6 +84,7 @@ import {
 } from "../agents/model-selection.js";
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
+import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.js";
 import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
@@ -1944,6 +1945,10 @@ async function agentCommandInternalAdmitted(
           inputDataKind: opts.inputSystemEntry?.data?.kind,
           admission: opts.engramAdmission,
         }),
+        // The image is already on the persisted user turn, so every candidate
+        // of this run is offered it -- a continuation resends it from history.
+        // Asked once up front, not per attempt, for that reason.
+        requiresImageInput: turnCarriesImageInput({ prompt: body, images: opts.images }),
         // Skip fallback candidates whose window can't hold this thread (same
         // guard as the manual /model switch). inputTokens is the thread's
         // accumulated usage; undefined on a fresh session leaves behaviour

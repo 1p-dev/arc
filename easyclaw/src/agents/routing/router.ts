@@ -8,6 +8,7 @@ import type {
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
+import type { ModelInputType } from "../model-catalog.js";
 import {
   buildModelAliasIndex,
   type ModelAliasIndex,
@@ -163,6 +164,14 @@ type PrimedCatalog = {
   /** Provider-qualified context windows for synchronous dispatch admission. */
   contextWindows: Map<string, number>;
   /**
+   * Declared input modalities per model -- the same `input` array dispatch
+   * reads, so an admission decision taken from here cannot disagree with what
+   * the runner then sends. Optional, and a missing key means the same thing as
+   * an absent map: UNKNOWN. Every reader must fail lenient on unknown, exactly
+   * as unknown context windows do.
+   */
+  inputs?: Map<string, ModelInputType[]>;
+  /**
    * Implicit-default flagship per provider: the first NON-SPECIALISED
    * catalogue entry (skipping coding specialists and limited-reasoning
    * rows), falling back to the literal first entry. Used for providers that
@@ -207,6 +216,7 @@ export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
     const known = new Set<string>();
     const capabilities = new Map<string, Record<string, ModelCapabilityGrade>>();
     const contextWindows = new Map<string, number>();
+    const inputs = new Map<string, ModelInputType[]>();
     const firstModelByProvider = new Map<string, string>();
     // Flagship pick per provider, best tier wins: recommended (0) beats
     // generalist (1) beats specialist (2); ties keep the earlier entry.
@@ -220,6 +230,9 @@ export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
       known.add(key);
       if (entry.capabilities) {
         capabilities.set(key, entry.capabilities);
+      }
+      if (Array.isArray(entry.input) && entry.input.length > 0) {
+        inputs.set(key, entry.input);
       }
       const contextWindow = entry.contextWindow;
       if (
@@ -237,7 +250,14 @@ export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
     }
     const signature = Array.from(known).sort().join(",");
     const changed = primedCatalog?.signature !== signature;
-    primedCatalog = { known, capabilities, contextWindows, firstModelByProvider, signature };
+    primedCatalog = {
+      known,
+      capabilities,
+      contextWindows,
+      inputs,
+      firstModelByProvider,
+      signature,
+    };
     if (changed) {
       const purged = purgeStaleUnavailable(signature);
       if (purged > 0) {
@@ -274,6 +294,17 @@ export function getPrimedCapabilities(
 /** Context window for a model as primed from the catalogue (undefined = unknown). */
 export function getPrimedContextWindow(provider: string, model: string): number | undefined {
   return primedCatalog?.contextWindows.get(modelKey(provider, model));
+}
+
+/**
+ * Declared input modalities for a model as primed from the catalogue
+ * (undefined = unknown, which every caller must treat leniently).
+ */
+export function getPrimedInputModalities(
+  provider: string,
+  model: string,
+): ModelInputType[] | undefined {
+  return primedCatalog?.inputs?.get(modelKey(provider, model));
 }
 
 /**
