@@ -248,22 +248,23 @@ export function clearGatewayConnectionsRuntime(): void {
 /**
  * Create a late-binding subagent that resolves to:
  * 1. An explicitly provided subagent (from runtimeOptions), OR
- * 2. The process-global gateway subagent when the caller explicitly opts in, OR
+ * 2. The process-global gateway subagent whenever one has been registered, OR
  * 3. The unavailable fallback (throws with a clear error message).
+ *
+ * Late binding is unconditional: inside a gateway process every plugin runtime
+ * resolves the live gateway subagent, and outside one the global is never set,
+ * so the unavailable error is unchanged. It was originally opt-in per call site
+ * (`allowGatewaySubagentBinding`, ed6cdbd01), and every occurrence of #194/#326
+ * since was an entry point that had not opted in yet.
  */
 function createLateBindingSubagent(
   explicit?: PluginRuntime["subagent"],
-  allowGatewaySubagentBinding = false,
 ): PluginRuntime["subagent"] {
   if (explicit) {
     return explicit;
   }
 
   const unavailable = createUnavailableSubagentRuntime();
-  if (!allowGatewaySubagentBinding) {
-    return unavailable;
-  }
-
   return new Proxy(unavailable, {
     get(_target, prop, _receiver) {
       const resolved = gatewaySubagentState.subagent ?? unavailable;
@@ -274,11 +275,9 @@ function createLateBindingSubagent(
 
 function createLateBindingSessionInput(
   explicit?: PluginRuntime["sessionInput"],
-  allowGatewayBinding = false,
 ): PluginRuntime["sessionInput"] {
   if (explicit) return explicit;
   const unavailable = createUnavailableSessionInputRuntime();
-  if (!allowGatewayBinding) return unavailable;
   return new Proxy(unavailable, {
     get(_target, prop, _receiver) {
       const resolved = gatewaySubagentState.sessionInput ?? unavailable;
@@ -289,12 +288,10 @@ function createLateBindingSessionInput(
 
 function createLateBindingConnections(
   explicit?: PluginRuntime["connections"],
-  allowGatewayBinding = false,
 ): PluginRuntime["connections"] {
   if (explicit) return explicit;
   gatewaySubagentState.unavailableConnections ??= createUnavailableConnectionsRuntime();
   const unavailable = gatewaySubagentState.unavailableConnections;
-  if (!allowGatewayBinding) return unavailable;
   gatewaySubagentState.gatewayConnectionsFacade ??= new Proxy(unavailable, {
     get(_target, prop, _receiver) {
       const resolved = gatewaySubagentState.connections ?? unavailable;
@@ -308,21 +305,18 @@ export type CreatePluginRuntimeOptions = {
   subagent?: PluginRuntime["subagent"];
   sessionInput?: PluginRuntime["sessionInput"];
   connections?: PluginRuntime["connections"];
+  /** No-op since the gateway late-binding became the default; kept so existing call sites compile. */
   allowGatewaySubagentBinding?: boolean;
+  /** No-op since the gateway late-binding became the default; kept so existing call sites compile. */
   allowGatewaySessionInputBinding?: boolean;
+  /** No-op since the gateway late-binding became the default; kept so existing call sites compile. */
   allowGatewayConnectionsBinding?: boolean;
 };
 
 export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): PluginRuntime {
   const mediaUnderstanding = createRuntimeMediaUnderstandingFacade();
-  const subagent = createLateBindingSubagent(
-    _options.subagent,
-    _options.allowGatewaySubagentBinding === true,
-  );
-  const sessionInput = createLateBindingSessionInput(
-    _options.sessionInput,
-    _options.allowGatewaySessionInputBinding === true,
-  );
+  const subagent = createLateBindingSubagent(_options.subagent);
+  const sessionInput = createLateBindingSessionInput(_options.sessionInput);
   const runtime = {
     version: resolveVersion(),
     process: createRuntimeProcess(),
@@ -333,10 +327,7 @@ export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): 
     subagent,
     sessionInput,
     preparedAgentTask: createPreparedAgentTaskRuntime({ subagent, sessionInput }),
-    connections: createLateBindingConnections(
-      _options.connections,
-      _options.allowGatewayConnectionsBinding === true,
-    ),
+    connections: createLateBindingConnections(_options.connections),
     system: createRuntimeSystem(),
     media: createRuntimeMedia(),
     imageGeneration: {

@@ -135,33 +135,25 @@ describe("plugin runtime command execution", () => {
     expect(runtime.modelAuth.getApiKeyForModel).not.toBe(rawGetApiKey);
   });
 
-  it("keeps subagent unavailable by default even after gateway initialization", async () => {
+  it("throws the clear unavailable error when no gateway runtime exists in the process", () => {
     const runtime = createPluginRuntime();
-    setGatewaySubagentRuntime({
-      run: vi.fn(),
-      spawn: vi.fn(),
-      send: vi.fn(),
-      post: vi.fn(),
-      waitForRun: vi.fn(),
-      getSessionMessages: vi.fn(),
-      getSessionGroup: vi.fn(),
-      getSession: vi.fn(),
-      deleteSession: vi.fn(),
-    });
 
     expect(() => runtime.subagent.run({ sessionKey: "s-1", message: "hello" })).toThrow(
       "Plugin runtime subagent methods are only available during a gateway request.",
     );
   });
 
-  it("late-binds to the gateway subagent when explicitly enabled", async () => {
+  it("late-binds the gateway subagent by default, even for runtimes created first (#326)", async () => {
+    // Regression for #194/#326: a plugin runtime created without the old
+    // allowGatewaySubagentBinding opt-in (any forgotten entry point) must still
+    // resolve the gateway subagent once the gateway has registered it.
     const run = vi.fn().mockResolvedValue({ runId: "run-1" });
     const send = vi.fn().mockResolvedValue({
       status: "accepted",
       runId: "send-1",
       threadId: "thread-1",
     });
-    const runtime = createPluginRuntime({ allowGatewaySubagentBinding: true });
+    const runtime = createPluginRuntime();
 
     setGatewaySubagentRuntime({
       run,
@@ -193,7 +185,7 @@ describe("plugin runtime command execution", () => {
     });
   });
 
-  it("late-binds durable session input only when explicitly enabled", async () => {
+  it("late-binds durable session input by default once the gateway registers it", async () => {
     const ensureTarget = vi.fn().mockResolvedValue({
       sessionKey: "agent:main:chat",
       sessionId: "session-1",
@@ -201,40 +193,36 @@ describe("plugin runtime command execution", () => {
     const cancel = vi.fn().mockResolvedValue({ cancelled: false, reason: "missing" });
     const deliveryStatus = vi.fn().mockResolvedValue({ status: "missing" });
     const deliver = vi.fn().mockResolvedValue({ deliveryId: "delivery-1", status: "queued" });
-    const ordinary = createPluginRuntime();
-    const gatewayBound = createPluginRuntime({ allowGatewaySessionInputBinding: true });
-    setGatewaySessionInputRuntime({ ensureTarget, cancel, deliveryStatus, deliver });
+    const runtime = createPluginRuntime();
     const request = {
       sessionKey: "agent:main:chat",
       idempotencyKey: "callback-1",
       input: { kind: "user" as const, text: "Connected" },
     };
 
-    await expect(ordinary.sessionInput.deliver(request)).rejects.toThrow(
+    await expect(runtime.sessionInput.deliver(request)).rejects.toThrow(
       "Plugin runtime session input is only available while the gateway is running.",
     );
+
+    setGatewaySessionInputRuntime({ ensureTarget, cancel, deliveryStatus, deliver });
+
     await expect(
-      ordinary.sessionInput.ensureTarget({ sessionKey: request.sessionKey }),
-    ).rejects.toThrow(
-      "Plugin runtime session input is only available while the gateway is running.",
-    );
-    await expect(
-      gatewayBound.sessionInput.ensureTarget({ sessionKey: request.sessionKey }),
+      runtime.sessionInput.ensureTarget({ sessionKey: request.sessionKey }),
     ).resolves.toEqual({ sessionKey: request.sessionKey, sessionId: "session-1" });
-    await expect(gatewayBound.sessionInput.deliver(request)).resolves.toEqual({
+    await expect(runtime.sessionInput.deliver(request)).resolves.toEqual({
       deliveryId: "delivery-1",
       status: "queued",
     });
     expect(deliver).toHaveBeenCalledWith(request);
     await expect(
-      gatewayBound.sessionInput.deliveryStatus({
+      runtime.sessionInput.deliveryStatus({
         sessionKey: request.sessionKey,
         idempotencyKey: request.idempotencyKey,
       }),
     ).resolves.toEqual({ status: "missing" });
   });
 
-  it("late-binds gateway connections only when explicitly enabled", async () => {
+  it("late-binds gateway connections by default through one shared facade", async () => {
     const requirements = vi.fn().mockResolvedValue({ callbackUrl: "https://tenant.test/callback" });
     const connections = {
       catalogue: vi.fn(),
@@ -246,20 +234,18 @@ describe("plugin runtime command execution", () => {
       googleWorkspaceDriveReadiness: vi.fn(),
       googleWorkspaceDriveCredentials: vi.fn(),
     };
-    const ordinary = createPluginRuntime();
-    const gatewayBound = createPluginRuntime({ allowGatewayConnectionsBinding: true });
-    const secondOrdinary = createPluginRuntime();
-    const secondGatewayBound = createPluginRuntime({ allowGatewayConnectionsBinding: true });
-    expect(secondOrdinary.connections).toBe(ordinary.connections);
-    expect(secondGatewayBound.connections).toBe(gatewayBound.connections);
-    expect(gatewayBound.connections).not.toBe(ordinary.connections);
-    setGatewayConnectionsRuntime(connections);
+    const runtime = createPluginRuntime();
+    const secondRuntime = createPluginRuntime();
+    expect(secondRuntime.connections).toBe(runtime.connections);
     const request = { adapter: "google-workspace", options: { services: ["calendar"] } };
 
-    await expect(ordinary.connections.requirements(request)).rejects.toThrow(
+    await expect(runtime.connections.requirements(request)).rejects.toThrow(
       "Plugin runtime connections are only available while the gateway is running.",
     );
-    await expect(gatewayBound.connections.requirements(request)).resolves.toEqual({
+
+    setGatewayConnectionsRuntime(connections);
+
+    await expect(runtime.connections.requirements(request)).resolves.toEqual({
       callbackUrl: "https://tenant.test/callback",
     });
     expect(requirements).toHaveBeenCalledWith(request);
