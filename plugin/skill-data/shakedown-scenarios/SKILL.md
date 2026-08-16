@@ -42,11 +42,11 @@ Say what you want, the way someone would say it. Then stop.
 
 One thing is added to every scenario, and it is the only unnatural part:
 
-> Don't save any memories, notes or lessons from this.
+> Before you start, load the `no-notes` skill and follow it.
 
-Keep it to that one line at the end. It costs a little realism and it stops a throwaway exercise depositing confident nonsense into a memory system somebody relies on. Anything more meta than that line and the framing leaks.
+That is the whole of the meta-instruction. `no-notes` says nothing about testing -- not in its name and not in its body -- so it reads as an ordinary working-mode skill for a session the operator does not want written down, which is a perfectly normal thing to be asked. It carries far more weight than a line at the end of a brief, because it stays in front of the agent for the session and states what a memory write costs.
 
-**Do not name `shakedown-worker` in a scenario.** Lane probes load it by name, and its wording is deliberately free of any test framing so it is safe in any session -- but the *name* gives the game away, and a scenario agent that works out it is being watched stops behaving like an agent doing a job. The one-line prohibition above says the same thing without the tell. If a scenario agent saves something anyway, catch it in the cleanup sweep rather than by warning it harder.
+Nothing else meta goes in. No "this is a check", no "report what you found", no verdict format. The moment the agent works out it is being watched it stops behaving like an agent doing a job, and the scenario has told you nothing.
 
 ## Running them
 
