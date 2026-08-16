@@ -75,6 +75,9 @@ const installRunEmbeddedMocks = () => {
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 16_000,
         maxTokens: 2048,
+        // Suffix convention for the tool-support fallback cases: this is the
+        // one model property that empties the whole per-turn tool array.
+        ...(modelId.endsWith("-notools") ? { compat: { supportsTools: false } } : {}),
       },
       error: undefined,
       authStorage: {
@@ -236,12 +239,14 @@ async function writeAuthStore(
       profiles: {
         "openai:p1": { type: "api_key", provider: "openai", key: "sk-openai" },
         "groq:p1": { type: "api_key", provider: "groq", key: "sk-groq" },
+        "mistral:p1": { type: "api_key", provider: "mistral", key: "sk-mistral" },
       },
       usageStats:
         usageStats ??
         ({
           "openai:p1": { lastUsed: 1 },
           "groq:p1": { lastUsed: 2 },
+          "mistral:p1": { lastUsed: 3 },
         } as const),
     }),
   );
@@ -258,6 +263,8 @@ async function runEmbeddedFallback(params: {
   sessionKey: string;
   runId: string;
   abortSignal?: AbortSignal;
+  fallbacksOverride?: string[];
+  includeFallbackTransition?: boolean;
 }) {
   const cfg = makeConfig();
   return await runWithModelFallback({
@@ -266,8 +273,11 @@ async function runEmbeddedFallback(params: {
     model: "mock-1",
     runId: params.runId,
     agentDir: params.agentDir,
+    ...(params.fallbacksOverride ? { fallbacksOverride: params.fallbacksOverride } : {}),
+    ...(params.includeFallbackTransition ? { includeFallbackTransition: true } : {}),
     run: (provider, model, options) =>
       runEmbeddedPiAgent({
+        fallbackTransition: options?.fallbackTransition,
         sessionId: `session:${params.runId}`,
         sessionKey: params.sessionKey,
         sessionFile: path.join(params.workspaceDir, `${params.runId}.jsonl`),
@@ -613,6 +623,163 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
         | { provider?: string }
         | undefined;
       expect(firstCall?.provider).toBe("openai");
+    });
+  });
+});
+
+/**
+ * agency-agent#283: after a fallback the main agent stayed online but every
+ * tool answered "Tool <name> not found" -- `context_search`, `tools_load`, file
+ * reading, skill loading, agent creation. A model whose `compat.supportsTools`
+ * is false empties the entire per-turn tool array in the runner, and nothing
+ * between the fallback chain and that point filtered such a model out. These
+ * cases pin the reported sequence: primary at its usage limit, the next
+ * provider rate-limited, and whatever survives must not answer without tools.
+ */
+describe("runWithModelFallback + runEmbeddedPiAgent tool-support policy", () => {
+  const usageLimit = (message: string) => message;
+
+  function mockChain(behaviour: Record<string, "fail" | "ok">) {
+    runEmbeddedAttemptMock.mockImplementation(async (params: unknown) => {
+      const { provider, modelId } = params as { provider: string; modelId: string };
+      const key = `${provider}/${modelId}`;
+      const outcome = behaviour[key];
+      if (!outcome) {
+        throw new Error(`Unexpected candidate ${key}`);
+      }
+      if (outcome === "fail") {
+        return makeAttempt({
+          assistantTexts: [],
+          lastAssistant: buildAssistant({
+            provider,
+            model: modelId,
+            stopReason: "error",
+            errorMessage: usageLimit(
+              '{"type":"error","error":{"type":"rate_limit_error","message":"usage limit reached"}}',
+            ),
+          }),
+        });
+      }
+      return makeAttempt({
+        assistantTexts: [`${key} ok`],
+        lastAssistant: buildAssistant({
+          provider,
+          model: modelId,
+          stopReason: "stop",
+          content: [{ type: "text", text: `${key} ok` }],
+        }),
+      });
+    });
+  }
+
+  const attemptedCandidates = () =>
+    runEmbeddedAttemptMock.mock.calls.map((call) => {
+      const { provider, modelId } = call[0] as { provider: string; modelId: string };
+      return `${provider}/${modelId}`;
+    });
+
+  it("refuses a fallback candidate that cannot carry the tools the run had", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      mockChain({ "openai/mock-1": "fail", "groq/mock-2": "fail" });
+
+      await expect(
+        runEmbeddedFallback({
+          agentDir,
+          workspaceDir,
+          sessionKey: "agent:test:fallback-tool-support",
+          runId: "run:fallback-tool-support",
+          fallbacksOverride: ["groq/mock-2", "mistral/mock-3-notools"],
+          includeFallbackTransition: true,
+        }),
+      ).rejects.toThrow(/All models failed/);
+
+      // The tool-less candidate never ran: answering there is the failure this
+      // guard exists to prevent, not a success.
+      expect(attemptedCandidates()).toEqual(["openai/mock-1", "groq/mock-2"]);
+    });
+  });
+
+  it("records why the tool-less candidate was skipped", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      mockChain({ "openai/mock-1": "fail", "groq/mock-2": "fail" });
+
+      let message = "";
+      try {
+        await runEmbeddedFallback({
+          agentDir,
+          workspaceDir,
+          sessionKey: "agent:test:fallback-tool-support-reason",
+          runId: "run:fallback-tool-support-reason",
+          fallbacksOverride: ["groq/mock-2", "mistral/mock-3-notools"],
+          includeFallbackTransition: true,
+        });
+      } catch (err) {
+        message = err instanceof Error ? err.message : String(err);
+      }
+
+      expect(message).toContain("cannot use tools");
+      expect(message).toContain("mistral/mock-3-notools");
+    });
+  });
+
+  it("still uses a fallback candidate that can carry tools", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      mockChain({ "openai/mock-1": "fail", "groq/mock-2": "fail", "mistral/mock-3": "ok" });
+
+      const result = await runEmbeddedFallback({
+        agentDir,
+        workspaceDir,
+        sessionKey: "agent:test:fallback-tool-support-ok",
+        runId: "run:fallback-tool-support-ok",
+        fallbacksOverride: ["groq/mock-2", "mistral/mock-3"],
+        includeFallbackTransition: true,
+      });
+
+      expect(result.provider).toBe("mistral");
+      expect(result.model).toBe("mock-3");
+      expect(attemptedCandidates()).toEqual(["openai/mock-1", "groq/mock-2", "mistral/mock-3"]);
+    });
+  });
+
+  it("leaves a chain that never had tools alone", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      mockChain({ "openai/mock-1-notools": "fail", "mistral/mock-3-notools": "ok" });
+
+      const result = await runWithModelFallback({
+        cfg: makeConfig(),
+        provider: "openai",
+        model: "mock-1-notools",
+        runId: "run:fallback-tool-less-chain",
+        agentDir,
+        fallbacksOverride: ["mistral/mock-3-notools"],
+        includeFallbackTransition: true,
+        run: (provider, model, options) =>
+          runEmbeddedPiAgent({
+            fallbackTransition: options?.fallbackTransition,
+            sessionId: "session:run:fallback-tool-less-chain",
+            sessionKey: "agent:test:fallback-tool-less-chain",
+            sessionFile: path.join(workspaceDir, "tool-less-chain.jsonl"),
+            workspaceDir,
+            agentDir,
+            config: makeConfig(),
+            prompt: "hello",
+            provider,
+            model,
+            authProfileIdSource: "auto",
+            allowTransientCooldownProbe: options?.allowTransientCooldownProbe,
+            timeoutMs: 5_000,
+            runId: "run:fallback-tool-less-chain",
+            enqueue: async (task) => await task(),
+          }),
+      });
+
+      // Nothing to preserve, so the degraded-but-working chain must not break.
+      expect(result.provider).toBe("mistral");
+      expect(result.model).toBe("mock-3-notools");
     });
   });
 });

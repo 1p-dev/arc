@@ -16,7 +16,7 @@ export interface TestHarnessModel {
   api: TestHarnessApi;
   contextWindow: number;
   maxTokens: number;
-  compat?: { supportsToolSearch?: boolean };
+  compat?: { supportsToolSearch?: boolean; supportsTools?: boolean };
 }
 
 const WINDOWS = [16_000, 32_000, 64_000, 128_000] as const;
@@ -27,10 +27,18 @@ const API_LABELS: Record<TestHarnessApi, string> = {
   "anthropic-messages": "anthropic",
 };
 
-export const TEST_HARNESS_MODELS: readonly TestHarnessModel[] = TEST_HARNESS_APIS.flatMap((api) =>
-  WINDOWS.map((contextWindow) => {
+/**
+ * A model the runner must treat as unable to carry tools. `supportsTools: false`
+ * empties the whole per-turn tool array, so this is the fixture for the
+ * fallback-drops-its-tools path behind agency-agent#283. One per wire path at
+ * the widest window; the context size is irrelevant to what it exercises.
+ */
+const TOOL_LESS_WINDOW = 128_000;
+
+export const TEST_HARNESS_MODELS: readonly TestHarnessModel[] = TEST_HARNESS_APIS.flatMap((api) => {
+  const transport = API_LABELS[api];
+  const sized = WINDOWS.map((contextWindow) => {
     const windowLabel = `${Math.floor(contextWindow / 1000)}k`;
-    const transport = API_LABELS[api];
     return {
       id: `${transport}-${windowLabel}`,
       name: `Test Harness ${transport} ${windowLabel}`,
@@ -39,8 +47,20 @@ export const TEST_HARNESS_MODELS: readonly TestHarnessModel[] = TEST_HARNESS_API
       maxTokens: contextWindow <= 32_000 ? 4_096 : 8_192, // secret-scan-ok: model output limit
       ...(api === "openai-responses" ? { compat: { supportsToolSearch: true } } : {}),
     };
-  }),
-);
+  });
+  const windowLabel = `${Math.floor(TOOL_LESS_WINDOW / 1000)}k`;
+  return [
+    ...sized,
+    {
+      id: `${transport}-${windowLabel}-notools`,
+      name: `Test Harness ${transport} ${windowLabel} (no tools)`,
+      api,
+      contextWindow: TOOL_LESS_WINDOW,
+      maxTokens: 8_192, // secret-scan-ok: model output limit
+      compat: { supportsTools: false },
+    },
+  ];
+});
 
 export function isTestHarnessProviderEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return (env.EASY_TEST_HARNESS_PROVIDER ?? "").trim() === "1";

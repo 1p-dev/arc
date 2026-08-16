@@ -76,6 +76,10 @@ import {
   resolveFailoverStatus,
 } from "../failover-error.js";
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
+import {
+  fallbackDropsToolSupport,
+  fallbackToolSupportErrorMessage,
+} from "../fallback-tool-support.js";
 import { detectMalformedToolCall } from "../malformed-tool-call.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -652,6 +656,34 @@ export async function runEmbeddedPiAgent(
           `Model context window too small (${ctxGuard.tokens} tokens). Minimum is ${CONTEXT_WINDOW_HARD_MIN_TOKENS}.`,
           { reason: "unknown", provider, model: modelId },
         );
+      }
+
+      // Same shape as the context-window guard above: a capability this run
+      // needs is missing, so hand the chain its next candidate before any
+      // session activity. Without it a fallback onto a `supportsTools: false`
+      // model empties the whole per-turn tool array and the chat keeps
+      // answering with every tool reporting "not found" (agency-agent#283).
+      const fallbackTransition = params.fallbackTransition;
+      if (
+        fallbackTransition &&
+        (await fallbackDropsToolSupport({
+          fallbackTransition,
+          disableTools: params.disableTools,
+          candidateModel: effectiveModel,
+          resolvePreviousModel: async () =>
+            (
+              await resolveModelAsync(
+                fallbackTransition.fromProvider,
+                fallbackTransition.fromModel,
+                agentDir,
+                params.config,
+              )
+            ).model,
+        }))
+      ) {
+        const message = fallbackToolSupportErrorMessage(fallbackTransition);
+        log.error(`blocked fallback candidate (no tool support): ${provider}/${modelId}`);
+        throw new FailoverError(message, { reason: "unknown", provider, model: modelId });
       }
 
       const authStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });

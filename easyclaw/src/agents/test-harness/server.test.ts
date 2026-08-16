@@ -82,9 +82,9 @@ describe("test harness command shorthand", () => {
 });
 
 describe("test harness catalogue and request context", () => {
-  it("registers four sized models for each shipped wire API", () => {
+  it("registers four sized models and one tool-less model for each shipped wire API", () => {
     const config = buildTestHarnessProviderConfig(23456);
-    expect(config.models).toHaveLength(12);
+    expect(config.models).toHaveLength(15);
     expect(new Set(config.models?.map((model) => model.api))).toEqual(
       new Set(["openai-completions", "openai-responses", "anthropic-messages"]),
     );
@@ -93,6 +93,23 @@ describe("test harness catalogue and request context", () => {
       compat: { supportsToolSearch: true },
     });
     expect(config.models?.find((model) => model.id === "anthropic-128k")?.baseUrl).toBe(
+      "http://127.0.0.1:23456",
+    );
+  });
+
+  it("registers a tool-less variant per wire API for the fallback tool-support path", () => {
+    const config = buildTestHarnessProviderConfig(23456);
+    const toolLess = config.models?.filter((model) => model.id.endsWith("-notools")) ?? [];
+    expect(toolLess.map((model) => model.id)).toEqual([
+      "chat-128k-notools",
+      "responses-128k-notools",
+      "anthropic-128k-notools",
+    ]);
+    for (const model of toolLess) {
+      // The single property that empties the runner's whole per-turn tool array.
+      expect(model.compat).toMatchObject({ supportsTools: false });
+    }
+    expect(config.models?.find((model) => model.id === "anthropic-128k-notools")?.baseUrl).toBe(
       "http://127.0.0.1:23456",
     );
   });
