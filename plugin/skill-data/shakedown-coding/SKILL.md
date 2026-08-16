@@ -17,7 +17,11 @@ Use the probe brief and verdict contract from `shakedown`. Blast radius: a scrat
 
 ## Eligibility, per harness
 
-Run `oc_acpx_setup` first. Each harness is its own eligibility test with three parts: the CLI installed, the ACP runtime enabled, and the account authenticated. A harness missing any of them reports `skip` **with which part was missing** -- that detail is the useful half of the result.
+Each harness is its own eligibility test with three parts: the CLI installed, the ACP runtime enabled, and the account authenticated. A harness missing any of them reports `skip` **with which part was missing** -- that detail is the useful half of the result.
+
+Establish it in that order, read-only: `exec` -> `which <cli>` for the binary, then `oc_acp_test` for the other two in one go, because an unauthenticated harness surfaces its own error there (A.2).
+
+**`oc_acpx_setup` is not part of this.** Its name reads like a status call, but it enables the acpx runtime and writes the config block, so it mutates the instance. It belongs to setting a harness up, never to testing one. If a harness turns out to be uninstalled or disabled, report the `skip` and leave it that way; enabling it is a change the operator asks for separately.
 
 Then run the group below once per eligible harness: `claude`, `codex`, `gemini`, `opencode`, `kimi`, `pi`.
 

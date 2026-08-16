@@ -50,15 +50,28 @@ Agents, jobs, workspaces, files, memory systems, vault entries, cron jobs, webho
 
 Lane eligibility is a fact about this instance, not an assumption. Run these first; they decide which lanes run and which report `skip`.
 
-| Read | Tool |
-|---|---|
-| Gateway version, uptime, config health | `oc_gateway` |
-| Connected providers and accounts | `providers`, `routing` |
-| Installed and authenticated ACP harnesses | `oc_acpx_setup` |
-| Agent roster and who is dispatchable | `oc_agents_list` |
-| Channels configured | `connections`, `channel_pairing` |
-| Memory systems and Fold state | `memory_system_list`, `fold_status` |
-| Resource envelope and pressure | `oc_resource_status` |
+**You run this yourself, as the driver.** Do not delegate it. Several of these are owner-facing and a probe helper is refused, which would read as a missing capability rather than a policy boundary.
+
+**Most of them are not loaded yet.** Only a small kernel is force-loaded; the rest arrive through `tools_load`. Start with `tools_list` to see what you already have and which toolsets exist on this build, then load what the table needs. A tool that reports "not available" before you have loaded its toolset is your mistake, not a finding.
+
+| Read | Tool | Toolset |
+|---|---|---|
+| Who you are, your model, provider account and context window | `whoami` | -- |
+| Connected providers and accounts | `providers`, `routing`, `models` | `models-providers` |
+| Installed coding-harness CLIs | `exec` -> `which claude codex gemini opencode kimi claw` | -- |
+| Agent roster and who is dispatchable | `oc_agents_list` | `teammates` |
+| Channels configured | `connections` | owner-facing; driver only |
+| Memory systems | `memory_system_list` | -- |
+| Fold state | `fold_status({ scope: "all" })` | -- |
+| Resource envelope and pressure | `oc_resource_status` | -- |
+
+Three arguments the tools insist on and the table cannot show:
+
+- `fold_status` refuses a call with no `scope`. Pass `"all"` unless you are narrowing to one system.
+- `channel_pairing` needs a `channel`, and takes only the external ones (`telegram`, `whatsapp`, `slack`). Read the configured set from `connections` and query pairing per channel, rather than asking it about webchat.
+- **Never call `oc_acpx_setup` during inventory.** Despite the name it enables the runtime and writes config, so it is a mutation, not a read. Inventory only asks which CLIs exist; whether a harness is *authenticated* is settled by the Coding lane's own `oc_acp_test`, which is the bounded read-only diagnostic for exactly that.
+
+**The gateway version has no tool.** Read it from the Settings UI or ask the operator, and record whatever you get. Never reach for the `gateway` tool to find it: that tool restarts the instance and rewrites its config, it carries no version action, and calling it during a shakedown breaks the safety envelope.
 
 **Absent is `skip`, not `fail`.** No Codex connection means the Codex probe is skipped with the reason recorded. This is what makes the suite provider-independent: it tests what is wired up here and says plainly what it could not reach.
 
@@ -69,7 +82,7 @@ Lane eligibility is a fact about this instance, not an assumption. Run these fir
 Recent change is where the breakage is.
 
 - **If the source tree is reachable** (`exec` can see it): `git log --oneline -60`. The commit scope maps straight onto a lane -- `fix(jobs)` is Jobs, `fix(memory)` is Memory, `fix(providers)` is Models. A lane with several recent commits runs first and earns the adversarial pass; a lane untouched for weeks runs its happy path only.
-- **Otherwise** use the version from `oc_gateway`, the release notes the Admin panel offers, and `logs_query` for errors since boot, then run every eligible lane, because you cannot tell what moved.
+- **Otherwise** use the version the operator gives you, the release notes the Admin panel offers, and `logs_query` for errors since boot, then run every eligible lane, because you cannot tell what moved.
 
 Say in the report which of these you used. A run that could not see the changes is a weaker signal and the reader needs to know.
 
@@ -107,29 +120,77 @@ Run 1 first. If the spine is broken, stop and report -- every later verdict woul
 | 13 | **Channels** | the channel is configured | One message to the operator's own handle per configured channel, and back. A disabled channel reports as unavailable to the agent rather than failing silently. | `shakedown-comms` |
 | 14 | **Adversarial** | full sweep only | The break-and-annoy pass: interrupt, contradict, overload, feed bad input, probe permissions. Load `shakedown-adversarial` and follow its blast-radius rules. | `shakedown-adversarial` |
 
+**The table says what each lane must show, not how many probes to send.** Split a lane into as many probes as its column needs -- usually two or three -- and write each brief yourself from that description. One probe per independent thing being proved, so a single red row points at one cause.
+
 **When to go deeper.** Load the deep dive for a lane when it fails, when a probe reports `degraded`, or when Step 2 showed heavy recent change there. Run it on that lane only, then come back. Loading three deep dives at once is the failure mode this structure exists to avoid.
 
 ## Step 5 -- Dispatch, and believe only the evidence
 
-**Four probes in flight, maximum.** Two if `oc_resource_status` reads elevated, zero at high. Re-read it between every wave, not once at the start -- your own probes are the load.
+**One turn dispatches a wave; a later turn collects it.** Nothing a helper produces can reach you inside the turn that sent it, so the run is a loop of short driver turns over a growing directory of files on disk:
+
+```
+turn N   : read shakedown/<tag>/ -> tabulate what has landed -> dispatch the next wave -> stop
+turn N+1 : same again
+```
+
+The whole run is therefore: **casting wave** (prove which agents are real), then **probe waves** lane by lane, then the report. Never dispatch and wait in one turn. Ending the turn is how you wait.
+
+**Four helpers in flight, maximum -- casting briefs included.** Two if `oc_resource_status` reads elevated, zero at high. Re-read it between every wave, not once at the start; your own helpers are the load. Casting looks free because each brief is a single tool call, but seventeen of them is still seventeen agent turns queued on a shared box. Cast only the agents your lane list actually needs.
+
+**Tell each helper which toolsets to load first.** A fresh helper has only a small force-loaded kernel, so `workspace_write_file` and everything else in its brief arrives through `tools_load`. Naming them (`workspace-use`, `workspace-manage`, plus whatever the lane needs) in the brief saves a round trip per probe and stops a helper concluding a tool is missing when it simply had not loaded it.
 
 Pick `agentId` by domain from `oc_agents_list`: a coder for coding and exec, a researcher for memory and search, a sysadmin for health. A probe run by the wrong specialist fails for the wrong reason.
 
+**Never dispatch a probe to a test-harness agent.** A dev instance is usually full of them -- names like `dev-fake-32k`, `dev-fake-tool-64k`, `dev-fake-error` -- backed by a fake or echo provider that returns canned text without calling a single tool. A probe sent to one produces silence, or a plausible reply that proves nothing. For a test suite that is the worst outcome there is: a green row with no work behind it.
+
+They are dangerously easy to pick. They sit at the top of an alphabetical roster, they are marked `dispatchable`, and they describe themselves as "specialist in general tasks", which reads exactly like a real general-purpose worker. **`oc_agents_list` does not return a model or provider**, so nothing you can read tells you which agents are real.
+
+So prove it instead, with a **casting wave** before any probe wave. Send each candidate one throwaway brief:
+
+> Write the single line `<run-tag>` to `shakedown/<run-tag>/liveness/<your-agentId>.txt` in workspace `<id>` using `workspace_write_file`, then reply `alive`.
+
+Then end your turn and read that directory on your next pass. An agent with a file is real and can write verdicts, which is exactly the capability every probe depends on. An echo leaves nothing, because it never makes a tool call.
+
+Check liveness this way rather than by asking an agent to describe itself. `whoami` is not available to worker agents at all, and a reply saying "unavailable" tells you nothing about whether the agent is real.
+
+The casting wave is a wave like any other, which means **its answers arrive after the turn that sent it**. Do not dispatch probes in the same turn as the casting briefs, and do not treat a missing file as a verdict until the wave's grace has passed.
+
+When nothing on the roster passes for a domain, spawn as yourself and say so in the report. A probe run by the wrong specialist is a weaker signal; a probe run by an echo is a false one.
+
+If a deterministic responder is genuinely what a probe needs -- a fixed context size, a forced provider error -- then it is the **subject** of that probe, something the probe points at. It is never the agent running the probe.
+
+Each brief also names the cleanup tools the probe should use (`workspace_delete_file`, `job_delete`, `oc_sessions_delete`, and so on). A probe told only to "clean up" will guess, and guessing is how a probe deletes something it did not create.
+
+### Verdicts land in files, not in replies
+
+**A helper's reply cannot reach you during the turn that dispatched it.** `teammate` returns as soon as the queue durably accepts the brief; the helper runs afterwards and its reply is injected into this chat later, as its own event. A driver that dispatches a wave and then waits for answers inside that same turn will always see an empty transcript, conclude the probes failed, and -- worse -- clean up helpers that had not started yet. That destroys the evidence and reports a fault that never happened.
+
+So every probe **writes its verdict to a file before it replies**:
+
+```
+shakedown/<run-tag>/verdicts/<lane>.<n>.md
+```
+
+in the scratch workspace, via `workspace_write_file`. The reply is a courtesy; the file is the record. This is what makes the run survive an interruption, a gateway restart, or a driver that runs out of turn.
+
+You then collect by **reading that directory**, never by waiting on messages. Dispatch a wave, do your own driver work, and pick the verdicts up on your next pass. A wave is complete when every probe in it has a verdict file.
+
 ### The probe brief
 
-The helper cannot see this chat. Every brief is standalone and carries all six of these:
+The helper cannot see this chat. Every brief is standalone and carries all eight of these:
 
 ```
 SHAKEDOWN PROBE <lane>.<n> -- run tag <tag>
 
 GOAL:      one sentence, what this probe proves.
+LOAD:      the toolsets to tools_load before starting.
 SCOPE:     the exact tools to use, and the project/workspace ids to use them in.
 STEPS:     what to do, in order.
 OBSERVE:   the specific tool response field that decides pass or fail.
 BUDGET:    a wall-clock limit. Stop and report at the limit; do not keep retrying.
-CLEANUP:   what to delete before replying.
-
-Reply with exactly this block and nothing else:
+CLEANUP:   what to delete before writing your verdict.
+REPORT:    write the block below to shakedown/<tag>/verdicts/<lane>.<n>.md with
+           workspace_write_file in workspace <id>, THEN reply with the same block.
 
 VERDICT:  pass | fail | degraded | skip
 LANE:     <lane>.<n>
@@ -138,7 +199,17 @@ DETAIL:   fail/degraded only -- expected vs actual, and the id of anything left 
 CLEANUP:  what you removed, or "none"
 ```
 
-Four rules behind that shape, each of which has cost a run before:
+Give the helper the workspace id explicitly. It cannot infer yours.
+
+### Waiting, and when to give up
+
+A helper on a contended instance can take minutes just to start: the box is shared, and other agents' jobs queue ahead of yours. Time from the **verdict file**, not from your own impatience.
+
+- A probe with no verdict file once its budget plus a five-minute grace has passed is `fail`, reason "no verdict". Record it and move on.
+- **Never delete a helper session before its verdict file exists.** If you are giving up on a probe, leave the session alone and note its `sessionKey` in the report -- its transcript is the only evidence of what went wrong. Cleaning up a silent helper is how you turn "still starting" into "failed", permanently.
+- If a whole wave produces no verdict files, stop and check `oc_resource_status` and `oc_sessions_list` before dispatching another. Something instance-wide is wrong, and firing more probes into it just makes noise.
+
+Four rules behind the verdict shape, each of which has cost a run before:
 
 - **A verdict comes from a tool response field, never from an agent's prose.** "It seemed to work" is not evidence. Name the observable in `OBSERVE` when you write the brief, so the probe cannot decide by vibe.
 - **Absence of an error is not a pass.** A probe that could not tell reports `degraded`. Probes reach for `pass` if you let them.
@@ -148,6 +219,7 @@ Four rules behind that shape, each of which has cost a run before:
 ### Triage
 
 - **Rerun every `fail` exactly once**, in a fresh helper, with the identical brief. Same result twice is a fault. Different results is a flake, which is itself a finding -- report it as `degraded` with both outcomes, never as a pass.
+- **A "no verdict" fail is rerun only on a calm instance.** If `oc_resource_status` is clean and nothing else is queued, rerun it once. If the box is busy, say so and report it as `degraded` with the reason: a probe that never got a slot has told you nothing about the lane.
 - **Never rewrite a verdict.** If you disagree with a probe, rerun it or read its transcript with `oc_sessions_history({ sessionKey })`. Do not overrule it from the chair.
 - **Group by cause, not by lane.** Three lanes failing on "provider returned 429" is one provider fault, not three platform bugs. Check `logs_query` around the failure time before naming a mechanism.
 - **Do not root-cause from the driver's seat.** The report says what broke and what the evidence was. Diagnosis is the next piece of work.
@@ -170,7 +242,7 @@ Then the link to the full report, for the reader who wants it.
 
 ### The full report
 
-Write to `shakedown/<run-tag>/report.md` in the scratch workspace, updating after every wave. A long run gets interrupted; write as you go so a crash still leaves evidence.
+Build it from `shakedown/<run-tag>/verdicts/`, which already holds one file per probe, and write it to `shakedown/<run-tag>/report.md` in the same workspace after every wave. The verdict files are the raw record and stay put; the report is the readable roll-up over them. Because both are on disk, an interrupted run can be resumed or reported by a different agent entirely.
 
 - **Verdict**, the same one you gave in chat, at the top.
 - **Header**: instance, gateway version, run tag, start time, scope from Step 3, and whether Step 2 saw the source tree.
