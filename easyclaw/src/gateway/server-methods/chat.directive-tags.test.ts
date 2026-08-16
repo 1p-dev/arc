@@ -171,7 +171,22 @@ vi.mock("../../media/store.js", async (importOriginal) => {
 
 const { chatHandlers } = await import("./chat.js");
 
-async function waitForAssertion(assertion: () => void, timeoutMs = 250, stepMs = 2) {
+/**
+ * `chat.send` returns before its work is done: the dedupe entry is written at
+ * the END of a detached `.then()` chain, so waiting on the handler's promise
+ * proves nothing. This polls instead.
+ *
+ * The budget is really an iteration count, not wall time. Each step yields one
+ * real event-loop turn (`advanceTimersByTimeAsync` awaits), and every earlier
+ * test that stopped waiting before its own chain settled is still competing for
+ * those turns. At 250ms/2ms that was 125 turns, which held for any subset of
+ * this file but not for the whole of it: "rewrites the persisted user turn"
+ * ran out of turns roughly 28 tests in, then landed during the NEXT test and
+ * failed that one too. The mocked session resolver reads
+ * `mockState.transcriptPath` lazily, so a straggler writes into whichever
+ * fixture is current, which is why the ACP case saw another test's payload.
+ */
+async function waitForAssertion(assertion: () => void, timeoutMs = 2000, stepMs = 2) {
   vi.useFakeTimers();
   try {
     let lastError: unknown;
