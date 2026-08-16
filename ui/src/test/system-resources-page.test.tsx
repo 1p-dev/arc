@@ -101,6 +101,15 @@ function snapshot(): ResourceSnapshot {
           fraction: 0.4,
         },
       ],
+      attribution: [
+        {
+          label: "workspace",
+          path: "/data/state/workspace",
+          bytes: 1_000_000_000,
+          truncated: true,
+        },
+        { label: "tools", path: "/data/state/tools", bytes: 500_000_000, truncated: false },
+      ],
     },
   };
 }
@@ -201,6 +210,23 @@ beforeEach(() => {
 });
 
 describe("SystemResources page", () => {
+  it("labels the storage residual as unmeasured, never as the operating system", () => {
+    // A tenant's data disk holds no OS at all, so the old "System" wording
+    // sent operators looking for something that was not there. The residual
+    // is a leftover, and a truncated category is why it is as big as it is.
+    renderPage();
+
+    const storage = screen.getByRole("img", { name: /App data:/ });
+    expect(storage).toHaveAccessibleName(/Unmeasured/);
+    expect(storage).not.toHaveAccessibleName(/System/);
+    // Legend carries the discovered category and the truncation marker.
+    expect(screen.getByText("Tool caches")).toBeInTheDocument();
+    const truncatedSizes = screen.getAllByText((_, element) =>
+      /^[\d.]+\s[KMGT]?B\+$/.test(element?.textContent ?? ""),
+    );
+    expect(truncatedSizes.length).toBeGreaterThan(0);
+  });
+
   it("focuses section hashes and shows ownership-safe browser, gateway, and command detail", async () => {
     renderPage();
 
