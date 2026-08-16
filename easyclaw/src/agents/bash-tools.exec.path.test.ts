@@ -254,4 +254,33 @@ describe("exec host env validation", () => {
       }),
     ).rejects.toThrow(/sandbox runtime is unavailable/);
   });
+
+  // Issue #386, and the customer's own two error strings from Zendesk 2380,
+  // logged 46 seconds apart as the agent bounced between them. Each refusal was
+  // correct alone; the defect was that neither named the other, so the pair had
+  // no route out and the coordinator retried a condition no retry could clear.
+  it("answers BOTH call shapes with one escalating condition when no host is reachable", async () => {
+    const tool = createExecTool({ host: "sandbox", security: "full", ask: "off" });
+
+    const refusals = await Promise.all(
+      [{ command: "echo ok" }, { command: "echo ok", host: "gateway" as const }].map((args) =>
+        tool
+          .execute("call1", args)
+          .then(() => null)
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : String(error),
+          ),
+      ),
+    );
+
+    for (const message of refusals) {
+      expect(message).toBeTruthy();
+      // Pre-fix, the gateway request answered "exec host not allowed ...
+      // configure tools.exec.host=sandbox", i.e. set the value already refusing
+      // the call, which sent the caller back to the other refusal.
+      expect(message).toContain("no supported execution route");
+      expect(message).toContain("Retrying cannot succeed");
+      expect(message).toContain("nextAction: escalate_to_operator");
+    }
+  });
 });
