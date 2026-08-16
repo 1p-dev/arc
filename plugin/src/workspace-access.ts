@@ -2,6 +2,7 @@ import type { Workspace } from "./types.js";
 import path from "node:path";
 import {
   getGlobalLink,
+  getProject,
   getProjectLink,
   getSessionProjectId,
   listGlobalLinks,
@@ -222,6 +223,38 @@ export async function listAccessibleWorkspaces(
   });
 }
 
+/**
+ * Explain a refusal in terms the caller can act on. A flat
+ * `workspace_not_found_or_inaccessible` cannot distinguish "no such Workspace"
+ * from "it exists, but it is scoped to a Project you are not in", and the
+ * second reads exactly like a broken create or delete. That ambiguity sent two
+ * separate investigations chasing a non-existent create/delete defect before
+ * the real cause showed up on 2026-08-16: a Workspace created in mai's test
+ * Project and then deleted from sessions in another one. The access decision
+ * is unchanged here; only the wording is.
+ */
+function describeInaccessibleWorkspace(
+  workspace: Workspace,
+  context: WorkspaceCallerContext,
+): string {
+  const label = workspace.name || workspace.slug || workspace.id;
+  if (workspace.kind === "agent" && workspace.agentId) {
+    return `workspace_owned_by_another_agent: '${label}' is agent ${workspace.agentId}'s private workspace`;
+  }
+  const callerProjectId = resolveWorkspaceCallerProjectId(context);
+  const callerProject = callerProjectId ? getProject(callerProjectId) : null;
+  const here = callerProject
+    ? `this chat is in project ${callerProject.name}`
+    : "this caller has no project context";
+  const owners = listProjectsForEntity("workspace", workspace.id);
+  if (owners.length === 0) {
+    return `workspace_in_another_project: '${label}' is linked to no project, and ${here}`;
+  }
+  return `workspace_in_another_project: '${label}' belongs to project ${
+    owners.map((project) => project.name).join(", ")
+  }; ${here}`;
+}
+
 export async function requireWorkspaceAccess(
   workspaceIdOrSlug: string,
   context: WorkspaceCallerContext,
@@ -266,7 +299,7 @@ export async function requireWorkspaceAccess(
             : null;
         })();
   const access = resolveWorkspaceCallerAccess({ workspace, context, connection });
-  if (!access.use) throw new Error("workspace_not_found_or_inaccessible");
+  if (!access.use) throw new Error(describeInaccessibleWorkspace(workspace, context));
   if (requirement === "manage" && !access.manage) {
     throw new Error("workspace_manage_access_required");
   }

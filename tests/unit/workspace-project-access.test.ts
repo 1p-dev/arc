@@ -300,7 +300,7 @@ describe("Workspace project access", () => {
         ),
       ).toMatchObject({
         error: "workspace_write_file_failed",
-        message: "workspace_not_found_or_inaccessible",
+        message: expect.stringMatching(/^workspace_(in_another_project|owned_by_another_agent)\b/),
       });
     }
     await expect(
@@ -309,7 +309,7 @@ describe("Workspace project access", () => {
         { agentId: context.agentId, sessionKey: context.sessionKey },
         "manage",
       ),
-    ).rejects.toThrow("workspace_not_found_or_inaccessible");
+    ).rejects.toThrow("workspace_in_another_project");
     for (const deniedContext of [
       { ...context, sandboxed: true },
       {
@@ -329,7 +329,7 @@ describe("Workspace project access", () => {
       },
     ]) {
       await expect(requireWorkspaceAccess(shared.id, deniedContext, "manage")).rejects.toThrow(
-        "workspace_not_found_or_inaccessible",
+        "workspace_in_another_project",
       );
     }
 
@@ -338,7 +338,7 @@ describe("Workspace project access", () => {
       (await listAccessibleWorkspaces(context)).map(({ workspace }) => workspace.id),
     ).not.toContain(shared.id);
     await expect(requireWorkspaceAccess(shared.id, context, "manage")).rejects.toThrow(
-      "workspace_not_found_or_inaccessible",
+      "workspace_in_another_project",
     );
   });
 
@@ -462,7 +462,7 @@ describe("Workspace project access", () => {
       projects: [],
     });
     await expect(requireWorkspaceAccess(unrelated.id, context, "use")).rejects.toThrow(
-      "workspace_not_found_or_inaccessible",
+      "workspace_in_another_project",
     );
   });
 
@@ -482,7 +482,7 @@ describe("Workspace project access", () => {
       expect.arrayContaining([global.id, owned.id]),
     );
     await expect(requireWorkspaceAccess(projectOnly.id, context, "use")).rejects.toThrow(
-      "workspace_not_found_or_inaccessible",
+      "workspace_in_another_project",
     );
     await expect(requireWorkspaceAccess(global.id, context, "use")).resolves.toBeDefined();
     await expect(requireWorkspaceAccess(global.id, context, "manage")).rejects.toThrow(
@@ -533,10 +533,10 @@ describe("Workspace project access", () => {
     expect(listed.map(({ workspace }) => workspace.id)).not.toContain(agentWorkspace.id);
     expect(listed.map(({ workspace }) => workspace.id)).not.toContain(memoryWorkspace.id);
     await expect(requireWorkspaceAccess(agentWorkspace.id, context, "use")).rejects.toThrow(
-      "workspace_not_found_or_inaccessible",
+      "workspace_owned_by_another_agent",
     );
     await expect(requireWorkspaceAccess(memoryWorkspace.id, context, "use")).rejects.toThrow(
-      "workspace_not_found_or_inaccessible",
+      "workspace_in_another_project",
     );
   });
 
@@ -560,7 +560,7 @@ describe("Workspace project access", () => {
     ).resolves.toBeDefined();
     await expect(
       requireWorkspaceAccess(workspace.id, { agentId: "worker-a", projectId: child.id }, "use"),
-    ).rejects.toThrow("workspace_not_found_or_inaccessible");
+    ).rejects.toThrow("workspace_in_another_project");
   });
 
   it("enforces scope at list, get, read, preview, and write tool boundaries", async () => {
@@ -658,7 +658,7 @@ describe("Workspace project access", () => {
       ),
     ).toMatchObject({
       error: "workspace_get_failed",
-      message: "workspace_not_found_or_inaccessible",
+      message: expect.stringContaining("workspace_in_another_project"),
     });
     expect(
       payload(
@@ -747,7 +747,7 @@ describe("Workspace project access", () => {
       ),
     ).toMatchObject({
       error: "workspace_read_file_failed",
-      message: "workspace_not_found_or_inaccessible",
+      message: expect.stringContaining("workspace_in_another_project"),
     });
     expect(
       payload(
@@ -759,7 +759,7 @@ describe("Workspace project access", () => {
       ),
     ).toMatchObject({
       error: "workspace_read_file_failed",
-      message: "workspace_not_found_or_inaccessible",
+      message: expect.stringContaining("workspace_in_another_project"),
     });
   });
 
@@ -980,7 +980,7 @@ describe("Workspace project access", () => {
       ),
     ).toMatchObject({
       error: "workspace_access_failed",
-      message: "workspace_not_found_or_inaccessible",
+      message: expect.stringContaining("workspace_in_another_project"),
     });
     expect(
       await createFlowCompilationNotesTool(directory, context).execute("call", {
@@ -991,7 +991,7 @@ describe("Workspace project access", () => {
     ).toMatchObject({
       status: "error",
       error: "workspace_access_denied",
-      message: "workspace_not_found_or_inaccessible",
+      message: expect.stringContaining("workspace_in_another_project"),
     });
   });
 });
@@ -1106,5 +1106,51 @@ describe("workspace_create Project binding", () => {
     expect(listProjectsForEntity("workspace", created.workspaceId!).map((project: { id: string }) => project.id)).toEqual([
       target.id,
     ]);
+  });
+});
+
+/**
+ * A refusal has to say which of the two things happened. While both cases
+ * reported the same workspace_not_found_or_inaccessible, "it exists but is
+ * scoped to another Project" read exactly like a broken create or delete, and
+ * two separate investigations went looking for a create/delete defect that did
+ * not exist (mai, 2026-08-16).
+ */
+describe("Workspace refusal messages", () => {
+  it("names the owning Project and the caller's Project when scope excludes it", async () => {
+    const theirs = createProject({ name: "Theirs" });
+    const mine = createProject({ name: "Mine" });
+    const workspace = await createWorkspace({ name: "Their Files", projectIds: [theirs.id] });
+    const sessionKey = "agent:main:openai-user:refusal-project";
+    setSessionProjectId(sessionKey, mine.id);
+
+    await expect(
+      requireWorkspaceAccess(workspace.id, { agentId: "main", sandboxed: false, sessionKey }, "use"),
+    ).rejects.toThrow(
+      "workspace_in_another_project: 'Their Files' belongs to project Theirs; this chat is in project Mine",
+    );
+  });
+
+  it("names the owner when the Workspace is another agent's private one", async () => {
+    const project = createProject({ name: "Shared" });
+    const workspace = await createWorkspace({
+      name: "Wanda Files",
+      projectIds: [project.id],
+      agentId: "wanda",
+    });
+    const sessionKey = "agent:main:openai-user:refusal-agent";
+    setSessionProjectId(sessionKey, project.id);
+
+    await expect(
+      requireWorkspaceAccess(workspace.id, { agentId: "main", sandboxed: false, sessionKey }, "use"),
+    ).rejects.toThrow(
+      "workspace_owned_by_another_agent: 'Wanda Files' is agent wanda's private workspace",
+    );
+  });
+
+  it("still reports a Workspace that does not exist as not found", async () => {
+    await expect(
+      requireWorkspaceAccess("11111111-2222-3333-4444-555555555555", { agentId: "main" }, "use"),
+    ).rejects.toThrow("workspace_not_found_or_inaccessible");
   });
 });

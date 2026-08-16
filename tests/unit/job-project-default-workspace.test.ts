@@ -201,7 +201,7 @@ describe("job Project default Workspace", () => {
 
     expect(textBody(result)).toMatchObject({
       error: "job_workspace_agent_manage_access_required",
-      cause: "workspace_not_found_or_inaccessible",
+      cause: expect.stringContaining("workspace_owned_by_another_agent"),
       agentId: "coordinator",
       workspaceId: owned.id,
       projectId: setup.project.id,
@@ -284,7 +284,7 @@ describe("job Project default Workspace", () => {
     );
 
     expect(textBody(result)).toMatchObject({
-      error: "workspace_not_found_or_inaccessible",
+      error: "workspace_in_another_project",
       workspaceId: explicit.id,
     });
     expect(await listJobs()).toEqual([]);
