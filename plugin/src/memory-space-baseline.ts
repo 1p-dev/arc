@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import * as path from "node:path";
 import {
   MemorySpacePermanentFaultError,
@@ -209,35 +209,61 @@ function inspectDirectoryPath(row: MemorySystemRow, relativePath: string): Direc
   return "directory";
 }
 
+/**
+ * A bare directory is not evidence of a layout. Only a route that actually
+ * holds something distinguishes the Space's real shape from a stray directory
+ * left by an earlier scan, an aborted migration or a baseline repair that ran
+ * while the row was flagged the other way.
+ *
+ * Reads through `lstat` so a symlinked route never counts and never gets
+ * traversed; the ordinary baseline checks still fault on it moments later.
+ */
+function routeHoldsContent(row: MemorySystemRow, relativePath: string): boolean {
+  const segments = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
+  const target = path.resolve(row.system_root, ...segments);
+  try {
+    if (!lstatSync(target).isDirectory()) return false;
+    return readdirSync(target).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+type BaselineCandidate = { plan: BaselinePlan; holdsContent: boolean };
+
+/**
+ * A route counts as established when its inbox exists. Its inbox OR its library
+ * holding content is what makes it the Space's real layout: a Space that has
+ * been consolidating carries its history in the library while the inbox sits
+ * empty between runs, so inbox contents alone would flip the chosen layout
+ * every time a sleep pass drained it.
+ */
+function establishedCandidate(row: MemorySystemRow, plan: BaselinePlan): BaselineCandidate | null {
+  if (inspectDirectoryPath(row, plan.paths.inbox) !== "directory") return null;
+  return {
+    plan,
+    holdsContent:
+      routeHoldsContent(row, plan.paths.inbox) || routeHoldsContent(row, plan.paths.library),
+  };
+}
+
 function resolveBaselinePlan(row: MemorySystemRow): BaselinePlan {
   if (!row.is_legacy_engram) return MODERN_PLAN;
 
-  const modern = inspectDirectoryPath(row, MODERN_PLAN.paths.inbox);
-  const wrapped = inspectDirectoryPath(row, LEGACY_WRAPPED_PLAN.paths.inbox);
-  const root = inspectDirectoryPath(row, LEGACY_ROOT_PLAN.paths.inbox);
-  if (modern === "directory") {
+  const modern = establishedCandidate(row, MODERN_PLAN);
+  const wrapped = establishedCandidate(row, LEGACY_WRAPPED_PLAN);
+  const root = establishedCandidate(row, LEGACY_ROOT_PLAN);
+  if (modern?.holdsContent) {
     return permanentFault({
       category: "configuration",
       code: "memory_space_baseline_layout_ambiguous",
-      reason: `Legacy Memory Space ${row.slug} also has a modern \`memory/inbox\` route.`,
+      reason: `Legacy Memory Space ${row.slug} also holds content on a modern \`memory/inbox\` route.`,
       remediation:
-        "Review the mixed layouts and retain one established legacy inbox before re-enabling Sleep.",
+        "Merge the mixed layouts into one established legacy inbox, then re-enable Sleep.",
     });
   }
 
-  const established = [
-    ...(wrapped === "directory" ? [LEGACY_WRAPPED_PLAN] : []),
-    ...(root === "directory" ? [LEGACY_ROOT_PLAN] : []),
-  ];
-  if (established.length > 1) {
-    return permanentFault({
-      category: "configuration",
-      code: "memory_space_baseline_layout_ambiguous",
-      reason: `Legacy Memory Space ${row.slug} has both \`engram/inbox\` and root \`inbox\` routes.`,
-      remediation:
-        "Review the legacy layouts and retain one established inbox before re-enabling Sleep.",
-    });
-  }
+  const established = [...(wrapped ? [wrapped] : []), ...(root ? [root] : [])];
   if (established.length === 0) {
     return permanentFault({
       category: "configuration",
@@ -247,7 +273,20 @@ function resolveBaselinePlan(row: MemorySystemRow): BaselinePlan {
         "Restore the Space's real legacy inbox or migrate it explicitly, then re-enable Sleep.",
     });
   }
-  return established[0]!;
+
+  const populated = established.filter((candidate) => candidate.holdsContent);
+  if (populated.length > 1) {
+    return permanentFault({
+      category: "configuration",
+      code: "memory_space_baseline_layout_ambiguous",
+      reason: `Legacy Memory Space ${row.slug} holds content on both \`engram/inbox\` and root \`inbox\` routes.`,
+      remediation:
+        "Merge the two legacy layouts into one established inbox, then re-enable Sleep.",
+    });
+  }
+  // With nothing to weigh, the wrapped route wins by declaration order so the
+  // choice stays stable across checks rather than alternating between empties.
+  return (populated[0] ?? established[0]!).plan;
 }
 
 function baselineIdentity(row: MemorySystemRow): BaselineIdentity {

@@ -56,6 +56,8 @@ Never rely on a move that reports success without the post-move hash check. Neve
 
 A legacy Engram may index the Space root, an `engram/` wrapper or a mixed working corpus. This migration changes only its absolute home. Preserve its complete internal tree and keep `is_legacy_engram` true. If the indexed root cannot be copied with every relative path unchanged, skip that Space and report it. Converting a legacy layout is a separate operation that requires an explicit, tested migration capability; do not improvise it here.
 
+A Space carrying real content on two inbox routes at once is a different problem, and it blocks Sleep rather than the move. Migrate its home as normal, then follow the ambiguous-layout merge in the `heal-engram` skill.
+
 ## Hard constraints
 
 - **Never lose a single user file.** This is the overriding rule; everything else yields to it. Always copy → verify (count + per-file size + hash) → only then delete, per *Moving a directory safely*. Never `mv` a tree in one shot, never delete a source before the destination is proven complete, never delete on a "probably fine". On a partial failure, leave both copies in place and make no further registry changes. Report whether `fold_relocate` had already committed and which root the registry currently treats as live; do not point it back and forth. A left-behind duplicate is harmless; a lost original is catastrophic. The migration is re-runnable — a clean resume beats a forced completion.

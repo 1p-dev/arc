@@ -180,13 +180,15 @@ describe("Memory Space structural baseline", () => {
     expect(readFileSync(join(root, "inbox", "kept.md"), "utf8")).toBe("oldest\n");
   });
 
-  it("makes no change for ambiguous, missing or mixed legacy layouts", async () => {
+  it("makes no change when two legacy routes genuinely hold content, or none is established", async () => {
     const cases = [
       {
         label: "both",
         setup(root: string) {
           mkdirSync(join(root, "engram", "inbox"), { recursive: true });
+          writeFileSync(join(root, "engram", "inbox", "wrapped.md"), "wrapped\n");
           mkdirSync(join(root, "inbox"));
+          writeFileSync(join(root, "inbox", "rooted.md"), "rooted\n");
         },
         code: "memory_space_baseline_layout_ambiguous",
       },
@@ -199,7 +201,20 @@ describe("Memory Space structural baseline", () => {
         label: "mixed-modern",
         setup(root: string) {
           mkdirSync(join(root, "engram", "inbox"), { recursive: true });
+          writeFileSync(join(root, "engram", "inbox", "wrapped.md"), "wrapped\n");
           mkdirSync(join(root, "memory", "inbox"), { recursive: true });
+          writeFileSync(join(root, "memory", "inbox", "modern.md"), "modern\n");
+        },
+        code: "memory_space_baseline_layout_ambiguous",
+      },
+      {
+        label: "mixed-modern-library",
+        setup(root: string) {
+          mkdirSync(join(root, "engram", "inbox"), { recursive: true });
+          writeFileSync(join(root, "engram", "inbox", "wrapped.md"), "wrapped\n");
+          mkdirSync(join(root, "memory", "inbox"), { recursive: true });
+          mkdirSync(join(root, "memory", "library"), { recursive: true });
+          writeFileSync(join(root, "memory", "library", "consolidated.md"), "modern\n");
         },
         code: "memory_space_baseline_layout_ambiguous",
       },
@@ -223,6 +238,93 @@ describe("Memory Space structural baseline", () => {
       expect(existsSync(join(root, "library"))).toBe(false);
       expect(existsSync(join(root, "engram", "library"))).toBe(false);
     }
+  });
+
+  // Issue #308: nine legacy Spaces were permanently faulted by bare directories
+  // sitting beside their real inbox, with no product capability able to clear it.
+  it("ignores an empty companion route and keeps the layout that holds the content", async () => {
+    const cases = [
+      {
+        label: "stray-root",
+        setup(root: string) {
+          mkdirSync(join(root, "engram", "inbox"), { recursive: true });
+          writeFileSync(join(root, "engram", "inbox", "kept.md"), "wrapped\n");
+          mkdirSync(join(root, "inbox"));
+        },
+        layout: "legacy-wrapped",
+        inbox: "engram/inbox",
+        kept: ["engram", "inbox", "kept.md"],
+      },
+      {
+        label: "stray-wrapped",
+        setup(root: string) {
+          mkdirSync(join(root, "inbox"));
+          writeFileSync(join(root, "inbox", "kept.md"), "rooted\n");
+          mkdirSync(join(root, "engram", "inbox"), { recursive: true });
+        },
+        layout: "legacy-root",
+        inbox: "inbox",
+        kept: ["inbox", "kept.md"],
+      },
+      {
+        label: "stray-modern",
+        setup(root: string) {
+          mkdirSync(join(root, "inbox"));
+          writeFileSync(join(root, "inbox", "kept.md"), "rooted\n");
+          mkdirSync(join(root, "memory", "inbox"), { recursive: true });
+        },
+        layout: "legacy-root",
+        inbox: "inbox",
+        kept: ["inbox", "kept.md"],
+      },
+      {
+        // A Space that has consolidated carries its history in the library and
+        // an empty inbox, so a drained route must not lose to an empty stray.
+        label: "drained-library",
+        setup(root: string) {
+          mkdirSync(join(root, "inbox"));
+          mkdirSync(join(root, "library"));
+          writeFileSync(join(root, "library", "kept.md"), "consolidated\n");
+          mkdirSync(join(root, "engram", "inbox"), { recursive: true });
+        },
+        layout: "legacy-root",
+        inbox: "inbox",
+        kept: ["library", "kept.md"],
+      },
+    ];
+
+    for (const fixture of cases) {
+      const root = createRoot(fixture.label);
+      const row = rowFor(root, true);
+      useRow(row);
+      fixture.setup(root);
+
+      await expect(maintainMemorySpaceBaseline(row)).resolves.toMatchObject({
+        status: "repaired",
+        layout: fixture.layout,
+        paths: { inbox: fixture.inbox },
+      });
+      expect(existsSync(join(root, ...fixture.kept))).toBe(true);
+    }
+  });
+
+  it("settles on the wrapped route when both legacy routes are empty", async () => {
+    const root = createRoot("both-empty");
+    const row = rowFor(root, true);
+    useRow(row);
+    mkdirSync(join(root, "engram", "inbox"), { recursive: true });
+    mkdirSync(join(root, "inbox"));
+
+    await expect(maintainMemorySpaceBaseline(row)).resolves.toMatchObject({
+      status: "repaired",
+      layout: "legacy-wrapped",
+      createdDirectories: ["system", "engram/library"],
+    });
+    // Stable across checks: an empty pair must not alternate between layouts.
+    await expect(maintainMemorySpaceBaseline(row)).resolves.toMatchObject({
+      status: "healthy",
+      layout: "legacy-wrapped",
+    });
   });
 
   it("preflights files and linked directories before creating anything", async () => {

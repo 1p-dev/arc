@@ -45,6 +45,25 @@ Use the existing guarded tools only after the fault is identified:
 
 If policy withholds a repair tool, report the exact discrepancy to main or the operator. Do not bypass the gateway with raw database or unscoped filesystem edits.
 
+## An ambiguous legacy layout
+
+`memory_space_baseline_layout_ambiguous` means a legacy Space holds real content on two inbox routes at once, so nothing can tell which one is its actual memory. Sleep stays off for that Space until one route is the only one holding anything. The routes are `engram/inbox` with `engram/library`, root `inbox` with `library`, and the modern `memory/inbox` with `memory/library`.
+
+An empty directory beside the real inbox is not ambiguity and never raises this fault, so you do not need to delete any directory to clear it. **Emptying the losing route is enough.** That matters because you have no directory-delete tool: moving the files out is the whole repair.
+
+Merge with the ordinary Workspace file tools, and treat the content as irreplaceable:
+
+1. **Decide which route stays.** The one holding the Space's real history wins: usually the larger, older tree, and the one whose paths match what `context_search` already returns. When the two look equally real, stop and ask the operator rather than guessing.
+2. **Inventory both routes.** `workspace_list_files` over each inbox and each library. Record every relative path and size before touching anything, and note any name that exists on both sides.
+3. **Move file by file, never in a batch.** `workspace_move_file` within the Space, inbox into the winning inbox and library into the winning library. Keep the relative shape underneath.
+4. **Never overwrite on a collision.** Where the same name exists on both sides, move the incoming file under a suffixed name such as `<name>.merged.md` and say so in the report. Losing one of two same-named memories is the one outcome worse than the fault.
+5. **Verify, then leave the empty directories alone.** Re-list both routes. The losing inbox and library must be empty and every file must be accounted for at its destination. The bare directories are harmless.
+6. **Let the fault clear itself.** The next baseline check picks the single route that holds content. Ask the operator to re-enable Sleep for that Space, then confirm with `engram_status`.
+
+Do not edit contracts, rewrite settings or reorganise the winning tree as part of this. That is Engram's own cleanup work during a later sleep.
+
+If a Space's Memory sits in a workspace you cannot reach, you cannot repair it from here. Report the slug and the workspace to the operator; each agent's own workspace is reachable only by that agent.
+
 ## Verify
 
 Call `engram_status` again, re-read any repaired contract or binding, and run one narrow `context_search` when Fold was involved. An active cooldown may remain after the underlying fault is repaired; the operator decides whether to clear it or wait for automatic recovery.
