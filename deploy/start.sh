@@ -240,6 +240,57 @@ chown node:node \
   "$GWS_STATE_DIR" "$SERVICE_CREDENTIALS_DIR"
 chmod 700 "$SERVICE_CREDENTIALS_DIR"
 
+# Ordinary agents run their gateway commands as their own Linux user (runtime
+# principals, uid 22000-29999), so a node-owned 0755 tool tree makes `npm i -g`,
+# `pip install` or a binary dropped in bin/ fail with EACCES for EVERY agent -- the
+# whole point of a persistent tool dir (#300). The easy-tools group (Dockerfile, gid
+# 1900) is the narrow grant that fixes it.
+#
+# setgid alone is NOT enough: it makes new content inherit the GROUP, but the MODE
+# still comes from the creator's umask (022 -> 0755), so the next agent could not
+# write what the first installed. The DEFAULT ACL is what carries group-write down.
+# Deliberately excludes gws and service-credentials: those hold credentials and stay
+# node-only. Sandbox agents (uid 20000-20999) are NOT in this group -- they are the
+# isolated ones by design, and a shared toolbox would defeat that.
+if getent group easy-tools >/dev/null 2>&1; then
+    for tools_dir in \
+      "$TOOLS_ROOT" "$TOOLS_ROOT/bin" \
+      "$TOOLS_ROOT/npm" "$TOOLS_ROOT/npm/lib" "$TOOLS_ROOT/npm/lib/node_modules" \
+      "$TOOLS_ROOT/npm/bin" "$TOOLS_ROOT/pip" "$TOOLS_ROOT/pipx" \
+      "$TOOLS_ROOT/pnpm" "$TOOLS_ROOT/yarn" "$TOOLS_ROOT/cargo" \
+      "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" "$TOOLS_ROOT/uv" \
+      "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache"; do
+        chgrp easy-tools "$tools_dir" 2>/dev/null || true
+        chmod 2775 "$tools_dir" 2>/dev/null || true
+        setfacl -m g:easy-tools:rwx -d -m g:easy-tools:rwx "$tools_dir" 2>/dev/null || true
+    done
+
+    # Content installed before this landed predates the group, so it is node-owned
+    # with no group write and no default ACL. One recursive pass fixes the existing
+    # tree; the marker keeps it off every later boot, the same contract as the
+    # volume-ownership markers above. Default ACLs apply to directories only, so the
+    # file pass and the directory pass are separate.
+    TOOLS_GROUP_MARKER="$TOOLS_ROOT/.easy-tools-group-v1"
+    if [ ! -f "$TOOLS_GROUP_MARKER" ]; then
+        log "Granting easy-tools group access to existing tool installs (one-time)..."
+        if chgrp -R easy-tools "$TOOLS_ROOT" 2>/dev/null \
+            && chmod -R g+w "$TOOLS_ROOT" 2>/dev/null \
+            && setfacl -R -m g:easy-tools:rwx "$TOOLS_ROOT" 2>/dev/null \
+            && find "$TOOLS_ROOT" -type d -exec setfacl -d -m g:easy-tools:rwx {} + 2>/dev/null; then
+            if : > "$TOOLS_GROUP_MARKER" && chown node:node "$TOOLS_GROUP_MARKER"; then
+                log "easy-tools group migration done (skipped next boot)."
+            else
+                rm -f "$TOOLS_GROUP_MARKER"
+                log "WARNING: easy-tools marker write failed; will retry next boot."
+            fi
+        else
+            log "WARNING: easy-tools group migration reported errors; will retry next boot."
+        fi
+    fi
+else
+    log "WARNING: easy-tools group missing; agents will not be able to install tools."
+fi
+
 # The packages INSIDE node_modules are created by whoever ran the install, so a
 # single root `npm i -g` leaves a root-owned package tree that the fixed list above
 # cannot name and that blocks every later install into it. Repair those every boot;

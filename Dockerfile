@@ -196,6 +196,19 @@ RUN groupadd --system easy-vault \
       --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin easy-vault \
     && usermod --append --groups easy-vault-control node
 
+# Persistent tool installs are SHARED. Agents run their gateway commands as their own
+# Linux user, so a node-owned tool tree makes `npm i -g`, `pip install` or a binary
+# dropped in bin/ fail with EACCES for every agent -- which defeats the point of a
+# persistent tool directory (#300). easy-tools is the narrow grant that fixes it:
+# membership buys write access to $EASY_TOOLS and nothing else, and it stays disjoint
+# from easy-vault-control, so a principal still cannot reach the control plane.
+# The GID is PINNED. The tool tree lives on the PVC and stores numeric GIDs, so a
+# system-allocated GID could land differently after an image change and orphan every
+# installed file. 1900 is clear of the sandbox (20000-20999), sandbox workspace group
+# (21000-21999) and runtime principal (22000-29999) ranges.
+RUN groupadd -g 1900 easy-tools \
+    && usermod --append --groups easy-tools node
+
 # Install agent toolbox + Playwright system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     # Playwright/Chromium deps

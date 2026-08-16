@@ -31,6 +31,9 @@ START_SH="$SCRIPT_DIR/start.sh"
 
 WORK="$(mktemp -d /tmp/start-sh-ownership-harness.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT INT TERM
+# mktemp -d is 0700. Suite 2 runs commands AS other users, and they must be able
+# to traverse into the fixtures, so open the container dir (test data only).
+chmod 755 "$WORK"
 FAILED=0
 
 # The gateway runs as `node`, uid 1000. A bare-metal host has no such account, so
@@ -120,6 +123,104 @@ echo "== missing directory is a clean no-op =="
     . "$WORK/under-test.sh"
     reclaim_npm_global_packages "$WORK/does-not-exist"
 ) && echo "    PASS  returns 0" || { echo "    FAIL  returned nonzero"; FAILED=1; }
+
+# ---------------------------------------------------------------------------
+# Suite 2: shared tool access for agent runtime principals (#300, option 1a).
+# The reclaim above is about OWNER. This is about the GROUP grant that lets an
+# ordinary agent install at all. Same reason it cannot be a vitest: it needs real
+# users in the runtime-principal UID range and real group membership.
+# ---------------------------------------------------------------------------
+
+TOOLS_GROUP_GID=1900
+PRINCIPAL_UID=23999
+PRINCIPAL_USER=ocr-harnessprobe00000000
+OUTSIDER_UID=20999
+OUTSIDER_USER=oc-harness-outsider
+
+group_suite_cleanup() {
+    userdel "$PRINCIPAL_USER" 2>/dev/null || true
+    groupdel "$PRINCIPAL_USER" 2>/dev/null || true
+    userdel "$OUTSIDER_USER" 2>/dev/null || true
+    groupdel "$OUTSIDER_USER" 2>/dev/null || true
+    [ "${GROUP_PREEXISTED:-no}" = yes ] || groupdel easy-tools 2>/dev/null || true
+    rm -rf "$WORK/tools" "$WORK/phome" "$WORK/ohome"
+}
+
+echo
+echo "== shared tool access for runtime principals =="
+if ! command -v setfacl >/dev/null 2>&1; then
+    echo "    SKIP  setfacl unavailable on this host"
+else
+    trap 'group_suite_cleanup; rm -rf "$WORK"' EXIT INT TERM
+    if getent group easy-tools >/dev/null 2>&1; then GROUP_PREEXISTED=yes; else
+        GROUP_PREEXISTED=no; groupadd -g "$TOOLS_GROUP_GID" easy-tools
+    fi
+    TOOLS_GID="$(getent group easy-tools | cut -d: -f3)"
+
+    # A principal (in the group) and an outsider in the sandbox range (NOT in it).
+    for spec in "$PRINCIPAL_USER:$PRINCIPAL_UID:easy-tools:$WORK/phome" \
+                "$OUTSIDER_USER:$OUTSIDER_UID::$WORK/ohome"; do
+        u=${spec%%:*}; rest=${spec#*:}; uu=${rest%%:*}; rest=${rest#*:}
+        g=${rest%%:*}; hm=${rest#*:}
+        userdel "$u" 2>/dev/null || true; groupdel "$u" 2>/dev/null || true
+        groupadd -g "$uu" "$u"
+        useradd -u "$uu" -g "$u" -s /bin/sh -d "$hm" -M -p '*' "$u"
+        usermod -u "$uu" -g "$u" -G "$g" -d "$hm" -s /bin/sh -p '*' "$u"
+        mkdir -p "$hm" && chown "$uu":"$uu" "$hm"
+    done
+
+    # The provisioning assertion from runtime-principal.sh, verbatim in shape.
+    observed="$(id -G "$PRINCIPAL_USER" | tr ' ' '\n' | sort -n | tr '\n' ' ')"
+    expected="$(printf '%s\n%s\n' "$PRINCIPAL_UID" "$TOOLS_GID" | sort -n | tr '\n' ' ')"
+    if [ "$observed" = "$expected" ]; then
+        echo "    PASS  principal groups are exactly {own, easy-tools}"
+    else
+        echo "    FAIL  groups observed=[$observed] expected=[$expected]"; FAILED=1
+    fi
+
+    # Apply the REAL group/ACL loop out of start.sh against a temp tree.
+    TOOLS_ROOT="$WORK/tools"
+    mkdir -p "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm/lib/node_modules" "$TOOLS_ROOT/npm/bin"
+    chown -R 1000:1000 "$TOOLS_ROOT" 2>/dev/null || true
+    sed -n '/^    for tools_dir in/,/^    done$/p' "$START_SH" > "$WORK/grant.sh"
+    grep -q "chgrp easy-tools" "$WORK/grant.sh" || {
+        echo "FATAL: could not extract the group grant loop from start.sh" >&2; exit 1; }
+    . "$WORK/grant.sh"
+
+    NM="$TOOLS_ROOT/npm/lib/node_modules"
+    if su -s /bin/sh "$PRINCIPAL_USER" -c "mkdir -p '$NM/@scope/pkg'" 2>/dev/null; then
+        echo "    PASS  principal can install into the shared tree"
+    else
+        echo "    FAIL  principal still cannot write the shared tree"; FAILED=1
+    fi
+
+    mode="$(stat -c %A "$NM/@scope" 2>/dev/null || echo none)"
+    grp="$(stat -c %G "$NM/@scope" 2>/dev/null || echo none)"
+    case "$mode" in
+        ?rwxrw[sx]*) echo "    PASS  new content is group-writable ($mode $grp)" ;;
+        *) echo "    FAIL  new content not group-writable ($mode $grp) -- default ACL missing?"; FAILED=1 ;;
+    esac
+    [ "$grp" = easy-tools ] && echo "    PASS  new content inherits easy-tools" \
+        || { echo "    FAIL  new content group is $grp"; FAILED=1; }
+
+    GW_USER="$(id -nu 1000 2>/dev/null || echo node)"
+    if su -s /bin/sh "$GW_USER" -c "touch '$NM/.nodewrite'" 2>/dev/null; then
+        echo "    PASS  the gateway user can still write"
+    else
+        echo "    FAIL  the gateway user lost write access"; FAILED=1
+    fi
+
+    # The grant must be NARROW: a sandbox-range user outside the group stays locked
+    # out. Sandbox agents are isolated by design and must not get the shared toolbox.
+    if su -s /bin/sh "$OUTSIDER_USER" -c "mkdir '$NM/@evil'" 2>/dev/null; then
+        echo "    FAIL  a non-member wrote the shared tree"; FAILED=1
+    else
+        echo "    PASS  non-member (sandbox-range) is still denied"
+    fi
+
+    group_suite_cleanup
+    trap 'rm -rf "$WORK"' EXIT INT TERM
+fi
 
 echo
 [ "$FAILED" = 0 ] && echo "RESULT: ALL PASS" || echo "RESULT: FAILURES"

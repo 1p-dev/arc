@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const startShPath = resolve(repoRoot, "..", "deploy", "start.sh");
 const dockerfilePath = resolve(repoRoot, "..", "Dockerfile");
+const runtimePrincipalPath = resolve(repoRoot, "..", "plugin", "scripts", "runtime-principal.sh");
+const sandboxAgentPath = resolve(repoRoot, "..", "plugin", "scripts", "sandbox-agent.sh");
 
 async function readStartSh(): Promise<string> {
   return await readFile(startShPath, "utf8");
@@ -173,5 +175,68 @@ describe("deploy/start.sh persistent tool ownership", () => {
     expect(dockerfile).toContain("ENV NPM_CONFIG_PREFIX=${EASY_TOOLS}/npm");
     expect(startSh).toContain('VAULT_STATE_DIR="${OPENCLAW_STATE_DIR:-/data/state}"');
     expect(startSh).toContain('TOOLS_ROOT="$VAULT_STATE_DIR/tools"');
+  });
+});
+
+/**
+ * Agents run their gateway commands as their own Linux user, so a node-owned tool
+ * tree blocks every agent install (#300). The easy-tools group is the narrow grant
+ * that fixes it, and these guard the parts that are easy to get subtly wrong.
+ */
+describe("shared tool access for agent runtime principals", () => {
+  it("pins the easy-tools GID in the image", async () => {
+    const dockerfile = await readFile(dockerfilePath, "utf8");
+
+    // The tool tree is on the PVC and stores numeric GIDs. A system-allocated GID
+    // could differ after an image change and orphan every installed file.
+    expect(dockerfile).toContain("groupadd -g 1900 easy-tools");
+    expect(dockerfile).toContain("usermod --append --groups easy-tools node");
+  });
+
+  it("grants the group write with setgid AND a default ACL, never setgid alone", async () => {
+    const startSh = await readStartSh();
+
+    // setgid inherits the GROUP to new content, but the MODE still comes from the
+    // creator's umask (022 -> 0755), so the next agent could not write what the
+    // first installed. The default ACL is what actually carries group-write down.
+    expect(startSh).toContain("chgrp easy-tools");
+    expect(startSh).toContain("chmod 2775");
+    expect(startSh).toContain("setfacl -m g:easy-tools:rwx -d -m g:easy-tools:rwx");
+  });
+
+  it("keeps credential directories out of the shared group", async () => {
+    const startSh = await readStartSh();
+    const loopStart = startSh.indexOf("for tools_dir in");
+    const loopEnd = startSh.indexOf("done", loopStart);
+
+    expect(loopStart).toBeGreaterThan(-1);
+    // gws holds Google Workspace credentials and service-credentials is mode 700.
+    // Neither is a tool prefix, and both must stay readable by node alone.
+    const loop = startSh.slice(loopStart, loopEnd);
+    expect(loop).not.toContain("GWS_STATE_DIR");
+    expect(loop).not.toContain("SERVICE_CREDENTIALS_DIR");
+  });
+
+  it("gives a runtime principal easy-tools and asserts it got nothing else", async () => {
+    const script = await readFile(runtimePrincipalPath, "utf8");
+
+    // usermod REPLACES the supplementary set on every ensure run, so the group has
+    // to be named here or it is wiped on the next provisioning pass.
+    expect(script).toContain('-G "$supplementary_groups"');
+    expect(script).not.toContain("-G '' -d");
+    // The invariant is widened, not dropped: still exactly the primary group plus
+    // easy-tools, so a principal cannot quietly accumulate access.
+    expect(script).toContain('[ "$observed_groups" = "$expected_groups" ]');
+    expect(script).toContain("die \"runtime user has unexpected supplementary groups\"");
+  });
+
+  it("does NOT give sandboxed agents shared tool access", async () => {
+    const sandbox = await readFile(sandboxAgentPath, "utf8");
+
+    // Sandbox agents (uid 20000-20999) are the deliberately isolated ones. Putting
+    // them in the shared group would defeat the sandbox: they would be able to
+    // replace tools that ordinary agents rely on. They need their own tool prefix
+    // instead, which is separate work.
+    expect(sandbox).not.toContain("easy-tools");
   });
 });
