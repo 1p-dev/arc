@@ -100,6 +100,43 @@ describe("agent tool allowlists", () => {
     }
   });
 
+  // The job lifecycle the skills describe to agents. `job_delete` is the only
+  // irreversible verb left now that cancellation is reversible, so where it
+  // lives is a real boundary rather than bookkeeping -- and the pause/resume
+  // pair has to be reachable by the roles the skills tell to use it, or the
+  // guidance sends an agent at a tool it does not have.
+  describe("job lifecycle surface", () => {
+    it("keeps the irreversible job delete on orchestration roles only", () => {
+      expect(TOOLS_ORCHESTRATION).toContain("job_delete");
+      expect(TOOLS_JOB_CREATOR).not.toContain("job_delete");
+      expect(MAIN_EXTRA_TOOLS).toContain("job_delete");
+      expect(COORDINATOR_TOOLS).toContain("job_delete");
+      expect(WORKER_TOOLS).not.toContain("job_delete");
+      expect(SUPPORT_TOOLS).not.toContain("job_delete");
+      expect(SANDBOX_BUILTINS).not.toContain("job_delete");
+    });
+
+    it("gives the reversible pause/resume pair to every job-creating role", () => {
+      for (const tool of ["job_cancel", "job_resume"]) {
+        expect(TOOLS_JOB_CREATOR).toContain(tool);
+        expect(MAIN_EXTRA_TOOLS).toContain(tool);
+        expect(COORDINATOR_TOOLS).toContain(tool);
+        expect(SANDBOX_BUILTINS).not.toContain(tool);
+      }
+    });
+
+    // Guards the reachability trap this boundary actually has: a scratch or
+    // worker agent calling job_delete gets "Tool not available", which reads
+    // like a platform fault rather than a role boundary. Anything the skills
+    // tell an ordinary job-running role to call must be in its surface.
+    it("keeps every verb the job skills hand to a coordinator reachable by one", () => {
+      for (const tool of ["job_create", "job_cancel", "job_resume", "job_close", "job_status"]) {
+        expect(COORDINATOR_TOOLS, `${tool} is documented for coordinators`).toContain(tool);
+        expect(MAIN_EXTRA_TOOLS, `${tool} is documented for main`).toContain(tool);
+      }
+    });
+  });
+
   describe("discovery and trusted operator surfaces", () => {
     it("makes current-chat identity loadable by trusted active roles", () => {
       expect(TOOLS_ANY_ACTIVE).toContain("chat_info");
