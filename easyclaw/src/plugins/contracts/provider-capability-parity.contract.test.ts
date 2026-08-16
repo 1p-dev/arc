@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { supportsXHighThinking } from "../../auto-reply/thinking.js";
+import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import { supportsBuiltInXHighThinking } from "../../auto-reply/thinking.shared.js";
 import { providerContractRegistry } from "./registry.js";
 
@@ -124,6 +125,60 @@ describe("openai and openai-codex keep a working core fallback", () => {
   it("does not mark an arbitrary model as xhigh", () => {
     expect(supportsXHighThinking("openai", "gpt-4o-mini")).toBe(false);
     expect(supportsXHighThinking("openai-codex", "gpt-4o-mini")).toBe(false);
+  });
+});
+
+describe("the curated catalogue is the authority; the id lists are legacy", () => {
+  // curated-models.ts states the rule at its EffortSpec definition: the
+  // catalogue owns which effort levels a model distinguishes, and hardcoded
+  // per-model level tables must not be reintroduced elsewhere -- naming these
+  // very lists as the trap it is warning about.
+  //
+  // supportsBuiltInXHighThinking honours that: it asks curatedEffortSpec FIRST
+  // and only reaches the hardcoded lists for ids the catalogue does not carry.
+  // So an entry whose id IS curated can never fire. It is dead weight that
+  // still reads as authoritative, and it is why the core lists and the
+  // agency-agent plugin's lists look like they disagree: most of what differs
+  // between them is unreachable on both sides.
+  //
+  // Baseline, measured 2026-08-16. Entries may be REMOVED as the lists are
+  // cleaned up; a new one means someone hardcoded a level for a model the
+  // catalogue already describes.
+  const KNOWN_UNREACHABLE = new Set([
+    "openai|gpt-5.4-pro",
+    "openai|gpt-5.4-mini",
+    "openai|gpt-5.4-nano",
+  ]);
+
+  const LISTS: Array<{ provider: string; constName: string }> = [
+    { provider: "openai", constName: "OPENAI_XHIGH_MODEL_IDS" },
+    { provider: "openai-codex", constName: "OPENAI_CODEX_XHIGH_MODEL_IDS" },
+    { provider: "github-copilot", constName: "GITHUB_COPILOT_XHIGH_MODEL_IDS" },
+  ];
+
+  function unreachableEntries(): string[] {
+    const found: string[] = [];
+    for (const { provider, constName } of LISTS) {
+      for (const id of readStringArrayConst("src/auto-reply/thinking.shared.ts", constName)) {
+        if (curatedEffortSpec(provider, id)) {
+          found.push(`${provider}|${id}`);
+        }
+      }
+    }
+    return found.sort();
+  }
+
+  it("still finds curated rows, so the check is not vacuous", () => {
+    expect(curatedEffortSpec("openai", "gpt-5.5")?.levels).toContain("xhigh");
+  });
+
+  it("adds no new hardcoded level for a model the catalogue already carries", () => {
+    expect(unreachableEntries().filter((entry) => !KNOWN_UNREACHABLE.has(entry))).toEqual([]);
+  });
+
+  it("keeps the baseline honest as the lists are trimmed", () => {
+    const found = unreachableEntries();
+    expect([...KNOWN_UNREACHABLE].filter((entry) => !found.includes(entry)).toSorted()).toEqual([]);
   });
 });
 

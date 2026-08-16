@@ -11,7 +11,6 @@ import {
 import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
-import { resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
 import { resolveExecMemoryClass } from "../infra/exec-memory-class.js";
 import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
@@ -30,7 +29,7 @@ import {
   getShellPathFromLoginShell,
   resolveShellEnvFallbackTimeoutMs,
 } from "../infra/shell-env.js";
-import { logInfo, logWarn } from "../logger.js";
+import { logInfo } from "../logger.js";
 import {
   extractCronJobIdFromSessionKey,
   isCronSessionKey,
@@ -71,6 +70,7 @@ import {
   normalizeExecSecurity,
   normalizePathPrepend,
   registerExecCompletionCallback,
+  renderExecHostLabel,
   resolveApprovalRunningNoticeMs,
   runExecProcess,
   execSchema,
@@ -297,9 +297,6 @@ export function createExecTool(
     120_000,
   );
   const allowBackground = defaults?.allowBackground ?? true;
-  // Latched so the standing "no sandbox runtime" condition is reported once per
-  // tool instance rather than on every command (#386).
-  let warnedNoSandboxRuntime = false;
   const defaultTimeoutSec =
     typeof defaults?.timeoutSec === "number" && defaults.timeoutSec > 0
       ? defaults.timeoutSec
@@ -509,30 +506,16 @@ export function createExecTool(
       }
       const configuredHost =
         defaults?.host ?? (isolatedConnectionRequested ? "gateway" : "sandbox");
+      const sandboxHostConfigured = defaults?.host === "sandbox";
       let host: ExecHost = requestedHost ?? configuredHost;
-      // Elevated forces the gateway host, so it bypasses host routing entirely
-      // (it is the one genuine escape from the #386 contradiction below).
+      if (!elevatedRequested && requestedHost && requestedHost !== configuredHost) {
+        throw new Error(
+          `exec host not allowed (requested ${renderExecHostLabel(requestedHost)}; ` +
+            `configure tools.exec.host=${renderExecHostLabel(configuredHost)} to allow).`,
+        );
+      }
       if (elevatedRequested) {
         host = "gateway";
-      } else {
-        const routing = resolveExecHostRouting({
-          requestedHost: requestedHost ?? undefined,
-          configuredHost,
-          configuredHostIsExplicit: defaults?.host !== undefined,
-          sandboxRuntimeAvailable: Boolean(defaults?.sandbox),
-        });
-        if (routing.kind === "refuse") {
-          throw new Error(routing.refusal.message);
-        }
-        host = routing.host;
-        if (routing.warning && !warnedNoSandboxRuntime) {
-          // Operator-facing, and deliberately NOT in the tool result: this is a
-          // standing config condition, not a per-call anomaly, so it would
-          // otherwise prefix every exec output on any instance without a sandbox
-          // and corrupt callers that parse that output. Once per tool instance.
-          warnedNoSandboxRuntime = true;
-          logWarn(`exec: ${routing.warning}`);
-        }
       }
 
       const configuredSecurity = defaults?.security ?? (host === "sandbox" ? "deny" : "allowlist");
@@ -548,10 +531,19 @@ export function createExecTool(
         ask = "off";
       }
 
-      // resolveExecHostRouting above owns every sandbox-unavailable refusal, so a
-      // host of "sandbox" without a runtime can only be the tolerated implicit
-      // default, which falls through to the gateway host with a warning attached.
       const sandbox = host === "sandbox" ? defaults?.sandbox : undefined;
+      if (
+        host === "sandbox" &&
+        !sandbox &&
+        (sandboxHostConfigured || requestedHost === "sandbox")
+      ) {
+        throw new Error(
+          [
+            "exec host=sandbox is configured, but sandbox runtime is unavailable for this session.",
+            'Enable sandbox mode (`agents.defaults.sandbox.mode="non-main"` or `"all"`) or set tools.exec.host to "gateway"/"node".',
+          ].join("\n"),
+        );
+      }
       const rawWorkdir = params.workdir?.trim() || defaults?.cwd || process.cwd();
       let workdir = rawWorkdir;
       let containerWorkdir = sandbox?.containerWorkdir;
