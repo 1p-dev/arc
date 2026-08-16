@@ -1,3 +1,4 @@
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { VaultItemKind, VaultRef } from "./types.js";
 
 export type AgentExecVaultUseInput = {
@@ -92,11 +93,27 @@ export type AgentExecVaultReleaseInput = {
 
 export type AgentExecVaultReleaseHandler = (input: AgentExecVaultReleaseInput) => Promise<void>;
 
-let handler: AgentExecVaultUseHandler | undefined;
-let referenceHandler: AgentExecVaultReferenceUseHandler | undefined;
-let connectionHandler: AgentExecVaultConnectionHandler | undefined;
-let importHandler: AgentExecVaultImportHandler | undefined;
-let releaseHandler: AgentExecVaultReleaseHandler | undefined;
+type AgentExecVaultBridges = {
+  use?: AgentExecVaultUseHandler;
+  reference?: AgentExecVaultReferenceUseHandler;
+  connection?: AgentExecVaultConnectionHandler;
+  import?: AgentExecVaultImportHandler;
+  release?: AgentExecVaultReleaseHandler;
+};
+
+/**
+ * The orchestration plugin registers these bridges through
+ * `openclaw/plugin-sdk/vault`, and `src/agents/bash-tools.exec.ts` consumes them
+ * from core. The plugin loader may compile the SDK into its own module registry,
+ * so module-level handlers would leave the consumer looking at an empty copy and
+ * reporting "the broker bridge is not registered". Keep them on `globalThis`.
+ */
+const AGENT_EXEC_VAULT_BRIDGES_KEY = Symbol.for("openclaw.vault.agentExecBridges");
+
+const bridges = resolveGlobalSingleton<AgentExecVaultBridges>(
+  AGENT_EXEC_VAULT_BRIDGES_KEY,
+  () => ({}),
+);
 
 const EASY_VAULT_COMMAND_PATTERN =
   /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?easy-vault['"]?(?=$|[\s;&|()])/u;
@@ -130,109 +147,96 @@ export function findVaultCommandRefs(command: string): string[] {
   return [...new Set(findVaultReferenceOccurrences(command))];
 }
 
-/** Register the trusted in-process bridge that opens broker sessions for exec. */
-export function registerAgentExecVaultUseHandler(next: AgentExecVaultUseHandler): () => void {
-  handler = next;
+function registerBridge<TKey extends keyof AgentExecVaultBridges>(
+  key: TKey,
+  next: NonNullable<AgentExecVaultBridges[TKey]>,
+): () => void {
+  bridges[key] = next;
   return () => {
-    if (handler === next) {
-      handler = undefined;
+    if (bridges[key] === next) {
+      bridges[key] = undefined;
     }
   };
+}
+
+/** Register the trusted in-process bridge that opens broker sessions for exec. */
+export function registerAgentExecVaultUseHandler(next: AgentExecVaultUseHandler): () => void {
+  return registerBridge("use", next);
 }
 
 export function registerAgentExecVaultReferenceUseHandler(
   next: AgentExecVaultReferenceUseHandler,
 ): () => void {
-  referenceHandler = next;
-  return () => {
-    if (referenceHandler === next) {
-      referenceHandler = undefined;
-    }
-  };
+  return registerBridge("reference", next);
 }
 
 export function registerAgentExecVaultConnectionHandler(
   next: AgentExecVaultConnectionHandler,
 ): () => void {
-  connectionHandler = next;
-  return () => {
-    if (connectionHandler === next) {
-      connectionHandler = undefined;
-    }
-  };
+  return registerBridge("connection", next);
 }
 
 export function registerAgentExecVaultImportHandler(next: AgentExecVaultImportHandler): () => void {
-  importHandler = next;
-  return () => {
-    if (importHandler === next) {
-      importHandler = undefined;
-    }
-  };
+  return registerBridge("import", next);
 }
 
 export function registerAgentExecVaultReleaseHandler(
   next: AgentExecVaultReleaseHandler,
 ): () => void {
-  releaseHandler = next;
-  return () => {
-    if (releaseHandler === next) {
-      releaseHandler = undefined;
-    }
-  };
+  return registerBridge("release", next);
 }
 
 /** Prepare an approved broker binding without exposing item material to exec. */
 export async function prepareAgentExecVaultUse(
   input: AgentExecVaultUseInput,
 ): Promise<AgentExecVaultUse> {
-  if (!handler) {
+  if (!bridges.use) {
     throw new Error("Secure vault use is unavailable because the broker bridge is not registered");
   }
-  return await handler(input);
+  return await bridges.use(input);
 }
 
 export async function prepareAgentExecVaultReferenceUse(
   input: AgentExecVaultReferenceUseInput,
 ): Promise<AgentExecVaultUse> {
-  if (!referenceHandler) {
+  if (!bridges.reference) {
     throw new Error(
       "Secure vault use is unavailable because the reference bridge is not registered",
     );
   }
-  return await referenceHandler(input);
+  return await bridges.reference(input);
 }
 
 /** Resolve metadata for one accessible connected account without opening its material. */
 export async function prepareAgentExecVaultConnection(
   input: AgentExecVaultConnectionInput,
 ): Promise<AgentExecVaultConnection> {
-  if (!connectionHandler) {
+  if (!bridges.connection) {
     throw new Error("Connected exec use is unavailable because the vault bridge is not registered");
   }
-  return await connectionHandler(input);
+  return await bridges.connection(input);
 }
 
 /** Prepare a one-use, write-only capture for command-generated secret material. */
 export async function prepareAgentExecVaultImport(
   input: AgentExecVaultImportInput,
 ): Promise<AgentExecVaultImport> {
-  if (!importHandler) {
+  if (!bridges.import) {
     throw new Error(
       "Secure vault import is unavailable because the capture bridge is not registered",
     );
   }
-  return await importHandler(input);
+  return await bridges.import(input);
 }
 
 /** Close broker sessions after their owning process has actually settled. */
 export async function releaseAgentExecVaultUse(input: AgentExecVaultReleaseInput): Promise<void> {
-  if (!releaseHandler) {
+  if (!bridges.release) {
     throw new Error(
       "Secure vault cleanup is unavailable because the broker bridge is not registered",
     );
   }
-  await releaseHandler(input);
+  await bridges.release(input);
 }
 
 /** Keep internal Vault authority alive until the owning process settles, then close it once. */
@@ -248,9 +252,9 @@ export async function settleAgentExecVaultUse<T>(
 }
 
 export function resetAgentExecVaultUseHandlerForTests(): void {
-  handler = undefined;
-  referenceHandler = undefined;
-  connectionHandler = undefined;
-  importHandler = undefined;
-  releaseHandler = undefined;
+  bridges.use = undefined;
+  bridges.reference = undefined;
+  bridges.connection = undefined;
+  bridges.import = undefined;
+  bridges.release = undefined;
 }

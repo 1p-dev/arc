@@ -231,65 +231,16 @@ async function resolveStoredSecret(params: {
     return undefined;
   }
   const integrationId = `provider:${(params.provider ?? "").trim().toLowerCase()}`;
-  try {
-    return await resolveSecretRefString(ref, {
-      config: {} as OpenClawConfig,
-      env: process.env,
-      vaultResolver: createVaultSecretRefResolver({
-        principalType: "integration",
-        principalId: integrationId,
-        consumer: integrationId,
-        purpose: "onboard test read-back",
-      }),
-    });
-  } catch {
-    return await resolvePluginGraphVaultSecret(ref, integrationId);
-  }
-}
-
-/**
- * Provider plugins load through the plugin loader's jiti instance, which
- * compiles `openclaw/plugin-sdk/*` into its OWN module registry. Core singletons
- * therefore exist twice in one process, the vault runtime included, and under
- * vitest the vault's default DB is `:memory:` (defaultDbPath in
- * src/vault/store.ts) rather than a shared file. A plugin-driven onboarding flow
- * consequently stores its credential in the plugin-side vault, out of reach of
- * this file's canonical import, so read it back through the same loader the flow
- * used and keep asserting the material rather than the shape of the reference.
- */
-/** Where the plugin loader parks its jiti instances (src/plugins/loader.ts). */
-const JITI_LOADER_CACHE_KEY = "__jitiLoaderCache";
-
-async function resolvePluginGraphVaultSecret(
-  ref: SecretRef,
-  integrationId: string,
-): Promise<string | undefined> {
-  const loaders = (globalThis as unknown as Record<string, unknown>)[JITI_LOADER_CACHE_KEY] as
-    | Map<string, { import: (id: string, options?: unknown) => Promise<unknown> }>
-    | undefined;
-  for (const loader of loaders?.values() ?? []) {
-    try {
-      const vault = (await loader.import("openclaw/plugin-sdk/vault", { default: false })) as {
-        getVaultService: () => Promise<{
-          resolveForIntegration: (context: unknown, itemId: string) => Promise<Buffer>;
-        }>;
-      };
-      const service = await vault.getVaultService();
-      const material = await service.resolveForIntegration(
-        {
-          principalType: "integration",
-          principalId: integrationId,
-          consumer: integrationId,
-          purpose: "onboard test read-back",
-        },
-        ref.id,
-      );
-      return material.toString("utf8");
-    } catch {
-      // Not this loader's vault; try the next one.
-    }
-  }
-  return undefined;
+  return await resolveSecretRefString(ref, {
+    config: {} as OpenClawConfig,
+    env: process.env,
+    vaultResolver: createVaultSecretRefResolver({
+      principalType: "integration",
+      principalId: integrationId,
+      consumer: integrationId,
+      purpose: "onboard test read-back",
+    }),
+  });
 }
 
 function stripVaultMetadata(metadata: Record<string, string> | undefined) {

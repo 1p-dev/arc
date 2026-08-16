@@ -1,3 +1,4 @@
+import { resolveGlobalMap } from "../shared/global-singleton.js";
 import type { VaultStoredItem } from "./types.js";
 
 const MAX_REFERENCE_PATHS = 500;
@@ -33,7 +34,18 @@ export class VaultReferenceCheckError extends Error {
   }
 }
 
-const referenceSources = new Map<string, VaultItemReferenceSource>();
+/**
+ * The orchestration plugin registers its sources through
+ * `openclaw/plugin-sdk/vault`, which the plugin loader may compile into its own
+ * module registry, while the vault service reads them from core. Keep the one
+ * registry on `globalThis` so a source registered from either graph is visible
+ * to the deletion and reference checks that run in the other.
+ */
+const VAULT_REFERENCE_SOURCES_KEY = Symbol.for("openclaw.vault.referenceSources");
+
+const referenceSources = resolveGlobalMap<string, VaultItemReferenceSource>(
+  VAULT_REFERENCE_SOURCES_KEY,
+);
 
 export function registerVaultItemReferenceSource(source: VaultItemReferenceSource): () => void {
   const id = source.id.trim();

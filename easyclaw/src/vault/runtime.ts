@@ -4,6 +4,7 @@ import { getAuthStoreLoadError, loadAuthProfileStore } from "../agents/auth-prof
 import { readConfigFileSnapshot } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import type { VaultSecretRefResolver } from "../secrets/resolve.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { loadVaultKeyProviderFromEnvironment, type VaultKeyProvider } from "./key-provider.js";
 import {
   findNativeEasyVaultReferencePaths,
@@ -27,8 +28,23 @@ type VaultRuntimeState = {
   servicePromise?: Promise<VaultService>;
 };
 
-let runtime: VaultRuntimeState | undefined;
-let testOptions: VaultRuntimeOptions | undefined;
+type VaultRuntimeGlobalState = {
+  runtime?: VaultRuntimeState;
+  testOptions?: VaultRuntimeOptions;
+};
+
+/**
+ * The plugin loader compiles `openclaw/plugin-sdk/*` into its own module
+ * registry, so this file is evaluated once per module graph and a module-level
+ * `runtime` would exist once per graph too. Park it on `globalThis` under a
+ * registry symbol instead: every graph then shares one VaultStore, so one sqlite
+ * handle, one key provider and one service. With a file-backed database the
+ * copies merely duplicated work; with `:memory:` they diverged outright and a
+ * plugin-written credential was unreadable from core.
+ */
+const VAULT_RUNTIME_STATE_KEY = Symbol.for("openclaw.vault.runtimeState");
+
+const state = resolveGlobalSingleton<VaultRuntimeGlobalState>(VAULT_RUNTIME_STATE_KEY, () => ({}));
 
 function nativeReferences(
   source: string,
@@ -79,7 +95,7 @@ async function resolveVaultItemReferences(item: VaultStoredItem): Promise<VaultI
 }
 
 function createRuntime(): VaultRuntimeState {
-  const options = testOptions ?? {};
+  const options = state.testOptions ?? {};
   const env = options.env ?? process.env;
   return {
     store: new VaultStore({
@@ -95,8 +111,8 @@ function createRuntime(): VaultRuntimeState {
 }
 
 function getRuntime(): VaultRuntimeState {
-  runtime ??= createRuntime();
-  return runtime;
+  state.runtime ??= createRuntime();
+  return state.runtime;
 }
 
 export async function getVaultRuntimeStatus(): Promise<VaultStoreStatus> {
@@ -179,11 +195,11 @@ export function createVaultSecretRefResolver(
 
 export function setVaultRuntimeOptionsForTests(options: VaultRuntimeOptions): void {
   closeVaultRuntimeForTests();
-  testOptions = options;
+  state.testOptions = options;
 }
 
 export function closeVaultRuntimeForTests(): void {
-  runtime?.store.close();
-  runtime = undefined;
-  testOptions = undefined;
+  state.runtime?.store.close();
+  state.runtime = undefined;
+  state.testOptions = undefined;
 }
