@@ -363,6 +363,30 @@ export const emailChannelPlugin = {
       );
     },
   },
+  threading: {
+    // Email is the one channel whose inbound `To` is our OWN mailbox rather
+    // than the other end of the conversation, so the shared
+    // `OriginatingTo ?? To` fallback would hand the tools our own address as
+    // the current conversation. Everything keyed off that -- `turnSourceTo`
+    // for exec-approval follow-ups and node-tool routing, and the
+    // cross-context guard -- would then treat a reply to the correspondent as
+    // a message to a different chat, and route approvals back to ourselves.
+    //
+    // The correspondent is `From`, for threads and list mail alike: you reply
+    // to whoever wrote, not to the list. When the address is missing, leave
+    // the binding unset rather than falling back to `To`, since every consumer
+    // treats "no current conversation" as a safe skip.
+    //
+    // Only `currentChannelId` differs from the fallback. `currentThreadTs`
+    // stays unset because email carries no `MessageThreadId` (it threads on
+    // Message-ID through the outbound adapter), and `hasRepliedRef` has to be
+    // passed straight back: the plugin branch returns exactly what it is
+    // given, so dropping it would silently disable reply threading.
+    buildToolContext: ({ context, hasRepliedRef }) => ({
+      currentChannelId: context.From?.trim() || undefined,
+      hasRepliedRef,
+    }),
+  },
   outbound: emailOutbound,
   messaging: {
     targetResolver: {
