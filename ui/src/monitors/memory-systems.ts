@@ -391,6 +391,9 @@ export interface MemorySystemFoldStatus {
   expected_root: string;
   source_files: number;
   last_indexed: string | null;
+  /** Fold >= 0.5.50; absent or null on older gateways/servers. */
+  files_skipped?: number | null;
+  skipped_by_reason?: Record<string, number> | null;
   error?: string;
 }
 

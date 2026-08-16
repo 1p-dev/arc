@@ -27,7 +27,7 @@ curl -s -H "Authorization: Bearer $FOLD_TOKEN" "$FOLD_URL/projects/$PROJECT" # o
 
 For the project record:
 
-- `GET /projects/$PROJECT/stats` -- counts such as memories and files.
+- `GET /projects/$PROJECT/stats` -- counts such as memories and files, plus `files_skipped` and `skipped_by_reason` (files seen but deliberately not indexed, e.g. too small; fold 0.5.50+).
 - `GET /projects/$PROJECT/branches` -- branches Fold knows about (remote projects).
 
 For current health, token usage, pause state or indexing controls, use the `fold-api-runtime` skill. On Easy, prefer the `fold_status` tool and the `fold_indexing` tool.

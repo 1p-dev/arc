@@ -88,14 +88,14 @@ These are the WebSocket RPC methods the Control UI calls. Each is a thin wrapper
 | `fold.sync` | workspaceId | Pull new commits for a remote workspace and index the diff. |
 | `fold.status` | -- | Whether Fold is configured and reachable. |
 | `fold.runtime.list` | refresh? | Deduplicated accessible runtime inventory and Easy associations. |
-| `fold.runtime.health` | runtime_ids? | Sanitised health, counts, pause phase and current job token amount. |
+| `fold.runtime.health` | runtime_ids? | Sanitised health, counts, skipped-file counts by reason, pause phase and current job token amount. |
 | `fold.runtime.usage` | runtime_ids?, range?, from?, until? | Per-item and aggregate persisted usage. |
 | `fold.runtime.pause` | runtime_ids? or all, until?, operation_id? | Durable one-item or bulk pause with itemised results. |
 | `fold.runtime.resume` | runtime_ids? or all, operation_id? | One-item or bulk resume with itemised results. |
 | `fold.runtime.reindex` | runtime_id, force?, confirm_full_reindex? | Verified effective indexing mode and pre-action scale. |
 | `fold.health` | workspaceId | Full health: db counts, vector sync status, job counts, filesystem, indexing state, issues. |
 | `fold.project` | workspaceId | Project record: id, slug, name, provider, root_path, patterns, memory_count. |
-| `fold.stats` | workspaceId | Index stats: memories by type/source, links, vectors. |
+| `fold.stats` | workspaceId | Index stats: memories by type/source, links, vectors, and skipped files by reason (fold 0.5.50+). |
 | `fold.search` | workspaceId, query, limit?, min_score?, source?, tags?, author?, created_after?, created_before? | Semantic search (the UI search box). |
 | `fold.memories` | workspaceId, limit?, offset?, source?, author?, tags?, q?, sort_by?, sort_dir? | Browse memories without a query. |
 | `fold.context` | workspaceId, memoryId, depth? | A memory plus its linked + vector-similar neighbours. |

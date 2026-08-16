@@ -34,6 +34,10 @@ export type FoldProjectStats = {
   memories_by_source: Record<string, number>;
   total_links: number;
   total_vectors: number;
+  /** Files fold saw but deliberately did not index, with per-reason counts
+   *  (e.g. tiny_file). Fold >= 0.5.50; absent on older servers. */
+  files_skipped?: number;
+  skipped_by_reason?: Record<string, number>;
 };
 
 export type FoldMemory = {

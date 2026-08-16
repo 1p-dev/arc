@@ -39,6 +39,7 @@ import {
   type FoldRuntimeRange,
   type FoldRuntimeUsage,
   type MemorySystemFoldStatus,
+  describeFoldSkipReasons,
   useFoldApi,
 } from "@/gateway/foldApi";
 import {
@@ -1271,6 +1272,8 @@ function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
     status?.health === "endpoint_mismatch";
   const memoryCount = runtimeHealth?.memory_count ?? status?.memory_count;
   const sourceFiles = runtimeHealth?.source_files ?? status?.source_files;
+  const filesSkipped = runtimeHealth?.files_skipped ?? status?.files_skipped ?? null;
+  const skippedReasons = runtimeHealth?.skipped_by_reason ?? status?.skipped_by_reason ?? null;
   const lastIndexed = runtimeHealth?.last_indexed ?? status?.last_indexed;
   const currentJobUsage = runtimeHealth?.indexing?.token_usage;
   const projectId = status?.fold_project_id ?? runtimeHealth?.project_id ?? null;
@@ -1503,6 +1506,14 @@ function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
           <span className="rounded-lg bg-muted px-3 py-2">
             <strong>{sourceFiles?.toLocaleString() ?? "Unknown"}</strong> files included
           </span>
+          {filesSkipped ? (
+            <span
+              className="rounded-lg bg-muted px-3 py-2"
+              title={describeFoldSkipReasons(skippedReasons)}
+            >
+              <strong>{filesSkipped.toLocaleString()}</strong> files skipped
+            </span>
+          ) : null}
         </div>
         {status?.shared_with_workspace ? (
           <p className="mt-3 text-xs text-muted-foreground">

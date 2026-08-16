@@ -58,6 +58,7 @@ import {
   type FoldRuntimeItem,
   type FoldRuntimeRange,
   type FoldRuntimeUsage,
+  describeFoldSkipReasons,
   emptyFoldUsage,
   useFoldApi,
 } from "@/gateway/foldApi";
@@ -243,6 +244,7 @@ function RuntimeRow({
   const pausing = health?.status === "indexing_pausing" || health?.pause?.phase === "pausing";
   const memoryCount = health?.memory_count ?? item.memory_count;
   const sourceFiles = health?.source_files ?? item.source_files;
+  const filesSkipped = health?.files_skipped ?? null;
   const lastIndexed = health?.last_indexed ?? item.last_indexed;
   const currentUsage = health?.indexing?.token_usage;
 
@@ -281,6 +283,14 @@ function RuntimeRow({
                   {sourceFiles.toLocaleString()}
                 </strong>{" "}
                 files included
+              </span>
+            ) : null}
+            {filesSkipped ? (
+              <span title={describeFoldSkipReasons(health?.skipped_by_reason)}>
+                <strong className="font-semibold text-foreground">
+                  {filesSkipped.toLocaleString()}
+                </strong>{" "}
+                files skipped
               </span>
             ) : null}
             <span>Last indexed {formatFoldDate(lastIndexed)}</span>

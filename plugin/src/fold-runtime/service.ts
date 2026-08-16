@@ -80,6 +80,8 @@ export type FoldRuntimeHealthItem = {
     total_links: number;
     memories_by_type: Record<string, number>;
     memories_by_source: Record<string, number>;
+    files_skipped?: number;
+    skipped_by_reason?: Record<string, number>;
   };
   error?: FoldRuntimeItemError;
 };
@@ -751,6 +753,12 @@ export class FoldRuntimeService {
                   total_links: statsResult.total_links,
                   memories_by_type: statsResult.memories_by_type,
                   memories_by_source: statsResult.memories_by_source,
+                  ...(typeof statsResult.files_skipped === "number"
+                    ? { files_skipped: statsResult.files_skipped }
+                    : {}),
+                  ...(statsResult.skipped_by_reason
+                    ? { skipped_by_reason: statsResult.skipped_by_reason }
+                    : {}),
                 },
               }
             : {}),

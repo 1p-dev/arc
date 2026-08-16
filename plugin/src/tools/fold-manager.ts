@@ -567,6 +567,11 @@ export interface MemorySystemFoldStatus {
   /** Registry-side timestamp — fold's own created_at/updated_at are stamped
    *  at response-build time upstream (known fold bug); never surface those. */
   last_indexed: string | null;
+  /** Files fold saw under this root but deliberately did not index, with
+   *  per-reason counts (e.g. tiny_file). Fold >= 0.5.50; null when the server
+   *  predates it or stats could not be fetched. */
+  files_skipped: number | null;
+  skipped_by_reason: Record<string, number> | null;
   error?: string;
 }
 
@@ -595,6 +600,8 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
     expected_root: toFoldPath(indexedRoot),
     source_files: countFilesUnder(indexedRoot),
     last_indexed: row.last_indexed,
+    files_skipped: null,
+    skipped_by_reason: null,
   };
 
   if (!row.fold_project && !row.fold_project_id) {
@@ -628,6 +635,14 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
   status.project_slug = project.slug;
   status.root_path = project.root_path;
   status.memory_count = project.memory_count ?? null;
+  try {
+    const stats = await client.getProjectStats(project.id);
+    if (typeof stats.files_skipped === "number") status.files_skipped = stats.files_skipped;
+    if (stats.skipped_by_reason) status.skipped_by_reason = stats.skipped_by_reason;
+  } catch {
+    // Older fold or a transient stats failure: the binding verdict stands and
+    // the skipped counts simply stay null.
+  }
 
   const projectRoot = project.root_path.replace(/\/+$/, "");
   const expected = status.expected_root.replace(/\/+$/, "");

@@ -121,7 +121,7 @@ export function createMemorySystemGetTool() {
     name: "memory_system_get",
     label: "Get Memory System Detail",
     description:
-      "Get the full detail of a memory system: its README, READ, WRITE, access.json, settings, and inbox file count. Use to inspect a specific system before making changes or to summarise its current rules.",
+      "Get the full detail of a memory system: its README, READ, WRITE, access.json, settings, inbox file count, and live Fold indexing status (binding health, indexed memory count, and files fold saw but skipped, with reasons). Use to inspect a specific system before making changes, to summarise its current rules, or to answer whether its content actually indexed.",
     parameters: {
       type: "object",
       required: ["slug"],
@@ -138,7 +138,24 @@ export function createMemorySystemGetTool() {
         const { settings, coordinator, queue } = await readCoordinatedMemoryState(detail.slug);
         const sleepRunning = queue?.status === "launching" || queue?.status === "running";
         const inbox_files = countInboxFiles(detail);
+        // Best-effort live indexing status. "Did my content index?" is the
+        // question this tool gets asked right after a write, and the registry
+        // row alone cannot answer it. A fold outage must not fail the get.
+        const foldStatus = await import("./fold-manager.js")
+          .then(({ getMemorySystemFoldStatus }) => getMemorySystemFoldStatus(detail.slug))
+          .catch(() => null);
         return ok({
+          ...(foldStatus
+            ? {
+                fold_status: {
+                  health: foldStatus.health,
+                  memory_count: foldStatus.memory_count,
+                  source_files: foldStatus.source_files,
+                  files_skipped: foldStatus.files_skipped,
+                  skipped_by_reason: foldStatus.skipped_by_reason,
+                },
+              }
+            : {}),
           system: {
             ...detail,
             sleep_enabled: settings.sleep.enabled,

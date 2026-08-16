@@ -98,7 +98,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/flows/<runId>` | Flow run detail | Live visualiser + run metadata, inputs, result, event log. |
 | `/manage/memories` | Memories | Saved long-term memories — browse, edit, delete. |
 | `/manage/memories/<slug>` | Memory Space | Opens one Space on its Readme tab. Its tabs are Readme, Read, Write, Files, Fold, Access, Sleep and, when enabled, Projects. Prefer this route when you know which Space the operator wants. |
-| `/manage/memories/<slug>/fold` | Memory Space: Fold | The Space's Fold health, indexed contents, memory count, token usage, search with file-line links, pause or resume, **Index changes**, and confirmed full re-index. |
+| `/manage/memories/<slug>/fold` | Memory Space: Fold | The Space's Fold health, indexed contents, memory count, skipped-file count with reasons, token usage, search with file-line links, pause or resume, **Index changes**, and confirmed full re-index. |
 | `/admin/alerts` | Alerts | Alert rules. Each tab is a route: `/admin/alerts/channels` and `/admin/alerts/history` (`/admin/alerts` is Routing). |
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints. |
@@ -133,7 +133,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/admin/devices` | Devices | Paired devices — pair a new one or revoke access. |
 | `/admin/backups` | Backups | Project-aware export/import workbench for project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log. |
 | `/admin/backups/<tab>` | Backups tab | Each tab is a route: `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `imports`, `audit` (`/admin/backups` is Project Bundle). |
-| `/admin/fold` | Fold | Global overview of all accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls. |
+| `/admin/fold` | Fold | Global overview of all accessible Fold items: health, indexed contents, memory counts, skipped-file counts, token usage, search, pause or resume, and indexing controls. |
 | `/admin/fold?project=<canonical-id>` | Fold: one item | Opens the same global page focused on the item with this canonical Fold project ID. Use a real ID returned by the `fold_status` tool. |
 | `/admin/observe` | Observe | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts (development-mode). |
 | `/admin/observe/conversations` | Observe: Conversations | Conversation-level diagnostics view inside Observe (development-mode). |

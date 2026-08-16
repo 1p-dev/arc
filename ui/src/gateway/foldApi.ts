@@ -203,6 +203,8 @@ export type FoldRuntimeHealth = {
   writable?: boolean;
   memory_count?: number | null;
   source_files?: number | null;
+  files_skipped?: number | null;
+  skipped_by_reason?: Record<string, number> | null;
   last_indexed?: string | null;
   progress?: FoldRuntimeProgress | null;
   pause?: FoldRuntimePause | null;
@@ -285,6 +287,9 @@ export type MemorySystemFoldStatus = {
   expected_root: string;
   source_files: number;
   last_indexed: string | null;
+  /** Fold >= 0.5.50; absent or null on older gateways/servers. */
+  files_skipped?: number | null;
+  skipped_by_reason?: Record<string, number> | null;
   error?: string;
 };
 
@@ -457,6 +462,22 @@ function normaliseRuntimeItem(value: Record<string, unknown>): FoldRuntimeItem |
   };
 }
 
+const FOLD_SKIP_REASON_LABELS: Record<string, string> = {
+  tiny_file: "too small to index",
+  no_chunks: "no indexable sections",
+};
+
+/** Human-readable summary of fold's skipped_by_reason counts, for tooltips. */
+export function describeFoldSkipReasons(
+  reasons?: Record<string, number> | null,
+): string | undefined {
+  if (!reasons) return undefined;
+  const parts = Object.entries(reasons)
+    .filter(([, count]) => typeof count === "number" && count > 0)
+    .map(([reason, count]) => `${count} ${FOLD_SKIP_REASON_LABELS[reason] ?? reason.replaceAll("_", " ")}`);
+  return parts.length ? parts.join(", ") : undefined;
+}
+
 async function requestPayload<T>(
   gateway: GatewayClient,
   method: string,
@@ -550,6 +571,11 @@ function normaliseHealthResponse(payload: unknown): FoldRuntimeHealthResponse {
           : typeof nested.memory_count === "number"
             ? nested.memory_count
             : null,
+      files_skipped:
+        typeof stats.files_skipped === "number" ? stats.files_skipped : null,
+      skipped_by_reason: isRecord(stats.skipped_by_reason)
+        ? (stats.skipped_by_reason as Record<string, number>)
+        : null,
       last_indexed:
         typeof indexing.last_indexed_at === "string"
           ? indexing.last_indexed_at
