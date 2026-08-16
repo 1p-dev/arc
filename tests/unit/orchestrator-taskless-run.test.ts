@@ -15,11 +15,27 @@ import type { Job, Run, Task } from "../../plugin/src/types.js";
 // exactly what puts it past the zombie reaper and into the blind spot.
 const transcript = { ageMs: null as number | null };
 
+// The operator gate: whilst a human is driving the coordinator directly, the
+// watchdog must stand down and must NOT flag the job for attention, because
+// there is no operator action outstanding -- they are already here.
+const operator = { engaged: false, interrupted: false };
+
 vi.mock("../../plugin/src/coordination-context.js", async () => {
   const actual = await vi.importActual<
     typeof import("../../plugin/src/coordination-context.js")
   >("../../plugin/src/coordination-context.js");
   return { ...actual, transcriptAgeMs: () => transcript.ageMs };
+});
+
+vi.mock("../../plugin/src/operator-engagement.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../plugin/src/operator-engagement.js")
+  >("../../plugin/src/operator-engagement.js");
+  return {
+    ...actual,
+    isOperatorEngaged: () => operator.engaged,
+    wasSessionInterruptedByOperator: () => operator.interrupted,
+  };
 });
 
 const JOB_ID = "job-taskless-active-run";
@@ -64,11 +80,11 @@ function makeRun(overrides: Partial<Run> = {}): Run {
   };
 }
 
-function makeTask(id: string, status: Task["status"]): Task {
+function makeTask(id: string, status: Task["status"], runId: string = RUN_ID): Task {
   return {
     id,
     jobId: JOB_ID,
-    runId: RUN_ID,
+    runId,
     title: id,
     description: id,
     status,
@@ -97,6 +113,8 @@ beforeEach(() => {
   setDbPathForTests(path.join(tmpDir, "test.db"));
   // Alive, but not mid-turn: the coordinator spoke, then ended its turn.
   transcript.ageMs = 30 * 60_000;
+  operator.engaged = false;
+  operator.interrupted = false;
 });
 
 afterEach(() => {
@@ -173,6 +191,92 @@ describe("taskless active run watchdog (#315)", () => {
     await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
 
     expect((await getJob(JOB_ID))?.orchestrator?.needsResume).not.toBe(true);
+  });
+
+  it.each([
+    ["engaged with", { engaged: true, interrupted: false }],
+    ["interrupting", { engaged: false, interrupted: true }],
+  ])("stands down without flagging whilst the operator is %s the coordinator", async (_label, state) => {
+    operator.engaged = state.engaged;
+    operator.interrupted = state.interrupted;
+    const job = makeJob();
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun()]);
+    await saveTasks(JOB_ID, []);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.orchestrator?.needsResume).not.toBe(true);
+    // A flag raised here sticks on the job after it finishes, which is the
+    // "finished job still showing Needs attention" defect.
+    expect(stored?.orchestrator?.needsOperatorAt).toBeUndefined();
+  });
+
+  it("still fires when the run never recorded a coordinator session", async () => {
+    const job = makeJob();
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun({ coordinatorSessionKey: undefined })]);
+    await saveTasks(JOB_ID, []);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    expect((await getJob(JOB_ID))?.orchestrator?.needsResume).toBe(true);
+  });
+
+  it("scopes emptiness to the run, not the whole job", async () => {
+    // Run A finished a task moments ago, so it is inside the stale-run grace
+    // and holds nothing in flight. Run B has produced nothing at all. A
+    // job-wide task count would see run A's task and leave run B stalled.
+    const OTHER_RUN = "run-taskless-active-run-b";
+    const job = makeJob({ runs: [RUN_ID, OTHER_RUN] });
+    await saveJob(job);
+    await saveRuns(JOB_ID, [
+      makeRun(),
+      makeRun({ id: OTHER_RUN, coordinatorSessionKey: `${SESSION_KEY}-b` }),
+    ]);
+    await saveTasks(JOB_ID, [
+      { ...makeTask("run-a-task", "done", RUN_ID), completedAt: new Date().toISOString() },
+    ]);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.orchestrator?.needsResume).toBe(true);
+    expect(stored?.orchestrator?.needsResumeReason).toMatch(OTHER_RUN);
+  });
+
+  // Deliberate, and shared by every trigger: resumeTriggerStillApplies opens
+  // with a job-wide hasInFlightTask check, so live work anywhere in the job
+  // supersedes the nudge. Pinned so it is not "fixed" into a source of
+  // duplicate coordinator turns whilst a worker is mid-task.
+  it("yields to live work elsewhere in the job", async () => {
+    const OTHER_RUN = "run-taskless-active-run-b";
+    const job = makeJob({ runs: [RUN_ID, OTHER_RUN] });
+    await saveJob(job);
+    await saveRuns(JOB_ID, [
+      makeRun(),
+      makeRun({ id: OTHER_RUN, coordinatorSessionKey: `${SESSION_KEY}-b` }),
+    ]);
+    await saveTasks(JOB_ID, [
+      { ...makeTask("run-a-task", "claimed", RUN_ID), claimedAt: new Date().toISOString() },
+    ]);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    expect((await getJob(JOB_ID))?.orchestrator?.needsResume).not.toBe(true);
+  });
+
+  it("ignores a run that is no longer active", async () => {
+    const job = makeJob();
+    await saveJob(job);
+    await saveRuns(JOB_ID, [makeRun({ status: "cancelled" })]);
+    await saveTasks(JOB_ID, []);
+
+    await checkJob(job, makeLogger(), vi.fn(async () => ({ runId: "unused" })));
+
+    const stored = await getJob(JOB_ID);
+    expect(stored?.orchestrator?.needsResumeReason ?? "").not.toMatch(/still has no tasks/);
   });
 
   it("drops the nudge when the coordinator creates a task before it is dispatched", async () => {
