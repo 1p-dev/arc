@@ -58,6 +58,9 @@ export async function extractPdfContent(params: {
   const textParts: string[] = [];
   for (const pageNum of effectivePages) {
     const page = await pdf.getPage(pageNum);
+    // pdf.js skips glyphs positioned outside the page viewBox, so text that
+    // overflows the page edge is not extracted -- it matches what a viewer
+    // renders, not the raw content stream (see pdf-extract.test.ts).
     const textContent = await page.getTextContent();
     const pageText = textContent.items
       .map((item) => ("str" in item ? String(item.str) : ""))
