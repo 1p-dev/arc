@@ -2,7 +2,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildThreadingToolContext } from "../../../../../src/auto-reply/reply/agent-runner-utils.js";
+import type { TemplateContext } from "../../../../../src/auto-reply/templating.js";
 import { expectChannelInboundContextContract as expectInboundContextContract } from "../../../../../src/channels/plugins/contracts/suites.js";
+import type { OpenClawConfig } from "../../../../../src/config/config.js";
 
 let capturedCtx: unknown;
 let capturedDispatchParams: unknown;
@@ -211,6 +214,67 @@ describe("web processMessage inbound context", () => {
     expect(ctx.To).toBe("+2000");
     expect(ctx.OriginatingTo).not.toBe(ctx.To);
   });
+
+  /**
+   * End-to-end guard for #383. WhatsApp ships no `threading.buildToolContext`,
+   * and the report read core's fallback as "the tools bind to the bot's own
+   * number" because `To` is `selfE164`. It does not: `OriginatingTo` carries the
+   * conversation and core prefers it, so the tool context lands on the chat.
+   * Drive the real inbound context straight into core's builder so the two
+   * halves cannot drift apart unnoticed.
+   */
+  for (const chat of [
+    {
+      label: "direct",
+      conversationId: "+1000",
+      routeSessionKey: "agent:main:whatsapp:direct:+1000",
+      chatType: "direct",
+    },
+    {
+      label: "group",
+      conversationId: "120363400000000001@g.us",
+      routeSessionKey: "agent:main:whatsapp:group:120363400000000001@g.us",
+      chatType: "group",
+    },
+  ]) {
+    it(`binds the ${chat.label} tool context to the conversation, not the bot's own number`, async () => {
+      capturedCtx = undefined;
+      const selfE164 = "+2000";
+
+      await processMessage(
+        makeProcessMessageArgs({
+          routeSessionKey: chat.routeSessionKey,
+          groupHistoryKey: chat.conversationId,
+          ...(chat.chatType === "group" ? { groupHistory: [] } : {}),
+          msg: {
+            id: "msg1",
+            from: chat.conversationId,
+            to: selfE164,
+            selfE164,
+            chatType: chat.chatType,
+            body: "hi",
+            senderE164: "+15550002222",
+            ...(chat.chatType === "group" ? { groupSubject: "G", groupParticipants: [] } : {}),
+          },
+        }),
+      );
+
+      expect(capturedCtx).toBeTruthy();
+      const ctx = capturedCtx as TemplateContext;
+      expect(ctx.To).toBe(selfE164);
+      expect(ctx.OriginatingTo).toBe(chat.conversationId);
+
+      const toolContext = buildThreadingToolContext({
+        sessionCtx: ctx,
+        config: {} as OpenClawConfig,
+        hasRepliedRef: undefined,
+      });
+
+      expect(toolContext.currentChannelId).toBe(chat.conversationId);
+      expect(toolContext.currentChannelId).not.toBe(selfE164);
+      expect(toolContext.currentChannelProvider).toBe("whatsapp");
+    });
+  }
 
   it("defaults responsePrefix to identity name in self-chats when unset", async () => {
     await processSelfDirectMessage({

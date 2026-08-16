@@ -132,6 +132,23 @@ describe("signal createSignalEventHandler inbound context", () => {
     expect(context.ChatType).toBe("direct");
     expect(context.To).toBe("+15550002222");
     expect(context.OriginatingTo).toBe("+15550002222");
+
+    // Guard for #383, which assumed the Signal tool context kept a `signal:`
+    // prefix (or worse, the account's own address). Signal ships no threading
+    // adapter, so core's `OriginatingTo ?? To` fallback applies, and the handler
+    // has already normalized both to the canonical id.
+    const { buildThreadingToolContext } = await import(
+      "../../../../src/auto-reply/reply/agent-runner-utils.js"
+    );
+    const toolContext = buildThreadingToolContext({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      sessionCtx: context as any,
+      // oxlint-disable-next-line typescript/no-explicit-any
+      config: {} as any,
+      hasRepliedRef: undefined,
+    });
+    expect(toolContext.currentChannelId).toBe("+15550002222");
+    expect(toolContext.currentChannelProvider).toBe("signal");
   });
 
   it("sends typing + read receipt for allowed DMs", async () => {

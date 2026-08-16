@@ -37,13 +37,16 @@ afterEach(() => {
 describe("buildThreadingToolContext", () => {
   const cfg = {} as OpenClawConfig;
 
-  it("falls back to the origin target for channels without a threading adapter", () => {
-    // WhatsApp ships no threading adapter, so core keeps the origin target
-    // (OriginatingTo ?? To) rather than deriving a channel-specific id.
+  it("prefers OriginatingTo over To for channels without a threading adapter", () => {
+    // The origin target is the whole contract for adapter-less channels, and
+    // OriginatingTo wins. WhatsApp is the channel where the two differ most:
+    // To is the bot's OWN number (`selfE164`), OriginatingTo is the chat.
     const sessionCtx = {
       Provider: "whatsapp",
+      OriginatingChannel: "whatsapp",
       From: "123@g.us",
       To: "+15550001",
+      OriginatingTo: "123@g.us",
     } as TemplateContext;
 
     const result = buildThreadingToolContext({
@@ -53,12 +56,13 @@ describe("buildThreadingToolContext", () => {
     });
 
     expect(result).toMatchObject({
-      currentChannelId: "+15550001",
+      currentChannelId: "123@g.us",
       currentChannelProvider: "whatsapp",
     });
+    expect(result.currentChannelId).not.toBe("+15550001");
   });
 
-  it("falls back to To for WhatsApp when From is missing", () => {
+  it("falls back to To when the channel supplies no OriginatingTo", () => {
     const sessionCtx = {
       Provider: "whatsapp",
       To: "+15550001",
@@ -89,35 +93,84 @@ describe("buildThreadingToolContext", () => {
     expect(result.currentChannelId).toBe("chat:99");
   });
 
-  // Signal and iMessage ship no threading adapter either, so their targets reach
-  // the tools exactly as the inbound context carried them - prefixes and all.
-  const rawTargetCases: Array<{ label: string; sessionCtx: TemplateContext; expected: string }> = [
+  /**
+   * Regression guard for #383, which read the fallback as "the tool context
+   * becomes the bot's own address" for the adapter-less channels. It does not:
+   * every one of them sets OriginatingTo to the conversation, so the fallback
+   * already lands on the chat. These cases carry the shapes the real monitors
+   * emit, so the guard breaks if a channel ever stops setting OriginatingTo.
+   *
+   * - whatsapp: `extensions/whatsapp/src/auto-reply/monitor/process-message.ts`
+   *   (`To: msg.to` = selfE164, `OriginatingTo: msg.from` = the conversation)
+   * - signal: `extensions/signal/src/monitor/event-handler.ts` (both already
+   *   normalized through `normalizeSignalMessagingTarget`, so no `signal:` prefix)
+   * - imessage: ships out of tree; core only owns the `OriginatingTo ?? To` rule
+   */
+  const originTargetCases: Array<{
+    label: string;
+    sessionCtx: TemplateContext;
+    expected: string;
+    notBotAddress?: string;
+  }> = [
+    {
+      label: "whatsapp direct",
+      sessionCtx: {
+        Provider: "whatsapp",
+        OriginatingChannel: "whatsapp",
+        ChatType: "direct",
+        From: "+15550001",
+        To: "+15559999",
+        OriginatingTo: "+15550001",
+      } as TemplateContext,
+      expected: "+15550001",
+      notBotAddress: "+15559999",
+    },
+    {
+      label: "whatsapp group",
+      sessionCtx: {
+        Provider: "whatsapp",
+        OriginatingChannel: "whatsapp",
+        ChatType: "group",
+        From: "120363400000000001@g.us",
+        To: "+15559999",
+        OriginatingTo: "120363400000000001@g.us",
+      } as TemplateContext,
+      expected: "120363400000000001@g.us",
+      notBotAddress: "+15559999",
+    },
     {
       label: "signal direct",
       sessionCtx: {
         Provider: "signal",
+        OriginatingChannel: "signal",
         ChatType: "direct",
-        From: "signal:+15550001",
-        To: "signal:+15550002",
+        From: "signal:+15550002",
+        To: "+15550002",
+        OriginatingTo: "+15550002",
       } as TemplateContext,
-      expected: "signal:+15550002",
+      expected: "+15550002",
     },
     {
       label: "signal group",
       sessionCtx: {
         Provider: "signal",
+        OriginatingChannel: "signal",
         ChatType: "group",
-        To: "signal:group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=",
+        From: "group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=",
+        To: "group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=",
+        OriginatingTo: "group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=",
       } as TemplateContext,
-      expected: "signal:group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=",
+      expected: "group:VWATOdKF2hc8zdOS76q9tb0+5BI522e03QLDAq/9yPg=",
     },
     {
       label: "imessage direct",
       sessionCtx: {
         Provider: "imessage",
+        OriginatingChannel: "imessage",
         ChatType: "direct",
         From: "imessage:+15550001",
         To: "chat_id:12",
+        OriginatingTo: "chat_id:12",
       } as TemplateContext,
       expected: "chat_id:12",
     },
@@ -125,16 +178,18 @@ describe("buildThreadingToolContext", () => {
       label: "imessage group",
       sessionCtx: {
         Provider: "imessage",
+        OriginatingChannel: "imessage",
         ChatType: "group",
         From: "imessage:group:7",
         To: "chat_id:7",
+        OriginatingTo: "chat_id:7",
       } as TemplateContext,
       expected: "chat_id:7",
     },
   ];
 
-  for (const testCase of rawTargetCases) {
-    it(`keeps the raw origin target for ${testCase.label} tool context`, () => {
+  for (const testCase of originTargetCases) {
+    it(`binds ${testCase.label} tool context to the conversation`, () => {
       const result = buildThreadingToolContext({
         sessionCtx: testCase.sessionCtx,
         config: cfg,
@@ -142,6 +197,9 @@ describe("buildThreadingToolContext", () => {
       });
 
       expect(result.currentChannelId).toBe(testCase.expected);
+      if (testCase.notBotAddress) {
+        expect(result.currentChannelId).not.toBe(testCase.notBotAddress);
+      }
     });
   }
 
