@@ -9,6 +9,7 @@ import {
   mockAgentPayloads,
   runTelegramAnnounceTurn,
 } from "./isolated-agent.delivery.test-helpers.js";
+import { CRON_QUIET_RUN_NOTICE } from "./isolated-agent/helpers.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent.js";
 import {
   makeCfg,
@@ -382,7 +383,7 @@ describe("runCronIsolatedAgentTurn", () => {
     });
   });
 
-  it("skips announce for heartbeat-only output", async () => {
+  it("announces a nothing-to-report notice for heartbeat-only output", async () => {
     await withTelegramAnnounceFixture(async ({ home, storePath, deps }) => {
       mockAgentPayloads([{ text: "HEARTBEAT_OK" }]);
       const res = await runTelegramAnnounceTurn({
@@ -393,6 +394,29 @@ describe("runCronIsolatedAgentTurn", () => {
       });
 
       expect(res.status).toBe("ok");
+      expect(res.delivered).toBe(true);
+      expect(runSubagentAnnounceFlow).not.toHaveBeenCalled();
+      expectDirectTelegramDelivery(deps, { chatId: "123", text: CRON_QUIET_RUN_NOTICE });
+    });
+  });
+
+  it("skips announce for heartbeat-only output when the schedule opts out", async () => {
+    await withTelegramAnnounceFixture(async ({ home, storePath, deps }) => {
+      mockAgentPayloads([{ text: "HEARTBEAT_OK" }]);
+      const res = await runTelegramAnnounceTurn({
+        home,
+        storePath,
+        deps,
+        delivery: {
+          mode: "announce",
+          channel: "telegram",
+          to: "123",
+          deliverWhenQuiet: false,
+        },
+      });
+
+      expect(res.status).toBe("ok");
+      expect(res.delivered).toBe(false);
       expect(runSubagentAnnounceFlow).not.toHaveBeenCalled();
       expect(deps.sendMessageTelegram).not.toHaveBeenCalled();
     });

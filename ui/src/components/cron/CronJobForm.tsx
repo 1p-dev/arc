@@ -593,6 +593,23 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                     />
                   </div>
                 )}
+
+                {form.deliveryMode !== "none" && (
+                  <div className="flex items-start gap-3">
+                    <Switch
+                      checked={form.deliverWhenQuiet}
+                      onCheckedChange={(v) => patch({ deliverWhenQuiet: v })}
+                      id="cron-deliver-when-quiet"
+                    />
+                    <div className="space-y-1">
+                      <Label htmlFor="cron-deliver-when-quiet">Send when there is nothing to report</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Keeps the schedule visible: a quiet run still arrives, saying there is nothing
+                        to report. Turn off to hear from this task only when it has something to say.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <Separator />

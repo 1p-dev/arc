@@ -1,10 +1,63 @@
 import { describe, expect, it } from "vitest";
 import {
+  CRON_QUIET_RUN_NOTICE,
+  buildQuietCronDeliveryText,
   isSentryOnlyResponse,
   pickLastDeliverablePayload,
   pickLastNonEmptyTextFromPayloads,
   pickSummaryFromPayloads,
 } from "./helpers.js";
+
+describe("buildQuietCronDeliveryText", () => {
+  it("falls back to the notice when the agent sent the ack token only", () => {
+    expect(buildQuietCronDeliveryText([{ text: "SENTRY_OK" }])).toBe(CRON_QUIET_RUN_NOTICE);
+  });
+
+  it("accepts the legacy token", () => {
+    expect(buildQuietCronDeliveryText([{ text: "HEARTBEAT_OK" }])).toBe(CRON_QUIET_RUN_NOTICE);
+  });
+
+  it("falls back to the notice when there is no payload at all", () => {
+    expect(buildQuietCronDeliveryText([])).toBe(CRON_QUIET_RUN_NOTICE);
+  });
+
+  it("keeps the narration the agent wrote around the token", () => {
+    expect(buildQuietCronDeliveryText([{ text: "Queue is empty. SENTRY_OK" }])).toBe(
+      "Queue is empty.",
+    );
+  });
+
+  it("joins narration from multiple payloads and drops the bare ack", () => {
+    expect(
+      buildQuietCronDeliveryText([
+        { text: "Checked inbox." },
+        { text: "Checked calendar." },
+        { text: "HEARTBEAT_OK" },
+      ]),
+    ).toBe("Checked inbox.\n\nChecked calendar.");
+  });
+
+  it("skips error payloads and repeated text", () => {
+    expect(
+      buildQuietCronDeliveryText([
+        { text: "All quiet." },
+        { text: "All quiet." },
+        { text: "tool blew up", isError: true },
+        { text: "SENTRY_OK" },
+      ]),
+    ).toBe("All quiet.");
+  });
+
+  it("never leaves the ack token or its markup debris in the delivered text", () => {
+    const text = buildQuietCronDeliveryText([{ text: "**SENTRY_OK**" }, { text: "SENTRY_OK." }]);
+    expect(text).toBe(CRON_QUIET_RUN_NOTICE);
+    expect(text).not.toContain("SENTRY_OK");
+  });
+
+  it("keeps narration written in a non-Latin script", () => {
+    expect(buildQuietCronDeliveryText([{ text: "队列为空。SENTRY_OK" }])).toBe("队列为空。");
+  });
+});
 
 describe("pickSummaryFromPayloads", () => {
   it("picks real text over error payload", () => {

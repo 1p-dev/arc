@@ -70,6 +70,28 @@ export function resolveCronDeliveryBestEffort(job: CronJob): boolean {
   return false;
 }
 
+/** Which caller owns the run's user-visible delivery outcome. */
+export type IsolatedDeliveryContract = "cron-owned" | "shared";
+
+/**
+ * Whether a run with nothing notable to say still delivers (#385).
+ *
+ * A scheduled report is the operator's own standing request, so it defaults to
+ * delivering every fire: a silent run is indistinguishable from a broken
+ * schedule or a dead channel. Hook-triggered shared runs are agent/webhook
+ * initiated rather than scheduled, so they keep the quiet suppression unless the
+ * job asks otherwise. An explicit per-job flag wins in both directions.
+ */
+export function resolveCronDeliverWhenQuiet(
+  job: CronJob,
+  deliveryContract: IsolatedDeliveryContract,
+): boolean {
+  if (typeof job.delivery?.deliverWhenQuiet === "boolean") {
+    return job.delivery.deliverWhenQuiet;
+  }
+  return deliveryContract === "cron-owned";
+}
+
 export type SuccessfulDeliveryTarget = Extract<DeliveryTargetResolution, { ok: true }>;
 
 type DispatchCronDeliveryParams = {

@@ -1,5 +1,5 @@
 import { hasOutboundReplyContent } from "openclaw/plugin-sdk/reply-payload";
-import { DEFAULT_SENTRY_ACK_MAX_CHARS } from "../../auto-reply/sentry.js";
+import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../../auto-reply/sentry.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { shouldSkipSentryOnlyDelivery } from "../sentry-policy.js";
@@ -126,6 +126,42 @@ export function pickLastDeliverablePayload(payloads: DeliveryPayload[]) {
  */
 export function isSentryOnlyResponse(payloads: DeliveryPayload[], ackMaxChars: number) {
   return shouldSkipSentryOnlyDelivery(payloads, ackMaxChars);
+}
+
+/** Sent when a scheduled report runs but the agent had nothing to say. */
+export const CRON_QUIET_RUN_NOTICE = "Nothing to report.";
+
+/**
+ * Whether stripping the ack token left anything worth sending. Removing a
+ * wrapped or punctuated token (`**SENTRY_OK**`, `SENTRY_OK.`) leaves markup
+ * debris like `****` or `.`, which is not a report. Letters and numbers in any
+ * script count as real content; markup, punctuation and lone emoji do not.
+ */
+function hasReadableContent(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text);
+}
+
+/**
+ * Build the text for a quiet run that still has to be delivered.
+ *
+ * The Sentry ack token is an internal signal, so it never reaches the operator:
+ * strip it and keep whatever narration the agent wrote around it, which is the
+ * substantive part of an "all quiet" report. When nothing readable survives,
+ * fall back to an explicit notice so the delivery is a legible "nothing
+ * notable", never an empty body, a bare token or leftover markup.
+ */
+export function buildQuietCronDeliveryText(payloads: DeliveryPayload[]): string {
+  const parts: string[] = [];
+  for (const payload of payloads) {
+    if (payload?.isError) {
+      continue;
+    }
+    const stripped = stripSentryToken(payload?.text, { mode: "message" }).text.trim();
+    if (stripped && hasReadableContent(stripped) && !parts.includes(stripped)) {
+      parts.push(stripped);
+    }
+  }
+  return parts.join("\n\n") || CRON_QUIET_RUN_NOTICE;
 }
 
 export function resolveSentryAckMaxChars(agentCfg?: { sentry?: { ackMaxChars?: number } }) {

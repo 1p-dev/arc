@@ -28,6 +28,17 @@ export type CronDelivery = {
   /** Explicit channel account id for multi-account setups (e.g. multiple Telegram bots). */
   accountId?: string;
   bestEffort?: boolean;
+  /**
+   * Deliver even when the run resolves to "nothing notable" -- the agent
+   * answered with the Sentry ack token only, or produced no output at all.
+   *
+   * Defaults to true for scheduled cron jobs: an operator who schedules a
+   * recurring report reads a missing delivery as a broken schedule, and the
+   * heartbeat itself is part of the report's value (#385). Hook-triggered
+   * shared runs are not scheduled deliveries, so they default to false and keep
+   * the quiet suppression. A failed run never gets a quiet notice either way.
+   */
+  deliverWhenQuiet?: boolean;
   /** Separate destination for failure notifications. */
   failureDestination?: CronFailureDestination;
 };

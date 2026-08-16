@@ -21,6 +21,30 @@ describe("cron protocol validators", () => {
     expect(validateCronAddParams(minimalAddParams)).toBe(true);
   });
 
+  it("accepts delivery.deliverWhenQuiet on add and update", () => {
+    expect(
+      validateCronAddParams({
+        ...minimalAddParams,
+        delivery: { mode: "announce", channel: "telegram", to: "123", deliverWhenQuiet: false },
+      }),
+    ).toBe(true);
+    expect(
+      validateCronUpdateParams({
+        id: "job-1",
+        patch: { delivery: { mode: "announce", deliverWhenQuiet: true } },
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects a non-boolean deliverWhenQuiet", () => {
+    expect(
+      validateCronAddParams({
+        ...minimalAddParams,
+        delivery: { mode: "announce", deliverWhenQuiet: "yes" },
+      }),
+    ).toBe(false);
+  });
+
   it("accepts current and custom session targets", () => {
     expect(
       validateCronAddParams({

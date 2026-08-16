@@ -49,6 +49,12 @@ A recurring task spends tokens **every time it fires, and keeps firing until som
 | `announce` | Agent output is delivered to a messaging channel | Briefings, reports, digests -- anything the user should see |
 | `webhook` | Agent output is POSTed to a URL | External integrations, pipelines |
 
+**A scheduled delivery fires on every run, quiet ones included.** If the run turns up nothing notable, the operator still gets a short "Nothing to report." (or whatever the agent wrote around the Sentry ack token -- the token itself is stripped and never delivered). This is deliberate: a report that silently fails to arrive is indistinguishable from a dead schedule or a broken channel, and the heartbeat is half the value of scheduling one. Set `delivery.deliverWhenQuiet: false` when the operator explicitly wants to hear from a task only when it has something to say. A run that **failed** never gets a quiet notice -- failures stay failures and go through `failureAlert` / the run's error.
+
+```json
+{ "delivery": { "mode": "announce", "channel": "telegram", "to": "123", "deliverWhenQuiet": false } }
+```
+
 `webhook` requires `delivery.to` to be an http(s) URL, and the POST runs through an SSRF guard: it blocks private, loopback, link-local and other special-use IPs plus cloud-metadata hosts (e.g. `metadata.google.internal`), checking both the literal host and where its DNS resolves, including across redirects. A blocked target is logged and the delivery is dropped, not sent. There is no positive *allowlist* though -- any reachable public endpoint is allowed -- so still point webhook jobs only at endpoints you control, and never let a webhook task's prompt emit secrets.
 
 ## `announce` needs an explicit channel on multi-channel gateways

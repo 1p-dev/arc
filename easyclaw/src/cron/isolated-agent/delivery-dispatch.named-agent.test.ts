@@ -109,3 +109,45 @@ describe("resolveCronDeliveryBestEffort", () => {
     expect(resolveCronDeliveryBestEffort(job)).toBe(false);
   });
 });
+
+describe("resolveCronDeliverWhenQuiet", () => {
+  const makeJob = (delivery: Record<string, unknown>) =>
+    ({ delivery, payload: { kind: "agentTurn" } }) as never;
+
+  it("defaults to delivering for a scheduled cron job", async () => {
+    const { resolveCronDeliverWhenQuiet } = await import("./delivery-dispatch.js");
+    expect(resolveCronDeliverWhenQuiet(makeJob({ mode: "announce" }), "cron-owned")).toBe(true);
+  });
+
+  it("defaults to suppressing for a hook-triggered shared run", async () => {
+    const { resolveCronDeliverWhenQuiet } = await import("./delivery-dispatch.js");
+    expect(resolveCronDeliverWhenQuiet(makeJob({ mode: "announce" }), "shared")).toBe(false);
+  });
+
+  it("honours an explicit opt-out on a scheduled job", async () => {
+    const { resolveCronDeliverWhenQuiet } = await import("./delivery-dispatch.js");
+    expect(
+      resolveCronDeliverWhenQuiet(
+        makeJob({ mode: "announce", deliverWhenQuiet: false }),
+        "cron-owned",
+      ),
+    ).toBe(false);
+  });
+
+  it("honours an explicit opt-in on a shared run", async () => {
+    const { resolveCronDeliverWhenQuiet } = await import("./delivery-dispatch.js");
+    expect(
+      resolveCronDeliverWhenQuiet(makeJob({ mode: "announce", deliverWhenQuiet: true }), "shared"),
+    ).toBe(true);
+  });
+
+  it("ignores a non-boolean flag from an older store", async () => {
+    const { resolveCronDeliverWhenQuiet } = await import("./delivery-dispatch.js");
+    expect(
+      resolveCronDeliverWhenQuiet(
+        makeJob({ mode: "announce", deliverWhenQuiet: "yes" }),
+        "cron-owned",
+      ),
+    ).toBe(true);
+  });
+});

@@ -48,6 +48,7 @@ export type CronDelivery = {
   to?: string;
   accountId?: string;
   bestEffort?: boolean;
+  deliverWhenQuiet?: boolean;
   failureDestination?: {
     channel?: string;
     to?: string;
@@ -161,6 +162,7 @@ export type CronFormState = {
   deliveryChannel: string;
   deliveryTo: string;
   deliveryBestEffort: boolean;
+  deliverWhenQuiet: boolean;
   failureAlertEnabled: boolean;
   failureAlertAfter: string;
   failureAlertCooldownSeconds: string;
@@ -190,6 +192,7 @@ export const DEFAULT_FORM: CronFormState = {
   deliveryChannel: "",
   deliveryTo: "",
   deliveryBestEffort: false,
+  deliverWhenQuiet: true,
   failureAlertEnabled: false,
   failureAlertAfter: "3",
   failureAlertCooldownSeconds: "3600",
@@ -413,6 +416,8 @@ export function formToCreatePayload(form: CronFormState): CronCreatePayload {
     if (form.deliveryTo) delivery.to = form.deliveryTo;
     if (form.deliveryChannel) delivery.channel = form.deliveryChannel;
     if (form.deliveryBestEffort) delivery.bestEffort = true;
+    // Only persisted when turned off: delivering quiet runs is the default.
+    if (!form.deliverWhenQuiet) delivery.deliverWhenQuiet = false;
     result.delivery = delivery;
   }
 
@@ -500,6 +505,7 @@ export function jobToFormState(job: CronJob): CronFormState {
     form.deliveryChannel = (job.delivery.channel as string) ?? "";
     form.deliveryTo = job.delivery.to ?? "";
     form.deliveryBestEffort = job.delivery.bestEffort ?? false;
+    form.deliverWhenQuiet = job.delivery.deliverWhenQuiet ?? true;
   }
 
   // Failure alert

@@ -76,13 +76,16 @@ import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-for
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import type { CronJob, CronRunOutcome, CronRunTelemetry } from "../types.js";
 import {
+  type IsolatedDeliveryContract,
   dispatchCronDelivery,
   matchesMessagingToolDeliveryTarget,
+  resolveCronDeliverWhenQuiet,
   resolveCronDeliveryBestEffort,
 } from "./delivery-dispatch.js";
 import { resolveDeliveryTarget } from "./delivery-target.js";
 import {
   CRON_TASK_FAILURE_PREFIX,
+  buildQuietCronDeliveryText,
   isSentryOnlyResponse,
   resolveDeclaredCronTaskFailure,
   resolveCronPayloadOutcome,
@@ -119,8 +122,6 @@ export type RunCronAgentTurnResult = {
   CronRunTelemetry;
 
 type ResolvedCronDeliveryTarget = Awaited<ReturnType<typeof resolveDeliveryTarget>>;
-
-type IsolatedDeliveryContract = "cron-owned" | "shared";
 
 function resolveCronToolPolicy(params: {
   deliveryRequested: boolean;
@@ -905,6 +906,7 @@ export async function runCronIsolatedAgentTurn(params: {
     deliveryPayloadHasStructuredContent,
     hasFatalErrorPayload,
     embeddedRunError,
+    deliveryPayload,
   } = resolveCronPayloadOutcome({
     payloads,
     runLevelError: finalRunResult.meta?.error,
@@ -932,9 +934,23 @@ export async function runCronIsolatedAgentTurn(params: {
     });
   };
 
-  // Skip delivery for sentry-only responses (HEARTBEAT_OK with no real content).
+  // A sentry-only response (the ack token with no real content) is a quiet run.
+  // A scheduled report still delivers one -- see resolveCronDeliverWhenQuiet --
+  // carrying a readable notice instead of the raw token. Delivery is suppressed
+  // only when the job opts out, and never invents a notice for a failed run:
+  // that would dress a failure up as an all-quiet report.
   const ackMaxChars = resolveSentryAckMaxChars(agentCfg);
-  const skipHeartbeatDelivery = deliveryRequested && isSentryOnlyResponse(payloads, ackMaxChars);
+  const quietRun = deliveryRequested && isSentryOnlyResponse(payloads, ackMaxChars);
+  const runFailedBeforeDelivery = hasFatalErrorPayload || declaredTaskFailure !== undefined;
+  const deliverQuietRun =
+    quietRun &&
+    !runFailedBeforeDelivery &&
+    resolveCronDeliverWhenQuiet(params.job, deliveryContract);
+  const skipHeartbeatDelivery = quietRun && !deliverQuietRun;
+  if (deliverQuietRun) {
+    synthesizedText = buildQuietCronDeliveryText(payloads);
+    deliveryPayloads = [{ ...(deliveryPayload ?? {}), text: synthesizedText }];
+  }
   const skipMessagingToolDelivery =
     deliveryContract === "shared" &&
     deliveryRequested &&

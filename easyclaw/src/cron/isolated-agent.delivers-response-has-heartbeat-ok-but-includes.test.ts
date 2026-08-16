@@ -119,7 +119,9 @@ describe("runCronIsolatedAgentTurn", () => {
     });
   });
 
-  it("suppresses announce delivery for multi-payload narration ending in HEARTBEAT_OK", async () => {
+  // A scheduled report delivers every fire (#385), so multi-payload narration
+  // that trails off into HEARTBEAT_OK is sent with the ack token stripped.
+  it("delivers multi-payload narration ending in HEARTBEAT_OK without the ack token", async () => {
     await withTempHome(async (home) => {
       const { storePath, deps } = await createTelegramDeliveryFixture(home);
       mockEmbeddedAgentPayloads([
@@ -131,6 +133,43 @@ describe("runCronIsolatedAgentTurn", () => {
         home,
         storePath,
         deps,
+      });
+
+      expect(res.status).toBe("ok");
+      expect(res.delivered).toBe(true);
+      expect(deps.sendMessageTelegram).toHaveBeenCalledTimes(1);
+      expect(deps.sendMessageTelegram).toHaveBeenCalledWith(
+        "123",
+        "Checked inbox and calendar. Nothing actionable yet.",
+        expect.objectContaining({ accountId: undefined }),
+      );
+      expect(runSubagentAnnounceFlow).not.toHaveBeenCalled();
+    });
+  });
+
+  it("still suppresses that delivery when the schedule opts out of quiet runs", async () => {
+    await withTempHome(async (home) => {
+      const { storePath, deps } = await createTelegramDeliveryFixture(home);
+      mockEmbeddedAgentPayloads([
+        { text: "Checked inbox and calendar. Nothing actionable yet." },
+        { text: "HEARTBEAT_OK" },
+      ]);
+
+      const res = await runCronIsolatedAgentTurn({
+        cfg: makeCfg(home, storePath),
+        deps,
+        job: {
+          ...makeJob({ kind: "agentTurn", message: "do it" }),
+          delivery: {
+            mode: "announce",
+            channel: "telegram",
+            to: "123",
+            deliverWhenQuiet: false,
+          },
+        },
+        message: "do it",
+        sessionKey: "cron:job-1",
+        lane: "cron",
       });
 
       expect(res.status).toBe("ok");

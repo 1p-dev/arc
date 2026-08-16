@@ -55,6 +55,7 @@ export async function runTelegramAnnounceTurn(params: {
     channel: string;
     to?: string;
     bestEffort?: boolean;
+    deliverWhenQuiet?: boolean;
   };
   deliveryContract?: "cron-owned" | "shared";
 }): Promise<Awaited<ReturnType<typeof runCronIsolatedAgentTurn>>> {
