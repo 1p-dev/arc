@@ -387,11 +387,12 @@ export interface DiskMountBreakdown {
   /** Breakdown entries on this mount, largest first (server order). */
   entries: DiskUsageEntry[];
   usedBytes: number;
-  /** Used bytes no entry accounts for. This is a residual, not a measurement:
-   *  it is whatever the categories did not claim, so it holds real system
-   *  files AND anything a truncated scan could not reach. Never label it as
-   *  the operating system — on a tenant PVC there is no OS on the disk at
-   *  all, and calling it one sent an operator hunting for the wrong thing. */
+  /** Used bytes no entry accounts for. Rendered as "System", but named for
+   *  what it is: a residual, not a measurement. It is only as honest as the
+   *  categories are complete — every grower the gateway fails to measure
+   *  lands here and reads as though it were not ours, which is how 14 GB of a
+   *  20 GB tenant PVC once presented as system files. Check `scanTruncated`
+   *  before drawing any conclusion from its size. */
   unattributedBytes: number;
   /** True when any category on this mount hit its scan limit, which means
    *  part of the residual is really that category. */

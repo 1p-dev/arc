@@ -388,11 +388,12 @@ export function worstDiskFraction(mounts: readonly DiskMountSample[]): number | 
 
 /**
  * "Disk is 93% full" is useless without "of which media is 2.1 GiB", and an
- * incomplete category list is worse than useless: the UI renders whatever the
- * categories do not claim as a single unattributed block, so every byte we
- * fail to measure reads as though it were not ours. Two rules keep that
- * honest, and both were learned from the same 20 GB tenant PVC where 14 of
- * 18.9 used GB landed in that block.
+ * incomplete category list is worse than useless: the UI subtracts these
+ * entries from the used figure and presents the difference as "System", so
+ * every byte we fail to measure is not merely missing — it is actively
+ * relabelled as the machine's own files. Two rules keep that honest, and both
+ * were learned from the same 20 GB tenant PVC where 14 of 18.9 used GB was
+ * presented that way.
  *
  * COVERAGE IS DERIVED, NEVER HAND-LISTED. Every child of the state dir and of
  * the openclaw home is a target, discovered per walk, so a directory added in

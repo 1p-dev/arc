@@ -31,7 +31,7 @@ Authorisation is chat-specific. A message that explicitly says to diagnose or fr
 Read attribution correctly, because two of its properties decide where to look:
 
 - An entry marked `truncated` was measured by a scan that hit its limit, so its real size is **larger** than the number shown. A truncated entry can outrank an untruncated one that currently looks bigger; confirm with a targeted `du` before ruling it out.
-- The attributed entries do not sum to the used figure, and the difference is not a category. It is simply what nothing claimed, and it grows with every truncated entry. Never treat it as a location, and never tell the operator it is the operating system.
+- The attributed entries do not sum to the used figure. The difference is what the Resources page shows as **System**, and it is a subtraction, not a category: it is whatever nothing claimed, and it grows with every truncated entry. It is not a location, so there is nothing in it to delete. A large System share on a disk that should hold only Easy's data means a category is under-reported, not that the machine's own files grew.
 
 Categories come from the instance's own directories, so an unfamiliar label is a real directory under the state dir or the openclaw home, not an error. `tools` (package-manager and toolchain caches: npm, uv, pip, dotnet) is frequently the largest genuinely reclaimable category and is the clearest candidate for the confirmed-cache rule below; `sessions`, `workspace` and `databases` are user data and are not.
 

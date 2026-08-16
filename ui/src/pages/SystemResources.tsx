@@ -428,22 +428,24 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
   const { mount, entries, unattributedBytes, scanTruncated } = breakdown;
   const total = Math.max(1, mount.totalBytes);
   const segments: StorageSegment[] = [];
-  // The residual: used space no category claimed. It is NOT a measurement and
-  // must not be described as one — it used to read "System / the operating
-  // system", which is wrong on any instance whose data disk holds no OS, and
-  // it absorbs whatever a truncated scan could not reach. Leads the bar
-  // because it is the floor the measured categories stack on top of.
+  // The residual: used space no category claimed, shown as "System" because
+  // that is what it is to the operator — the machine's own files, everything
+  // on the disk that is not Easy's. It is computed, not measured, so it is
+  // only trustworthy while the categories are complete; when one hits its
+  // scan limit part of this really belongs to that category, and the hover
+  // detail says so rather than letting the operator read a measurement into
+  // it. Leads the bar because it is the floor the categories stack on.
   if (unattributedBytes > 0) {
     segments.push({
-      key: "__unattributed__",
-      name: "Unmeasured",
+      key: "__system__",
+      name: "System",
       bytes: unattributedBytes,
       percent: (unattributedBytes / total) * 100,
       color: STORAGE_SYSTEM_COLOR,
       truncated: false,
       description: scanTruncated
-        ? "Space no category claimed. A category above hit its scan limit, so part of this is really that category."
-        : "Space no category claimed: system files, and anything the storage scan could not reach.",
+        ? "The machine's own files and anything outside Easy's folders. A category above hit its scan limit, so part of this is really that category."
+        : "The machine's own files, and anything on this disk outside Easy's folders.",
     });
   }
   for (const entry of entries) {

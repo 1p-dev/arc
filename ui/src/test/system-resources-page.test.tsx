@@ -210,15 +210,14 @@ beforeEach(() => {
 });
 
 describe("SystemResources page", () => {
-  it("labels the storage residual as unmeasured, never as the operating system", () => {
-    // A tenant's data disk holds no OS at all, so the old "System" wording
-    // sent operators looking for something that was not there. The residual
-    // is a leftover, and a truncated category is why it is as big as it is.
+  it("shows the storage residual as System and marks a truncated category", () => {
+    // The residual reads "System" to the operator, so the truncation marker is
+    // what stops it being read as a measurement: when a category could not be
+    // fully scanned, part of System really belongs to that category.
     renderPage();
 
     const storage = screen.getByRole("img", { name: /App data:/ });
-    expect(storage).toHaveAccessibleName(/Unmeasured/);
-    expect(storage).not.toHaveAccessibleName(/System/);
+    expect(storage).toHaveAccessibleName(/System/);
     // Legend carries the discovered category and the truncation marker.
     expect(screen.getByText("Tool caches")).toBeInTheDocument();
     const truncatedSizes = screen.getAllByText((_, element) =>
