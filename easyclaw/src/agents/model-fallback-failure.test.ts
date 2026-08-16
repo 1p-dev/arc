@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { presentTerminalModelFailure } from "./model-fallback-failure.js";
+import { describeFailoverError } from "./failover-error.js";
+import {
+  createModelFallbackFailureError,
+  presentTerminalModelFailure,
+} from "./model-fallback-failure.js";
 
 describe("presentTerminalModelFailure", () => {
   it("turns an auth-only failure into provider reconnect guidance", () => {
@@ -79,5 +83,79 @@ describe("presentTerminalModelFailure", () => {
     });
     expect(result.message).not.toContain("not in this agent's model chain");
     expect(result.message).not.toContain("No working model");
+  });
+});
+
+// A terminal failure that carries no status is reported by every transport as
+// 500 "api_error". An openai_compat client reads that as a retryable server
+// blip and comes straight back -- which is how a rate-limited instance ended up
+// serving a request every 1-2 seconds against a provider that had already said
+// no for the week. The status has to describe the aggregated reason.
+describe("createModelFallbackFailureError transport signalling", () => {
+  const attempt = (reason: "rate_limit" | "billing" | "overloaded" | "auth", provider: string) => ({
+    provider,
+    model: `${provider}-model`,
+    error: `raw ${reason}`,
+    reason,
+  });
+
+  it.each([
+    { reason: "rate_limit" as const, status: 429 },
+    { reason: "billing" as const, status: 402 },
+    { reason: "overloaded" as const, status: 503 },
+    { reason: "auth" as const, status: 401 },
+  ])("stamps $reason with HTTP $status", ({ reason, status }) => {
+    const error = createModelFallbackFailureError({
+      message: "all models failed",
+      attempts: [attempt(reason, "anthropic")],
+    });
+
+    expect(error.status).toBe(status);
+    expect(describeFailoverError(error).status).toBe(status);
+  });
+
+  it("derives the status from the aggregated reason, not the last attempt", () => {
+    // Both attempts are limit-class but differ; the aggregate is `billing`
+    // (402), not whichever candidate happened to fail last.
+    const error = createModelFallbackFailureError({
+      message: "all models failed",
+      attempts: [attempt("billing", "openai"), attempt("rate_limit", "anthropic")],
+    });
+
+    expect(error.presentation.reason).toBe("billing");
+    expect(error.status).toBe(402);
+  });
+
+  it("carries the retry window through to the transport", () => {
+    const error = createModelFallbackFailureError({
+      message: "all models failed",
+      attempts: [attempt("rate_limit", "anthropic")],
+      retryAfterMs: 90_000,
+    });
+
+    expect(error.retryAfterMs).toBe(90_000);
+    expect(describeFailoverError(error).retryAfterMs).toBe(90_000);
+  });
+
+  it("leaves the retry window unset when no cooldown is known", () => {
+    const error = createModelFallbackFailureError({
+      message: "all models failed",
+      attempts: [attempt("rate_limit", "anthropic")],
+    });
+
+    expect(error.retryAfterMs).toBeUndefined();
+  });
+
+  it("reports no status for a reason that maps to none", () => {
+    // An unclassified failure must stay a 500: inventing a 4xx would tell the
+    // client the request was at fault when we simply do not know.
+    const error = createModelFallbackFailureError({
+      message: "all models failed",
+      attempts: [
+        { provider: "anthropic", model: "claude-test", error: "who knows", reason: "unknown" },
+      ],
+    });
+
+    expect(error.status).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
 import type { ProviderIssue } from "../shared/provider-issue.js";
-import { FailoverError, isFailoverError } from "./failover-error.js";
+import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
 import type { FallbackAttempt } from "./model-fallback.types.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { presentProviderIssue, providerDisplayName } from "./providers/provider-issue.js";
@@ -37,6 +37,7 @@ export class ModelFallbackFailureError extends FailoverError {
       attempts: FallbackAttempt[];
       presentation: TerminalModelFailurePresentation;
       profileId?: string;
+      retryAfterMs?: number;
       cause?: unknown;
     },
   ) {
@@ -44,6 +45,17 @@ export class ModelFallbackFailureError extends FailoverError {
       reason: params.presentation.reason,
       provider: params.presentation.provider,
       profileId: params.profileId,
+      // Carry the HTTP status implied by the aggregated terminal reason.
+      // Without it `describeFailoverError` reports no status and every
+      // transport collapses a terminal failure to 500 `api_error` -- which an
+      // openai_compat client reads as a retryable server blip, so it retries
+      // immediately and keeps retrying. A quota ceiling is 429, exhausted
+      // credit is 402, provider overload is 503; each tells the client to back
+      // off. Derived from the AGGREGATED reason, not the last attempt's, so the
+      // status describes the whole chain rather than whichever candidate
+      // happened to fail last.
+      status: resolveFailoverStatus(params.presentation.reason),
+      retryAfterMs: params.retryAfterMs,
       cause: params.cause,
     });
     this.name = "ModelFallbackFailureError";
@@ -248,6 +260,12 @@ export function createModelFallbackFailureError(params: {
   message: string;
   attempts: FallbackAttempt[];
   availableProviderIds?: readonly string[];
+  /**
+   * Milliseconds until the soonest account cooldown behind this failure expires.
+   * Callers pass it when they hold the auth store; it becomes the transport's
+   * `Retry-After`.
+   */
+  retryAfterMs?: number;
   lastError?: unknown;
 }): ModelFallbackFailureError {
   const presentation = presentTerminalModelFailure({
@@ -259,6 +277,7 @@ export function createModelFallbackFailureError(params: {
     attempts: params.attempts,
     presentation,
     profileId,
+    retryAfterMs: params.retryAfterMs,
     cause: params.lastError,
   });
 }

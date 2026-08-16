@@ -24,6 +24,13 @@ export class FailoverError extends Error {
   readonly profileId?: string;
   readonly status?: number;
   readonly code?: string;
+  /**
+   * How long until the condition that caused this failure is expected to clear,
+   * when that is knowable (e.g. the soonest account cooldown expiry behind a
+   * quota ceiling). Transports turn it into a `Retry-After` so a client waits
+   * for real capacity instead of hot-looping against a closed door.
+   */
+  readonly retryAfterMs?: number;
 
   constructor(
     message: string,
@@ -34,6 +41,7 @@ export class FailoverError extends Error {
       profileId?: string;
       status?: number;
       code?: string;
+      retryAfterMs?: number;
       cause?: unknown;
     },
   ) {
@@ -45,6 +53,7 @@ export class FailoverError extends Error {
     this.profileId = params.profileId;
     this.status = params.status;
     this.code = params.code;
+    this.retryAfterMs = params.retryAfterMs;
   }
 }
 
@@ -289,6 +298,7 @@ export function describeFailoverError(err: unknown): {
   reason?: FailoverReason;
   status?: number;
   code?: string;
+  retryAfterMs?: number;
 } {
   if (isFailoverError(err)) {
     return {
@@ -296,6 +306,7 @@ export function describeFailoverError(err: unknown): {
       reason: err.reason,
       status: err.status,
       code: err.code,
+      retryAfterMs: err.retryAfterMs,
     };
   }
   const message = getErrorMessage(err) || String(err);

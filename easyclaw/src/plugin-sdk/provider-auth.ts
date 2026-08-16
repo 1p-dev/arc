@@ -32,6 +32,8 @@ export {
   upsertOAuthAccountProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
 export { evaluateStoredCredentialEligibility } from "../agents/auth-profiles/credential-state.js";
+export { resolveProviderCapacity } from "../agents/auth-profiles/availability.js";
+export type { ProviderCapacity } from "../agents/auth-profiles/availability.js";
 export type {
   DeletedAuthProfile,
   OAuthRefreshUpdate,

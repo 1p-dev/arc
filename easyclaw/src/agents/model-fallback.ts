@@ -824,6 +824,31 @@ function shouldProbePrimaryDuringCooldown(params: {
   return params.now >= soonest - PROBE_MARGIN_MS;
 }
 
+/**
+ * Milliseconds until the soonest cooldown among the profiles this run touched
+ * expires, for the `Retry-After` a terminal failure hands its transport.
+ *
+ * Returns undefined when nothing is cooled or every recorded window has already
+ * passed: the failure was then something other than a capacity ceiling, and
+ * inventing a wait would tell a client to sit out an outage it could retry
+ * through. Callers must treat undefined as "no honest hint", not "retry now".
+ */
+function resolveTerminalRetryAfterMs(params: {
+  authStore: ReturnType<typeof ensureAuthProfileStore> | null;
+  profileIds: string[];
+  now?: number;
+}): number | undefined {
+  if (!params.authStore || params.profileIds.length === 0) {
+    return undefined;
+  }
+  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds);
+  if (soonest === null || !Number.isFinite(soonest)) {
+    return undefined;
+  }
+  const remaining = soonest - (params.now ?? Date.now());
+  return remaining > 0 ? remaining : undefined;
+}
+
 /** @internal – exposed for unit tests only */
 export const _probeThrottleInternals = {
   lastProbeAttempt,
@@ -1002,6 +1027,11 @@ export async function runWithModelFallback<T>(params: {
   let lastError: unknown;
   let fallbackTransitionAttempt = 0;
   const cooldownProbeUsedProviders = new Set<string>();
+  // Every auth profile this run considered, across all candidate providers.
+  // If the run ends terminally we take the soonest cooldown expiry over this
+  // union as the honest "come back at" hint -- the first moment ANY account in
+  // the chain can serve a turn again.
+  const consideredProfileIds = new Set<string>();
   const deferredUndersizedCandidates: Array<{
     candidate: ModelCandidate;
     originalIndex: number;
@@ -1184,6 +1214,9 @@ export async function runWithModelFallback<T>(params: {
         store: authStore,
         provider: candidate.provider,
       });
+      for (const id of profileIds) {
+        consideredProfileIds.add(id);
+      }
       const isAnyProfileAvailable = profileIds.some((id) => !isProfileInCooldown(authStore, id));
 
       if (profileIds.length > 0 && !isAnyProfileAvailable) {
@@ -1573,6 +1606,10 @@ export async function runWithModelFallback<T>(params: {
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,
       candidates,
+    }),
+    retryAfterMs: resolveTerminalRetryAfterMs({
+      authStore,
+      profileIds: [...consideredProfileIds],
     }),
     lastError,
   });

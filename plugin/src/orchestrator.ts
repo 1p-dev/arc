@@ -20,6 +20,7 @@ import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
 import { createTaggedLogger, type TaggedLogger } from "./log.js";
 import { resolveMaxResumeAttempts, resumeBudgetExhausted, classifyTerminal, clearOperatorAttention } from "./job-safety.js";
+import { providerCapacityHold } from "./provider-capacity.js";
 import { governorCheck, governorHoldsRecovery } from "./resource-governor.js";
 import {
   ENGAGEMENT_WINDOW_MS,
@@ -443,6 +444,46 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     return false;
   }
 
+  // Provider capacity: same contract as the governor above. Resuming into a
+  // fully rate-limited instance dispatches a coordinator turn that dies on its
+  // first model call, and three of those exhaust the budget and bail the job
+  // out over a condition that clears by itself. Returning false here leaves
+  // needsResume armed and spends no budget, so the tick after the cooldown
+  // expires resumes normally.
+  //
+  // A hold with no retryAt is NOT a wait: every account is unusable for a
+  // reason waiting will not fix (disabled, billing, revoked auth). Fall through
+  // and let the existing budget-and-escalate path put it in front of the
+  // operator, which is the correct outcome for a condition with no clock on it.
+  const capacityHold = await providerCapacityHold();
+  if (capacityHold && capacityHold.retryAt !== null) {
+    const retryAtIso = new Date(capacityHold.retryAt).toISOString();
+    log.info(
+      {
+        evt: "resume-held-by-provider-capacity",
+        job: job.id,
+        retryAt: retryAtIso,
+        waitMin: String(Math.max(1, Math.round((capacityHold.retryAt - Date.now()) / 60_000))),
+      },
+      "every provider is rate-limited: resume deferred until capacity returns",
+    );
+    // Surface the wait on the job so job_status reads "waiting until HH:MM"
+    // rather than looking idle. Written only on change: the tick revisits every
+    // active job every 30 seconds, and an unconditional write would rewrite
+    // every held job's record for the length of the outage.
+    if (job.orchestrator?.waitingOnProviderUntil !== retryAtIso) {
+      await withJobLock(job.id, async () => {
+        const latest = await getJob(job.id);
+        if (!latest || latest.status !== "active") return;
+        latest.orchestrator = { ...latest.orchestrator, waitingOnProviderUntil: retryAtIso };
+        latest.updatedAt = new Date().toISOString();
+        await saveJob(latest);
+        syncJobSnapshot(job, latest);
+      });
+    }
+    return false;
+  }
+
   // Authoritative per-job resume cap (#29). Every resume path funnels through
   // here -- the orchestrator timer, the job.healthCheck RPC, and startup
   // recovery -- so enforcing the budget at this chokepoint guarantees a job
@@ -560,6 +601,8 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       ...latest.orchestrator,
       lastResumedAt: resumedAt,
       resumeAttempts: (latest.orchestrator?.resumeAttempts ?? 0) + 1,
+      // Capacity came back and the dispatch went out; the wait is over.
+      waitingOnProviderUntil: undefined,
     };
     latest.updatedAt = resumedAt;
     await saveJob(latest);

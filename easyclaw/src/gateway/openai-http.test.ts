@@ -673,6 +673,77 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
     }
   });
 
+  // A terminal quota ceiling used to leave here as 500 "api_error", which
+  // openai_compat clients treat as a retryable server blip -- so a rate-limited
+  // instance served a fresh request every second or two, each spawning a
+  // passthrough session, for as long as the limit lasted. It has to arrive as a
+  // 429 the client can back off on, with the wait attached.
+  it("answers an exhausted provider with 429 and a Retry-After", async () => {
+    const port = enabledPort;
+    const { createModelFallbackFailureError } = await import(
+      "../agents/model-fallback-failure.js"
+    );
+    agentCommand.mockClear();
+    agentCommand.mockRejectedValueOnce(
+      createModelFallbackFailureError({
+        message: "All models failed (2)",
+        attempts: [
+          {
+            provider: "anthropic",
+            model: "claude-test",
+            error: "usage limit reached",
+            reason: "rate_limit",
+          },
+        ],
+        retryAfterMs: 125_000,
+      }) as never,
+    );
+
+    const res = await postChatCompletions(port, {
+      model: "openclaw",
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.status).toBe(429);
+    // Rounded UP: waking a second early lands straight back on the ceiling.
+    expect(res.headers.get("retry-after")).toBe("125");
+    const json = (await res.json()) as Record<string, unknown>;
+    const error = json.error as Record<string, unknown> | undefined;
+    expect(error?.type).toBe("rate_limit_error");
+    expect(error?.code).toBe("rate_limit");
+    expect(String(error?.message)).not.toContain("internal error");
+  });
+
+  it("omits Retry-After when no cooldown window is known", async () => {
+    const port = enabledPort;
+    const { createModelFallbackFailureError } = await import(
+      "../agents/model-fallback-failure.js"
+    );
+    agentCommand.mockClear();
+    agentCommand.mockRejectedValueOnce(
+      createModelFallbackFailureError({
+        message: "All models failed (1)",
+        attempts: [
+          {
+            provider: "anthropic",
+            model: "claude-test",
+            error: "usage limit reached",
+            reason: "rate_limit",
+          },
+        ],
+      }) as never,
+    );
+
+    const res = await postChatCompletions(port, {
+      model: "openclaw",
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBeNull();
+    await res.text();
+  });
+
   it("returns 429 for repeated failed auth when gateway.auth.rateLimit is configured", async () => {
     testState.gatewayAuth = {
       mode: "token",

@@ -84,8 +84,9 @@ function openAiErrorTypeForStatus(status: number): string {
 // when one is known so the client can retry appropriately, the real message so
 // the cause is visible, and the failover reason as `code`. Unknown errors still
 // fall back to 500/api_error.
-function classifyOpenAiHttpError(err: unknown): {
+export function classifyOpenAiHttpError(err: unknown): {
   status: number;
+  retryAfterSeconds?: number;
   body: { error: { message: string; type: string; code?: string } };
 } {
   const described = describeFailoverError(err);
@@ -93,6 +94,7 @@ function classifyOpenAiHttpError(err: unknown): {
   const message = status === 500 ? `internal error: ${described.message}` : described.message;
   return {
     status,
+    retryAfterSeconds: resolveRetryAfterSeconds(status, described.retryAfterMs),
     body: {
       error: {
         message,
@@ -101,6 +103,30 @@ function classifyOpenAiHttpError(err: unknown): {
       },
     },
   };
+}
+
+// `Retry-After` is only meaningful on the statuses that mean "come back later"
+// (429 quota ceiling, 503 overload, 402 exhausted credit). Sending it on any
+// other status invites a client to sit out a failure it should surface now.
+const RETRY_AFTER_STATUSES = new Set([402, 429, 503]);
+
+// A client that respects Retry-After stops hammering for exactly this long, so
+// round UP: a floor would wake it a moment early, straight into the same
+// ceiling. One day is the ceiling because a longer wait is better handled as a
+// hard failure the operator sees than as a socket held open against a hint.
+const MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
+
+function resolveRetryAfterSeconds(
+  status: number,
+  retryAfterMs: number | undefined,
+): number | undefined {
+  if (!RETRY_AFTER_STATUSES.has(status)) {
+    return undefined;
+  }
+  if (typeof retryAfterMs !== "number" || !Number.isFinite(retryAfterMs) || retryAfterMs <= 0) {
+    return undefined;
+  }
+  return Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(1, Math.ceil(retryAfterMs / 1000)));
 }
 
 type OpenAiChatMessage = {
@@ -929,8 +955,12 @@ export async function handleOpenAiHttpRequest(
       const classified = classifyOpenAiHttpError(err);
       logWarn(
         `openai-compat: chat completion failed (status=${classified.status} ` +
-          `code=${classified.body.error.code ?? "none"}): ${String(err)}`,
+          `code=${classified.body.error.code ?? "none"}` +
+          `${classified.retryAfterSeconds ? ` retryAfter=${classified.retryAfterSeconds}s` : ""}): ${String(err)}`,
       );
+      if (classified.retryAfterSeconds) {
+        res.setHeader("Retry-After", String(classified.retryAfterSeconds));
+      }
       sendJson(res, classified.status, classified.body);
     }
     return true;
@@ -1179,7 +1209,8 @@ export async function handleOpenAiHttpRequest(
       const classified = classifyOpenAiHttpError(err);
       logWarn(
         `openai-compat: streaming chat completion failed (status=${classified.status} ` +
-          `code=${classified.body.error.code ?? "none"}): ${String(err)}`,
+          `code=${classified.body.error.code ?? "none"}` +
+          `${classified.retryAfterSeconds ? ` retryAfter=${classified.retryAfterSeconds}s` : ""}): ${String(err)}`,
       );
       if (closed) {
         return;

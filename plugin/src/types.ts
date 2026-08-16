@@ -304,6 +304,15 @@ export type OrchestratorState = {
   needsResumeSince?: string;
   lastResumedAt?: string;
   resumeAttempts?: number;
+  /**
+   * ISO timestamp when provider capacity is expected back, set while auto-resume
+   * is held because every configured account is rate-limited. Its purpose is to
+   * make the wait legible: without it a held job reads as "active, no tasks,
+   * nothing happening", which is indistinguishable from a stalled coordinator
+   * and sent an operator digging through session transcripts to find out why.
+   * Cleared on the next successful resume dispatch.
+   */
+  waitingOnProviderUntil?: string;
   /** Set when the originating session has been notified of job completion. */
   completionNotifiedAt?: string;
   /** Set when the originating session has been notified that the job was cancelled. */
