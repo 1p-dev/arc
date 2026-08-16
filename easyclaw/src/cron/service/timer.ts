@@ -13,6 +13,12 @@ import type {
   CronRunTelemetry,
 } from "../types.js";
 import {
+  abortedRunOutcome,
+  isCancelledRunReason,
+  registerActiveRun,
+  releaseActiveRun,
+} from "./active-runs.js";
+import {
   computeJobPreviousRunAtMs,
   computeJobNextRunAtMs,
   nextWakeAtMs,
@@ -23,7 +29,11 @@ import {
 import { locked } from "./locked.js";
 import type { CronEvent, CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
-import { DEFAULT_JOB_TIMEOUT_MS, resolveCronJobTimeoutMs } from "./timeout-policy.js";
+import {
+  DEFAULT_JOB_TIMEOUT_MS,
+  resolveCronJobTimeoutMs,
+  timeoutErrorMessage,
+} from "./timeout-policy.js";
 
 export { DEFAULT_JOB_TIMEOUT_MS } from "./timeout-policy.js";
 
@@ -67,13 +77,17 @@ export async function executeJobCoreWithTimeout(
   job: CronJob,
 ): Promise<Awaited<ReturnType<typeof executeJobCore>>> {
   const jobTimeoutMs = resolveCronJobTimeoutMs(job);
-  if (typeof jobTimeoutMs !== "number") {
-    return await executeJobCore(state, job);
-  }
-
+  // Every run gets a controller, not just the ones with a timeout: the
+  // registry is what lets `remove`/`update` reach an execution already in
+  // flight (#195). Jobs without a timeout are exactly the ones that can run
+  // long enough for a cancellation to matter.
   const runAbortController = new AbortController();
+  registerActiveRun(state, job.id, runAbortController);
   let timeoutId: NodeJS.Timeout | undefined;
   try {
+    if (typeof jobTimeoutMs !== "number") {
+      return await executeJobCore(state, job, runAbortController.signal);
+    }
     return await Promise.race([
       executeJobCore(state, job, runAbortController.signal),
       new Promise<never>((_, reject) => {
@@ -83,10 +97,19 @@ export async function executeJobCoreWithTimeout(
         }, jobTimeoutMs);
       }),
     ]);
+  } catch (err) {
+    // A cancelled run is not a failure. Whatever the aborted work threw on its
+    // way out, the honest outcome is the cancellation, so classify it here
+    // rather than leaving each caller to guess from an AbortError.
+    if (isCancelledRunReason(runAbortController.signal.reason)) {
+      return abortedRunOutcome(runAbortController.signal.reason);
+    }
+    throw err;
   } finally {
     if (timeoutId) {
       clearTimeout(timeoutId);
     }
+    releaseActiveRun(state, job.id, runAbortController);
   }
 }
 
@@ -96,9 +119,6 @@ function resolveRunConcurrency(state: CronServiceState): number {
     return 1;
   }
   return Math.max(1, Math.floor(raw));
-}
-function timeoutErrorMessage(): string {
-  return "cron: job execution timed out";
 }
 
 function isAbortError(err: unknown): boolean {
@@ -1074,10 +1094,10 @@ export async function executeJobCore(
 ): Promise<
   CronRunOutcome & CronRunTelemetry & { delivered?: boolean; deliveryAttempted?: boolean }
 > {
-  const resolveAbortError = () => ({
-    status: "error" as const,
-    error: timeoutErrorMessage(),
-  });
+  // Reports a cancellation as `skipped` and a timeout as `error`, off the
+  // abort reason -- the run must not be recorded as a failure just because an
+  // operator stopped it (#195).
+  const resolveAbortError = () => abortedRunOutcome(abortSignal?.reason);
   const waitWithAbort = async (ms: number) => {
     if (!abortSignal) {
       await new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -1241,7 +1261,7 @@ export async function executeJobCore(
   });
 
   if (abortSignal?.aborted) {
-    return { status: "error", error: timeoutErrorMessage() };
+    return resolveAbortError();
   }
 
   return {

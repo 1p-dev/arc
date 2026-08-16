@@ -161,6 +161,12 @@ export type CronServiceState = {
   warnedDisabled: boolean;
   storeLoadedAtMs: number | null;
   storeFileMtimeMs: number | null;
+  /**
+   * In-flight executions by job id, so removing or disabling a schedule can
+   * abort the run it is cancelling instead of only stopping the next one
+   * (#195). Owned by ./active-runs.ts.
+   */
+  activeRuns: Map<string, AbortController>;
 };
 
 export function createCronServiceState(deps: CronServiceDeps): CronServiceState {
@@ -173,6 +179,7 @@ export function createCronServiceState(deps: CronServiceDeps): CronServiceState 
     warnedDisabled: false,
     storeLoadedAtMs: null,
     storeFileMtimeMs: null,
+    activeRuns: new Map(),
   };
 }
 

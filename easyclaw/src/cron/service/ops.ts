@@ -1,11 +1,13 @@
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
 import type { CronJob, CronJobCreate, CronJobPatch } from "../types.js";
+import { cancelActiveRun } from "./active-runs.js";
 import { normalizeCronCreateDeliveryInput } from "./initial-delivery.js";
 import {
   applyJobPatch,
   computeJobNextRunAtMs,
   createJob,
+  findJob,
   findJobOrThrow,
   isJobDue,
   nextWakeAtMs,
@@ -385,6 +387,7 @@ export async function update(state: CronServiceState, id: string, patch: CronJob
     await ensureLoaded(state, { skipRecompute: true });
     const job = findJobOrThrow(state, id);
     const now = state.deps.nowMs();
+    const wasEnabled = job.enabled;
     applyJobPatch(job, patch, {
       defaultAgentId: state.deps.defaultAgentId,
       isAgentIdAllowed: state.deps.isAgentIdAllowed,
@@ -413,6 +416,12 @@ export async function update(state: CronServiceState, id: string, patch: CronJob
       if (job.enabled) {
         job.state.nextRunAtMs = computeJobNextRunAtMs(job, now);
       } else {
+        // Disabling clears the running marker, so it has to actually stop the
+        // run as well -- otherwise the store says idle while the execution is
+        // still going (#195).
+        if (wasEnabled && cancelActiveRun(state, id, "schedule disabled")) {
+          state.deps.log.info({ jobId: id }, "cron: aborted in-flight run for disabled schedule");
+        }
         job.state.nextRunAtMs = undefined;
         job.state.runningAtMs = undefined;
       }
@@ -446,6 +455,15 @@ export async function remove(state: CronServiceState, id: string) {
     }
     state.store.jobs = state.store.jobs.filter((j) => j.id !== id);
     const removed = (state.store.jobs.length ?? 0) !== before;
+    if (removed) {
+      // Removing a schedule stops the run it is in the middle of, not just the
+      // next one (#195). Aborted before the persist so the cancellation lands
+      // as early as possible; the run's own state write is discarded anyway
+      // once it finds the job gone from the store.
+      if (cancelActiveRun(state, id, "schedule removed")) {
+        state.deps.log.info({ jobId: id }, "cron: aborted in-flight run for removed schedule");
+      }
+    }
     await persist(state);
     armTimer(state);
     if (removed) {
@@ -714,6 +732,21 @@ export async function enqueueRun(state: CronServiceState, id: string, mode?: "du
   void enqueueCommandInLane(
     CommandLane.Cron,
     async () => {
+      // The schedule can be removed while this run waits for a slot. Nothing
+      // queued before a cancellation may start after it (#195), and the
+      // enabled/due check inside run() covers the disable case for free
+      // (a disabled job is never due unless the run was explicitly forced).
+      const stillScheduled = await locked(state, async () => {
+        await ensureLoaded(state, { skipRecompute: true });
+        return findJob(state, id) !== undefined;
+      });
+      if (!stillScheduled) {
+        state.deps.log.info(
+          { jobId: id, runId },
+          "cron: queued manual run dropped; schedule no longer exists",
+        );
+        return { ok: true, ran: false, reason: "removed" } as const;
+      }
       const result = await run(state, id, mode);
       if (result.ok && "ran" in result && !result.ran) {
         state.deps.log.info(

@@ -252,8 +252,12 @@ function assertFailureDestinationSupport(job: Pick<CronJob, "sessionTarget" | "d
   }
 }
 
+export function findJob(state: CronServiceState, id: string) {
+  return state.store?.jobs.find((j) => j.id === id);
+}
+
 export function findJobOrThrow(state: CronServiceState, id: string) {
-  const job = state.store?.jobs.find((j) => j.id === id);
+  const job = findJob(state, id);
   if (!job) {
     throw new Error(`unknown cron job id: ${id}`);
   }

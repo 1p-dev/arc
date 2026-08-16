@@ -13,6 +13,14 @@ export const DEFAULT_JOB_TIMEOUT_MS = 10 * 60_000; // 10 minutes
  */
 export const AGENT_TURN_SAFETY_TIMEOUT_MS = 60 * 60_000; // 60 minutes
 
+/**
+ * The error a run reports when its timeout fires. Also the abort reason the
+ * timeout puts on the run's signal, so cancellation can tell the two apart.
+ */
+export function timeoutErrorMessage(): string {
+  return "cron: job execution timed out";
+}
+
 export function resolveCronJobTimeoutMs(job: CronJob): number | undefined {
   const configuredTimeoutMs =
     job.payload.kind === "agentTurn" && typeof job.payload.timeoutSeconds === "number"
