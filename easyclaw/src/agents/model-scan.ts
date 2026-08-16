@@ -7,8 +7,15 @@ const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
 const DEFAULT_TIMEOUT_MS = 12_000;
 const DEFAULT_CONCURRENCY = 3;
 
+// A VALID 1x1 PNG. The previous probe image was one of the widely-copied 1x1
+// base64 strings whose IDAT chunk CRC is wrong; verified corrupt, and photon
+// refuses to decode it. This is the image sent to a model to find out whether it
+// accepts images at all, so any provider that validates the PNG rejects the
+// request and the model is recorded as having no image support -- a false
+// negative in the scanned capability data. Every chunk CRC here checks out and
+// photon decodes it as 1x1.
 const BASE_IMAGE_PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X3mIAAAAASUVORK5CYII=";
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC";
 
 const TOOL_PING: Tool = {
   name: "ping",

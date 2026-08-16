@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import {
@@ -301,6 +302,75 @@ function rewriteReadImageHeader(text: string, mimeType: string): string {
   return text;
 }
 
+/**
+ * Upstream reports EVERY inline-image failure as a resize failure.
+ *
+ * pi's processImage runs decode and resize behind one catch and has a single
+ * message on that branch, so an image it cannot DECODE is reported as one it
+ * could not shrink. A 68-byte corrupt PNG comes back as "could not be resized
+ * below the inline image size limit", which points the reader at the wrong
+ * problem entirely.
+ *
+ * Fixing the message upstream is out of scope for our Pi patch by contract:
+ * that patch is headless-runtime mechanics only and must not change behaviour
+ * for stock Pi consumers (planning/coding-harness/pi-headless-runtime-patch.md).
+ * So correct it on our side, where Easy already normalises this result.
+ *
+ * The byte count is what makes it diagnosable without asserting a cause we
+ * cannot prove: a few hundred bytes is plainly not a size problem, and a large
+ * file plainly might be.
+ */
+const UPSTREAM_RESIZE_OMISSION = "could not be resized below the inline image size limit";
+
+async function clarifyOmittedImageReason(
+  result: AgentToolResult<unknown>,
+  filePath: string,
+): Promise<AgentToolResult<unknown>> {
+  const content = Array.isArray(result.content) ? result.content : [];
+  if (
+    !content.some(
+      (b) =>
+        !!b &&
+        typeof b === "object" &&
+        (b as { type?: unknown }).type === "text" &&
+        typeof (b as { text?: unknown }).text === "string" &&
+        (b as { text: string }).text.includes(UPSTREAM_RESIZE_OMISSION),
+    )
+  ) {
+    return result;
+  }
+  let sizeNote = "";
+  try {
+    sizeNote = ` (${(await fs.stat(filePath)).size} bytes)`;
+  } catch {
+    // Unreadable now: leave the size out rather than guess.
+  }
+  return {
+    ...result,
+    content: content.map((block) => {
+      if (
+        !block ||
+        typeof block !== "object" ||
+        (block as { type?: unknown }).type !== "text" ||
+        typeof (block as { text?: unknown }).text !== "string"
+      ) {
+        return block;
+      }
+      const text = (block as { text: string }).text;
+      if (!text.includes(UPSTREAM_RESIZE_OMISSION)) {
+        return block;
+      }
+      return {
+        ...(block as TextContentBlock),
+        text: text.replace(
+          `[Image omitted: ${UPSTREAM_RESIZE_OMISSION}.]`,
+          `[Image omitted: it could not be decoded or resized for inline use${sizeNote}. A corrupt or unsupported image reports the same way.]`,
+        ),
+      };
+    }),
+  };
+}
+
 async function normalizeReadImageResult(
   result: AgentToolResult<unknown>,
   filePath: string,
@@ -316,7 +386,7 @@ async function normalizeReadImageResult(
       typeof (b as { mimeType?: unknown }).mimeType === "string",
   );
   if (!image) {
-    return result;
+    return clarifyOmittedImageReason(result, filePath);
   }
 
   if (!image.data.trim()) {
