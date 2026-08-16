@@ -20,6 +20,7 @@ import {
   createProject,
   DEFAULT_PROJECT_ID,
   deleteProjectLink,
+  listProjectsForEntity,
   setProjectDefaultWorkspace,
   setGlobalLink,
   setProjectLink,
@@ -34,6 +35,7 @@ import {
 } from "../../plugin/src/workspace-access.js";
 import {
   createWorkspaceGetTool,
+  createWorkspaceDeleteTool,
   createWorkspaceEditFileTool,
   createWorkspaceDeleteFileTool,
   createWorkspaceListTool,
@@ -42,9 +44,11 @@ import {
   createWorkspaceMoveFileTool,
   createWorkspaceWriteFileTool,
 } from "../../plugin/src/tools/workspace-files.js";
+import { createWorkspaceCreateTool } from "../../plugin/src/tools/workspace-create.js";
 import {
   workspaceCreate,
   workspaceDelete,
+  workspaceList,
   workspaceSetDefault,
   workspaceUpdate,
 } from "../../plugin/src/tools/workspace-manager.js";
@@ -55,11 +59,17 @@ import { setProjectMemoryAccess } from "../../plugin/src/memory-connections.js";
 import type { Workspace } from "../../plugin/src/types.js";
 
 let directory: string;
+let previousWorkspaceBase: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "workspace-project-access-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
+  // workspace_create derives its own localPath from the base, so without this
+  // the tool-level tests below would write into the developer's real
+  // ~/.openclaw/workspaces. Helpers that pass an explicit localPath ignore it.
+  previousWorkspaceBase = process.env.WORKSPACE_BASE_PATH;
+  process.env.WORKSPACE_BASE_PATH = join(directory, "workspaces");
 });
 
 afterEach(() => {
@@ -67,6 +77,8 @@ afterEach(() => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
+  if (previousWorkspaceBase === undefined) delete process.env.WORKSPACE_BASE_PATH;
+  else process.env.WORKSPACE_BASE_PATH = previousWorkspaceBase;
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -981,5 +993,118 @@ describe("Workspace project access", () => {
       error: "workspace_access_denied",
       message: "workspace_not_found_or_inaccessible",
     });
+  });
+});
+
+/**
+ * workspace_create used to resolve the caller's Project differently from every
+ * tool that later reads it: creation fell back to the Default Project whenever
+ * the caller had no session, while access resolution fails closed to global
+ * links for exactly that caller. A session-less caller -- `/tools/invoke` with
+ * no sessionKey in the body -- therefore registered a Workspace into a Project
+ * it was not in, and the id it had just been handed back was invisible to
+ * workspace_list and rejected by workspace_delete as
+ * workspace_not_found_or_inaccessible. Found on mai, 2026-08-16.
+ */
+describe("workspace_create Project binding", () => {
+  async function createViaTool(
+    context: WorkspaceCallerContext,
+    input: { name: string; project_id?: string },
+  ) {
+    return payload<{ workspaceId?: string; error?: string; message?: string }>(
+      await createWorkspaceCreateTool(context).execute("create", { ...input }),
+    );
+  }
+
+  it("refuses to register a Workspace a caller with no Project context could never reach", async () => {
+    const context = workspaceCallerContext({ agentId: "main", sandboxed: false });
+
+    const created = await createViaTool(context, { name: "Unreachable Probe" });
+
+    expect(created).toMatchObject({ error: "project_id_required" });
+    expect(created.workspaceId).toBeUndefined();
+    // Nothing was registered, so nothing is stranded in a Project the caller
+    // cannot see -- the failure this whole block exists to prevent.
+    expect((await workspaceList()).some((ws) => ws.name === "Unreachable Probe")).toBe(false);
+    expect(payload<unknown[]>(await createWorkspaceListTool(context).execute())).toEqual([]);
+  });
+
+  it("creates and then deletes its own Workspace from a session with no stored Project", async () => {
+    const context = workspaceCallerContext({
+      agentId: "main",
+      sandboxed: false,
+      sessionKey: "agent:main:openai-user:shakedown",
+    });
+
+    const created = await createViaTool(context, { name: "Default Session WS" });
+    expect(created.workspaceId).toBeTruthy();
+
+    expect(listProjectsForEntity("workspace", created.workspaceId!).map((project: { id: string }) => project.id)).toEqual([
+      DEFAULT_PROJECT_ID,
+    ]);
+    expect(payload<Array<{ id: string; access: string }>>(
+      await createWorkspaceListTool(context).execute(),
+    )).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: created.workspaceId, access: "manage" }),
+      ]),
+    );
+    expect(payload(
+      await createWorkspaceDeleteTool(context).execute("delete", {
+        workspaceId: created.workspaceId,
+      }),
+    )).toMatchObject({ deleted: true, id: created.workspaceId });
+  });
+
+  it("creates and then deletes its own Workspace inside the caller's named Project", async () => {
+    const project = createProject({ name: "Shakedown" });
+    const sessionKey = "agent:main:openai-user:named";
+    setSessionProjectId(sessionKey, project.id);
+    const context = workspaceCallerContext({ agentId: "main", sandboxed: false, sessionKey });
+
+    const created = await createViaTool(context, { name: "Named Project WS" });
+    expect(created.workspaceId).toBeTruthy();
+
+    expect(listProjectsForEntity("workspace", created.workspaceId!).map((project: { id: string }) => project.id)).toEqual([
+      project.id,
+    ]);
+    expect(payload(
+      await createWorkspaceDeleteTool(context).execute("delete", {
+        workspaceId: created.workspaceId,
+      }),
+    )).toMatchObject({ deleted: true });
+  });
+
+  it("still honours an explicit project_id over the caller's own Project", async () => {
+    const own = createProject({ name: "Caller Project" });
+    const target = createProject({ name: "Target Project" });
+    const sessionKey = "agent:main:openai-user:explicit";
+    setSessionProjectId(sessionKey, own.id);
+    const context = workspaceCallerContext({ agentId: "main", sandboxed: false, sessionKey });
+
+    const created = await createViaTool(context, {
+      name: "Explicit Target WS",
+      project_id: target.id,
+    });
+
+    expect(created.workspaceId).toBeTruthy();
+    expect(listProjectsForEntity("workspace", created.workspaceId!).map((project: { id: string }) => project.id)).toEqual([
+      target.id,
+    ]);
+  });
+
+  it("accepts an explicit project_id from a caller with no Project context", async () => {
+    const target = createProject({ name: "Named By A Session-less Caller" });
+    const context = workspaceCallerContext({ agentId: "main", sandboxed: false });
+
+    const created = await createViaTool(context, {
+      name: "Session-less Explicit WS",
+      project_id: target.id,
+    });
+
+    expect(created.workspaceId).toBeTruthy();
+    expect(listProjectsForEntity("workspace", created.workspaceId!).map((project: { id: string }) => project.id)).toEqual([
+      target.id,
+    ]);
   });
 });

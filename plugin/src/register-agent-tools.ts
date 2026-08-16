@@ -388,7 +388,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));
 
   // --- Workspace management (agent tools) ---
-  api.registerTool((ctx: any) => createWorkspaceCreateTool(ctx.sessionKey));
+  api.registerTool((ctx: any) => createWorkspaceCreateTool(workspaceCallerContext(ctx)));
   api.registerTool(() => createProjectListTool());
   api.registerTool((ctx: any) => createProjectGetTool(ctx.sessionKey));
   api.registerTool((ctx: any) => createProjectCurrentTool(ctx.sessionKey));
