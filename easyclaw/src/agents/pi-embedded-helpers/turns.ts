@@ -161,6 +161,100 @@ function mergeConsecutiveAssistantTurns(
   };
 }
 
+/** Marker prepended to an error tool result whose wire error flag had to be cleared. */
+const TOOL_ERROR_MARKER = "[tool error]";
+
+type ErrorToolResultMessage = {
+  role: "toolResult";
+  isError?: unknown;
+  content?: unknown;
+  addedToolNames?: unknown;
+};
+
+function hasNonTextContentBlock(content: unknown): boolean {
+  if (!Array.isArray(content)) {
+    return false;
+  }
+  return content.some((block) => {
+    if (!block || typeof block !== "object") {
+      return false;
+    }
+    return (block as { type?: unknown }).type !== "text";
+  });
+}
+
+function carriesLoadedToolNames(value: unknown): boolean {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+  return value.some((name) => typeof name === "string" && name.trim().length > 0);
+}
+
+function markToolResultErrorInText(content: unknown): unknown {
+  const marker = { type: "text", text: TOOL_ERROR_MARKER };
+  if (!Array.isArray(content)) {
+    return content;
+  }
+  return [marker, ...content];
+}
+
+/**
+ * Anthropic rejects a `tool_result` block whose `is_error` is true unless every
+ * one of its content blocks is text: "all content must be type text if is_error
+ * is true". Two of our own paths produce exactly that shape -- a failing tool
+ * that still returns an image, and a failing tool result carrying
+ * `addedToolNames`, which the serializer turns into `tool_reference` blocks
+ * inside the tool_result. Because both markers persist in the transcript, the
+ * illegal turn replays at a fixed index on every later request and the chat is
+ * bricked for good: no message, model switch or new turn clears it
+ * (agency-agent#324).
+ *
+ * Keep the content and drop the wire-level error flag, stating the failure in
+ * text instead. Stripping the content would delete the user's image, and for a
+ * reference-bearing result it would break progressive tool loading -- the model
+ * never learns the tool exists and loops on "tool not found". The flag is a hint
+ * the model reads; the text carries the same information.
+ *
+ * Send-time only. The persisted transcript keeps `isError`, so chat history, the
+ * tool-failure circuit breaker and analytics are unaffected.
+ */
+export function sanitizeAnthropicErrorToolResults(messages: AgentMessage[]): AgentMessage[] {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return messages;
+  }
+
+  let changed = false;
+  const out: AgentMessage[] = [];
+
+  for (const message of messages) {
+    if (!message || typeof message !== "object") {
+      out.push(message);
+      continue;
+    }
+    const toolResult = message as ErrorToolResultMessage;
+    if (toolResult.role !== "toolResult" || toolResult.isError !== true) {
+      out.push(message);
+      continue;
+    }
+    if (
+      !hasNonTextContentBlock(toolResult.content) &&
+      !carriesLoadedToolNames(toolResult.addedToolNames)
+    ) {
+      out.push(message);
+      continue;
+    }
+
+    changed = true;
+    out.push({
+      ...toolResult,
+      isError: false,
+      content: markToolResultErrorInText(toolResult.content),
+    } as AgentMessage);
+  }
+
+  return changed ? out : messages;
+}
+
 /**
  * Validates and fixes conversation turn sequences for Gemini API.
  * Gemini requires strict alternating user→assistant→tool→user pattern.

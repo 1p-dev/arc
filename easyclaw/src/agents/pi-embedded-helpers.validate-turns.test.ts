@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
 import {
   mergeConsecutiveUserTurns,
+  sanitizeAnthropicErrorToolResults,
   validateAnthropicTurns,
   validateGeminiTurns,
 } from "./pi-embedded-helpers.js";
@@ -548,5 +549,111 @@ describe("validateAnthropicTurns strips dangling tool_use blocks", () => {
     expect(() => validateAnthropicTurns(msgs)).not.toThrow();
     const result = validateAnthropicTurns(msgs);
     expect(result).toHaveLength(3);
+  });
+});
+
+describe("sanitizeAnthropicErrorToolResults", () => {
+  function makeErrorToolResult(overrides: Record<string, unknown>): AgentMessage {
+    return {
+      role: "toolResult",
+      toolCallId: "toolu_1",
+      toolName: "camera_snap",
+      isError: true,
+      content: [{ type: "text", text: "camera reported an error" }],
+      timestamp: 1,
+      ...overrides,
+    } as unknown as AgentMessage;
+  }
+
+  it("clears the error flag and marks the failure when an error result carries an image", () => {
+    const msgs = asMessages([
+      { role: "user", content: [{ type: "text", text: "take a photo" }] },
+      makeErrorToolResult({
+        content: [
+          { type: "text", text: "camera reported an error" },
+          { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+        ],
+      }),
+    ]);
+
+    const result = sanitizeAnthropicErrorToolResults(msgs);
+
+    expect(result[1]).toMatchObject({
+      isError: false,
+      content: [
+        { type: "text", text: "[tool error]" },
+        { type: "text", text: "camera reported an error" },
+        { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+      ],
+    });
+  });
+
+  it("clears the error flag when an error result carries loaded tool names", () => {
+    const msgs = asMessages([
+      makeErrorToolResult({
+        toolName: "calendar_create",
+        addedToolNames: ["calendar_create", "reminder_create"],
+        content: [{ type: "text", text: "no calendar is configured" }],
+      }),
+    ]);
+
+    const result = sanitizeAnthropicErrorToolResults(msgs);
+
+    expect(result[0]).toMatchObject({
+      isError: false,
+      addedToolNames: ["calendar_create", "reminder_create"],
+      content: [
+        { type: "text", text: "[tool error]" },
+        { type: "text", text: "no calendar is configured" },
+      ],
+    });
+  });
+
+  it("leaves a text-only error result untouched", () => {
+    const msgs = asMessages([makeErrorToolResult({})]);
+
+    expect(sanitizeAnthropicErrorToolResults(msgs)).toBe(msgs);
+  });
+
+  it("leaves a successful result carrying an image untouched", () => {
+    const msgs = asMessages([
+      makeErrorToolResult({
+        isError: false,
+        content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }],
+      }),
+    ]);
+
+    expect(sanitizeAnthropicErrorToolResults(msgs)).toBe(msgs);
+  });
+
+  it("leaves a successful result carrying loaded tool names untouched", () => {
+    const msgs = asMessages([
+      makeErrorToolResult({ isError: false, addedToolNames: ["calendar_create"] }),
+    ]);
+
+    expect(sanitizeAnthropicErrorToolResults(msgs)).toBe(msgs);
+  });
+
+  it("is replay-safe across repeated passes", () => {
+    const msgs = asMessages([
+      makeErrorToolResult({
+        content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }],
+      }),
+    ]);
+
+    const firstPass = sanitizeAnthropicErrorToolResults(msgs);
+    const secondPass = sanitizeAnthropicErrorToolResults(firstPass);
+
+    expect(secondPass).toBe(firstPass);
+  });
+
+  it("does not crash when an error result has non-array content", () => {
+    const msgs = asMessages([
+      makeErrorToolResult({ content: "legacy-content", addedToolNames: ["calendar_create"] }),
+    ]);
+
+    const result = sanitizeAnthropicErrorToolResults(msgs);
+
+    expect(result[0]).toMatchObject({ isError: false, content: "legacy-content" });
   });
 });

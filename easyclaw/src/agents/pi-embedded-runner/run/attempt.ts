@@ -96,6 +96,7 @@ import {
   resolveBootstrapMaxChars,
   resolveBootstrapPromptTruncationWarningMode,
   resolveBootstrapTotalMaxChars,
+  sanitizeAnthropicErrorToolResults,
   validateAnthropicTurns,
   validateGeminiTurns,
 } from "../../pi-embedded-helpers.js";
@@ -1205,8 +1206,11 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     // Always runs, even when nothing above changed: a payload ending on an
     // assistant turn is an unsupported prefill request for newer Anthropic
     // models regardless of how the tail got there (orphaned-result drops,
-    // pre-existing transcript damage, aborted turns).
+    // pre-existing transcript damage, aborted turns). The same applies to an
+    // error tool result carrying images or loaded-tool markers: the illegal
+    // shape is already in the transcript and replays untouched (#324).
     if (transcriptPolicy?.validateAnthropicTurns) {
+      nextMessages = sanitizeAnthropicErrorToolResults(nextMessages);
       nextMessages = stripTrailingAssistantPrefillTurns(nextMessages);
     }
     // Recalculate the one-time system-message explanation against the exact

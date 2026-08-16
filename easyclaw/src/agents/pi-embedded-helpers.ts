@@ -67,6 +67,7 @@ export { didAgentRunAnswerSuccessfully } from "./pi-embedded-helpers/result.js";
 
 export {
   mergeConsecutiveUserTurns,
+  sanitizeAnthropicErrorToolResults,
   validateAnthropicTurns,
   validateGeminiTurns,
 } from "./pi-embedded-helpers/turns.js";

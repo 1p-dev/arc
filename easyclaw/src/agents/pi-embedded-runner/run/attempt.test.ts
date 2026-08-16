@@ -1641,6 +1641,84 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
       },
     ]);
   });
+
+  // Anthropic rejects a tool_result with is_error true unless every block in it
+  // is text, and the offending markers persist in the transcript, so the turn
+  // replays and bricks the chat until something repairs the outbound payload
+  // (agency-agent#324). Nothing upstream changes these messages, so this also
+  // pins the repair to the always-runs branch of the wrapper.
+  it("clears the error flag on an Anthropic error tool result carrying an image", async () => {
+    const messages = [
+      {
+        role: "toolResult",
+        toolCallId: "toolu_1",
+        toolName: "camera_snap",
+        isError: true,
+        content: [
+          { type: "text", text: "camera reported an error" },
+          { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+        ],
+      },
+      { role: "user", content: [{ type: "text", text: "hello" }] },
+    ];
+    const baseFn = vi.fn((_model, _context) =>
+      createFakeStream({ events: [], resultMessage: { role: "assistant", content: [] } }),
+    );
+
+    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]), {
+      validateGeminiTurns: false,
+      validateAnthropicTurns: true,
+    });
+    const stream = wrapped({} as never, { messages } as never, {} as never) as
+      | FakeWrappedStream
+      | Promise<FakeWrappedStream>;
+    await Promise.resolve(stream);
+
+    expect(baseFn).toHaveBeenCalledTimes(1);
+    const seenContext = baseFn.mock.calls[0]?.[1] as {
+      messages: Array<{ role?: string; isError?: boolean; content?: unknown[] }>;
+    };
+    expect(seenContext.messages[0]).toMatchObject({
+      role: "toolResult",
+      isError: false,
+      content: [
+        { type: "text", text: "[tool error]" },
+        { type: "text", text: "camera reported an error" },
+        { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+      ],
+    });
+  });
+
+  it("leaves an error tool result carrying an image alone for non-Anthropic providers", async () => {
+    const messages = [
+      {
+        role: "toolResult",
+        toolCallId: "toolu_1",
+        toolName: "camera_snap",
+        isError: true,
+        content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }],
+      },
+      { role: "user", content: [{ type: "text", text: "hello" }] },
+    ];
+    const baseFn = vi.fn((_model, _context) =>
+      createFakeStream({ events: [], resultMessage: { role: "assistant", content: [] } }),
+    );
+
+    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]), {
+      validateGeminiTurns: false,
+      validateAnthropicTurns: false,
+    });
+    const stream = wrapped({} as never, { messages } as never, {} as never) as
+      | FakeWrappedStream
+      | Promise<FakeWrappedStream>;
+    await Promise.resolve(stream);
+
+    expect(baseFn).toHaveBeenCalledTimes(1);
+    const seenContext = baseFn.mock.calls[0]?.[1] as {
+      messages: Array<{ isError?: boolean }>;
+    };
+    expect(seenContext.messages[0]).toMatchObject({ isError: true });
+  });
 });
 
 describe("wrapStreamFnRepairMalformedToolCallArguments", () => {
