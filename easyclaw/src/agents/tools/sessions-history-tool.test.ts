@@ -872,3 +872,122 @@ describe("sessions_history locator modes", () => {
     ).toBe(true);
   });
 });
+
+// Issue #299: a separate agent inspecting a completed ACP coding-harness child
+// session. ACP child transcripts are shaped unlike model-backed ones -- the
+// runtime writes a synthetic `model: "acp-runtime"` assistant turn whose
+// `__openclaw` marker carries no `turnNo`, and whose usage counters are all
+// zero with a nested `cost` object. Both fixtures below are the verbatim entry
+// shapes read off a real completed child session on the mai gateway, so this
+// suite fails if that shape ever stops surviving the turn-info path.
+describe("sessions_history on ACP coding-harness child sessions", () => {
+  const acpChildKey = "agent:codex:acp:b80d10b2-4426-4933-92e6-f1105ffbb08a";
+  const acpUserTurn = {
+    role: "user",
+    content: "Write a simple Hello, World! program.",
+    timestamp: 1_786_269_016_949,
+    provenance: { kind: "external_user", sourceChannel: "webchat" },
+    openclawTurn: 1,
+    __openclaw: { id: "1f80b42b", seq: 1, ts: 1_786_269_016_956, turnNo: 1 },
+  };
+  const acpAssistantTurn = {
+    role: "assistant",
+    content: [{ type: "text", text: "Done. Created `hello.py` and ran it." }],
+    api: "openai-responses",
+    provider: "openclaw",
+    model: "acp-runtime",
+    usage: {
+      input: 0,
+      output: 0,
+      totalTokens: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      cost: { total: 0 },
+    },
+    stopReason: "stop",
+    timestamp: 1_786_269_016_957,
+    // No turnNo: the ACP relay stamps one on the user entry only.
+    __openclaw: { id: "e380619b", seq: 2, ts: 1_786_269_016_960 },
+  };
+
+  function acpTool(result: Record<string, unknown>) {
+    const gatewayCall = vi.fn(async () => result);
+    return {
+      gatewayCall,
+      tool: createSessionsHistoryTool({
+        // A DIFFERENT agent to the one that owns the child session, which is
+        // how the issue was reported ("from a separate agent or worker").
+        agentSessionKey: "agent:ops:subagent:abc",
+        config: {} as OpenClawConfig,
+        callGateway: gatewayCall as never,
+      }),
+    };
+  }
+
+  it("returns the child's turn metadata instead of failing on a missing turnNo", async () => {
+    const { tool } = acpTool({ found: true, messages: [acpUserTurn, acpAssistantTurn] });
+    const result = await tool.execute("call-acp-turninfo", {
+      sessionKey: acpChildKey,
+      includeTurnInfo: true,
+    });
+    const payload = parseResult(result as never);
+    expect(payload.status).toBeUndefined();
+    const messages = payload.messages as Array<Record<string, unknown>>;
+    expect(messages).toHaveLength(2);
+    // The user entry has a turnNo, so it gets a label...
+    expect(messages[0].turnLabel).toBe("Turn 1");
+    // ...and the ACP assistant entry, which has none, is returned unlabelled
+    // rather than carrying a bogus "Turn undefined".
+    expect(messages[1].turnLabel).toBeUndefined();
+    expect(messages[1].model).toBe("acp-runtime");
+    expect(messages[1].usage).toMatchObject({ totalTokens: 0, cost: { total: 0 } });
+  });
+
+  it("keeps the zero-usage ACP turn out of the payload without includeTurnInfo", async () => {
+    const { tool } = acpTool({ found: true, messages: [acpAssistantTurn] });
+    const result = await tool.execute("call-acp-default", { sessionKey: acpChildKey });
+    const payload = parseResult(result as never);
+    const messages = payload.messages as Array<Record<string, unknown>>;
+    expect(messages).toHaveLength(1);
+    expect(messages[0].usage).toBeUndefined();
+    expect(messages[0].model).toBeUndefined();
+    expect(messages[0].turnLabel).toBeUndefined();
+  });
+
+  it("reports an ACP child whose transcript file is gone as an ordinary result", async () => {
+    // 10 of the 54 ACP child sessions on the mai gateway are in this state: the
+    // store still holds the entry, the JSONL underneath it does not. The tool
+    // must answer, not throw -- the gateway stays available either way.
+    const { tool } = acpTool({
+      resolution: { state: "transcript_missing", sessionKey: acpChildKey },
+      messages: [],
+    });
+    const result = await tool.execute("call-acp-missing", {
+      sessionKey: acpChildKey,
+      includeTurnInfo: true,
+    });
+    const payload = parseResult(result as never);
+    expect(payload.messages).toEqual([]);
+    expect(payload.resolution).toMatchObject({ state: "transcript_missing" });
+  });
+
+  it("bounds the read when a locator is supplied, whatever the child's size", async () => {
+    const { gatewayCall, tool } = acpTool({
+      messages: [acpAssistantTurn],
+      oldestSeq: 2,
+      throughSeq: 2,
+      latestSeq: 2,
+      lineage: "lineage-acp",
+    });
+    await tool.execute("call-acp-bounded", {
+      sessionKey: acpChildKey,
+      includeTurnInfo: true,
+      format: "summary",
+      limit: 20,
+    });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: { sessionKey: acpChildKey, limit: 20, maxBytes: 80 * 1024 },
+    });
+  });
+});
