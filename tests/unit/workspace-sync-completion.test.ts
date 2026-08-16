@@ -153,6 +153,29 @@ describe("workspace sync completion", () => {
     expect(operation?.bytesTransferred).toBe(4_096);
   });
 
+  it("treats a zero from the stats group as unknown, not as nothing transferred", async () => {
+    // Verified live: a bisync that really did copy two files to Drive still
+    // reported 0 in its stats group. Recording that zero told an agent the
+    // transfer had failed when it had succeeded, so a zero from this source
+    // must stay unknown. Emptiness is claimed by checking the folder instead.
+    const id = insertRunningOperation(42_602);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/core/stats")) {
+        return new Response(JSON.stringify({ bytes: 0, transfers: 0 }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ finished: true, success: true, error: "", output: { error: false, result: "" } }),
+        { status: 200 },
+      );
+    });
+
+    const operation = await refreshSyncOperation({ operationId: id });
+
+    expect(operation?.status).toBe("done");
+    expect(operation?.bytesTransferred ?? null).toBeNull();
+  });
+
   it("still completes when the stats group has already expired", async () => {
     const id = insertRunningOperation(42_601);
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {

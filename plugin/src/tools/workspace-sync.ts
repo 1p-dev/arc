@@ -1349,15 +1349,21 @@ export async function refreshSyncOperation(
     const success = status.success !== false && !status.error && !commandFailure;
     let bytes = findBytesTransferred(status.output);
     if (bytes === undefined) {
-      // A core/command run reports only {error, result}: the transfer counters
-      // live in the job's stats group, so without this every sync through a
-      // connection-backed remote records NULL bytes and the UI cannot tell a
-      // real transfer from one that moved nothing.
+      // A core/command run reports only {error, result}, so the counters have to
+      // come from the job's stats group.
+      //
+      // That group is NOT a reliable zero: a bisync verified as having copied
+      // two files to Drive still reported 0 there, and recording that zero told
+      // an agent the transfer had failed when it had not. So a zero from this
+      // source means "not measured", never "nothing moved". Only a positive
+      // count is worth storing; an emptiness claim comes from checking the
+      // folder itself, which is exact.
       try {
         const stats = await rcloneRc<{ bytes?: unknown }>("core/stats", {
           group: `job/${operation.rcloneJobId}`,
         });
-        bytes = findBytesTransferred(stats?.bytes);
+        const measured = findBytesTransferred(stats?.bytes);
+        bytes = measured !== undefined && measured > 0 ? measured : undefined;
       } catch {
         // The group expires once the job is reaped; leave the count unknown.
       }
