@@ -194,6 +194,65 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     expect(sessionKeys).toEqual([`agent:coordinator:subagent:job-${JOB_ID}-${RUN_ID}`]);
   });
 
+  it("parks the job for the operator instead of dispatching anything", async () => {
+    // The replacement for the fabricated run id has to leave the job VISIBLE.
+    // Returning false quietly would swap a silently dead job for a silently
+    // idle one, and leaving needsResume armed would re-enter this path every
+    // tick without ever changing the outcome.
+    const job = await seedCancelledBoard();
+    const { run, sessionKeys } = recordingSubagentRun();
+
+    const resumed = await resumeJob(job, run, log);
+
+    expect(resumed).toBe(false);
+    expect(sessionKeys).toEqual([]);
+
+    const after = (await getJob(JOB_ID)) as Job;
+    expect(after.orchestrator?.needsResume).toBe(false);
+    expect(after.orchestrator?.needsOperatorAt).toBeTruthy();
+    expect(after.orchestrator?.needsOperatorReason).toMatch(/no runnable run/i);
+  });
+
+  it("survives the real sequence: cancel, then task_add reactivates the job", async () => {
+    // How the live job actually got into this shape, from the coordinator
+    // transcript. job_cancel stops workers cooperatively but does NOT stop the
+    // coordinator, so it kept going and called task_add 2.5s later.
+    // reactivateJobIfNeeded flips a cancelled job back to `active` without
+    // touching the runs and tasks underneath, which is the exact state that
+    // made the old revive gate skip and the resume dead-end.
+    const { createJobCancelTool } = await import("../../plugin/src/tools/job-cancel.js");
+    const { reactivateJobIfNeeded } = await import("../../plugin/src/tools/reactivate-job.js");
+    const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+    const { listTasks } = await import("../../plugin/src/registry.js");
+
+    await saveJob(makeJob());
+    await saveRuns(JOB_ID, [makeRun("active")]);
+    await saveTasks(JOB_ID, [makeTask("t-a", "pending")]);
+
+    const cancelTool = createJobCancelTool(
+      "agent:main:test",
+      vi.fn(async () => ({ runId: "stop" })) as never,
+    );
+    await cancelTool.execute("t", { jobId: JOB_ID, reason: "cancelled mid-flight" });
+    expect((await getJob(JOB_ID))?.status).toBe("cancelled");
+
+    // The coordinator adds a task to the job it was told to stop.
+    const reopened = (await getJob(JOB_ID)) as Job;
+    await reactivateJobIfNeeded(reopened);
+    expect((await getJob(JOB_ID))?.status).toBe("active");
+
+    const result = (await createJobResumeTool().execute("t", {
+      jobId: JOB_ID,
+      reason: "pick it back up",
+    })) as { content: Array<{ text: string }> };
+    const payload = JSON.parse(result.content[0].text) as Record<string, any>;
+
+    // The board must come back even though the job's own status is active.
+    expect(payload.revived).toMatchObject({ runs: 1, tasks: 1 });
+    expect((await listRuns(JOB_ID)).find((r) => r.id === RUN_ID)?.status).toBe("active");
+    expect((await listTasks(JOB_ID)).every((t) => t.status === "pending")).toBe(true);
+  });
+
   it("does not report a resume it could not actually perform", async () => {
     const job = await seedCancelledBoard();
     const { run } = recordingSubagentRun();
