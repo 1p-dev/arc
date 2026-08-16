@@ -192,6 +192,69 @@ describe("compaction reports store", () => {
     expect(pageTwo.nextCursor).toBeUndefined();
   });
 
+  it("serialises the exact wire shape the search-indexer parses", () => {
+    // GET /sessions/:key/reports (sessions-history-http.ts) returns these
+    // records verbatim, and the search-indexer mirrors this shape in
+    // parseReportRow (search-indexer/src/gateway-client.ts). This is the
+    // cross-package contract: when the record lost reportEntryId on
+    // 2026-08-04 without the indexer following, every full reindex failed
+    // with report_entry_id_invalid until 2026-08-16. If this test breaks,
+    // update the indexer's parse and its fixtures in the same change.
+    upsertCompactionReport(reportRecord());
+    upsertCompactionReport(
+      reportRecord({
+        operationId: "operation-null-range",
+        compactionEntryId: "compaction-entry-null",
+        coveredRange: {
+          firstEntryId: null,
+          lastEntryId: null,
+          firstTurnNo: null,
+          lastTurnNo: null,
+          fromTs: null,
+          toTs: null,
+        },
+        createdAt: "2026-08-02T11:00:00.000Z",
+      }),
+    );
+
+    const wire = JSON.parse(JSON.stringify(listSessionCompactionReports(SESSION_KEY)));
+
+    // toEqual on plain literals pins the key set exactly: an added, renamed
+    // or dropped field fails here, in the package that changed the shape.
+    expect(wire).toEqual([
+      {
+        sessionKey: SESSION_KEY,
+        operationId: "operation-null-range",
+        compactionEntryId: "compaction-entry-null",
+        coveredRange: {
+          firstEntryId: null,
+          lastEntryId: null,
+          firstTurnNo: null,
+          lastTurnNo: null,
+          fromTs: null,
+          toTs: null,
+        },
+        report: "Covered turns one through four.",
+        createdAt: "2026-08-02T11:00:00.000Z",
+      },
+      {
+        sessionKey: SESSION_KEY,
+        operationId: "operation-1",
+        compactionEntryId: "compaction-entry-1",
+        coveredRange: {
+          firstEntryId: "first-entry-1",
+          lastEntryId: "last-entry-1",
+          firstTurnNo: 1,
+          lastTurnNo: 4,
+          fromTs: 1_000,
+          toTs: 4_000,
+        },
+        report: "Covered turns one through four.",
+        createdAt: "2026-08-02T10:00:00.000Z",
+      },
+    ]);
+  });
+
   it("ignores stale-generation Trash proof and keeps catalogue-absent reports visible", () => {
     const report = reportRecord();
     const catalogueAbsent = reportRecord({
