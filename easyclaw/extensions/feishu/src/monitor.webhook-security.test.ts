@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createFeishuClientMockModule,
@@ -34,6 +35,7 @@ import {
   monitorFeishuProvider,
   stopFeishuMonitor,
 } from "./monitor.js";
+import { isFeishuWebhookSignatureValid } from "./monitor.transport.js";
 
 afterEach(() => {
   clearFeishuWebhookRateLimitStateForTest();
@@ -138,5 +140,48 @@ describe("Feishu webhook security hardening", () => {
 
     isWebhookRateLimitedForTest("/feishu-rate-limit-stale:fresh", now + 60_001);
     expect(getFeishuWebhookRateLimitStateSizeForTest()).toBe(1);
+  });
+
+  // Startup refuses webhook mode without an encryptKey, so this is a backstop: if that guard
+  // is ever bypassed, or the key degrades to undefined at runtime, the endpoint must stay
+  // closed instead of accepting every unsigned request.
+  it("rejects a webhook signature check when no encryptKey is available", () => {
+    const payload = { schema: "2.0" };
+    expect(
+      isFeishuWebhookSignatureValid({
+        headers: {
+          "x-lark-request-timestamp": "1700000000",
+          "x-lark-request-nonce": "nonce",
+          "x-lark-signature": "whatever",
+        },
+        payload,
+        encryptKey: undefined,
+      }),
+    ).toBe(false);
+    expect(
+      isFeishuWebhookSignatureValid({ headers: {}, payload, encryptKey: "   " }),
+    ).toBe(false);
+  });
+
+  it("accepts a correctly signed webhook request", () => {
+    const payload = { schema: "2.0" };
+    const timestamp = "1700000000";
+    const nonce = "nonce";
+    const encryptKey = "encrypt_key"; // secret-scan-ok: dummy test credential
+    const signature = createHash("sha256")
+      .update(timestamp + nonce + encryptKey + JSON.stringify(payload))
+      .digest("hex");
+
+    expect(
+      isFeishuWebhookSignatureValid({
+        headers: {
+          "x-lark-request-timestamp": timestamp,
+          "x-lark-request-nonce": nonce,
+          "x-lark-signature": signature,
+        },
+        payload,
+        encryptKey,
+      }),
+    ).toBe(true);
   });
 });

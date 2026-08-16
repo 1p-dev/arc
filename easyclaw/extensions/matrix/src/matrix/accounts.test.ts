@@ -311,12 +311,7 @@ describe("resolveMatrixAccount", () => {
     });
   });
 
-  it("does not resolve password SecretRefs when the account is disabled or uses an access token", () => {
-    const passwordRef = {
-      source: "env",
-      provider: "default",
-      id: "MATRIX_INACTIVE_PASSWORD",
-    };
+  it("does not resolve password SecretRefs when the account is disabled", () => {
     const disabled = resolveMatrixAccount({
       cfg: {
         channels: {
@@ -325,7 +320,11 @@ describe("resolveMatrixAccount", () => {
               disabled: {
                 enabled: false,
                 homeserver: "https://matrix.example.org",
-                password: passwordRef, // secret-scan-ok: unresolved reference fixture
+                password: {
+                  source: "env",
+                  provider: "default",
+                  id: "MATRIX_INACTIVE_PASSWORD",
+                }, // secret-scan-ok: unresolved reference fixture
               },
             },
           },
@@ -333,19 +332,29 @@ describe("resolveMatrixAccount", () => {
       } as CoreConfig,
       accountId: "disabled",
     });
+
+    expect(disabled.enabled).toBe(false);
+  });
+
+  // An enabled account's password is resolved by the runtime snapshot whatever the auth
+  // method, because the client still needs it for m.login.password UIA while a token is
+  // active. Skipping it here would leave cross-signing and device deletion without a
+  // credential.
+  it("resolves the password alongside an access token for an enabled account", () => {
     const tokenAccount = resolveMatrixAccount({
       cfg: {
         channels: {
           matrix: {
             homeserver: "https://matrix.example.org",
+            userId: "@bot:example.org",
             accessToken: "matrix-token", // secret-scan-ok: dummy test credential
-            password: passwordRef, // secret-scan-ok: unresolved reference fixture
+            password: "matrix-pass", // secret-scan-ok: dummy test credential
           },
         },
       } as CoreConfig,
     });
 
-    expect(disabled.enabled).toBe(false);
     expect(tokenAccount.configured).toBe(true);
+    expect(tokenAccount.enabled).toBe(true);
   });
 });

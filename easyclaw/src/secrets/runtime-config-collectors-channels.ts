@@ -605,12 +605,6 @@ function collectMatrixAssignments(params: {
     return;
   }
   const surface = resolveChannelAccountSurface(matrix);
-  const envAccessTokenConfigured =
-    normalizeSecretStringValue(params.context.env.MATRIX_ACCESS_TOKEN).length > 0;
-  const baseAccessTokenConfigured = hasConfiguredSecretInputValue(
-    matrix.accessToken,
-    params.defaults,
-  );
   const topLevelAccessTokenActive =
     surface.channelEnabled &&
     (!surface.hasExplicitAccounts ||
@@ -629,17 +623,15 @@ function collectMatrixAssignments(params: {
       matrix.accessToken = value;
     },
   });
-  const topLevelPasswordActive = !surface.channelEnabled
-    ? false
-    : !surface.hasExplicitAccounts
-      ? !(baseAccessTokenConfigured || envAccessTokenConfigured)
-      : surface.accounts.some(
-          ({ account, enabled }) =>
-            enabled &&
-            !hasOwnProperty(account, "password") &&
-            !hasConfiguredSecretInputValue(account.accessToken, params.defaults) &&
-            !(baseAccessTokenConfigured || envAccessTokenConfigured),
-        );
+  // A Matrix password stays live while an accessToken authenticates the session: it is the
+  // m.login.password fallback for cross-signing key upload, forced cross-signing reset and
+  // device-deletion UIA. Gate it on the surface being enabled, never on token presence.
+  const topLevelPasswordActive =
+    surface.channelEnabled &&
+    (!surface.hasExplicitAccounts ||
+      surface.accounts.some(
+        ({ account, enabled }) => enabled && !hasOwnProperty(account, "password"),
+      ));
   collectSecretInputAssignment({
     value: matrix.password,
     path: "channels.matrix.password",
@@ -647,8 +639,7 @@ function collectMatrixAssignments(params: {
     defaults: params.defaults,
     context: params.context,
     active: topLevelPasswordActive,
-    inactiveReason:
-      "no enabled Matrix surface inherits this top-level password (an accessToken is configured).",
+    inactiveReason: "no enabled Matrix surface inherits this top-level password.",
     apply: (value) => {
       matrix.password = value;
     },
@@ -674,21 +665,14 @@ function collectMatrixAssignments(params: {
     if (!hasOwnProperty(account, "password")) {
       continue;
     }
-    const accountAccessTokenConfigured = hasConfiguredSecretInputValue(
-      account.accessToken,
-      params.defaults,
-    );
-    const inheritedAccessTokenConfigured =
-      !hasOwnProperty(account, "accessToken") &&
-      (baseAccessTokenConfigured || envAccessTokenConfigured);
     collectSecretInputAssignment({
       value: account.password,
       path: `channels.matrix.accounts.${accountId}.password`,
       expected: "string",
       defaults: params.defaults,
       context: params.context,
-      active: enabled && !(accountAccessTokenConfigured || inheritedAccessTokenConfigured),
-      inactiveReason: "Matrix account is disabled or an accessToken is configured.",
+      active: enabled,
+      inactiveReason: "Matrix account is disabled.",
       apply: (value) => {
         account.password = value;
       },

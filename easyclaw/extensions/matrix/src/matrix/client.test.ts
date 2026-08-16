@@ -62,11 +62,9 @@ describe("resolveMatrixConfig", () => {
       homeserver: "https://cfg.example.org",
       userId: "@cfg:example.org",
       accessToken: "cfg-token",
-      // The configured password is inactive while an access token is
-      // configured, so it is no longer read (c8c52c05f, "isolate inactive
-      // secret refs"). Only the env value survives, and it is never used for
-      // login because the token wins.
-      password: "env-pass",
+      // The password keeps config-over-env precedence while a token is
+      // configured: it is still the m.login.password fallback for UIA.
+      password: "cfg-pass",
       deviceId: undefined,
       deviceName: "CfgDevice",
       initialSyncLimit: 5,
@@ -88,6 +86,60 @@ describe("resolveMatrixConfig", () => {
       { MATRIX_PASSWORD: "env-pass" } as NodeJS.ProcessEnv,
     );
     expect(withoutToken.password).toBe("cfg-pass");
+  });
+
+  // A password configured alongside an access token stays live: the client uses it for
+  // cross-signing key upload, forced cross-signing reset and device-deletion UIA. Dropping
+  // it (as the inactive-secret-ref gating once did) silently breaks encrypted deployments.
+  it("keeps the configured password available when an access token authenticates", () => {
+    const resolved = resolveMatrixConfigForAccount(
+      {
+        channels: {
+          matrix: {
+            accounts: {
+              ops: {
+                homeserver: "https://ops.example.org",
+                userId: "@ops:example.org",
+                accessToken: "ops-token",
+                password: "ops-pass", // pragma: allowlist secret
+                encryption: true,
+              },
+            },
+          },
+        },
+      } as CoreConfig,
+      "ops",
+      {} as NodeJS.ProcessEnv,
+    );
+    expect(resolved.accessToken).toBe("ops-token");
+    expect(resolved.password).toBe("ops-pass");
+  });
+
+  // Disabled-account inspection reads config without a runtime snapshot, so every field --
+  // the password included, now that it is read unconditionally -- must tolerate a SecretRef
+  // that was never resolved.
+  it("does not throw on an unresolved password SecretRef when refs are allowed", () => {
+    expect(() =>
+      resolveMatrixConfigForAccount(
+        {
+          channels: {
+            matrix: {
+              accounts: {
+                ops: {
+                  homeserver: "https://ops.example.org",
+                  userId: "@ops:example.org",
+                  accessToken: undefined,
+                  password: { source: "file", provider: "default", id: "matrix-pass" } as never,
+                },
+              },
+            },
+          },
+        } as CoreConfig,
+        "ops",
+        {} as NodeJS.ProcessEnv,
+        { allowUnresolvedSecretRef: true },
+      ),
+    ).not.toThrow();
   });
 
   it("uses env when config is missing", () => {

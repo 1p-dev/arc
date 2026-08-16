@@ -21,6 +21,16 @@ const emptyAuthStore = (): AuthProfileStore => ({ version: 1, profiles: {} });
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
 
 const CHANNEL_DEGRADED = "CHANNEL_SECRET_UNRESOLVED_DISABLED";
+const INACTIVE_SURFACE = "SECRETS_REF_IGNORED_INACTIVE_SURFACE";
+
+type MatrixChannelShape = {
+  accessToken?: unknown;
+  password?: unknown;
+  accounts?: Record<string, { accessToken?: unknown; password?: unknown }>;
+};
+
+const readMatrixChannel = (config: OpenClawConfig): MatrixChannelShape =>
+  ((config.channels ?? {}) as Record<string, unknown>).matrix as MatrixChannelShape;
 
 // The real config from incident 2026-06-20 (tenant-3c4d5e60). It lives in the
 // gitignored .local/ (it carries operator PII), so we load it at runtime when
@@ -296,6 +306,131 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
     expect(brokenAccount.appToken).toBeUndefined();
     expect(brokenAccount.botTokenSource).toBe("none");
     expect(brokenAccount.appTokenSource).toBe("none");
+  });
+
+  // A Matrix password stays live under token auth: cross-signing key upload, forced
+  // cross-signing reset and device-deletion UIA all fall back to m.login.password. Treating
+  // it as an inactive surface leaves the ref unresolved and silently breaks those paths.
+  it("resolves a top-level Matrix password ref while an access token is configured", async () => {
+    const config = asConfig({
+      channels: {
+        matrix: {
+          homeserver: "https://matrix.example.org",
+          userId: "@bot:example.org",
+          accessToken: envRef("TEST_MATRIX_TOKEN"),
+          password: envRef("TEST_MATRIX_PASSWORD"),
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {
+        TEST_MATRIX_TOKEN: "syt-base", // secret-scan-ok: dummy test credential
+        TEST_MATRIX_PASSWORD: "base-pass", // secret-scan-ok: dummy test credential
+      },
+      loadAuthStore: emptyAuthStore,
+    });
+
+    const matrix = readMatrixChannel(snapshot.config);
+    expect(matrix.accessToken).toBe("syt-base");
+    expect(matrix.password).toBe("base-pass");
+    expect(snapshot.warnings.filter((entry) => entry.code === INACTIVE_SURFACE)).toEqual([]);
+  });
+
+  it("resolves an account Matrix password ref while an access token is configured", async () => {
+    const config = asConfig({
+      channels: {
+        matrix: {
+          homeserver: "https://matrix.example.org",
+          accounts: {
+            ops: {
+              userId: "@ops:example.org",
+              accessToken: envRef("TEST_MATRIX_OPS_TOKEN"),
+              password: envRef("TEST_MATRIX_OPS_PASSWORD"),
+            },
+          },
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {
+        TEST_MATRIX_OPS_TOKEN: "syt-ops", // secret-scan-ok: dummy test credential
+        TEST_MATRIX_OPS_PASSWORD: "ops-pass", // secret-scan-ok: dummy test credential
+      },
+      loadAuthStore: emptyAuthStore,
+    });
+
+    const matrix = readMatrixChannel(snapshot.config);
+    expect(matrix.accounts?.ops?.accessToken).toBe("syt-ops");
+    expect(matrix.accounts?.ops?.password).toBe("ops-pass");
+    expect(snapshot.warnings.filter((entry) => entry.code === INACTIVE_SURFACE)).toEqual([]);
+  });
+
+  // The collector decides activity from the CONFIGURED input while the Matrix resolver reads
+  // the RESOLVED value. A token ref that cannot resolve degrades to undefined, so the
+  // resolver falls back to password auth -- the password must already be resolved by then,
+  // or its strict read hits a ref the collector deliberately skipped and throws.
+  it("resolves the Matrix password when the access token ref degrades", async () => {
+    const config = asConfig({
+      channels: {
+        matrix: {
+          homeserver: "https://matrix.example.org",
+          userId: "@bot:example.org",
+          accessToken: envRef("TEST_MATRIX_TOKEN_MISSING"),
+          password: envRef("TEST_MATRIX_PASSWORD"),
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {
+        TEST_MATRIX_PASSWORD: "base-pass", // secret-scan-ok: dummy test credential
+      },
+      loadAuthStore: emptyAuthStore,
+    });
+
+    const matrix = readMatrixChannel(snapshot.config);
+    expect(matrix.accessToken).toBeUndefined();
+    expect(matrix.password).toBe("base-pass");
+    expect(snapshot.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: CHANNEL_DEGRADED,
+          path: "channels.matrix.accessToken",
+        }),
+      ]),
+    );
+  });
+
+  it("does not resolve a disabled Matrix account's password", async () => {
+    const config = asConfig({
+      channels: {
+        matrix: {
+          accounts: {
+            retired: {
+              enabled: false,
+              password: envRef("TEST_MATRIX_RETIRED_PASSWORD"),
+            },
+          },
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {
+        TEST_MATRIX_RETIRED_PASSWORD: "retired-pass", // secret-scan-ok: dummy test credential
+      },
+      loadAuthStore: emptyAuthStore,
+    });
+
+    expect(readMatrixChannel(snapshot.config).accounts?.retired?.password).toEqual(
+      envRef("TEST_MATRIX_RETIRED_PASSWORD"),
+    );
   });
 
   it.skipIf(incidentConfig === null)(

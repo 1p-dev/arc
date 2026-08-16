@@ -48,14 +48,17 @@ function buildFeishuWebhookEnvelope(
   return Object.assign(Object.create({ headers: req.headers }), payload) as Record<string, unknown>;
 }
 
-function isFeishuWebhookSignatureValid(params: {
+export function isFeishuWebhookSignatureValid(params: {
   headers: http.IncomingHttpHeaders;
   payload: Record<string, unknown>;
   encryptKey?: string;
 }): boolean {
   const encryptKey = params.encryptKey?.trim();
+  // Without a key nothing can be verified, so reject rather than wave the request through.
+  // Webhook-mode startup already refuses to serve without an encryptKey; this keeps the
+  // endpoint closed if that guard is ever bypassed or the key fails to resolve at runtime.
   if (!encryptKey) {
-    return true;
+    return false;
   }
 
   const timestampHeader = params.headers["x-lark-request-timestamp"];
