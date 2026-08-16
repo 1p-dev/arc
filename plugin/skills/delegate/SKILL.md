@@ -54,6 +54,18 @@ You are not blind between spawn and announce. Cheapest first:
 
 If a helper goes quiet, inspect its session rather than assuming it finished.
 
+## Taking the work back
+
+A helper's brief is frozen at the moment you spawned it, so one that went quiet and later wakes resumes that plan against a world that has moved on -- and it acts last, so it wins.
+
+When you take the slice back, drop it, or move it elsewhere, stand the helper down before you act on it yourself:
+
+`teammate({ action: "send", sessionKey, message: "Stand down, I have taken this back. Change nothing; reply with what you already did." })`
+
+Delivery reaches a stalled helper before its next turn, so one deep in a slow model call still reads this before it touches anything. Tell it what changed rather than just "stop": a helper that knows the pairing is already done reports what it had half-finished instead of guessing.
+
+Stateful repairs are where this bites -- logins, pairings, connected services, anything a user completed by hand. A woken helper following an old repair plan undoes the finished one.
+
 ## Keep it shallow, and who it is not for
 
 - A helper can be a specialist, but resist deep trees: when work needs planning, sequencing or several coordinated agents, it is a JOB, so route via `work-router`.
