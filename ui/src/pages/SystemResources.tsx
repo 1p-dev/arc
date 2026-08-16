@@ -443,7 +443,7 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
   if (unattributedBytes > 0) {
     segments.push({
       key: "__system__",
-      name: "System",
+      name: "Operating System",
       bytes: unattributedBytes,
       percent: (unattributedBytes / total) * 100,
       color: STORAGE_SYSTEM_COLOR,
