@@ -32,6 +32,13 @@ function statusOf(error: unknown): number | null {
   return typeof status === "number" ? status : null;
 }
 
+/**
+ * Note on `project_missing`: it means the project did not resolve *for this
+ * endpoint's credentials*, which is not quite the same as deleted. Fold answers
+ * 404 both for a project that no longer exists and for one this token cannot
+ * see, so a binding whose project was moved to another owner or group lands here
+ * too. Distinguishing them needs Fold to separate "gone" from "not yours".
+ */
 export function classifyFoldError(error: unknown): FoldRuntimeReason {
   const status = statusOf(error);
   if (status === null) return "endpoint_unavailable";
