@@ -77,10 +77,15 @@ describe("dangerous tool deny-lists", () => {
   it("are non-empty and free of duplicates", () => {
     // A duplicate is harmless at runtime and a reliable sign of a bad merge in
     // exactly the file where a bad merge matters most.
-    for (const [name, list] of [
+    // Widened deliberately: `as const` gives each list a literal length, which
+    // makes the emptiness check a compile-time tautology TS then rejects
+    // outright. The check is meant to run against whatever a bad merge left
+    // behind, so the pair has to reach it as an ordinary string array.
+    const lists: ReadonlyArray<readonly [string, readonly string[]]> = [
       ["DEFAULT_GATEWAY_HTTP_TOOL_DENY", DEFAULT_GATEWAY_HTTP_TOOL_DENY],
       ["DANGEROUS_ACP_TOOL_NAMES", DANGEROUS_ACP_TOOL_NAMES],
-    ] as const) {
+    ];
+    for (const [name, list] of lists) {
       expect({ name, empty: list.length === 0 }).toEqual({ name, empty: false });
       expect({ name, unique: new Set(list).size }).toEqual({ name, unique: list.length });
     }
