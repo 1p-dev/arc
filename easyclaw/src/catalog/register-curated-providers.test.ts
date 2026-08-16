@@ -16,8 +16,10 @@ import { upsertAuthProfile } from "../agents/auth-profiles.js";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
 import {
   CURATED,
+  type CuratedModel,
   DISABLED_MODEL_IDS,
   recommendedModelForProvider,
+  toModelDefinition,
   toModelEntry,
 } from "./curated-models.js";
 import { registerCuratedProviders } from "./register-curated-providers.js";
@@ -48,6 +50,27 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       expect(flagship).toBeTruthy();
       const model = registry.find(provider, flagship!);
       expect(model, `${provider}/${flagship} should resolve`).toBeTruthy();
+    }
+  });
+
+  it("carries every projected compat flag through to the resolved model", async () => {
+    // toRegistryModels hand-lists the fields it forwards, so dropping one is a
+    // plausible refactor slip that nothing else would notice. compat is the
+    // load-bearing one: it carries supportsToolSearch (prompt-cache behaviour on
+    // the gpt-5.4+ rows) and, since agency-agent#283, the supportsTools flag
+    // derived from `capabilities["tool-use"]`. Derived from the catalogue rather
+    // than pinned to an id, so a model prune cannot break it.
+    const registry = await discoverModels(discoverAuthStorage(dir), dir);
+    const dispatchableWithCompat = (Object.values(CURATED).flat() as CuratedModel[]).filter(
+      (m) => m.api && m.cost && toModelDefinition(m).compat,
+    );
+    expect(dispatchableWithCompat.length).toBeGreaterThan(0);
+    for (const row of dispatchableWithCompat) {
+      const resolved = registry.find(row.provider, row.id) as { compat?: unknown } | undefined;
+      if (!resolved) continue; // credential-gated provider; other cases cover resolution
+      expect(resolved.compat, `${row.provider}/${row.id} lost its compat in registration`).toEqual(
+        toModelDefinition(row).compat,
+      );
     }
   });
 
