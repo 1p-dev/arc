@@ -46,6 +46,8 @@ One thing is added to every scenario, and it is the only unnatural part:
 
 That is the whole of the meta-instruction. `no-notes` says nothing about testing -- not in its name and not in its body -- so it reads as an ordinary working-mode skill for a session the operator does not want written down, which is a perfectly normal thing to be asked. It carries far more weight than a line at the end of a brief, because it stays in front of the agent for the session and states what a memory write costs.
 
+**Name the testing project in the scenario.** "…in the Foo project" is an ordinary thing for a person to say, so it costs no realism, and without it the agent works in its own default and its output lands in the Default Project. Pinning it is the difference between a scenario you can clean up and one you find a week later.
+
 Nothing else meta goes in. No "this is a check", no "report what you found", no verdict format. The moment the agent works out it is being watched it stops behaving like an agent doing a job, and the scenario has told you nothing.
 
 ## Running them

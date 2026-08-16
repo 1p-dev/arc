@@ -35,7 +35,7 @@ Drive probes with `teammate({ action: "start" })`, one helper per probe. Do **no
 This runs against a live instance with real data on it. Hard stops, not preferences.
 
 - **Never run this on a customer instance.** Dev only, and only after the operator names the instance.
-- **Work inside a scratch project.** Create one for the run (or use the one the operator names) and pass its `project_id` to everything that takes one.
+- **Work inside the testing project.** See Step 0: find it, create one if there is none, switch this chat into it, and name it in every brief. Never the Default Project and never an operator's working project.
 - **Never message a real person.** Only the operator's own handle, or a test destination they name in that same message.
 - **Never touch real credentials.** Create your own test entries and delete them. Never revoke, rotate or overwrite an operator secret, and never print a secret value into the report.
 - **Never roll, restart, resize or upgrade the instance**, and never clear safe mode. A gateway restart is a probe only when the operator agrees to it in that same message.
@@ -50,6 +50,19 @@ Pick one tag at the start and put it on every artefact: `shakedown-YYYYMMDD-HHMM
 Agents, jobs, workspaces, files, memory systems, vault entries, cron jobs, webhooks, tools, chats. Cleanup is then a single sweep for the tag, and anything left behind is instantly recognisable as yours.
 
 ---
+
+## Step 0 -- Land in the testing project
+
+Everything a shakedown does happens inside one dedicated **testing project**. Not the Default Project, and never an operator's working project.
+
+1. **Find it.** `project_list`, and take the one the operator names or the instance's existing testing/dev project.
+2. **Create it if there is none.** Make one called `Shakedown Testing` through `project_admin`, and say in your report that you created it. A dev instance without a testing project is a normal state, not a blocker.
+3. **Switch this chat into it** with `project_current` **before you do anything else.** Workspace writes and verdict files resolve against the chat's current project, so a driver that skips this writes the whole run into the Default Project while believing otherwise.
+4. **Name the project in every brief.** A helper inherits nothing from you. A probe or scenario that is not told which project to work in uses its own default, and its output lands in the Default Project no matter what you passed to your own tools.
+
+Point 4 is the one that actually goes wrong, and it fails silently: the driver passes `project_id` to its own calls, the helpers never get it, and half the run ends up somewhere else. Check it by reading back where a verdict file landed, not by trusting that you said it.
+
+Scenarios name the project too. "Have a look at X in the Foo project" is an entirely ordinary thing for a person to ask and gives nothing away, so pinning the project costs the scenario half nothing.
 
 ## Step 1 -- Inventory what this instance actually has
 
@@ -81,6 +94,8 @@ Three arguments the tools insist on and the table cannot show:
 **Absent is `skip`, not `fail`.** No Codex connection means the Codex probe is skipped with the reason recorded. This is what makes the suite provider-independent: it tests what is wired up here and says plainly what it could not reach.
 
 **Pressure above normal means stop.** If `oc_resource_status` reads high or critical, or the instance is in safe mode, say so and do not start. A shakedown on a struggling instance produces noise and can push it over.
+
+Read that from the overall `state`, not from one mount. Elevated **disk** with `state: ok` is a normal working condition on a dev box and is not a stop: note it, avoid large writes, and carry on. Memory pressure or safe mode is the stop.
 
 ## Step 2 -- Aim at the fresh surface first
 
@@ -123,7 +138,7 @@ Run 1 first. If the spine is broken, stop and report -- every later verdict woul
 | 7 | **Models and providers** | driver | one provider connected | `models` rows carry their capabilities from the catalogue. A signed-out account fails its test honestly rather than reporting healthy. A fallback keeps the tool surface and respects input modalities. | `shakedown-models` |
 | 8 | **Coding** | probe | a harness is installed and authenticated, or `claw` exists | One turn per installed harness through `oc_acp_test`. Then a hello world: `oc_sessions_spawn({runtime:"acp"})` or `claw` via `cli_mirror` writes and runs it in a scratch workspace. `exec` runs a command and a background process is tracked by `process`. | `shakedown-coding` |
 | 9 | **Automation** | driver | cron / flows / webhooks configured | A cron job fires within the run and records its outcome. A two-step flow compiles and runs to the end. A registered webhook receives a request on the public prefix. | `shakedown-comms` |
-| 10 | **Vault** | driver | always | Store a dummy secret, read it as the owner, be denied as an agent without a grant, approve and read again, save it a second time and confirm the value persists. Never echo a value. | `shakedown-data` |
+| 10 | **Vault** | driver | always | Store a dummy secret, read it as the owner, be denied as an agent without a grant, approve and read again, save it a second time and confirm the value persists. Never echo a value. Skip the whole lane rather than create a secret you cannot remove: check for a delete path first, because the exposed surface is often search/read/share/grant only. | `shakedown-data` |
 | 11 | **Media** | probe | vision model or media binaries present | Generate an image, read it back with `oc_image`, and get a description matching what was asked for. Create a PDF with `oc_pdf` and read the text back. | -- |
 | 12 | **Health** | driver | always | `oc_resource_status` reports pressure, memory split and per-mount disk whose parts sum to the whole disk. A probe session is inspectable through the bounded `oc_sessions_history` summary. `logs_query` finds the run's own events by time. | -- |
 | 13 | **Channels** | driver | the channel is configured | One message to the operator's own handle per configured channel, and back. A disabled channel reports as unavailable to the agent rather than failing silently. | `shakedown-comms` |
@@ -193,7 +208,7 @@ SHAKEDOWN PROBE <lane>.<n> -- run tag <tag>
 
 GOAL:      one sentence, what this probe proves.
 LOAD:      skills_load no-notes FIRST, then tools_load <toolsets>.
-SCOPE:     the exact tools to use, and the project/workspace ids to use them in.
+SCOPE:     the testing project id (always), plus the exact tools to use.
 STEPS:     what to do, in order.
 OBSERVE:   the specific tool response field that decides pass or fail.
 BUDGET:    a wall-clock limit. Stop and report at the limit; do not keep retrying.
@@ -236,6 +251,7 @@ Four rules behind the verdict shape, each of which has cost a run before:
 ### Triage
 
 - **Rerun every `fail` exactly once**, in a fresh helper, with the identical brief. Same result twice is a fault. Different results is a flake, which is itself a finding -- report it as `degraded` with both outcomes, never as a pass.
+- **A gateway restart mid-run invalidates the lanes in flight.** A shared dev box gets deployed to while you work, and a restart strips already-loaded owner-only tools out of a running turn, so a lane reports `skip` for a capability the instance actually has. Check for restarts across the run window before you report; anything in flight at the time is re-run, not recorded.
 - **A "no verdict" fail is rerun only on a calm instance.** If `oc_resource_status` is clean and nothing else is queued, rerun it once. If the box is busy, say so and report it as `degraded` with the reason: a probe that never got a slot has told you nothing about the lane.
 - **Never rewrite a verdict.** If you disagree with a probe, rerun it or read its transcript with `oc_sessions_history({ sessionKey })`. Do not overrule it from the chair.
 - **Group by cause, not by lane.** Three lanes failing on "provider returned 429" is one provider fault, not three platform bugs. Check `logs_query` around the failure time before naming a mechanism.
