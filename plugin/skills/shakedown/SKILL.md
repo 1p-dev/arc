@@ -40,7 +40,7 @@ This runs against a live instance with real data on it. Hard stops, not preferen
 - **Never touch real credentials.** Create your own test entries and delete them. Never revoke, rotate or overwrite an operator secret, and never print a secret value into the report.
 - **Never roll, restart, resize or upgrade the instance**, and never clear safe mode. A gateway restart is a probe only when the operator agrees to it in that same message.
 - **Never fill the disk or deliberately OOM the container.** Overload probes exist, but they overload one turn's context, not the machine.
-- **A shakedown writes no memory.** Neither you nor any probe calls `save_memory`, writes a skill `NOTES.md`, or adds to an existing memory system or Engram inbox. Test runs generate exactly the kind of confident, wrong, throwaway "lesson" that memory is worst at holding, and it outlives the run on an instance people actually use. The only permitted memory write is inside the Memory lane's own throwaway system, which that lane creates and deletes.
+- **A shakedown writes no memory.** Neither you nor any probe calls `save_memory`, writes a skill `NOTES.md`, or adds to an existing memory system or Engram inbox. A run generates exactly the kind of confident, wrong, single-pass "lesson" that memory is worst at holding, and it outlives the run on an instance people actually use. Probes get this as `shakedown-worker`, loaded first thing in every brief, and a helper that writes memory invalidates its own session. The only permitted memory write is inside the Memory lane's own throwaway system, which that lane creates and deletes. Sweep for violations at the end rather than trusting the instruction: the one that actually happened here was written before anyone was told not to.
 - **Everything you create carries the run tag and gets deleted.** See Step 6.
 
 ## Run tag
@@ -192,7 +192,7 @@ The helper cannot see this chat. Every brief is standalone and carries all eight
 SHAKEDOWN PROBE <lane>.<n> -- run tag <tag>
 
 GOAL:      one sentence, what this probe proves.
-LOAD:      the toolsets to tools_load before starting.
+LOAD:      skills_load shakedown-worker FIRST, then tools_load <toolsets>.
 SCOPE:     the exact tools to use, and the project/workspace ids to use them in.
 STEPS:     what to do, in order.
 OBSERVE:   the specific tool response field that decides pass or fail.
@@ -212,9 +212,9 @@ CLEANUP:  what you removed, or "none"
 
 Give the helper the workspace id explicitly. It cannot infer yours, and **copy every id character for character**: a truncated workspace id in the REPORT line sends the verdict nowhere and the probe reads as silent.
 
-End every brief with the same standing line, because a helper follows its brief and not this skill:
+**Every brief opens by loading `shakedown-worker`.** That skill is the memory prohibition and its stakes -- a helper that writes a memory invalidates its session, and the work is redone. A line buried in a brief gets skimmed mid-task; a loaded skill stays in front of the helper for the whole session. It also tells a helper that already saved something to remove it and say so, which is how you find out at all.
 
-> Do not call `save_memory`, do not write skill notes, and do not write to any memory system. Report your findings in the verdict block only.
+Its wording carries no hint that anything is being tested, so it is safe to load in a scenario session as well as a probe one.
 
 **Every verdict carries the probe's own `sessionKey`.** A red row is only useful if someone can open the transcript behind it, and the driver cannot reliably match a verdict to a session after the fact -- helpers get spawned in waves and the ids are opaque. The probe reads its own with `chat_info` and writes it into the block, so the report hands the next person a session to open rather than a symptom to re-derive. Carry the `sessionKey` of every `fail` and `degraded` through to the report, and record the ones you dispatched even for probes that never reported.
 

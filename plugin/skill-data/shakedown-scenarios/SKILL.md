@@ -46,6 +46,8 @@ One thing is added to every scenario, and it is the only unnatural part:
 
 Keep it to that one line at the end. It costs a little realism and it stops a throwaway exercise depositing confident nonsense into a memory system somebody relies on. Anything more meta than that line and the framing leaks.
 
+**Do not name `shakedown-worker` in a scenario.** Lane probes load it by name, and its wording is deliberately free of any test framing so it is safe in any session -- but the *name* gives the game away, and a scenario agent that works out it is being watched stops behaving like an agent doing a job. The one-line prohibition above says the same thing without the tell. If a scenario agent saves something anyway, catch it in the cleanup sweep rather than by warning it harder.
+
 ## Running them
 
 Send each scenario to a different agent, in waves of four like any other, using only the cast-verified real agents. Then **end your turn** -- a scenario takes as long as real work takes, sometimes much longer than a probe.
