@@ -550,7 +550,28 @@ interface TargetWalk {
   bytes: number;
   /** Set when the pending ceiling forced us to drop children unmeasured. */
   overflowed: boolean;
+  /** Set when the walk was denied a path it is not permitted to read. */
+  unreadable: boolean;
   bytesTruncated: boolean;
+}
+
+/**
+ * A path we are not allowed to read is the one failure that must not be
+ * silent. On a tenant, `runtime-principals/homes` is root-owned 711 with
+ * per-principal `drwx------` homes, so the gateway's own user can never size
+ * it — 3.9 GB on the instance that prompted this work. Swallowing that made
+ * the label vanish entirely and moved its bytes into the residual, where they
+ * read as the machine's own files. Reporting the label at zero AND truncated
+ * is honest: we know it is there, we know we cannot measure it, and the UI's
+ * `+` marker says exactly that.
+ *
+ * Only permission errors count. A vanished temp file mid-walk is ordinary.
+ */
+function noteWalkReadFailure(walk: TargetWalk, err: unknown): void {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "EACCES" || code === "EPERM") {
+    walk.unreadable = true;
+  }
 }
 
 /** One unit of budget: size a file, or expand a directory onto the stack.
@@ -564,7 +585,8 @@ async function stepWalk(walk: TargetWalk, budget: WalkBudget): Promise<void> {
   let stat: fs.Stats;
   try {
     stat = await fs.promises.lstat(current);
-  } catch {
+  } catch (err) {
+    noteWalkReadFailure(walk, err);
     return;
   }
   if (stat.isSymbolicLink()) {
@@ -580,7 +602,8 @@ async function stepWalk(walk: TargetWalk, budget: WalkBudget): Promise<void> {
   let names: string[];
   try {
     names = await fs.promises.readdir(current);
-  } catch {
+  } catch (err) {
+    noteWalkReadFailure(walk, err);
     return;
   }
   for (const name of names) {
@@ -611,6 +634,7 @@ async function walkTargetsBounded(
     stack: [...target.paths],
     bytes: 0,
     overflowed: false,
+    unreadable: false,
     bytesTruncated: false,
   }));
   budget.pending = walks.reduce((sum, walk) => sum + walk.stack.length, 0);
@@ -628,7 +652,7 @@ async function walkTargetsBounded(
     active = active.filter((walk) => walk.stack.length > 0);
   }
   for (const walk of walks) {
-    walk.bytesTruncated = walk.overflowed || walk.stack.length > 0;
+    walk.bytesTruncated = walk.overflowed || walk.unreadable || walk.stack.length > 0;
     // Drop the queue eagerly: on a wide tree these hold tens of thousands of
     // path strings, and the caller only needs the totals.
     walk.stack = [];

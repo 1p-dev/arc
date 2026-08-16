@@ -120,6 +120,13 @@ function snapshot(): ResourceSnapshot {
           truncated: true,
         },
         { label: "tools", path: "/data/state/tools", bytes: 500_000_000, truncated: false },
+        // Root-owned sandbox homes: present, real, and unreadable by the gateway.
+        {
+          label: "runtime-principals",
+          path: "/data/state/runtime-principals",
+          bytes: 0,
+          truncated: true,
+        },
       ],
     },
   };
@@ -277,6 +284,10 @@ describe("SystemResources page", () => {
       /^[\d.]+\s[KMGT]?B\+$/.test(element?.textContent ?? ""),
     );
     expect(truncatedSizes.length).toBeGreaterThan(0);
+    // A folder Easy may not read must still be named, not silently absorbed
+    // into System where it reads as the machine's own files.
+    expect(screen.getByText("Sandbox homes")).toBeInTheDocument();
+    expect(screen.getByText("not measurable")).toBeInTheDocument();
   });
 
   it("focuses section hashes and shows ownership-safe browser, gateway, and command detail", async () => {

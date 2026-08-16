@@ -452,7 +452,11 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
     });
   }
   for (const entry of entries) {
-    if (entry.bytes <= 0) continue;
+    // A zero-byte entry that is flagged truncated is not nothing: it is a
+    // directory the gateway is not permitted to read (sandbox homes are
+    // root-owned and per-principal private). Keeping it means the legend can
+    // say so, instead of its bytes sitting silently inside System.
+    if (entry.bytes <= 0 && !entry.truncated) continue;
     segments.push({
       key: entry.label,
       name: diskCategoryName(entry.label),
@@ -460,9 +464,11 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
       percent: (entry.bytes / total) * 100,
       color: STORAGE_PALETTE[diskCategoryColorIndex(entry.label, STORAGE_PALETTE.length)],
       truncated: entry.truncated,
-      description: entry.truncated
-        ? "The scan hit its limit here, so the real size is larger."
-        : undefined,
+      description: !entry.truncated
+        ? undefined
+        : entry.bytes > 0
+          ? "The scan hit its limit here, so the real size is larger."
+          : "Easy is not permitted to read this folder, so its size is counted under System.",
     });
   }
   return segments;
@@ -524,7 +530,9 @@ function StorageBar({
         .map((segment) => `${segment.name} ${formatBytes(segment.bytes)}`)
         .join(", ")}${segments.length ? ", " : ""}${formatBytes(mount.freeBytes)} free of ${formatBytes(mount.totalBytes)}`}
     >
-      {segments.map((segment) => (
+      {segments
+        .filter((segment) => segment.bytes > 0)
+        .map((segment) => (
         <StorageSegmentTooltip
           key={segment.key}
           name={segment.name}
@@ -590,8 +598,14 @@ function StorageLegend({ breakdown }: { breakdown: DiskMountBreakdown }) {
           />
           <span className="min-w-0 truncate text-muted-foreground">{segment.name}</span>
           <span className="shrink-0 font-medium tabular-nums text-foreground">
-            {formatBytes(segment.bytes)}
-            {segment.truncated ? "+" : ""}
+            {segment.bytes > 0 ? (
+              <>
+                {formatBytes(segment.bytes)}
+                {segment.truncated ? "+" : ""}
+              </>
+            ) : (
+              <span className="font-normal italic text-muted-foreground">not measurable</span>
+            )}
           </span>
         </li>
       ))}

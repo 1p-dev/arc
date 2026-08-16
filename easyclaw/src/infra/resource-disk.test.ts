@@ -403,6 +403,40 @@ describe("measureDiskAttribution", () => {
     expect(process.memoryUsage().heapUsed - before).toBeLessThan(32 * 1024 * 1024);
   });
 
+  it("reports a directory it may not read instead of letting it vanish", async () => {
+    // On a tenant, runtime-principals/homes is root-owned 711 with per-principal
+    // drwx------ homes, so the gateway's own user can never size it -- 3.9 GB on
+    // the instance that prompted this work. Swallowing the EACCES dropped the
+    // label entirely and moved those bytes into the residual, where they read
+    // as the machine's own files.
+    const stateDir = await makeTempDir("disk-attr-denied-");
+    const locked = path.join(stateDir, "runtime-principals");
+    await fs.mkdir(locked);
+    await fs.writeFile(path.join(locked, "secret.bin"), Buffer.alloc(4_000));
+    try {
+      await fs.chmod(locked, 0o000);
+    } catch {
+      return; // Platforms without POSIX modes cannot exercise this.
+    }
+    let denied = false;
+    try {
+      await fs.readdir(locked);
+    } catch {
+      denied = true;
+    }
+    if (!denied) {
+      await fs.chmod(locked, 0o700);
+      return; // Running as root: the walk legitimately can read it.
+    }
+
+    const entries = await measureDiskAttribution({ stateDir });
+    await fs.chmod(locked, 0o700);
+
+    const entry = entries.find((item) => item.label === "runtime-principals");
+    expect(entry).toBeDefined();
+    expect(entry?.truncated).toBe(true);
+  });
+
   it("folds the tail into `other` rather than dropping its bytes", async () => {
     // Dropping past topN would move measured bytes back into the residual --
     // inflating the very number the breakdown exists to explain.
