@@ -70,11 +70,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "session-input-failed", // durable automatic input was dropped after bounded retries
   "job-completion", // a delegated job finished and its originating chat should resume
   "job-cancelled", // a delegated job was cancelled and its originating chat should resume
-  // A job was cancelled and its COORDINATOR must stop. Deliberately absent from
-  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES: a coordinator that kept its tools
-  // here went on to call task_add, which reactivated the job it had just been
-  // told was cancelled and left an active job over a cancelled board. Tool-free
-  // makes that impossible rather than merely discouraged.
+  // A job was cancelled and its coordinator and workers must stop. Absent from
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES, so a turn STARTED by this entry
+  // is tool-free. That is not a guarantee the agent cannot act: cancellation
+  // delivers it with steerMode "interrupt", which joins an already-running turn
+  // and keeps that turn's tools. Measured on mai (2026-08-16): an interrupted
+  // worker made two more tool calls, an idle coordinator made none. Treat this
+  // as an instruction to stop, never as a lock -- see dev-skills/system-entry-turns.
   "job-cancelled-stop",
   "timer-callback", // a scheduled callback injected into its originating chat
   "browser-handback", // a person returned a managed browser profile to the agent

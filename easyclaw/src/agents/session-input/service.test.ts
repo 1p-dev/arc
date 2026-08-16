@@ -794,4 +794,47 @@ describe("session input delivery service", () => {
     expect(first.store.countQueued()).toBe(0);
     second.stop();
   });
+  // Where a cancelled job's stop signal actually lands, and why the entry
+  // type's tool policy is not the guarantee it looks like.
+  //
+  // `job-cancelled-stop` is tool-free in engram/runtime-policy.ts, and it was
+  // tempting to read that as "a stopped coordinator CANNOT call task_add".
+  // Measured on mai (2026-08-16) that is false: the interrupted worker made two
+  // further tool calls after the stop entry landed. These two tests pin why.
+  //
+  // resolveSystemEntryToolDisable is consulted while PREPARING a turn from an
+  // input system entry -- that is, on the runTurn path. An interrupt that finds
+  // an active run goes through trySteer instead and joins the turn already in
+  // flight, which was prepared with its own ordinary tool surface. The policy
+  // never runs for it.
+  it("steers a cancelled-job stop into an active run rather than starting a turn", async () => {
+    const trySteer = vi.fn(() => true);
+    const runTurn = vi.fn(async () => {});
+    const harness = createHarness({
+      trySteer: trySteer as Parameters<typeof createSessionInputDeliveryService>[0]["trySteer"],
+      runTurn: runTurn as Parameters<typeof createSessionInputDeliveryService>[0]["runTurn"],
+    });
+    harnesses.push(harness);
+
+    harness.service.deliver({
+      sessionKey: "agent:coordinator:subagent:job-1-run-1",
+      idempotencyKey: "job-cancel-stop-1",
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: "job-cancelled-stop",
+        text: "Job cancelled. Stop work now.",
+      },
+    });
+
+    await vi.waitFor(() => expect(trySteer).toHaveBeenCalledOnce());
+    // The load-bearing assertion: no turn was prepared, so no entry-type tool
+    // policy was applied. The agent is TOLD to stop; it is not disarmed.
+    //
+    // The other half -- an unsteerable interrupt falling back to a prepared
+    // FIFO turn, which IS policy-governed -- is already covered above by
+    // "returns an unsteerable interrupt to ordinary FIFO without spending a
+    // retry".
+    expect(runTurn).not.toHaveBeenCalled();
+  });
 });

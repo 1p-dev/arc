@@ -174,8 +174,12 @@ export function createJobCancelTool(
       //
       // `interrupt` is what makes this work: the coordinator is typically
       // mid-turn at exactly this moment, and a queued turn would arrive after
-      // the damage. The entry type is tool-free by design, so the interrupted
-      // coordinator cannot call task_add even if it decides to.
+      // the damage.
+      //
+      // The entry type is tool-free, but do NOT read that as "it cannot call
+      // task_add". Tool classification governs a turn the entry STARTS; an
+      // interrupt joins the running turn and keeps its tools (measured on mai,
+      // 2026-08-16). This tells the coordinator to stop; it does not disarm it.
       const coordinatorStops: Array<{ sessionKey: string; status?: string; error?: string }> = [];
       if (cancellationDeliver) {
         const coordinatorSessionKeys = [

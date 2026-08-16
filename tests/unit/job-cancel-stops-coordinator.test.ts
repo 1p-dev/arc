@@ -12,9 +12,10 @@
  *   - the signal is delivered with `steerMode: "interrupt"`, because the
  *     coordinator is typically mid-turn at exactly this moment and a queued
  *     turn would arrive after the damage;
- *   - it is typed `job-cancelled-stop`, which is deliberately absent from the
- *     gateway's tool-capable system-entry list, so the interrupted coordinator
- *     has no tools to call task_add with even if it decides to.
+ *   - it is typed `job-cancelled-stop`, which is absent from the gateway's
+ *     tool-capable system-entry list, so a turn STARTED by it is tool-free.
+ *     That is not a lock: an interrupt joins a running turn and keeps that
+ *     turn's tools (measured on mai, 2026-08-16). It tells the agent to stop.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -201,8 +202,8 @@ describe("cancelling a job stops its coordinator", () => {
     // The old worker stop went through subagentRun, which queues a turn: a
     // worker that was mid-turn -- the normal case when someone cancels --
     // carried on to the end of it. Worse, the stop text ASKS it not to call
-    // task_complete on a cancelled task, which a queued message cannot enforce.
-    // The tool-free interrupt removes those tools rather than requesting it.
+    // task_complete on a cancelled task, which a queued message cannot even
+    // deliver until the turn is over.
     const { recordWorkerSpawn } = await import("../../plugin/src/worker-ledger.js");
     await seed();
     recordWorkerSpawn({
