@@ -74,6 +74,14 @@ const AGENT = "orchestrator";
  * before flagging the run as stuck.
  */
 const STALE_RUN_GRACE_MS = 90_000;
+/**
+ * Grace period before nudging a coordinator whose active run still has no
+ * tasks at all (issue #315). Planning legitimately produces nothing on the
+ * task board, so this has to clear the coordinator's own patience window --
+ * same 15 minutes as the planner ceiling above -- or the watchdog interrupts
+ * the very turn that was about to create the first task.
+ */
+const TASKLESS_RUN_GRACE_MS = 15 * 60 * 1000;
 // A failed-task event wakes the coordinator immediately. Give that live turn
 // time to inspect, retry or escalate the failure before the watchdog labels it
 // unhandled and queues a second, already-obsolete recovery turn.
@@ -1055,6 +1063,69 @@ export async function checkJob(
       log.infoDedup(
         { evt: "stale-active-run", job: job.id, run: run.id, sig: run.id },
         "all tasks terminal; coordinator must call run_complete",
+      );
+      break;
+    }
+  }
+
+  // Taskless-active-run watchdog (issue #315). A coordinator that planned and
+  // then stopped -- because it asked the operator something through a channel
+  // that does not park the job, or simply ended its turn -- leaves an active
+  // run with zero tasks. Every other watchdog above needs a task to fire on:
+  // idle-tasks counts pending tasks, stale-active-run skips a run with none,
+  // pending-runs wants a pending run, and the zombie reaper only claims a run
+  // whose coordinator never produced a session at all. So this shape sat
+  // unattended for eight hours in the report. Nudge the coordinator, and name
+  // the escalation route so a genuine blocker parks the job where the operator
+  // can see it instead of stalling silently again.
+  if (!needsResume) {
+    for (const run of runs) {
+      if (run.status !== "active") continue;
+      if (tasks.some((task) => task.runId === run.id)) continue;
+      const ageMs = now - new Date(run.createdAt).getTime();
+      if (!Number.isFinite(ageMs) || ageMs < TASKLESS_RUN_GRACE_MS) continue;
+
+      if (run.coordinatorSessionKey) {
+        // A transcript written recently means the coordinator is mid-turn.
+        // Planning writes to the transcript on every tool call while the task
+        // board stays empty, so this is the signal that separates "thinking"
+        // from "stopped". A null age is the zombie reaper's case, not ours.
+        const tAge = transcriptAgeMs(run.coordinatorSessionKey);
+        if (tAge !== null && tAge < WORKER_LIVENESS_MS) {
+          log.infoDedup(
+            { evt: "taskless-run-coordinator-alive", job: job.id, run: run.id, sig: run.id },
+            "coordinator transcript fresh; deferring taskless-run recovery",
+          );
+          continue;
+        }
+        // Same rule as the finalising-run path: back off under a live operator
+        // without raising an attention flag, because no operator ACTION is
+        // pending -- they are already here.
+        if (
+          isOperatorEngaged(run.coordinatorSessionKey) ||
+          wasSessionInterruptedByOperator(run.coordinatorSessionKey)
+        ) {
+          log.infoDedup(
+            { evt: "taskless-run-operator-engaged", job: job.id, run: run.id, sig: run.id },
+            `Operator engaged with coordinator for run ${run.id}; deferring taskless-run recovery.`,
+          );
+          return;
+        }
+      }
+
+      const ageMin = Math.round(ageMs / 60_000);
+      needsResume = true;
+      resumeReason =
+        `Run ${run.id} has been active for ${ageMin}m and still has no tasks. ` +
+        "Re-read job_status, then do one of two things before your turn ends: " +
+        "create the first task with task_add and dispatch it, or -- if you are " +
+        "blocked on a decision only the operator can make -- call job_request_input " +
+        "so the job parks visibly for review. Asking through any other channel " +
+        "leaves the job looking active whilst nothing runs.";
+      resumeTrigger = { kind: "taskless-active-run", runId: run.id };
+      log.infoDedup(
+        { evt: "taskless-active-run", job: job.id, run: run.id, ageMin: String(ageMin), sig: run.id },
+        "active run has produced no tasks; coordinator must dispatch or escalate",
       );
       break;
     }

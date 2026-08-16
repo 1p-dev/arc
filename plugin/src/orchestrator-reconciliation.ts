@@ -14,7 +14,8 @@ export type OrchestratorResumeTrigger =
   | { kind: "unhandled-failure"; taskId: string }
   | { kind: "idle-tasks" }
   | { kind: "pending-runs" }
-  | { kind: "stale-active-run"; runId: string };
+  | { kind: "stale-active-run"; runId: string }
+  | { kind: "taskless-active-run"; runId: string };
 
 export function hasInFlightTask(tasks: Task[]): boolean {
   return tasks.some((task) => IN_FLIGHT_TASK_STATUSES.has(task.status));
@@ -93,6 +94,14 @@ export function resumeTriggerStillApplies(params: {
         runTasks.length > 0 &&
         runTasks.every((task) => TERMINAL_TASK_STATUSES.has(task.status))
       );
+    }
+    // The counterpart to stale-active-run, which deliberately ignores a run
+    // with no tasks at all. Any task now on the board means the coordinator
+    // got going after the trigger was observed, so the nudge is obsolete.
+    case "taskless-active-run": {
+      const run = runs.find((entry) => entry.id === trigger.runId);
+      if (run?.status !== "active") return false;
+      return !tasks.some((task) => task.runId === trigger.runId);
     }
   }
 }
