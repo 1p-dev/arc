@@ -50,6 +50,10 @@ export interface DiskMountSample {
   freeBytes: number;
   /** used/total in 0..1. */
   fraction: number;
+  /** True when this mount is the same filesystem as `/`, so its unattributed
+ *  remainder really does contain the operating system. Omitted by older
+ *  gateways: absent means unknown, and we then decline to call it the system. */
+  sharesRootFilesystem?: boolean;
 }
 
 export interface DiskUsageEntry {
@@ -381,6 +385,20 @@ export function diskCategoryColorIndex(label: string, paletteSize: number): numb
   let hash = 0;
   for (let i = 0; i < label.length; i += 1) hash = (hash * 31 + label.charCodeAt(i)) | 0;
   return Math.abs(hash) % paletteSize;
+}
+
+/**
+ * What the leftover is called depends on what is actually under the mount, so
+ * it is decided per mount rather than guessed once. When the mount IS the root
+ * filesystem the remainder genuinely contains the operating system and
+ * everything else on the box. On a dedicated data volume -- a tenant's PVC, a
+ * second disk -- the OS is on another filesystem entirely, and calling this
+ * "System" is what sent an agent measuring /usr and /app to explain a number
+ * they contribute nothing to. An older gateway omits the flag; unknown falls
+ * back to the name that cannot be wrong.
+ */
+export function residualNameForMount(mount: DiskMountSample): string {
+  return mount.sharesRootFilesystem === true ? "System" : "Other storage";
 }
 
 export function diskMountName(label: string): string {

@@ -234,6 +234,15 @@ export interface DiskMountSample {
   freeBytes: number;
   /** used/total. */
   fraction: number;
+  /**
+   * True when this mount is the same filesystem as `/`, so the space we cannot
+   * attribute genuinely includes the operating system and everything else on
+   * the box. False on a dedicated data volume (a tenant PVC, a second disk),
+   * where the OS lives elsewhere and calling the remainder "system" sends
+   * people hunting on the wrong filesystem. Omitted by older gateways, which
+   * the UI must read as "unknown", never as "yes".
+   */
+  sharesRootFilesystem?: boolean;
 }
 
 export interface DiskUsageEntry {
@@ -351,6 +360,16 @@ export async function sampleDiskMounts(
 ): Promise<DiskMountSample[]> {
   const samples: DiskMountSample[] = [];
   const seenDevices = new Set<string>();
+  // Which device is `/`? That single question decides whether a mount's
+  // unattributed remainder contains the OS, and it answers correctly on bare
+  // metal, Docker and Kubernetes alike -- no platform sniffing. Unreadable
+  // means unknown, and the UI then declines to claim the space is the system.
+  let rootDevice: number | null = null;
+  try {
+    rootDevice = (await fs.promises.stat(path.parse(process.cwd()).root || "/")).dev;
+  } catch {
+    rootDevice = null;
+  }
   for (const target of targets) {
     try {
       const stat = await fs.promises.stat(target.path);
@@ -373,6 +392,9 @@ export async function sampleDiskMounts(
         totalBytes,
         freeBytes: boundedFree,
         fraction: (totalBytes - boundedFree) / totalBytes,
+        ...(rootDevice !== null && stat.dev
+          ? { sharesRootFilesystem: stat.dev === rootDevice }
+          : {}),
       });
     } catch {
       // Fail open: this target reads as unknown for this sample.

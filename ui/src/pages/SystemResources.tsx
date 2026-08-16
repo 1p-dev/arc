@@ -47,6 +47,7 @@ import {
   pressureTone,
   type BrowserResourceStatus,
   type DiskMountBreakdown,
+  residualNameForMount,
   type PressureState,
 } from "@/monitors/system-resources";
 
@@ -445,14 +446,16 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
   if (unattributedBytes > 0) {
     segments.push({
       key: "__system__",
-      name: "Everything else",
+      name: residualNameForMount(mount),
       bytes: unattributedBytes,
       percent: (unattributedBytes / total) * 100,
       color: STORAGE_SYSTEM_COLOR,
       truncated: false,
       description: scanTruncated
         ? "Used space no category above accounts for. One of them hit its scan limit, so part of this really belongs to it."
-        : "Used space no category above accounts for: the machine's own files, and anything outside Easy's folders.",
+        : mount.sharesRootFilesystem === true
+          ? "The operating system and everything else on this disk outside Easy's folders."
+          : "Used space no category above accounts for. The operating system is on a different disk.",
     });
   }
   for (const entry of entries) {

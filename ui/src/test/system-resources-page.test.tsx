@@ -281,7 +281,10 @@ describe("SystemResources page", () => {
     renderPage();
 
     const storage = screen.getByRole("img", { name: /Main disk:/ });
-    expect(storage).toHaveAccessibleName(/Everything else/);
+    // The fixture mount is a dedicated data volume, so the residual must not
+    // claim to be the system.
+    expect(storage).toHaveAccessibleName(/Other storage/);
+    expect(storage).not.toHaveAccessibleName(/System/);
     // Legend carries the discovered category and the truncation marker.
     expect(screen.getByText("Installed tools")).toBeInTheDocument();
     const truncatedSizes = screen.getAllByText((_, element) =>

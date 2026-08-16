@@ -241,6 +241,22 @@ describe("sampleDiskMounts", () => {
   });
 });
 
+describe("sampleDiskMounts root-filesystem detection", () => {
+  // Whether the unattributed remainder contains the OS is what decides the
+  // label the operator reads, and it is answerable without any platform
+  // sniffing: is this mount the same filesystem as `/`?
+  it("marks a mount that shares the root filesystem", async () => {
+    const dir = await makeTempDir("disk-root-fs-");
+    const [sample] = await sampleDiskMounts([{ path: dir, label: "state" }], async () => ({
+      totalBytes: 100,
+      freeBytes: 50,
+    }));
+    const rootDev = (await fs.stat("/")).dev;
+    const dirDev = (await fs.stat(dir)).dev;
+    expect(sample.sharesRootFilesystem).toBe(rootDev === dirDev);
+  });
+});
+
 describe("measureDiskAttribution", () => {
   it("sums the known growers, largest first, ignoring symlinks", async () => {
     const stateDir = await makeTempDir("disk-attr-");

@@ -4,6 +4,7 @@ import {
   diskCategoryName,
   diskMountBreakdowns,
   diskMountName,
+  residualNameForMount,
   type DiskMountSample,
   type DiskUsageEntry,
 } from "@/monitors/system-resources";
@@ -70,6 +71,30 @@ describe("diskMountName", () => {
     expect(diskMountName("state")).toBe("Main disk");
     expect(diskMountName("workspace")).toBe("Workspace");
     expect(diskMountName("/mnt/extra")).toBe("/mnt/extra");
+  });
+});
+
+describe("residual naming", () => {
+  // The name follows what is actually under the mount, because the same
+  // number means different things on different deployments. Getting this
+  // wrong is not cosmetic: told the leftover was "System", an agent went and
+  // measured /usr and /app -- a filesystem contributing nothing to it.
+  it("calls it System only when the mount really is the root filesystem", () => {
+    expect(residualNameForMount({ ...mount("/", "state", 100, 10), sharesRootFilesystem: true })).toBe(
+      "System",
+    );
+  });
+
+  it("calls a dedicated data volume Other storage", () => {
+    expect(
+      residualNameForMount({ ...mount("/data/state", "state", 20, 2), sharesRootFilesystem: false }),
+    ).toBe("Other storage");
+  });
+
+  it("declines to claim it is the system when the gateway did not say", () => {
+    // Older gateways omit the flag. Unknown must fall back to the name that
+    // cannot be wrong, never to the one that can.
+    expect(residualNameForMount(mount("/data/state", "state", 20, 2))).toBe("Other storage");
   });
 });
 
