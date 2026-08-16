@@ -35,26 +35,39 @@ export type SessionHistoryPage = {
   latestSeq: number;
 };
 
+/**
+ * Mirror of the gateway's CompactionReportRecord (easyclaw
+ * compaction-reports-store.ts). Reports are derived from native Pi
+ * `type:"compaction"` transcript entries, so there is no separate report
+ * entry id and every covered-range field is nullable (a detail-less
+ * compaction yields a row with a null range).
+ */
 export type SessionCompactionReport = {
   sessionKey: string;
   operationId: string;
-  reportEntryId: string;
   compactionEntryId: string;
   coveredRange: {
-    firstEntryId: string;
-    lastEntryId: string;
+    firstEntryId: string | null;
+    lastEntryId: string | null;
     firstTurnNo?: number;
     lastTurnNo?: number;
-    fromTs: number;
-    toTs: number;
+    fromTs: number | null;
+    toTs: number | null;
   };
   report: string;
   createdAt: string;
 };
 
+export type SkippedSessionReport = {
+  /** The row's operationId when it parsed, else `#<index>` in the page. */
+  ref: string;
+  reason: string;
+};
+
 export type SessionReportsResponse = {
   sessionKey: string;
   reports: SessionCompactionReport[];
+  skippedReports: SkippedSessionReport[];
   eventuallyConsistent: true;
 };
 
@@ -174,38 +187,64 @@ function parseReportsResponse(value: unknown): SessionReportsResponse {
   const payload = objectValue(value, "reports_response_invalid");
   if (payload.eventuallyConsistent !== true) throw new Error("reports_consistency_invalid");
   const responseSessionKey = requiredText(payload.sessionKey, "reports_session_key_invalid");
-  const reports = arrayValue(payload.reports, "reports_invalid").map((entry) => {
-    const row = objectValue(entry, "report_invalid");
-    const range = objectValue(row.coveredRange, "report_covered_range_invalid");
-    return {
-      sessionKey: requiredText(row.sessionKey, "report_session_key_invalid"),
-      operationId: requiredText(row.operationId, "report_operation_id_invalid"),
-      reportEntryId: requiredText(row.reportEntryId, "report_entry_id_invalid"),
-      compactionEntryId: requiredText(
-        row.compactionEntryId,
-        "report_compaction_entry_id_invalid",
-      ),
-      coveredRange: {
-        firstEntryId: requiredText(range.firstEntryId, "report_first_entry_id_invalid"),
-        lastEntryId: requiredText(range.lastEntryId, "report_last_entry_id_invalid"),
-        ...(optionalPositiveInteger(range.firstTurnNo) !== undefined
-          ? { firstTurnNo: optionalPositiveInteger(range.firstTurnNo) }
-          : {}),
-        ...(optionalPositiveInteger(range.lastTurnNo) !== undefined
-          ? { lastTurnNo: optionalPositiveInteger(range.lastTurnNo) }
-          : {}),
-        fromTs: nonNegativeInteger(range.fromTs, "report_from_ts_invalid"),
-        toTs: nonNegativeInteger(range.toTs, "report_to_ts_invalid"),
-      },
-      report: requiredText(row.report, "report_body_invalid"),
-      createdAt: requiredText(row.createdAt, "report_created_at_invalid"),
-    } satisfies SessionCompactionReport;
+  const reports: SessionCompactionReport[] = [];
+  const skippedReports: SkippedSessionReport[] = [];
+  arrayValue(payload.reports, "reports_invalid").forEach((entry, index) => {
+    // One malformed report row must never abort a whole-corpus sweep: the
+    // caller records the skip in the run summary and indexes the rest.
+    try {
+      reports.push(parseReportRow(entry));
+    } catch (error) {
+      skippedReports.push({
+        ref: reportRowRef(entry, index),
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
   });
   return {
     sessionKey: responseSessionKey,
     reports,
+    skippedReports,
     eventuallyConsistent: true,
   };
+}
+
+function parseReportRow(entry: unknown): SessionCompactionReport {
+  const row = objectValue(entry, "report_invalid");
+  const range =
+    row.coveredRange && typeof row.coveredRange === "object" && !Array.isArray(row.coveredRange)
+      ? (row.coveredRange as Record<string, unknown>)
+      : {};
+  return {
+    sessionKey: requiredText(row.sessionKey, "report_session_key_invalid"),
+    operationId: requiredText(row.operationId, "report_operation_id_invalid"),
+    compactionEntryId: requiredText(
+      row.compactionEntryId,
+      "report_compaction_entry_id_invalid",
+    ),
+    coveredRange: {
+      firstEntryId: nullableText(range.firstEntryId),
+      lastEntryId: nullableText(range.lastEntryId),
+      ...(optionalPositiveInteger(range.firstTurnNo) !== undefined
+        ? { firstTurnNo: optionalPositiveInteger(range.firstTurnNo) }
+        : {}),
+      ...(optionalPositiveInteger(range.lastTurnNo) !== undefined
+        ? { lastTurnNo: optionalPositiveInteger(range.lastTurnNo) }
+        : {}),
+      fromTs: nullableEpochMs(range.fromTs),
+      toTs: nullableEpochMs(range.toTs),
+    },
+    report: requiredText(row.report, "report_body_invalid"),
+    createdAt: requiredText(row.createdAt, "report_created_at_invalid"),
+  };
+}
+
+function reportRowRef(entry: unknown, index: number): string {
+  const operationId =
+    entry && typeof entry === "object" && !Array.isArray(entry)
+      ? nullableText((entry as Record<string, unknown>).operationId)
+      : null;
+  return operationId ?? `#${index}`;
 }
 
 function requestJson(params: {
@@ -341,4 +380,8 @@ function optionalPositiveInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : undefined;
+}
+
+function nullableEpochMs(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }

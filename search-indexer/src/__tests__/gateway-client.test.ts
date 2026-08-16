@@ -62,12 +62,13 @@ describe("GatewayHistoryReader", () => {
         return;
       }
       if (url.pathname.endsWith("/reports")) {
+        // The gateway's record shape: native-compaction sourced, so no
+        // reportEntryId and a fully nullable covered range.
         sendJson(response, {
           sessionKey: "session:a",
           reports: [{
             sessionKey: "session:a",
             operationId: "op-a",
-            reportEntryId: "report-a",
             compactionEntryId: "compact-a",
             coveredRange: {
               firstEntryId: "e1",
@@ -102,6 +103,7 @@ describe("GatewayHistoryReader", () => {
     expect(exact?.sessionKey).toBe("session:a");
     expect(history.items).toHaveLength(1);
     expect(reports.reports[0]?.operationId).toBe("op-a");
+    expect(reports.skippedReports).toEqual([]);
     expect(requests.map((entry) => entry.authorization)).toEqual([
       `Bearer ${firstToken}`,
       `Bearer ${secondToken}`,
@@ -113,6 +115,77 @@ describe("GatewayHistoryReader", () => {
       "/sessions/catalog?sessionKey=session%3Aa",
       "/sessions/session%3Aa/history?after=4&limit=1000",
       "/sessions/session%3Aa/reports",
+    ]);
+  });
+
+  it("accepts detail-less reports and skips malformed rows instead of failing the page", async () => {
+    // Regression for report_entry_id_invalid (shakedown-20260816-2000): the
+    // gateway stopped serving reportEntryId when reports became derived from
+    // native compaction entries, and the old strict parse failed the whole
+    // page -- which aborted every full reindex that touched a session with a
+    // compaction report.
+    const root = makeTempDir();
+    const keyFile = path.join(root, "history-read.token");
+    fs.writeFileSync(keyFile, apiKey("r"));
+    const server = await startServer((_request, response) => {
+      sendJson(response, {
+        sessionKey: "session:a",
+        reports: [
+          {
+            // A detail-less native compaction: covered range fully null.
+            sessionKey: "session:a",
+            operationId: "op-null-range",
+            compactionEntryId: "compact-1",
+            coveredRange: {
+              firstEntryId: null,
+              lastEntryId: null,
+              firstTurnNo: null,
+              lastTurnNo: null,
+              fromTs: null,
+              toTs: null,
+            },
+            report: "detail-less summary",
+            createdAt: "2026-08-02T12:00:00.000Z",
+          },
+          {
+            // Malformed: empty report body.
+            sessionKey: "session:a",
+            operationId: "op-bad",
+            compactionEntryId: "compact-2",
+            coveredRange: {},
+            report: "",
+            createdAt: "2026-08-02T12:00:00.000Z",
+          },
+          "not-an-object",
+        ],
+        eventuallyConsistent: true,
+      });
+    });
+    const reader = createGatewayHistoryReader({
+      baseUrl: serverUrl(server),
+      apiKeyFile: keyFile,
+      timeoutMs: 1_000,
+    });
+
+    const reports = await reader.readReports("session:a");
+
+    expect(reports.reports).toHaveLength(1);
+    expect(reports.reports[0]).toEqual({
+      sessionKey: "session:a",
+      operationId: "op-null-range",
+      compactionEntryId: "compact-1",
+      coveredRange: {
+        firstEntryId: null,
+        lastEntryId: null,
+        fromTs: null,
+        toTs: null,
+      },
+      report: "detail-less summary",
+      createdAt: "2026-08-02T12:00:00.000Z",
+    });
+    expect(reports.skippedReports).toEqual([
+      { ref: "op-bad", reason: "report_body_invalid" },
+      { ref: "#2", reason: "report_invalid" },
     ]);
   });
 

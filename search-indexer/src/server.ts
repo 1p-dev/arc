@@ -23,7 +23,9 @@ import {
   hasPendingFullSessionReindex,
   SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE,
   streamGatewaySessions,
+  syncErrorSummary,
   syncGatewaySessionByKey,
+  type SessionSyncCounters,
 } from "./session-sync.js";
 import {
   beginRun,
@@ -38,7 +40,7 @@ import {
   loadScopeDocumentStates,
   upsertDocumentRows,
 } from "./tracking.js";
-import type { SearchDocument } from "./types.js";
+import type { SearchDocument, SearchRunStats } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Version
@@ -362,7 +364,22 @@ export function createServer(params: {
     promise: Promise<ReindexResult>;
   };
 
-  type Counters = { processed: number; upserted: number; deleted: number };
+  type Counters = SessionSyncCounters;
+
+  const newCounters = (): Counters => ({
+    processed: 0,
+    upserted: 0,
+    deleted: 0,
+    errors: 0,
+    errorSamples: [],
+  });
+
+  const runStats = (counters: Counters): SearchRunStats => ({
+    processed: counters.processed,
+    upserted: counters.upserted,
+    deleted: counters.deleted,
+    errors: counters.errors,
+  });
 
   let activeReindex: ActiveReindex | null = null;
   let sessionCatalogueSweepTail: Promise<void> = Promise.resolve();
@@ -426,7 +443,7 @@ export function createServer(params: {
    * is unchanged (the cheap periodic reconciliation).
    */
   async function runReindexTask(runId: string, mode: ReindexMode): Promise<ReindexResult> {
-    const counters: Counters = { processed: 0, upserted: 0, deleted: 0 };
+    const counters = newCounters();
     const live = new Set<string>();
     const force = mode === "full";
     beginRun({ db: params.db, runId, runType: mode === "delta" ? "incremental" : "full", source: "all" });
@@ -476,7 +493,8 @@ export function createServer(params: {
         db: params.db,
         runId,
         status: "done",
-        stats: { ...counters, errors: 0 },
+        stats: runStats(counters),
+        errorText: syncErrorSummary(counters),
       });
       if (force) finalizeFullSessionReindex(params.db);
       // Disk reclaim (FTS optimize + VACUUM) is OFF by default: it briefly spikes and holds
@@ -497,7 +515,7 @@ export function createServer(params: {
         db: params.db,
         runId,
         status: "failed",
-        stats: { ...counters, errors: 1 },
+        stats: { ...runStats(counters), errors: counters.errors + 1 },
         errorText: error instanceof Error ? error.message : String(error),
       });
       invalidateAdminStatusCache();
@@ -521,6 +539,19 @@ export function createServer(params: {
       if (activeReindex?.runId === runId) {
         activeReindex = null;
       }
+    });
+    // The HTTP trigger replies 202 and detaches from this promise, so without
+    // a handler here a failed run is an unhandled rejection that kills the
+    // whole service (observed on mai 2026-08-16: a mid-run gateway restart
+    // aborted the run and the crash took the indexer down with it). The
+    // failure is already recorded on the run row; awaiting callers still see
+    // the rejection through their own await.
+    promise.catch((error) => {
+      console.error(
+        `[reindex] ${effectiveMode} run ${runId} failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
     });
     activeReindex = { runId, mode: effectiveMode, promise };
     return { runId, mode: effectiveMode, promise, alreadyRunning: false };
@@ -658,7 +689,7 @@ export function createServer(params: {
               return;
             }
             beginRun({ db: params.db, runId, runType: "scope", source: "session" });
-            const counters: Counters = { processed: 0, upserted: 0, deleted: 0 };
+            const counters = newCounters();
             try {
               await syncGatewaySessionByKey({
                 db: params.db,
@@ -670,14 +701,15 @@ export function createServer(params: {
                 db: params.db,
                 runId,
                 status: "done",
-                stats: { ...counters, errors: 0 },
+                stats: runStats(counters),
+                errorText: syncErrorSummary(counters),
               });
             } catch (error) {
               completeRun({
                 db: params.db,
                 runId,
                 status: "failed",
-                stats: { ...counters, errors: 1 },
+                stats: { ...runStats(counters), errors: counters.errors + 1 },
                 errorText: error instanceof Error ? error.message : String(error),
               });
               throw error;
@@ -694,7 +726,7 @@ export function createServer(params: {
           }
           case "sessions": {
             beginRun({ db: params.db, runId, runType: "scope", source: "sessions" });
-            const counters: Counters = { processed: 0, upserted: 0, deleted: 0 };
+            const counters = newCounters();
             try {
               await serializeSessionCatalogueSweep(async () => {
                 await streamGatewaySessions({
@@ -712,14 +744,15 @@ export function createServer(params: {
                 db: params.db,
                 runId,
                 status: "done",
-                stats: { ...counters, errors: 0 },
+                stats: runStats(counters),
+                errorText: syncErrorSummary(counters),
               });
             } catch (error) {
               completeRun({
                 db: params.db,
                 runId,
                 status: "failed",
-                stats: { ...counters, errors: 1 },
+                stats: { ...runStats(counters), errors: counters.errors + 1 },
                 errorText: error instanceof Error ? error.message : String(error),
               });
               throw error;

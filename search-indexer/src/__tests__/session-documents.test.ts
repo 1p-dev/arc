@@ -119,7 +119,6 @@ function compactionReport(): SessionCompactionReport {
   return {
     sessionKey: "agent:main:test",
     operationId: "op-a",
-    reportEntryId: "report-a",
     compactionEntryId: "compact-a",
     coveredRange: {
       firstEntryId: "entry-1",

@@ -3,6 +3,7 @@ import type {
   GatewayHistoryReader,
   SessionCatalogEntry,
   SessionHistoryPage,
+  SessionReportsResponse,
 } from "./gateway-client.js";
 import {
   buildCompactionReportDocuments,
@@ -33,7 +34,26 @@ export type SessionSyncCounters = {
   processed: number;
   upserted: number;
   deleted: number;
+  /** Non-fatal problems that were skipped rather than aborting the sweep. */
+  errors: number;
+  /** The first few skipped problems, named for the run's error summary. */
+  errorSamples: string[];
 };
+
+const MAX_ERROR_SAMPLES = 5;
+
+export function recordSyncError(counters: SessionSyncCounters, text: string): void {
+  counters.errors += 1;
+  if (counters.errorSamples.length < MAX_ERROR_SAMPLES) counters.errorSamples.push(text);
+}
+
+/** One bounded line naming what a completed run skipped, or undefined for a clean run. */
+export function syncErrorSummary(counters: SessionSyncCounters): string | undefined {
+  if (counters.errors === 0) return undefined;
+  const overflow = counters.errors - counters.errorSamples.length;
+  const suffix = overflow > 0 ? `; +${overflow} more` : "";
+  return `skipped ${counters.errors} non-fatal error(s): ${counters.errorSamples.join("; ")}${suffix}`;
+}
 
 type SessionCursorValue = {
   version: 1;
@@ -386,7 +406,28 @@ async function replaceReportDocuments(params: {
   lineage: string | null;
   counters: SessionSyncCounters;
 }): Promise<void> {
-  const response = await params.reader.readReports(params.catalog.sessionKey);
+  let response: SessionReportsResponse;
+  try {
+    response = await params.reader.readReports(params.catalog.sessionKey);
+  } catch (error) {
+    // Reports are a small, eventually-consistent side set; a failed refresh
+    // must not abort a whole-corpus sweep. The session keeps its existing
+    // report rows, the run summary names the miss, and the next sweep
+    // retries (reports are re-read even when the transcript rev is unchanged).
+    recordSyncError(
+      params.counters,
+      `reports_refresh_failed:${params.catalog.sessionKey}:${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return;
+  }
+  for (const skipped of response.skippedReports) {
+    recordSyncError(
+      params.counters,
+      `compaction_report_skipped:${params.catalog.sessionKey}:${skipped.ref}:${skipped.reason}`,
+    );
+  }
   const documents = buildCompactionReportDocuments({
     catalog: params.catalog,
     lineage: params.lineage,

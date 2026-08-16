@@ -17,6 +17,7 @@ import type {
   SessionCompactionReport,
   SessionHistoryItem,
   SessionHistoryPage,
+  SkippedSessionReport,
 } from "../gateway-client.js";
 import { createServer, toFtsQuery } from "../server.js";
 import { SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE } from "../session-sync.js";
@@ -206,6 +207,104 @@ describe("gateway-backed streaming reindex", () => {
       await fixture.server.runDeltaReindex();
       expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(0);
     } finally {
+      fixture.close();
+    }
+  });
+
+  it("finishes a full reindex past a skipped report row and names it in the run summary", async () => {
+    // Regression for report_entry_id_invalid (shakedown-20260816-2000): one
+    // unparseable report row aborted the entire full reindex, leaving the
+    // recovery path for the whole index unavailable.
+    const fixture = createFixture();
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "clean session")]);
+    fixture.reader.setReports("session:a", [report("session:a", "op-good")]);
+    fixture.reader.addSession("session:b", [historyItem(1, "b-1", "user", "session with bad row")]);
+    fixture.reader.setSkippedReports("session:b", [
+      { ref: "op-bad", reason: "report_body_invalid" },
+    ]);
+    try {
+      const result = await fixture.server.runFullReindex();
+
+      expect(result.ok).toBe(true);
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(1);
+      expect(countRows(fixture.db, "type = 'session_message'")).toBe(2);
+      const run = fixture.db.prepare(
+        "SELECT status, error_count, error_text FROM search_sync_runs ORDER BY started_at DESC LIMIT 1",
+      ).get() as { status: string; error_count: number; error_text: string };
+      expect(run.status).toBe("done");
+      expect(run.error_count).toBe(1);
+      expect(run.error_text).toContain(
+        "compaction_report_skipped:session:b:op-bad:report_body_invalid",
+      );
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("finishes a full reindex when one session's reports endpoint fails outright", async () => {
+    const fixture = createFixture();
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "clean session")]);
+    fixture.reader.setReports("session:a", [report("session:a", "op-good")]);
+    fixture.reader.addSession("session:b", [historyItem(1, "b-1", "user", "reports endpoint down")]);
+    fixture.reader.failReportsFor = "session:b";
+    try {
+      const result = await fixture.server.runFullReindex();
+
+      expect(result.ok).toBe(true);
+      // The failing session still indexes its transcript; only its report
+      // refresh is skipped and named.
+      expect(countRows(fixture.db, "type = 'session_message'")).toBe(2);
+      expect(countRows(fixture.db, "type = 'compaction_report'")).toBe(1);
+      const run = fixture.db.prepare(
+        "SELECT status, error_count, error_text FROM search_sync_runs ORDER BY started_at DESC LIMIT 1",
+      ).get() as { status: string; error_count: number; error_text: string };
+      expect(run.status).toBe("done");
+      expect(run.error_count).toBe(1);
+      expect(run.error_text).toContain("reports_refresh_failed:session:b:");
+    } finally {
+      fixture.close();
+    }
+  });
+
+  it("records a failed HTTP-triggered reindex without an unhandled rejection", async () => {
+    // The POST handler replies 202 and detaches from the run promise. On mai
+    // (2026-08-16) a mid-run gateway restart aborted the run and the leaked
+    // rejection crashed the whole indexer process.
+    const fixture = createFixture({ catalogPageSize: 1 });
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
+    fixture.reader.addSession("session:b", [historyItem(1, "b-1", "user", "second")]);
+    fixture.reader.failCatalogCursorOnce = "1";
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      await new Promise<void>((resolve) => fixture.server.listen(0, "127.0.0.1", resolve));
+      const address = fixture.server.address();
+      if (!address || typeof address === "string") throw new Error("test server has no port");
+
+      const response = await fetch(
+        `http://127.0.0.1:${address.port}/admin/reindex/full`,
+        { method: "POST" },
+      );
+      expect(response.status).toBe(202);
+      const { runId } = await response.json() as { runId: string };
+
+      const runRow = () => fixture.db.prepare(
+        "SELECT status, error_text FROM search_sync_runs WHERE id = ?",
+      ).get(runId) as { status: string; error_text: string | null } | undefined;
+      while (runRow()?.status !== "failed") {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      // Give a leaked rejection its chance to surface before asserting.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(runRow()?.error_text).toBe("catalog_interrupted");
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await new Promise((resolve) => fixture.server.close(() => resolve(undefined)));
       fixture.close();
     }
   });
@@ -456,6 +555,7 @@ type StoredSession = {
   catalog: SessionCatalogEntry;
   items: SessionHistoryItem[];
   reports: SessionCompactionReport[];
+  skippedReports: SkippedSessionReport[];
 };
 
 class FakeGatewayReader implements GatewayHistoryReader {
@@ -465,6 +565,7 @@ class FakeGatewayReader implements GatewayHistoryReader {
   readonly historyCalls: Array<{ sessionKey: string; after: number }> = [];
   readonly reportCalls: string[] = [];
   failCatalogCursorOnce?: string;
+  failReportsFor?: string;
   catalogKeys?: string[];
   private catalogPause?: {
     cursor: string;
@@ -494,6 +595,7 @@ class FakeGatewayReader implements GatewayHistoryReader {
       },
       items,
       reports: [],
+      skippedReports: [],
     });
   }
 
@@ -530,6 +632,10 @@ class FakeGatewayReader implements GatewayHistoryReader {
 
   setReports(sessionKey: string, reports: SessionCompactionReport[]): void {
     this.required(sessionKey).reports = reports;
+  }
+
+  setSkippedReports(sessionKey: string, skipped: SkippedSessionReport[]): void {
+    this.required(sessionKey).skippedReports = skipped;
   }
 
   pauseCatalogCursorOnce(cursor: string): { entered: Promise<void>; release: () => void } {
@@ -600,9 +706,14 @@ class FakeGatewayReader implements GatewayHistoryReader {
 
   async readReports(sessionKey: string) {
     this.reportCalls.push(sessionKey);
+    if (this.failReportsFor === sessionKey) {
+      throw new Error("gateway_reader_http_500:/sessions/reports");
+    }
+    const session = this.required(sessionKey);
     return {
       sessionKey,
-      reports: this.required(sessionKey).reports.map((entry) => ({ ...entry })),
+      reports: session.reports.map((entry) => ({ ...entry })),
+      skippedReports: session.skippedReports.map((entry) => ({ ...entry })),
       eventuallyConsistent: true as const,
     };
   }
@@ -652,7 +763,12 @@ class GeneratedReader implements GatewayHistoryReader {
   }
 
   async readReports(sessionKey: string) {
-    return { sessionKey, reports: [], eventuallyConsistent: true as const };
+    return {
+      sessionKey,
+      reports: [],
+      skippedReports: [],
+      eventuallyConsistent: true as const,
+    };
   }
 
   private catalog(): SessionCatalogEntry {
@@ -727,11 +843,12 @@ function historyItem(
   };
 }
 
+/** The gateway's current record shape: native-compaction sourced, no
+ *  reportEntryId, nullable covered range. */
 function report(sessionKey: string, operationId: string): SessionCompactionReport {
   return {
     sessionKey,
     operationId,
-    reportEntryId: `report-${operationId}`,
     compactionEntryId: "compact-1",
     coveredRange: {
       firstEntryId: "entry-1",
