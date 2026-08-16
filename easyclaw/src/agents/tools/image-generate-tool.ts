@@ -808,6 +808,18 @@ export function createImageGenerateTool(options?: {
       const lines = [
         `Generated ${savedImages.length} image${savedImages.length === 1 ? "" : "s"} with ${result.provider}/${result.model}.`,
       ];
+      // Name the files in the text the model actually reads. The paths are in
+      // `details` too, but the model never sees those, so without this an agent
+      // that has just generated an image cannot pass it to oc_image, show it, or
+      // clean it up -- the artefact exists with no identifier it can use.
+      // Plain paths, deliberately: absolute `MEDIA:` tokens are blocked, and
+      // delivery already runs through details.media.mediaUrls.
+      for (const image of savedImages) {
+        lines.push(`Saved: ${image.path}`);
+      }
+      for (const revised of revisedPrompts) {
+        lines.push(`Revised prompt: ${revised}`);
+      }
 
       return {
         content: [{ type: "text", text: lines.join("\n") }],

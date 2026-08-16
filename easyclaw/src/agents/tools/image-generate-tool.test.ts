@@ -247,6 +247,61 @@ describe("createImageGenerateTool", () => {
     expect(text).not.toContain("MEDIA:");
   });
 
+  // A shakedown probe on a live instance generated an image, then could not hand
+  // it to oc_image: the reply was only "Generated 1 image with <provider>/<model>."
+  // The paths were in `details`, which the model never sees -- so from the agent's
+  // side the artefact had no identifier at all and could be neither read nor
+  // cleaned up. The path has to be in the text the model actually reads. It must
+  // stay a plain path, not a MEDIA: token: absolute MEDIA: paths are deliberately
+  // blocked, and mediaUrls already owns delivery.
+  it("names the saved paths in the reply so the agent can act on the image", async () => {
+    vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
+      provider: "openai",
+      model: "gpt-image-1",
+      attempts: [],
+      images: [
+        { buffer: Buffer.from("png-1"), mimeType: "image/png", fileName: "one.png" },
+        {
+          buffer: Buffer.from("png-2"),
+          mimeType: "image/png",
+          fileName: "two.png",
+          revisedPrompt: "A more cinematic cat",
+        },
+      ],
+    });
+    const saveMediaBuffer = vi.spyOn(mediaStore, "saveMediaBuffer");
+    saveMediaBuffer.mockResolvedValueOnce({
+      path: "/tmp/generated-1.png",
+      id: "generated-1.png",
+      size: 5,
+      contentType: "image/png",
+    });
+    saveMediaBuffer.mockResolvedValueOnce({
+      path: "/tmp/generated-2.png",
+      id: "generated-2.png",
+      size: 5,
+      contentType: "image/png",
+    });
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: {
+          defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } },
+        },
+      } as never,
+    });
+    const result = await tool.execute!("call-paths", { prompt: "two cats", count: 2 });
+    const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
+
+    expect(text).toContain("/tmp/generated-1.png");
+    expect(text).toContain("/tmp/generated-2.png");
+    // The revised prompt is computed already; surfacing it costs nothing and
+    // tells the agent what the provider actually rendered.
+    expect(text).toContain("A more cinematic cat");
+    // Delivery still runs through mediaUrls, and absolute MEDIA: paths are blocked.
+    expect(text).not.toContain("MEDIA:");
+  });
+
   it("rejects counts outside the supported range", async () => {
     const tool = createImageGenerateTool({
       config: {
