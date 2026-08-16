@@ -1,8 +1,10 @@
+import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   resolveAgentModelFallbackValues,
   resolveAgentModelPrimaryValue,
 } from "../config/model-input.js";
+import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { candidateModelFitsThread, formatContextFit } from "../sessions/model-fit-check.js";
@@ -53,6 +55,7 @@ import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import {
+  getPrimedCapabilities,
   getPrimedContextWindow,
   markRouteModelUnavailable,
   resolveRoute,
@@ -443,6 +446,30 @@ function sameActiveModelCandidate(a: ModelCandidate, b: ModelCandidate): boolean
     modelKey(normalizedA.provider, normalizedA.model) ===
     modelKey(normalizedB.provider, normalizedB.model)
   );
+}
+
+/**
+ * Would routing here strip the tool surface the run started with?
+ *
+ * The catalogue declares this per model through `capabilities["tool-use"]`, so
+ * a chain can drop such a candidate before burning an attempt on it. Scoped the
+ * same way as the runner's own guard: only a genuine LOSS is refused, so a run
+ * that wants no tools, a directly requested primary, and a chain whose primary
+ * is itself tool-less all pass through untouched (agency-agent#283).
+ *
+ * The runner keeps its guard for what the catalogue cannot see: a discovered or
+ * operator-defined model arrives with `compat.supportsTools` and no row here.
+ */
+function candidatePreservesToolSupport(params: {
+  requiresTools: boolean;
+  isRequestedPrimary: boolean;
+  primaryDeclaresNoToolUse: boolean;
+  candidateCapabilities: Record<string, ModelCapabilityGrade> | undefined;
+}): boolean {
+  if (!params.requiresTools || params.isRequestedPrimary || params.primaryDeclaresNoToolUse) {
+    return true;
+  }
+  return !capabilitiesDeclareNoToolUse(params.candidateCapabilities);
 }
 
 function candidateFitsFallbackAdmission(params: {
@@ -890,6 +917,13 @@ export async function runWithModelFallback<T>(params: {
    * conservative switch/fallback fit gate.
    */
   activeCandidate?: ModelCandidate;
+  /**
+   * Does this run need tools? Defaults true, the ordinary agent turn. When set,
+   * a fallback candidate the catalogue grades `tool-use: "unsupported"` is
+   * skipped rather than answering with an empty tool array (agency-agent#283).
+   * Callers that deliberately run tool-free pass false.
+   */
+  requiresTools?: boolean;
   /** Compact immediately before dispatching a deferred undersized candidate. */
   beforeUndersizedCandidate?: (
     candidate: BeforeUndersizedCandidateParams,
@@ -954,6 +988,15 @@ export async function runWithModelFallback<T>(params: {
     : undefined;
 
   const hasFallbackCandidates = candidates.length > 1;
+  // A chain whose primary is itself tool-less has no tool surface to preserve,
+  // so it must keep working exactly as before.
+  const requiresTools = params.requiresTools !== false;
+  const primaryCandidate = candidates[0];
+  const primaryDeclaresNoToolUse = primaryCandidate
+    ? capabilitiesDeclareNoToolUse(
+        getPrimedCapabilities(primaryCandidate.provider, primaryCandidate.model),
+      )
+    : false;
 
   while (
     sourceCandidateIndex < candidates.length ||
@@ -980,6 +1023,42 @@ export async function runWithModelFallback<T>(params: {
     // only a physical-fit check because the active runner owns its Easy
     // compaction boundary. Unknown and fitting windows keep their route order.
     // Only after that fit-first pass is exhausted may a deferred model compact.
+    if (
+      !candidatePreservesToolSupport({
+        requiresTools,
+        isRequestedPrimary,
+        primaryDeclaresNoToolUse,
+        candidateCapabilities: getPrimedCapabilities(candidate.provider, candidate.model),
+      })
+    ) {
+      const error =
+        `${candidate.provider}/${candidate.model} cannot use tools, and ` +
+        `${params.provider}/${params.model} could. Continuing here would leave ` +
+        `this chat without any of its tools.`;
+      attempts.push({
+        provider: candidate.provider,
+        model: candidate.model,
+        error,
+        reason: "unknown",
+      });
+      logModelFallbackDecision({
+        decision: "skip_candidate",
+        runId: params.runId,
+        requestedProvider: params.provider,
+        requestedModel: params.model,
+        candidate,
+        attempt: i + 1,
+        total: candidates.length,
+        reason: "unknown",
+        error,
+        nextCandidate: candidates[i + 1],
+        isPrimary,
+        requestedModelMatched: requestedModel,
+        fallbackConfigured: hasFallbackCandidates,
+      });
+      continue;
+    }
+
     if (!fromDeferredQueue) {
       const requiredTokens = readProjectedInputTokens();
       const candidateContextWindow = resolveCandidateContextWindow(candidate);

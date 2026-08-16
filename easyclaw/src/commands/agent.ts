@@ -1934,6 +1934,16 @@ async function agentCommandInternalAdmitted(
         agentDir,
         includeFallbackTransition: true,
         fallbacksOverride: effectiveFallbacksOverride,
+        // Same decision runAgentAttempt makes per attempt, asked once up front
+        // so the chain can drop a candidate that cannot carry this run's tools.
+        // Pure function of opts, so the two can never disagree.
+        requiresTools: !resolveSystemEntryToolDisable({
+          agentId: sessionAgentId,
+          lane: opts.lane,
+          inputType: opts.inputSystemEntry?.type,
+          inputDataKind: opts.inputSystemEntry?.data?.kind,
+          admission: opts.engramAdmission,
+        }),
         // Skip fallback candidates whose window can't hold this thread (same
         // guard as the manual /model switch). inputTokens is the thread's
         // accumulated usage; undefined on a fresh session leaves behaviour

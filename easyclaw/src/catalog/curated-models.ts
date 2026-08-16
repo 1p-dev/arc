@@ -228,6 +228,40 @@ export interface CuratedModelCompat {
   supportsToolSearch?: boolean;
 }
 
+/**
+ * Compat as PROJECTED to dispatch: the authored overrides above plus whatever
+ * is derived from the row's capability grades. Deliberately NOT authorable --
+ * `supportsTools` has exactly one declared home, `capabilities["tool-use"]`, so
+ * a row cannot grade itself one way and set the wire flag the other.
+ */
+export type ProjectedModelCompat = CuratedModelCompat & {
+  /**
+   * False when the model cannot be given tools at all. It empties the whole
+   * per-turn tool array in the runner, so it is a hard dispatch fact rather
+   * than a routing preference -- see `capabilitiesDeclareNoToolUse`.
+   */
+  supportsTools?: boolean;
+};
+
+/**
+ * The catalogue's declared answer to "can this model be given tools at all?".
+ *
+ * `tool-use: "unsupported"` is load-bearing, unlike the `native`/`limited`
+ * grades either side of it, which only record route evidence. A model graded
+ * unsupported gets an EMPTY tool array, so the chat stays online while every
+ * tool answers "Tool <name> not found" -- the failure behind agency-agent#283.
+ * Grading a row therefore both excludes it from tool-using fallback chains and
+ * sets its dispatch compat, from this one declaration.
+ *
+ * Takes a loose record so the primed router catalogue (`ModelCapabilityGrade`)
+ * and the curated rows (`CapabilityGrade`) can both ask.
+ */
+export function capabilitiesDeclareNoToolUse(
+  capabilities: Partial<Record<string, string>> | undefined,
+): boolean {
+  return capabilities?.["tool-use"] === "unsupported";
+}
+
 /** Display metadata shared by every curated row. */
 export interface CuratedModelMeta {
   /** Public release date, ISO YYYY-MM-DD. Drives picker sort + the date chip. */
@@ -344,7 +378,7 @@ export interface CuratedModelDefinition extends CuratedModelMeta {
   maxTokens?: number;
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
   effort?: EffortSpec;
-  compat?: CuratedModelCompat;
+  compat?: ProjectedModelCompat;
 }
 
 /**
@@ -364,6 +398,18 @@ function effectiveCapabilities(m: CuratedModel): Partial<Record<ModelRole, Capab
     ...(m.input.includes("image") ? {} : { vision: "unsupported" as const }),
     ...m.capabilities,
   };
+}
+
+/**
+ * Authored compat plus the flags derived from capability grades, so dispatch
+ * and the catalogue can never disagree about tool support. Returns undefined
+ * when there is nothing to send, keeping rows that declare neither unchanged.
+ */
+function effectiveCompat(m: CuratedModel): ProjectedModelCompat | undefined {
+  if (!capabilitiesDeclareNoToolUse(effectiveCapabilities(m))) {
+    return m.compat;
+  }
+  return { ...m.compat, supportsTools: false };
 }
 
 /**
@@ -420,7 +466,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     maxTokens: m.maxTokens,
     capabilities: effectiveCapabilities(m),
     effort: effectiveEffortSpec(m),
-    compat: m.compat,
+    compat: effectiveCompat(m),
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
