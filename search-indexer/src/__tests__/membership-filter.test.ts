@@ -138,7 +138,128 @@ describe("project-scoped search ranks inside the authorised set (#258)", () => {
       await fixture.close();
     }
   });
+
+  it("matches every membership dimension on its own column", async () => {
+    const fixture = createFixture();
+    // One authorised and one unauthorised document per dimension, so a branch that
+    // reads the wrong column or the wrong type name fails here rather than passing
+    // a SQL-substring assertion.
+    const rows: Array<[string, string, Record<string, string>]> = [
+      ["job-in", "job", { jobId: "job-1" }],
+      ["job-out", "job", { jobId: "job-9" }],
+      ["task-in", "task", { jobId: "job-1" }],
+      ["task-out", "task", { jobId: "job-9" }],
+      ["ws-in", "workspace_file", { workspaceId: "ws-1" }],
+      ["ws-out", "workspace_file", { workspaceId: "ws-9" }],
+      ["agent-in", "agent", { agentId: "agent-1" }],
+      ["agent-out", "agent", { agentId: "agent-9" }],
+      ["chat-in", "session_message", { sessionKey: "sess-1" }],
+      ["chat-out", "session_message", { sessionKey: "sess-9" }],
+    ];
+    for (const [docId, type, cols] of rows) {
+      insertDoc(fixture.db, { docId, type, title: "budget", body: "budget review", ...cols });
+    }
+    // An agent row identified only by source_id: the gateway filter reads
+    // `agent_id || source_id`, so the query has to check both columns.
+    insertDoc(fixture.db, {
+      docId: "agent-by-source", type: "agent", sourceId: "agent-2",
+      title: "budget", body: "budget review",
+    });
+    insertDoc(fixture.db, { docId: "skill", type: "skill", title: "budget", body: "budget helper" });
+
+    try {
+      const base = await fixture.listen();
+      const scoped = await search(base, {
+        q: "budget",
+        limit: 50,
+        membership: {
+          sessions: ["sess-1"],
+          jobs: ["job-1"],
+          workspaces: ["ws-1"],
+          agents: ["agent-1", "agent-2"],
+        },
+      });
+
+      expect(scoped.hits.map((h) => h.id).sort()).toEqual([
+        "agent:agent-by-source",
+        "agent:agent-in",
+        "job:job-in",
+        "session_message:chat-in",
+        "skill:skill",
+        "task:task-in",
+        "workspace_file:ws-in",
+      ]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("executes a membership far larger than a query string could carry", async () => {
+    const fixture = createFixture();
+    // The size that motivated POST in the first place. One bound JSON array per
+    // dimension keeps this off SQLite's parameter limit, but only running it proves
+    // the query is accepted rather than rejected or silently truncated.
+    const sessions = Array.from({ length: 600 }, (_, i) => `agent:main:aa:session-${i}`);
+    for (let i = 0; i < 60; i++) {
+      insertDoc(fixture.db, {
+        docId: `noise-${i}`, type: "session_message", sessionKey: `outside-${i}`,
+        title: "budget", body: "budget budget budget",
+      });
+    }
+    // The only authorised match, and the last id in the set: a filter that dropped
+    // or truncated the tail of the array would miss it.
+    insertDoc(fixture.db, {
+      docId: "needle", type: "session_message", sessionKey: sessions[599] as string,
+      title: "Planning", body: `${"filler ".repeat(80)} budget`,
+    });
+
+    try {
+      const base = await fixture.listen();
+      const scoped = await search(base, { q: "budget", limit: 20, membership: { sessions } });
+      expect(scoped.hits.map((h) => h.id)).toEqual(["session_message:needle"]);
+    } finally {
+      await fixture.close();
+    }
+  });
 });
+
+/**
+ * Insert a document of any type, setting whichever membership column that type is
+ * matched on. The session-only helper below cannot reach the job, workspace or
+ * agent branches, and those branches are exactly where a wrong column or type name
+ * would survive a unit test that only asserts the SQL string.
+ */
+function insertDoc(db: Database, params: {
+  docId: string;
+  type: string;
+  sourceId?: string;
+  title: string;
+  body: string;
+  sessionKey?: string | null;
+  jobId?: string | null;
+  workspaceId?: string | null;
+  agentId?: string | null;
+}): void {
+  db.prepare(`
+    INSERT INTO search_documents
+      (doc_id, type, source_id, title, body, scope_key, content_hash,
+       session_key, job_id, workspace_id, agent_id, tags, updated_at_ts, indexed_at, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '2026-08-16', 'indexed')
+  `).run(
+    `${params.type}:${params.docId}`,
+    params.type,
+    params.sourceId ?? params.docId,
+    params.title,
+    params.body,
+    `scope:${params.docId}`,
+    `hash:${params.docId}`,
+    params.sessionKey ?? null,
+    params.jobId ?? null,
+    params.workspaceId ?? null,
+    params.agentId ?? null,
+    JSON.stringify([params.type]),
+  );
+}
 
 type Hit = Record<string, unknown>;
 
