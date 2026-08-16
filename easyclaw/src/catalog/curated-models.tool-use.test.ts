@@ -87,6 +87,38 @@ describe("the shipped catalogue", () => {
     }
   });
 
+  it("grades every display-only image and translation specialist tool-less", () => {
+    // These rows carry no `api`, so they cannot serve chat dispatch at all --
+    // they exist to be selectable in the Images and translation surfaces. An
+    // image-generation or realtime-translate endpoint takes a prompt, never a
+    // tool schema, and explicit operator fallbacks are deliberately NOT filtered
+    // by the model allowlist, so one could otherwise be routed to as a fallback.
+    const specialists = all.filter(
+      (m) =>
+        !m.api && (m.capabilities?.image === "native" || m.capabilities?.translate === "native"),
+    );
+    expect(specialists.length).toBeGreaterThan(0);
+    for (const model of specialists) {
+      expect(
+        toModelDefinition(model).capabilities?.["tool-use"],
+        `${model.provider}/${model.id} is a display-only specialist and must be graded tool-use: "unsupported"`,
+      ).toBe("unsupported");
+    }
+  });
+
+  it("never grades a dispatchable chat model tool-less", () => {
+    // The dangerous direction. A row with `api` and `cost` is served to real
+    // chats, so grading it unsupported would strip its entire tool surface --
+    // exactly the #283 failure, self-inflicted. Weak-but-working models are
+    // `limited`; `unsupported` means genuinely cannot.
+    for (const model of all.filter((m) => m.api && m.cost)) {
+      expect(
+        toModelDefinition(model).compat?.supportsTools,
+        `${model.provider}/${model.id} is dispatchable for chat and must keep its tools`,
+      ).not.toBe(false);
+    }
+  });
+
   it("declares tool support nowhere but the capability grade", () => {
     // Rows cannot author `supportsTools` -- it has one home, so the two can
     // never drift apart. If this ever fails, someone widened CuratedModelCompat.

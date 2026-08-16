@@ -865,7 +865,12 @@ const OPENAI: CuratedModel[] = [
     tagline: "OpenAI image generation",
     description:
       "gpt-image-1: OpenAI's natively multimodal image generation model. An image-generation specialist -- it does not chat or drive agent loops.",
-    capabilities: { agentic: "limited", image: "native", chat: "unsupported" },
+    capabilities: {
+      agentic: "limited",
+      image: "native",
+      chat: "unsupported",
+      "tool-use": "unsupported",
+    },
   },
 ];
 
@@ -1014,7 +1019,12 @@ const CODEX: CuratedModel[] = [
     tagline: "ChatGPT-subscription image generation",
     description:
       "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
-    capabilities: { agentic: "limited", image: "native", chat: "unsupported" },
+    capabilities: {
+      agentic: "limited",
+      image: "native",
+      chat: "unsupported",
+      "tool-use": "unsupported",
+    },
   },
 ];
 
@@ -1395,7 +1405,7 @@ const GOOGLE: CuratedModel[] = [
     // (picking it in chat threw "Unknown model" and silently fell down the
     // fallback chain -- the original mai incident). chat:"unsupported" lets
     // the pickers gate it out of chat selection.
-    { agentic: "limited", translate: "native", chat: "unsupported" },
+    { agentic: "limited", translate: "native", chat: "unsupported", "tool-use": "unsupported" },
   ),
   {
     ...googleRow(
@@ -1408,7 +1418,7 @@ const GOOGLE: CuratedModel[] = [
         description:
           "Gemini 3.1 Flash Image, a.k.a. Nano Banana 2 (GA 28 May 2026): high-quality image generation and conversational editing optimized for speed and volume. An image-generation specialist -- it does not chat and cannot drive agent loops.",
       },
-      { agentic: "limited", image: "native", chat: "unsupported" },
+      { agentic: "limited", image: "native", chat: "unsupported", "tool-use": "unsupported" },
     ),
     contextWindow: 131_072,
     maxTokens: 32_768,
@@ -1424,7 +1434,7 @@ const GOOGLE: CuratedModel[] = [
         description:
           "Gemini 3.1 Flash-Lite Image, a.k.a. Nano Banana 2 Lite (GA 30 Jun 2026): Google's ultra-low-latency, cost-efficient image generation and editing specialist for high-volume interactive work. It does not chat or drive agent loops.",
       },
-      { agentic: "limited", image: "native", chat: "unsupported" },
+      { agentic: "limited", image: "native", chat: "unsupported", "tool-use": "unsupported" },
     ),
     input: ["text", "image"],
     contextWindow: 65_536,
@@ -1441,7 +1451,7 @@ const GOOGLE: CuratedModel[] = [
         description:
           "Gemini 3 Pro Image, a.k.a. Nano Banana Pro (GA 28 May 2026): professional-grade image creation and editing for complex design, high-fidelity mock-ups and accurate visual text. It does not chat or drive agent loops.",
       },
-      { agentic: "limited", image: "native", chat: "unsupported" },
+      { agentic: "limited", image: "native", chat: "unsupported", "tool-use": "unsupported" },
     ),
     input: ["text", "image"],
     contextWindow: 65_536,
@@ -2182,7 +2192,12 @@ const FAL: CuratedModel[] = [
     tagline: "Open-weight FLUX image generation on fal",
     description:
       "FLUX.1 [dev] on fal: a 12B open-weight image model for high-quality text-to-image and single-reference editing. An image-generation specialist -- it does not chat or drive agent loops.",
-    capabilities: { agentic: "limited", image: "native", chat: "unsupported" },
+    capabilities: {
+      agentic: "limited",
+      image: "native",
+      chat: "unsupported",
+      "tool-use": "unsupported",
+    },
   },
 ];
 
