@@ -176,6 +176,13 @@ describe("sessions.db title authority", () => {
       updatedAt: "2026-01-02T00:00:00.000Z",
     });
     expect(publish).toHaveBeenCalledTimes(1);
+    // The sidebar patches folder rows in place from this payload; without the
+    // title the event can only trigger a refetch that skips cached folder pages.
+    expect(publish).toHaveBeenCalledWith(key, {
+      action: "title",
+      title: "Pinned human",
+      titleSource: "user",
+    });
   });
 
   it("copies legacy cache titles once and reconciles existing cache rows in bounded slices", () => {

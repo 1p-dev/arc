@@ -2,8 +2,9 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { type FolderPageStatus } from "@/components/sidebar/recent-chats/FolderTree";
-import { SIDEBAR_PAGE, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarRowsRead, rowToSidebarSession } from "./session-rows";
+import { SIDEBAR_PAGE, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarRowsRead, patchSidebarRowsTitle, rowToSidebarSession, sidebarTitlePatchFromIndexEvent } from "./session-rows";
 export type SidebarFolderPage = FolderPageStatus & {
   sessions: SidebarSession[];
   nextCursor: SidebarChatCursor | null;
@@ -199,6 +200,30 @@ export function useSidebarFolderPages({
       ? { ...state, pages: nextPages }
       : state);
   }, [scopeKey, unreadOnly]);
+  const patchTitleLocal = useCallback((sessionKey: string, title: string | null) => {
+    const currentPages = pagesRef.current;
+    let changed = false;
+    const nextPages: Record<string, SidebarFolderPage> = {};
+    for (const [folderId, page] of Object.entries(currentPages)) {
+      const sessions = patchSidebarRowsTitle(page.sessions, sessionKey, title);
+      if (sessions !== page.sessions) changed = true;
+      nextPages[folderId] = sessions === page.sessions ? page : { ...page, sessions };
+    }
+    if (!changed) return;
+    pagesRef.current = nextPages;
+    setScopedPages((state) => state.scopeKey === scopeKey
+      ? { ...state, pages: nextPages }
+      : state);
+  }, [scopeKey]);
+
+  // A loaded folder page is never refetched within its scope, so a rename made
+  // anywhere (this client, the chat header, an agent, another browser) has to
+  // be adopted in place from the index event stream.
+  useOrchestrationEvents(useCallback((event) => {
+    const titlePatch = sidebarTitlePatchFromIndexEvent(event);
+    if (titlePatch) patchTitleLocal(titlePatch.sessionKey, titlePatch.title);
+  }, [patchTitleLocal]));
+
   const removeLocal = useCallback((sessionKeys: Iterable<string>) => {
     const removed = new Set(sessionKeys);
     if (removed.size === 0) return;
@@ -253,6 +278,7 @@ export function useSidebarFolderPages({
     ensureFolder,
     loadMoreFolder,
     markReadLocal,
+    patchTitleLocal,
     removeLocal,
   };
 }

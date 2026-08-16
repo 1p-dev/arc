@@ -1597,6 +1597,7 @@ export async function setSessionStoreTitle(
   if (result.state === "changed" && params.publish !== false) {
     publishSessionIndexUpdated(params.sessionKey, {
       action: "title",
+      title: result.current?.title ?? null,
       titleSource: result.current?.titleSource ?? null,
     });
   }
@@ -1637,6 +1638,7 @@ export async function reconcileSessionStoreTitle(
   if (result.state === "changed") {
     publishSessionIndexUpdated(sessionKey, {
       action: "title",
+      title: result.current?.title ?? null,
       titleSource: result.current?.titleSource ?? null,
     });
   }

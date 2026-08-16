@@ -5,7 +5,7 @@ import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_
 import { GatewayContext } from "@/gateway/store";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { type ChatFolderStats } from "@/hooks/useChatFolders";
-import { PINNED_FETCH_LIMIT, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarScopeSeed } from "./session-rows";
+import { PINNED_FETCH_LIMIT, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
 export function useSidebarSessions(
   agents: { id: string }[],
   filterAgentId: string | null | undefined,
@@ -333,6 +333,16 @@ export function useSidebarSessions(
     if (allScopeKey !== scopeKey) updateCache(allScopeKey, false);
   }, [allScopeKey, scopeKey, unreadOnly]);
 
+  // Renames must reach folder rows too. Those come from cached folder pages
+  // that doFetch deliberately reuses (only membership changes re-prefetch
+  // them), so patch the title in place across live rows and every scope
+  // cache; useSidebarFolderPages patches its own loaded pages the same way.
+  const patchTitleLocal = useCallback((sessionKey: string, title: string | null) => {
+    setSessions((rows) => patchSidebarRowsTitle(rows, sessionKey, title));
+    setPinned((rows) => patchSidebarRowsTitle(rows, sessionKey, title));
+    patchSidebarScopeCacheTitles(sessionKey, title);
+  }, []);
+
   const removeLocal = useCallback((sessionKeys: Iterable<string>) => {
     const removed = new Set(sessionKeys);
     if (removed.size === 0) return;
@@ -369,8 +379,12 @@ export function useSidebarSessions(
 
   // Refetch immediately when session_index changes (pin/unpin, title rename, etc.)
   useOrchestrationEvents(useCallback((event) => {
+    if (event.type === "session_index.updated") {
+      const titlePatch = sidebarTitlePatchFromIndexEvent(event);
+      if (titlePatch) patchTitleLocal(titlePatch.sessionKey, titlePatch.title);
+    }
     if (event.type === "session_index.updated" || event.type === "session_index.read") doFetch();
-  }, [doFetch]));
+  }, [doFetch, patchTitleLocal]));
 
   // Engram deliberately bypasses generic plugin hooks and their index events.
   // Its terminal gateway lifecycle event follows the native catalogue write.
@@ -396,6 +410,7 @@ export function useSidebarSessions(
     prefetchedFolderPages,
     loadMore,
     markReadLocal,
+    patchTitleLocal,
     removeLocal,
     refetch: doFetch,
   };

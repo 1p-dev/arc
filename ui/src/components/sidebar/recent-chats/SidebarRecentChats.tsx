@@ -145,6 +145,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     prefetchedFolderPages,
     loadMore,
     markReadLocal,
+    patchTitleLocal,
     removeLocal: removeRecentLocal,
     refetch,
   } = useSidebarSessions(
@@ -163,6 +164,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     ensureFolder,
     loadMoreFolder,
     markReadLocal: markFolderReadLocal,
+    patchTitleLocal: patchFolderTitleLocal,
     removeLocal: removeFolderLocal,
   } = useSidebarFolderPages({
     agents: agentsReady ? sidebarAgents : [],
@@ -684,7 +686,18 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // rename opened from the row menu can no longer be blurred shut before the
   // first keystroke lands (it used to commit the unchanged title immediately).
   const rename = useInlineRename<string>((key, title) => {
-    void gw.request("sessions.title.set", { sessionKey: key, title }).then(() => refetch());
+    void gw.request("sessions.title.set", { sessionKey: key, title }).then((response) => {
+      // Patch the canonical title in place: refetch only refreshes Recent and
+      // pinned rows, and the event-stream patch lags a poll interval behind.
+      const payload = response.ok && response.payload
+        ? response.payload as { title?: string | null }
+        : undefined;
+      if (payload && payload.title !== undefined) {
+        patchTitleLocal(key, payload.title);
+        patchFolderTitleLocal(key, payload.title);
+      }
+      refetch();
+    });
   });
 
   const onMenuAction = (action: SessionMenuAction, key: string, isPinned: boolean, title: string) => {

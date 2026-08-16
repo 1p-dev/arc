@@ -10,6 +10,7 @@ import { Archive, CheckSquare, GitFork, Pencil, Pin, Trash2 } from "lucide-react
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { type RowAction } from "@/components/RowActionsMenu";
 import { type ChatFolderStats } from "@/hooks/useChatFolders";
+import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 // Day label -- same logic as Activity page
 
 export function dateLabel(ts: number): string {
@@ -151,6 +152,74 @@ export function markSidebarFolderSeedsRead(
     }),
   );
   return changed ? next : pages;
+}
+
+export function patchSidebarRowsTitle(
+  rows: SidebarSession[],
+  sessionKey: string,
+  title: string | null,
+): SidebarSession[] {
+  let changed = false;
+  const next = rows.map((row) => {
+    if (row.key !== sessionKey || (row.label ?? null) === title) return row;
+    changed = true;
+    return { ...row, label: title ?? undefined };
+  });
+  return changed ? next : rows;
+}
+
+export function patchSidebarFolderSeedsTitle(
+  pages: Record<string, SidebarFolderPageSeed>,
+  sessionKey: string,
+  title: string | null,
+): Record<string, SidebarFolderPageSeed> {
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(pages).map(([folderId, page]) => {
+      const sessions = patchSidebarRowsTitle(page.sessions, sessionKey, title);
+      if (sessions !== page.sessions) changed = true;
+      return [folderId, sessions === page.sessions ? page : { ...page, sessions }];
+    }),
+  );
+  return changed ? next : pages;
+}
+
+/**
+ * Patch a renamed session across every cached scope, folder seeds included.
+ * Folder pages are only re-prefetched on membership changes, so without this
+ * a stale seed re-surfaces the old title on the next scope switch.
+ */
+export function patchSidebarScopeCacheTitles(sessionKey: string, title: string | null): void {
+  for (const [key, cached] of SIDEBAR_SCOPE_CACHE) {
+    const sessions = patchSidebarRowsTitle(cached.sessions, sessionKey, title);
+    const pinned = patchSidebarRowsTitle(cached.pinned, sessionKey, title);
+    const folderPages = patchSidebarFolderSeedsTitle(cached.folderPages, sessionKey, title);
+    if (
+      sessions !== cached.sessions
+      || pinned !== cached.pinned
+      || folderPages !== cached.folderPages
+    ) {
+      SIDEBAR_SCOPE_CACHE.set(key, { ...cached, sessions, pinned, folderPages });
+    }
+  }
+}
+
+/**
+ * Extract a title change from a session_index.updated event. Only title
+ * actions that carry the new title qualify: an older gateway omits the field,
+ * and treating that as null would wrongly clear the label.
+ */
+export function sidebarTitlePatchFromIndexEvent(
+  event: Pick<OrchestrationEvent, "type" | "entityId" | "payload">,
+): { sessionKey: string; title: string | null } | null {
+  if (event.type !== "session_index.updated" || !event.entityId || event.entityId === "*") {
+    return null;
+  }
+  const payload = event.payload;
+  if (!payload || payload.action !== "title") return null;
+  const title = payload.title;
+  if (title === null) return { sessionKey: event.entityId, title: null };
+  return typeof title === "string" ? { sessionKey: event.entityId, title } : null;
 }
 
 export function removeSidebarFolderSeedRows(
