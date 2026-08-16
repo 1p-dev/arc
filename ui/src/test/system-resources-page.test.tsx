@@ -10,7 +10,8 @@ import type { ResourceSnapshot, SystemResourcesState } from "@/monitors/system-r
 const state = vi.hoisted(() => ({
   data: null as SystemResourcesState | null,
   gateway: {
-    request: vi.fn(() => new Promise(() => undefined)),
+    // Typed with the call signature so a test can vary the reply per method.
+    request: vi.fn((_method: string, _params?: unknown) => new Promise(() => undefined)),
   },
   scrollIntoView: vi.fn(),
   frame: 0,
