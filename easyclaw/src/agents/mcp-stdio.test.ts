@@ -84,6 +84,11 @@ describe("MCP child-process boundary", () => {
         runtimeIdentity: "runtime:alpha",
         identityFile: "/run/easy/alpha.key",
       },
+      envFile: {
+        path: "/run/easy/exec-env-alpha/env.sh",
+        directory: "/run/easy/exec-env-alpha",
+        cleanup: async () => {},
+      },
     }));
 
     const launch = await prepareStdioMcpServerLaunch({

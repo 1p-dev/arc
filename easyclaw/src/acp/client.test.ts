@@ -181,6 +181,11 @@ describe("ACP runtime capability boundary", () => {
         runtimeIdentity: principal.runtimeIdentity,
         transportArgv: ["ssh", "easy_acp@127.0.0.1", "remote-command"],
         principal,
+        envFile: {
+          path: "/run/easy/exec-env-acp/env.sh",
+          directory: "/run/easy/exec-env-acp",
+          cleanup: async () => {},
+        },
       };
     });
     const env = resolveAcpClientSpawnEnv({

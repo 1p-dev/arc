@@ -5,6 +5,11 @@ import {
   type RuntimePrincipalResolution,
 } from "../runtime-principals/provision.js";
 import { applyAgentRuntimePrincipalEnv } from "./agent-runtime-env.js";
+import {
+  REMOTE_ENV_PREAMBLE,
+  writeIsolatedEnvFile,
+  type IsolatedEnvFile,
+} from "./exec-runtime-env-file.js";
 
 export type ExecRuntimeShell = {
   command: string;
@@ -31,6 +36,11 @@ type PrepareAgentExecRuntimeParams = {
     runtimeIdentity: string;
     principal: Extract<RuntimePrincipalResolution, { status: "isolated" }>["principal"];
   }) => Promise<Record<string, string>>;
+  /** Test seam for the environment carrier; production uses the real writer. */
+  writeEnvFile?: (params: {
+    env: Record<string, string>;
+    username: string;
+  }) => Promise<IsolatedEnvFile>;
   resolvePrincipal?: (params: {
     agentId: string;
     workspaceRoot: string;
@@ -59,6 +69,11 @@ export type PreparedAgentExecRuntime =
       runtimeIdentity: string;
       transportArgv: string[];
       principal: Extract<RuntimePrincipalResolution, { status: "isolated" }>["principal"];
+      /**
+       * Staged environment carrier (#327). The remote shell unlinks it once
+       * sourced; `cleanup` is the backstop for a launch that never got there.
+       */
+      envFile: IsolatedEnvFile;
     }
   | {
       mode: "direct";
@@ -83,15 +98,21 @@ function renderArgv(argv: readonly string[]): string {
   return argv.map(shellQuote).join(" ");
 }
 
+/**
+ * Build the remote command for an isolated launch.
+ *
+ * The environment arrives by file, never as argv (#327): argv is world-readable
+ * through `/proc/<pid>/cmdline` for the transport's whole lifetime, so rendering
+ * `KEY=VALUE` here published every value to any local process. `env -i` still
+ * clears the inherited environment, so what the command sees is exactly the
+ * projected set and nothing the login shell contributed.
+ */
 function buildRemoteCommand(params: {
   command: string;
   workdir: string;
-  env: Record<string, string>;
+  envFilePath: string;
   shell: ExecRuntimeShell;
 }): string {
-  const envAssignments = Object.entries(params.env)
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => `${key}=${value}`);
   return [
     "cd",
     "--",
@@ -101,7 +122,11 @@ function buildRemoteCommand(params: {
     "/usr/bin/env",
     "-i",
     "--",
-    ...envAssignments.map(shellQuote),
+    "/bin/sh",
+    "-c",
+    shellQuote(REMOTE_ENV_PREAMBLE),
+    "sh",
+    shellQuote(params.envFilePath),
     shellQuote(params.shell.command),
     ...params.shell.args.map(shellQuote),
     shellQuote(params.command),
@@ -192,10 +217,25 @@ export async function prepareAgentExecRuntime(
       principal,
     });
   }
+  let envFile: IsolatedEnvFile;
+  try {
+    envFile = await (params.writeEnvFile ?? writeIsolatedEnvFile)({
+      env,
+      username: principal.username,
+    });
+  } catch (error) {
+    // Falling back to a direct run would drop the identity boundary silently,
+    // and the argv form this replaced is the defect. Refuse instead.
+    return directResult(
+      params,
+      "unavailable",
+      `isolated environment could not be staged (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
   const remoteCommand = buildRemoteCommand({
     command: params.command,
     workdir: params.workdir,
-    env,
+    envFilePath: envFile.path,
     shell: params.shell,
   });
   const transportArgv = [
@@ -241,6 +281,7 @@ export async function prepareAgentExecRuntime(
     runtimeIdentity: principal.runtimeIdentity,
     transportArgv,
     principal,
+    envFile,
   };
 }
 

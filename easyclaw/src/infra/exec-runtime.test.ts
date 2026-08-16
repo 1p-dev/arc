@@ -17,8 +17,30 @@ const isolatedPrincipal: RuntimePrincipalResolution = {
   },
 };
 
+/**
+ * Stand in for the on-disk environment carrier (#327).
+ *
+ * The real writer needs a managed temp root and a provisioned principal to grant
+ * access to, neither of which exists in a unit run. `written` captures what
+ * WOULD have gone to disk, which is where the values are asserted now that argv
+ * no longer carries them.
+ */
+function stubEnvFile() {
+  const written: Record<string, string>[] = [];
+  const writeEnvFile = async (input: { env: Record<string, string>; username: string }) => {
+    written.push({ ...input.env });
+    return {
+      path: `/managed/exec-env-${written.length}/env.sh`,
+      directory: `/managed/exec-env-${written.length}`,
+      cleanup: async () => {},
+    };
+  };
+  return { writeEnvFile, written };
+}
+
 function baseParams() {
   return {
+    writeEnvFile: stubEnvFile().writeEnvFile,
     agentId: "worker-a",
     command: "printf '%s\\n' hello",
     workdir: "/workspace/worker-a",
@@ -95,8 +117,10 @@ describe("agent exec runtime", () => {
   });
 
   it("keeps remote capabilities out of the local SSH transport environment", async () => {
+    const envFile = stubEnvFile();
     const result = await prepareAgentExecRuntime({
       ...baseParams(),
+      writeEnvFile: envFile.writeEnvFile,
       resolvePrincipal: async () => isolatedPrincipal,
       augmentEnvironment: async ({ env }) => ({
         ...env,
@@ -106,7 +130,9 @@ describe("agent exec runtime", () => {
 
     expect(result.env.EASY_RUNTIME_GATEWAY_CAPABILITY).toBe("opaque-capability");
     expect(result.transportEnv.EASY_RUNTIME_GATEWAY_CAPABILITY).toBeUndefined();
-    expect(result.transportArgv?.at(-1)).toContain("opaque-capability");
+    // #327: the capability reaches the remote through the env file, never argv.
+    expect(envFile.written.at(-1)?.EASY_RUNTIME_GATEWAY_CAPABILITY).toBe("opaque-capability");
+    expect(result.transportArgv?.at(-1)).not.toContain("opaque-capability");
   });
 
   it("threads an allowlisted canonical CLI credential into principal provisioning", async () => {
@@ -219,6 +245,72 @@ describe("agent exec runtime", () => {
     expect(result.command).toBe(command);
     expect(result.transportArgv?.at(-1)).toContain("'/bin/sh' '-c'");
     expect(result.transportArgv?.at(-1)).toContain(`'${command}'`);
+  });
+
+  // Issue #327. `buildRemoteCommand` used to render every assignment as a
+  // positional argument to `env -i`, so the transport's world-readable
+  // /proc/<pid>/cmdline carried platform credentials for the command's whole
+  // lifetime. Any local process -- including an agent running `ps aux` for an
+  // ordinary reason -- could read them straight out of it.
+  describe("#327 environment never reaches argv", () => {
+    it("keeps credential values out of the transport argv and puts them in the env file", async () => {
+      const envFile = stubEnvFile();
+      const result = await prepareAgentExecRuntime({
+        ...baseParams(),
+        writeEnvFile: envFile.writeEnvFile,
+        env: {
+          PATH: "/usr/bin",
+          ADMIN_API_KEY: "admin-secret-value",
+          FOLD_TOKEN: "fold-secret-value",
+          DROPBOX_CLIENT_SECRET: "dropbox-secret-value",
+        },
+        resolvePrincipal: async () => isolatedPrincipal,
+      });
+
+      const argv = (result.transportArgv ?? []).join(" ");
+      for (const value of ["admin-secret-value", "fold-secret-value", "dropbox-secret-value"]) {
+        expect(argv).not.toContain(value);
+      }
+      // Names are not secret and stay useful for diagnosis; only values moved.
+      expect(envFile.written.at(-1)).toMatchObject({
+        ADMIN_API_KEY: "admin-secret-value",
+        FOLD_TOKEN: "fold-secret-value",
+        DROPBOX_CLIENT_SECRET: "dropbox-secret-value",
+      });
+      expect(result.mode).toBe("isolated");
+      if (result.mode !== "isolated") return;
+      expect(argv).toContain(result.envFile.path);
+    });
+
+    it("still clears the inherited environment and sources the staged file", async () => {
+      const result = await prepareAgentExecRuntime({
+        ...baseParams(),
+        resolvePrincipal: async () => isolatedPrincipal,
+      });
+
+      const remote = result.transportArgv?.at(-1) ?? "";
+      // `env -i` must survive the change, or the command silently inherits the
+      // login shell's environment instead of exactly the projected set.
+      expect(remote).toContain("/usr/bin/env -i --");
+      expect(remote).toContain('. "$1"');
+      expect(remote).toContain('rm -f "$1"');
+      expect(remote).toContain('exec "$@"');
+    });
+
+    it("refuses the launch when the environment cannot be staged", async () => {
+      const result = await prepareAgentExecRuntime({
+        ...baseParams(),
+        writeEnvFile: async () => {
+          throw new Error("setfacl missing");
+        },
+        resolvePrincipal: async () => isolatedPrincipal,
+      });
+
+      // Never a silent downgrade: callers throw on Linux for a direct result, so
+      // a staging failure surfaces instead of running without the boundary.
+      expect(result).toMatchObject({ mode: "direct", identityStatus: "unavailable" });
+      expect(result.mode === "direct" && result.identityReason).toMatch(/setfacl missing/);
+    });
   });
 
   it("keeps non-secret Linux commands direct when identity separation is unavailable", async () => {
