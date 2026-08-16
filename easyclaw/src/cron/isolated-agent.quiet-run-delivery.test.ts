@@ -5,11 +5,14 @@ import * as modelSelection from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { runSubagentAnnounceFlow } from "../agents/subagent-announce.js";
 import type { CliDeps } from "../cli/deps.js";
-import { CRON_QUIET_RUN_NOTICE } from "./isolated-agent/helpers.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent.js";
 import { makeCfg, makeJob, writeSessionStore } from "./isolated-agent.test-harness.js";
 import { setupIsolatedAgentTurnMocks } from "./isolated-agent.test-setup.js";
+import { buildCronJobLabel, buildQuietCronRunNotice } from "./isolated-agent/helpers.js";
 import type { CronDelivery } from "./types.js";
+
+// makeJob() is id "job-1" / name "job-1", so the notice names that schedule.
+const QUIET_NOTICE = buildQuietCronRunNotice(buildCronJobLabel({ id: "job-1", name: "job-1" }));
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   return withTempHomeBase(fn, { prefix: "openclaw-cron-quiet-run-" });
@@ -92,7 +95,7 @@ describe("operator-scheduled cron report on a quiet run (#385)", () => {
       expect(res.status).toBe("ok");
       expect(res.delivered).toBe(true);
       expect(res.deliveryAttempted).toBe(true);
-      expect(telegramTexts(deps)).toEqual([CRON_QUIET_RUN_NOTICE]);
+      expect(telegramTexts(deps)).toEqual([QUIET_NOTICE]);
     });
   });
 
@@ -104,7 +107,7 @@ describe("operator-scheduled cron report on a quiet run (#385)", () => {
       const res = await runScheduledReport({ home, storePath, deps });
 
       expect(res.delivered).toBe(true);
-      expect(telegramTexts(deps)).toEqual([CRON_QUIET_RUN_NOTICE]);
+      expect(telegramTexts(deps)).toEqual([QUIET_NOTICE]);
     });
   });
 
@@ -120,9 +123,7 @@ describe("operator-scheduled cron report on a quiet run (#385)", () => {
 
       expect(res.status).toBe("ok");
       expect(res.delivered).toBe(true);
-      expect(telegramTexts(deps)).toEqual([
-        "Checked inbox and calendar. Nothing actionable yet.",
-      ]);
+      expect(telegramTexts(deps)).toEqual(["Checked inbox and calendar. Nothing actionable yet."]);
       expect(runSubagentAnnounceFlow).not.toHaveBeenCalled();
     });
   });
@@ -149,7 +150,7 @@ describe("operator-scheduled cron report on a quiet run (#385)", () => {
 
       expect(res.status).toBe("ok");
       expect(res.delivered).toBe(true);
-      expect(telegramTexts(deps)).toEqual([CRON_QUIET_RUN_NOTICE]);
+      expect(telegramTexts(deps)).toEqual([QUIET_NOTICE]);
     });
   });
 
@@ -213,7 +214,7 @@ describe("operator-scheduled cron report on a quiet run (#385)", () => {
       });
 
       expect(res.delivered).toBe(true);
-      expect(telegramTexts(deps)).toEqual([CRON_QUIET_RUN_NOTICE]);
+      expect(telegramTexts(deps)).toEqual([QUIET_NOTICE]);
     });
   });
 
@@ -237,7 +238,7 @@ describe("operator-scheduled cron report on a quiet run (#385)", () => {
       const res = await runScheduledReport({ home, storePath, deps });
 
       expect(res.status).toBe("error");
-      expect(telegramTexts(deps)).not.toContain(CRON_QUIET_RUN_NOTICE);
+      expect(telegramTexts(deps)).not.toContain(QUIET_NOTICE);
     });
   });
 

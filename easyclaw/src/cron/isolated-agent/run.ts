@@ -85,6 +85,7 @@ import {
 import { resolveDeliveryTarget } from "./delivery-target.js";
 import {
   CRON_TASK_FAILURE_PREFIX,
+  buildCronJobLabel,
   buildQuietCronDeliveryText,
   isSentryOnlyResponse,
   resolveDeclaredCronTaskFailure,
@@ -948,7 +949,7 @@ export async function runCronIsolatedAgentTurn(params: {
     resolveCronDeliverWhenQuiet(params.job, deliveryContract);
   const skipHeartbeatDelivery = quietRun && !deliverQuietRun;
   if (deliverQuietRun) {
-    synthesizedText = buildQuietCronDeliveryText(payloads);
+    synthesizedText = buildQuietCronDeliveryText(payloads, buildCronJobLabel(params.job));
     deliveryPayloads = [{ ...(deliveryPayload ?? {}), text: synthesizedText }];
   }
   const skipMessagingToolDelivery =

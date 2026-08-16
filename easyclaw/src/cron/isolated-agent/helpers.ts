@@ -132,6 +132,26 @@ export function isSentryOnlyResponse(payloads: DeliveryPayload[], ackMaxChars: n
 export const CRON_QUIET_RUN_NOTICE = "Nothing to report.";
 
 /**
+ * How a quiet-run notice names the schedule it came from.
+ *
+ * A bare "Nothing to report." is useless when several schedules deliver to the
+ * same place: neither the operator nor an agent reading the channel can tell
+ * which one spoke. The name carries the meaning, and the short id disambiguates
+ * schedules that share a name, which is common when a job has been recreated.
+ */
+export function buildCronJobLabel(job: { id: string; name?: string }): string {
+  const shortId = `job ${job.id.trim().slice(0, 8)}`;
+  const name = job.name?.trim();
+  return name ? `${name}, ${shortId}` : shortId;
+}
+
+/** "Nothing to report. (Morning briefing, job 1667be77)" */
+export function buildQuietCronRunNotice(label?: string): string {
+  const trimmed = label?.trim();
+  return trimmed ? `${CRON_QUIET_RUN_NOTICE} (${trimmed})` : CRON_QUIET_RUN_NOTICE;
+}
+
+/**
  * Whether stripping the ack token left anything worth sending. Removing a
  * wrapped or punctuated token (`**SENTRY_OK**`, `SENTRY_OK.`) leaves markup
  * debris like `****` or `.`, which is not a report. Letters and numbers in any
@@ -147,10 +167,15 @@ function hasReadableContent(text: string): boolean {
  * The Sentry ack token is an internal signal, so it never reaches the operator:
  * strip it and keep whatever narration the agent wrote around it, which is the
  * substantive part of an "all quiet" report. When nothing readable survives,
- * fall back to an explicit notice so the delivery is a legible "nothing
- * notable", never an empty body, a bare token or leftover markup.
+ * fall back to a notice naming the schedule, so the delivery is a legible
+ * "nothing notable" from an identifiable job rather than an empty body, a bare
+ * token or leftover markup.
+ *
+ * Only the fallback carries the label. The agent's own narration already says
+ * what it is, and substantive deliveries are never labelled, so tagging it here
+ * would be noise in one lane and inconsistent with the other.
  */
-export function buildQuietCronDeliveryText(payloads: DeliveryPayload[]): string {
+export function buildQuietCronDeliveryText(payloads: DeliveryPayload[], label?: string): string {
   const parts: string[] = [];
   for (const payload of payloads) {
     if (payload?.isError) {
@@ -161,7 +186,7 @@ export function buildQuietCronDeliveryText(payloads: DeliveryPayload[]): string 
       parts.push(stripped);
     }
   }
-  return parts.join("\n\n") || CRON_QUIET_RUN_NOTICE;
+  return parts.join("\n\n") || buildQuietCronRunNotice(label);
 }
 
 export function resolveSentryAckMaxChars(agentCfg?: { sentry?: { ackMaxChars?: number } }) {

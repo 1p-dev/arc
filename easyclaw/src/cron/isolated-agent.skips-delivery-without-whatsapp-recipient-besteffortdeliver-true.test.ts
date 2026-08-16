@@ -9,7 +9,6 @@ import {
   mockAgentPayloads,
   runTelegramAnnounceTurn,
 } from "./isolated-agent.delivery.test-helpers.js";
-import { CRON_QUIET_RUN_NOTICE } from "./isolated-agent/helpers.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent.js";
 import {
   makeCfg,
@@ -19,7 +18,9 @@ import {
   writeSessionStoreEntries,
 } from "./isolated-agent.test-harness.js";
 import { setupIsolatedAgentTurnMocks } from "./isolated-agent.test-setup.js";
+import { buildCronJobLabel, buildQuietCronRunNotice } from "./isolated-agent/helpers.js";
 
+const QUIET_NOTICE = buildQuietCronRunNotice(buildCronJobLabel({ id: "job-1", name: "job-1" }));
 const TELEGRAM_TARGET = { mode: "announce", channel: "telegram", to: "123" } as const;
 async function runExplicitTelegramAnnounceTurn(params: {
   home: string;
@@ -396,7 +397,7 @@ describe("runCronIsolatedAgentTurn", () => {
       expect(res.status).toBe("ok");
       expect(res.delivered).toBe(true);
       expect(runSubagentAnnounceFlow).not.toHaveBeenCalled();
-      expectDirectTelegramDelivery(deps, { chatId: "123", text: CRON_QUIET_RUN_NOTICE });
+      expectDirectTelegramDelivery(deps, { chatId: "123", text: QUIET_NOTICE });
     });
   });
 

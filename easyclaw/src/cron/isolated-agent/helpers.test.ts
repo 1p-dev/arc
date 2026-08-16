@@ -1,14 +1,71 @@
 import { describe, expect, it } from "vitest";
 import {
   CRON_QUIET_RUN_NOTICE,
+  buildCronJobLabel,
   buildQuietCronDeliveryText,
+  buildQuietCronRunNotice,
   isSentryOnlyResponse,
   pickLastDeliverablePayload,
   pickLastNonEmptyTextFromPayloads,
   pickSummaryFromPayloads,
 } from "./helpers.js";
 
+describe("buildCronJobLabel", () => {
+  it("pairs the name with a short id", () => {
+    expect(
+      buildCronJobLabel({ id: "1667be77-ab90-4b21-854f-cad3e2ad0aff", name: "Morning briefing" }),
+    ).toBe("Morning briefing, job 1667be77");
+  });
+
+  it("keeps schedules that share a name distinguishable", () => {
+    const a = buildCronJobLabel({
+      id: "29149f15-3dfa-4a1e-9e2b-000000000001",
+      name: "PC shutdown safety-net",
+    });
+    const b = buildCronJobLabel({
+      id: "9af1990d-e42c-4d3a-8f11-000000000002",
+      name: "PC shutdown safety-net",
+    });
+    expect(a).not.toBe(b);
+  });
+
+  it("falls back to the id alone when the job has no name", () => {
+    expect(buildCronJobLabel({ id: "1667be77-ab90-4b21-854f-cad3e2ad0aff" })).toBe("job 1667be77");
+    expect(buildCronJobLabel({ id: "1667be77-ab90-4b21-854f-cad3e2ad0aff", name: "   " })).toBe(
+      "job 1667be77",
+    );
+  });
+});
+
+describe("buildQuietCronRunNotice", () => {
+  it("names the schedule in brackets", () => {
+    expect(buildQuietCronRunNotice("Morning briefing, job 1667be77")).toBe(
+      "Nothing to report. (Morning briefing, job 1667be77)",
+    );
+  });
+
+  it("stays bare when there is no label", () => {
+    expect(buildQuietCronRunNotice()).toBe(CRON_QUIET_RUN_NOTICE);
+    expect(buildQuietCronRunNotice("  ")).toBe(CRON_QUIET_RUN_NOTICE);
+  });
+});
+
 describe("buildQuietCronDeliveryText", () => {
+  it("labels the fallback notice with the schedule", () => {
+    expect(
+      buildQuietCronDeliveryText([{ text: "SENTRY_OK" }], "Morning briefing, job 1667be77"),
+    ).toBe("Nothing to report. (Morning briefing, job 1667be77)");
+  });
+
+  it("leaves the agent's own narration unlabelled", () => {
+    expect(
+      buildQuietCronDeliveryText(
+        [{ text: "Queue is empty. SENTRY_OK" }],
+        "Morning briefing, job 1667be77",
+      ),
+    ).toBe("Queue is empty.");
+  });
+
   it("falls back to the notice when the agent sent the ack token only", () => {
     expect(buildQuietCronDeliveryText([{ text: "SENTRY_OK" }])).toBe(CRON_QUIET_RUN_NOTICE);
   });
@@ -151,9 +208,7 @@ describe("isSentryOnlyResponse", () => {
   });
 
   it("returns false for a single non-heartbeat payload", () => {
-    expect(isSentryOnlyResponse([{ text: "Something important happened" }], ACK_MAX)).toBe(
-      false,
-    );
+    expect(isSentryOnlyResponse([{ text: "Something important happened" }], ACK_MAX)).toBe(false);
   });
 
   it("returns true when multiple payloads include narration followed by HEARTBEAT_OK", () => {
