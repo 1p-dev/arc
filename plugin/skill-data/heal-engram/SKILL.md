@@ -62,7 +62,7 @@ Merge with the ordinary Workspace file tools, and treat the content as irreplace
 
 Do not edit contracts, rewrite settings or reorganise the winning tree as part of this. That is Engram's own cleanup work during a later sleep.
 
-If a Space's Memory sits in a workspace you cannot reach, you cannot repair it from here. Report the slug and the workspace to the operator; each agent's own workspace is reachable only by that agent.
+If a Space's Memory sits in a workspace you cannot reach, you cannot repair it from here: each agent's own workspace is reachable only by that agent. The operator can. Give them the slug and the merge decision you would have made, and tell them to open that Space on the Memories page, then Files, and move the losing route's files into the winning one. The collision rule above is theirs to follow too.
 
 ## Verify
 

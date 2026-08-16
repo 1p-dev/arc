@@ -36,6 +36,7 @@ You auto-search your canonical primary Memory, shared Memories connected to the 
 
 ## Keep the registry honest (operator/main)
 - `memory_system_rescan` — reconcile the registry from disk: re-derives every system's title and purpose from `README.md`, its search description from `SUMMARY.md` with a legacy README fallback, and its categories from the existing layout (same sweep as the UI Rescan button). It registers on-disk systems that have no row yet. Bindings and files stay untouched; the sweep is cheap and idempotent.
+- **`modernise-memory-space`** — convert one legacy Space to the modern `memory/` layout in place, keeping its Fold index through a metadata-only relocate. Layout only; `migrate-memory-systems` is the separate operation that moves a Space's home.
 - `memory_system_attach_fold` — switch on search for a registered system that has **no Fold project yet** (`memory_system_list` shows `fold_project` null) — or whose search finds nothing: it verifies and heals an existing broken/stale/half binding too. Creates the project at its content dir and stores the binding; indexing takes a little while. Moving an already-indexed system is `fold_relocate` (see `fold-tools`), never detach+recreate.
 
 ## Fold directly

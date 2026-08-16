@@ -54,7 +54,7 @@ Never rely on a move that reports success without the post-move hash check. Neve
 
 ## Legacy Engram Spaces
 
-A legacy Engram may index the Space root, an `engram/` wrapper or a mixed working corpus. This migration changes only its absolute home. Preserve its complete internal tree and keep `is_legacy_engram` true. If the indexed root cannot be copied with every relative path unchanged, skip that Space and report it. Converting a legacy layout is a separate operation that requires an explicit, tested migration capability; do not improvise it here.
+A legacy Engram may index the Space root, an `engram/` wrapper or a mixed working corpus. This migration changes only its absolute home. Preserve its complete internal tree and keep `is_legacy_engram` true. If the indexed root cannot be copied with every relative path unchanged, skip that Space and report it. Converting the layout is `modernise-memory-space`, a separate operation on a Space already in its home; do not improvise one here.
 
 A Space carrying real content on two inbox routes at once is a different problem, and it blocks Sleep rather than the move. Migrate its home as normal, then follow the ambiguous-layout merge in the `heal-engram` skill.
 
