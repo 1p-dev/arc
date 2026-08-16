@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 The directory of people the assistant can reach -- names, channels (phone, email, Telegram, ...), and the lists they group into. Talk to the operator about "your address book", not contact records.
 
+The page has no search box of its own: the top bar's box filters the open list, and one query covers both names and tags, so searching `ui` finds someone tagged `ui` as well as someone called that. The pill row under the title chooses which list is shown; **Add contact** sits beside the page title.
+
 ## Acting on this page
 
 The `contacts-manage` skill carries the contact tools (add a contact, find one, edit details, build and manage lists) and the rules for using them. The page reflects what those tools change, so prefer doing the edit over describing it.

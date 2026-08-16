@@ -670,14 +670,38 @@ function queryToContentRegex(query: string): RegExp {
   return new RegExp(escaped, "i");
 }
 
+/** How far past the window we will reach to finish a word. Bounded so one very
+ *  long token (a minified line, a base64 blob) cannot drag in the whole file. */
+const SNIPPET_WORD_REACH = 15;
+
+/**
+ * A window of text around the match, for the search results list.
+ *
+ * The window is grown to the nearest word boundary and marked with an ellipsis
+ * at each end it did not reach: a fixed character slice cut words in half and
+ * gave the reader nothing to distinguish "the text ends here" from "this is a
+ * fragment" -- results read as though the file itself said `notificati`.
+ */
 function buildSnippet(content: string, re: RegExp): string | undefined {
   const match = re.exec(content);
   if (!match) return undefined;
 
   const idx = match.index;
-  const start = Math.max(0, idx - 60);
-  const end = Math.min(content.length, idx + match[0].length + 60);
-  return content.slice(start, end).replace(/\s+/g, " ").trim();
+  let start = Math.max(0, idx - 60);
+  let end = Math.min(content.length, idx + match[0].length + 60);
+
+  if (start > 0) {
+    const boundary = content.lastIndexOf(" ", start);
+    if (boundary >= 0 && start - boundary <= SNIPPET_WORD_REACH) start = boundary + 1;
+  }
+  if (end < content.length) {
+    const boundary = content.indexOf(" ", end);
+    if (boundary >= 0 && boundary - end <= SNIPPET_WORD_REACH) end = boundary;
+  }
+
+  const text = content.slice(start, end).replace(/\s+/g, " ").trim();
+  if (!text) return undefined;
+  return `${start > 0 ? "…" : ""}${text}${end < content.length ? "…" : ""}`;
 }
 
 function extensionMime(filePath: string): string {

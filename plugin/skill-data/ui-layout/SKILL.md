@@ -52,4 +52,14 @@ The account footer sits at the bottom. Trash sits beside it with the deleted-cha
 
 ## Coverage
 
+## The search box searches the page you are on
+
+On a page that keeps a list -- Jobs, Agents, Skills, Activity, Files, Memories, Contacts, Scheduled, Automations and Flows -- the top bar's search box filters that list as the operator types. It says which page it will search ("Search Memories...", "Search Flows..."), so the box itself is the answer to "where is the search on this page". None of those pages has a search box of its own any more; if an operator is hunting for one, point them at the top bar.
+
+Moving between the tabs of one list keeps what they typed, because they are still looking at the same set. Leaving for another page clears it. Anywhere else the box runs the ordinary global search instead.
+
+## Ask about the page you are on
+
+Most main pages carry a small **Explain more** button beside their title. It opens this panel with a question already asked about that page, so an operator who wants the longer version does not have to compose it. On Manage Project the question names that project.
+
 Informational: you explain the chrome and act on what it represents with your tools (search, account, navigation), but you do not operate it. Anything it surfaces that is genuinely editable lives on a real page -- branding on Admin → Branding, for instance.

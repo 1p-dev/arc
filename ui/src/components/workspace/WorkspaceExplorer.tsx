@@ -1112,9 +1112,15 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                     >
                       <Glyph className="h-4 w-4 shrink-0 text-brand-icon mt-0.5" />
                       <div className="flex-1 min-w-0">
+                        {/* min-w-0 on the spans themselves, not just the row: a
+                            flex item defaults to min-width:auto, so `truncate`
+                            alone cannot shrink one below its text. The row grew
+                            past the panel instead, and the scroller cut the
+                            line mid-word with no ellipsis to show it had. The
+                            path takes the slack, so the filename goes last. */}
                         <div className="flex items-baseline gap-2 min-w-0">
-                          <span className="truncate text-sm font-semibold text-foreground">{highlight(name)}</span>
-                          {dir && <span className="truncate text-xs text-muted-foreground">/{dir}</span>}
+                          <span className="min-w-0 truncate text-sm font-semibold text-foreground">{highlight(name)}</span>
+                          {dir && <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">/{dir}</span>}
                         </div>
                         {snippet && (
                           <div className="truncate text-xs text-muted-foreground mt-0.5">{highlight(snippet)}</div>

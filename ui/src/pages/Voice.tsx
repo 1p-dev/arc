@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PageHeader from "@/components/PageHeader";
 import { Activity, Bug, Headphones, KeyRound, Loader2, MessageSquare, Mic, MicOff, Phone, PhoneOff, RefreshCw, Volume2 } from "lucide-react";
 import { WebSocketVoiceClient } from "@/components/voice/wsClient";
 import { Link } from "react-router-dom";
@@ -694,24 +695,20 @@ export default function VoicePage() {
   return (
     <div className="h-full min-h-0 overflow-y-auto">
       <div className="flex min-h-full w-full flex-col gap-6 p-6 pb-10">
-        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
-              <Mic className="w-5 h-5 text-brand-icon" strokeWidth={2} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="text-2xl font-semibold leading-tight">Voice Test</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Use the saved voice settings below to run a real microphone test against an existing agent.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 md:ml-auto md:mt-1.5">
-            <Badge variant={isConnected ? "default" : "secondary"}>{transportState}</Badge>
-            {botReady ? <Badge variant="outline">bot ready</Badge> : null}
-            {!ready ? <Badge variant="destructive">gateway required</Badge> : null}
-          </div>
-        </div>
+        {/* PageHeader rather than a copy of its markup: the copy had no wrap,
+            so the badges could squeeze the title the way they did on Memories. */}
+        <PageHeader
+          icon={Mic}
+          title="Voice Test"
+          description="Use the saved voice settings below to run a real microphone test against an existing agent."
+          actions={(
+            <>
+              <Badge variant={isConnected ? "default" : "secondary"}>{transportState}</Badge>
+              {botReady ? <Badge variant="outline">bot ready</Badge> : null}
+              {!ready ? <Badge variant="destructive">gateway required</Badge> : null}
+            </>
+          )}
+        />
 
         <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
           <Card className="h-fit">

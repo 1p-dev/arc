@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Scheduled Jobs (/cron)
 
-Ordinary jobs that run themselves on a schedule, such as a daily summary, weekly cleanup or hourly check, share this list with short timers created for a specific chat. The page lists when each will run. It lets the operator create, edit, run now and delete ordinary jobs. Talk about "things that run on a schedule", not cron expressions, unless the operator goes technical.
+Ordinary jobs that run themselves on a schedule, such as a daily summary, weekly cleanup or hourly check, share this list with short timers created for a specific chat. The page lists when each will run. It lets the operator create, edit, run now and delete ordinary jobs. Searching the list is the top bar's box; the page has no search field of its own. Talk about "things that run on a schedule", not cron expressions, unless the operator goes technical.
 
 Opening a job (its row, or the `/cron/<jobId>` route) shows its **run history** -- past fires with their outcome; the `/cron/<jobId>/<runTs>` route links straight to one specific run. Use these when the operator asks "did last night's job run" or "what happened on that run" -- point them at the exact run rather than the whole list.
 
