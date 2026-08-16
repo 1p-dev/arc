@@ -51,6 +51,22 @@ import { getBearerToken, getHeader } from "./http-utils.js";
 import { loadSessionEntry } from "./session-utils.js";
 
 const DEFAULT_BODY_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Operator-written tool names from `gateway.tools.allow` / `.deny`, normalised
+ * for comparison against real tool names. Non-strings are dropped rather than
+ * coerced, so a malformed config entry cannot become the empty string and
+ * match nothing (or, worse, everything).
+ */
+function normalizeConfiguredToolNames(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.flatMap((entry) =>
+    typeof entry === "string" && entry.trim() ? [entry.trim().toLowerCase()] : [],
+  );
+}
+
 const MEMORY_TOOL_NAMES = new Set(["memory_search", "memory_get"]);
 const VAULT_TOOL_NAME = "oc_vault";
 const VAULT_MANAGE_TOOL_NAME = "oc_vault_manage";
@@ -437,15 +453,27 @@ export async function handleToolsInvokeHttpRequest(
   });
 
   // Gateway HTTP-specific deny list — applies to ALL sessions via HTTP.
+  //
+  // Operator entries are trimmed and compared case-insensitively. Tool names
+  // are lower case, so an entry written as "Cron" or " cron" could never equal
+  // one: the allow entry silently failed to re-enable the tool, and a DENY
+  // entry silently failed to deny it, which is the direction that costs
+  // something. The security audit already normalised this same field
+  // (`security/audit.ts`), so the two surfaces disagreed about what the
+  // operator's config said — the audit warned about a re-enabled dangerous tool
+  // that enforcement was still denying.
   const gatewayToolsCfg = cfg.gateway?.tools;
+  const gatewayToolsAllow = new Set(normalizeConfiguredToolNames(gatewayToolsCfg?.allow));
   const defaultGatewayDeny: string[] = DEFAULT_GATEWAY_HTTP_TOOL_DENY.filter(
-    (name) => !gatewayToolsCfg?.allow?.includes(name),
+    (name) => !gatewayToolsAllow.has(name),
   );
   const gatewayDenyNames = defaultGatewayDeny.concat(
-    Array.isArray(gatewayToolsCfg?.deny) ? gatewayToolsCfg.deny : [],
+    normalizeConfiguredToolNames(gatewayToolsCfg?.deny),
   );
   const gatewayDenySet = new Set(gatewayDenyNames);
-  const gatewayFiltered = subagentFiltered.filter((t) => !gatewayDenySet.has(t.name));
+  const gatewayFiltered = subagentFiltered.filter(
+    (t) => !gatewayDenySet.has(t.name.trim().toLowerCase()),
+  );
 
   const tool = gatewayFiltered.find((t) => t.name === toolName);
   if (!tool) {

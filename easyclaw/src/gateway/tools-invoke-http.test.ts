@@ -784,6 +784,42 @@ describe("POST /tools/invoke", () => {
     expect(body.error?.type).toBe("tool_error");
   });
 
+  it("honours a gateway.tools.allow entry whose case or spacing differs", async () => {
+    // Tool names are lower case, so an exact-match comparison made "Gateway"
+    // inert: the operator's allow entry did nothing and the tool stayed denied.
+    // The security audit normalised the same field, so it reported a re-enabled
+    // dangerous tool that enforcement was still refusing.
+    setMainAllowedTools({ allow: ["gateway"], gatewayAllow: ["  GaTeWaY  "] });
+
+    const res = await invokeToolAuthed({ tool: "gateway", sessionKey: "main" });
+
+    // 400 rather than 404: past the HTTP deny list, failing on arguments.
+    expect(res.status).toBe(400);
+  });
+
+  it("honours a gateway.tools.deny entry whose case or spacing differs", async () => {
+    // The costlier half of the same bug: an operator denying a tool and the
+    // deny silently doing nothing.
+    setMainAllowedTools({ allow: ["tools_invoke_test"], gatewayDeny: [" Tools_Invoke_Test "] });
+
+    const res = await invokeToolAuthed({ tool: "tools_invoke_test", sessionKey: "main" });
+
+    expect(res.status).toBe(404);
+  });
+
+  it("ignores malformed gateway.tools entries instead of matching on empty", async () => {
+    // A non-string or blank entry must not normalise into "" and start
+    // matching, or failing to match, something real.
+    setMainAllowedTools({
+      allow: ["tools_invoke_test"],
+      gatewayDeny: ["   ", 42 as unknown as string, ""],
+    });
+
+    const res = await invokeToolAuthed({ tool: "tools_invoke_test", sessionKey: "main" });
+
+    expect(res.status).not.toBe(404);
+  });
+
   it("treats gateway.tools.deny as higher priority than gateway.tools.allow", async () => {
     setMainAllowedTools({
       allow: ["gateway"],

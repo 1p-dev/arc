@@ -135,25 +135,19 @@ describe("deny-list consumers", () => {
     expect(importers).toEqual(Object.keys(KNOWN_CONSUMERS).toSorted());
   });
 
-  it("matches the enforcing surfaces on exact names, as the lists assume", () => {
-    // The enforcement paths compare tool names by exact string. The audit path
-    // lowercases and trims `gateway.tools.allow` before comparing, so the two
-    // do not normalise alike: an allow entry of "Cron" makes the audit report a
-    // re-enabled dangerous tool while the enforcement filter still denies it.
-    //
-    // That asymmetry is safe in the direction that matters -- audit over-warns,
-    // it never under-warns, because anything the exact filter matches is
-    // unchanged by lowercasing. This pins that direction. If enforcement ever
-    // starts normalising too, the two must move together.
+  it("normalises the operator's tool names on both surfaces", () => {
+    // These two read the SAME config field, `gateway.tools.allow`, and once
+    // disagreed about what it said: enforcement compared exact strings while
+    // the audit lowercased and trimmed first, so an entry of "Cron" made the
+    // audit report a re-enabled dangerous tool that enforcement was still
+    // denying. Enforcement now normalises too (and the same fix made a
+    // mixed-case DENY entry actually deny, which is the half that cost
+    // something). They must keep moving together.
     const enforcement = readSource("gateway/tools-invoke-http.ts");
     const audit = readSource("security/audit.ts");
-    const enforcementNormalises = /allow\??\.\s*(?:map|includes)\([^)]*toLowerCase/.test(
-      enforcement,
-    );
-    const auditNormalises = /toLowerCase/.test(audit);
-    expect({ enforcementNormalises, auditNormalises }).toEqual({
-      enforcementNormalises: false,
-      auditNormalises: true,
-    });
+    expect({
+      enforcementNormalises: /toLowerCase/.test(enforcement),
+      auditNormalises: /toLowerCase/.test(audit),
+    }).toEqual({ enforcementNormalises: true, auditNormalises: true });
   });
 });
