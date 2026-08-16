@@ -21,6 +21,7 @@ import {
   acpHarnessIdFromSessionKey,
   isAcpSessionEnded,
 } from "@/lib/acp-harness";
+import { useAdoptChatProject } from "@/hooks/useAdoptChatProject";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
@@ -964,6 +965,9 @@ export default function Dashboard() {
     if (!routeNewChatAgentId || canChatWithAgent(routeNewChatAgentId)) return;
     navigate("/chat", { replace: true });
   }, [navigate, routeNewChatAgentId]);
+  // A chat carries its project with it, so opening one moves the whole UI scope
+  // to that project rather than showing it under whichever was last selected.
+  useAdoptChatProject(sessionKeyFromPath);
   const openedChatLoadClockRef = useRef({
     key: sessionKeyFromPath,
     startedAt: Date.now(),
