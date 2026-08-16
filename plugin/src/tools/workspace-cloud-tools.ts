@@ -133,10 +133,96 @@ export function emptySourceNote(params: {
   direction: SyncDirection;
   localFullPath: string;
   hasFiles: boolean;
+  shadowCopy?: { path: string; files: number };
 }): string | undefined {
   if (params.hasFiles) return undefined;
   if (params.direction !== "push" && params.direction !== "bisync") return undefined;
-  return `Nothing was uploaded: ${params.localFullPath} is empty. Files to upload must be written to that exact path -- a relative path resolves against your current directory, which may be elsewhere.`;
+  const opening = `Nothing was uploaded: ${params.localFullPath} is empty.`;
+  if (params.shadowCopy) {
+    const count = params.shadowCopy.files === 1 ? "1 file" : `${params.shadowCopy.files} files`;
+    return (
+      `${opening} A folder of the same name holding ${count} is at ${params.shadowCopy.path}, ` +
+      `which is NOT synced -- that is almost certainly where these files were meant to go. ` +
+      `Move them to ${params.localFullPath} and sync again.`
+    );
+  }
+  return `${opening} Files to upload must be written to that exact path -- a relative path resolves against your current directory, which may be elsewhere.`;
+}
+
+/** Count files under a directory, stopping once the cap is reached. */
+async function countFilesBounded(dir: string, cap: number): Promise<number> {
+  let total = 0;
+  const queue = [dir];
+  while (queue.length > 0 && total < cap) {
+    const current = queue.shift()!;
+    let entries;
+    try {
+      entries = await readdir(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) queue.push(nodePath.join(current, entry.name));
+      else total += 1;
+      if (total >= cap) break;
+    }
+  }
+  return total;
+}
+
+/**
+ * Find a populated folder elsewhere in the workspace whose trailing path
+ * segments match the mount's own, i.e. the copy an agent built by accident.
+ *
+ * This exists because guarding every way a file can be written is hopeless --
+ * a shell redirect bypasses any tool-level check. Looking at the outcome
+ * catches all of them, and it only runs when the mounted folder is already
+ * known to be empty, so the cost lands solely in the failure case. The walk is
+ * bounded in both depth and directories visited so a large workspace cannot
+ * turn a status call into a filesystem crawl.
+ */
+export async function findShadowedCopy(params: {
+  workspaceRoot: string;
+  localSubPath: string;
+  maxDirs?: number;
+  maxDepth?: number;
+}): Promise<{ path: string; files: number } | undefined> {
+  const wanted = params.localSubPath
+    .replaceAll("\\", "/")
+    .split("/")
+    .filter((segment) => segment.length > 0);
+  if (wanted.length === 0) return undefined;
+
+  const mountPath = nodePath.join(params.workspaceRoot, ...wanted);
+  const maxDirs = params.maxDirs ?? 400;
+  const maxDepth = params.maxDepth ?? 8;
+  const queue: Array<{ dir: string; depth: number }> = [{ dir: params.workspaceRoot, depth: 0 }];
+  let visited = 0;
+
+  while (queue.length > 0 && visited < maxDirs) {
+    const { dir, depth } = queue.shift()!;
+    visited += 1;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const child = nodePath.join(dir, entry.name);
+      if (child === mountPath) continue;
+      const segments = child.slice(params.workspaceRoot.length + 1).split(nodePath.sep);
+      const tail = segments.slice(-wanted.length);
+      if (tail.length === wanted.length && tail.every((segment, i) => segment === wanted[i])) {
+        const files = await countFilesBounded(child, 500);
+        if (files > 0) return { path: child, files };
+        continue;
+      }
+      if (depth + 1 <= maxDepth) queue.push({ dir: child, depth: depth + 1 });
+    }
+  }
+  return undefined;
 }
 
 /** Friendly per-mount sync line for lastSync / sync summaries. */
@@ -183,10 +269,14 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
           accounts: remotes.map((r) => ({ remoteId: r.id, provider: r.provider, label: r.label || undefined, connectedAt: r.createdAt })),
           mounts: await Promise.all(mounts.map(async (m) => {
             const localFullPath = mountLocalFullPath(ws, m.localSubPath);
+            const hasFiles = await localFolderHasFiles(localFullPath);
             const note = emptySourceNote({
               direction: m.direction,
               localFullPath,
-              hasFiles: await localFolderHasFiles(localFullPath),
+              hasFiles,
+              shadowCopy: hasFiles
+                ? undefined
+                : await findShadowedCopy({ workspaceRoot: ws.localPath, localSubPath: m.localSubPath }),
             });
             return {
               mountId: m.id,
@@ -525,14 +615,18 @@ export function createWorkspaceCloudSyncTool(context: WorkspaceCallerContext = {
           results: await Promise.all(summaries.map(async (s) => {
             const mount = mounts.find((m) => m.id === s.mountId);
             const localFullPath = mount ? mountLocalFullPath(ws, mount.localSubPath) : undefined;
-            const note =
-              mount && localFullPath && s.status === "done"
-                ? emptySourceNote({
-                    direction: mount.direction,
-                    localFullPath,
-                    hasFiles: await localFolderHasFiles(localFullPath),
-                  })
-                : undefined;
+            let note: string | undefined;
+            if (mount && localFullPath && s.status === "done") {
+              const hasFiles = await localFolderHasFiles(localFullPath);
+              note = emptySourceNote({
+                direction: mount.direction,
+                localFullPath,
+                hasFiles,
+                shadowCopy: hasFiles
+                  ? undefined
+                  : await findShadowedCopy({ workspaceRoot: ws.localPath, localSubPath: mount.localSubPath }),
+              });
+            }
             return {
               mountId: s.mountId,
               status: s.status,

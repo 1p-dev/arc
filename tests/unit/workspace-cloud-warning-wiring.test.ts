@@ -112,6 +112,27 @@ describe("cloud sync warning wiring", () => {
     expect(String(mount.warning)).toContain(join(workspace.localPath, "Google Drive/Backlog"));
   });
 
+  it("workspace_cloud_status points at the misplaced copy when there is one", async () => {
+    // The Zendesk 2307 shape end to end: mount folder empty, an identically
+    // named folder full of files inside a job. The status call must say where
+    // they are, not merely that the folder is empty.
+    const workspace = await workspaceWithMount({
+      name: "shadowed-mount",
+      localSubPath: "Google Drive/Backlog",
+      direction: "push",
+    });
+    const shadow = join(workspace.localPath, "jobs/2026/Aug/pipeline/Google Drive/Backlog");
+    mkdirSync(shadow, { recursive: true });
+    writeFileSync(join(shadow, "clip.mp4"), "x");
+
+    const result = payload<{ mounts: Array<Record<string, unknown>> }>(
+      await createWorkspaceCloudStatusTool(CONTEXT).execute("call", { workspace: workspace.id }),
+    );
+
+    expect(String(result.mounts[0]!.warning)).toContain(shadow);
+    expect(String(result.mounts[0]!.warning)).toContain("1 file");
+  });
+
   it("workspace_cloud_status stays quiet once the folder holds a file", async () => {
     const workspace = await workspaceWithMount({
       name: "filled-push",
