@@ -54,6 +54,9 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "prepared-agent-task",
   "prepared-agent-result",
   "onboarding-kickoff",
+  // The operator pressed "Clean up storage": the turn exists to measure and
+  // reclaim, so a tool-free turn would be an agent that can only apologise.
+  "storage-cleanup-requested",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

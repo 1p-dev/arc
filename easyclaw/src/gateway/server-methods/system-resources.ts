@@ -1,4 +1,7 @@
 import { readBrowserResourceDiagnosticsWithRuntime } from "../../browser/resource-diagnostics-runtime.js";
+import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { deliverSystemSessionInput } from "../../agents/session-input/system-delivery.js";
+import { loadConfig } from "../../config/config.js";
 import {
   DISK_TEST_OVERRIDE_MOUNT_PATH,
   clearDiskTestOverride,
@@ -22,6 +25,7 @@ import {
   RESOLUTION_RAW,
   RESOLUTION_TEN_MINUTES,
 } from "../../infra/resource-store.js";
+import { buildAgentMainSessionKey } from "../../routing/session-key.js";
 import { countActiveAgents } from "../active-session-runs.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -31,6 +35,10 @@ import type { GatewayRequestHandlers } from "./types.js";
 // safe-mode and Development Testing mutations are ADMIN scoped.
 
 const VALID_RESOLUTIONS = new Set([RESOLUTION_RAW, RESOLUTION_MINUTE, RESOLUTION_TEN_MINUTES]);
+
+function formatGb(bytes: number): string {
+  return `${(bytes / 1e9).toFixed(1)} GB`;
+}
 
 function readTimeRange(params: Record<string, unknown>): { fromMs: number; toMs: number } | null {
   const fromMs =
@@ -69,6 +77,69 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
         // records intentionally exclude command text, environment and credentials.
         execReservations: getExecMemoryReservationDiagnostics(),
       },
+      undefined,
+    );
+  },
+  /**
+   * "Clean up storage" on the Resources page. The operator is asking their
+   * agent to do the work, so this starts a turn rather than deleting anything
+   * itself: the gateway never removes a user's files on a button press, and
+   * the allowlist that decides what is reclaimable lives in the
+   * `storage-cleanup` skill where the operator can read it.
+   *
+   * It lands as a typed system entry, not a synthesised user turn. A fake user
+   * turn would be indistinguishable from something the operator typed, which
+   * matters when the resulting turn deletes files.
+   */
+  "system.resources.cleanup.request": async ({ params, respond }) => {
+    const cfg = loadConfig();
+    const agentId =
+      typeof params.agentId === "string" && params.agentId.trim()
+        ? params.agentId.trim()
+        : resolveDefaultAgentId(cfg);
+    const sessionKey =
+      typeof params.sessionKey === "string" && params.sessionKey.trim()
+        ? params.sessionKey.trim()
+        : buildAgentMainSessionKey({ agentId });
+    // Refresh first: the operator is acting on what the page showed them, and
+    // the breakdown is only re-measured every half hour when disks are healthy.
+    await requestResourceDiskRefresh();
+    const snapshot = getResourceMonitorSnapshot();
+    const disk = snapshot?.disk;
+    const mountLines = (disk?.mounts ?? [])
+      .map((mount) => {
+        const usedPct = Math.round(
+          ((mount.totalBytes - mount.freeBytes) / Math.max(1, mount.totalBytes)) * 100,
+        );
+        return `${mount.label}: ${usedPct}% used, ${formatGb(mount.freeBytes)} free of ${formatGb(mount.totalBytes)}`;
+      })
+      .join("; ");
+    const truncated = (disk?.attribution ?? []).filter((entry) => entry.truncated);
+    const truncatedNote = truncated.length
+      ? ` The storage scan could not finish ${truncated.map((entry) => entry.label).join(", ")}, so those are larger than the page shows and part of "System" belongs to them.`
+      : "";
+    const text = [
+      "The operator pressed Clean up storage on the Resources page and is waiting in this chat.",
+      mountLines ? `Disks: ${mountLines}.${truncatedNote}` : `Disk readings are unavailable.${truncatedNote}`,
+      "Load the `storage-cleanup` skill and follow it exactly. Reclaim only what its allowlist names, check every path before removing it, and ask before anything else.",
+    ].join("\n\n");
+    // Second-resolution key: a double-press inside the same second is the
+    // operator's impatience, not a second job. Pressing again a minute later
+    // after a cleanup IS a new request, so the key must not be time-free.
+    const bucket = Math.floor(Date.now() / 1000);
+    const result = await deliverSystemSessionInput({
+      sessionKey,
+      idempotencyKey: `storage-cleanup:${sessionKey}:${bucket}`,
+      input: {
+        kind: "system",
+        type: "storage-cleanup-requested",
+        text,
+        data: { source: "resources-page", agentId },
+      },
+    });
+    respond(
+      true,
+      { delivered: true, agentId, sessionKey, deliveryId: result.deliveryId, status: result.status },
       undefined,
     );
   },

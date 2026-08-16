@@ -83,6 +83,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "prepared-agent-task", // trusted bounded instructions that start a prepared worker turn
   "prepared-agent-result", // completed hidden worker result resumes the originating chat
   "onboarding-kickoff", // start or recover the fixed first-run onboarding chat
+  "storage-cleanup-requested", // the operator asked, from Resources, for a guided storage cleanup
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

@@ -34,6 +34,8 @@ import { useFeatures, useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useSystemResources } from "@/monitors/hooks";
 import { formatBytes } from "@/lib/bytes";
+import { Button } from "@/components/ui/button";
+import { requestStorageCleanup } from "@/gateway/storageCleanupApi";
 import {
   diskCategoryColorIndex,
   diskCategoryName,
@@ -596,6 +598,54 @@ function StorageLegend({ breakdown }: { breakdown: DiskMountBreakdown }) {
   );
 }
 
+/**
+ * Hands the cleanup to the operator's agent rather than doing it here. The
+ * page has no delete control and should not grow one: what is safe to reclaim
+ * is a judgement with the operator's own files on the other side of it, so it
+ * belongs in a chat they can read and interrupt, working to the
+ * `storage-cleanup` skill's allowlist.
+ */
+function StorageCleanupButton() {
+  const gw = useGateway();
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  const start = useCallback(() => {
+    setState("sending");
+    setError(null);
+    requestStorageCleanup(gw)
+      .then(() => setState("sent"))
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "Couldn't start the storage cleanup");
+        setState("error");
+      });
+  }, [gw]);
+
+  if (state === "sent") {
+    // No navigation: the operator may be reading the page, and the turn is
+    // durable either way. Tell them where it went and let them choose.
+    return (
+      <span className="text-[11px] text-muted-foreground">
+        Asked your agent — open the chat to follow along
+      </span>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2">
+      {error ? <span className="text-[11px] text-destructive">{error}</span> : null}
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={start}
+        disabled={state === "sending"}
+        title="Ask your agent to review what is filling this disk and reclaim caches and expired backups. It asks before touching anything else."
+      >
+        {state === "sending" ? "Asking…" : "Clean up storage"}
+      </Button>
+    </div>
+  );
+}
+
 const RESOURCE_SECTION_IDS = new Set([
   "memory",
   "cpu",
@@ -675,13 +725,15 @@ const SYSTEM_ASSIST_DEF = defineAssist({
     notes:
       "The agent can inspect the same live resource and ownership-safe browser diagnostics, explain " +
       "gateway memory and command reservations, and read recent cleanup events. The charts remain a " +
-      "visual page view. This page is read-only; monitoring and browser cleanup run automatically.",
+      "visual page view. Monitoring and browser cleanup run automatically. The one action here is Clean " +
+      "up storage, which asks the operator's agent to do the work rather than deleting anything itself.",
   },
   summary:
     "The Resources page: the machine's live resource monitor. Memory used against the machine's limit, " +
     "CPU, a pressure state (ok / elevated / high / critical), history graphs with pressure and restart " +
     "markers, a storage bar per disk broken into what is filling it (with a System share for everything " +
-    "outside Easy's own folders), managed Chrome runtime and tab state, agent use and the ownership-proved " +
+    "outside Easy's own folders) plus a Clean up storage button that hands the job to the operator's agent, " +
+    "managed Chrome runtime and tab state, agent use and the ownership-proved " +
     "browser process footprint, the processes using the most memory, Easy's own runtime split, and " +
     "protected command memory. The header gauge links straight to each detailed section.",
   context:
@@ -1344,6 +1396,7 @@ export default function SystemResources() {
                       sampled {Math.round((snapshot.atMs - snapshot.disk.atMs) / 60_000)}m ago
                     </span>
                   ) : null}
+                  <StorageCleanupButton />
                   <StatusPill
                     tone={stale ? "unknown" : pressureTone(snapshot.disk.state)}
                     label={stale ? "stale" : snapshot.disk.state}

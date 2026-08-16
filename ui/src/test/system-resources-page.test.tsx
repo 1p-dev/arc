@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -210,6 +210,34 @@ beforeEach(() => {
 });
 
 describe("SystemResources page", () => {
+  it("asks the agent to clean up rather than deleting from the page", async () => {
+    // The page must never grow its own delete control: what is safe to remove
+    // is a judgement with the operator's files on the other side of it, so it
+    // belongs in a chat they can read and interrupt.
+    state.gateway.request.mockImplementation((method: string) =>
+      method === "system.resources.cleanup.request"
+        ? Promise.resolve({
+            ok: true,
+            payload: {
+              delivered: true,
+              agentId: "main",
+              sessionKey: "agent:main:main",
+              deliveryId: "d1",
+              status: "queued",
+            },
+          })
+        : new Promise(() => undefined),
+    );
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clean up storage" }));
+
+    await waitFor(() =>
+      expect(state.gateway.request).toHaveBeenCalledWith("system.resources.cleanup.request", {}),
+    );
+    await waitFor(() => expect(screen.getByText(/Asked your agent/)).toBeInTheDocument());
+  });
+
   it("shows the storage residual as System and marks a truncated category", () => {
     // The residual reads "System" to the operator, so the truncation marker is
     // what stops it being read as a measurement: when a category could not be

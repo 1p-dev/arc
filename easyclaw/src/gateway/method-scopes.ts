@@ -316,6 +316,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.compact",
     "connect",
     "chat.inject",
+    // Starts an operator-requested cleanup turn. WRITE, not ADMIN: it is the
+    // operator asking their own agent to tidy their own disk, and the agent
+    // deletes nothing outside the storage-cleanup allowlist without asking.
+    "system.resources.cleanup.request",
     "web.login.start",
     "web.login.wait",
     "set-sentry",

@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Resources (web UI) -- resource monitor page
 
-`/admin/resources` shows the health of the operator's machine (their Easy instance). It is read-only monitoring: nothing on the page stops a process, closes a browser or changes a setting.
+`/admin/resources` shows the health of the operator's machine (their Easy instance). It is monitoring, not control: nothing on the page stops a process, closes a browser or changes a setting. The single action is **Clean up storage** in the Storage section, and even that deletes nothing by itself -- it asks the operator's agent to do the work.
 
 What is on screen:
 
@@ -41,7 +41,8 @@ Decided at startup: when the previous run probably died of memory (a recent high
 
 - **A live reading anywhere**: the `resource_status` tool returns the same machine snapshot -- memory, CPU, pressure, top processes, disk and low-disk safeguard -- plus managed browser runtime and tab summaries, ownership-proved process notes and totals, live agent browser-use counts, recent automatic browser releases and a one-line recommendation. It can be asked for a fresh disk reading when the numbers matter. Use it when the operator asks "is my machine overloaded?" from any page, or before starting heavy background work.
 - **Reducing browser load**: the page has no stop control. Use the `browser` tool's `sessions` action to inspect warm managed sessions. Only stop an inactive session whose result says `owned: true` and `activeCalls: 0`; the profile's cookies and login state remain durable after its runtime and tabs close. Never kill a Chrome PID from this page or infer ownership from its process name.
-- **Reducing other load**: the usual levers are pausing or closing jobs (the Jobs page) and stopping an ownership-proved runaway background process. Explain what you are stopping and why, and never touch the operator's interactive chats. When the problem is disk rather than memory, the `heal-diskspace` skill is the recovery path: diagnosis first, explicit operator confirmation before anything is deleted.
+- **Reducing other load**: the usual levers are pausing or closing jobs (the Jobs page) and stopping an ownership-proved runaway background process. Explain what you are stopping and why, and never touch the operator's interactive chats.
+- **Freeing disk space**: two different paths. **Clean up storage** on this page is the routine one at any disk level -- it sends you a typed request to load `storage-cleanup`, which reclaims only what its published allowlist names (package-manager caches, browser caches, expired backups, condemned logs) and asks item by item for anything else. Tell the operator to read your plan before you delete. When the low-disk safeguard has already stopped work, that is an emergency instead and `heal-diskspace` is the path. Neither one removes sessions, workspaces, memory, databases or sandbox homes without explicit per-item approval.
 - There is no tool for the history graphs or the event timeline; when the question is about the past ("what happened last night?"), send the operator here and read the page together.
 
 ## Coverage caps (be honest)

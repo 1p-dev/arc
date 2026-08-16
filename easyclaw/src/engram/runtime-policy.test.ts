@@ -102,6 +102,9 @@ describe("Engram runtime policy", () => {
       "acp-progress",
       "tool-call-recovery",
       "onboarding-kickoff",
+      // The operator pressed Clean up storage: a tool-free turn here would be
+      // an agent that can only apologise. Engram still gets no exception.
+      "storage-cleanup-requested",
     ] as const) {
       expect(
         resolveSystemEntryToolDisable({
