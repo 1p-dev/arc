@@ -282,7 +282,7 @@ describe("SystemResources page", () => {
     const storage = screen.getByRole("img", { name: /Main disk:/ });
     expect(storage).toHaveAccessibleName(/System/);
     // Legend carries the discovered category and the truncation marker.
-    expect(screen.getByText("Tool caches")).toBeInTheDocument();
+    expect(screen.getByText("Installed tools")).toBeInTheDocument();
     const truncatedSizes = screen.getAllByText((_, element) =>
       /^[\d.]+\s[KMGT]?B\+$/.test(element?.textContent ?? ""),
     );

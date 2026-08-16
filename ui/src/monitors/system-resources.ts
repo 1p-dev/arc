@@ -353,7 +353,10 @@ const DISK_CATEGORY_NAMES: Record<string, string> = {
   // The gateway derives categories from the state dirs themselves, so these
   // names cover the growers that turn up on a real instance. An unmapped
   // label still renders (title-cased) rather than disappearing.
-  tools: "Tool caches",
+  // NOT "caches": this is the persistent tools directory, mostly installed
+  // SDKs, global packages and binaries on PATH. Calling it a cache invites an
+  // agent to reclaim a working toolchain.
+  tools: "Installed tools",
   "runtime-principals": "Sandbox homes",
   browser: "Browser data",
   skills: "Skills",

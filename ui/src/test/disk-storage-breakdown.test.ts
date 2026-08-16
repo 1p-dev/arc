@@ -35,7 +35,9 @@ describe("diskCategoryName", () => {
   it("names the growers the gateway discovers on a real instance", () => {
     // These were unnamed while the gateway never measured them; they are the
     // bulk of a busy tenant's disk, so an unlabelled slug is not good enough.
-    expect(diskCategoryName("tools")).toBe("Tool caches");
+    // "Tool caches" was wrong and dangerous: the directory is mostly installed
+    // SDKs and global packages, and the name invited an agent to reclaim them.
+    expect(diskCategoryName("tools")).toBe("Installed tools");
     expect(diskCategoryName("runtime-principals")).toBe("Sandbox homes");
     expect(diskCategoryName("browser")).toBe("Browser data");
     expect(diskCategoryName("other")).toBe("Other");
