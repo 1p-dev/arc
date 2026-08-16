@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const providerRuntimeMocks = vi.hoisted(() => ({
-  resolveProviderBinaryThinking: vi.fn(),
-  resolveProviderDefaultThinkingLevel: vi.fn(),
-  resolveProviderXHighThinking: vi.fn(),
+  resolveActiveProviderBinaryThinking: vi.fn(),
+  resolveActiveProviderDefaultThinkingLevel: vi.fn(),
+  resolveActiveProviderXHighThinking: vi.fn(),
 }));
 
 vi.mock("../plugins/provider-thinking.js", () => ({
-  resolveProviderBinaryThinking: providerRuntimeMocks.resolveProviderBinaryThinking,
-  resolveProviderDefaultThinkingLevel: providerRuntimeMocks.resolveProviderDefaultThinkingLevel,
-  resolveProviderXHighThinking: providerRuntimeMocks.resolveProviderXHighThinking,
+  resolveActiveProviderBinaryThinking: providerRuntimeMocks.resolveActiveProviderBinaryThinking,
+  resolveActiveProviderDefaultThinkingLevel: providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel,
+  resolveActiveProviderXHighThinking: providerRuntimeMocks.resolveActiveProviderXHighThinking,
 }));
 import {
   listThinkingLevelLabels,
@@ -20,12 +20,12 @@ import {
 } from "./thinking.js";
 
 beforeEach(() => {
-  providerRuntimeMocks.resolveProviderBinaryThinking.mockReset();
-  providerRuntimeMocks.resolveProviderBinaryThinking.mockReturnValue(undefined);
-  providerRuntimeMocks.resolveProviderDefaultThinkingLevel.mockReset();
-  providerRuntimeMocks.resolveProviderDefaultThinkingLevel.mockReturnValue(undefined);
-  providerRuntimeMocks.resolveProviderXHighThinking.mockReset();
-  providerRuntimeMocks.resolveProviderXHighThinking.mockReturnValue(undefined);
+  providerRuntimeMocks.resolveActiveProviderBinaryThinking.mockReset();
+  providerRuntimeMocks.resolveActiveProviderBinaryThinking.mockReturnValue(undefined);
+  providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockReset();
+  providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockReturnValue(undefined);
+  providerRuntimeMocks.resolveActiveProviderXHighThinking.mockReset();
+  providerRuntimeMocks.resolveActiveProviderXHighThinking.mockReturnValue(undefined);
 });
 
 describe("normalizeThinkLevel", () => {
@@ -65,13 +65,13 @@ describe("normalizeThinkLevel", () => {
 
 describe("listThinkingLevels", () => {
   it("uses provider runtime hooks for xhigh support", () => {
-    providerRuntimeMocks.resolveProviderXHighThinking.mockReturnValue(true);
+    providerRuntimeMocks.resolveActiveProviderXHighThinking.mockReturnValue(true);
 
     expect(listThinkingLevels("demo", "demo-model")).toContain("xhigh");
   });
 
   it("includes xhigh for provider-advertised models", () => {
-    providerRuntimeMocks.resolveProviderXHighThinking.mockImplementation(({ provider, context }) =>
+    providerRuntimeMocks.resolveActiveProviderXHighThinking.mockImplementation(({ provider, context }) =>
       (provider === "openai" && ["gpt-5.2", "gpt-5.4", "gpt-5.4-pro"].includes(context.modelId)) ||
       (provider === "openai-codex" &&
         ["gpt-5.2-codex", "gpt-5.4", "gpt-5.3-codex-spark"].includes(context.modelId)) ||
@@ -103,13 +103,13 @@ describe("listThinkingLevels", () => {
 
 describe("listThinkingLevelLabels", () => {
   it("uses provider runtime hooks for binary thinking providers", () => {
-    providerRuntimeMocks.resolveProviderBinaryThinking.mockReturnValue(true);
+    providerRuntimeMocks.resolveActiveProviderBinaryThinking.mockReturnValue(true);
 
     expect(listThinkingLevelLabels("demo", "demo-model")).toEqual(["off", "on"]);
   });
 
   it("returns on/off for provider-advertised binary thinking", () => {
-    providerRuntimeMocks.resolveProviderBinaryThinking.mockImplementation(({ provider }) =>
+    providerRuntimeMocks.resolveActiveProviderBinaryThinking.mockImplementation(({ provider }) =>
       provider === "zai" ? true : undefined,
     );
 
@@ -128,7 +128,7 @@ describe("listThinkingLevelLabels", () => {
 
 describe("resolveThinkingDefaultForModel", () => {
   it("uses provider runtime hooks for default thinking levels", () => {
-    providerRuntimeMocks.resolveProviderDefaultThinkingLevel.mockReturnValue("adaptive");
+    providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockReturnValue("adaptive");
 
     expect(resolveThinkingDefaultForModel({ provider: "demo", model: "demo-model" })).toBe(
       "adaptive",
@@ -136,7 +136,7 @@ describe("resolveThinkingDefaultForModel", () => {
   });
 
   it("uses provider-advertised adaptive defaults", () => {
-    providerRuntimeMocks.resolveProviderDefaultThinkingLevel.mockImplementation(
+    providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockImplementation(
       ({ provider, context }) =>
         provider === "anthropic" && context.modelId === "claude-opus-4-6" ? "adaptive" : undefined,
     );
@@ -147,7 +147,7 @@ describe("resolveThinkingDefaultForModel", () => {
   });
 
   it("uses provider-advertised adaptive defaults for Bedrock aliases", () => {
-    providerRuntimeMocks.resolveProviderDefaultThinkingLevel.mockImplementation(
+    providerRuntimeMocks.resolveActiveProviderDefaultThinkingLevel.mockImplementation(
       ({ provider, context }) =>
         provider === "amazon-bedrock" && context.modelId === "claude-sonnet-4-6"
           ? "adaptive"

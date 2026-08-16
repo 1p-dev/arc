@@ -32,9 +32,9 @@ export type {
 } from "./thinking.shared.js";
 import { clampEffortLevel, curatedEffortSpec } from "../catalog/curated-models.js";
 import {
-  resolveProviderBinaryThinking,
-  resolveProviderDefaultThinkingLevel,
-  resolveProviderXHighThinking,
+  resolveActiveProviderBinaryThinking,
+  resolveActiveProviderDefaultThinkingLevel,
+  resolveActiveProviderXHighThinking,
 } from "../plugins/provider-thinking.js";
 
 export function isBinaryThinkingProvider(provider?: string | null, model?: string | null): boolean {
@@ -52,7 +52,7 @@ export function isBinaryThinkingProvider(provider?: string | null, model?: strin
     return false;
   }
 
-  const pluginDecision = resolveProviderBinaryThinking({
+  const pluginDecision = resolveActiveProviderBinaryThinking({
     provider: normalizedProvider,
     context: {
       provider: normalizedProvider,
@@ -75,7 +75,7 @@ export function supportsXHighThinking(provider?: string | null, model?: string |
   }
   const providerKey = normalizeProviderId(provider);
   if (providerKey) {
-    const pluginDecision = resolveProviderXHighThinking({
+    const pluginDecision = resolveActiveProviderXHighThinking({
       provider: providerKey,
       context: {
         provider: providerKey,
@@ -154,7 +154,7 @@ export function resolveThinkingDefaultForModel(params: {
   const candidate = params.catalog?.find(
     (entry) => entry.provider === params.provider && entry.id === params.model,
   );
-  const pluginDecision = resolveProviderDefaultThinkingLevel({
+  const pluginDecision = resolveActiveProviderDefaultThinkingLevel({
     provider: normalizedProvider,
     context: {
       provider: normalizedProvider,

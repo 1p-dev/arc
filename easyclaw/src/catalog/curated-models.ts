@@ -2592,6 +2592,15 @@ export function curatedEffortSpec(provider: string, id: string): EffortSpec | un
 }
 
 /**
+ * Whether the catalogue carries this model at all (dated snapshot ids resolve
+ * to their row). Membership only: it says nothing about the model's levels,
+ * pricing or availability, and a caller wanting those should ask for them.
+ */
+export function isCuratedModel(provider: string, id: string): boolean {
+  return !!findCuratedRowFuzzy(provider, id);
+}
+
+/**
  * True when the curated row accepts mid-conversation `role: "system"`
  * messages (dated snapshot ids resolve to their row). Uncurated ids are
  * false: sending the role to a model that rejects it is a hard 400, so the

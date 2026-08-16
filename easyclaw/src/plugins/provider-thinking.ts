@@ -17,6 +17,14 @@ function matchesProviderId(provider: ProviderPlugin, providerId: string): boolea
   return (provider.aliases ?? []).some((alias) => normalizeProviderId(alias) === normalized);
 }
 
+/**
+ * These three resolve against the ACTIVE plugin registry -- whatever is loaded
+ * right now. `provider-runtime.ts` answers the same three questions from a
+ * config/env-driven, cached resolution, and until 2026-08-16 both modules
+ * exported them under identical names. Picking the wrong import changed the
+ * answer with no type error and no test failure, so the "Active" prefix is
+ * load-bearing: it names the difference at the call site.
+ */
 function resolveActiveThinkingProvider(providerId: string): ProviderPlugin | undefined {
   return getActivePluginRegistry()?.providers.find((entry) => {
     return matchesProviderId(entry.provider, providerId);
@@ -28,19 +36,19 @@ type ThinkingHookParams<TContext> = {
   context: TContext;
 };
 
-export function resolveProviderBinaryThinking(
+export function resolveActiveProviderBinaryThinking(
   params: ThinkingHookParams<ProviderThinkingPolicyContext>,
 ) {
   return resolveActiveThinkingProvider(params.provider)?.isBinaryThinking?.(params.context);
 }
 
-export function resolveProviderXHighThinking(
+export function resolveActiveProviderXHighThinking(
   params: ThinkingHookParams<ProviderThinkingPolicyContext>,
 ) {
   return resolveActiveThinkingProvider(params.provider)?.supportsXHighThinking?.(params.context);
 }
 
-export function resolveProviderDefaultThinkingLevel(
+export function resolveActiveProviderDefaultThinkingLevel(
   params: ThinkingHookParams<ProviderDefaultThinkingPolicyContext>,
 ) {
   return resolveActiveThinkingProvider(params.provider)?.resolveDefaultThinkingLevel?.(
