@@ -119,7 +119,16 @@ function snapshot(): ResourceSnapshot {
           bytes: 1_000_000_000,
           truncated: true,
         },
-        { label: "tools", path: "/data/state/tools", bytes: 500_000_000, truncated: false },
+        {
+          label: "tools",
+          path: "/data/state/tools",
+          bytes: 500_000_000,
+          truncated: false,
+          children: [
+            { name: "dotnet", bytes: 300_000_000, truncated: false },
+            { name: "npm-cache", bytes: 200_000_000, truncated: false },
+          ],
+        },
         // Root-owned sandbox homes: present, real, and unreadable by the gateway.
         {
           label: "runtime-principals",
@@ -271,6 +280,17 @@ describe("SystemResources page", () => {
       }),
     );
     await waitFor(() => expect(screen.getByText(/Asked your assistant/)).toBeInTheDocument());
+  });
+
+  it("reveals which items fill a category, on demand", async () => {
+    // "Installed tools: 500 MB" is not actionable; "dotnet: 300 MB" is. The
+    // detail is opt-in so the legend stays scannable.
+    renderPage();
+
+    expect(screen.queryByText("dotnet")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Installed tools/ }));
+    await waitFor(() => expect(screen.getByText("dotnet")).toBeInTheDocument());
+    expect(screen.getByText("npm-cache")).toBeInTheDocument();
   });
 
   it("names the storage residual for what it is, and marks a truncated category", () => {

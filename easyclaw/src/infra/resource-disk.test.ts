@@ -456,6 +456,36 @@ describe("measureDiskAttribution", () => {
     expect(entry?.unreadable).toBe(true);
   });
 
+  it("names which workspace is filling the disk, not just that workspaces are big", async () => {
+    // "workspace: 7.7 GB" tells an operator nothing actionable. Container
+    // categories report their largest contributors so the answer is a name.
+    const stateDir = await makeTempDir("disk-attr-children-");
+    const home = await makeTempDir("disk-attr-children-home-");
+    for (const [name, size] of [
+      ["big-project", 9_000],
+      ["small-project", 1_000],
+    ] as const) {
+      await fs.mkdir(path.join(home, "workspaces", name), { recursive: true });
+      await fs.writeFile(path.join(home, "workspaces", name, "f.bin"), Buffer.alloc(size));
+    }
+
+    const entries = await measureDiskAttribution({ stateDir, openclawHome: home });
+    const workspace = entries.find((entry) => entry.label === "workspace");
+    expect(workspace?.bytes).toBe(10_000);
+    expect(workspace?.children?.map((child) => [child.name, child.bytes])).toEqual([
+      ["big-project", 9_000],
+      ["small-project", 1_000],
+    ]);
+  });
+
+  it("leaves a single-contributor category without a pointless drill-down", async () => {
+    const stateDir = await makeTempDir("disk-attr-onechild-");
+    await fs.mkdir(path.join(stateDir, "media"));
+    await fs.writeFile(path.join(stateDir, "media", "a.bin"), Buffer.alloc(2_000));
+    const entries = await measureDiskAttribution({ stateDir });
+    expect(entries.find((entry) => entry.label === "media")?.children).toBeUndefined();
+  });
+
   it("folds the tail into `other` rather than dropping its bytes", async () => {
     // Dropping past topN would move measured bytes back into the residual --
     // inflating the very number the breakdown exists to explain.

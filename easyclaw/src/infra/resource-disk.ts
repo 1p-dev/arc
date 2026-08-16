@@ -243,6 +243,14 @@ export interface DiskMountSample {
    * the UI must read as "unknown", never as "yes".
    */
   sharesRootFilesystem?: boolean;
+  /**
+   * Blocks the filesystem holds back from unprivileged writers (ext4 reserves
+   * ~5% by default so root can still act on a full disk). Real capacity, but
+   * nobody's files: 12.4 GB on a 242 GB host, and without this it hides inside
+   * the unattributed remainder and reads as unexplained usage. Omitted when
+   * the platform cannot report it.
+   */
+  reservedBytes?: number;
 }
 
 export interface DiskUsageEntry {
@@ -258,6 +266,19 @@ export interface DiskUsageEntry {
    * and the UI must say so rather than showing a misleading 0 B.
    */
   unreadable?: boolean;
+  /**
+   * Largest contributors inside this label, so an operator can see WHICH
+   * workspace or tool is filling the disk rather than only that "workspace" is
+   * big. Present for container categories only; the bar stays one segment per
+   * label and the UI reveals these on demand.
+   */
+  children?: DiskUsageChild[];
+}
+
+export interface DiskUsageChild {
+  name: string;
+  bytes: number;
+  truncated: boolean;
 }
 
 /** The snapshot's additive disk section (carried on `ResourceSnapshot.disk`). */
@@ -276,7 +297,13 @@ export interface DiskSnapshot {
   selfHelpAtMs?: number;
 }
 
-export type StatfsFn = (targetPath: string) => Promise<{ totalBytes: number; freeBytes: number }>;
+export type StatfsFn = (targetPath: string) => Promise<{
+  totalBytes: number;
+  freeBytes: number;
+  /** total - free-to-root, i.e. the filesystem's own reserve. Optional so a
+   *  test seam can stay a two-field stub. */
+  reservedBytes?: number;
+}>;
 
 const defaultStatfs: StatfsFn = async (targetPath) => {
   const stats = await fs.promises.statfs(targetPath);
@@ -286,6 +313,7 @@ const defaultStatfs: StatfsFn = async (targetPath) => {
     // bavail (space available to unprivileged users) is what a write can
     // actually claim; bfree includes the root reserve.
     freeBytes: Number(stats.bavail) * bsize,
+    reservedBytes: Math.max(0, (Number(stats.bfree) - Number(stats.bavail)) * bsize),
   };
 };
 
@@ -378,7 +406,7 @@ export async function sampleDiskMounts(
       if (deviceKey && seenDevices.has(deviceKey)) {
         continue;
       }
-      const { totalBytes, freeBytes } = await statfs(target.path);
+      const { totalBytes, freeBytes, reservedBytes } = await statfs(target.path);
       if (!Number.isFinite(totalBytes) || !Number.isFinite(freeBytes) || totalBytes <= 0) {
         continue;
       }
@@ -394,6 +422,9 @@ export async function sampleDiskMounts(
         fraction: (totalBytes - boundedFree) / totalBytes,
         ...(rootDevice !== null && stat.dev
           ? { sharesRootFilesystem: stat.dev === rootDevice }
+          : {}),
+        ...(typeof reservedBytes === "number" && Number.isFinite(reservedBytes) && reservedBytes > 0
+          ? { reservedBytes: Math.min(reservedBytes, totalBytes) }
           : {}),
       });
     } catch {
@@ -468,6 +499,25 @@ const ATTRIBUTION_ROUND_CHUNK = 64;
  * label truncated exactly like exhausting the entry budget does.
  */
 const ATTRIBUTION_MAX_PENDING = 50_000;
+/**
+ * Categories that are containers of independently interesting things: the
+ * operator wants "which workspace", not "workspaces are big". Each child is
+ * walked as its own unit, which also means the round-robin budget is shared
+ * between them rather than spent on whichever sorted first.
+ */
+const CONTAINER_DIR_NAMES = new Set(["workspaces", "tools", "agents"]);
+/** Children reported per container category. */
+const ATTRIBUTION_CHILD_TOP_N = 6;
+/**
+ * Ceiling on walk units a single container may contribute. The split exists to
+ * name the big contributors, and it costs one walk object plus one queued path
+ * each; a directory with a pathological number of children would otherwise
+ * turn a bounded walk into a large allocation before a single byte is counted.
+ * Past the cap the remainder is walked as one unnamed unit, so the bytes are
+ * still counted -- only the drill-down is trimmed.
+ */
+const ATTRIBUTION_MAX_CHILD_UNITS = 256;
+
 /** Segments the UI draws before the tail folds into `other`. The fold is what
  *  keeps the measured total intact — a dropped entry would land back in the
  *  unattributed remainder, re-inflating the exact number this module exists
@@ -477,6 +527,60 @@ const ATTRIBUTION_TOP_N = 12;
 export interface DiskAttributionTarget {
   label: string;
   paths: string[];
+}
+
+/** One independently-walked unit. A plain category has exactly one; a
+ *  container category has one per child, which is what produces the
+ *  drill-down AND stops one huge child starving its siblings. */
+interface WalkUnit {
+  paths: string[];
+  childName?: string;
+}
+
+/**
+ * Split a container category into per-child units. `workspaces/`, `tools/` and
+ * `agents/` hold separately-interesting things, so their children are named:
+ * an operator asking "what is filling my disk" wants "the agency-agent
+ * workspace", not "workspaces". A per-agent workspace path (`workspace-<id>`)
+ * is itself one child; the singular default workspace is "default".
+ */
+async function resolveWalkUnits(target: DiskAttributionTarget): Promise<WalkUnit[]> {
+  const units: WalkUnit[] = [];
+  let expandedAny = false;
+  for (const targetPath of target.paths) {
+    const base = path.basename(targetPath);
+    if (CONTAINER_DIR_NAMES.has(base)) {
+      let children: fs.Dirent[] = [];
+      try {
+        children = await fs.promises.readdir(targetPath, { withFileTypes: true });
+      } catch {
+        units.push({ paths: [targetPath] });
+        continue;
+      }
+      expandedAny = true;
+      const named = children.filter((child) => !child.isSymbolicLink());
+      for (const child of named.slice(0, ATTRIBUTION_MAX_CHILD_UNITS)) {
+        units.push({ paths: [path.join(targetPath, child.name)], childName: child.name });
+      }
+      const overflow = named.slice(ATTRIBUTION_MAX_CHILD_UNITS);
+      if (overflow.length > 0) {
+        units.push({ paths: overflow.map((child) => path.join(targetPath, child.name)) });
+      }
+      continue;
+    }
+    if (target.label === "workspace") {
+      // `<stateDir>/workspace-<id>` and the singular default workspace.
+      const childName = base.startsWith("workspace-") ? base.slice("workspace-".length) : "default";
+      units.push({ paths: [targetPath], childName });
+      expandedAny = true;
+      continue;
+    }
+    units.push({ paths: [targetPath] });
+  }
+  if (units.length === 0) return [{ paths: [...target.paths] }];
+  // A category we did not expand keeps its original single-unit shape so it
+  // reports no children rather than a meaningless one-entry drill-down.
+  return expandedAny ? units : [{ paths: [...target.paths] }];
 }
 
 /** Children whose directory name is not the label we want to show. Everything
@@ -573,6 +677,8 @@ interface WalkBudget {
 
 interface TargetWalk {
   label: string;
+  /** Set when this walk is one contributor inside a container category. */
+  childName?: string;
   firstPath: string;
   /** Remaining work. Non-empty when a bound landed mid-walk = truncated. */
   stack: string[];
@@ -657,15 +763,37 @@ async function walkTargetsBounded(
   targets: readonly DiskAttributionTarget[],
   budget: WalkBudget,
 ): Promise<TargetWalk[]> {
-  const walks: TargetWalk[] = targets.map((target) => ({
-    label: target.label,
-    firstPath: target.paths[0] ?? "",
-    stack: [...target.paths],
-    bytes: 0,
-    overflowed: false,
-    unreadable: false,
-    bytesTruncated: false,
-  }));
+  // Build per-label groups first, then interleave them. Expanding a container
+  // into one unit per child would otherwise quietly undo the anti-starvation
+  // property: a category with 200 children would take 200 shares of the
+  // round-robin and could spend the whole budget before a category with one
+  // unit is reached even once. Interleaving keeps the guarantee at the level
+  // an operator reads -- no CATEGORY is starved -- while still splitting each
+  // category's own share between its children.
+  const groups: TargetWalk[][] = [];
+  for (const target of targets) {
+    const group: TargetWalk[] = [];
+    for (const unit of await resolveWalkUnits(target)) {
+      group.push({
+        label: target.label,
+        ...(unit.childName ? { childName: unit.childName } : {}),
+        firstPath: unit.paths[0] ?? "",
+        stack: [...unit.paths],
+        bytes: 0,
+        overflowed: false,
+        unreadable: false,
+        bytesTruncated: false,
+      });
+    }
+    if (group.length > 0) groups.push(group);
+  }
+  const walks: TargetWalk[] = [];
+  for (let index = 0; groups.some((group) => index < group.length); index += 1) {
+    for (const group of groups) {
+      const walk = group[index];
+      if (walk) walks.push(walk);
+    }
+  }
   budget.pending = walks.reduce((sum, walk) => sum + walk.stack.length, 0);
   let active = walks.filter((walk) => walk.stack.length > 0);
   while (active.length > 0 && budget.entries > 0 && Date.now() <= budget.deadlineMs) {
@@ -712,10 +840,16 @@ export async function measureDiskAttribution(opts?: {
     maxPending: opts?.maxPending ?? ATTRIBUTION_MAX_PENDING,
   };
   const walks = await walkTargetsBounded(targets, budget);
-  const entries: DiskUsageEntry[] = [];
+  const byLabel = new Map<string, DiskUsageEntry>();
+  const childrenByLabel = new Map<string, DiskUsageChild[]>();
   for (const walk of walks) {
-    if (walk.bytes > 0 || walk.bytesTruncated) {
-      entries.push({
+    const existing = byLabel.get(walk.label);
+    if (existing) {
+      existing.bytes += walk.bytes;
+      existing.truncated = existing.truncated || walk.bytesTruncated;
+      if (walk.unreadable) existing.unreadable = true;
+    } else {
+      byLabel.set(walk.label, {
         label: walk.label,
         path: walk.firstPath,
         bytes: walk.bytes,
@@ -723,6 +857,21 @@ export async function measureDiskAttribution(opts?: {
         ...(walk.unreadable ? { unreadable: true } : {}),
       });
     }
+    if (walk.childName && (walk.bytes > 0 || walk.bytesTruncated)) {
+      const list = childrenByLabel.get(walk.label) ?? [];
+      list.push({ name: walk.childName, bytes: walk.bytes, truncated: walk.bytesTruncated });
+      childrenByLabel.set(walk.label, list);
+    }
+  }
+  const entries: DiskUsageEntry[] = [];
+  for (const entry of byLabel.values()) {
+    if (entry.bytes <= 0 && !entry.truncated) continue;
+    const children = childrenByLabel.get(entry.label);
+    if (children && children.length > 1) {
+      children.sort((a, b) => b.bytes - a.bytes);
+      entry.children = children.slice(0, ATTRIBUTION_CHILD_TOP_N);
+    }
+    entries.push(entry);
   }
   entries.sort((a, b) => b.bytes - a.bytes);
   return foldAttributionTail(entries, opts?.topN ?? ATTRIBUTION_TOP_N);

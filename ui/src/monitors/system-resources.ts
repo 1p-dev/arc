@@ -66,6 +66,15 @@ export interface DiskUsageEntry {
    *  sized. Unlike `truncated`, retrying will not help. Older gateways omit
    *  it. */
   unreadable?: boolean;
+  /** Largest contributors inside this category (which workspace, which tool).
+   *  Absent for categories that are not containers, and on older gateways. */
+  children?: DiskUsageChild[];
+}
+
+export interface DiskUsageChild {
+  name: string;
+  bytes: number;
+  truncated: boolean;
 }
 
 /** Disk section (#138 Phase 5); absent on older gateways = unknown. */
