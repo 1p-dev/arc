@@ -119,3 +119,70 @@ describe("#140 WhatsApp JID <-> E.164 trigger matching", () => {
     expect(matches(whatsappInbound(), { ...baseWa, from: ["*"] })).toBe(true);
   });
 });
+
+// Email's inbound `To` is the mailbox the mail was delivered to -- OURS -- so
+// the hook payload used to report our own address as the conversation for every
+// correspondent. `chatId` now carries the sender, matching what
+// flowdown-compiler-email-channel documents. A filter written against the old
+// payload holds our address, so the matcher accepts that too.
+describe("email conversation binding and chatId compatibility", () => {
+  const baseEmail = { source: "channel", channel: "email", messageType: "text" };
+  const OURS = "support@host.example.com";
+  const SENDER = "alice@example.com";
+
+  /** The shape the email bridge produces once conversationId is the sender. */
+  function emailInbound(sender = SENDER, ours = OURS) {
+    return {
+      event: {
+        from: sender,
+        content: "can you send me a quote?",
+        timestamp: 1780000000000,
+        metadata: {
+          originatingChannel: "email",
+          provider: "email",
+          surface: "email",
+          senderId: sender,
+          conversationId: sender,
+          to: ours,
+          originatingTo: ours,
+          accountId: "sales",
+          messageId: "<msg-1@example.com>",
+        },
+      },
+      context: { channelId: "email", accountId: "sales", conversationId: sender },
+    };
+  }
+
+  it("matches a chatId filter written as the sender, per the documented payload", () => {
+    expect(matches(emailInbound(), { ...baseEmail, chatId: SENDER })).toBe(true);
+  });
+
+  it("still matches a legacy chatId filter holding our own mailbox", () => {
+    // The compatibility path: flows authored against the old payload keep firing.
+    expect(matches(emailInbound(), { ...baseEmail, chatId: OURS })).toBe(true);
+  });
+
+  it("does not match an unrelated address", () => {
+    expect(matches(emailInbound(), { ...baseEmail, chatId: "bob@example.com" })).toBe(false);
+  });
+
+  it("stays scoped to the sender: a different correspondent does not match", () => {
+    expect(matches(emailInbound("bob@example.com"), { ...baseEmail, chatId: SENDER })).toBe(false);
+  });
+
+  it("does not widen chatId on other channels, where `to` is a real conversation", () => {
+    // Telegram carries a `to` too; accepting it would make a filter for one chat
+    // match another. Only email opts into the account-address candidate.
+    const telegram = {
+      event: {
+        from: "555000123",
+        content: "ok",
+        timestamp: 1,
+        metadata: { provider: "telegram", senderId: "555000123", conversationId: "telegram:111", to: "telegram:222" },
+      },
+      context: { channelId: "telegram", accountId: "tg-main", conversationId: "telegram:111" },
+    };
+    expect(matches(telegram, { source: "channel", channel: "telegram", chatId: "111" })).toBe(true);
+    expect(matches(telegram, { source: "channel", channel: "telegram", chatId: "222" })).toBe(false);
+  });
+});

@@ -316,6 +316,10 @@ export function normaliseMessageReceivedEvent(event: unknown, context: unknown):
     metadata.to,
   );
   const senderId = firstString(eventObject.senderId, metadata.senderId, eventObject.from);
+  // The address the message was delivered TO. Distinct from `conversationId` on
+  // email, where it is our own mailbox; the email chatId compatibility path in
+  // chatIdMatches needs it, and it was previously only reachable through `raw`.
+  const to = firstString(eventObject.to, metadata.to, metadata.originatingTo);
   const messageId = firstString(eventObject.messageId, metadata.messageId);
   const accountId = firstString(eventObject.accountId, contextObject.accountId, metadata.accountId);
   const threadId = firstString(eventObject.threadId, metadata.threadId);
@@ -328,6 +332,7 @@ export function normaliseMessageReceivedEvent(event: unknown, context: unknown):
     chatId: conversationId,
     conversationId,
     senderId,
+    to,
     messageId,
     messageType: text ? "text" : "unknown",
     text,
@@ -794,6 +799,17 @@ function chatIdMatches(expected: string, message: Record<string, unknown>): bool
   const candidates = [message.chatId, message.conversationId]
     .map((v) => typeof v === "string" ? v : "")
     .filter(Boolean);
+  // Email compatibility. Its `conversationId` used to be the mailbox the mail
+  // was delivered to (ours) rather than the correspondent, so a filter authored
+  // against the old payload holds our own address and would stop matching once
+  // the payload started reporting the sender. Accept the account address as
+  // well, which keeps both generations of filter working. Email only: on every
+  // other channel `to` is a genuinely different conversation, and accepting it
+  // would quietly widen unrelated filters.
+  if (typeof message.channel === "string" && message.channel.toLowerCase() === "email") {
+    const accountAddress = typeof message.to === "string" ? message.to.trim() : "";
+    if (accountAddress) candidates.push(accountAddress);
+  }
   if (candidates.length === 0) return false;
 
   const channelPrefix = typeof message.channel === "string" && message.channel

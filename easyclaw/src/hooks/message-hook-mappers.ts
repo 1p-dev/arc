@@ -74,7 +74,18 @@ export function deriveInboundMessageHookContext(
           ? ctx.Body
           : "");
   const channelId = (ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider ?? "").toLowerCase();
-  const conversationId = ctx.OriginatingTo ?? ctx.To ?? ctx.From ?? undefined;
+  // Everywhere but email, `OriginatingTo` already IS the other end of the
+  // conversation. Email is the exception: its `To`/`OriginatingTo` is the
+  // mailbox the mail was delivered to -- ours -- so the shared precedence
+  // reports the same address for every correspondent, which is useless to
+  // filter on and is not the payload flowdown-compiler-email-channel
+  // documents (`chatId` / `conversationId` = the sender). The correspondent is
+  // `From`. This is the hook payload only; `originatingTo` below still carries
+  // the raw value, and routing, dedupe and delivery are left alone.
+  const conversationId =
+    channelId === "email"
+      ? (ctx.From ?? ctx.OriginatingTo ?? ctx.To ?? undefined)
+      : (ctx.OriginatingTo ?? ctx.To ?? ctx.From ?? undefined);
   const isGroup = Boolean(ctx.GroupSubject || ctx.GroupChannel);
   return {
     from: ctx.From ?? "",

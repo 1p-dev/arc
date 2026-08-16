@@ -59,6 +59,56 @@ describe("message hook mappers", () => {
     expect(canonical.guildId).toBe("guild-1");
   });
 
+  // Email's `To`/`OriginatingTo` is the mailbox the mail was delivered to --
+  // ours -- so the shared `OriginatingTo ?? To` precedence reported the same
+  // address as the conversation for every correspondent. The documented payload
+  // (flowdown-compiler-email-channel) is the sender.
+  describe("email conversation binding", () => {
+    function makeEmailCtx(overrides: Partial<FinalizedMsgContext> = {}): FinalizedMsgContext {
+      return makeInboundCtx({
+        From: "alice@example.com",
+        To: "support@host.example.com",
+        Provider: "email",
+        Surface: "email",
+        OriginatingChannel: "email",
+        OriginatingTo: "support@host.example.com",
+        SenderId: "alice@example.com",
+        GroupSubject: undefined,
+        GroupChannel: undefined,
+        ...overrides,
+      });
+    }
+
+    it("reports the correspondent, not the mailbox we received on", () => {
+      const canonical = deriveInboundMessageHookContext(makeEmailCtx());
+
+      expect(canonical.conversationId).toBe("alice@example.com");
+      expect(canonical.conversationId).not.toBe("support@host.example.com");
+    });
+
+    it("keeps the raw origin target on the payload so nothing is lost", () => {
+      // Routing, dedupe and delivery still read OriginatingTo; only the hook's
+      // conversation binding changes.
+      const canonical = deriveInboundMessageHookContext(makeEmailCtx());
+
+      expect(canonical.originatingTo).toBe("support@host.example.com");
+      expect(canonical.to).toBe("support@host.example.com");
+    });
+
+    it("scopes the conversation per correspondent rather than per mailbox", () => {
+      const alice = deriveInboundMessageHookContext(makeEmailCtx());
+      const bob = deriveInboundMessageHookContext(makeEmailCtx({ From: "bob@example.com" }));
+
+      expect(alice.conversationId).not.toBe(bob.conversationId);
+    });
+
+    it("leaves every other channel on the shared precedence", () => {
+      // Telegram and friends already put the conversation in OriginatingTo.
+      const canonical = deriveInboundMessageHookContext(makeInboundCtx());
+      expect(canonical.conversationId).toBe("telegram:chat:456");
+    });
+  });
+
   it("supports explicit content/messageId overrides", () => {
     const canonical = deriveInboundMessageHookContext(makeInboundCtx(), {
       content: "override-content",
