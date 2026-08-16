@@ -114,15 +114,10 @@ export function registerSearchAndEventsRpcs(api: OpenClawPluginApi): void {
     try {
       const { q, type, filter, limit, offset, sort, projectId } = (params ?? {}) as SearchQueryParams;
       const requestedLimit = Math.min(Math.max(1, Math.trunc(limit ?? 20)), 200);
-      const indexLimit = projectId ? Math.min(requestedLimit * 3, 200) : limit;
-      // Interactive UI path: shed fast when the shared indexer gate is
-      // saturated rather than parking the user's request behind agent traffic.
-      const result = await querySearchIndex(
-        { q: q || "", type, filter, limit: indexLimit, offset, sort },
-        { admitWithinMs: 4_000 },
-      );
       if (!projectId) {
-        respond(true, result);
+        // Interactive UI path: shed fast when the shared indexer gate is
+        // saturated rather than parking the user's request behind agent traffic.
+        respond(true, await querySearchIndex({ q: q || "", type, filter, limit, offset, sort }, { admitWithinMs: 4_000 }));
         return;
       }
       const membership: ProjectSearchMembership = {
@@ -131,6 +126,27 @@ export function registerSearchAndEventsRpcs(api: OpenClawPluginApi): void {
         jobs: projectMembershipSet(projectId, "job"),
         sessions: sessionIndexProjectMembershipSet(projectId),
       };
+      // The indexer ranks and limits inside this membership, so the page it returns is
+      // already authorised. The over-fetch and the post-filter below stay as the safety
+      // net for an older indexer that fell back to an unscoped GET.
+      const indexLimit = Math.min(requestedLimit * 3, 200);
+      const result = await querySearchIndex(
+        {
+          q: q || "",
+          type,
+          filter,
+          limit: indexLimit,
+          offset,
+          sort,
+          membership: {
+            sessions: [...membership.sessions],
+            workspaces: [...membership.workspaces],
+            jobs: [...membership.jobs],
+            agents: [...membership.agents],
+          },
+        },
+        { admitWithinMs: 4_000 },
+      );
       respond(true, {
         ...result,
         hits: filterSearchHitsForProject(result.hits, membership).slice(0, requestedLimit),

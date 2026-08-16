@@ -77,6 +77,21 @@ export type SearchQueryParams = {
   limit?: number;
   offset?: number;
   sort?: string[];
+  /**
+   * Project membership, pushed into the indexer's WHERE clause so ranking and
+   * limiting happen inside the authorised set. Without it a project-scoped search
+   * can only trim a globally ranked page, which drops every authorised hit that
+   * ranked below the cutoff (issue #258).
+   */
+  membership?: SearchMembership;
+};
+
+/** Id sets defining what one project can see, mirroring `filterSearchHitsForProject`. */
+export type SearchMembership = {
+  sessions?: string[];
+  workspaces?: string[];
+  jobs?: string[];
+  agents?: string[];
 };
 
 export type SearchQueryResult = {
@@ -509,6 +524,22 @@ export async function querySearchIndex(
   if (typeof params.offset === "number") endpoint.searchParams.set("offset", String(params.offset));
   if (params.sort?.length) endpoint.searchParams.set("sort", params.sort.join(","));
 
+  // Membership id sets outgrow a query string -- a 549-session project serialises to
+  // tens of KB, past the request-header budget -- so a scoped search goes over POST
+  // with the same parameters in the body.
+  const membership = params.membership;
+  const postBody = membership === undefined
+    ? undefined
+    : {
+      q: params.q,
+      ...(params.type ? { type: params.type } : {}),
+      ...(params.filter ? { filter: params.filter } : {}),
+      ...(typeof params.limit === "number" ? { limit: params.limit } : {}),
+      ...(typeof params.offset === "number" ? { offset: params.offset } : {}),
+      ...(params.sort?.length ? { sort: params.sort } : {}),
+      membership,
+    };
+
   // FTS queries are CPU-bound SQL (0.4-1.8s each on a 200m-CPU container);
   // more than ~2 in flight contend past any sane deadline. One process-wide
   // gate covers every read path (context_search, files-search, UI RPC).
@@ -518,10 +549,19 @@ export async function querySearchIndex(
   // asks for MORE time than the 10s default actually gets it (and the gate's
   // named timeout error, not a generic transport error, reports the expiry).
   const transportMs = Math.max(READ_REQUEST_TIMEOUT_MS, (opts?.timeoutMs ?? 0) + 1_000);
-  const payload = await gate.run(
-    opts ?? {},
-    (signal) => requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET", transportMs, signal),
-  );
+  const payload = await gate.run(opts ?? {}, async (signal) => {
+    if (postBody) {
+      try {
+        return await requestJson<SearchQueryResult>(endpoint, postBody, config.apiKey, "POST", transportMs, signal);
+      } catch (error) {
+        // An indexer older than the membership contract has no POST /search. Degrading
+        // to the unscoped GET keeps search working through a staggered deploy: callers
+        // still post-filter, so the result is today's behaviour, never a leak.
+        if (!(error instanceof Error) || !error.message.startsWith("search_indexer_http_404")) throw error;
+      }
+    }
+    return await requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET", transportMs, signal);
+  });
   return {
     hits: Array.isArray(payload?.hits) ? payload.hits : [],
     query: payload?.query ?? params.q,

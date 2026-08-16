@@ -189,6 +189,74 @@ function parseSingleFilter(filter: string): ParsedFilter {
   return { sql, params };
 }
 
+/**
+ * The id sets that make up one project's membership, as the gateway knows them.
+ *
+ * Membership lives in the gateway's `easy.db`, changes whenever a chat moves
+ * project, and is deliberately NOT a column on the indexed documents: baking it
+ * into a document would mean reindexing every affected row on each move.
+ */
+export type SearchMembership = {
+  sessions?: string[];
+  workspaces?: string[];
+  jobs?: string[];
+  agents?: string[];
+};
+
+/**
+ * Translate a project's membership into a SQL predicate, so ranking and limiting
+ * happen INSIDE the authorised set.
+ *
+ * Callers used to fetch a globally ranked page and drop the unauthorised rows
+ * afterwards. That silently loses every authorised hit ranked below the fetch
+ * cutoff -- on a real gateway, a project-scoped search for a term its own chats
+ * are named after returned nothing at all (issue #258).
+ *
+ * The per-type mapping mirrors the gateway's own `filterSearchHitsForProject`
+ * exactly, including the two boundary rules: skills are always visible, and a
+ * type with no matching rule is not. An absent or empty id set therefore matches
+ * nothing, which is the same answer an empty `Set.has()` gives.
+ */
+export function buildMembershipFilter(membership: SearchMembership | undefined): ParsedFilter {
+  if (!membership) return { sql: "", params: [] };
+
+  const params: unknown[] = [];
+  const branches: string[] = [];
+
+  // One bound JSON array per id set. SQLite materialises the json_each() subquery
+  // once per statement, so this stays a single ephemeral index probe per row
+  // rather than a re-parse of the array for every candidate.
+  const idsIn = (column: string, ids: string[] | undefined): string | null => {
+    if (!ids?.length) return null;
+    params.push(JSON.stringify(ids));
+    return `${column} IN (SELECT value FROM json_each(?))`;
+  };
+
+  const sessions = idsIn("d.session_key", membership.sessions);
+  if (sessions) {
+    branches.push(`(d.type IN ('session','session_message','compaction_report') AND ${sessions})`);
+  }
+
+  const jobs = idsIn("d.job_id", membership.jobs);
+  if (jobs) branches.push(`(d.type IN ('job','task') AND ${jobs})`);
+
+  const workspaces = idsIn("d.workspace_id", membership.workspaces);
+  if (workspaces) branches.push(`(d.type = 'workspace_file' AND ${workspaces})`);
+
+  // Agent documents identify themselves by either column, so both are checked --
+  // the gateway-side filter reads `agent_id || source_id` for the same reason.
+  const agentsById = idsIn("d.agent_id", membership.agents);
+  const agentsBySource = idsIn("d.source_id", membership.agents);
+  if (agentsById && agentsBySource) {
+    branches.push(`(d.type = 'agent' AND (${agentsById} OR ${agentsBySource}))`);
+  }
+
+  // Skills are global catalogue rows, visible from inside every project.
+  branches.push("d.type = 'skill'");
+
+  return { sql: branches.join(" OR "), params };
+}
+
 /** Parse Meilisearch-style sort strings (e.g. "updated_at_ts:desc") into SQL ORDER BY. */
 function parseSortClauses(sort: string[]): string {
   return sort.map((s) => {
@@ -705,7 +773,7 @@ export function createServer(params: {
       return;
     }
 
-    if (req.method === "GET" && url.pathname === "/search") {
+    if ((req.method === "GET" || req.method === "POST") && url.pathname === "/search") {
       const profile = {
         buildMs: 0,
         sqlMs: 0,
@@ -713,20 +781,42 @@ export function createServer(params: {
         dedupMs: 0,
         jsonMs: 0,
       };
-      const query = url.searchParams.get("q") ?? "";
-      const type = url.searchParams.get("type") ?? undefined;
-      const filterParam = url.searchParams.get("filter") ?? undefined;
-      const limitParam = url.searchParams.get("limit");
-      const offsetParam = url.searchParams.get("offset");
-      const sortParam = url.searchParams.get("sort") ?? undefined;
+      // POST takes the same parameters as GET in a JSON body, and is the only way to
+      // send a project's membership: a real project (549 sessions on the developer's
+      // own gateway) serialises to ~41KB of ids, far past the header budget a GET
+      // query string lives within.
+      const body = (req.method === "POST" ? await readJsonBody(req) : {}) as Record<string, unknown>;
+      const str = (key: string, param: string): string | undefined => {
+        if (req.method === "POST") return typeof body[key] === "string" ? body[key] as string : undefined;
+        return url.searchParams.get(param) ?? undefined;
+      };
+      const num = (key: string, param: string): number | undefined => {
+        const raw = req.method === "POST" ? body[key] : url.searchParams.get(param);
+        if (typeof raw === "number") return Number.isFinite(raw) ? raw : undefined;
+        if (typeof raw === "string" && raw.trim()) return parseInt(raw, 10) || 0;
+        return undefined;
+      };
 
-      const filters: string[] = [];
-      if (type) filters.push(`type = "${type}"`);
-      if (filterParam) filters.push(filterParam);
+      const query = str("q", "q") ?? "";
+      const type = str("type", "type");
+      const filterParam = str("filter", "filter");
+      const sortRaw = req.method === "POST" ? body.sort : url.searchParams.get("sort");
 
-      const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 25, 1), 100) : 25;
-      const offset = offsetParam ? Math.max(parseInt(offsetParam, 10) || 0, 0) : 0;
-      const sort = sortParam ? sortParam.split(",").map((s: string) => s.trim()).filter(Boolean) : undefined;
+      const limitValue = num("limit", "limit");
+      const limit = limitValue === undefined ? 25 : Math.min(Math.max(limitValue || 25, 1), 100);
+      const offsetValue = num("offset", "offset");
+      const offset = offsetValue === undefined ? 0 : Math.max(offsetValue, 0);
+      const sortList = Array.isArray(sortRaw)
+        ? sortRaw.filter((s): s is string => typeof s === "string")
+        : typeof sortRaw === "string" ? sortRaw.split(",") : [];
+      const sort = sortList.length
+        ? sortList.map((s: string) => s.trim()).filter(Boolean)
+        : undefined;
+
+      const membershipRaw = req.method === "POST" ? body.membership : undefined;
+      const membership = membershipRaw && typeof membershipRaw === "object"
+        ? membershipRaw as SearchMembership
+        : undefined;
 
       const start = performance.now();
       const hasQuery = query.trim().length > 0;
@@ -746,7 +836,18 @@ export function createServer(params: {
       };
       const combinedFts = buildMatch(false);
       const tokenCount = query.trim().split(/\s+/).filter(Boolean).length;
-      const parsed = parseMeiliFilter(remainingFilters.length > 0 ? remainingFilters : undefined);
+      const userFilter = parseMeiliFilter(remainingFilters.length > 0 ? remainingFilters : undefined);
+      const membershipFilter = buildMembershipFilter(membership);
+      // ANDed with the caller's own filter, so ranking and limiting both run inside
+      // the authorised set instead of over a global page trimmed afterwards.
+      const parsed: ParsedFilter = membershipFilter.sql
+        ? {
+          sql: userFilter.sql
+            ? `(${userFilter.sql}) AND (${membershipFilter.sql})`
+            : `(${membershipFilter.sql})`,
+          params: [...userFilter.params, ...membershipFilter.params],
+        }
+        : userFilter;
       profile.buildMs = performance.now() - start;
 
       const SELECT_COLS = `d.doc_id, d.type, d.source_id, d.title, substr(d.body, 1, 300) AS body,

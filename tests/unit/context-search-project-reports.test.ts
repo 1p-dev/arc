@@ -94,11 +94,14 @@ describe("Project-scoped context_search compaction reports", () => {
       project.id,
     );
 
+    // The Project's membership travels with the query, so the indexer ranks and limits
+    // inside the authorised set rather than handing back a global page to trim (#258).
     expect(querySearchIndex).toHaveBeenCalledWith(
       {
         q: "transport proof",
         filter: 'type = "compaction_report"',
         limit: 40,
+        membership: expect.objectContaining({ sessions: [sessionKey] }),
       },
       expect.objectContaining({ timeoutMs: expect.any(Number) }),
     );

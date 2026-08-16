@@ -1,0 +1,224 @@
+/**
+ * Regression cover for issue #258: project filtering used to run AFTER ranking and
+ * limiting, so an authorised hit ranked below the fetch cutoff was lost for good.
+ *
+ * The reproduction these tests encode was measured on the developer's own gateway:
+ * a 114-session project whose chats are named after "email" returned ZERO results
+ * for that word, because none of its documents reached the globally ranked page.
+ */
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+import type { SearchIndexerConfig } from "../config.js";
+import { ensureSchema, openDatabase, type Database } from "../db.js";
+import { buildMembershipFilter, createServer } from "../server.js";
+
+const tempDirs = new Set<string>();
+
+afterEach(() => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+  tempDirs.clear();
+});
+
+describe("buildMembershipFilter", () => {
+  it("mirrors the gateway's per-type membership rules", () => {
+    const { sql, params } = buildMembershipFilter({
+      sessions: ["s1"],
+      jobs: ["j1"],
+      workspaces: ["w1"],
+      agents: ["a1"],
+    });
+
+    expect(sql).toContain("d.type IN ('session','session_message','compaction_report')");
+    expect(sql).toContain("d.type IN ('job','task')");
+    expect(sql).toContain("d.type = 'workspace_file'");
+    // Agent rows identify themselves by either column, so both are checked.
+    expect(sql).toContain("d.agent_id IN");
+    expect(sql).toContain("d.source_id IN");
+    // Skills are catalogue rows, visible from inside every project.
+    expect(sql).toContain("d.type = 'skill'");
+    expect(params).toEqual(['["s1"]', '["j1"]', '["w1"]', '["a1"]', '["a1"]']);
+  });
+
+  it("matches only skills when a project owns nothing", () => {
+    const { sql, params } = buildMembershipFilter({});
+    expect(sql).toBe("d.type = 'skill'");
+    expect(params).toEqual([]);
+  });
+
+  it("stays absent when no membership is supplied", () => {
+    expect(buildMembershipFilter(undefined)).toEqual({ sql: "", params: [] });
+  });
+});
+
+describe("project-scoped search ranks inside the authorised set (#258)", () => {
+  it("returns authorised hits that rank below the global fetch cutoff", async () => {
+    const fixture = createFixture();
+    // 140 chats in other projects, each a dense match: they own the whole top page.
+    for (let i = 0; i < 140; i++) {
+      insertMessage(fixture.db, {
+        docId: `out-${i}`,
+        sessionKey: `out-${i}`,
+        title: "quarterly budget",
+        body: "quarterly budget quarterly budget quarterly budget",
+      });
+    }
+    // 25 chats in the project. They match, but rank far below the others.
+    const filler = "unrelated narrative text ".repeat(60);
+    for (let i = 0; i < 25; i++) {
+      insertMessage(fixture.db, {
+        docId: `proj-${i}`,
+        sessionKey: `proj-${i}`,
+        title: "Planning notes",
+        body: `${filler} quarterly budget ${filler}`,
+      });
+    }
+    const projectSessions = Array.from({ length: 25 }, (_, i) => `proj-${i}`);
+
+    try {
+      const base = await fixture.listen();
+
+      // The old shape: fetch a globally ranked page, filter afterwards. Even at three
+      // times the requested limit, not one authorised document survives.
+      const global = await search(base, { q: "quarterly budget", limit: 60 });
+      expect(global.hits).toHaveLength(60);
+      expect(global.hits.filter((h) => projectSessions.includes(String(h.session_key)))).toHaveLength(0);
+
+      // With membership pushed into the query, the same corpus fills the page.
+      const scoped = await search(base, {
+        q: "quarterly budget",
+        limit: 20,
+        membership: { sessions: projectSessions },
+      });
+      expect(scoped.hits).toHaveLength(20);
+      expect(scoped.hits.every((h) => projectSessions.includes(String(h.session_key)))).toBe(true);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it("keeps the caller's own filter, and never widens beyond the membership", async () => {
+    const fixture = createFixture();
+    insertMessage(fixture.db, { docId: "in", sessionKey: "mine", title: "budget", body: "budget review" });
+    insertMessage(fixture.db, { docId: "out", sessionKey: "theirs", title: "budget", body: "budget review" });
+    insertMessage(fixture.db, {
+      docId: "skill",
+      sessionKey: null,
+      type: "skill",
+      title: "budget skill",
+      body: "budget helper",
+    });
+
+    try {
+      const base = await fixture.listen();
+
+      const scoped = await search(base, {
+        q: "budget",
+        membership: { sessions: ["mine"] },
+      });
+      const ids = scoped.hits.map((h) => h.id).sort();
+      // The other project's chat is gone; the global skill row stays visible.
+      expect(ids).toEqual(["session_message:in", "skill:skill"]);
+
+      // A type filter from the caller still narrows on top of membership.
+      const typed = await search(base, {
+        q: "budget",
+        type: "session_message",
+        membership: { sessions: ["mine"] },
+      });
+      expect(typed.hits.map((h) => h.id)).toEqual(["session_message:in"]);
+
+      // An empty membership authorises nothing but the catalogue.
+      const empty = await search(base, { q: "budget", membership: { sessions: [] } });
+      expect(empty.hits.map((h) => h.id)).toEqual(["skill:skill"]);
+    } finally {
+      await fixture.close();
+    }
+  });
+});
+
+type Hit = Record<string, unknown>;
+
+async function search(
+  base: string,
+  body: { q: string; type?: string; limit?: number; membership?: Record<string, string[]> },
+): Promise<{ hits: Hit[] }> {
+  const res = await fetch(`${base}/search`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  expect(res.status).toBe(200);
+  return await res.json() as { hits: Hit[] };
+}
+
+function insertMessage(db: Database, params: {
+  docId: string;
+  sessionKey: string | null;
+  title: string;
+  body: string;
+  type?: string;
+}): void {
+  const type = params.type ?? "session_message";
+  db.prepare(`
+    INSERT INTO search_documents
+      (doc_id, type, source_id, title, body, scope_key, content_hash, session_key,
+       session_title, lineage, seq, message_role, tags, updated_at_ts, indexed_at, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'main', 1, 'user', ?, 1, '2026-08-16', 'indexed')
+  `).run(
+    `${type}:${params.docId}`,
+    type,
+    params.docId,
+    params.title,
+    params.body,
+    `scope:${params.docId}`,
+    `hash:${params.docId}`,
+    params.sessionKey,
+    params.sessionKey ? `Chat ${params.docId}` : null,
+    JSON.stringify([type]),
+  );
+}
+
+function createFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-membership-"));
+  tempDirs.add(root);
+  const stateDir = path.join(root, "state");
+  fs.mkdirSync(path.join(stateDir, "skills"), { recursive: true });
+  const configPath = path.join(root, "openclaw.json");
+  fs.writeFileSync(configPath, "{}");
+  const db = openDatabase(path.join(root, "search.db"));
+  ensureSchema(db);
+  const config: SearchIndexerConfig = {
+    port: 0,
+    apiKey: "",
+    dbPath: path.join(root, "search.db"),
+    gatewayUrl: "http://gateway:18789",
+    gatewayApiKeyFile: path.join(root, "history-read.token"),
+    gatewayRequestTimeoutMs: 1_000,
+    sessionPaceMs: 0,
+    openclawConfigPath: configPath,
+    openclawStateDir: stateDir,
+    pluginDbPath: path.join(root, "missing-plugin.db"),
+    workspaceBasePath: path.join(root, "workspaces"),
+    homeDir: path.join(root, "home"),
+    logLevel: "error",
+    reindexIntervalMs: 0,
+  };
+  const server = createServer({ config, db, gatewayReader: {} as never });
+  return {
+    db,
+    server,
+    listen: async (): Promise<string> => {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address() as { port: number };
+      return `http://127.0.0.1:${address.port}`;
+    },
+    close: async (): Promise<void> => {
+      await new Promise<void>((resolve) => (server as http.Server).close(() => resolve()));
+      db.close();
+    },
+  };
+}

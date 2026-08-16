@@ -63,8 +63,26 @@ describe("project-scoped search.query RPC", () => {
       respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
     });
 
+    // Membership goes to the indexer so ranking and limiting happen inside the
+    // authorised set; without it, in-Project hits ranked below the fetch cutoff are
+    // lost before the filter below ever sees them (issue #258).
     expect(querySearchIndex).toHaveBeenCalledWith(
-      { q: "needle", type: undefined, filter: undefined, limit: 6, offset: 3, sort: "recent" },
+      {
+        q: "needle",
+        type: undefined,
+        filter: undefined,
+        limit: 6,
+        offset: 3,
+        sort: "recent",
+        membership: {
+          // Built-in agents ride along with the linked one; assert the link, not the
+          // platform's default roster, which is free to change.
+          agents: expect.arrayContaining(["agent-1"]),
+          workspaces: ["workspace-1"],
+          jobs: ["job-1"],
+          sessions: ["agent:main:aa:search"],
+        },
+      },
       { admitWithinMs: 4_000 },
     );
     expect(response).toEqual({

@@ -1414,7 +1414,20 @@ async function searchFts5(
     {
       q: keywords,
       filter,
+      // The multiplier feeds the per-chat grouping below, not the project filter --
+      // membership is pushed into the query so the ranking already runs inside the
+      // authorised set.
       limit: Math.min(Math.max(limit * MAX_SESSION_RESULTS_PER_CHAT, limit), 200),
+      ...(projectScope
+        ? {
+          membership: {
+            sessions: [...projectScope.sessions],
+            workspaces: [...projectScope.workspaces],
+            jobs: [...projectScope.jobs],
+            agents: [...projectScope.agents],
+          },
+        }
+        : {}),
     },
     gateOpts,
   );
