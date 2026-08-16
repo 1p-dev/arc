@@ -105,6 +105,10 @@ vi.mock("@/contexts/SessionContext", () => ({
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => ({
+    openWithPrompt: vi.fn(),
+    activeDefinition: { prompts: [] },
+  }),
   useAssistDefinition: vi.fn(),
 }));
 
@@ -123,6 +127,7 @@ vi.mock("@/lib/agent-detail-policy", () => ({
 
 vi.mock("@/components/RowActionsMenu", () => ({
   RowActionsContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
+  RowActionsDropdown: () => null,
 }));
 
 vi.mock("@/components/ProjectScopedEmptyState", () => ({
@@ -199,7 +204,7 @@ describe("Agents project scope", () => {
       navigation.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(allProjects).not.toBeChecked();
-    expect(screen.getByText(/Manage AI agents in Alpha Project/)).toBeInTheDocument();
+    expect(screen.getByText(/Showing agents in Alpha Project/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All 1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Writing 1" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Research/ })).not.toBeInTheDocument();
@@ -273,8 +278,10 @@ describe("Agents project scope", () => {
     const overflowIcon = moreFilters.querySelector("svg");
     expect(screen.getByRole("switch", { name: "All projects" })).toBeVisible();
     // One control height at every width: a 44px button was taller than the
-    // strip around it and stretched the whole row on phones.
-    expect(newAgent).toHaveClass("h-8", "w-8", "sm:w-auto");
+    // strip around it and stretched the whole row on phones. New agent has
+    // moved up to the page header, where there is room for its label at any
+    // width, so only the filter overflow still collapses to an icon.
+    expect(newAgent).toHaveClass("h-8", "text-xs");
     expect(moreFilters).toHaveClass("h-8", "w-8", "shrink-0", "self-center");
     expect(overflowIcon).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Research 1" })).not.toBeInTheDocument();

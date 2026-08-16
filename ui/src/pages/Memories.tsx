@@ -4,6 +4,7 @@ import { AlertTriangle, Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOp
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useSession } from "@/contexts/SessionContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -353,7 +354,7 @@ export default function Memories() {
   >(new Map());
   const [trashOpen, setTrashOpen] = useState(false);
   const [rescanning, setRescanning] = useState(false);
-  const [search, setSearch] = useState("");
+  const { query: search } = useHeaderSearch();
   const [filter, setFilter] = useState<"all" | "internal" | "public">("all");
 
   useEffect(() => {
@@ -503,17 +504,6 @@ export default function Memories() {
           <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
           <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
           <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
-        </div>
-
-        {/* Search */}
-        <div className="relative">
-          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search memories"
-            className="pl-10 h-11 rounded-full"
-          />
         </div>
 
         {/* Filter pills + Trash / New — kept on a single line on mobile by

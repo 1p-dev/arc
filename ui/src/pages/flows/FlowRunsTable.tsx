@@ -6,6 +6,7 @@
 // parent page owns the tab strip and the PageShell.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Search, X } from "lucide-react";
 import { toast } from "sonner";
@@ -113,7 +114,7 @@ export default function FlowRunsTable({ onTotalChange, projectId }: FlowRunsTabl
   const { resetChat } = useSession();
 
   const [filter, setFilter] = useState<StatusFilter>("all");
-  const [query, setQuery] = useState("");
+  const { query } = useHeaderSearch();
   const [cancelTarget, setCancelTarget] = useState<FlowRun | null>(null);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
@@ -186,15 +187,6 @@ export default function FlowRunsTable({ onTotalChange, projectId }: FlowRunsTabl
   return (
     <>
       <div className="py-3 flex items-center gap-2 flex-wrap">
-        <div className="relative">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            className="pl-8 w-64"
-            placeholder="Search flow name, step, run id"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
         <Select value={filter} onValueChange={(v) => setFilter(v as StatusFilter)}>
           <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
           <SelectContent>

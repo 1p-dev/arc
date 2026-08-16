@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
-import { Plus, RefreshCw, Search, Clock, SlidersHorizontal } from "lucide-react";
+import { Plus, RefreshCw, Clock, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
@@ -94,7 +95,7 @@ export default function CronJobs() {
   );
 
   // Filters
-  const [query, setQuery] = useState("");
+  const { query } = useHeaderSearch();
   const [enabledFilter, setEnabledFilter] = useState<"all" | "enabled" | "disabled">("all");
   const [sortBy, setSortBy] = useState<"nextRunAtMs" | "updatedAtMs" | "name">("nextRunAtMs");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -341,21 +342,6 @@ export default function CronJobs() {
     >
       {view === "list" && (
         <div className="mb-4 flex flex-wrap items-center gap-2 sm:gap-3">
-          <div className="relative min-w-0 max-w-xl flex-1 sm:min-w-[280px]">
-            <Search
-              aria-hidden="true"
-              className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-icon"
-            />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search scheduled jobs"
-              placeholder="Search jobs…"
-              className="h-11 w-full rounded-full border border-border bg-card pl-11 pr-4 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-            />
-          </div>
-
           {!loading && (
             <span className="hidden whitespace-nowrap text-xs tabular-nums text-muted-foreground md:inline">
               <span className="font-semibold text-foreground">{enabledCount}</span> enabled

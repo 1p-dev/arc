@@ -6,9 +6,10 @@
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Play, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Play, RefreshCw, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -199,7 +200,7 @@ export default function FlowLibraryTable({
     membership: projectLinks,
     ready: projectLinksReady,
   } = useProjectLinksState("flow");
-  const [query, setQuery] = useState("");
+  const { query } = useHeaderSearch();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [latestBuilds, setLatestBuilds] = useState<Map<string, FlowBuildSummary>>(new Map());
@@ -477,16 +478,6 @@ export default function FlowLibraryTable({
   return (
     <>
       <div className="py-3 flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[280px] max-w-xl">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search flow, workspace, trigger type"
-            className="w-full h-11 rounded-full border border-border bg-card pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-          />
-        </div>
         <div className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
           <span className="text-foreground font-semibold">{activeTriggers}</span> active
           <span className="mx-1.5 text-border">·</span>

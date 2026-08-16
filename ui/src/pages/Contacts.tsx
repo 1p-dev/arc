@@ -6,6 +6,7 @@ import { useGateway } from "@/gateway/hooks";
 import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult, type DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
 import PageHeader from "@/components/PageHeader";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -170,8 +171,7 @@ export default function Contacts() {
   const [lists, setLists] = useState<ContactList[]>([]);
   const [activeListId, setActiveListId] = useState<string>("list_main");
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [filterTags, setFilterTags] = useState<string>("");
-  const [search, setSearch] = useState<string>("");
+  const { query: search } = useHeaderSearch();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [listTab, setListTab] = useState<"contacts" | "projects">("contacts");
@@ -197,11 +197,10 @@ export default function Contacts() {
     }
     setLoading(true);
     try {
-      const tags = filterTags.split(",").map((t) => t.trim()).filter(Boolean);
+      // One query covers names and tags now; the gateway matches both.
       const data = await gwCall<{ contacts: Contact[] }>(gw, "contacts.list", {
         listId: activeListId,
         query: search || undefined,
-        tags: tags.length ? tags : undefined,
         limit: 500,
       });
       setContacts(Array.isArray(data.contacts) ? data.contacts : []);
@@ -212,7 +211,7 @@ export default function Contacts() {
     } finally {
       setLoading(false);
     }
-  }, [gw, activeListId, search, filterTags]);
+  }, [gw, activeListId, search]);
 
   useEffect(() => { refreshLists(); }, [refreshLists]);
   useEffect(() => { refreshContacts(); }, [refreshContacts]);
@@ -369,23 +368,6 @@ export default function Contacts() {
 
         {activeList && listTab === "contacts" ? (
           <>
-        {/* Filters — stack vertically on mobile so the "Filter tags (comma
-            separated)…" placeholder isn't clipped to "Filter tags (comma sep". */}
-        <div className="flex flex-col sm:flex-row gap-2">
-          <Input
-            placeholder="Search by name…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="flex-1 min-w-0"
-          />
-          <Input
-            placeholder="Filter tags (comma separated)…"
-            value={filterTags}
-            onChange={(e) => setFilterTags(e.target.value)}
-            className="flex-1 min-w-0"
-          />
-        </div>
-
         {/* Contacts grid */}
         {loading && <div className="text-sm text-muted-foreground">Loading…</div>}
         {!loading && contacts.length === 0 && (

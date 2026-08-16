@@ -71,6 +71,10 @@ vi.mock("@/monitors/hooks", () => ({
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => ({
+    openWithPrompt: vi.fn(),
+    activeDefinition: { prompts: [] },
+  }),
   useAssistDefinition: vi.fn(),
 }));
 

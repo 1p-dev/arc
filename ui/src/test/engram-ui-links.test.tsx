@@ -273,7 +273,7 @@ describe("Engram UI links", () => {
       </GatewayContext.Provider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Ask your agent for more information" }));
+    fireEvent.click(screen.getByRole("button", { name: "How sleep works" }));
 
     expect(screen.getByLabelText("When inbox has at least")).toHaveValue(15);
     expect(screen.getByLabelText("…or every")).toHaveValue(48);

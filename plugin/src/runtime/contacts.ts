@@ -267,8 +267,15 @@ function contactWhere(filter: ListContactsFilter): { clauses: string[]; args: un
     args.push(filter.kind);
   }
   if (filter.query?.trim()) {
-    clauses.push("LOWER(displayName) LIKE ?");
-    args.push(`%${filter.query.toLowerCase().trim()}%`);
+    // Name OR tag: one search box covers both, so an operator who remembers a
+    // contact by what they are ("supplier") finds them without knowing that
+    // tags are filtered separately. `tags` is a JSON array column, so this is a
+    // substring match over the serialised form -- deliberately loose, the same
+    // way the name match is. An exact, all-of-these-tags filter is still the
+    // `tags` parameter, which is unchanged.
+    const needle = `%${filter.query.toLowerCase().trim()}%`;
+    clauses.push("(LOWER(displayName) LIKE ? OR LOWER(tags) LIKE ?)");
+    args.push(needle, needle);
   }
   return { clauses, args };
 }

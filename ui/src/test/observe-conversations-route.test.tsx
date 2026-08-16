@@ -20,6 +20,10 @@ vi.mock("@/components/sessions/raw-sessions", () => ({
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => ({
+    openWithPrompt: vi.fn(),
+    activeDefinition: { prompts: [] },
+  }),
   useAssistDefinition: vi.fn(),
 }));
 

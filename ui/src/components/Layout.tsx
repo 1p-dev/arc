@@ -122,6 +122,76 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
 };
 
+/**
+ * Pages whose own list the header input filters, rather than running a global
+ * search. ONE table, because the same list is asked three things: is this page
+ * filterable, is the page we just left part of the same list, and what should
+ * the box say. Kept apart, a page added to one and missed in another either
+ * cannot be searched, keeps a stale query after you leave it, or sits under a
+ * box still offering to search the previous page.
+ *
+ * `group` ties the tabs of one list together so moving between them keeps the
+ * query; anything with its own group clears, because a query typed for agents
+ * means nothing on contacts.
+ *
+ * The placeholder names the page in the words the menu uses, so the box says
+ * what it will actually search. Detail routes are deliberately absent: they
+ * show one item, there is nothing on them to filter, and the box is inactive
+ * there anyway.
+ */
+const HEADER_SEARCH_PAGES: ReadonlyArray<{
+  match: (path: string) => boolean;
+  group: string;
+  placeholder: string;
+}> = [
+  {
+    match: (p) => p === "/jobs" || p.startsWith("/jobs/view"),
+    group: "jobs",
+    placeholder: "Search Jobs...",
+  },
+  {
+    match: (p) => [
+      "/manage/flows",
+      "/manage/flows/library",
+      "/manage/flows/runs",
+      "/manage/flows/providers",
+      "/manage/flows/configs",
+    ].includes(p),
+    group: "flows",
+    placeholder: "Search Flows...",
+  },
+  {
+    match: (p) => p === "/automations" || p.startsWith("/automations/"),
+    group: "automations",
+    placeholder: "Search Automations...",
+  },
+  { match: (p) => p === "/agents", group: "agents", placeholder: "Search Agents..." },
+  { match: (p) => p === "/admin/skills", group: "skills", placeholder: "Search Skills..." },
+  { match: (p) => p === "/activity", group: "activity", placeholder: "Search Messages..." },
+  {
+    match: (p) => p.startsWith("/workspaces/"),
+    group: "workspace-files",
+    placeholder: "Search Files... (* and ? wildcards)",
+  },
+  { match: (p) => p === "/workspaces", group: "workspaces", placeholder: "Search Files..." },
+  { match: (p) => p === "/manage/memories", group: "memories", placeholder: "Search Memories..." },
+  { match: (p) => p === "/manage/contacts", group: "contacts", placeholder: "Search Contacts..." },
+  { match: (p) => p === "/cron", group: "cron", placeholder: "Search Scheduled..." },
+];
+
+function headerSearchPage(path: string) {
+  return HEADER_SEARCH_PAGES.find((page) => page.match(path));
+}
+
+function isHeaderFilterablePath(path: string): boolean {
+  return headerSearchPage(path) !== undefined;
+}
+
+/** Tabs of one list share a group, so moving between them keeps the query. */
+function headerSearchGroup(path: string): string {
+  return headerSearchPage(path)?.group ?? path;
+}
+
 function formatResetTime(resetAt: number): string {
   const now = Date.now();
   const diffMs = resetAt - now;
@@ -1942,9 +2012,7 @@ export default function Layout() {
   // well as the bare landing path. Matching only "/jobs" would have dropped
   // header search the moment the views became real routes.
   const isJobList = path === "/jobs" || path.startsWith("/jobs/view");
-  const isFilterablePage =
-    isJobList || path === "/agents" || path === "/admin/skills" || path === "/activity"
-    || path === "/workspaces" || path.startsWith("/workspaces/");
+  const isFilterablePage = isHeaderFilterablePath(path);
 
   const searchScopePlaceholders: Record<string, string> = {
     agents: "Search agents...",
@@ -1955,23 +2023,12 @@ export default function Layout() {
   };
   const searchPlaceholder = isOnSearch
     ? (searchScopePlaceholders[searchScope] ?? "Search everything...")
-    : path.startsWith("/jobs")
-    ? "Search jobs and tasks..."
-    : path.startsWith("/agents")
-    ? "Search agents..."
-    : path === "/activity"
-    ? "Search messages..."
-    : path === "/admin/skills"
-    ? "Search skills..."
-    : path.startsWith("/workspaces/")
-    ? "Search files... (* and ? wildcards)"
-    : path === "/workspaces"
-    ? "Search workspaces..."
-    : path === "/admin/usage"
-    ? "Search usage..."
-    : path === "/"
-    ? "Search chats..."
-    : "Search...";
+    : headerSearchPage(path)?.placeholder
+      ?? (path === "/admin/usage"
+        ? "Search usage..."
+        : path === "/"
+          ? "Search chats..."
+          : "Search...");
 
   // Shared header search context -- pages read this for live filtering
   const headerSearch = useHeaderSearch();
@@ -1998,15 +2055,12 @@ export default function Layout() {
   useEffect(() => {
     const prevPath = prevPathRef.current;
     prevPathRef.current = path;
-    const wasJobList = prevPath === "/jobs" || prevPath.startsWith("/jobs/view");
-    const wasFilterable =
-      wasJobList || prevPath === "/agents" || prevPath === "/admin/skills" || prevPath === "/activity"
-      || prevPath === "/workspaces" || prevPath.startsWith("/workspaces/");
-    // Switching between job views is not leaving the list, so the query stays.
-    if (wasFilterable && prevPath !== path && !(wasJobList && isJobList)) {
+    const wasFilterable = isHeaderFilterablePath(prevPath);
+    // Switching tabs within one list is not leaving it, so the query stays.
+    if (wasFilterable && headerSearchGroup(prevPath) !== headerSearchGroup(path)) {
       headerSearch.setQuery("");
     }
-  }, [path, headerSearch, isJobList]);
+  }, [path, headerSearch]);
 
   // Auto-focus the header input when navigating to /search or a filterable page
   useEffect(() => {

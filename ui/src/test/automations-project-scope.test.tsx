@@ -27,6 +27,10 @@ vi.mock("@/monitors/hooks", () => ({
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => ({
+    openWithPrompt: vi.fn(),
+    activeDefinition: { prompts: [] },
+  }),
   useAssistDefinition: vi.fn(),
 }));
 
@@ -201,7 +205,7 @@ describe("Automations project scope", () => {
     expect(
       submenu.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(screen.getByText("Live and recent work across jobs, flows, and scheduled tasks.")).toBeInTheDocument();
+    expect(screen.getByText(/Everything running by itself right now/)).toBeInTheDocument();
     const allProjects = screen.getByRole("switch", { name: "All projects" });
     expect(submenu).toContainElement(allProjects);
     expect(allProjects).toBeChecked();

@@ -13,6 +13,11 @@ vi.mock("@/contexts/HeaderSearchContext", () => ({
   useHeaderSearch: () => ({ query: "" }),
 }));
 
+// The page header carries the assist button, which needs the panel provider.
+vi.mock("@/site-assist/AssistPrompt", () => ({
+  AssistExplainButton: () => null,
+}));
+
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     enabled: true,
@@ -105,7 +110,7 @@ describe("Jobs project scope", () => {
     });
     expect(screen.getByTestId("location-search")).not.toHaveTextContent("view=");
     expect(screen.getByRole("heading", { name: "Jobs" })).toBeInTheDocument();
-    expect(screen.getByText("Search and manage jobs.")).toBeInTheDocument();
+    expect(screen.getByText(/Background work that runs itself/)).toBeInTheDocument();
     const allProjects = screen.getByRole("switch", { name: "All projects" });
     const submenu = screen.getByTestId("jobs-submenu");
     const heading = screen.getByRole("heading", { name: "Jobs" });
