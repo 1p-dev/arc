@@ -18,6 +18,7 @@ import {
   resolveModelRefFromString,
 } from "../model-selection.js";
 import { readProviders } from "../providers/store.js";
+import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import { emitRouteEvent } from "./events.js";
 import { migrateLegacyRoutingIntoStore } from "./migrate.js";
 import {
@@ -678,9 +679,18 @@ function isConnectedConfigProvider(providerId: string, entry: unknown): boolean 
  * Catalogue membership deliberately does NOT count: the curated catalogue is
  * broader than any one instance's connections, which is the whole reason a
  * chain can otherwise name a provider that has no credentials.
+ *
+ * The environment-gated test harness is the one provider whose connection is
+ * the gate itself: it serves from loopback and the runtime hands it an inert
+ * credential, so it has no config row, no store row and no auth profile to
+ * find. `model-auth` already grants it exactly this exemption at dispatch;
+ * without the matching one here a harness model is silently dropped from every
+ * resolved chain as "provider not connected", which makes the harness unusable
+ * for the fallback-chain behaviour it exists to test.
  */
 function connectedProviderIds(cfg: OpenClawConfig): string[] {
   return [
+    ...(isTestHarnessProviderEnabled() ? [TEST_HARNESS_PROVIDER_ID] : []),
     ...Object.entries(cfg.models?.providers ?? {})
       .filter(([id, entry]) => isConnectedConfigProvider(id, entry))
       .map(([id]) => id),
