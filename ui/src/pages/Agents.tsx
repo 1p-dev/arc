@@ -587,11 +587,22 @@ export default function Agents() {
           icon={Users}
           title="Agents"
           description={pageDescription}
-          actions={(
+          titleAction={(
             <AssistExplainButton
               prompt="Explain what agents are in Easy: what training one for a particular job means, how its own process, experience and knowledge build up over time, and when I should make a new one."
               title="Ask Easy Support about agents"
             />
+          )}
+          actions={(
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 gap-1.5 px-3 text-xs"
+              onClick={() => void startNewAgent()}
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
+              New agent
+            </Button>
           )}
         />
       )}
@@ -604,22 +615,12 @@ export default function Agents() {
             data-assist-surface={`Agents › ${effectiveActiveTab}`}
             persistentActions={(
               <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-8 w-8 gap-1.5 px-0 text-xs sm:w-auto sm:px-3"
-                  onClick={() => void startNewAgent()}
-                  aria-label="New agent"
-                >
-                  <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
-                  <span className="hidden sm:inline">New agent</span>
-                </Button>
                 {projectsEnabled ? (
                   <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
                 ) : null}
                 {/* All agents edits the instructions EVERY agent loads, so it
-                    sits in the overflow rather than beside New agent: rare, and
-                    far-reaching enough that it should not be a stray click. */}
+                    sits in the overflow rather than beside the filters: rare,
+                    and far-reaching enough that it should not be a stray click. */}
                 <RowActionsDropdown
                   ariaLabel="More agent actions"
                   align="end"

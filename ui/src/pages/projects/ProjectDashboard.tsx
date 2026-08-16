@@ -1197,7 +1197,7 @@ function ProjectHeaderEditor({
 
   return (
     <header className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4">
-      <div className="row-span-3">
+      <div className="row-span-2">
         <ProjectAvatarPicker
           project={project}
           editable={editable}
@@ -1206,17 +1206,7 @@ function ProjectHeaderEditor({
           onSearch={searchAvatars}
         />
       </div>
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Manage Project
-        </p>
-        <AssistExplainButton
-          prompt="Explain what a project is in Easy: what it groups together, what changes when I switch to it, and when I should make a new one."
-          title="Ask Easy Support about projects"
-        />
-      </div>
-
-      <div className="mt-2 min-w-0">
+      <div className="min-w-0">
         {editingName && editable && project.id !== DEFAULT_PROJECT_ID ? (
           <div className="max-w-2xl">
             <div className="flex items-center gap-1.5">
@@ -1232,7 +1222,7 @@ function ProjectHeaderEditor({
                 aria-describedby={
                   duplicateName ? "project-header-name-error" : undefined
                 }
-                className="h-9 min-w-0 flex-1 text-xl font-semibold"
+                className="h-10 min-w-0 flex-1 text-2xl font-semibold"
                 autoFocus
               />
               <Button
@@ -1274,10 +1264,10 @@ function ProjectHeaderEditor({
             ) : null}
           </div>
         ) : (
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
             <h1
               className={cn(
-                "truncate text-xl font-semibold",
+                "truncate text-2xl font-semibold leading-tight",
                 editable && project.id !== DEFAULT_PROJECT_ID && "cursor-text",
               )}
               onDoubleClick={
@@ -1300,6 +1290,10 @@ function ProjectHeaderEditor({
                 <Pencil className="h-3.5 w-3.5" />
               </Button>
             ) : null}
+            <AssistExplainButton
+              prompt={`Explain what a project is in Easy, using "${project.name}" as the example: what it groups together, what changes while it is selected, and when I should make another one.`}
+              title={`Ask Easy Support about ${project.name}`}
+            />
           </div>
         )}
       </div>

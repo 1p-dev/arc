@@ -4,6 +4,7 @@ import { Bot, ExternalLink, FolderKanban, Loader2, MessageSquareText, RefreshCw,
 import EmptyState from "@/components/EmptyState";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { Badge } from "@/components/ui/badge";
@@ -330,9 +331,11 @@ export default function ActiveAgents() {
     : effectiveAllProjects
       ? "Live conversations across all projects."
     : `Live conversations in ${selectedProjectName ?? selectedProject?.name ?? "the selected project"}.`;
+  const activeAgentsLead =
+    "Conversations your agents are working on right now. This is live work, not chat history.";
   const pageDescription = loading
-    ? `${scopeDescription} Checking active runs…`
-    : `${scopeDescription} ${filtered.length} active ${filtered.length === 1 ? "conversation" : "conversations"}.`;
+    ? `${activeAgentsLead} ${scopeDescription} Checking active runs…`
+    : `${activeAgentsLead} ${scopeDescription} ${filtered.length} active ${filtered.length === 1 ? "conversation" : "conversations"}.`;
 
   return (
     <PageShell
@@ -344,6 +347,12 @@ export default function ActiveAgents() {
           icon={Bot}
           title="Active Agents"
           description={pageDescription}
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain the Active Agents page: what counts as an active conversation, how it differs from the recent chats in the sidebar, and what stopping one does."
+              title="Ask Easy Support about active agents"
+            />
+          )}
           actions={
             <>
               {projectsEnabled ? (

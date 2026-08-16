@@ -5,11 +5,10 @@ import {
   Cloud,
   Database,
   FolderOpen,
-  Info,
+  HardDrive,
   Loader2,
   Pin,
   Plus,
-  Search as SearchIcon,
   Star,
   Unplug,
 } from "lucide-react";
@@ -37,6 +36,7 @@ import {
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { ResponsiveTab, ResponsiveTabHeader, TabHeaderOverflow } from "@/components/ui/responsive-tab-header";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
 import { useTabRoute } from "@/lib/tab-routes";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
@@ -411,8 +411,7 @@ export default function WorkspaceSelector() {
   const [disconnectingRemoteId, setDisconnectingRemoteId] = useState<string | null>(null);
   // search when the local input is empty so URL `?q=` deep links still
   // work without having to bypass the header context.
-  const [localSearch, setLocalSearch] = useState("");
-  const search = localSearch.trim() || headerQuery;
+  const search = headerQuery;
 
   // ── Data loading ──
 
@@ -823,43 +822,24 @@ export default function WorkspaceSelector() {
         {/* What this page is. The wrap + basis pair mirrors PageHeader: the
             explain button drops to its own row rather than squeezing the
             sentence into a narrow column when the assist panel is open. */}
-        <section
-          aria-label="About workspaces"
-          className="flex flex-wrap items-start gap-3 rounded-xl border border-brand-icon/25 bg-brand-icon/5 px-4 py-3.5"
-        >
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
-          <p className="min-w-0 flex-1 basis-72 text-sm leading-relaxed text-foreground/80">
-            Workspaces are the file systems your agents use to put their work in, along with your
-            files and anything else you keep there. You can make as many as you want. Agents have
-            their own, which you can use too, and there's a shared one.
-          </p>
-          <AssistExplainButton
-            prompt="Explain what workspaces are in Easy: what they are for, how an agent's own workspace differs from the shared one, and when I should make a new one."
-            title="Ask Easy Support about workspaces"
-          />
-        </section>
+        <PageHeader
+          icon={HardDrive}
+          title="Workspaces"
+          description="Workspaces are the file systems your agents use to put their work in, along with your files and anything else you keep there. You can make as many as you want. Agents have their own, which you can use too, and there's a shared one."
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain what workspaces are in Easy: what they are for, how an agent's own workspace differs from the shared one, and when I should make a new one."
+              title="Ask Easy Support about workspaces"
+            />
+          )}
+        />
 
         <div className="rounded-lg border border-border bg-card p-4">
           <AnimatedHeight>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(18rem,1.5fr)_minmax(7rem,0.45fr)_minmax(14rem,1fr)_minmax(16rem,1.1fr)] xl:items-stretch">
-              <div className="min-w-0 sm:col-span-2 xl:col-span-1 xl:flex xl:flex-col xl:justify-center">
-                <label htmlFor="workspace-search" className="text-xs font-semibold text-foreground">
-                  Search workspaces
-                </label>
-                <div className="relative mt-1.5">
-                  <SearchIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-icon" />
-                  <input
-                    id="workspace-search"
-                    type="search"
-                    value={localSearch}
-                    onChange={(e) => setLocalSearch(e.target.value)}
-                    placeholder="Search by name or description"
-                    className="h-10 w-full rounded-lg border border-border bg-background pl-10 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-                  />
-                </div>
-              </div>
-
-              <div className="min-w-0 xl:flex xl:flex-col xl:justify-center xl:border-l xl:border-border xl:pl-4">
+            {/* Search lives in the title bar; a second box here only asked the
+                operator which one to use. */}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(7rem,0.45fr)_minmax(14rem,1fr)_minmax(16rem,1.1fr)] xl:items-stretch">
+              <div className="min-w-0 xl:flex xl:flex-col xl:justify-center">
                 <div className="text-xs font-semibold text-muted-foreground">Workspaces</div>
                 <div className="mt-0.5 text-2xl font-semibold tabular-nums text-foreground">
                   {projectScopedWorkspaces.length}

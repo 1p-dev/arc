@@ -256,12 +256,23 @@ export default function Contacts() {
           icon={Contact2}
           title="Contacts"
           description="People your agents can reach over channels. Organise them into lists and link them to identities."
-          actions={
+          titleAction={
             <AssistExplainButton
               prompt="Explain what Contacts are in Easy: what a contact and a contact list are for, how agents reach people over channels, and how identities link to them."
               title="Ask Easy Support about contacts"
             />
           }
+          actions={activeList ? (
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 gap-1.5 px-3 text-xs"
+              onClick={() => setShowNewContact(true)}
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
+              Add contact
+            </Button>
+          ) : undefined}
         />
 
         {error && (() => {
@@ -288,8 +299,9 @@ export default function Contacts() {
           );
         })()}
 
-        {/* Lists row: list tabs + New list + Add contact all share the same
-            rounded-full pill geometry so the row reads as one toolbar. */}
+        {/* Lists row: the list tabs and New list share the same rounded-full
+            pill geometry so the row reads as one toolbar. Add contact sits in
+            the header actions instead, matching Agents' New agent. */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {projectsEnabled && !projectLinksReady ? (
             <span className="px-3 py-1.5 text-sm text-muted-foreground whitespace-nowrap">
@@ -308,15 +320,6 @@ export default function Contacts() {
               {l.name}
             </button>
           ))}
-          {activeList && (
-            <button
-              onClick={() => setShowNewContact(true)}
-              className="px-3 py-1.5 rounded-full text-sm border border-primary bg-primary text-primary-foreground hover:bg-primary/90 whitespace-nowrap"
-            >
-              <Plus className="inline w-4 h-4 mr-1" />
-              Add contact
-            </button>
-          )}
           <button
             onClick={() => setShowNewList(true)}
             className="px-3 py-1.5 rounded-full text-sm border border-dashed text-muted-foreground hover:bg-muted whitespace-nowrap"

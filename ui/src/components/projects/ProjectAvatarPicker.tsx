@@ -99,11 +99,13 @@ export function ProjectAvatarPicker({
     }
   };
 
+  // Matches PageHeader's icon chip, so the project header keeps the same
+  // rhythm as every other page while still showing the project's own avatar.
   const avatarClass =
-    "relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border bg-muted/40 text-brand-icon shadow-sm";
+    "relative flex h-[50px] w-[50px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/40 text-brand-icon shadow-sm";
   const projectAvatarSize = avatar.kind === "image" || avatar.kind === "initials"
-    ? "xl"
-    : "lg";
+    ? "chip"
+    : "chip";
 
   if (!editable) {
     return (
@@ -197,12 +199,12 @@ export function ProjectAvatarPicker({
             disabled={saving}
           >
             {saving ? (
-              <Loader2 className="h-7 w-7 animate-spin" />
+              <Loader2 className="h-5 w-5 animate-spin" />
             ) : (
               <ProjectAvatar project={project} size={projectAvatarSize} />
             )}
-            <span className="absolute bottom-1 right-1 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm">
-              <Pencil className="h-3.5 w-3.5" />
+            <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm">
+              <Pencil className="h-2.5 w-2.5" />
             </span>
           </button>
         </PopoverTrigger>

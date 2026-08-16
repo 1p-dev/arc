@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useAgentList } from "@/monitors/hooks";
@@ -277,9 +278,12 @@ export default function CronJobs() {
       ? "across all projects"
       : `in ${selectedProjectName}`
     : "on this instance";
+  const scheduledLead =
+    "Work that runs itself on a timetable you set, like a daily summary or a weekly tidy-up, "
+    + "so it happens without you asking.";
   const pageDescription = loading
-    ? `Checking scheduled jobs ${scopeCopy}…`
-    : `${scopedTotal} scheduled ${scopedTotal === 1 ? "job" : "jobs"} ${scopeCopy}; ${enabledCount} enabled.`;
+    ? `${scheduledLead} Checking scheduled jobs ${scopeCopy}…`
+    : `${scheduledLead} ${scopedTotal} scheduled ${scopedTotal === 1 ? "job" : "jobs"} ${scopeCopy}; ${enabledCount} enabled.`;
   const hasScopedJobs = scopedTotal > 0;
   const emptyTitle = query
     ? "No jobs match your search"
@@ -308,6 +312,12 @@ export default function CronJobs() {
           icon={Clock}
           title="Scheduled Jobs"
           description={pageDescription}
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain what scheduled jobs are in Easy: how a schedule is set, what happens when one fires, and how I check whether last night's run worked."
+              title="Ask Easy Support about scheduled jobs"
+            />
+          )}
           actions={
             <>
               {projectsEnabled ? (

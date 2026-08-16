@@ -12,6 +12,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { FlaskConical, Workflow } from "lucide-react";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
@@ -33,6 +34,10 @@ const TAB_LABELS: Record<Tab, string> = {
   configs: "Configs",
 };
 const TAB_ORDER: Tab[] = ["library", "runs", "providers", "configs"];
+
+const FLOWS_LEAD =
+  "A flow is a process written down in plain language, which your agents then run the same way "
+  + "every time, with each run recorded so you can see what happened.";
 
 const FLOWS_ASSIST_DEF = defineAssist({
   id: "manage-flows",
@@ -120,13 +125,19 @@ export default function FlowRuns() {
         <PageHeader
           icon={Workflow}
           title="Flows"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain what flows are in Easy: what a flow describes, how it differs from a job, and when I should build one."
+              title="Ask Easy Support about flows"
+            />
+          )}
           description={tab === "providers"
             ? "Manage flow providers shared across all projects."
             : tab === "configs"
               ? "Manage flow configuration shared across all projects."
               : allProjects
-                ? "Browse and monitor flows across all projects."
-                : `Browse and monitor flows in ${selectedProject?.name ?? "the selected project"}.`}
+                ? `${FLOWS_LEAD} Showing flows across all projects.`
+                : `${FLOWS_LEAD} Showing flows in ${selectedProject?.name ?? "the selected project"}.`}
         />
       }
       stickyHeader={

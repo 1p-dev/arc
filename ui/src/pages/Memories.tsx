@@ -481,18 +481,18 @@ export default function Memories() {
               surfaced to bots, customers, and the world.
             </>
           }
+          titleAction={
+            <AssistExplainButton
+              prompt="Explain what Memory Spaces are in Easy: what they store, how internal and public memories differ, and when I should make a new one."
+              title="Ask Easy Support about memories"
+            />
+          }
           actions={
-            <>
-              <AssistExplainButton
-                prompt="Explain what Memory Spaces are in Easy: what they store, how internal and public memories differ, and when I should make a new one."
-                title="Ask Easy Support about memories"
-              />
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
-                <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
-                <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
-              </div>
-            </>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
+              <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
+              <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
+            </div>
           }
         />
 

@@ -4,6 +4,7 @@ import { VIEW_BY_SLUG, jobsViewRoute, type JobListView } from "@/lib/job-routes"
 import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useJobList, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
@@ -344,7 +345,13 @@ export default function JobSelector() {
     <PageHeader
       icon={Briefcase}
       title="Jobs"
-      description="Search and manage jobs."
+      description="Background work that runs itself: you hand over a piece of work, a team of agents plans it, does it and reports back, and you can leave it to get on with it."
+      titleAction={(
+        <AssistExplainButton
+          prompt="Explain what jobs are in Easy: what runs a job, how the team of agents behind one works, and when I should start one instead of just asking in chat."
+          title="Ask Easy Support about jobs"
+        />
+      )}
     />
   );
   const stickyHeader = (

@@ -16,6 +16,8 @@ const SIZE_CLASSES = {
   sm: "h-4 w-4 rounded-[3px] text-[7px]",
   md: "h-5 w-5 rounded text-[9px]",
   header: "h-10 w-10 rounded-xl text-sm",
+  /** Fills PageHeader's icon chip on the project header. */
+  chip: "h-[50px] w-[50px] rounded-lg text-lg",
   lg: "h-10 w-10 rounded-lg text-sm",
   xl: "h-20 w-20 rounded-2xl text-2xl",
 } as const;

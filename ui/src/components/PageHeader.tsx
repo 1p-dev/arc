@@ -16,8 +16,12 @@ import type { ReactNode } from "react";
  *   │ (chip) │
  *   └────────┘
  *
- *   icon chip:  w-10 h-10 rounded-lg bg-sidebar-accent
- *   icon glyph: w-5 h-5 text-brand-icon strokeWidth=2
+ *   icon chip:  w-[50px] h-[50px] rounded-lg bg-sidebar-accent
+ *   icon glyph: w-[25px] h-[25px] text-brand-icon strokeWidth=2
+ *
+ * The chip sits off the Tailwind spacing scale on purpose: 40px read small
+ * beside the 2xl title, and 48px was the nearest step below the size that
+ * actually balanced it. Change it HERE and every page follows.
  *   gap:        gap-3 between chip and text column
  *   slot:       `actions` renders right-aligned controls (refresh button, etc.)
  */
@@ -27,11 +31,24 @@ export interface PageHeaderProps {
   description?: ReactNode;
   /** Right-aligned action area (buttons, badges). */
   actions?: ReactNode;
+  /**
+   * Sits directly beside the title. For something that belongs TO the title --
+   * the explain button, a status chip -- rather than a page control, which
+   * belongs in `actions` where the eye already looks for controls.
+   */
+  titleAction?: ReactNode;
   /** Extra className applied to the outer flex container. */
   className?: string;
 }
 
-export function PageHeader({ icon: Icon, title, description, actions, className }: PageHeaderProps) {
+export function PageHeader({
+  icon: Icon,
+  title,
+  description,
+  actions,
+  titleAction,
+  className,
+}: PageHeaderProps) {
   return (
     /* flex-wrap + a basis on the title column: when the actions no longer fit
        beside it they WRAP to their own row, instead of `shrink-0` squeezing the
@@ -40,11 +57,21 @@ export function PageHeader({ icon: Icon, title, description, actions, className 
        on a wide screen. */
     <div className={`flex flex-col md:flex-row md:flex-wrap md:items-start gap-3 ${className ?? ""}`}>
       <div className="flex items-start gap-3 min-w-0 flex-1 md:basis-96">
-        <div className="w-10 h-10 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
-          <Icon className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+        <div className="w-[50px] h-[50px] rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
+          <Icon className="w-[25px] h-[25px] text-brand-icon" strokeWidth={2} />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold leading-tight break-words">{title}</h1>
+          {titleAction ? (
+            /* Wraps rather than shrinking the heading: a long title on a narrow
+               page pushes the adornment to the next line instead of chopping
+               the words it belongs to. */
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h1 className="text-2xl font-semibold leading-tight break-words min-w-0">{title}</h1>
+              {titleAction}
+            </div>
+          ) : (
+            <h1 className="text-2xl font-semibold leading-tight break-words">{title}</h1>
+          )}
           {description ? (
             <p className="text-sm text-muted-foreground mt-1 max-w-2xl">{description}</p>
           ) : null}
