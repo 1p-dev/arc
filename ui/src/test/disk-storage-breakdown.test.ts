@@ -65,7 +65,7 @@ describe("diskCategoryColorIndex", () => {
 
 describe("diskMountName", () => {
   it("names the state mount for consumers and leaves custom paths alone", () => {
-    expect(diskMountName("state")).toBe("App data");
+    expect(diskMountName("state")).toBe("Main disk");
     expect(diskMountName("workspace")).toBe("Workspace");
     expect(diskMountName("/mnt/extra")).toBe("/mnt/extra");
   });

@@ -15,6 +15,10 @@ const state = vi.hoisted(() => ({
   },
   scrollIntoView: vi.fn(),
   frame: 0,
+  assist: {
+    open: vi.fn(),
+    ensureSessionKey: vi.fn(() => "agent:main:aa:panel-1"),
+  },
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -27,8 +31,14 @@ vi.mock("@/gateway/hooks", () => ({
 }));
 
 vi.mock("@/gateway/useVisiblePolling", () => ({ useVisiblePolling: vi.fn() }));
-vi.mock("@/monitors/hooks", () => ({ useSystemResources: () => ({ data: state.data }) }));
-vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+vi.mock("@/monitors/hooks", () => ({
+  useSystemResources: () => ({ data: state.data }),
+  useAgentList: () => [{ id: "main", isDefault: true }],
+}));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+  useSiteAssist: () => state.assist,
+}));
 
 vi.mock("recharts", () => {
   const Parent = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -216,7 +226,9 @@ describe("SystemResources page", () => {
     // is a judgement with the operator's files on the other side of it, so it
     // belongs in a chat they can read and interrupt.
     state.gateway.request.mockImplementation((method: string) =>
-      method === "system.resources.cleanup.request"
+      method === "sessions.create"
+        ? Promise.resolve({ ok: true, payload: {} })
+        : method === "system.resources.cleanup.request"
         ? Promise.resolve({
             ok: true,
             payload: {
@@ -233,10 +245,22 @@ describe("SystemResources page", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clean up storage" }));
 
+    // Into the assist panel the operator is looking at, not the main chat:
+    // an unsupervised deletion is the thing this whole flow exists to avoid.
+    expect(state.assist.open).toHaveBeenCalled();
     await waitFor(() =>
-      expect(state.gateway.request).toHaveBeenCalledWith("system.resources.cleanup.request", {}),
+      expect(state.gateway.request).toHaveBeenCalledWith("sessions.create", {
+        key: "agent:main:aa:panel-1",
+        agentId: "main",
+      }),
     );
-    await waitFor(() => expect(screen.getByText(/Asked your agent/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(state.gateway.request).toHaveBeenCalledWith("system.resources.cleanup.request", {
+        sessionKey: "agent:main:aa:panel-1",
+        agentId: "main",
+      }),
+    );
+    await waitFor(() => expect(screen.getByText(/Asked your assistant/)).toBeInTheDocument());
   });
 
   it("shows the storage residual as System and marks a truncated category", () => {
@@ -245,7 +269,7 @@ describe("SystemResources page", () => {
     // fully scanned, part of System really belongs to that category.
     renderPage();
 
-    const storage = screen.getByRole("img", { name: /App data:/ });
+    const storage = screen.getByRole("img", { name: /Main disk:/ });
     expect(storage).toHaveAccessibleName(/System/);
     // Legend carries the discovered category and the truncation marker.
     expect(screen.getByText("Tool caches")).toBeInTheDocument();
@@ -266,7 +290,7 @@ describe("SystemResources page", () => {
     for (const id of ["memory", "cpu", "disk", "browser-processes", "top-processes"]) {
       const section = document.getElementById(id);
       expect(section).toHaveAttribute("tabindex", "-1");
-      expect(section).toHaveClass("border-t", "border-border", "pt-6");
+      expect(section).toHaveClass("border-t", "border-border", "pt-10");
       expect(section).toHaveClass("outline-offset-[5px]");
       expect(section).not.toHaveClass("rounded-lg", "bg-card", "border", "shadow-sm", "p-5");
     }

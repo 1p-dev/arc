@@ -32,10 +32,11 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useFeatures, useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
-import { useSystemResources } from "@/monitors/hooks";
+import { useAgentList, useSystemResources } from "@/monitors/hooks";
 import { formatBytes } from "@/lib/bytes";
 import { Button } from "@/components/ui/button";
 import { requestStorageCleanup } from "@/gateway/storageCleanupApi";
+import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   diskCategoryColorIndex,
   diskCategoryName,
@@ -393,7 +394,7 @@ const PANEL_CLASS = "rounded-lg bg-muted/45 px-3 py-2.5";
  * own Y axis already forms a strong left edge, and indenting the plot area
  * costs horizontal resolution in the series without buying alignment.
  */
-const SECTION_BODY_CLASS = "sm:pl-12";
+const SECTION_BODY_CLASS = "mt-6 sm:pl-12";
 
 // ---------------------------------------------------------------------------
 // Disk storage bar
@@ -604,44 +605,75 @@ function StorageLegend({ breakdown }: { breakdown: DiskMountBreakdown }) {
  * is a judgement with the operator's own files on the other side of it, so it
  * belongs in a chat they can read and interrupt, working to the
  * `storage-cleanup` skill's allowlist.
+ *
+ * It runs in the side panel, beside the numbers that prompted it, rather than
+ * in the main chat. Sending it somewhere the operator is not looking is the
+ * same mistake as doing it silently: they cannot supervise a deletion they
+ * never saw start.
  */
-function StorageCleanupButton() {
+function StorageCleanupPanel() {
   const gw = useGateway();
+  const assist = useSiteAssist();
+  const agents = useAgentList();
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
 
+  // Site assist always talks to the main agent, falling back to the default
+  // one; mirror the panel's own resolution so both land on the same chat.
+  const mainAgentId = (
+    agents.find((agent) => agent.id === "main") ??
+    agents.find((agent) => agent.isDefault) ??
+    agents[0]
+  )?.id;
+
   const start = useCallback(() => {
+    if (!mainAgentId) {
+      setError("No agent available");
+      setState("error");
+      return;
+    }
     setState("sending");
     setError(null);
-    requestStorageCleanup(gw)
+    // Open first, so the panel is already on screen as the turn arrives.
+    assist.open();
+    const sessionKey = assist.ensureSessionKey(mainAgentId);
+    // The panel mints its key client-side and only creates the chat when the
+    // operator first types, so a panel that has never been used has no session
+    // to deliver into. Create it (idempotent) before asking.
+    void gw
+      .request("sessions.create", { key: sessionKey, agentId: mainAgentId })
+      .then(() => requestStorageCleanup(gw, { sessionKey, agentId: mainAgentId }))
       .then(() => setState("sent"))
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Couldn't start the storage cleanup");
         setState("error");
       });
-  }, [gw]);
+  }, [assist, gw, mainAgentId]);
 
-  if (state === "sent") {
-    // No navigation: the operator may be reading the page, and the turn is
-    // durable either way. Tell them where it went and let them choose.
-    return (
-      <span className="text-[11px] text-muted-foreground">
-        Asked your agent — open the chat to follow along
-      </span>
-    );
-  }
   return (
-    <div className="flex items-center gap-2">
-      {error ? <span className="text-[11px] text-destructive">{error}</span> : null}
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={start}
-        disabled={state === "sending"}
-        title="Ask your agent to review what is filling this disk and reclaim caches and expired backups. It asks before touching anything else."
-      >
-        {state === "sending" ? "Asking…" : "Clean up storage"}
-      </Button>
+    <div className="mt-5 rounded-xl border border-border bg-muted/30 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="min-w-[15rem] flex-1">
+          <p className="text-sm font-medium text-foreground">Free up space</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Your assistant reclaims package and browser caches and expired backups. It shows you
+            the plan first and asks before touching anything else — your chats, workspaces, memory
+            and databases are never removed without you saying so.
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {state === "sent" ? (
+            <span className="text-xs text-muted-foreground">Asked your assistant — see the panel</span>
+          ) : (
+            <>
+              {error ? <span className="text-xs text-destructive">{error}</span> : null}
+              <Button variant="outline" size="sm" onClick={start} disabled={state === "sending"}>
+                {state === "sending" ? "Asking…" : "Clean up storage"}
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -660,7 +692,7 @@ const RESOURCE_SECTION_HIGHLIGHT_MS = 1_200;
 
 function resourceSectionClassName(id: string, highlightedId: string | null): string {
   return [
-    "scroll-mt-6 border-t border-border pt-6 outline outline-2 outline-offset-[5px] transition-[outline-color] motion-reduce:transition-none",
+    "scroll-mt-10 border-t border-border pt-10 outline outline-2 outline-offset-[5px] transition-[outline-color] motion-reduce:transition-none",
     highlightedId === id
       ? "outline-[hsl(var(--brand-icon)/0.35)] duration-0"
       : "outline-transparent duration-500",
@@ -996,7 +1028,7 @@ export default function SystemResources() {
   if (connected && features && !capable) {
     return (
       <PageShell>
-        <div className="space-y-6">
+        <div className="space-y-10">
           <PageHeader
             icon={Cpu}
             title="Resources"
@@ -1023,7 +1055,7 @@ export default function SystemResources() {
   if (connected && capable && data && !data.available) {
     return (
       <PageShell>
-        <div className="space-y-6">
+        <div className="space-y-10">
           <PageHeader
             icon={Cpu}
             title="Resources"
@@ -1048,7 +1080,7 @@ export default function SystemResources() {
 
   return (
     <PageShell>
-      <div className="space-y-6">
+      <div className="space-y-10">
         <PageHeader
           icon={Cpu}
           title="Resources"
@@ -1396,7 +1428,6 @@ export default function SystemResources() {
                       sampled {Math.round((snapshot.atMs - snapshot.disk.atMs) / 60_000)}m ago
                     </span>
                   ) : null}
-                  <StorageCleanupButton />
                   <StatusPill
                     tone={stale ? "unknown" : pressureTone(snapshot.disk.state)}
                     label={stale ? "stale" : snapshot.disk.state}
@@ -1412,9 +1443,9 @@ export default function SystemResources() {
                 : "No disk data available."}
             </p>
           ) : (
-            <div className={`space-y-6 ${SECTION_BODY_CLASS}`}>
+            <div className={`space-y-8 ${SECTION_BODY_CLASS}`}>
               {diskMountBreakdowns(snapshot.disk.mounts, snapshot.disk.attribution).map(
-                (breakdown) => {
+                (breakdown, mountIndex) => {
                   const { mount } = breakdown;
                   // The overall disk state IS the worst mount's state, so
                   // only that mount's bar carries the pressure tone — a
@@ -1443,6 +1474,10 @@ export default function SystemResources() {
                       </div>
                       <StorageBar breakdown={breakdown} tone={tone} />
                       <StorageLegend breakdown={breakdown} />
+                      {/* Under the main disk only: it is the one holding the
+                          reclaimable caches, and repeating the offer per mount
+                          would read as several different cleanups. */}
+                      {mountIndex === 0 ? <StorageCleanupPanel /> : null}
                     </div>
                   );
                 },
@@ -1486,7 +1521,7 @@ export default function SystemResources() {
               sessions, ownership-proved process totals, and recent automatic releases.
             </p>
           ) : (
-            <div className={`space-y-6 ${SECTION_BODY_CLASS}`}>
+            <div className={`space-y-8 ${SECTION_BODY_CLASS}`}>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className={PANEL_CLASS}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">

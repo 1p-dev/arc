@@ -216,7 +216,7 @@
 
   @media (min-width: 640px) {
     :root {
-      --page-gutter: 3rem;
+      --page-gutter: 3.5rem;
     }
   }
 

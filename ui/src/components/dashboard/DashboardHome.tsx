@@ -28,7 +28,7 @@ export function DashboardHome() {
   const automations = useAutomationsFeed("overview");
 
   return (
-    <div className="w-full space-y-6 px-3 pb-8 sm:px-6">
+    <div className="w-full space-y-8 px-[var(--page-gutter)] pb-8">
       <DashboardStatusRow feed={automations} />
       <EngramCoordinatorAlert />
       <MemorySleepFaults />

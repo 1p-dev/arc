@@ -6,12 +6,14 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 /**
  * Dashboard page — operator-overview entry from the sidebar nav.
  *
- * Bypasses PageShell so the dashboard can fill the full viewport
- * width. PageShell caps content at `max-w-5xl` (1024px), which left a
- * wide empty band on the right when the dashboard's own 1400px content
- * container had to live inside it. Here we manage our own scroll
- * surface and reuse the indigo radial gradient backdrop so the page
- * still matches the rest of the app's vibrant feel.
+ * Manages its own scroll surface rather than using PageShell, and reuses the
+ * same radial backdrop. Horizontal padding and vertical rhythm deliberately
+ * mirror PageShell's (`--page-gutter`, `py-10`): the dashboard sits beside the
+ * same nav as every other page, so content that starts at a different left
+ * edge reads as a bug rather than a different layout.
+ *
+ * (The original reason for the bypass -- PageShell capping content at
+ * `max-w-5xl` -- no longer applies; the shell runs full width now.)
  */
 const backdropStyle: CSSProperties = {
   scrollbarGutter: "stable",
@@ -46,7 +48,7 @@ export default function DashboardPage() {
   useAssistDefinition(DASHBOARD_ASSIST_DEF, "page");
   return (
     <div className="h-full overflow-auto bg-background" style={backdropStyle}>
-      <div className="pt-6 pb-10">
+      <div className="pt-10 pb-10">
         <DashboardHome />
       </div>
     </div>

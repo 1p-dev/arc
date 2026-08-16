@@ -377,7 +377,10 @@ export function diskCategoryColorIndex(label: string, paletteSize: number): numb
 }
 
 export function diskMountName(label: string): string {
-  if (label === "state") return "App data";
+  // "App data" undersold it: this mount holds the operator's workspaces and
+  // files, not just the application's own state, and on a hosted instance it
+  // is simply their machine's disk.
+  if (label === "state") return "Main disk";
   if (label === "workspace") return "Workspace";
   return label;
 }

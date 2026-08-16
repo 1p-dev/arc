@@ -25,7 +25,7 @@ export default function PageShell({
   fullBleedHeader = false,
   children,
   className = "",
-  padding = "px-[var(--page-gutter)] py-6",
+  padding = "px-[var(--page-gutter)] py-10",
   scrollRef: externalScrollRef,
 }: PageShellProps) {
   // Pages run the full width of the content area. The page body owns any
