@@ -61,7 +61,8 @@ Do not begin disk inspection or apply this memory-shedding sequence first. When 
 | Neighbour | When it owns the problem instead |
 | --- | --- |
 | `heal-exec-reservation` | Exec admission is blocked but `execReservations` is non-zero: that is reservation cleanup, not pressure. Zero reservations with real pressure comes back here. |
-| `heal-diskspace` | The pressure is disk, not memory. It has its own operator gate; route immediately. |
+| `heal-diskspace` | The pressure is disk, not memory, AND the low-disk safeguard is active or capacity is critical. It has its own operator gate; route immediately. |
+| `storage-cleanup` | The operator asked for a routine tidy-up and no safeguard is active. Reclaims only what its published allowlist names, and asks about everything else. Do not use the emergency skill's stop-work framing for this. |
 | `heal-troubleshooting` | The symptom is not yet known to be memory. Come here once restarts or memory refusals are in evidence. |
 | `bug-report` | The verdict is `js-heap`, `native-arena` or `native-other` and nothing on this instance is reducible. Capture the full `gatewayMemory` block, the pressure state and what was ruled out. |
 
