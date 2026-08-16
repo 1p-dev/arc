@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { TaskApprovePlanInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, updateTaskFields } from "../registry.js";
+import { planLifecycleRejection } from "./task-plan-routing.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskApprovePlanTool(agentId?: string) {
@@ -34,7 +35,7 @@ export function createTaskApprovePlanTool(agentId?: string) {
 
       if (task.status !== "planning") {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Task is "${task.status}"; only tasks in "planning" status can be approved.` }) }],
+          content: [{ type: "text", text: JSON.stringify(planLifecycleRejection("approve", task.status)) }],
         };
       }
 

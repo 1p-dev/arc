@@ -369,6 +369,14 @@ async function resetTask(job: Job, task: Task, _tasks: Task[], reason: string, l
         ? "2nd recovery: FORCE DECOMPOSITION. Do not retry the same-shape task -- split it along natural seams and dispatch smaller sub-tasks, closing this task as superseded."
         : "3rd+ recovery: escalate to operator. Do not spawn another attempt silently.";
 
+  // Name the dispatch route explicitly. A task reset to "approved" keeps its
+  // approved plan, and a coordinator recovering a planApproval job otherwise
+  // reaches for task_submit_plan -- which correctly refuses an approved task,
+  // leaving the recovery with nowhere to go (#371).
+  const route = task.status === "approved"
+    ? `Its plan is already approved -- do NOT submit another plan. Re-dispatch it directly with task_spawn_worker, or resume the prior worker session and tell it to call task_claim.`
+    : `Re-dispatch it with task_spawn_worker, or resume the prior worker session and tell it to call task_claim.`;
+
   const msgs = await listMessages(job.id);
   msgs.push({
     id: randomUUID(),
@@ -376,7 +384,7 @@ async function resetTask(job: Job, task: Task, _tasks: Task[], reason: string, l
     fromAgentId: AGENT,
     toAgentId: job.team.coordinator.agentId,
     subject: `Auto-recovered: ${task.title} (attempt ${attempt})`,
-    body: `${reason}\n\nThe task is now "${task.status}" and ready for re-assignment.\n\nRecovery attempt: ${attempt}. ${ladder}`,
+    body: `${reason}\n\nThe task is now "${task.status}" and ready for re-assignment. ${route}\n\nRecovery attempt: ${attempt}. ${ladder}`,
     sentAt: new Date().toISOString(),
     readBy: [],
   });

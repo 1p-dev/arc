@@ -298,6 +298,18 @@ worker a stop message.
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.
 
+### Plan approval: submit once, then dispatch
+
+Some jobs run with `planApproval` enabled. Those tasks pass through review before any worker starts, and the status tells you exactly where a task sits:
+
+`pending` -> `task_submit_plan` -> `planning` -> `task_approve_plan` -> `approved` -> `task_spawn_worker` -> `claimed`
+
+**`approved` means the review is already done. Dispatch it -- never submit another plan.** `task_submit_plan` accepts only a `pending` task; on an approved one it refuses, because re-submitting would discard the approval on record. `task_spawn_worker` and `task_claim` both accept `pending` **and** `approved`, so an approved task needs no further planning ceremony to start.
+
+This matters most on recovery, which is where it has bitten us (#371). When a worker dies holding a claim, the orchestrator resets the task -- and a task whose plan was approved comes back as **`approved`, not `pending`**, with its plan intact. The recovery instinct in a planApproval job is to re-run the plan step; that is wrong and it stalls the job. Read the status first: `approved` goes straight to dispatch.
+
+If a tool ever refuses on status, the refusal names the next action and a machine-readable `nextAction`. Follow it rather than retrying the same call.
+
 ### Runs: same run, or a new run
 
 A job has **runs**. Each run is one batch of related work. You were
@@ -700,7 +712,7 @@ Task state and worker chat state recover independently. A task may be reset to p
 1. Read `job_status(jobId)` and `worker_list({ jobId, runId, includeTerminal: true })` before `task_retry` or `task_spawn_worker`.
 2. For every recovered task, locate its latest prior worker row. Use `worker_status` only when that row needs an exact refresh.
 3. If the ledger shows recent life, leave the worker running. Steer it only when it needs a correction or continuation instruction.
-4. Otherwise use `teammate({ action: "send", sessionKey, message })` to resume that exact session. The delivery path handles an active or idle recipient. Tell the worker to call `task_claim` first when the task is pending or approved.
+4. Otherwise use `teammate({ action: "send", sessionKey, message })` to resume that exact session. The delivery path handles an active or idle recipient. Tell the worker to call `task_claim` first when the task is pending or approved. A recovered `approved` task keeps its approved plan -- dispatch it, do not re-plan it (see Plan approval).
 5. Use `task_retry` only when the task state must be reset. This does not require a new worker: resume the previous session after the reset.
 6. Use `task_spawn_worker` only when no suitable previous worker exists or the resume call fails. Record the evidence, not merely `pending`, `ended`, `failed`, or `stale_unknown` status.
 

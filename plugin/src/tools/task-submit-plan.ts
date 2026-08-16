@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { TaskSubmitPlanInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, updateTaskFields } from "../registry.js";
+import { planLifecycleRejection } from "./task-plan-routing.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskSubmitPlanTool(agentId?: string) {
@@ -8,7 +9,9 @@ export function createTaskSubmitPlanTool(agentId?: string) {
     name: "task_submit_plan",
     label: "Submit Plan",
     description:
-      "Submit a plan for review before claiming a task. Required when the job has planApproval enabled.",
+      "Submit a plan for review before claiming a task. Required when the job has planApproval enabled. " +
+      "Only a `pending` task can have a plan submitted: an `approved` task has already cleared review and must be " +
+      "dispatched with task_spawn_worker instead -- re-submitting would discard the approval on record.",
     parameters: TaskSubmitPlanInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { taskId, jobId, plan } = params as {
@@ -34,7 +37,7 @@ export function createTaskSubmitPlanTool(agentId?: string) {
 
       if (task.status !== "pending") {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Task is "${task.status}"; only pending tasks can have plans submitted.` }) }],
+          content: [{ type: "text", text: JSON.stringify(planLifecycleRejection("submit", task.status)) }],
         };
       }
 
