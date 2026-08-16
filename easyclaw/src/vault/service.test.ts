@@ -754,6 +754,33 @@ describe("vault service", () => {
     }
   });
 
+  // The expiry check above arrived by routing `requestAccess` through `#itemOrDeny`,
+  // which also owns the older "item is gone" rule. Nothing pinned that half, so a
+  // later edit to the shared gate could drop it silently.
+  it("refuses an access request for an item that no longer exists", async () => {
+    const main = mainContext();
+    const worker = workerContext();
+    const item = await service.createItem(main, {
+      metadata: metadata("Retired deployment key"),
+      material: Buffer.from("retired-secret"),
+    });
+    await service.grantItem(main, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
+    });
+    await expect(
+      service.requestAccess(worker, { itemId: item.id, actions: ["discover", "use"] }),
+    ).resolves.toMatchObject({ status: "already-granted" });
+
+    await service.deleteItem(main, item.id, { force: true });
+
+    await expect(
+      service.requestAccess(worker, { itemId: item.id, actions: ["discover", "use"] }),
+    ).rejects.toBeInstanceOf(VaultAccessDeniedError);
+  });
+
   it("lets owners propose cross-project sharing while non-owners remain self-scoped", async () => {
     const owner = workerContext();
     const item = await service.createItem(owner, {
