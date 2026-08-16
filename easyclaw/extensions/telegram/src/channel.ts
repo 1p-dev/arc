@@ -371,8 +371,14 @@ export const telegramPlugin = createChatChannelPlugin({
     },
     lifecycle: {
       onAccountConfigChanged: async ({ prevCfg, nextCfg, accountId }) => {
-        const previousToken = resolveTelegramAccount({ cfg: prevCfg, accountId }).token.trim();
-        const nextToken = resolveTelegramAccount({ cfg: nextCfg, accountId }).token.trim();
+        // Compare the CONFIGURED token, not the resolved one. resolveTelegramAccount
+        // gates on enablement and returns "" for a disabled account, so merely
+        // disabling one read as a token rotation and wiped its getUpdates offset --
+        // re-enabling then replayed the whole backlog. The offset belongs to the
+        // bot, so only an actual token change should discard it.
+        const { resolveTelegramToken } = await import("./token.js");
+        const previousToken = resolveTelegramToken(prevCfg, { accountId }).token.trim();
+        const nextToken = resolveTelegramToken(nextCfg, { accountId }).token.trim();
         if (previousToken !== nextToken) {
           const { deleteTelegramUpdateOffset } = await import("./update-offset-store.js");
           await deleteTelegramUpdateOffset({ accountId });

@@ -7,9 +7,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearSessionStoreCacheForTest } from "../../../../src/config/sessions.js";
 import type { DiscordExecApprovalConfig } from "../../../../src/config/types.discord.js";
 
-const STORE_PATH = path.join(os.tmpdir(), "openclaw-exec-approvals-test.json");
+// A unique directory per run, not a fixed /tmp filename. The session store is
+// SQLite-backed and CONSUMES the JSON it migrates, renaming it to
+// <name>.premigration.bak. With a shared path the first run migrates it and
+// every later run on the same machine reseeds a file the store no longer reads,
+// so the account-filter cases silently see an empty store and stop filtering.
+// That passes on a clean box and fails on the second run, which is the worst
+// way for a test to be wrong.
+const STORE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-exec-approvals-store-"));
+const STORE_PATH = path.join(STORE_DIR, "sessions.json");
 
 const writeStore = (store: Record<string, unknown>) => {
+  // Clear the migration artefacts too, so each seed is genuinely fresh.
+  fs.rmSync(`${STORE_PATH}.premigration.bak`, { force: true });
   fs.writeFileSync(STORE_PATH, `${JSON.stringify(store, null, 2)}\n`, "utf8");
   // CI runners can have coarse mtime resolution; avoid returning stale cached stores.
   clearSessionStoreCacheForTest();

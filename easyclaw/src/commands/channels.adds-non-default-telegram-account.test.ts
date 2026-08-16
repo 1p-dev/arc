@@ -607,15 +607,13 @@ describe("channels command", () => {
     expect(updateOffsetMocks.deleteTelegramUpdateOffset).not.toHaveBeenCalled();
   });
 
-  // KNOWN DEFECT (expected-fail, not a weakened assertion): disabling an account
-  // wipes its getUpdates offset, so re-enabling replays Telegram's backlog.
-  // extensions/telegram/src/channel.ts:373-380 deletes the offset whenever the
-  // resolved token changes, but extensions/telegram/src/accounts.ts:203-205
-  // blanks the token for any disabled account, so a disable reads as a token
-  // rotation. The guard needs to compare the *configured* token instead. Flip
-  // this back to `it` once that lands; the assertion below is the intended
-  // behaviour and is left exactly as written.
-  it.fails("does not clean up offset when disabling (not deleting) a telegram account", async () => {
+  // The offset belongs to the bot, not to whether the account is switched on:
+  // disabling and re-enabling must resume where it left off rather than replay
+  // Telegram's backlog. This used to fail, because the lifecycle hook compared
+  // the RESOLVED token and resolveTelegramAccount blanks that for a disabled
+  // account, so a disable looked exactly like a token rotation. The hook
+  // compares the configured token now (extensions/telegram/src/channel.ts).
+  it("does not clean up offset when disabling (not deleting) a telegram account", async () => {
     configMocks.readConfigFileSnapshot.mockResolvedValue({
       ...baseConfigSnapshot,
       config: {
