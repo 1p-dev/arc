@@ -71,13 +71,17 @@ describe("the catalogue answers xhigh; nobody hardcodes model ids", () => {
    * This is the guard that keeps them gone. A baseline of known-dead entries
    * would only have let them rot in place.
    */
-  it("leaves no hardcoded per-model id list in the thinking fallbacks", () => {
+  it("leaves no per-model knowledge at all in the thinking fallbacks", () => {
+    // Both shapes are banned here, because both were used. The id lists were
+    // string literals; the Claude 4.6 family rules were regex literals, which a
+    // string-only check would have walked straight past. They now live beside
+    // the catalogue rows, so every effort decision is made in one file.
     const source = readSource("src/auto-reply/thinking.shared.ts");
-    // A model id in a string literal here is the shape being banned. The two
-    // surviving regexes match a model FAMILY for self-hosted Claude, which has
-    // no catalogue row and never will -- a different thing from naming ids.
-    const modelIdLiterals = [...source.matchAll(/["'](gpt-[\d.]+[a-z0-9.-]*|claude-[a-z0-9.-]+)["']/gi)];
-    expect(modelIdLiterals.map((match) => match[1])).toEqual([]);
+    const modelReferences = [
+      ...source.matchAll(/["'](gpt-[\d.]+[a-z0-9.-]*|claude-[a-z0-9.-]+)["']/gi),
+      ...source.matchAll(/\/[^\n/]*(?:gpt-|claude-)[^\n]*\/[gimsuy]*/gi),
+    ];
+    expect(modelReferences.map((match) => match[0])).toEqual([]);
   });
 
   it("answers xhigh for the models in use, from the catalogue alone", () => {

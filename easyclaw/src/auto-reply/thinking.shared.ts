@@ -1,4 +1,4 @@
-import { curatedEffortSpec } from "../catalog/curated-models.js";
+import { curatedEffortSpec, uncuratedFamilyEffortDefault } from "../catalog/curated-models.js";
 
 export type ThinkLevel =
   | "off"
@@ -25,13 +25,6 @@ export type ThinkingCatalogEntry = {
 // the catalogue's per-row EffortSpec (curated-models.ts) — the single source of
 // truth for per-model effort — so never add per-model knowledge here.
 const BASE_THINKING_LEVELS: ThinkLevel[] = ["off", "minimal", "low", "medium", "high", "adaptive"];
-// Uncurated-model fallbacks for bedrock and custom anthropic-compatible
-// providers. These match a model FAMILY rather than naming ids, which is why
-// they survived the 2026-08-16 removal of the hardcoded xhigh id lists: a
-// self-hosted Claude 4.6 has no catalogue row and never will.
-const ANTHROPIC_CLAUDE_46_MODEL_RE = /^claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i;
-const AMAZON_BEDROCK_CLAUDE_46_MODEL_RE = /claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i;
-
 export function normalizeProviderId(provider?: string | null): string {
   if (!provider) {
     return "";
@@ -168,14 +161,15 @@ export function resolveThinkingDefaultForModel(params: {
   if (spec) {
     return spec.default;
   }
-  // Uncurated fallbacks: 4.6-era Claudes on bedrock/custom providers default
-  // to adaptive; any other reasoning model to low.
-  if (normalizedProvider === "anthropic" && ANTHROPIC_CLAUDE_46_MODEL_RE.test(modelId)) {
-    return "adaptive";
+  // Uncurated models the catalogue still has an opinion about, by family
+  // rather than by id: a self-hosted or Bedrock Claude 4.6 carries an id no row
+  // can name. The rule itself lives with the rows, so every effort default is
+  // decided in one file.
+  const familyDefault = uncuratedFamilyEffortDefault(normalizedProvider, modelId);
+  if (familyDefault) {
+    return familyDefault;
   }
-  if (normalizedProvider === "amazon-bedrock" && AMAZON_BEDROCK_CLAUDE_46_MODEL_RE.test(modelId)) {
-    return "adaptive";
-  }
+  // Anything else: a reasoning model starts at low, everything else off.
   const candidate = params.catalog?.find(
     (entry) => entry.provider === params.provider && entry.id === params.model,
   );

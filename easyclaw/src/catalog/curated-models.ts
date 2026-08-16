@@ -2601,6 +2601,56 @@ export function isCuratedModel(provider: string, id: string): boolean {
 }
 
 /**
+ * Effort defaults for model FAMILIES the catalogue cannot hold as rows.
+ *
+ * The catalogue is keyed by provider plus exact id, and a self-hosted or
+ * Bedrock Claude carries an id it will never know, so the default is matched by
+ * family instead. These live here, beside the rows, because EffortSpec's
+ * contract is that per-model effort knowledge sits in ONE file: a family rule
+ * kept somewhere else is the same drift the rows warn about, only at a coarser
+ * grain. They were in `auto-reply/thinking.shared.ts` until 2026-08-16.
+ *
+ * The anchoring differs on purpose. A direct anthropic id starts with the model
+ * name, while a Bedrock id carries a region and vendor prefix
+ * (`us.anthropic.claude-...`), so only the anthropic pattern can be anchored.
+ */
+const UNCURATED_FAMILY_EFFORT_DEFAULTS: ReadonlyArray<{
+  provider: string;
+  match: RegExp;
+  effortDefault: EffortLevel;
+}> = [
+  {
+    provider: "anthropic",
+    match: /^claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i,
+    effortDefault: "adaptive",
+  },
+  {
+    provider: "amazon-bedrock",
+    match: /claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i,
+    effortDefault: "adaptive",
+  },
+];
+
+/**
+ * The family default for an uncurated model, or undefined when no family
+ * claims it. Consulted only AFTER `curatedEffortSpec` misses: a real row always
+ * wins. `provider` must already be normalised (see `normalizeProviderId`).
+ */
+export function uncuratedFamilyEffortDefault(
+  provider: string,
+  id: string,
+): EffortLevel | undefined {
+  const providerId = provider.trim().toLowerCase();
+  const modelId = id.trim();
+  if (!providerId || !modelId) {
+    return undefined;
+  }
+  return UNCURATED_FAMILY_EFFORT_DEFAULTS.find(
+    (row) => row.provider === providerId && row.match.test(modelId),
+  )?.effortDefault;
+}
+
+/**
  * True when the curated row accepts mid-conversation `role: "system"`
  * messages (dated snapshot ids resolve to their row). Uncurated ids are
  * false: sending the role to a model that rejects it is a hard 400, so the

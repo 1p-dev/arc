@@ -215,10 +215,32 @@ describe("thinking surface reads the catalogue", () => {
     expect(resolveThinkingDefaultForModel({ provider: "openai", model: "gpt-5.5-pro" })).toBe(
       "medium",
     );
-    // Provider-specific fallback behaviour remains unchanged.
+    // Uncurated FAMILY fallbacks. These moved out of auto-reply and into this
+    // module on 2026-08-16, so that every effort default -- by row or by family
+    // -- is decided in one file. The two patterns are anchored differently on
+    // purpose: a direct anthropic id starts with the model name, a Bedrock one
+    // carries a region and vendor prefix.
     expect(
       resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: "claude-opus-4-6-v1" }),
     ).toBe("adaptive");
+    expect(
+      resolveThinkingDefaultForModel({
+        provider: "amazon-bedrock",
+        model: "us.anthropic.claude-sonnet-4-6-v1:0",
+      }),
+    ).toBe("adaptive");
+    expect(
+      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-6-selfhosted" }),
+    ).toBe("adaptive");
+    // A curated row still wins over its own family.
+    expect(
+      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-5" }),
+    ).not.toBe("adaptive");
+    // The family is anthropic's, not everyone's: the same id elsewhere gets the
+    // generic uncurated answer.
+    expect(
+      resolveThinkingDefaultForModel({ provider: "openrouter", model: "claude-opus-4-6" }),
+    ).toBe("off");
   });
 
   it("reconciles session levels onto the model surface", () => {
