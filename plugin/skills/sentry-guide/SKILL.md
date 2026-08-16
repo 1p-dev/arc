@@ -22,7 +22,7 @@ This is the one thing to internalise:
 
 So you arm and disarm ambient monitoring by editing one workspace file. Keep it short -- every non-comment line is context the model reads each beat. A comment-only file counts as empty (dormant), which makes a commented example list a safe "off but documented" default.
 
-The default prompt a beat runs with: *"Read SENTRY.md if it exists, follow it strictly, don't infer old tasks from prior chats, and if nothing needs action reply with the ack token only."* The ack token is `SENTRY_OK` (the legacy `HEARTBEAT_OK` is still accepted). Replying with just the ack is treated as "nothing to report" -- it is delivered to no-one and the throwaway turn is pruned from the transcript.
+The default prompt a beat runs with: *"Read SENTRY.md if it exists, follow it strictly, don't infer old tasks from prior chats, and if nothing needs action reply with the ack token only."* The ack token is `SENTRY_OK` (the legacy `HEARTBEAT_OK` is still accepted). Replying with just the ack is treated as "nothing to report": on a beat it reaches no-one and the throwaway turn is pruned from the transcript. The lanes differ here, so carry the habit and not the expectation -- a scheduled task delivers every run, and the same ack on a `cron-scheduling` job arrives as a short "nothing to report" notice naming the schedule.
 
 A real external trigger already queued for you -- a due cron event, a finished background command, an explicit wake -- runs the beat regardless of whether `SENTRY.md` has content. The on/off switch only governs plain interval checks.
 
