@@ -110,6 +110,8 @@ interface GlobalState {
   __hostSiteApi?: any;
   /** Tail of the registry write queue; see persistMounts. */
   __hostSiteWriteChain?: Promise<void>;
+  /** Last registry fault logged, so a persistent one cannot flood the log. */
+  __hostSiteLastFault?: { signature: string; atMs: number; suppressed: number };
 }
 
 function g(): GlobalState {
@@ -126,6 +128,41 @@ function warnHosting(message: string): void {
   const logger = g().__hostSiteApi?.logger;
   if (typeof logger?.warn === "function") logger.warn(message);
   else console.warn(message);
+}
+
+/** How long an unchanged registry fault stays quiet after being logged once. */
+const FAULT_LOG_INTERVAL_MS = 60_000;
+
+/**
+ * Log a registry fault without letting a persistent one flood the log.
+ *
+ * The read retries on every call now, so a volume that stays broken under load
+ * would otherwise write a line per request and bury everything else at exactly
+ * the moment someone is reading the log. A fault that differs from the last one
+ * always logs; an unchanged one logs at most once a minute and carries the
+ * number of occurrences it stands for, so the rate is still visible.
+ */
+function warnRegistryFault(action: string, err: unknown): void {
+  const gs = g();
+  const reason = err instanceof Error ? err.message : String(err);
+  // statePath() throws when the state dir is unset, and swapping the real cause
+  // for that would be the worst possible moment to lose it.
+  const where = gs.__hostSiteStateDir
+    ? path.join(gs.__hostSiteStateDir, STATE_FILENAME)
+    : "(state dir not initialised)";
+  const signature = `${action}|${where}|${reason}`;
+  const last = gs.__hostSiteLastFault;
+  const now = Date.now();
+  if (last?.signature === signature && now - last.atMs < FAULT_LOG_INTERVAL_MS) {
+    last.suppressed += 1;
+    return;
+  }
+  const repeated =
+    last?.signature === signature && last.suppressed > 0
+      ? ` (and ${last.suppressed} more since the last line)`
+      : "";
+  gs.__hostSiteLastFault = { signature, atMs: now, suppressed: 0 };
+  warnHosting(`[easy] hosting: registry ${action} failed at ${where}: ${reason}${repeated}`);
 }
 
 /**
@@ -185,10 +222,7 @@ async function loadMounts(): Promise<Map<string, SiteMount>> {
     },
     (err: unknown) => {
       gs.__hostSiteMountsInflight = undefined;
-      warnHosting(
-        `[easy] hosting: registry unreadable at ${statePath()} (${err instanceof Error ? err.message : String(err)}); ` +
-          `hosted sites stay unavailable until a read succeeds`,
-      );
+      warnRegistryFault("read", err);
       throw err;
     },
   );
@@ -211,7 +245,16 @@ async function persistMounts(map: Map<string, SiteMount>): Promise<void> {
   const run = (gs.__hostSiteWriteChain ?? Promise.resolve()).then(async () => {
     const obj: Record<string, SiteMount> = {};
     for (const [k, v] of map) obj[k] = v;
-    await writeFileAtomic(statePath(), JSON.stringify(obj, null, 2) + "\n");
+    try {
+      await writeFileAtomic(statePath(), JSON.stringify(obj, null, 2) + "\n");
+    } catch (err) {
+      // Every writer funnels through here, so this is the one place a failed
+      // persist can be reported. Callers still get the rejection; without this
+      // line, a mount that never reached disk is only visible to whoever asked
+      // for it, and reappears as "my site vanished on restart".
+      warnRegistryFault("write", err);
+      throw err;
+    }
   });
   gs.__hostSiteWriteChain = run.then(
     () => undefined,
@@ -312,6 +355,7 @@ export function __resetHostSiteStateForTests(): void {
   const gs = g();
   gs.__hostSiteMounts = undefined;
   gs.__hostSiteMountsInflight = undefined;
+  gs.__hostSiteLastFault = undefined;
   gs.__hostSiteStateDir = undefined;
   gs.__hostSiteApi = undefined;
 }

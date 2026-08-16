@@ -57,6 +57,7 @@ vi.mock("../../plugin/src/workspace-access.js", () => ({
 const {
   initHostSite,
   createHostSiteTool,
+  reconcileHostApps,
   tryServeMountedSite,
   __resetHostSiteStateForTests,
 } = await import("../../plugin/src/tools/host-site.js");
@@ -171,6 +172,79 @@ describe("hosting registry load faults (#364)", () => {
     expect(afterFault.handled).toBe(true);
     expect(afterFault.res.status).toBe(200);
     expect(afterFault.res.body).toContain("live");
+  });
+
+  it("boots without an unhandled rejection when the registry is unreadable", async () => {
+    // A registry fault now propagates, so every fire-and-forget caller needs a
+    // catch. Node turns an unhandled rejection into process exit, and both of
+    // these run during register(), so a missed catch here is not a 404 -- it is
+    // a gateway that crash-loops on boot and takes the whole instance with it.
+    await fs.mkdir(path.join(stateDir, "site-mounts.json"));
+
+    const rejections: unknown[] = [];
+    const onRejection = (err: unknown) => rejections.push(err);
+    process.on("unhandledRejection", onRejection);
+    try {
+      // Exactly what registerHttpRoutes does, in order.
+      expect(() => initHostSite(stateDir)).not.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(rejections).toEqual([]);
+
+      // The boot autostart reports the fault to its caller, which catches it
+      // (plugin/src/register/http-routes.ts). It must not resolve as though
+      // the instance genuinely has nothing to relaunch.
+      await expect(reconcileHostApps()).rejects.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+    }
+  });
+
+  it("logs the fault once, with the path and the reason, not once per request", async () => {
+    // #364 was undiagnosable because this path was silent. It must be logged --
+    // and bounded, because the read now retries per request, so a volume that
+    // stays broken under load would bury the log it is meant to explain.
+    const warn = vi.fn();
+    await fs.mkdir(path.join(stateDir, "site-mounts.json"));
+    initHostSite(stateDir, { logger: { warn } });
+
+    for (let i = 0; i < 5; i++) await serve().catch(() => undefined);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain("site-mounts.json");
+    expect(warn.mock.calls[0]?.[0]).toContain("EISDIR");
+
+    // A different fault is a different fact, so it is never suppressed.
+    await fs.rmdir(path.join(stateDir, "site-mounts.json"));
+    await fs.writeFile(path.join(stateDir, "site-mounts.json"), "{ nope", "utf-8");
+    await serve().catch(() => undefined);
+
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[1]?.[0]).toContain("JSON");
+  });
+
+  it("logs a registry write that never reached disk", async () => {
+    // A mount that failed to persist used to be visible only to whoever asked
+    // for it, and came back later as "my site vanished on restart".
+    const warn = vi.fn();
+    await fs.writeFile(path.join(stateDir, "site-mounts.json"), registryJson(), "utf-8");
+    initHostSite(stateDir, { logger: { warn } });
+    await serve(); // load the registry cleanly first
+
+    // Make the write fail: the atomic rename cannot land on a directory.
+    await fs.rm(path.join(stateDir, "site-mounts.json"));
+    await fs.mkdir(path.join(stateDir, "site-mounts.json"));
+
+    const result = await createHostSiteTool({}).execute("call-1", {
+      action: "mount",
+      workspaceId: "ws-1",
+      dirPath: "site",
+    });
+
+    expect(JSON.stringify(result)).toContain("error");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain("write failed");
   });
 
   it("never overwrites a registry it could not read", async () => {
