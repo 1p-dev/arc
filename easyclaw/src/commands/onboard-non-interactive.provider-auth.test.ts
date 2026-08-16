@@ -87,6 +87,14 @@ function createZaiFetchMock(responses: Record<string, number>): FetchLike {
   });
 }
 
+/**
+ * The endpoint probe runs with `VITEST` unset. `src/plugin-sdk/root-alias.cjs`
+ * reads that once at module load, so it serves `dist/plugin-sdk/compat.js`
+ * instead of source and the flow lands in a third module graph. The vault's
+ * global registry symbols reach that graph too, so the credential is readable
+ * from here, but only once `easyclaw/dist` carries them: if this case alone
+ * fails on the stored material, rebuild easyclaw before looking anywhere else.
+ */
 async function withZaiProbeFetch<T>(
   responses: Record<string, number>,
   run: (fetchMock: FetchLike) => Promise<T>,
@@ -255,32 +263,22 @@ async function expectApiKeyProfile(params: {
   provider: string;
   key: string;
   metadata?: Record<string, string>;
-  /**
-   * Set only where the flow runs with `VITEST` unset: `src/plugin-sdk/root-alias.cjs`
-   * then serves the BUNDLED sdk instead of source, so the plugin writes into a
-   * third vault copy that this process cannot address at all. The stored
-   * reference is still checked; the material simply is not reachable from here.
-   */
-  materialUnreachableAcrossSdkGraphs?: boolean;
 }): Promise<void> {
   const store = ensureAuthProfileStore();
   const profile = store.profiles[params.profileId];
   expect(profile?.type).toBe("api_key");
   if (profile?.type === "api_key") {
     expect(profile.provider).toBe(params.provider);
-    if (params.materialUnreachableAcrossSdkGraphs) {
-      // Never inline plaintext, always a native Easy VaultRef.
-      expect(profile.key).toBeUndefined();
-      expect(profile.keyRef).toMatchObject({ source: "vault", provider: "easy" });
-    } else {
-      expect(
-        await resolveStoredSecret({
-          value: profile.key,
-          ref: profile.keyRef,
-          provider: profile.provider,
-        }),
-      ).toBe(params.key);
-    }
+    // Never inline plaintext, always a native Easy VaultRef.
+    expect(profile.key).toBeUndefined();
+    expect(profile.keyRef).toMatchObject({ source: "vault", provider: "easy" });
+    expect(
+      await resolveStoredSecret({
+        value: profile.key,
+        ref: profile.keyRef,
+        provider: profile.provider,
+      }),
+    ).toBe(params.key);
     if (params.metadata) {
       expect(stripVaultMetadata(profile.metadata)).toEqual(params.metadata);
     }
@@ -351,7 +349,6 @@ describe("onboard (non-interactive): provider auth", () => {
             profileId: "zai:default",
             provider: "zai",
             key: "zai-test-key",
-            materialUnreachableAcrossSdkGraphs: true,
           });
         }),
     );
