@@ -37,6 +37,20 @@ type OnUpdate = (partial: ToolTextResult) => void;
 const MAX_CHARS = 100_000; // keep the streamed buffer bounded
 const EMIT_THROTTLE_MS = 250;
 
+/**
+ * Child stdio. stdin is `ignore` (/dev/null), NOT a pipe.
+ *
+ * Mirrored commands are non-interactive by contract: nothing here ever writes
+ * to the child's stdin. Node's default `pipe` would hand the child an stdin
+ * that stays open forever, and a CLI that reads stdin to EOF before starting
+ * work then blocks until the turn's timeout tears it down. claw does exactly
+ * that -- it drains stdin before even validating credentials, so on 2026-08-16
+ * a hello world sat silent for ten minutes and the agent abandoned it as
+ * "stuck or unavailable", having produced nothing. With `ignore` the child
+ * reads EOF immediately and starts at once (measured: 25,021ms -> 12ms).
+ */
+export const CLI_MIRROR_STDIO = ["ignore", "pipe", "pipe"] as const;
+
 type CliMirrorContext = {
   agentId?: unknown;
   workspaceDir?: unknown;
@@ -251,6 +265,7 @@ export function createCliMirrorTool(context: CliMirrorContext) {
             const child = spawn(runtime.transportArgv[0]!, runtime.transportArgv.slice(1), {
               cwd,
               env: runtime.env,
+              stdio: [...CLI_MIRROR_STDIO],
             });
             const onData = (d: Buffer) => append(d.toString("utf8"));
             child.stdout?.on("data", onData);
