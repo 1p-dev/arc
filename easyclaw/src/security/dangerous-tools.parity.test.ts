@@ -1,0 +1,159 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  DANGEROUS_ACP_TOOL_NAMES,
+  DANGEROUS_ACP_TOOLS,
+  DEFAULT_GATEWAY_HTTP_TOOL_DENY,
+} from "./dangerous-tools.js";
+
+/**
+ * Two deny-lists, three consumers, and nothing that compares them. The module
+ * header says to keep them centralised "so gateway HTTP restrictions, security
+ * audits, and ACP prompts don't drift" -- centralising the DATA does not stop
+ * the consumers drifting, because each applies it differently and each is
+ * tested on its own.
+ *
+ * A wrong entry here does not fail anything. It makes a high-risk tool
+ * reachable, which is the one class of defect where a silent pass is the whole
+ * problem.
+ */
+
+const srcRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+function readSource(relativePath: string): string {
+  return fs.readFileSync(path.join(srcRoot, relativePath), "utf8");
+}
+
+/** Pulls a `new Set([...])` or `= [...]` string literal list out of a source file. */
+function readStringSetConst(relativePath: string, constName: string): string[] {
+  const source = readSource(relativePath);
+  const match = new RegExp(`const\\s+${constName}\\s*=[^[]*\\[([^\\]]*)\\]`).exec(source);
+  if (!match) {
+    throw new Error(`${constName} not found in ${relativePath}; the guard cannot pass vacuously`);
+  }
+  return [...match[1].matchAll(/["']([^"']+)["']/g)].map((entry) => entry[1]);
+}
+
+/**
+ * Modules that consume a deny-list, and what each one does with it. A new
+ * importer lands here first: the point is that adding a fourth surface is a
+ * decision about which list it needs, not an import.
+ */
+const KNOWN_CONSUMERS: Record<string, string> = {
+  "gateway/tools-invoke-http.ts":
+    "ENFORCES the gateway list: filters the denied names out of the HTTP-invocable tool set.",
+  "acp/client.ts":
+    "ENFORCES the ACP list: forces an explicit approval prompt instead of a silent yes.",
+  "security/audit.ts":
+    "REPORTS on the gateway list: warns when gateway.tools.allow puts a denied name back.",
+};
+
+function collectImporters(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "node_modules" || entry.name === "dist") {
+        continue;
+      }
+      collectImporters(full, out);
+      continue;
+    }
+    if (!entry.name.endsWith(".ts") || entry.name.endsWith(".test.ts")) {
+      continue;
+    }
+    // Relative AND package-relative forms: security/audit.ts imports its
+    // neighbour as "./dangerous-tools.js", which a security/-prefixed pattern
+    // misses, and missing a consumer is the one failure this cannot afford.
+    if (/from\s+["'][^"']*dangerous-tools\.js["']/.test(fs.readFileSync(full, "utf8"))) {
+      out.push(path.relative(srcRoot, full).split(path.sep).join("/"));
+    }
+  }
+  return out;
+}
+
+describe("dangerous tool deny-lists", () => {
+  it("are non-empty and free of duplicates", () => {
+    // A duplicate is harmless at runtime and a reliable sign of a bad merge in
+    // exactly the file where a bad merge matters most.
+    for (const [name, list] of [
+      ["DEFAULT_GATEWAY_HTTP_TOOL_DENY", DEFAULT_GATEWAY_HTTP_TOOL_DENY],
+      ["DANGEROUS_ACP_TOOL_NAMES", DANGEROUS_ACP_TOOL_NAMES],
+    ] as const) {
+      expect({ name, empty: list.length === 0 }).toEqual({ name, empty: false });
+      expect({ name, unique: new Set(list).size }).toEqual({ name, unique: list.length });
+    }
+  });
+
+  it("carry names in the shape a tool name actually takes", () => {
+    // Tool names are matched by exact string on every surface, so an entry
+    // that could never equal a real name is a silently dead deny rule.
+    for (const name of [...DEFAULT_GATEWAY_HTTP_TOOL_DENY, ...DANGEROUS_ACP_TOOL_NAMES]) {
+      expect({ name, wellFormed: /^[a-z0-9._-]+$/.test(name) }).toEqual({ name, wellFormed: true });
+    }
+  });
+
+  it("keeps the exported Set in step with the array it is built from", () => {
+    expect([...DANGEROUS_ACP_TOOLS].toSorted()).toEqual([...DANGEROUS_ACP_TOOL_NAMES].toSorted());
+  });
+});
+
+describe("deny-lists versus the ACP silent-approve list", () => {
+  // ACP auto-approves a small set of read-only tools without prompting. That
+  // set lives in acp/client.ts and is maintained by hand, separately from both
+  // deny-lists. An overlap is a tool that is dangerous by one definition and
+  // silently approved by another.
+  const safeAutoApprove = readStringSetConst("acp/client.ts", "SAFE_AUTO_APPROVE_TOOL_IDS");
+
+  it("reads the ACP auto-approve list, so the checks below are not vacuous", () => {
+    expect(safeAutoApprove.length).toBeGreaterThan(0);
+  });
+
+  it("never silently approves a tool the ACP list calls dangerous", () => {
+    expect(safeAutoApprove.filter((name) => DANGEROUS_ACP_TOOLS.has(name))).toEqual([]);
+  });
+
+  it("never silently approves a tool the gateway denies over HTTP", () => {
+    // The two lists have different jobs and neither is a subset of the other:
+    // `cron` and `whatsapp_login` are gateway-denied but absent from the ACP
+    // list. That is fine while they are not auto-approvable. This is the
+    // assertion that keeps it fine.
+    const gatewayDenied = new Set<string>(DEFAULT_GATEWAY_HTTP_TOOL_DENY);
+    expect(safeAutoApprove.filter((name) => gatewayDenied.has(name))).toEqual([]);
+  });
+});
+
+describe("deny-list consumers", () => {
+  const importers = collectImporters(srcRoot).toSorted();
+
+  it("finds the consumers by reading source, not by trusting this list", () => {
+    expect(importers.length).toBeGreaterThan(0);
+  });
+
+  it("has a recorded purpose for every module that imports a deny-list", () => {
+    expect(importers).toEqual(Object.keys(KNOWN_CONSUMERS).toSorted());
+  });
+
+  it("matches the enforcing surfaces on exact names, as the lists assume", () => {
+    // The enforcement paths compare tool names by exact string. The audit path
+    // lowercases and trims `gateway.tools.allow` before comparing, so the two
+    // do not normalise alike: an allow entry of "Cron" makes the audit report a
+    // re-enabled dangerous tool while the enforcement filter still denies it.
+    //
+    // That asymmetry is safe in the direction that matters -- audit over-warns,
+    // it never under-warns, because anything the exact filter matches is
+    // unchanged by lowercasing. This pins that direction. If enforcement ever
+    // starts normalising too, the two must move together.
+    const enforcement = readSource("gateway/tools-invoke-http.ts");
+    const audit = readSource("security/audit.ts");
+    const enforcementNormalises = /allow\??\.\s*(?:map|includes)\([^)]*toLowerCase/.test(
+      enforcement,
+    );
+    const auditNormalises = /toLowerCase/.test(audit);
+    expect({ enforcementNormalises, auditNormalises }).toEqual({
+      enforcementNormalises: false,
+      auditNormalises: true,
+    });
+  });
+});
