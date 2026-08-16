@@ -223,6 +223,34 @@ describe("#272 completion gate", () => {
     expect((await getJob(JOB_ID))?.status).toBe("active");
   });
 
+  it("job_close honours its own override, and refuses it without a reason", async () => {
+    // job_close carries a second copy of the gate. It is the blunter path --
+    // it also marks planned runs "skipped" -- so its override must behave
+    // exactly like run_complete's rather than drifting.
+    await seed(PLAN_OUTSTANDING, { runs: [makeRun({ status: "done" })] });
+    const close = (params: Record<string, unknown> = {}) =>
+      createJobCloseTool().execute("call", { jobId: JOB_ID, summary: "Done.", ...params }) as Promise<{
+        content: Array<{ text?: string }>;
+      }>;
+
+    expect(parse(await close({ planStagesResolved: true })).error).toBe("plan_override_needs_reason");
+    expect((await getJob(JOB_ID))?.status).toBe("active");
+
+    const accepted = parse(
+      await close({
+        planStagesResolved: true,
+        planStagesResolvedReason: "Operator accepted the draft; later stages dropped.",
+      }),
+    );
+    expect(accepted.error).toBeUndefined();
+    expect(accepted.closed).toBe(true);
+    expect((await getJob(JOB_ID))?.status).toBe("completed");
+
+    const messages = await listMessages(JOB_ID);
+    const note = messages.find((m) => m.subject.includes("plan items still unchecked"));
+    expect(note?.body).toContain("Operator accepted the draft");
+  });
+
   it("lets a mid-pipeline run finish while later phases are still unchecked", async () => {
     // The false positive that would stall every pipeline job: run 1 of 2 is
     // legitimately complete with phases 2-4 outstanding. Only the run that
