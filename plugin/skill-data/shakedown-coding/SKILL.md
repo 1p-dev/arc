@@ -25,6 +25,8 @@ Establish it in that order, read-only: `exec` -> `which <cli>` for the binary, t
 
 Then run the group below once per eligible harness: `claude`, `codex`, `gemini`, `opencode`, `kimi`, `pi`.
 
+**`claw` is not in that list and must never be added to it.** It is not an ACP agent: claw-code ships no ACP daemon, so `oc_acp_test({agent:"claw"})` returns `status: "skip"`, `reason: "not-an-acp-agent"`, and `oc_sessions_spawn` raises `ACP_AGENT_NOT_ACP_CAPABLE`. Both are correct results, not lane failures. claw has its own group below, driven through `cli_mirror`.
+
 ## The harness turn
 
 | # | Probe | Observe |
@@ -44,7 +46,7 @@ A.8 is worth reading carefully before you call it a fail: a permission denial in
 
 ## claw-code
 
-Eligible when `claw --version` succeeds through `exec`.
+Eligible when `claw --version` succeeds through `exec`. Driven only through `cli_mirror`, never through the ACP runtime.
 
 | # | Probe | Observe |
 |---|---|---|
