@@ -70,8 +70,17 @@ function buildAttentionState(job: Job) {
     return {
       state: "cancelled",
       flags,
-      recommendedActions: [],
-      message: "This job is cancelled. Create a new job/run rather than resuming it.",
+      recommendedActions: [
+        {
+          kind: "resume",
+          tool: "job_resume",
+          args: { jobId: job.id, reason: "<why you are picking it back up>" },
+          note: "Brings back the cancelled runs, tasks and workers with their sessions and workspace intact.",
+        },
+      ],
+      message:
+        "This job is cancelled. Cancelling paused the work rather than destroying it, so job_resume(jobId, reason) " +
+        "revives its runs, tasks and workers; start a new job only if you want to begin from scratch.",
     };
   }
 

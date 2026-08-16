@@ -85,8 +85,8 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 | `job_create` | Trusted caller | Creates a job and initial Run, then starts its coordinator in the same call. Accepts `project_id` for another project. |
 | `job_list` / `job_status` | Trusted caller | Lists jobs or returns one job's summary and task states |
 | `job_run` | Trusted caller | Starts a separate batch or resumes an existing run with `resumeRunId` |
-| `job_cancel` | Trusted caller | Cancels a live job and sends cooperative stop messages to known workers |
-| `job_resume` | Trusted caller | Requests a coordinator resume for an active job |
+| `job_cancel` | Trusted caller | Pauses a live job and sends cooperative stop messages to known workers. Reversible with `job_resume` -- it destroys no run, task, session or workspace |
+| `job_resume` | Trusted caller | Requests a coordinator resume for ANY job, including a cancelled one, whose runs, tasks and workers it revives. Refuses only a job in `pending-review`, which needs `job_provide_input` |
 | `job_close` | Trusted caller | Marks an achieved or deliberately ended job as done |
 | `job_delete` | Main / coordinator | **Destructive.** Hard-deletes one or more jobs + their tasks/runs/messages/activity. Refuses `active` jobs (close or cancel first). Batches via `jobIds: string[]`. Use for test cleanup or removing aborted jobs from history; `job_close` is what you want for "objective met, mark done". |
 | `job_provide_input` | Trusted caller | Delivers the operator's answer to a job in `pending-review` |

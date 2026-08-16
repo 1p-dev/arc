@@ -145,7 +145,14 @@ So on a resuming turn, before you carry on:
 3. If it is **`needs_input`** (a `pending_review` flag) -> do NOT call
    job_resume; it refuses pending-review. That clears only when the operator
    answers via `job_provide_input`. Just continue; it resolves itself.
-4. If there is **no attention flag** -> do nothing. Never call job_resume on
+4. If it is **`cancelled`** -> the job was paused, not destroyed. `job_resume`
+   revives its cancelled runs, tasks and workers, and you continue in the run
+   and coordinator session you already had. Read `job_status` and `worker_list`
+   before dispatching: revived tasks come back as `pending` (an approved plan
+   is re-approved), and every revived worker's last instruction was the
+   cancellation's "stop work now", so steer it back rather than assuming it is
+   still mid-task.
+5. If there is **no attention flag** -> do nothing. Never call job_resume on
    a clean job -- it re-arms a resume you don't need.
 
 Only clear the flag if you are genuinely picking the work back up. If you

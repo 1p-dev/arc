@@ -266,6 +266,51 @@ export function workerCancellationRequested(workerSessionKey: string | undefined
   return getWorkerRunBySession(workerSessionKey)?.status === "cancelled";
 }
 
+/**
+ * Un-terminalise the workers a job cancellation benched, so a resumed job gets
+ * its crew back instead of a board of tombstones.
+ *
+ * Cancelling a job marks every live worker `cancelled` and sends it a
+ * cooperative stop. None of that destroys anything: the worker's session, its
+ * transcript and its workspace all survive, so the row is the only thing
+ * standing between the coordinator and the session it was already using. The
+ * recovery ladder prefers steering an existing worker session over spawning a
+ * replacement, and that preference is worthless if the ledger says the session
+ * is dead.
+ *
+ * Returns to `running` rather than `spawning`: the session exists and has run,
+ * so `spawning` would describe a birth that already happened. `endedAt` and
+ * `error` are cleared through explicit NULLs because `updateWorkerRun` skips
+ * undefined fields and could never unset them.
+ *
+ * Only `cancelled` rows are touched. `done`, `failed` and `stale_unknown` are
+ * outcomes the cancellation did not cause, and reviving those would restart
+ * work that genuinely finished or genuinely broke.
+ */
+export function reviveCancelledWorkerRuns(params: {
+  jobId: string;
+  runId?: string;
+}): { revived: number; workerSessionKeys: string[] } {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const where = params.runId ? "jobId = ? AND runId = ? AND status = 'cancelled'" : "jobId = ? AND status = 'cancelled'";
+  const bindings = params.runId ? [params.jobId, params.runId] : [params.jobId];
+  const rows = db.prepare(`SELECT workerSessionKey FROM job_worker_runs WHERE ${where}`)
+    .all(...sqlParams(...bindings)) as Array<Record<string, unknown>>;
+  const workerSessionKeys = rows.map((row) => row.workerSessionKey as string);
+  if (workerSessionKeys.length === 0) return { revived: 0, workerSessionKeys: [] };
+  const result = db.prepare(
+    `UPDATE job_worker_runs
+        SET status = 'running',
+            endedAt = NULL,
+            error = NULL,
+            lastSeenAt = ?
+      WHERE ${where}`,
+  ).run(...sqlParams(now, ...bindings));
+  emitJobUpdated(params.jobId, { field: "workers", action: "updated" });
+  return { revived: Number(result.changes ?? 0), workerSessionKeys };
+}
+
 export function pruneOldTerminalWorkerRuns(retentionDays = 30): { deleted: number; cutoff: string } {
   const safeDays = Math.max(1, Math.floor(retentionDays));
   const cutoff = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000).toISOString();

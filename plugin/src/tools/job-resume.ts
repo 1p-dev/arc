@@ -7,6 +7,7 @@ import {
   saveMessages,
 } from "../registry.js";
 import { clearTerminalNotifications } from "../job-safety.js";
+import { reviveCancelledJobWork } from "../job-revive.js";
 
 const JobResumeInput = {
   type: "object",
@@ -22,14 +23,19 @@ export function createJobResumeTool() {
     name: "job_resume",
     label: "Resume Job",
     description:
-      "Re-arm a parked job for coordinator resume by clearing bailed-out/needs-operator attention flags and setting needsResume. " +
-      "Completed jobs can only be resumed when they carry attention flags; cancelled or archived jobs need a new run/job.",
+      "Re-arm a job for coordinator resume: clears bailed-out/needs-operator attention flags, sets needsResume, and reactivates the job. " +
+      "Works on any job, including a cancelled one -- cancelling pauses work, it does not destroy it, so resuming brings back the " +
+      "cancelled runs, tasks and workers with their sessions and workspace intact. " +
+      "A job awaiting operator input is the one exception: answer it with job_provide_input instead.",
     parameters: JobResumeInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, reason } = params as { jobId: string; reason: string };
       const job = await getJob(jobId);
       if (!job) return json({ status: "error", error: "not_found", message: `Job ${jobId} not found.` });
-      const attentionParked = Boolean(job.orchestrator?.bailedOutAt || job.orchestrator?.needsOperatorAt);
+      // The one thing resume must not paper over. A pending review is a live
+      // question waiting on a person, not a paused job: clearing it here would
+      // resume the coordinator into the same blocked decision and lose the
+      // operator's answer path.
       if (job.orchestrator?.pendingReview) {
         return json({
           status: "error",
@@ -38,17 +44,17 @@ export function createJobResumeTool() {
             `Job ${jobId} is awaiting operator input. Use job_provide_input(jobId, answer) to clear pendingReview and resume with the decision.`,
         });
       }
-      if (job.status !== "active" && !(job.status === "completed" && attentionParked)) {
-        return json({
-          status: "error",
-          error: "invalid_status",
-          message:
-            `Job is ${job.status}; only active jobs or completed jobs with attention flags can be resumed. ` +
-            `Cancelled or archived jobs need a new run/job.`,
-        });
-      }
-
+      // Every job status is resumable. Cancellation flips statuses and stops
+      // workers cooperatively; it deletes no run, task, session, transcript or
+      // workspace, so there is no janky state to protect the operator from --
+      // only work they asked to pick back up. The coordinator is an agent and
+      // can reconcile a half-finished board far better than a blanket refusal
+      // that discarded its entire context and made the operator start over.
       const now = new Date().toISOString();
+      const wasCancelled = job.status === "cancelled";
+      const revived = wasCancelled
+        ? await reviveCancelledJobWork({ jobId, reason })
+        : null;
       const cleared = {
         bailedOutAt: job.orchestrator?.bailedOutAt ?? null,
         needsOperatorAt: job.orchestrator?.needsOperatorAt ?? null,
@@ -74,6 +80,15 @@ export function createJobResumeTool() {
       await saveJob(job);
 
       const messages = await listMessages(jobId);
+      // Tell the coordinator what it is walking back into. A revived board has
+      // tasks it may believe it already stopped, and workers whose last
+      // instruction was "stop work now" from the cancellation.
+      const revivalNote = revived
+        ? `\n\nThis job was cancelled and has now been revived: ${revived.runsRevived} run(s), ` +
+          `${revived.tasksRevived} task(s) and ${revived.workersRevived} worker(s) are live again. ` +
+          "Re-read job_status and worker_list before dispatching: revived tasks are pending again, " +
+          "and any revived worker was told to stop, so steer it back to work rather than assuming it is mid-task."
+        : "";
       messages.push({
         id: randomUUID(),
         jobId,
@@ -81,7 +96,7 @@ export function createJobResumeTool() {
         toAgentId: job.team.coordinator.agentId,
         inputNeeded: false,
         subject: `Resume job: ${job.title}`,
-        body: `Job "${job.title}" has been re-armed for coordinator resume.\n\nReason: ${reason}`,
+        body: `Job "${job.title}" has been re-armed for coordinator resume.\n\nReason: ${reason}${revivalNote}`,
         sentAt: now,
         readBy: [],
       });
@@ -95,6 +110,18 @@ export function createJobResumeTool() {
         jobStatus: job.status,
         cleared,
         reason,
+        ...(revived
+          ? {
+              revived: {
+                fromStatus: "cancelled",
+                runs: revived.runsRevived,
+                tasks: revived.tasksRevived,
+                workers: revived.workersRevived,
+                activeRunId: revived.activeRunId ?? null,
+                workerSessionKeys: revived.workerSessionKeys,
+              },
+            }
+          : {}),
       });
     },
   };

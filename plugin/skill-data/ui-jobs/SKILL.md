@@ -18,7 +18,7 @@ Background work that runs itself: a coordinator plans the work, dispatches worke
 
 - **Start a job.** The `work-router` skill decides whether a request is a quick answer, a scheduled task, or a job; when it is a job, the `job_create` tool starts one. Frame it for the operator as "I'll set a team on this and report back".
 - **Follow / manage one.** The `job_list` and `job_status` tools report what is running and how far along; `job_cancel` ends a job, `job_close` marks one done, and `job_resume` re-arms a parked job so the orchestrator picks it up again; the `worker_list` tool shows who is on it. The page updates live as the job progresses, so what you report and what the operator sees stay in step.
-- `job_resume` does not restart a cancelled job and does not dispatch anything itself: it clears the attention flags and sets the job to be resumed, and the orchestrator's own sweep starts the coordinator within about half a minute. Cancelled work needs a new run or job. Tell the operator "picking it back up" rather than reporting it as already running.
+- `job_resume` works on any job, including a cancelled one: cancelling pauses work rather than destroying it, so resuming brings back the runs, tasks and workers with their sessions and workspace intact. It does not dispatch anything itself; the orchestrator's own sweep starts the coordinator within about half a minute, so tell the operator "picking it back up" rather than reporting it as already running. The one exception is a job waiting on the operator, which needs `job_provide_input`.
 - The operator can see the board, so lead with what it does not show: why a job stalled, what a worker is blocked on, what a task is waiting for.
 
 ## The boundary (partial coverage)
