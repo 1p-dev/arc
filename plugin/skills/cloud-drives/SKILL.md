@@ -22,6 +22,11 @@ accounts are already connected, whether the sync service is running, and what
 is already attached with its last sync result. Most requests end up needing
 none of the other tools.
 
+Pass `workspace` when you know which one you mean. Omitting it works while
+there is only one workspace you can reach; when there are several the call
+answers `workspace_required` and lists them by name, so pick one and repeat the
+call rather than guessing.
+
 ## Connecting an account
 
 1. If the provider shows `configured: false`, stop: the server has no OAuth
