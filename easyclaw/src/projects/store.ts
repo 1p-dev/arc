@@ -3,6 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
 import { prepareProjectInstructionsForDeleteSync } from "../instructions/store.js";
 import { DEFAULT_AGENT_ID, parseAgentSessionKey } from "../routing/session-key.js";
+import {
+  assertProjectEntityPresent,
+  isProjectEntityAbsent,
+  projectEntityTypesWithPresenceCheck,
+} from "./entity-presence.js";
 import { emitProjectsChanged } from "./events.js";
 import { assertProjectSkillRootEmpty } from "./skills-store.js";
 import {
@@ -22,6 +27,8 @@ import {
   type ProjectAvatar,
   type ProjectBrowserProfile,
   type ProjectGraphApplyInput,
+  type ProjectGraphApplyResult,
+  type ProjectGraphDroppedMembership,
   type ProjectGraphGlobalLink,
   type ProjectGraphScope,
   type ProjectGraphSnapshot,
@@ -57,6 +64,8 @@ export type {
   ProjectBrowserProfile,
   ProjectLocalIconName,
   ProjectGraphApplyInput,
+  ProjectGraphApplyResult,
+  ProjectGraphDroppedMembership,
   ProjectGraphGlobalLink,
   ProjectGraphScope,
   ProjectGraphSnapshot,
@@ -646,6 +655,11 @@ export function deleteProject(projectIdValue: string): void {
   const affected = db
     .prepare("SELECT entity_type, entity_id FROM project_links WHERE project_id = ?")
     .all(projectId) as Array<{ entity_type: string; entity_id: string }>;
+  // Members that no longer exist go with the project instead of being re-homed
+  // into Default Project, where they would land as permanent orphans.
+  const rehomed = affected.filter(
+    (link) => !isProjectEntityAbsent(assertProjectEntityType(link.entity_type), link.entity_id),
+  );
   const now = new Date().toISOString();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -656,7 +670,7 @@ export function deleteProject(projectIdValue: string): void {
     const hasLink = db.prepare(
       "SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1",
     );
-    for (const link of affected) {
+    for (const link of rehomed) {
       const entityType = assertProjectEntityType(link.entity_type);
       if (!hasLink.get(entityType, link.entity_id)) {
         insertLinks(db, entityType, link.entity_id, [DEFAULT_PROJECT_ID], now);
@@ -682,6 +696,7 @@ export function linkEntity(
   );
   if (projectIds.length === 0) throw new Error("project_id_required");
   assertMutableEntity(entityType, entityId);
+  assertProjectEntityPresent(entityType, entityId);
   if (isSingleProjectEntityType(entityType)) {
     if (projectIds.length !== 1) throw new Error("project_single_assignment_required");
     setEntityProjects(entityType, entityId, projectIds);
@@ -723,6 +738,7 @@ export function setProjectLink(input: SetProjectLinkInput): ProjectLink {
   const entityId = nonEmpty(input.entityId, "project_entity_id_required");
   const access = assertResourceAccessPolicy(input.access ?? "use");
   assertMutableEntity(entityType, entityId);
+  assertProjectEntityPresent(entityType, entityId);
   const db = getEasyDb();
   requireProject(db, projectId);
   assertProjectDefaultWorkspaceLinkChange(db, projectId, entityType, entityId, access);
@@ -914,12 +930,20 @@ export function unlinkEntity(
   const db = getEasyDb();
   requireProject(db, projectId);
   assertProjectDefaultWorkspaceLinkChange(db, projectId, entityType, entityId, null);
+  // Resolved before the transaction: the answer comes from another subsystem's
+  // database, which has no business running inside an easy.db write lock.
+  const absent = isProjectEntityAbsent(entityType, entityId);
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare(
       "DELETE FROM project_links WHERE project_id = ? AND entity_type = ? AND entity_id = ?",
     ).run(projectId, entityType, entityId);
+    // An entity that runs out of memberships normally falls back to Default
+    // Project so it stays reachable. One that no longer exists must not: that
+    // fallback is what kept a stale reference alive in the default inventory
+    // and its counts, with no way to remove it.
     if (
+      !absent &&
       !db
         .prepare("SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1")
         .get(entityType, entityId)
@@ -942,9 +966,14 @@ export function setEntityProjects(
   const entityType = assertProjectEntityType(entityTypeValue);
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
   const requested = normalizeProjectIds(projectIdValues);
-  const projectIds = requested.length > 0 ? requested : [DEFAULT_PROJECT_ID];
   assertMutableEntity(entityType, entityId);
-  if (isSingleProjectEntityType(entityType) && projectIds.length !== 1) {
+  // An empty list on a missing entity is the cleanup gesture for a legacy row:
+  // drop the memberships outright rather than re-homing them to Default
+  // Project. Asking for real memberships on a missing entity is still refused.
+  const absent = isProjectEntityAbsent(entityType, entityId);
+  if (requested.length > 0) assertProjectEntityPresent(entityType, entityId);
+  const projectIds = requested.length > 0 ? requested : absent ? [] : [DEFAULT_PROJECT_ID];
+  if (projectIds.length > 0 && isSingleProjectEntityType(entityType) && projectIds.length !== 1) {
     throw new Error("project_single_assignment_required");
   }
   const db = getEasyDb();
@@ -997,6 +1026,7 @@ export function ensureEntityLinked(
   const entityType = assertProjectEntityType(entityTypeValue);
   const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
   if (isDerivedAgent(entityType, entityId)) return;
+  assertProjectEntityPresent(entityType, entityId);
   const db = getEasyDb();
   if (
     (projectIdValues === undefined || isSingleProjectEntityType(entityType)) &&
@@ -1228,6 +1258,53 @@ export function reconcileProjectEntityIds(
   return changed;
 }
 
+/**
+ * Drop membership rows whose entity no longer exists, for every entity type an
+ * owner has claimed with a presence check.
+ *
+ * This is the cleanup half of validation: rows written before the write path
+ * checked references are indistinguishable from valid ones by shape alone, so
+ * the owning subsystem's own table is the only safe test. Valid memberships are
+ * never touched, and a type nobody owns is skipped entirely.
+ *
+ * Deliberately separate from `reconcileProjectEntityIds`, which must stay
+ * additive: several of its callers pass a project-scoped or paginated list, and
+ * pruning against a partial list would delete live memberships.
+ */
+export function purgeAbsentProjectEntityLinks(): number {
+  const entityTypes = projectEntityTypesWithPresenceCheck();
+  if (entityTypes.length === 0) return 0;
+  const db = getEasyDb();
+  const absent: Array<{ entityType: ProjectEntityType; entityId: string }> = [];
+  for (const entityType of entityTypes) {
+    const rows = db
+      .prepare("SELECT DISTINCT entity_id FROM project_links WHERE entity_type = ?")
+      .all(entityType) as Array<{ entity_id: string }>;
+    for (const row of rows) {
+      if (isProjectEntityAbsent(entityType, row.entity_id)) {
+        absent.push({ entityType, entityId: row.entity_id });
+      }
+    }
+  }
+  if (absent.length === 0) return 0;
+  let changed = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const remove = db.prepare(
+      "DELETE FROM project_links WHERE entity_type = ? AND entity_id = ?",
+    );
+    for (const entity of absent) {
+      changed += Number(remove.run(entity.entityType, entity.entityId).changes ?? 0);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  if (changed > 0) emitProjectsChanged({ action: "purge_absent_entities" });
+  return changed;
+}
+
 export function setSessionProjectIds(sessionKeyValues: string[], projectIdValue: string): number {
   const sessionKeys = [
     ...new Set(sessionKeyValues.map((value) => nonEmpty(value, "session_key_required"))),
@@ -1438,7 +1515,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
 
 /** Create mapped projects and apply successful resource memberships in one
  * final easy.db transaction. Callers must omit skipped or failed resources. */
-export function applyProjectGraph(input: ProjectGraphApplyInput): void {
+export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphApplyResult {
   const db = getEasyDb();
   const projects = input.projects.map((project) => ({
     targetId: assertProjectId(project.targetId),
@@ -1447,7 +1524,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
     avatar: normalizeProjectAvatar(project.avatar),
     create: project.create === true,
   }));
-  const memberships = input.memberships.map((membership) => ({
+  const requestedMemberships = input.memberships.map((membership) => ({
     targetProjectId: assertProjectId(membership.targetProjectId),
     entityType: assertProjectEntityType(membership.entityType),
     targetEntityId: nonEmpty(membership.targetEntityId, "project_entity_id_required"),
@@ -1455,6 +1532,20 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
     access:
       membership.access === undefined ? undefined : assertResourceAccessPolicy(membership.access),
   }));
+  // An import runs after its entities are written, so an entity that is still
+  // absent here did not make it across. Drop that membership and report it:
+  // refusing the whole graph would abort an otherwise good restore over one
+  // stale reference, and applying it would recreate the orphan this guard
+  // exists to prevent. Callers log what was dropped.
+  const droppedMemberships: ProjectGraphDroppedMembership[] = [];
+  const memberships = requestedMemberships.filter((membership) => {
+    if (!isProjectEntityAbsent(membership.entityType, membership.targetEntityId)) return true;
+    droppedMemberships.push({
+      entityType: membership.entityType,
+      entityId: membership.targetEntityId,
+    });
+    return false;
+  });
   const globalLinks = (input.globalLinks ?? []).map((link) => ({
     entityType: assertGlobalLinkEntityType(link.entityType),
     targetEntityId: nonEmpty(link.targetEntityId, "project_entity_id_required"),
@@ -1574,6 +1665,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
     throw error;
   }
   emitProjectsChanged({ action: "import_graph" });
+  return { droppedMemberships };
 }
 
 /** Export the Projects-owned tables plus direct Fold source edges that would be

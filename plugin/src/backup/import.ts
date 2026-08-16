@@ -41,6 +41,7 @@ import {
 import {
   DEFAULT_PROJECT_ID,
   applyProjectGraph,
+  type ProjectGraphDroppedMembership,
   exportProjectsBackupState,
   getProject,
   getProjectLink,
@@ -49,6 +50,7 @@ import {
   setProjectDefaultWorkspace,
 } from "../projects.js";
 import { isStandaloneProjectWorkspaceId } from "../project-workspace-scope.js";
+import { getTaggedLogger } from "../log.js";
 import {
   canonicalProjectWorkspacePath,
   ensureProjectDefaultWorkspace,
@@ -334,6 +336,28 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
 }
 
 /** Apply the import using the supplied per-entity resolution. */
+/**
+ * A membership whose entity is not present once the entities have been written
+ * is dropped rather than applied, because writing it would recreate the
+ * dangling row that inflates project counts (agency-agent#240). The plan is
+ * filtered at plan time, so anything landing here is an entity whose write was
+ * skipped or failed afterwards -- worth a line, never worth failing the import.
+ */
+function reportDroppedMemberships(dropped: ProjectGraphDroppedMembership[]): void {
+  if (dropped.length === 0) return;
+  getTaggedLogger("backup-import").warn(
+    {
+      evt: "membership-entity-missing",
+      count: dropped.length,
+      entities: dropped
+        .slice(0, 10)
+        .map((membership) => `${membership.entityType}:${membership.entityId}`)
+        .join(","),
+    },
+    "skipped project memberships whose entity is not present after import",
+  );
+}
+
 export async function applyImport(
   importId: string,
   resolution: ImportResolution,
@@ -527,7 +551,7 @@ export async function applyImport(
     }
     if (plan && v2Master) {
       validatePlannedGlobalLinkTargets(plan.globalLinks);
-      applyProjectGraph({
+      reportDroppedMemberships(applyProjectGraph({
         projects: projectInputs.map((project) => ({ ...project, create: false })),
         memberships: plan.memberships.map((membership) => ({
           targetProjectId: membership.targetProjectId,
@@ -541,7 +565,7 @@ export async function applyImport(
           targetEntityId: link.targetEntityId,
           access: link.access,
         })),
-      });
+      }).droppedMemberships);
       if (projectInputs.length > 0 || plan.memberships.length > 0 || plan.globalLinks.length > 0) {
         projectGraphApplied = true;
       }
@@ -571,7 +595,7 @@ export async function applyImport(
     } else if (resolution.targetProjectId && v1Memberships.length > 0) {
       const target = getProject(resolution.targetProjectId);
       if (!target) throw new Error(`target project not found: ${resolution.targetProjectId}`);
-      applyProjectGraph({
+      reportDroppedMemberships(applyProjectGraph({
         projects: [{
           targetId: target.id,
           name: target.name,
@@ -580,7 +604,7 @@ export async function applyImport(
           create: false,
         }],
         memberships: v1Memberships,
-      });
+      }).droppedMemberships);
       projectGraphApplied = true;
     }
     if (plan && v2Master && v2Master.schemaVersion < 6) {

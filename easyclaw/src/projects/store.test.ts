@@ -15,6 +15,10 @@ import {
   resolveEasyDbPath,
   setEasyDbPathForTests,
 } from "../easy-db/database.js";
+import {
+  clearProjectEntityPresenceChecks,
+  registerProjectEntityPresenceCheck,
+} from "./entity-presence.js";
 import { onProjectsChanged } from "./events.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -44,6 +48,7 @@ import {
   listProjects,
   listProjectsForEntity,
   projectMembershipSet,
+  purgeAbsentProjectEntityLinks,
   reconcileProjectEntityIds,
   reconcilePrimaryAgentProjectLinks,
   reconcileRequiredAgentProjectLinks,
@@ -74,6 +79,9 @@ beforeEach(() => {
 
 afterEach(() => {
   setSystemAgentIds([]);
+  // Presence checks live on globalThis, so a test that registers one would
+  // otherwise leak it into every later test in this worker.
+  clearProjectEntityPresenceChecks();
   closeEasyDb();
   setEasyDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
@@ -336,6 +344,148 @@ describe("easy.db Projects store", () => {
     expect(getProjectLink(project.id, "workspace", "workspace-primary")?.access).toBe("manage");
     setProjectDefaultWorkspace(project.id, null);
     expect(deleteProjectLink(project.id, "workspace", "workspace-primary")).toBe(true);
+  });
+
+  it("refuses membership writes for an entity its owner reports missing", () => {
+    const project = createProject({ name: "Delivery" });
+    const jobs = new Set(["job-real"]);
+    registerProjectEntityPresenceCheck("job", (entityId) => jobs.has(entityId));
+
+    expect(() => linkEntity("job", "job-ghost", project.id)).toThrow(
+      "project_entity_not_found:job:job-ghost",
+    );
+    expect(() => setEntityProjects("job", "job-ghost", [project.id])).toThrow(
+      "project_entity_not_found:job:job-ghost",
+    );
+    expect(() => ensureEntityLinked("job", "job-ghost", [project.id])).toThrow(
+      "project_entity_not_found:job:job-ghost",
+    );
+    expect(() =>
+      setProjectLink({ projectId: project.id, entityType: "job", entityId: "job-ghost" }),
+    ).toThrow("project_entity_not_found:job:job-ghost");
+    expect(bulkMembership("job")).toEqual({});
+
+    linkEntity("job", "job-real", project.id);
+    expect(bulkMembership("job")).toEqual({ "job-real": [project.id] });
+    // A type nobody claims stays writable: the store cannot invent an answer.
+    linkEntity("flow", "ws::unclaimed", project.id);
+    expect(bulkMembership("flow")).toEqual({ "ws::unclaimed": [project.id] });
+  });
+
+  it("removes memberships of a vanished entity instead of re-homing them to Default Project", () => {
+    const project = createProject({ name: "Delivery" });
+    const jobs = new Set(["job-gone", "job-live"]);
+    registerProjectEntityPresenceCheck("job", (entityId) => jobs.has(entityId));
+    linkEntity("job", "job-gone", project.id);
+    linkEntity("job", "job-live", project.id);
+    jobs.delete("job-gone");
+
+    unlinkEntity("job", "job-gone", project.id);
+    expect(bulkMembership("job")["job-gone"]).toBeUndefined();
+    expect(getProject(DEFAULT_PROJECT_ID)?.counts.job).toBe(0);
+    // A live entity keeps the Default Project fallback that makes it reachable.
+    unlinkEntity("job", "job-live", project.id);
+    expect(bulkMembership("job")).toEqual({ "job-live": [DEFAULT_PROJECT_ID] });
+  });
+
+  it("clears a vanished entity through an empty set, and drops it with its last project", () => {
+    const project = createProject({ name: "Delivery" });
+    const jobs = new Set(["job-gone", "job-live"]);
+    registerProjectEntityPresenceCheck("job", (entityId) => jobs.has(entityId));
+    linkEntity("job", "job-gone", project.id);
+    jobs.delete("job-gone");
+
+    setEntityProjects("job", "job-gone", []);
+    expect(bulkMembership("job")).toEqual({});
+    expect(getProject(DEFAULT_PROJECT_ID)?.counts.job).toBe(0);
+
+    // An entity that still exists keeps falling back to Default Project.
+    linkEntity("job", "job-live", project.id);
+    setEntityProjects("job", "job-live", []);
+    expect(bulkMembership("job")).toEqual({ "job-live": [DEFAULT_PROJECT_ID] });
+
+    // Deleting the owning project must not resurrect a vanished member either.
+    const doomed = createProject({ name: "Doomed" });
+    jobs.add("job-doomed");
+    linkEntity("job", "job-doomed", doomed.id);
+    jobs.delete("job-doomed");
+    deleteProject(doomed.id);
+    expect(bulkMembership("job")).toEqual({ "job-live": [DEFAULT_PROJECT_ID] });
+  });
+
+  it("purges legacy rows for vanished entities while preserving valid memberships", () => {
+    const project = createProject({ name: "Delivery" });
+    const now = new Date().toISOString();
+    for (const [entityType, entityId] of [
+      ["job", "job-live"],
+      ["job", "job-ghost"],
+      ["flow", "ws::flow"],
+    ] as const) {
+      getEasyDb()
+        .prepare(
+          `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
+           VALUES (?, ?, ?, ?, 'use')`,
+        )
+        .run(project.id, entityType, entityId, now);
+    }
+    expect(purgeAbsentProjectEntityLinks()).toBe(0);
+
+    registerProjectEntityPresenceCheck("job", (entityId) => entityId === "job-live");
+    expect(purgeAbsentProjectEntityLinks()).toBe(1);
+    expect(purgeAbsentProjectEntityLinks()).toBe(0);
+    expect(bulkMembership("job")).toEqual({ "job-live": [project.id] });
+    // Unclaimed types are left exactly as they were.
+    expect(bulkMembership("flow")).toEqual({ "ws::flow": [project.id] });
+    expect(getProject(project.id)?.counts).toMatchObject({ job: 1, flow: 1 });
+  });
+
+  it("drops an import membership whose entity is missing instead of failing the whole graph", () => {
+    const project = createProject({ name: "Imported" });
+    registerProjectEntityPresenceCheck("job", (entityId) => entityId === "job-imported");
+
+    const result = applyProjectGraph({
+      projects: [
+        { targetId: project.id, name: project.name, description: null, create: false },
+      ],
+      memberships: [
+        {
+          targetProjectId: project.id,
+          entityType: "job",
+          targetEntityId: "job-imported",
+          mode: "set",
+        },
+        {
+          targetProjectId: project.id,
+          entityType: "job",
+          targetEntityId: "job-never-arrived",
+          mode: "set",
+        },
+        {
+          targetProjectId: project.id,
+          entityType: "flow",
+          targetEntityId: "ws::flow",
+          mode: "set",
+        },
+      ],
+    });
+
+    // The good memberships still land -- one stale reference must not abort a restore.
+    expect(bulkMembership("job")).toEqual({ "job-imported": [project.id] });
+    expect(bulkMembership("flow")).toEqual({ "ws::flow": [project.id] });
+    expect(result.droppedMemberships).toEqual([
+      { entityType: "job", entityId: "job-never-arrived" },
+    ]);
+    expect(getProject(project.id)?.counts).toMatchObject({ job: 1, flow: 1 });
+  });
+
+  it("treats a failing presence check as unknown rather than refusing the write", () => {
+    const project = createProject({ name: "Delivery" });
+    registerProjectEntityPresenceCheck("job", () => {
+      throw new Error("orchestration database unavailable");
+    });
+    linkEntity("job", "job-any", project.id);
+    expect(bulkMembership("job")).toEqual({ "job-any": [project.id] });
+    expect(purgeAbsentProjectEntityLinks()).toBe(0);
   });
 
   it("reconciles external ids idempotently and deletes all links for an entity", () => {

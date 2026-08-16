@@ -157,7 +157,11 @@ import { registerEasyVaultReferenceSources } from "./src/vault-reference-sources
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-tools/registrar.js";
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
-import { onProjectsChanged, reconcileOrphanProjectLinks } from "./src/projects.js";
+import {
+  onProjectsChanged,
+  reconcileOrphanProjectLinks,
+  registerProjectEntityPresenceChecks,
+} from "./src/projects.js";
 import { syncSystemAgentProjectPolicy } from "./src/agent-tags.js";
 import { getBuildInfo } from "./src/build-info.js";
 import { bootTime, bootTimeSync, bootRun } from "./src/boot/boot-profiler.js";
@@ -662,6 +666,7 @@ const teamOrchestration = {
     bootTimeSync("rpc-registration", () => {
     registerJobRpcs(api);
     syncSystemAgentProjectPolicy();
+    registerProjectEntityPresenceChecks();
     reconcileOrphanProjectLinks();
     if (!(globalThis as any).__easyProjectSessionMirrorInstalled) {
       (globalThis as any).__easyProjectSessionMirrorInstalled = true;

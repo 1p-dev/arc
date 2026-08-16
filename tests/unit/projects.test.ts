@@ -32,12 +32,14 @@ import {
   reconcileAgentProjectLinks,
   reconcileOrphanProjectLinks,
   reconcileProjectEntityIds,
+  registerProjectEntityPresenceChecks,
   resolveProjectIdByIdOrName,
   setEntityProjects,
   setGlobalLink,
   unlinkEntity,
   updateProject,
 } from "../../plugin/src/projects.js";
+import { clearProjectEntityPresenceChecks } from "openclaw/plugin-sdk/projects";
 import {
   sessionIndexBulkUpsert,
   sessionIndexCount,
@@ -68,6 +70,9 @@ afterEach(() => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
+  // Presence checks are process-wide and capture getDb(), so a registration
+  // would otherwise outlive this test's database.
+  clearProjectEntityPresenceChecks();
   try { rmSync(directory, { recursive: true, force: true }); } catch {}
 });
 
@@ -240,6 +245,63 @@ describe("project schema and data layer", () => {
       main: [DEFAULT_PROJECT_ID],
       passthrough: [DEFAULT_PROJECT_ID],
     });
+  });
+
+  // agency-agent#240: membership accepted references to jobs that were never
+  // created, and removing the last one re-homed the row into Default Project
+  // where it kept inflating the job count with no way to clear it.
+  it("refuses membership for a job that does not exist and clears legacy orphan rows", () => {
+    const project = createProject({ name: "Delivery" });
+    insertJob("job-real");
+
+    // Before the plugin claims the type, the store has no way to tell.
+    linkEntity("job", "job-ghost", project.id);
+    expect(getProject(project.id)?.counts.job).toBe(1);
+
+    registerProjectEntityPresenceChecks();
+
+    expect(() => linkEntity("job", "job-ghost", project.id)).toThrow(
+      "project_entity_not_found:job:job-ghost",
+    );
+    expect(() => setEntityProjects("job", "job-ghost", [project.id])).toThrow(
+      "project_entity_not_found:job:job-ghost",
+    );
+    expect(() => ensureEntityLinked("job", "job-ghost", [project.id])).toThrow(
+      "project_entity_not_found:job:job-ghost",
+    );
+    expect(() => linkEntity("contact_list", "list-ghost", project.id)).toThrow(
+      "project_entity_not_found:contact_list:list-ghost",
+    );
+
+    // The legacy row removes cleanly instead of landing in Default Project.
+    unlinkEntity("job", "job-ghost", project.id);
+    expect(bulkMembership("job")["job-ghost"]).toBeUndefined();
+    expect(getProject(project.id)?.counts.job).toBe(0);
+    expect(getProject(DEFAULT_PROJECT_ID)?.counts.job).toBe(0);
+
+    // Real jobs are unaffected throughout.
+    linkEntity("job", "job-real", project.id);
+    expect(bulkMembership("job")).toEqual({ "job-real": [project.id] });
+  });
+
+  it("sweeps orphaned job memberships at boot while preserving valid ones", () => {
+    const project = createProject({ name: "Delivery" });
+    insertJob("job-real");
+    linkEntity("job", "job-real", project.id);
+    linkEntity("job", "job-deleted", project.id);
+    linkEntity("job", "job-never-existed", project.id);
+    linkEntity("contact_list", "list_main", project.id);
+    expect(getProject(project.id)?.counts.job).toBe(3);
+
+    registerProjectEntityPresenceChecks();
+    expect(reconcileOrphanProjectLinks()).toBeGreaterThan(0);
+    expect(reconcileOrphanProjectLinks()).toBe(0);
+
+    expect(bulkMembership("job")).toEqual({ "job-real": [project.id] });
+    expect(getProject(project.id)?.counts.job).toBe(1);
+    expect(getProject(DEFAULT_PROJECT_ID)?.counts.job).toBe(0);
+    // `list_main` is a real seeded contact list, so its membership survives.
+    expect(bulkMembership("contact_list")).toEqual({ list_main: [project.id] });
   });
 
   it("keeps generic Project links only for shared Memory Spaces and standalone Workspaces", () => {

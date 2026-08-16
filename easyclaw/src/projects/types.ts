@@ -200,6 +200,20 @@ export type ProjectGraphApplyMembership = {
   access?: ResourceAccessPolicy;
 };
 
+export type ProjectGraphDroppedMembership = {
+  entityType: ProjectEntityType;
+  entityId: string;
+};
+
+/**
+ * Memberships an import asked for whose entity is not present after the
+ * entities were written. Reported rather than thrown: one stale reference must
+ * not abort a restore, but it must not be applied silently either.
+ */
+export type ProjectGraphApplyResult = {
+  droppedMemberships: ProjectGraphDroppedMembership[];
+};
+
 export type ProjectGraphApplyInput = {
   projects: ProjectGraphApplyProject[];
   memberships: ProjectGraphApplyMembership[];

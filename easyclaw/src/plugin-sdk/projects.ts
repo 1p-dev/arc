@@ -33,6 +33,7 @@ export {
   listProjects,
   listProjectsForEntity,
   projectMembershipSet,
+  purgeAbsentProjectEntityLinks,
   reconcileProjectEntityIds,
   reconcilePrimaryAgentProjectLinks,
   reconcileRequiredAgentProjectLinks,
@@ -57,6 +58,8 @@ export {
   type ProjectAvatar,
   type ProjectLocalIconName,
   type ProjectGraphApplyInput,
+  type ProjectGraphApplyResult,
+  type ProjectGraphDroppedMembership,
   type ProjectGraphGlobalLink,
   type ProjectGraphScope,
   type ProjectGraphSnapshot,
@@ -72,6 +75,14 @@ export {
   type SetGlobalLinkInput,
   type SetProjectLinkInput,
 } from "../projects/store.js";
+export {
+  clearProjectEntityPresenceChecks,
+  isProjectEntityAbsent,
+  projectEntityPresence,
+  registerProjectEntityPresenceCheck,
+  type ProjectEntityPresence,
+  type ProjectEntityPresenceCheck,
+} from "../projects/entity-presence.js";
 export {
   MEMORY_CONNECTION_ACCESS,
   deleteGlobalMemoryConnection,
