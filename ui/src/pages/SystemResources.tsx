@@ -433,24 +433,26 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
   const { mount, entries, unattributedBytes, scanTruncated } = breakdown;
   const total = Math.max(1, mount.totalBytes);
   const segments: StorageSegment[] = [];
-  // The residual: used space no category claimed, shown as "System" because
-  // that is what it is to the operator — the machine's own files, everything
-  // on the disk that is not Easy's. It is computed, not measured, so it is
-  // only trustworthy while the categories are complete; when one hits its
-  // scan limit part of this really belongs to that category, and the hover
-  // detail says so rather than letting the operator read a measurement into
-  // it. Leads the bar because it is the floor the categories stack on.
+  // The residual: used space no category claimed. Named for what it IS -- the
+  // remainder -- rather than for what we guess is in it, because that guess
+  // changes per deployment. On bare metal it really is the operating system;
+  // on a tenant the OS is on a separate throwaway overlay and this is sandbox
+  // homes we may not read plus workspace the scan could not finish. Naming it
+  // "System"/"Operating System" sent an agent off measuring /usr and /app on
+  // the wrong filesystem entirely. It is computed, not measured, so it is only
+  // as honest as the categories are complete. Leads the bar because it is the
+  // floor the categories stack on.
   if (unattributedBytes > 0) {
     segments.push({
       key: "__system__",
-      name: "Operating System",
+      name: "Everything else",
       bytes: unattributedBytes,
       percent: (unattributedBytes / total) * 100,
       color: STORAGE_SYSTEM_COLOR,
       truncated: false,
       description: scanTruncated
-        ? "The machine's own files and anything outside Easy's folders. A category above hit its scan limit, so part of this is really that category."
-        : "The machine's own files, and anything on this disk outside Easy's folders.",
+        ? "Used space no category above accounts for. One of them hit its scan limit, so part of this really belongs to it."
+        : "Used space no category above accounts for: the machine's own files, and anything outside Easy's folders.",
     });
   }
   for (const entry of entries) {

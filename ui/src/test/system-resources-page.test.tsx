@@ -273,14 +273,15 @@ describe("SystemResources page", () => {
     await waitFor(() => expect(screen.getByText(/Asked your assistant/)).toBeInTheDocument());
   });
 
-  it("shows the storage residual as Operating System and marks a truncated category", () => {
-    // The residual reads "System" to the operator, so the truncation marker is
-    // what stops it being read as a measurement: when a category could not be
-    // fully scanned, part of System really belongs to that category.
+  it("names the storage residual for what it is, and marks a truncated category", () => {
+    // The residual is a subtraction, not a place, so it is named for what it
+    // is. The truncation marker is what stops it being read as a measurement:
+    // when a category could not be fully scanned, part of the remainder
+    // really belongs to that category.
     renderPage();
 
     const storage = screen.getByRole("img", { name: /Main disk:/ });
-    expect(storage).toHaveAccessibleName(/Operating System/);
+    expect(storage).toHaveAccessibleName(/Everything else/);
     // Legend carries the discovered category and the truncation marker.
     expect(screen.getByText("Installed tools")).toBeInTheDocument();
     const truncatedSizes = screen.getAllByText((_, element) =>
