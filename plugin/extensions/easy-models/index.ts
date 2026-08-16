@@ -38,28 +38,6 @@ const CURATED_ZAI: readonly string[] = CURATED.zai.map((m) => m.id);
 const CURATED_MOONSHOT: readonly string[] = CURATED.moonshot.map((m) => m.id);
 const CURATED_KIMI: readonly string[] = CURATED.kimi.map((m) => m.id);
 
-const OPENAI_XHIGH: readonly string[] = [
-  "gpt-5.5",
-  "gpt-5.5-pro",
-  "gpt-5.4",
-  "gpt-5.4-pro",
-  "gpt-5.4-mini",
-  "gpt-5.4-nano",
-] as const;
-
-const OPENAI_MODERN: readonly string[] = [
-  "gpt-5.5",
-  "gpt-5.5-pro",
-  "gpt-5.4",
-  "gpt-5.4-pro",
-  "gpt-5.4-mini",
-  "gpt-5.4-nano",
-  "gpt-5.3",
-] as const;
-
-const CODEX_XHIGH: readonly string[] = ["gpt-5.5", "gpt-5.4"] as const;
-const CODEX_MODERN: readonly string[] = ["gpt-5.5", "gpt-5.4"] as const;
-
 // ── Provider auth detection ─────────────────────────────────────────────────
 // xai/zai suppression is GATED on the provider credential: a box without that
 // provider's auth must not advertise its (bundled / onboard-preset) rows.
@@ -90,13 +68,6 @@ function kimiAuth(): AuthState {
     ["kimi", "kimi-code", "kimi-coding"],
     ["KIMI_API_KEY", "KIMICODE_API_KEY"],
   );
-}
-
-// ── Matching helpers ─────────────────────────────────────────────────────────
-
-function matchesPrefix(modelId: string, ids: readonly string[]): boolean {
-  const trimmed = modelId.trim();
-  return ids.some((id) => trimmed === id || trimmed.startsWith(`${id}-`));
 }
 
 // ── Plugin entry ──────────────────────────────────────────────────────────────
@@ -133,8 +104,6 @@ export default definePluginEntry({
         if (CURATED_OPENAI.includes(ctx.modelId.trim())) return undefined;
         return { suppress: true };
       },
-      supportsXHighThinking: (ctx: { modelId: string }) => matchesPrefix(ctx.modelId, OPENAI_XHIGH),
-      isModernModelRef: (ctx: { modelId: string }) => matchesPrefix(ctx.modelId, OPENAI_MODERN),
     });
 
     // OpenAI Codex (ChatGPT OAuth)
@@ -146,8 +115,6 @@ export default definePluginEntry({
         if (CURATED_CODEX.includes(ctx.modelId.trim())) return undefined;
         return { suppress: true };
       },
-      supportsXHighThinking: (ctx: { modelId: string }) => matchesPrefix(ctx.modelId, CODEX_XHIGH),
-      isModernModelRef: (ctx: { modelId: string }) => matchesPrefix(ctx.modelId, CODEX_MODERN),
     });
 
     // xAI (Grok) — the bundled xai provider exposes the full Grok catalogue;
