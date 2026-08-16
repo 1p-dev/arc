@@ -1306,6 +1306,29 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
     const reason = typeof system.data?.reason === "string" ? system.data.reason.trim() : "";
     return <JobCancelledCard title={title} summary={reason} />;
   }
+  // The coordinator side of a cancellation. The person cancelled the job and
+  // the agent driving it was interrupted, so say so plainly: without this the
+  // chat just stops mid-sentence and looks like a crash.
+  if (system.type === "job-cancelled-stop") {
+    const title =
+      typeof system.data?.jobTitle === "string" && system.data.jobTitle.trim()
+        ? system.data.jobTitle.trim()
+        : "this job";
+    const reason = typeof system.data?.reason === "string" ? system.data.reason.trim() : "";
+    return (
+      <SystemNoticeStrip
+        severity="warn"
+        text={`Stopped work on "${title}"`}
+        detail={
+          reason
+            ? `The job was cancelled, so work stopped here. Reason: ${reason}`
+            : "The job was cancelled, so work stopped here."
+        }
+        headline
+        role="status"
+      />
+    );
+  }
   if (system.type === "onboarding-kickoff") {
     return <OnboardingKickoffCard />;
   }

@@ -70,6 +70,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "session-input-failed", // durable automatic input was dropped after bounded retries
   "job-completion", // a delegated job finished and its originating chat should resume
   "job-cancelled", // a delegated job was cancelled and its originating chat should resume
+  // A job was cancelled and its COORDINATOR must stop. Deliberately absent from
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES: a coordinator that kept its tools
+  // here went on to call task_add, which reactivated the job it had just been
+  // told was cancelled and left an active job over a cancelled board. Tool-free
+  // makes that impossible rather than merely discouraged.
+  "job-cancelled-stop",
   "timer-callback", // a scheduled callback injected into its originating chat
   "browser-handback", // a person returned a managed browser profile to the agent
   "browser-control-request", // an operator requested input control of a visible browser

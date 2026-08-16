@@ -3,9 +3,16 @@ import type { Job } from "./types.js";
 export type SessionInputDeliver = (params: {
   sessionKey: string;
   idempotencyKey: string;
+  /**
+   * `interrupt` lets a trusted system signal cut through an occupied same-chat
+   * queue and join the active run. Cancellation uses it to reach a coordinator
+   * that is mid-turn, which is exactly when it would otherwise keep acting on a
+   * job it has just been told to stop.
+   */
+  steerMode?: "allow" | "defer" | "interrupt";
   input: {
     kind: "system";
-    type: "job-completion" | "job-cancelled";
+    type: "job-completion" | "job-cancelled" | "job-cancelled-stop";
     text: string;
     severity: "info";
     data: Record<string, unknown>;

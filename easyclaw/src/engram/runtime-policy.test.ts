@@ -129,6 +129,42 @@ describe("Engram runtime policy", () => {
     }
   });
 
+  // Load-bearing. A cancelled job's coordinator is interrupted with
+  // `job-cancelled-stop`, and the whole point is that it CANNOT keep acting on
+  // the job: on mai (2026-08-16) a coordinator that still had tools called
+  // task_add 2.5s after the cancel, which reactivated the job it had just been
+  // told was cancelled and left an active job over a cancelled board. Adding
+  // this type to ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES reopens that.
+  it("keeps the cancelled-job coordinator stop tool-free for every agent", () => {
+    expect(
+      resolveSystemEntryToolDisable({
+        agentId: "main",
+        lane: undefined,
+        inputType: "job-cancelled-stop",
+        inputDataKind: undefined,
+        admission: undefined,
+      }),
+    ).toBe(true);
+    expect(
+      resolveSystemEntryToolDisable({
+        agentId: "coordinator",
+        lane: undefined,
+        inputType: "job-cancelled-stop",
+        inputDataKind: undefined,
+        admission: undefined,
+      }),
+    ).toBe(true);
+    expect(
+      resolveSystemEntryToolDisable({
+        agentId: "engram",
+        lane: "engram",
+        inputType: "job-cancelled-stop",
+        inputDataKind: undefined,
+        admission: undefined,
+      }),
+    ).toBe(true);
+  });
+
   it("preserves restart recovery while defaulting other typed turns to tool-free", () => {
     expect(
       resolveSystemEntryToolDisable({

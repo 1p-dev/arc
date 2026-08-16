@@ -128,6 +128,61 @@ export function createJobCancelTool(
       job.updatedAt = now;
       await saveJob(job);
 
+      // Stop the COORDINATOR too, not just the workers.
+      //
+      // Cancellation used to send workers a cooperative stop and leave the
+      // coordinator running. It kept executing its plan into a job it had just
+      // been told was cancelled: on mai (2026-08-16) it called task_add 2.5s
+      // after the cancel, and task_add reactivates a non-active job, so the job
+      // came back `active` over a run and tasks that stayed `cancelled`. Resume
+      // then had nothing runnable to resume into.
+      //
+      // `interrupt` is what makes this work: the coordinator is typically
+      // mid-turn at exactly this moment, and a queued turn would arrive after
+      // the damage. The entry type is tool-free by design, so the interrupted
+      // coordinator cannot call task_add even if it decides to.
+      const coordinatorStops: Array<{ sessionKey: string; status?: string; error?: string }> = [];
+      if (cancellationDeliver) {
+        const coordinatorSessionKeys = [
+          ...new Set(
+            runs
+              .filter((run) => activeRunIds.has(run.id) && run.coordinatorSessionKey)
+              .map((run) => run.coordinatorSessionKey as string),
+          ),
+        ];
+        for (const sessionKey of coordinatorSessionKeys) {
+          try {
+            const receipt = await cancellationDeliver({
+              sessionKey,
+              // Scoped to the lifecycle so a cancel after a reactivation is a
+              // new signal rather than a suppressed duplicate.
+              idempotencyKey: `job-cancel-stop:${jobId}:${sessionKey}:${job.orchestrator?.notifyGeneration ?? 0}`,
+              steerMode: "interrupt",
+              input: {
+                kind: "system",
+                type: "job-cancelled-stop",
+                text: [
+                  `Job "${job.title}" has been cancelled. Stop work on it now.`,
+                  `Reason: ${reason}`,
+                  "Do not add, retry or dispatch any further tasks, and do not create runs for this job.",
+                  "If the operator wants it picked back up they will resume it, which revives this run and its tasks.",
+                ].join("\n"),
+                severity: "info",
+                data: { jobId, jobTitle: job.title, reason },
+              },
+            });
+            coordinatorStops.push({ sessionKey, status: receipt.status });
+          } catch (err) {
+            // A coordinator whose chat no longer exists is not a reason to fail
+            // the cancellation: the runs and tasks are already cancelled.
+            coordinatorStops.push({
+              sessionKey,
+              error: (err as Error)?.message ?? String(err),
+            });
+          }
+        }
+      }
+
       const messages = await listMessages(jobId);
       messages.push({
         id: randomUUID(),
@@ -179,6 +234,8 @@ export function createJobCancelTool(
         killConfirmed: false,
         cancellationTurn,
         stopMessages,
+        coordinatorsStopped: coordinatorStops.length,
+        coordinatorStops,
       });
     },
   };
