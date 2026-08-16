@@ -25,7 +25,12 @@ describe("easy-vault packaging contract", () => {
     const gatewayWorkflow = read(".github/workflows/gateway-build.yml");
     const dockerfile = read("Dockerfile");
 
-    expect(vaultWorkflow).toContain("go-version: '1.26.5'");
+    // Pin the toolchain against the module's own requirement rather than a
+    // literal, so a deliberate Go bump updates one file instead of two.
+    const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultWorkflow)?.[1];
+    const moduleGo = /^go (\S+)$/mu.exec(read("native/easy-vault/go.mod"))?.[1];
+    expect(moduleGo).toBeDefined();
+    expect(workflowGo).toBe(moduleGo);
     expect(vaultWorkflow).toContain("CGO_ENABLED: '0'");
     expect(vaultWorkflow).toContain("-trimpath");
     expect(vaultWorkflow).toContain("go test -mod=readonly ./...");
@@ -130,8 +135,9 @@ describe("easy-vault packaging contract", () => {
       'RUNTIME_PRINCIPAL_STATE="${OPENCLAW_STATE_DIR:-/data/state}/runtime-principals"',
     );
     expect(start).toContain('-path "$RUNTIME_PRINCIPAL_STATE/*"');
-    expect(start).toContain('! -uid +19999 ! -uid "$EASY_VAULT_UID"');
-    expect(start).toContain("-exec chown -h node:node {} +");
+    expect(start).toContain('WRONG_OWNED_UIDS="! -uid 1000 ! -uid +19999"');
+    expect(start).toContain('WRONG_OWNED_UIDS="$WRONG_OWNED_UIDS ! -uid $EASY_VAULT_UID"');
+    expect(start).toContain("$WRONG_OWNED_UIDS -exec chown -h node:node {} +");
     expect(start).toContain("reclaim_all_persistent_gateway_files");
     expect(start).toContain('/data|/data/*) reclaim_gateway_files /home/node/.openclaw /data');
     expect(start).toContain(
