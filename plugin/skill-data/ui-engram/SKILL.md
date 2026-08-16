@@ -33,6 +33,7 @@ Every transient, uncertain or system-wide failure takes the cautious global path
 - The `memory_system_sleep_trigger` tool queues one named Memory Space. Tell the operator when the coordinator is paused and that queueing does not bypass its safeguards.
 - The `memory-system` skill holds Memory Space creation, contracts, access and Fold attachment.
 - The `heal` skill is the diagnosis entry point when repeated failures point to an ordinary Memory Space, Fold or workspace problem. Diagnosis cannot clear the global cooldown or re-enable Engram.
+- A Space switched off for a layout fault is holding its memories on two competing routes at once, and `heal` carries the merge that clears it. That is a repair; converting an older Space to the current layout because the operator wants them consistent is `modernise-memory-space`, and it is not a fault fix.
 - History, queue cancellation, global settings and safety recovery are page actions. Read the operator's question and explain the relevant state without reciting the whole page.
 
 ## Related places

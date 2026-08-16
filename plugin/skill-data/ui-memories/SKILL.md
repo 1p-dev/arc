@@ -22,6 +22,7 @@ The durable things agents remember, grouped into agent-owned and shared **Memory
 - **Access and project connections.** The `memory_system_update_access` tool maintains compatible access rules. Normal project-level Use / Use and update connections belong to the `context_connections` tool; an agent-owned Space follows its canonical owner. Global access and broad writes need deliberate operator confirmation.
 - **Sleep.** The `memory_system_sleep_trigger` tool starts consolidation for one Space; settings come from the `memory_system_settings_get` and `memory_system_settings_set` tools. The page shows the current run and inbox count. Global queue health and operator-only safety recovery live on Engram.
 - **Fold health and indexing.** The `fold_status` tool reads the Space's index health, indexed contents, memory count, current-job tokens and optional persisted usage. The `fold_indexing` tool pauses or resumes it, processes changes, or runs a confirmed full re-index.
+- **Modernise an old Space.** A Space created before the current layout keeps its content under `engram/` rather than `memory/`, which the header pills and its Files tab both show. The `modernise-memory-space` skill converts one in place, keeping everything it remembers: nothing is re-learned and recall is unaffected. Offer it when the operator asks why a Space looks different from the others or wants them consistent, and say it is a tidy-up rather than a fix, because an old Space works exactly as well as a new one.
 - The operator edits or deletes individual entries on the page itself; that is their action, not a tool call you make for them.
 
 ## A single memory system (`/manage/memories/<slug>`)
@@ -31,7 +32,7 @@ Opening one Space has eight tabs:
 - **Readme** is its identity and purpose; the first heading is the display title.
 - **Read** says what belongs in the Space, when agents should remember it there and when recalling it may help.
 - **Write** gives intake paths, note-content and retrieval guidance, cross-reference conventions and safety restrictions needed by a writing agent.
-- **Files** browses inbox entries, retained sources, concepts and dated records. The operator hand-edits files here; normal new memories follow the Write guidance and Engram handles internal filing.
+- **Files** browses inbox entries, retained sources, concepts and dated records. The operator hand-edits files here; normal new memories follow the Write guidance and Engram handles internal filing. This tab reaches every Space, including one that lives inside another agent's workspace, which you cannot open yourself. When a repair needs files moved in a Space out of your reach, decide what should happen and walk the operator through doing it here, rather than telling them it cannot be done.
 - **Fold** at `/manage/memories/<slug>/fold` shows index health, what is indexed, memory and file counts, token usage and semantic search scoped to this Space. Search results link to the original file and line; the `context_search` tool performs the same scoped recall when the assistant needs to answer. The tab also offers **Index changes**, pause or resume, and a separately confirmed full re-index.
 - **Access** controls audience, ownership and compatible named access. Space and backing-Workspace access are related but distinct.
 - **Sleep** shows consolidation health, inbox count, schedule and thresholds, and can start or follow a run.
@@ -40,7 +41,7 @@ Opening one Space has eight tabs:
 The header pills show the Space's physical location and **Fold binding**, the semantic index that makes recall work. Wherever Fold is named, link to this Space's Fold tab or to the global [Fold page](/admin/fold).
 
 - A system recalls well only when it is **attached to a Fold project**. The detail view shows whether one is attached and flags a broken or missing binding; when none is attached, the `memory_system_attach_fold` tool binds one (the page's **Attach** panel does the same), after which agents can semantically recall from it.
-- When a system's files have moved on disk, the `fold_relocate` tool re-points its existing Fold project at the new root without re-indexing -- same project, new home.
+- When a system's files have moved on disk, the `fold_relocate` tool re-points its existing Fold project at the new root without re-indexing -- same project, new home. That is a change of address; changing the shape *inside* a Space is `modernise-memory-space`, and moving a Space to a different home is `migrate-memory-systems`.
 - When recall is missing entries the operator can plainly see on disk, the fix is usually an attach then a rescan -- the binding first, then the reconcile.
 - A full re-index reprocesses the whole Space and can use substantial tokens. The `fold_indexing` tool reads the indexed scale first and requires `confirm_full_reindex: true`. **Index changes** skips unchanged files and needs no confirmation.
 - A durable pause stops background indexing at safe boundaries, preserves queued work and can resume automatically. Search still works while paused and can still use tokens.
@@ -59,5 +60,6 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 - The `easy-memory-search` skill -- the memory model: the search-then-work-then-save loop, how recall works (through the `context_search` tool), and when a lesson is worth saving. Start here before reasoning about what should be remembered or why a recall missed.
 - The `memory-system` skill -- the create/manage router, for when the operator wants a whole new memory system (a new memory for an agent), not just a single entry.
+- The `modernise-memory-space` skill -- converting one older Space to the current layout without disturbing what it remembers.
 
 Coverage is partial: saving, semantic search, Fold health and usage, indexing controls, system inspection, ordinary settings, sleep triggering and project connections have tools. Browsing and hand-editing files, recoverable trash and destructive Space removal are operator actions on the page.
