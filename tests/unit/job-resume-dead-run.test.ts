@@ -253,6 +253,60 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     expect((await listTasks(JOB_ID)).every((t) => t.status === "pending")).toBe(true);
   });
 
+  describe("dispatching the coordinator immediately", () => {
+    // Arming needsResume alone leaves the coordinator idle until the
+    // orchestrator's next 30s tick, which reads as a job that was told to
+    // resume and then sat there. Observed on mai as a multi-second dead gap.
+    it("fires the resume now and says so", async () => {
+      const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+      await seedCancelledBoard();
+      const dispatch = vi.fn(async () => true);
+
+      const result = (await createJobResumeTool(dispatch).execute("t", {
+        jobId: JOB_ID,
+        reason: "go",
+      })) as { content: Array<{ text: string }> };
+      const payload = JSON.parse(result.content[0].text) as Record<string, any>;
+
+      expect(dispatch).toHaveBeenCalledWith(JOB_ID);
+      expect(payload.dispatchedNow).toBe(true);
+    });
+
+    it("still resumes when the immediate dispatch fails", async () => {
+      // The job is already armed at that point, so a dispatch failure costs
+      // latency and nothing else: the 30s tick still picks it up.
+      const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+      await seedCancelledBoard();
+      const dispatch = vi.fn(async () => {
+        throw new Error("subagent runtime unavailable");
+      });
+
+      const result = (await createJobResumeTool(dispatch).execute("t", {
+        jobId: JOB_ID,
+        reason: "go",
+      })) as { content: Array<{ text: string }> };
+      const payload = JSON.parse(result.content[0].text) as Record<string, any>;
+
+      expect(payload.status).toBe("ok");
+      expect(payload.needsResume).toBe(true);
+      expect(payload.dispatchedNow).toBe(false);
+    });
+
+    it("leaves callers that wired no dispatcher exactly as they were", async () => {
+      const { createJobResumeTool } = await import("../../plugin/src/tools/job-resume.js");
+      await seedCancelledBoard();
+
+      const result = (await createJobResumeTool().execute("t", {
+        jobId: JOB_ID,
+        reason: "go",
+      })) as { content: Array<{ text: string }> };
+      const payload = JSON.parse(result.content[0].text) as Record<string, any>;
+
+      expect(payload.status).toBe("ok");
+      expect(payload.dispatchedNow).toBeNull();
+    });
+  });
+
   it("does not report a resume it could not actually perform", async () => {
     const job = await seedCancelledBoard();
     const { run } = recordingSubagentRun();

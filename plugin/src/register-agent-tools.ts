@@ -7,6 +7,9 @@ import { createJobDeleteTool } from "./tools/job-delete.js";
 import { createJobCreateTool, resolveJobCreatedBySession } from "./tools/job-create.js";
 import { createJobListTool } from "./tools/job-list.js";
 import { createJobResumeTool } from "./tools/job-resume.js";
+import { resumeJob } from "./orchestrator.js";
+import { getJob } from "./registry.js";
+import { createTaggedLogger } from "./log.js";
 import { createJobStatusTool } from "./tools/job-status.js";
 import { createJobRunTool } from "./tools/job-run.js";
 import { createRunCreateTool } from "./tools/run-create.js";
@@ -230,7 +233,16 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     ),
   );
   api.registerTool((_ctx: any) => createJobListTool());
-  api.registerTool((_ctx: any) => createJobResumeTool());
+  api.registerTool((_ctx: any) =>
+    createJobResumeTool(async (jobId: string) => {
+      // Same funnel as the orchestrator timer and the job.healthCheck RPC, so
+      // the resume cap, load governor and provider-capacity holds all still
+      // apply to an operator-initiated resume.
+      const job = await getJob(jobId);
+      if (!job) return false;
+      return await resumeJob(job, (p) => api.runtime.subagent.run(p), createTaggedLogger(api.logger, "job-resume"));
+    }),
+  );
   api.registerTool((_ctx: any) => createJobStatusTool());
   api.registerTool((_ctx: any) => createJobWorkspaceRepairTool());
   api.registerTool((ctx: any) =>

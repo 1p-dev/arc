@@ -18,7 +18,18 @@ const JobResumeInput = {
   },
 } as const;
 
-export function createJobResumeTool() {
+/**
+ * Dispatch the coordinator turn now instead of waiting for the orchestrator's
+ * 30s tick. Returns whether a turn actually went out.
+ *
+ * Deliberately the SAME funnel the timer uses (`resumeJob`), not a direct
+ * message to the coordinator: that is where the per-job resume cap, the load
+ * governor, the provider-capacity hold, workspace setup and the resume prompt
+ * live. A hand-rolled wake would skip all of them.
+ */
+export type ResumeDispatcher = (jobId: string) => Promise<boolean>;
+
+export function createJobResumeTool(dispatchResume?: ResumeDispatcher) {
   return {
     name: "job_resume",
     label: "Resume Job",
@@ -117,6 +128,23 @@ export function createJobResumeTool() {
       });
       await saveMessages(jobId, messages);
 
+      // Arming `needsResume` alone leaves the coordinator idle until the
+      // orchestrator's next 30s tick, which reads as a job that was told to
+      // resume and then did nothing for half a minute. Dispatch now through the
+      // same funnel the timer uses. resumeJob stamps `lastResumedAt`, and the
+      // tick's cooldown keys off that, so the timer will not double-fire.
+      //
+      // Best-effort by design: the job is already armed, so a failure here
+      // costs latency rather than the resume itself.
+      let dispatched: boolean | null = null;
+      if (dispatchResume) {
+        try {
+          dispatched = await dispatchResume(jobId);
+        } catch {
+          dispatched = false;
+        }
+      }
+
       return json({
         status: "ok",
         resumed: true,
@@ -125,6 +153,9 @@ export function createJobResumeTool() {
         jobStatus: job.status,
         cleared,
         reason,
+        // true = a coordinator turn went out now; false = the 30s tick will
+        // pick it up; null = this caller wired no dispatcher.
+        dispatchedNow: dispatched,
         ...(revived
           ? {
               revived: {

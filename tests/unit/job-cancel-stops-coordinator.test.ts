@@ -138,9 +138,17 @@ async function cancel(deliver: never) {
   return JSON.parse(result.content[0].text) as Record<string, any>;
 }
 
-/** Only the coordinator stops, not the originating-chat cancellation callback. */
+/** Only the coordinator stops, not the originating-chat callback or a worker. */
 function coordinatorStops(deliveries: Delivery[]): Delivery[] {
-  return deliveries.filter((d) => d.input.type === "job-cancelled-stop");
+  return deliveries.filter(
+    (d) => d.input.type === "job-cancelled-stop" && d.input.data?.role === "coordinator",
+  );
+}
+
+function workerStops(deliveries: Delivery[]): Delivery[] {
+  return deliveries.filter(
+    (d) => d.input.type === "job-cancelled-stop" && d.input.data?.role === "worker",
+  );
 }
 
 describe("cancelling a job stops its coordinator", () => {
@@ -187,6 +195,37 @@ describe("cancelling a job stops its coordinator", () => {
 
     const keys = coordinatorStops(deliveries).map((d) => d.sessionKey).sort();
     expect(keys).toEqual([COORD_A, COORD_B].sort());
+  });
+
+  it("interrupts live workers too, tool-free, instead of queueing behind their turn", async () => {
+    // The old worker stop went through subagentRun, which queues a turn: a
+    // worker that was mid-turn -- the normal case when someone cancels --
+    // carried on to the end of it. Worse, the stop text ASKS it not to call
+    // task_complete on a cancelled task, which a queued message cannot enforce.
+    // The tool-free interrupt removes those tools rather than requesting it.
+    const { recordWorkerSpawn } = await import("../../plugin/src/worker-ledger.js");
+    await seed();
+    recordWorkerSpawn({
+      jobId: JOB_ID,
+      runId: RUN_ID,
+      taskId: "t1",
+      agentId: "general",
+      workerSessionKey: "agent:general:subagent:w1",
+      coordinatorSessionKey: COORD_A,
+    } as never);
+    const { deliver, deliveries } = recordingDeliver();
+
+    const payload = await cancel(deliver);
+
+    const stops = workerStops(deliveries);
+    expect(stops).toHaveLength(1);
+    expect(stops[0].sessionKey).toBe("agent:general:subagent:w1");
+    expect(stops[0].steerMode).toBe("interrupt");
+    expect(stops[0].input.text).toMatch(/do not call task_complete/i);
+    expect(payload.workersCancelled).toBe(1);
+
+    // Coordinator and worker are stopped by the same mechanism, once each.
+    expect(coordinatorStops(deliveries)).toHaveLength(1);
   });
 
   it("still cancels the job when the coordinator's chat is gone", async () => {

@@ -85,25 +85,60 @@ export function createJobCancelTool(
       }
 
       const workers = listWorkerRuns({ jobId, includeTerminal: false, limit: 500 });
-      const stopMessages: Array<{ workerSessionKey: string; runId?: string; error?: string }> = [];
+      const stopMessages: Array<{ workerSessionKey: string; runId?: string; status?: string; error?: string }> = [];
       for (const worker of workers) {
         markWorkerTerminal({
           workerSessionKey: worker.workerSessionKey,
           status: "cancelled",
           error: reason.slice(0, 500),
         });
+        const stopText = [
+          `Job ${jobId} has been cancelled by ${callerSessionKey ?? "unknown session"}.`,
+          `Reason: ${reason}`,
+          "Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for cancelled tasks.",
+        ].join("\n");
+
+        // Same interrupt the coordinator gets. The old path queued a turn
+        // through subagentRun, so a worker that was mid-turn -- which is the
+        // normal case when someone cancels -- carried on to the end of it, and
+        // the "do not call task_complete" line above was a request the worker
+        // could simply not honour. A tool-free interrupt removes those tools
+        // instead of asking, and lands during the turn rather than after it.
+        if (cancellationDeliver) {
+          try {
+            const receipt = await cancellationDeliver({
+              sessionKey: worker.workerSessionKey,
+              idempotencyKey: `job-cancel-stop:${jobId}:${worker.workerSessionKey}:${job.orchestrator?.notifyGeneration ?? 0}`,
+              steerMode: "interrupt",
+              input: {
+                kind: "system",
+                type: "job-cancelled-stop",
+                text: stopText,
+                severity: "info",
+                data: { jobId, jobTitle: job.title, reason, role: "worker" },
+              },
+            });
+            stopMessages.push({
+              workerSessionKey: worker.workerSessionKey,
+              status: receipt.status,
+            });
+          } catch (err) {
+            stopMessages.push({
+              workerSessionKey: worker.workerSessionKey,
+              error: (err as Error)?.message ?? String(err),
+            });
+          }
+          continue;
+        }
+
+        // Fallback for callers that wired no delivery surface.
         if (!subagentRun) continue;
         try {
           const result = await subagentRun({
             sessionKey: worker.workerSessionKey,
             deliver: false,
             idempotencyKey: `job-cancel:${jobId}:${worker.workerSessionKey}:${Date.now()}`,
-            message: [
-              "[[oc:job-cancelled]]",
-              `Job ${jobId} has been cancelled by ${callerSessionKey ?? "unknown session"}.`,
-              `Reason: ${reason}`,
-              "Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for cancelled tasks.",
-            ].join("\n"),
+            message: `[[oc:job-cancelled]]\n${stopText}`,
           });
           stopMessages.push({ workerSessionKey: worker.workerSessionKey, runId: result.runId });
         } catch (err) {
@@ -168,7 +203,7 @@ export function createJobCancelTool(
                   "If the operator wants it picked back up they will resume it, which revives this run and its tasks.",
                 ].join("\n"),
                 severity: "info",
-                data: { jobId, jobTitle: job.title, reason },
+                data: { jobId, jobTitle: job.title, reason, role: "coordinator" },
               },
             });
             coordinatorStops.push({ sessionKey, status: receipt.status });
