@@ -346,6 +346,14 @@ const DISK_CATEGORY_NAMES: Record<string, string> = {
   memory: "Agent memory",
   cron: "Scheduled tasks",
   "resource-monitor": "Monitoring",
+  // The gateway derives categories from the state dirs themselves, so these
+  // names cover the growers that turn up on a real instance. An unmapped
+  // label still renders (title-cased) rather than disappearing.
+  tools: "Tool caches",
+  "runtime-principals": "Sandbox homes",
+  browser: "Browser data",
+  skills: "Skills",
+  other: "Other",
 };
 
 /** Stable colour identity: a category keeps its palette slot across samples
@@ -379,8 +387,15 @@ export interface DiskMountBreakdown {
   /** Breakdown entries on this mount, largest first (server order). */
   entries: DiskUsageEntry[];
   usedBytes: number;
-  /** Used bytes no entry accounts for — shown as "System". */
-  systemBytes: number;
+  /** Used bytes no entry accounts for. This is a residual, not a measurement:
+   *  it is whatever the categories did not claim, so it holds real system
+   *  files AND anything a truncated scan could not reach. Never label it as
+   *  the operating system — on a tenant PVC there is no OS on the disk at
+   *  all, and calling it one sent an operator hunting for the wrong thing. */
+  unattributedBytes: number;
+  /** True when any category on this mount hit its scan limit, which means
+   *  part of the residual is really that category. */
+  scanTruncated: boolean;
 }
 
 /** Attach each breakdown entry to the mount whose path is its longest prefix.
@@ -417,7 +432,8 @@ export function diskMountBreakdowns(
       mount,
       entries,
       usedBytes,
-      systemBytes: Math.max(0, usedBytes - attributed),
+      unattributedBytes: Math.max(0, usedBytes - attributed),
+      scanTruncated: entries.some((entry) => entry.truncated),
     };
   });
 }

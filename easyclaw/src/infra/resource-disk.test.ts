@@ -301,6 +301,123 @@ describe("measureDiskAttribution", () => {
     const workspace = entries.find((entry) => entry.label === "workspace");
     expect(workspace?.bytes).toBe(5_000);
   });
+
+  it("measures a state dir it has never heard of, instead of leaving it unattributed", async () => {
+    // The regression this locks down: the target list was hand-maintained, so
+    // directories added later (runtime-principals, tools, browser -- 7 GB on
+    // the tenant that exposed this) were never measured, and the UI showed
+    // them as "System", i.e. as though they were not ours at all.
+    const stateDir = await makeTempDir("disk-attr-discover-");
+    await fs.mkdir(path.join(stateDir, "runtime-principals", "homes"), { recursive: true });
+    await fs.writeFile(
+      path.join(stateDir, "runtime-principals", "homes", "big.bin"),
+      Buffer.alloc(9_000),
+    );
+    await fs.mkdir(path.join(stateDir, "a-brand-new-thing"));
+    await fs.writeFile(path.join(stateDir, "a-brand-new-thing", "x.bin"), Buffer.alloc(3_000));
+
+    const entries = await measureDiskAttribution({ stateDir });
+    expect(entries.find((entry) => entry.label === "runtime-principals")?.bytes).toBe(9_000);
+    expect(entries.find((entry) => entry.label === "a-brand-new-thing")?.bytes).toBe(3_000);
+  });
+
+  it("groups the skill trees and loose root files into recognisable labels", async () => {
+    const stateDir = await makeTempDir("disk-attr-labels-");
+    await fs.mkdir(path.join(stateDir, "skill-data"));
+    await fs.writeFile(path.join(stateDir, "skill-data", "a.bin"), Buffer.alloc(1_000));
+    await fs.mkdir(path.join(stateDir, "custom-skills"));
+    await fs.writeFile(path.join(stateDir, "custom-skills", "b.bin"), Buffer.alloc(2_000));
+    await fs.writeFile(path.join(stateDir, "vault.db"), Buffer.alloc(4_000));
+    await fs.writeFile(path.join(stateDir, "oauth-debug.log"), Buffer.alloc(500));
+    await fs.writeFile(path.join(stateDir, "site-settings.json"), Buffer.alloc(250));
+
+    const entries = await measureDiskAttribution({ stateDir });
+    // Both skill trees merge under one label rather than fragmenting the bar.
+    expect(entries.find((entry) => entry.label === "skills")?.bytes).toBe(3_000);
+    // vault.db was never in the old hardcoded database list.
+    expect(entries.find((entry) => entry.label === "databases")?.bytes).toBe(4_000);
+    expect(entries.find((entry) => entry.label === "logs")?.bytes).toBe(500);
+    expect(entries.find((entry) => entry.label === "other")?.bytes).toBe(250);
+  });
+
+  it("also measures the openclaw home, merging labels it shares with the state dir", async () => {
+    const stateDir = await makeTempDir("disk-attr-home-state-");
+    const home = await makeTempDir("disk-attr-home-");
+    await fs.mkdir(path.join(stateDir, "jobs"));
+    await fs.writeFile(path.join(stateDir, "jobs", "a.bin"), Buffer.alloc(1_000));
+    await fs.mkdir(path.join(home, "jobs"));
+    await fs.writeFile(path.join(home, "jobs", "b.bin"), Buffer.alloc(2_000));
+    await fs.mkdir(path.join(home, "workspaces", "main"), { recursive: true });
+    await fs.writeFile(path.join(home, "workspaces", "main", "repo.bin"), Buffer.alloc(7_000));
+
+    const entries = await measureDiskAttribution({ stateDir, openclawHome: home });
+    // ~/.openclaw/jobs was invisible before: only <stateDir>/jobs was watched.
+    expect(entries.find((entry) => entry.label === "jobs")?.bytes).toBe(3_000);
+    expect(entries.find((entry) => entry.label === "workspace")?.bytes).toBe(7_000);
+  });
+
+  it("shares the entry budget round-robin so a late target is not starved", async () => {
+    // The live failure: the workspaces tree was walked last, the budget was
+    // already spent, and 5.5 GB of it silently became "System".
+    const stateDir = await makeTempDir("disk-attr-fair-");
+    const hog = path.join(stateDir, "agents");
+    await fs.mkdir(hog);
+    for (let i = 0; i < 200; i++) {
+      await fs.writeFile(path.join(hog, `f${i}.bin`), Buffer.alloc(10));
+    }
+    const late = path.join(stateDir, "workspaces");
+    await fs.mkdir(late);
+    for (let i = 0; i < 200; i++) {
+      await fs.writeFile(path.join(late, `f${i}.bin`), Buffer.alloc(10));
+    }
+
+    // Enough budget for roughly half the tree: first-come spending would give
+    // the whole of it to one target and nothing at all to the other.
+    const entries = await measureDiskAttribution({ stateDir, entryBudget: 200 });
+    const sessions = entries.find((entry) => entry.label === "sessions");
+    const workspace = entries.find((entry) => entry.label === "workspace");
+    expect(sessions?.bytes).toBeGreaterThan(0);
+    expect(workspace?.bytes).toBeGreaterThan(0);
+    expect(sessions?.truncated).toBe(true);
+    expect(workspace?.truncated).toBe(true);
+  });
+
+  it("bounds queued paths on a wide directory instead of growing the heap", async () => {
+    // The entry budget limits pops, not pushes, so one very wide directory
+    // used to queue every child before a single byte was counted. The pending
+    // ceiling caps that, and the label must go out truncated rather than
+    // reporting its partial size as final.
+    const stateDir = await makeTempDir("disk-attr-wide-");
+    const wide = path.join(stateDir, "media");
+    await fs.mkdir(wide);
+    await Promise.all(
+      Array.from({ length: 300 }, (_, i) =>
+        fs.writeFile(path.join(wide, `f${i}.bin`), Buffer.alloc(10)),
+      ),
+    );
+    const before = process.memoryUsage().heapUsed;
+    const entries = await measureDiskAttribution({ stateDir, maxPending: 50 });
+    const media = entries.find((entry) => entry.label === "media");
+    expect(media?.truncated).toBe(true);
+    // The walk must not retain its queue once it has the totals.
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(32 * 1024 * 1024);
+  });
+
+  it("folds the tail into `other` rather than dropping its bytes", async () => {
+    // Dropping past topN would move measured bytes back into the residual --
+    // inflating the very number the breakdown exists to explain.
+    const stateDir = await makeTempDir("disk-attr-topn-");
+    for (let i = 0; i < 6; i++) {
+      const dir = path.join(stateDir, `grower-${i}`);
+      await fs.mkdir(dir);
+      await fs.writeFile(path.join(dir, "f.bin"), Buffer.alloc(1_000));
+    }
+    const entries = await measureDiskAttribution({ stateDir, topN: 2 });
+    expect(entries).toHaveLength(3);
+    const total = entries.reduce((sum, entry) => sum + entry.bytes, 0);
+    expect(total).toBe(6_000);
+    expect(entries.find((entry) => entry.label === "other")?.bytes).toBe(4_000);
+  });
 });
 
 describe("pruneAllCronRunLogs", () => {

@@ -274,6 +274,23 @@ const defaultStatfs: StatfsFn = async (targetPath) => {
 };
 
 /**
+ * `~/.openclaw`: the config home, which on k8s holds the workspaces and the
+ * skill trees while the state dir holds transcripts and databases. Both are
+ * ours and both can be large, so both are measured. Null when $HOME cannot be
+ * resolved at all, which is a fail-open "unknown", never an error.
+ */
+function resolveOpenclawHome(
+  env: NodeJS.ProcessEnv = process.env,
+  homedir: () => string = os.homedir,
+): string | null {
+  try {
+    return path.join(resolveRequiredHomeDir(env, homedir), ".openclaw");
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The workspace root deliberately lives under $HOME, not the state dir
  * (`plugin/src/openclaw-paths.ts` documents the exception) — on k8s the two
  * can be different PVC mounts, so it is a separate statfs target. Mirrors
@@ -284,19 +301,17 @@ function resolveWorkspaceRoots(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = os.homedir,
 ): string[] {
-  try {
-    const home = resolveRequiredHomeDir(env, homedir);
-    const base = path.join(home, ".openclaw");
-    const profile = env.OPENCLAW_PROFILE?.trim();
-    const workspace =
-      profile && profile.toLowerCase() !== "default"
-        ? path.join(base, `workspace-${profile}`)
-        : path.join(base, "workspace");
-    // Per-agent workspaces live beside the default one.
-    return [workspace, path.join(base, "workspaces")];
-  } catch {
+  const base = resolveOpenclawHome(env, homedir);
+  if (base === null) {
     return [];
   }
+  const profile = env.OPENCLAW_PROFILE?.trim();
+  const workspace =
+    profile && profile.toLowerCase() !== "default"
+      ? path.join(base, `workspace-${profile}`)
+      : path.join(base, "workspace");
+  // Per-agent workspaces live beside the default one.
+  return [workspace, path.join(base, "workspaces")];
 }
 
 /**
@@ -372,16 +387,61 @@ export function worstDiskFraction(mounts: readonly DiskMountSample[]): number | 
 // ── Attribution (bounded du over the known growers) ─────────────────────────
 
 /**
- * "Disk is 93% full" is useless without "of which media is 2.1 GiB". The walk
- * is bounded by a shared entry budget AND a wall-clock deadline and targets
- * ONLY the known state-dir growers — never a full-filesystem scan. Both
- * bounds flag truncation on the affected labels; the budget is spent in
- * target order, so on a huge tenant later labels read as truncated partials
- * rather than the walk running unbounded.
+ * "Disk is 93% full" is useless without "of which media is 2.1 GiB", and an
+ * incomplete category list is worse than useless: the UI renders whatever the
+ * categories do not claim as a single unattributed block, so every byte we
+ * fail to measure reads as though it were not ours. Two rules keep that
+ * honest, and both were learned from the same 20 GB tenant PVC where 14 of
+ * 18.9 used GB landed in that block.
+ *
+ * COVERAGE IS DERIVED, NEVER HAND-LISTED. Every child of the state dir and of
+ * the openclaw home is a target, discovered per walk, so a directory added in
+ * a later release is attributed the day it appears. The previous hand-kept
+ * leaf list had drifted: `runtime-principals` (3.9 GB of sandbox homes),
+ * `tools` (3.1 GB of dotnet/npm/uv caches) and `browser` were never named at
+ * all, and no one notices, because the bytes do not vanish — they quietly
+ * reappear as "System".
+ *
+ * THE BUDGET IS SHARED ROUND-ROBIN, NEVER FIRST-COME. The walk stays bounded
+ * by an entry budget AND a wall-clock deadline — it must never degrade into a
+ * full-filesystem scan — but spending those bounds in target order starves
+ * whatever sorts last. On that tenant the workspaces tree (359,786 entries)
+ * was measured last and reported 2.2 GB of its real 7.7 GB, with the budget
+ * exhausted and three quarters of the time budget still unused. Interleaving
+ * gives every target equal progress, and a target that finishes early hands
+ * its remaining share back to the rest.
  */
-const DEFAULT_ATTRIBUTION_ENTRY_BUDGET = 50_000;
-const DEFAULT_ATTRIBUTION_TIME_BUDGET_MS = 20_000;
-/** Above the default target count, so no label is ever silently dropped. */
+/**
+ * The two bounds are deliberately matched to each other and to the caller.
+ * A tenant PVC walks at roughly 10k entries/second, so 150k entries and 15
+ * seconds land together: neither bound is the one that always bites, which is
+ * what made the old pairing misleading (the entry budget was exhausted with
+ * three quarters of the time budget unused, so the walk looked time-bounded
+ * while it was really starving on entries). Both sit inside the 30-second
+ * whole-disk-sample deadline in resource-monitor.ts, which also has to cover
+ * statfs, the self-help pass and a re-measure — raise either bound only with
+ * that ceiling in hand. Attribution is cached on a 10-minute (pressure) /
+ * 30-minute (healthy) TTL, so this cost is paid rarely, never per tick.
+ */
+const DEFAULT_ATTRIBUTION_ENTRY_BUDGET = 150_000;
+const DEFAULT_ATTRIBUTION_TIME_BUDGET_MS = 15_000;
+/** Entries walked per target per round: large enough that the round-robin
+ *  bookkeeping stays noise, small enough to keep the interleave fair. */
+const ATTRIBUTION_ROUND_CHUNK = 64;
+/**
+ * Ceiling on paths held across every walk at once, which is what actually
+ * bounds this module's memory. The entry budget only limits how many paths we
+ * POP; a single directory with a million children pushes a million strings
+ * before any of them is counted, so without this the walk could outgrow the
+ * heap it is supposed to be protecting. At roughly 120 bytes per path string
+ * this caps the pending set near 6 MB, and hitting it marks the affected
+ * label truncated exactly like exhausting the entry budget does.
+ */
+const ATTRIBUTION_MAX_PENDING = 50_000;
+/** Segments the UI draws before the tail folds into `other`. The fold is what
+ *  keeps the measured total intact — a dropped entry would land back in the
+ *  unattributed remainder, re-inflating the exact number this module exists
+ *  to shrink. */
 const ATTRIBUTION_TOP_N = 12;
 
 export interface DiskAttributionTarget {
@@ -389,141 +449,260 @@ export interface DiskAttributionTarget {
   paths: string[];
 }
 
-export function resolveDefaultAttributionTargets(
-  stateDir: string = resolveStateDir(),
-): DiskAttributionTarget[] {
-  return [
-    // Transcripts + session stores per agent.
-    { label: "sessions", paths: [path.join(stateDir, "agents")] },
-    { label: "media", paths: [path.join(stateDir, "media")] },
-    { label: "jobs", paths: [path.join(stateDir, "jobs")] },
-    { label: "resource-monitor", paths: [path.join(stateDir, "resource-monitor")] },
-    // Cron actually resolves through CONFIG_DIR, which equals the state dir
-    // in every real deployment (both honour OPENCLAW_STATE_DIR).
-    { label: "cron", paths: [path.join(stateDir, "cron")] },
-    { label: "logs", paths: [path.join(stateDir, "logs")] },
-    { label: "memory", paths: [path.join(stateDir, "memory")] },
-    {
-      label: "databases",
-      paths: ["sessions.db", "routing.db", "providers.db"].flatMap((name) => [
-        path.join(stateDir, name),
-        path.join(stateDir, `${name}-wal`),
-        path.join(stateDir, `${name}-shm`),
-      ]),
-    },
-    { label: "workspace", paths: resolveWorkspaceRoots() },
-  ];
-}
+/** Children whose directory name is not the label we want to show. Everything
+ *  else keeps its own name, which is precisely why coverage cannot drift. */
+const ATTRIBUTION_LABEL_BY_NAME: Record<string, string> = {
+  agents: "sessions",
+};
 
-/** Iterative, symlink-skipping byte sum with shared entry + time budgets. */
-async function sizeOfPathBounded(
-  rootPath: string,
-  budget: { entries: number; deadlineMs: number },
-): Promise<{ bytes: number; truncated: boolean }> {
-  let bytes = 0;
-  let truncated = false;
-  const stack: string[] = [rootPath];
-  while (stack.length > 0) {
-    if (budget.entries <= 0 || Date.now() > budget.deadlineMs) {
-      truncated = true;
-      break;
-    }
-    budget.entries -= 1;
-    const current = stack.pop() as string;
-    let stat: fs.Stats;
-    try {
-      stat = await fs.promises.lstat(current);
-    } catch {
-      continue;
-    }
-    if (stat.isSymbolicLink()) {
-      continue;
-    }
-    if (stat.isFile()) {
-      bytes += stat.size;
-      continue;
-    }
-    if (!stat.isDirectory()) {
-      continue;
-    }
-    let names: string[];
-    try {
-      names = await fs.promises.readdir(current);
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      stack.push(path.join(current, name));
-    }
+/**
+ * Label for one child of a measured root. Directory families collapse to a
+ * single label: per-agent workspaces are `workspace-<id>` (agent-scope.ts)
+ * plus `workspaces/`, and the skill trees are `skills`, `skill-data`,
+ * `custom-skills` and the per-scope `skills-*` snapshots.
+ */
+function attributionLabelFor(name: string, isDirectory: boolean): string {
+  if (!isDirectory) {
+    // Loose files at a root: the SQLite set (and its sidecars) is a category
+    // operators recognise, logs join the log directory, the rest is noise
+    // that still has to be counted somewhere.
+    if (/\.db(-wal|-shm)?$/.test(name)) return "databases";
+    if (name.endsWith(".log")) return "logs";
+    return "other";
   }
-  return { bytes, truncated };
+  const known = ATTRIBUTION_LABEL_BY_NAME[name];
+  if (known) return known;
+  if (name.startsWith("workspace")) return "workspace";
+  // Substring, not prefix: the family is `skills`, `skill-data`, the per-scope
+  // `skills-*` snapshots AND `custom-skills`, which a prefix rule misses.
+  if (name.includes("skill")) return "skills";
+  return name;
 }
 
 /**
- * Per-agent workspaces are `<stateDir>/workspace-<agentId>` (agent-scope.ts)
- * while plugin-managed ones live under `~/.openclaw/workspaces` — the static
- * target list covers the latter; this expands the former at walk time. The
- * classic disk growers (cloned repos, downloads, node_modules) live here, so
- * missing them would misdirect every cleanup.
+ * The implicit openclaw home is skipped under vitest so a unit test never
+ * walks the developer's real tree; an explicit home is the deliberate seam.
+ * Same hermeticity contract as the self-help pass below.
  */
-async function expandWorkspaceTarget(
-  targets: DiskAttributionTarget[],
-  stateDir: string,
-): Promise<void> {
-  const workspace = targets.find((target) => target.label === "workspace");
-  if (!workspace) {
+function defaultAttributionHome(): string | null {
+  return process.env.VITEST ? null : resolveOpenclawHome();
+}
+
+/**
+ * Discover every target on our own mounts by enumerating the roots one level
+ * deep and labelling each child. A child of both roots (`jobs` and `agents`
+ * exist under each) merges into one label, and a symlinked child is skipped
+ * so a link into another tree cannot double-count.
+ */
+export async function resolveDefaultAttributionTargets(
+  stateDir: string = resolveStateDir(),
+  openclawHome: string | null = defaultAttributionHome(),
+): Promise<DiskAttributionTarget[]> {
+  const byLabel = new Map<string, string[]>();
+  const seen = new Set<string>();
+  const roots = openclawHome === null ? [stateDir] : [stateDir, openclawHome];
+  for (const root of roots) {
+    let children: fs.Dirent[];
+    try {
+      children = await fs.promises.readdir(root, { withFileTypes: true });
+    } catch {
+      // A root that does not exist on this deployment reads as unknown, not
+      // as empty: the remainder still accounts for whatever lives there.
+      continue;
+    }
+    for (const child of children) {
+      if (child.isSymbolicLink()) {
+        continue;
+      }
+      const childPath = path.resolve(root, child.name);
+      if (seen.has(childPath)) {
+        continue;
+      }
+      seen.add(childPath);
+      const label = attributionLabelFor(child.name, child.isDirectory());
+      const paths = byLabel.get(label);
+      if (paths) {
+        paths.push(childPath);
+      } else {
+        byLabel.set(label, [childPath]);
+      }
+    }
+  }
+  return [...byLabel].map(([label, paths]) => ({ label, paths }));
+}
+
+interface WalkBudget {
+  /** Paths left to pop. */
+  entries: number;
+  deadlineMs: number;
+  /** Paths currently queued across every walk (see ATTRIBUTION_MAX_PENDING). */
+  pending: number;
+  /** Ceiling on `pending`; the bound that actually caps heap use. */
+  maxPending: number;
+}
+
+interface TargetWalk {
+  label: string;
+  firstPath: string;
+  /** Remaining work. Non-empty when a bound landed mid-walk = truncated. */
+  stack: string[];
+  bytes: number;
+  /** Set when the pending ceiling forced us to drop children unmeasured. */
+  overflowed: boolean;
+  bytesTruncated: boolean;
+}
+
+/** One unit of budget: size a file, or expand a directory onto the stack.
+ *  Symlinks are skipped so a link cannot double-count another target. */
+async function stepWalk(walk: TargetWalk, budget: WalkBudget): Promise<void> {
+  const current = walk.stack.pop();
+  if (current === undefined) {
     return;
   }
-  let names: string[] = [];
+  budget.pending -= 1;
+  let stat: fs.Stats;
   try {
-    names = await fs.promises.readdir(stateDir);
+    stat = await fs.promises.lstat(current);
   } catch {
     return;
   }
-  const known = new Set(workspace.paths.map((p) => path.resolve(p)));
-  for (const name of names) {
-    if (!name.startsWith("workspace")) {
-      continue;
-    }
-    const candidate = path.resolve(stateDir, name);
-    if (!known.has(candidate)) {
-      known.add(candidate);
-      workspace.paths.push(candidate);
-    }
+  if (stat.isSymbolicLink()) {
+    return;
   }
+  if (stat.isFile()) {
+    walk.bytes += stat.size;
+    return;
+  }
+  if (!stat.isDirectory()) {
+    return;
+  }
+  let names: string[];
+  try {
+    names = await fs.promises.readdir(current);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (budget.pending >= budget.maxPending) {
+      // Refusing the push is what keeps the heap bounded; the label goes out
+      // marked truncated so the UI never presents a partial size as final.
+      walk.overflowed = true;
+      return;
+    }
+    walk.stack.push(path.join(current, name));
+    budget.pending += 1;
+  }
+}
+
+/**
+ * Interleave every target over the shared budget so none can be starved by
+ * the ones ahead of it. Targets drop out as they complete, which hands their
+ * unused share to whatever is still walking; whoever still has stack left
+ * when the budget or the deadline lands is reported truncated.
+ */
+async function walkTargetsBounded(
+  targets: readonly DiskAttributionTarget[],
+  budget: WalkBudget,
+): Promise<TargetWalk[]> {
+  const walks: TargetWalk[] = targets.map((target) => ({
+    label: target.label,
+    firstPath: target.paths[0] ?? "",
+    stack: [...target.paths],
+    bytes: 0,
+    overflowed: false,
+    bytesTruncated: false,
+  }));
+  budget.pending = walks.reduce((sum, walk) => sum + walk.stack.length, 0);
+  let active = walks.filter((walk) => walk.stack.length > 0);
+  while (active.length > 0 && budget.entries > 0 && Date.now() <= budget.deadlineMs) {
+    for (const walk of active) {
+      for (let step = 0; step < ATTRIBUTION_ROUND_CHUNK && walk.stack.length > 0; step += 1) {
+        if (budget.entries <= 0 || Date.now() > budget.deadlineMs) {
+          break;
+        }
+        budget.entries -= 1;
+        await stepWalk(walk, budget);
+      }
+    }
+    active = active.filter((walk) => walk.stack.length > 0);
+  }
+  for (const walk of walks) {
+    walk.bytesTruncated = walk.overflowed || walk.stack.length > 0;
+    // Drop the queue eagerly: on a wide tree these hold tens of thousands of
+    // path strings, and the caller only needs the totals.
+    walk.stack = [];
+  }
+  return walks;
 }
 
 export async function measureDiskAttribution(opts?: {
   stateDir?: string;
+  openclawHome?: string | null;
   targets?: DiskAttributionTarget[];
   entryBudget?: number;
   timeBudgetMs?: number;
+  maxPending?: number;
   topN?: number;
 }): Promise<DiskUsageEntry[]> {
   const stateDir = opts?.stateDir ?? resolveStateDir();
-  const targets = opts?.targets ?? resolveDefaultAttributionTargets(stateDir);
-  if (!opts?.targets) {
-    await expandWorkspaceTarget(targets, stateDir);
-  }
-  const budget = {
+  const targets =
+    opts?.targets ??
+    (await resolveDefaultAttributionTargets(
+      stateDir,
+      opts?.openclawHome === undefined ? defaultAttributionHome() : opts.openclawHome,
+    ));
+  const budget: WalkBudget = {
     entries: opts?.entryBudget ?? DEFAULT_ATTRIBUTION_ENTRY_BUDGET,
     deadlineMs: Date.now() + (opts?.timeBudgetMs ?? DEFAULT_ATTRIBUTION_TIME_BUDGET_MS),
+    pending: 0,
+    maxPending: opts?.maxPending ?? ATTRIBUTION_MAX_PENDING,
   };
+  const walks = await walkTargetsBounded(targets, budget);
   const entries: DiskUsageEntry[] = [];
-  for (const target of targets) {
-    let bytes = 0;
-    let truncated = false;
-    for (const targetPath of target.paths) {
-      const result = await sizeOfPathBounded(targetPath, budget);
-      bytes += result.bytes;
-      truncated = truncated || result.truncated;
-    }
-    if (bytes > 0 || truncated) {
-      entries.push({ label: target.label, path: target.paths[0] ?? "", bytes, truncated });
+  for (const walk of walks) {
+    if (walk.bytes > 0 || walk.bytesTruncated) {
+      entries.push({
+        label: walk.label,
+        path: walk.firstPath,
+        bytes: walk.bytes,
+        truncated: walk.bytesTruncated,
+      });
     }
   }
   entries.sort((a, b) => b.bytes - a.bytes);
-  return entries.slice(0, opts?.topN ?? ATTRIBUTION_TOP_N);
+  return foldAttributionTail(entries, opts?.topN ?? ATTRIBUTION_TOP_N);
+}
+
+/**
+ * Keep the largest labels and sum the rest into `other` rather than dropping
+ * them. Dropping is the tempting version and the wrong one: those bytes are
+ * measured, and discarding them silently moves them into the unattributed
+ * remainder the operator is trying to understand.
+ */
+function foldAttributionTail(entries: DiskUsageEntry[], topN: number): DiskUsageEntry[] {
+  if (entries.length <= topN) {
+    return entries;
+  }
+  const kept = entries.slice(0, topN);
+  const tail = entries.slice(topN);
+  const folded: DiskUsageEntry = {
+    label: "other",
+    path: "",
+    bytes: tail.reduce((sum, entry) => sum + entry.bytes, 0),
+    truncated: tail.some((entry) => entry.truncated),
+  };
+  // An `other` label may already exist (loose root files land there); merging
+  // keeps one segment per label, which the UI keys on.
+  const existing = kept.find((entry) => entry.label === "other");
+  if (existing) {
+    existing.bytes += folded.bytes;
+    existing.truncated = existing.truncated || folded.truncated;
+    kept.sort((a, b) => b.bytes - a.bytes);
+    return kept;
+  }
+  kept.push(folded);
+  kept.sort((a, b) => b.bytes - a.bytes);
+  return kept;
 }
 
 // ── Self-help maintenance pass ───────────────────────────────────────────────
