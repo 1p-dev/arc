@@ -1,0 +1,58 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { globSync } from "node:fs";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
+
+const openWithPrompt = vi.fn();
+
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => ({ openWithPrompt, activeDefinition: { prompts: [] } }),
+}));
+
+describe("AssistExplainButton", () => {
+  it("opens the panel with the page's question", () => {
+    openWithPrompt.mockClear();
+    render(<AssistExplainButton prompt="Explain what workspaces are." />);
+
+    fireEvent.click(screen.getByRole("button", { name: /explain more/i }));
+
+    expect(openWithPrompt).toHaveBeenCalledWith("Explain what workspaces are.", undefined);
+  });
+
+  it("carries the shine class so the affordance is noticed", () => {
+    render(<AssistExplainButton prompt="Explain this page.">Tell me more</AssistExplainButton>);
+    expect(screen.getByRole("button", { name: /tell me more/i })).toHaveClass("assist-shine");
+  });
+
+  // The idle-render rule: anything mounted this long must animate on the
+  // compositor only. A background-position sweep -- the usual way to write a
+  // shine -- repaints every frame on the main thread, which is exactly the
+  // defect that cost a day-long chat ~19ms per frame.
+  it("shines with compositor-only properties and yields to reduced motion", () => {
+    const css = readFileSync("src/index.css", "utf8");
+    const keyframes = css.slice(
+      css.indexOf("@keyframes assist-shine-sweep"),
+      css.indexOf(".assist-shine {"),
+    );
+    expect(keyframes).not.toBe("");
+    for (const property of ["background-position", "box-shadow", "filter", "left:", "width:"]) {
+      expect(keyframes).not.toContain(property);
+    }
+    expect(keyframes).toContain("transform");
+    expect(keyframes).toContain("opacity");
+
+    const reduced = css.slice(css.indexOf(".assist-shine::after"));
+    expect(reduced).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.assist-shine::after\s*\{\s*animation: none/);
+  });
+
+  it("is the only definition of the explain affordance", () => {
+    // A second hand-rolled Sparkles pill would drift from this one; pages ask
+    // for the button by name instead.
+    const offenders = globSync("src/**/*.tsx", { exclude: (p) => p.includes("/test/") })
+      .filter((file) => !file.endsWith("site-assist/AssistPrompt.tsx"))
+      .filter((file) => readFileSync(file, "utf8").includes("assist-shine"))
+      .filter((file) => !readFileSync(file, "utf8").includes("AssistExplainButton"));
+    expect(offenders).toEqual([]);
+  });
+});

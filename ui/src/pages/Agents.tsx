@@ -1,7 +1,7 @@
 import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, FolderOpen, Globe, Users } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
-import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
+import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import {
   useCallback,
   useContext,
@@ -25,6 +25,7 @@ import { GatewayContext } from "@/gateway/store";
 import PageShell from "@/components/PageShell";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { defineAssist } from "@/site-assist/schema";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
@@ -123,6 +124,10 @@ const TAG_COLORS = [
 ];
 
 const PAGE_SIZE = 24;
+
+const AGENTS_LEAD =
+  "Train an agent for a particular job and let it build up its own process, experience and "
+  + "knowledge as it goes. In Easy, the agents you train are yours to keep for good.";
 
 function cardColor(index: number): string {
   return CARD_COLORS[index % CARD_COLORS.length];
@@ -548,11 +553,13 @@ export default function Agents() {
     }
   }, [gw, navigate, projectsEnabled, resetChat, selectedProjectId]);
 
+  // Lead with what an agent IS. The old copy described the page's controls,
+  // which only helps someone who already knew why they wanted one.
   const pageDescription = !projectsEnabled
-    ? "Manage AI agents on this instance — open chats, edit configuration, or build new agents."
+    ? AGENTS_LEAD
     : allProjects
-      ? "Manage AI agents across all projects — open chats, edit configuration, or build new agents."
-      : `Manage AI agents in ${selectedProject?.name ?? "the selected project"} — open chats, edit configuration, or build new agents.`;
+      ? `${AGENTS_LEAD} Showing agents from every project.`
+      : `${AGENTS_LEAD} Showing agents in ${selectedProject?.name ?? "the selected project"}.`;
   const filterTabs = useMemo<AgentFilterTab[]>(() => [
     ...visibleTagTabs.map((tag) => ({
       id: tag.tag,
@@ -581,12 +588,10 @@ export default function Agents() {
           title="Agents"
           description={pageDescription}
           actions={(
-            <Button variant="outline" size="sm" asChild>
-              <Link to={ALL_AGENTS_INSTRUCTIONS_ROUTE}>
-                <Globe aria-hidden="true" className="h-4 w-4" />
-                All agents
-              </Link>
-            </Button>
+            <AssistExplainButton
+              prompt="Explain what agents are in Easy: what training one for a particular job means, how its own process, experience and knowledge build up over time, and when I should make a new one."
+              title="Ask Easy Support about agents"
+            />
           )}
         />
       )}
@@ -612,6 +617,21 @@ export default function Agents() {
                 {projectsEnabled ? (
                   <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
                 ) : null}
+                {/* All agents edits the instructions EVERY agent loads, so it
+                    sits in the overflow rather than beside New agent: rare, and
+                    far-reaching enough that it should not be a stray click. */}
+                <RowActionsDropdown
+                  ariaLabel="More agent actions"
+                  align="end"
+                  items={[
+                    {
+                      key: "all-agents-instructions",
+                      label: "All agents",
+                      icon: Globe,
+                      onSelect: () => navigate(ALL_AGENTS_INSTRUCTIONS_ROUTE),
+                    },
+                  ]}
+                />
               </div>
             )}
           >

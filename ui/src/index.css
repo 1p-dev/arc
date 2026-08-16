@@ -1123,6 +1123,63 @@
   }
 }
 
+/* Occasional shine on the "ask the assistant" buttons: a quiet reminder that
+   the page can explain itself, for an operator who has not noticed the panel.
+   The sweep occupies about a fifth of the cycle and the rest is deliberate
+   dead time -- "every so often", not a running highlight.
+
+   The gradient is painted once on ::after and only translated, so the whole
+   cycle is compositor work: no style, paint or commit per frame, which is what
+   the idle-render rule requires of anything mounted this long. Sweeping a
+   background-position, the usual way to write a shine, would fail it. */
+@keyframes assist-shine-sweep {
+  0%, 78% {
+    transform: translateX(-160%) skewX(-18deg);
+    opacity: 0;
+  }
+  82% {
+    opacity: 1;
+  }
+  97% {
+    transform: translateX(260%) skewX(-18deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+.assist-shine {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.assist-shine::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    hsl(var(--brand-icon) / 0.32),
+    transparent
+  );
+  transform: translateX(-160%) skewX(-18deg);
+  opacity: 0;
+  animation: assist-shine-sweep 11s ease-in-out infinite;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .assist-shine::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
 /* User prompt card page transitions */
 @keyframes slide-in-right {
   from { transform: translateX(20px); opacity: 0; }

@@ -10,7 +10,6 @@ import {
   Pin,
   Plus,
   Search as SearchIcon,
-  Sparkles,
   Star,
   Unplug,
 } from "lucide-react";
@@ -53,7 +52,7 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { AssistPromptButton } from "@/site-assist/AssistPrompt";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 // Constants
 
 const PAGE_SIZE = 30;
@@ -834,14 +833,10 @@ export default function WorkspaceSelector() {
             files and anything else you keep there. You can make as many as you want. Agents have
             their own, which you can use too, and there's a shared one.
           </p>
-          <AssistPromptButton
+          <AssistExplainButton
             prompt="Explain what workspaces are in Easy: what they are for, how an agent's own workspace differs from the shared one, and when I should make a new one."
             title="Ask Easy Support about workspaces"
-            icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
-            className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-brand-icon/30 bg-background px-3 py-1.5 text-xs font-medium text-brand-icon transition-colors hover:bg-brand-icon/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Explain more
-          </AssistPromptButton>
+          />
         </section>
 
         <div className="rounded-lg border border-border bg-card p-4">

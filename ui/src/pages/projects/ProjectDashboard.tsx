@@ -95,6 +95,7 @@ import {
   type ProjectEntityType,
 } from "@/monitors/projects";
 import { defineAssist } from "@/site-assist/schema";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import InstructionsEditor from "@/components/InstructionsEditor";
 import {
   useAssistDefinitions,
@@ -1205,9 +1206,15 @@ function ProjectHeaderEditor({
           onSearch={searchAvatars}
         />
       </div>
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Manage Project
-      </p>
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          Manage Project
+        </p>
+        <AssistExplainButton
+          prompt="Explain what a project is in Easy: what it groups together, what changes when I switch to it, and when I should make a new one."
+          title="Ask Easy Support about projects"
+        />
+      </div>
 
       <div className="mt-2 min-w-0">
         {editingName && editable && project.id !== DEFAULT_PROJECT_ID ? (

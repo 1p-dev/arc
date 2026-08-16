@@ -12,7 +12,7 @@
 // message carries the active definition's Site context. `mode="draft"`
 // prefills the composer instead of sending.
 
-import { MessageCircleQuestion, Send } from "lucide-react";
+import { MessageCircleQuestion, Send, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSiteAssist, type AssistPromptMode } from "./SiteAssistContext";
 
@@ -64,6 +64,47 @@ export function AssistPromptButton({
       {icon ?? <MessageCircleQuestion className="w-3.5 h-3.5 shrink-0" />}
       {label}
     </button>
+  );
+}
+
+interface AssistExplainButtonProps {
+  /** What the panel should answer. Write it as the operator would ask it. */
+  prompt: string;
+  /** Tooltip; defaults to a generic one. */
+  title?: string;
+  /** Label; defaults to "Explain more". */
+  children?: ReactNode;
+  className?: string;
+}
+
+/**
+ * The standard "this page can explain itself" button: a pill that opens the
+ * side panel already asking the question.
+ *
+ * One definition so the affordance reads the same everywhere it appears -- an
+ * operator who learns it on one page recognises it on the next. It shines
+ * every so often (see .assist-shine) because a button that never moves is a
+ * button nobody notices; the sweep is compositor-only and respects
+ * prefers-reduced-motion.
+ */
+export function AssistExplainButton({
+  prompt,
+  title,
+  children = "Explain more",
+  className,
+}: AssistExplainButtonProps) {
+  return (
+    <AssistPromptButton
+      prompt={prompt}
+      title={title ?? "Ask Easy Support about this page"}
+      icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+      className={
+        className ??
+        "assist-shine shrink-0 inline-flex items-center gap-1.5 rounded-full border border-brand-icon/30 bg-background px-3 py-1.5 text-xs font-medium text-brand-icon transition-colors hover:bg-brand-icon/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      }
+    >
+      {children}
+    </AssistPromptButton>
   );
 }
 

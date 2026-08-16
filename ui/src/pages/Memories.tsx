@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, MessageCircle, Pause, Pencil, Plus, RefreshCw, Trash2, Upload, X, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
 import { useSession } from "@/contexts/SessionContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -70,7 +71,7 @@ import {
   useAssistDefinition,
   useAssistDefinitions,
 } from "@/site-assist/SiteAssistContext";
-import { AssistPromptButton } from "@/site-assist/AssistPrompt";
+import { AssistExplainButton, AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
@@ -465,29 +466,35 @@ export default function Memories() {
   return (
     <PageShell>
       <div className="space-y-6">
-        {/* Header: title + description on the left, stat tiles on the right (Figma layout). */}
-        <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-6">
-          <div className="flex items-start gap-3 min-w-0 xl:max-w-3xl">
-            <div className="w-10 h-10 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
-              <Brain className="w-5 h-5 text-brand-icon" strokeWidth={2} />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-2xl font-semibold leading-tight">Memories</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Storage spaces this instance can read from and write to. Each memory system has its own
-                contract: who reads it, who writes, how content is filed.{" "}
-                <span className="text-foreground font-medium">Internal</span> memories stay private to
-                your instance; <span className="text-foreground font-medium">public</span> ones are
-                surfaced to bots, customers, and the world.
-              </p>
-            </div>
-          </div>
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0 min-w-0">
-            <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
-            <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
-            <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
-          </div>
-        </div>
+        {/* PageHeader, not a hand-rolled copy of it: its wrap + basis pair is
+            what stops the tiles crushing the title into a one-word-per-line
+            column when the assist panel narrows the page. */}
+        <PageHeader
+          icon={Brain}
+          title="Memories"
+          description={
+            <>
+              Storage spaces this instance can read from and write to. Each memory system has its own
+              contract: who reads it, who writes, how content is filed.{" "}
+              <span className="text-foreground font-medium">Internal</span> memories stay private to
+              your instance; <span className="text-foreground font-medium">public</span> ones are
+              surfaced to bots, customers, and the world.
+            </>
+          }
+          actions={
+            <>
+              <AssistExplainButton
+                prompt="Explain what Memory Spaces are in Easy: what they store, how internal and public memories differ, and when I should make a new one."
+                title="Ask Easy Support about memories"
+              />
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
+                <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
+                <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
+              </div>
+            </>
+          }
+        />
 
         {/* Search */}
         <div className="relative">
@@ -2240,15 +2247,16 @@ export function SleepEditor({
   return (
     <Card className="rounded-2xl border-border shadow-sm p-6 mt-3">
       <blockquote className="border-l-4 border-primary bg-primary/5 px-4 py-3 mb-5 text-sm text-foreground/80 rounded-r-lg">
-        Sleep tidies this memory. It reads new entries from the inbox and files them into the right places.{" "}
-        <AssistPromptButton
+        Sleep tidies this memory. It reads new entries from the inbox and files them into the right places.
+        {/* Its own line rather than an inline link: the shared button is a pill,
+            and a pill dropped mid-sentence breaks the line it sits on. */}
+        <AssistExplainButton
           prompt={`Explain how sleep works for the ${slug} Memory Space, including when it runs and what its safety controls mean.`}
           title="Ask Easy Support about this Memory Space's sleep"
-          icon={<MessageCircle aria-hidden className="h-3.5 w-3.5 shrink-0" />}
-          className="ml-1 inline-flex items-center gap-1 border-0 bg-transparent p-0 font-medium text-primary underline underline-offset-2 hover:text-primary/80 focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="assist-shine mt-2 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-background px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Ask your agent for more information
-        </AssistPromptButton>
+          How sleep works
+        </AssistExplainButton>
       </blockquote>
 
       {sleepRunning && (

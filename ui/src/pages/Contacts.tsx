@@ -6,6 +6,7 @@ import { useGateway } from "@/gateway/hooks";
 import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult, type DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
 import PageHeader from "@/components/PageHeader";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -255,6 +256,12 @@ export default function Contacts() {
           icon={Contact2}
           title="Contacts"
           description="People your agents can reach over channels. Organise them into lists and link them to identities."
+          actions={
+            <AssistExplainButton
+              prompt="Explain what Contacts are in Easy: what a contact and a contact list are for, how agents reach people over channels, and how identities link to them."
+              title="Ask Easy Support about contacts"
+            />
+          }
         />
 
         {error && (() => {
