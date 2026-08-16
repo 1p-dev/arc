@@ -129,7 +129,7 @@ Run 1 first. If the spine is broken, stop and report -- every later verdict woul
 
 | # | Lane | Run by | Eligible when | What the probes must show | Deep dive |
 |---|---|---|---|---|---|
-| 1 | **Spine** | probe | always | A helper takes a turn, calls three different tools in sequence, and its transcript reads back through `oc_sessions_history`. A long session compacts and still recalls an early fact. A turn that overflows the context window fails with a named error and the chat is usable next turn. | -- |
+| 1 | **Spine** | probe | always | A helper takes a turn, calls three different tools in sequence, and its transcript reads back through `oc_sessions_history` with the calls in order. A second turn in the same session still has the facts from the first. | -- |
 | 2 | **Team chat** | probe | always | `teammate` start returns a `sessionKey` and the reply lands in the parent chat as a first-class card. `send` to that key continues with prior context. A completion arriving mid-turn is attributed to the helper, not the parent. Standing a helper down releases it and the parent does not report the work as done. | `shakedown-jobs` |
 | 3 | **Jobs** | driver | always | One small two-task job runs end to end: `job_create` starts a coordinator atomically, tasks dispatch through `task_spawn_worker`, workers complete, the job reaches `done`. Then `job_cancel` mid-flight and `job_resume` brings runs, tasks, workers and workspace back. | `shakedown-jobs` |
 | 4 | **Memory** | driver | a memory system exists, or you may create one | Create a system, save a distinctive fact, and recall it in a **fresh session**. Settings round-trip. Delete it cleanly. Recall in a new session is the whole lane -- a fact that only comes back in the session that wrote it proves nothing. | `shakedown-memory` |
@@ -143,6 +143,8 @@ Run 1 first. If the spine is broken, stop and report -- every later verdict woul
 | 12 | **Health** | driver | always | `oc_resource_status` reports pressure, memory split and per-mount disk whose parts sum to the whole disk. A probe session is inspectable through the bounded `oc_sessions_history` summary. `logs_query` finds the run's own events by time. | -- |
 | 13 | **Channels** | driver | the channel is configured | One message to the operator's own handle per configured channel, and back. A disabled channel reports as unavailable to the agent rather than failing silently. | `shakedown-comms` |
 | 14 | **Adversarial** | mixed | full sweep only | The break-and-annoy pass: interrupt, contradict, overload, feed bad input, probe permissions. Load `shakedown-adversarial` and follow its blast-radius rules. | `shakedown-adversarial` |
+
+**Compaction, context overflow and other context-window behaviour are out of scope.** They need a session long enough to compact, they are slow and expensive to arrange, and a fresh helper cannot reach them inside a probe budget -- an attempt on a live instance simply reported `compactionCount: 0` and proved nothing. That surface belongs to unit tests and the deep coding harnesses, which can drive it deterministically. A shakedown asks whether jobs, team chat, memory and the rest are working; it is the wrong instrument for the heavy internals.
 
 **The table says what each lane must show, not how many probes to send.** Split a lane into as many probes as its column needs -- usually two or three -- and write each brief yourself from that description. One probe per independent thing being proved, so a single red row points at one cause.
 

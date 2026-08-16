@@ -65,11 +65,10 @@ I.3 is the highest-value probe in this file. A helper going away and a helper fi
 
 Bound every one of these to a single turn.
 
+Context-window behaviour -- compaction, overflow, mid-compaction rendering -- is deliberately absent. It cannot be arranged inside a probe budget and belongs to unit tests and the deep coding harnesses, which can drive it deterministically.
+
 | # | Do this | It holds if |
 |---|---|---|
-| O.1 | Feed one turn more than the model's context window | a named overflow error, no advice to reset the session, and the chat is usable on the next turn |
-| O.2 | Drive a session hard past its compaction threshold | it compacts, keeps the thread, and an early fact is still recallable afterwards |
-| O.3 | Open a page mid-compaction | it adopts the in-flight state rather than showing a broken frame |
 | O.4 | Load many toolsets into one session | the schemas attach, or it clamps and says so; it does not silently drop tools |
 | O.5 | Four helpers plus a two-worker job at once | the concurrency cap holds and `oc_resource_status` stays out of the red |
 | O.6 | Nest helpers to the depth limit | the limit is enforced with a clear message, not a stack overflow |
