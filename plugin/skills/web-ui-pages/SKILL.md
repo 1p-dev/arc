@@ -73,7 +73,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/workspaces` | Workspaces list | All workspaces. Create, delete, pin, and **Connect storage** for a cloud drive (OneDrive, Box, SharePoint, Google Drive, Dropbox, WebDAV, S3, SFTP). |
+| `/workspaces` | Workspaces list (the **Files** menu row) | All workspaces. Create, delete, pin, and **Connect storage** for a cloud drive (OneDrive, Box, SharePoint, Google Drive, Dropbox, WebDAV, S3, SFTP). |
 | `/workspaces/<type>` | Workspaces: one type | The type filter is a route: `/workspaces/manual`, `/workspaces/agent`, `/workspaces/job` (`/workspaces` is All). These four are matched before `/workspaces/<workspaceId>`, so a workspace can never be named over them. |
 | `/workspaces/<workspaceId>` | Workspace: Files | One workspace's default Files tab: browse, preview, search, upload, download and edit. A `?path=<dir>` deep-link opens a directory; add `&file=<workspace-relative-path>` to preview a file and optional `&line=<start>-<end>` to reveal a line range. |
 | `/workspaces/<workspaceId>?tab=cloud` | Workspace: Cloud sync | Connected cloud folders, direction, last result, live progress, sync, full resync and detach. |

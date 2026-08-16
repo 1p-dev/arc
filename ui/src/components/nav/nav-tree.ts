@@ -101,7 +101,7 @@ export const MAIN_NAV: NavNode[] = [
       { key: "active-agents", to: "/manage/active-agents/by-project", label: "Active Agents", icon: Bot },
       { key: "project", to: PROJECT_ROUTE, label: "Project", icon: FolderOpen, gate: "projects" },
       { key: "memories", to: "/manage/memories", label: "Memories", icon: Brain },
-      { key: "workspaces", to: "/workspaces", label: "Workspaces", icon: HardDrive },
+      { key: "workspaces", to: "/workspaces", label: "Files", icon: HardDrive },
       { key: "contacts", to: "/manage/contacts", label: "Contacts", icon: Contact },
     ],
   },

@@ -5,10 +5,12 @@ import {
   Cloud,
   Database,
   FolderOpen,
+  Info,
   Loader2,
   Pin,
   Plus,
   Search as SearchIcon,
+  Sparkles,
   Star,
   Unplug,
 } from "lucide-react";
@@ -51,6 +53,7 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 // Constants
 
 const PAGE_SIZE = 30;
@@ -818,6 +821,29 @@ export default function WorkspaceSelector() {
       scrollRef={pageScrollRef}
     >
       <div className="space-y-6">
+        {/* What this page is. The wrap + basis pair mirrors PageHeader: the
+            explain button drops to its own row rather than squeezing the
+            sentence into a narrow column when the assist panel is open. */}
+        <section
+          aria-label="About workspaces"
+          className="flex flex-wrap items-start gap-3 rounded-xl border border-brand-icon/25 bg-brand-icon/5 px-4 py-3.5"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
+          <p className="min-w-0 flex-1 basis-72 text-sm leading-relaxed text-foreground/80">
+            Workspaces are the file systems your agents use to put their work in, along with your
+            files and anything else you keep there. You can make as many as you want. Agents have
+            their own, which you can use too, and there's a shared one.
+          </p>
+          <AssistPromptButton
+            prompt="Explain what workspaces are in Easy: what they are for, how an agent's own workspace differs from the shared one, and when I should make a new one."
+            title="Ask Easy Support about workspaces"
+            icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+            className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-brand-icon/30 bg-background px-3 py-1.5 text-xs font-medium text-brand-icon transition-colors hover:bg-brand-icon/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Explain more
+          </AssistPromptButton>
+        </section>
+
         <div className="rounded-lg border border-border bg-card p-4">
           <AnimatedHeight>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(18rem,1.5fr)_minmax(7rem,0.45fr)_minmax(14rem,1fr)_minmax(16rem,1.1fr)] xl:items-stretch">

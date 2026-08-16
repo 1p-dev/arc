@@ -33,4 +33,15 @@ describe("active nav route", () => {
     expect(openGroupForPath(MAIN_NAV, "/jobs")).toBe("automations");
     expect(openGroupForPath(MAIN_NAV, "/dashboard")).toBeNull();
   });
+
+  // The menu row reads "Files" because that is what the space holds; the route,
+  // the page and the workspace vocabulary underneath it are unchanged. Renaming
+  // the row is a label edit ONLY -- moving the path would break every deep link
+  // the assistant and the docs hand out.
+  it("labels the workspaces row Files without moving its route", () => {
+    const manage = MAIN_NAV.find((node) => node.key === "manage");
+    const workspaces = manage?.children?.find((child) => child.key === "workspaces");
+    expect(workspaces?.label).toBe("Files");
+    expect(workspaces?.to).toBe("/workspaces");
+  });
 });

@@ -27,7 +27,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Admin > Voice (`/admin/voice`) | Voice defaults and health; per-agent voice is on the agent page | partial | `ui-voice` |
 | Admin > Search Index (`/admin/search`) | Session and full-text index diagnostics and reindex; behind Advanced | info | -- |
 | Admin > Devices (`/admin/devices`) | Paired devices: pair a new one or revoke access | info | -- |
-| Workspaces (`/workspaces`) | The file spaces agents read and write: create, browse, upload, attach cloud storage, and link through to their Fold health | partial | `ui-workspaces` |
+| Workspaces (`/workspaces`, reached from the **Files** menu row) | The file spaces agents read and write: create, browse, upload, attach cloud storage, and link through to their Fold health | partial | `ui-workspaces` |
 | Jobs (`/jobs`) | Project-scoped background multi-agent work with All projects on the right of the first submenu row and its title below: a coordinator plans, dispatches workers, reports back; list plus a job's team/tasks/plan/files | partial | `ui-jobs` |
 | Automations (`/automations`) | Project-scoped feed of jobs, flows and scheduled tasks with All projects on the right of the first submenu row and its title below; opens each item, and the work-router skill explains/starts new ones | partial | `ui-automations` |
 | Skills (`/admin/skills`) | The catalogue of skills agents can use: browse, search, enable, install | partial | `ui-skills` |

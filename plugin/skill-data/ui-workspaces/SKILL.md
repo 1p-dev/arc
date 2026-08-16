@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Workspaces (/workspaces)
 
-The file spaces agents work in -- somewhere to keep documents, data, and the outputs of a job. Two surfaces:
+The file spaces agents work in -- somewhere to keep documents, data, and the outputs of a job. The sidebar row that opens this area is called **Files**, under Manage; the spaces it lists are still called workspaces, on the page and in every tool. Send an operator to "Files" when telling them where to click, and the list itself opens with a short note explaining what a workspace is, alongside a button that asks you for more. Two surfaces:
 
 - **The list** (`/workspaces`) -- every workspace, with create, pin, delete, and a **Connect storage** button for cloud drives. Connected drives show as chips along the top; a workspace is typed Default, Manual, Agent, or Job. Fold summaries link to the specific item on the global `/admin/fold` page.
 The list's type filters are routes: `/workspaces/manual`, `/workspaces/agent`, `/workspaces/job`, with All at `/workspaces`. They are matched ahead of `/workspaces/<id>`, so a workspace never shadows one.
