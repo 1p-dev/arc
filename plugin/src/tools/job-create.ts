@@ -96,8 +96,13 @@ function buildJobMetadata(input: { title: string; description: string; slug?: st
   const shortSource = normalizeWhitespace(input.shortDescription || rawDescription || `Work for ${title}`);
   const shortDescription = clipText(shortSource, 160);
 
+  // `description` becomes the coordinator's entire brief (`Instruction: ...` in
+  // the spawn task). When it is missing this falls back to the 160-char label,
+  // which reads to the coordinator as the whole job -- so a job created without
+  // a description quietly does whatever its label says instead of the work.
+  // `descriptionMissing` lets the caller refuse rather than run on a label.
   const description = rawDescription || shortDescription;
-  return { slug, title, shortDescription, description };
+  return { slug, title, shortDescription, description, descriptionMissing: !rawDescription };
 }
 
 export function resolveJobCreatedBySession(
@@ -175,6 +180,26 @@ export function createJobCreateTool(
         workflow?: FlowdownCompileWorkflowRequest;
       };
       const metadata = buildJobMetadata(input);
+      // `description` is required by the schema, but nothing downstream enforced
+      // it, and the fallback made the omission invisible: the job ran with its
+      // 160-char label as the coordinator's whole brief, so it did whatever the
+      // label said instead of the work. Refuse instead. Failing here costs one
+      // corrected call; running costs a whole job doing the wrong thing, and
+      // the mistake only surfaces when someone reads the output.
+      if (metadata.descriptionMissing) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "description_required",
+              message:
+                "`description` is required and was empty -- it becomes the coordinator's entire brief. " +
+                "Pass the full task in `description` (`shortDescription` is only a one-line label for lists, " +
+                "and there is no `instruction` parameter). No job was created.",
+            }),
+          }],
+        };
+      }
       const autoRun = input.autoRun !== false;
       const MIN_SPAWN_DEPTH = 2;
       if (autoRun && maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
