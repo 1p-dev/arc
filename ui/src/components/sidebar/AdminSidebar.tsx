@@ -133,10 +133,13 @@ export default function AdminSidebar({
       {/* The mark is the way back to the main site. No label: a logo in the
           top-left corner is universally understood as "home", and the row it
           replaces spent a line of the menu saying so. */}
-      {/* The mark's band is exactly the height of a page's sticky sub-tab strip,
-          so the menu and the page's first row start on the same line. */}
+      {/* The band is the sub-tab strip's height plus the clearance under the
+          mark, and it holds BOTH. That clearance used to be pt-5 on the <nav>,
+          which lives inside the scroll container -- so it scrolled away and the
+          first menu row ended up against the mark. Space that must not move
+          belongs outside the thing that scrolls. */}
       <div
-        className={`shrink-0 h-[var(--subtab-height)] flex items-center ${
+        className={`shrink-0 h-[calc(var(--subtab-height)+20px)] flex items-center ${
           railed ? "justify-center px-0" : "pl-6 pr-4"
         }`}
       >
@@ -145,7 +148,7 @@ export default function AdminSidebar({
           onClick={() => onNavigate?.()}
           aria-label="Back to Easy"
           title="Back to Easy"
-          className="mt-[20px] flex items-center rounded-lg opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          className="flex items-center rounded-lg opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           {/* The rail has no room for the wordmark, so it wears the mark --
               the bracket and the three brand bars, same asset the launcher
@@ -163,7 +166,7 @@ export default function AdminSidebar({
         </Link>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
-        <nav className={`pt-5 pb-3 space-y-1 ${railed ? "px-0" : "pl-3"}`}>
+        <nav className={`pb-3 space-y-1 ${railed ? "px-0" : "pl-3"}`}>
           <NavMenu
             tree={tree}
             pathname={location.pathname}
