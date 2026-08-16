@@ -82,6 +82,30 @@ function buildAttentionState(job: Job) {
     return { state: "needs_attention", flags, recommendedActions };
   }
   if (orchestrator?.needsResume) {
+    // A resume that is armed but held because every provider is rate-limited
+    // is NOT the same situation as a resume waiting its turn, and reporting
+    // both as a bare "recovering" is what makes a held job look like a stalled
+    // one. Say plainly that the wait is expected, bounded and self-clearing,
+    // and that no resume budget is being spent -- otherwise the honest answer
+    // to "are we doing any work?" costs a dig through coordinator transcripts.
+    // The state stays "recovering" so nothing switching on it has to change.
+    const waitingUntil = orchestrator.waitingOnProviderUntil;
+    const waitingMs = waitingUntil ? new Date(waitingUntil).getTime() - Date.now() : NaN;
+    if (waitingUntil && Number.isFinite(waitingMs) && waitingMs > 0) {
+      return {
+        state: "recovering",
+        flags,
+        recommendedActions: [],
+        reason: orchestrator.needsResumeReason ?? null,
+        since: orchestrator.needsResumeSince ?? null,
+        waitingOnProviderUntil: waitingUntil,
+        message:
+          `Every configured provider is rate-limited, so auto-resume is paused until ${waitingUntil} ` +
+          `(about ${Math.max(1, Math.round(waitingMs / 60_000))} min). No resume attempts are being spent ` +
+          "and nothing is stuck: the job resumes on its own once capacity returns. " +
+          "Connect another provider only if you do not want to wait.",
+      };
+    }
     return {
       state: "recovering",
       flags,
