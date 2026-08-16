@@ -21,11 +21,11 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Page | Skill | For |
 |---|---|---|
 | Overview (`/admin`) | -- (info) | the Admin landing page: instance name, gateway state and version, and a directory of every Admin page |
+| Resources (`/admin/resources`) | the `ui-system` skill | read-only machine health: memory vs limit, CPU, pressure and history, a storage breakdown per mount, managed browser sessions/processes, top processes |
 | Gateway (`/admin/gateway`) | the `ui-gateway` skill | the running gateway: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Gateway in the app, and component versions |
 | Branding (`/admin/branding`) | the `ui-site` skill | how the instance looks: name, logo, accent colour, theme, and the operator's workspace name |
-| Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
-| Resources (`/admin/resources`) | the `ui-system` skill | read-only machine health: memory vs limit, CPU, disk, pressure and history, managed browser sessions/processes, top processes |
 | Usage (`/admin/usage`) | -- (info) | token and cost usage across providers, agents and sessions |
+| Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
 | Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
 | Agent Models (`/admin/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate |
 | Image Models (`/admin/images`) | the `ui-images` skill | the default image-generation model the image tool uses |

@@ -674,9 +674,10 @@ const SYSTEM_ASSIST_DEF = defineAssist({
   summary:
     "The Resources page: the machine's live resource monitor. Memory used against the machine's limit, " +
     "CPU, a pressure state (ok / elevated / high / critical), history graphs with pressure and restart " +
-    "markers, managed Chrome runtime and tab state, agent use and the ownership-proved browser " +
-    "process footprint, the processes using the most memory, Easy's own runtime split, protected command memory, " +
-    "and disk usage with grower attribution. The header gauge links straight to each detailed section.",
+    "markers, a storage bar per disk broken into what is filling it (with a System share for everything " +
+    "outside Easy's own folders), managed Chrome runtime and tab state, agent use and the ownership-proved " +
+    "browser process footprint, the processes using the most memory, Easy's own runtime split, and " +
+    "protected command memory. The header gauge links straight to each detailed section.",
   context:
     "The `ui-system` skill is the page layer. For a live reading or a recommendation while the operator " +
     "is elsewhere, the `resource_status` tool returns the live snapshot, managed-browser lifecycle, " +
@@ -993,7 +994,7 @@ export default function SystemResources() {
         <PageHeader
           icon={Cpu}
           title="Resources"
-          description="CPU, memory, and pressure for this instance — sampled every 10 seconds, whole-container scope."
+          description="CPU, memory, and pressure for this instance, sampled every 10 seconds across the whole container."
           actions={
             snapshot ? (
               <StatusPill

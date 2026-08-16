@@ -112,12 +112,12 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/admin/vault/<itemId>/overview` | Vault item: Overview alias | Accepted explicit form of the same Overview surface. Prefer the shorter canonical route when creating a link. |
 | `/admin/vault/<itemId>/requests` | Vault item: Requests | Pending decisions for one item. Add `?request=<id>` to highlight one request. |
 | `/admin/vault/<itemId>/activity` | Vault item: Activity | Sharing history and redacted audit records for one item. |
-| `/admin/resources` | Resources | Read-only live resource monitor — memory used vs the machine's limit, CPU, disk, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
+| `/admin/resources` | Resources | Read-only live resource monitor — memory used vs the machine's limit, CPU, a storage breakdown per mount, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
 | `/admin/resources#memory` | Resources: Memory | Live working-set memory against the machine limit and its history graph. |
 | `/admin/resources#cpu` | Resources: CPU | Live CPU use, its effective core allowance, usage history and throttling history. |
-| `/admin/resources#disk` | Resources: Disk | Watched mounts, free space, pressure and the current breakdown of what is taking the space. |
-| `/admin/resources#browser-processes` | Resources: Browser processes | Easy-owned browser sessions and processes, their combined private memory, current idle/activity state and recent automatic releases. |
-| `/admin/resources#top-processes` | Resources: Top processes | The largest individual processes by current RSS. This ranking is not a safe process-memory total. |
+| `/admin/resources#disk` | Resources: Storage | Watched mounts, free space, pressure, and a segmented bar per mount showing what is filling it, including a System share for everything outside Easy's own folders. |
+| `/admin/resources#browser-processes` | Resources: Browser | Easy-owned browser sessions and processes, their combined private memory, current idle/activity state and recent automatic releases. |
+| `/admin/resources#top-processes` | Resources: Top processes | The largest individual processes by current memory, plus Easy's own runtime split. This ranking is not a safe process-memory total. |
 | `/admin/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
 | `/admin/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
 | `/admin/engram/settings` | Engram Settings | Concurrency, schedules, health checks, capacity pauses, per-Memory-Space thresholds and operator-only safety recovery. |
@@ -173,7 +173,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from the `memory_system_list` tool, not the title) · its Fold tab `/manage/memories/<slug>/fold`
 - **Fold** — `/admin/fold` · one canonical Fold item `/admin/fold?project=<canonical-id>` using an ID from the `fold_status` tool
-- **Resources** — `/admin/resources` · Memory `/admin/resources#memory` · CPU `/admin/resources#cpu` · Disk `/admin/resources#disk` · Browser processes `/admin/resources#browser-processes` · Top processes `/admin/resources#top-processes`
+- **Resources** — `/admin/resources` · Memory `/admin/resources#memory` · CPU `/admin/resources#cpu` · Storage `/admin/resources#disk` · Browser `/admin/resources#browser-processes` · Top processes `/admin/resources#top-processes`
 - **Project** — Agents `/project/agents` · Automations `/project/automations` · Knowledge `/project/knowledge` (Memory Spaces), `/project/knowledge/workspaces`, `/project/knowledge/fold-sources`
 - **Active conversations**: selected project `/manage/active-agents/by-project` · all projects `/manage/active-agents/by-project?scope=all` · one exact project `/manage/active-agents/by-project/<projectId>` · one agent add `?agent=<agentId>`
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)
