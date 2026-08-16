@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
@@ -203,5 +206,34 @@ describe("runWithModelFallback tool-support admission", () => {
 
     expect(result.provider).toBe(TOOL_CAPABLE.provider);
     expect(attempted).toEqual([key(PRIMARY), key(TOOL_CAPABLE)]);
+  });
+});
+
+/**
+ * `requiresTools` is decided at ONE call site, and every case above passes it
+ * directly, so nothing else would notice the wiring being dropped or inverted.
+ * That failure is silent in the worst way: an inverted flag disables the whole
+ * chain filter for ordinary turns while every behavioural test above still
+ * passes, leaving only the runner's late guard between a chat and #283.
+ *
+ * Source guardrail rather than a harness: driving `agentCommandInternalAdmitted`
+ * to observe one boolean is disproportionate, and the decision itself
+ * (`resolveSystemEntryToolDisable`) already has direct tests.
+ */
+describe("the requiresTools call site", () => {
+  const source = readFileSync(
+    resolve(dirname(fileURLToPath(import.meta.url)), "..", "commands", "agent.ts"),
+    "utf-8",
+  );
+
+  it("derives requiresTools from the tool-disable resolver, negated", () => {
+    // The `!` is load-bearing: without it every ordinary turn claims it wants
+    // no tools and the chain stops filtering.
+    expect(source).toMatch(/requiresTools:\s*!resolveSystemEntryToolDisable\(/);
+  });
+
+  it("hands it to the fallback chain", () => {
+    const call = source.slice(source.indexOf("runWithModelFallback({"));
+    expect(call).toContain("requiresTools:");
   });
 });
