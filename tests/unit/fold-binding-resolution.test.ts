@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { FoldClient, FoldProject } from "../../plugin/src/tools/fold-client.js";
 
-import { resolveCandidateProject } from "../../plugin/src/fold-runtime/resolve-candidate.js";
+import {
+  resolveCandidateProject,
+  resolveRootPresence,
+} from "../../plugin/src/fold-runtime/resolve-candidate.js";
 
 /**
  * A Fold binding stores an immutable project UUID and, alongside it, the slug the
@@ -154,5 +157,37 @@ describe("resolveCandidateProject", () => {
     expect(result.available).toBe(false);
     expect(result.project).toBeNull();
     expect(result.reason).toBe("endpoint_unavailable");
+  });
+});
+
+describe("resolveRootPresence", () => {
+  const yes = () => true;
+  const no = () => false;
+
+  it("reports a local root that still holds content", () => {
+    expect(resolveRootPresence({ provider: "local", rootPath: "/data/x" }, yes)).toBe(true);
+  });
+
+  it("reports a local root that has gone", () => {
+    // The e2e-* and probe debris on a dev box: binding dead, content dead too.
+    expect(resolveRootPresence({ provider: "local", rootPath: "/data/gone" }, no)).toBe(false);
+  });
+
+  it("declines to judge a remote-backed project", () => {
+    // A github/gitlab source has no local root; checking one would be meaningless,
+    // and a stalled network mount would block the inventory.
+    expect(resolveRootPresence({ provider: "github", rootPath: "/data/x" }, yes)).toBeNull();
+  });
+
+  it("declines to judge a source with no root path", () => {
+    expect(resolveRootPresence({ provider: "local", rootPath: null }, yes)).toBeNull();
+    expect(resolveRootPresence({ provider: "local", rootPath: "   " }, yes)).toBeNull();
+  });
+
+  it("treats an unreadable root as unknown rather than absent", () => {
+    const boom = () => {
+      throw new Error("EACCES");
+    };
+    expect(resolveRootPresence({ provider: "local", rootPath: "/data/x" }, boom)).toBeNull();
   });
 });

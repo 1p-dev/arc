@@ -95,3 +95,33 @@ export async function resolveCandidateProject(params: {
     }
   }
 }
+
+/**
+ * Whether the content a binding indexes still exists on this box.
+ *
+ * Fold answers 404 both for a project that is gone and for one these credentials
+ * cannot see, so `project_missing` alone cannot tell an abandoned binding from a
+ * live one that lost its index. This is the local evidence Fold cannot give: a
+ * dead binding whose root is also gone is orphaned debris, while a dead binding
+ * whose root still holds content is real content that has gone unsearchable, and
+ * only the second kind needs a person.
+ *
+ * Null means "not applicable, do not judge on this": a remote-backed project has
+ * no local root, and a source with no rootPath tells us nothing either way.
+ * Deliberately not checked for remote providers -- a rootPath on a stalled
+ * network mount would block the whole inventory on an existence check.
+ */
+export function resolveRootPresence(
+  source: { provider?: string | null; rootPath?: string | null },
+  exists: (path: string) => boolean,
+): boolean | null {
+  if (source.provider && source.provider !== "local") return null;
+  const root = source.rootPath?.trim();
+  if (!root) return null;
+  try {
+    return exists(root);
+  } catch {
+    // An unreadable root is not evidence of absence.
+    return null;
+  }
+}

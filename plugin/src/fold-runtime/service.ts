@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { existsSync } from "node:fs";
 
 import {
   getClientForSource,
@@ -17,7 +18,11 @@ import {
   type Project as EasyProject,
 } from "../projects.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
-import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
+import {
+  resolveCandidateProject,
+  resolveRootPresence,
+  type FoldRuntimeReason,
+} from "./resolve-candidate.js";
 
 const INVENTORY_CACHE_MS = 5_000;
 const FAN_OUT_CONCURRENCY = 4;
@@ -53,6 +58,11 @@ export type FoldRuntimeItem = {
   reason: FoldRuntimeReason | null;
   /** The stored identifier that stopped resolving, when reason is stale_binding. */
   stale_ref: string | null;
+  /** Whether the content this binding indexes still exists locally. Null when
+   *  the question does not apply (remote-backed project, or no root path).
+   *  An unavailable row whose root is gone is orphaned; one whose root remains
+   *  is live content that has lost its index. */
+  root_present: boolean | null;
   mutation_allowed: boolean;
   memory_count: number | null;
   associations: FoldRuntimeAssociations;
@@ -139,6 +149,8 @@ type Candidate = {
   available: boolean;
   /** The slug the same source declared, tried only when projectRef 404s. */
   fallbackSlug: string | null;
+  rootPath: string | null;
+  provider: string | null;
   reason: FoldRuntimeReason | null;
   staleRef: string | null;
   associations: {
@@ -434,6 +446,8 @@ export class FoldRuntimeService {
       client?: FoldClient | null;
       available?: boolean;
       fallbackSlug?: string | null;
+      rootPath?: string | null;
+      provider?: string | null;
     }): Candidate => {
       const key = candidateKey(input.endpointKey, input.projectRef);
       const existing = candidates.get(key);
@@ -441,6 +455,8 @@ export class FoldRuntimeService {
         if (!existing.project && input.project) existing.project = input.project;
         if (!existing.client && input.client) existing.client = input.client;
         if (!existing.fallbackSlug && input.fallbackSlug) existing.fallbackSlug = input.fallbackSlug;
+        if (!existing.rootPath && input.rootPath) existing.rootPath = input.rootPath;
+        if (!existing.provider && input.provider) existing.provider = input.provider;
         existing.available ||= input.available === true;
         if (existing.available) existing.reason = null;
         return existing;
@@ -452,6 +468,8 @@ export class FoldRuntimeService {
         client: input.client ?? null,
         available: input.available === true,
         fallbackSlug: input.fallbackSlug ?? null,
+        rootPath: input.rootPath ?? null,
+        provider: input.provider ?? null,
         reason: null,
         staleRef: null,
         associations: emptyAssociations(),
@@ -466,11 +484,14 @@ export class FoldRuntimeService {
       if (!projectRef) continue;
       const endpointKey = sourceEndpoint(source);
       const client = await getClientForSource(source).catch(() => null);
+      const sourceConfig = source.config as { rootPath?: string; provider?: string };
       const candidate = addCandidate({
         endpointKey,
         projectRef,
         client,
         fallbackSlug: sourceSlug,
+        rootPath: sourceConfig.rootPath ?? null,
+        provider: sourceConfig.provider ?? null,
       });
       candidate.associations.sources.set(source.id, { id: source.id, name: source.name });
       const byProject = sourcesByProject.get(projectRef) ?? [];
@@ -631,6 +652,8 @@ export class FoldRuntimeService {
       if (!existing.fallbackSlug && candidate.fallbackSlug) {
         existing.fallbackSlug = candidate.fallbackSlug;
       }
+      if (!existing.rootPath && candidate.rootPath) existing.rootPath = candidate.rootPath;
+      if (!existing.provider && candidate.provider) existing.provider = candidate.provider;
       const wasAvailable = existing.available;
       existing.available ||= candidate.available;
       // A row that resolves through any of its copies is available; keep the
@@ -669,6 +692,10 @@ export class FoldRuntimeService {
               ? "endpoint_unavailable"
               : candidate.reason,
           stale_ref: candidate.staleRef,
+          root_present: resolveRootPresence(
+            { provider: candidate.provider, rootPath: candidate.rootPath },
+            existsSync,
+          ),
           mutation_allowed: !this.readOnlyRuntimeIds.has(runtimeId),
           memory_count: candidate.project?.memory_count ?? null,
           associations: publicAssociations(candidate.associations),
