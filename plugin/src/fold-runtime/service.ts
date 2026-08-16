@@ -17,6 +17,7 @@ import {
   type Project as EasyProject,
 } from "../projects.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
+import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
 
 const INVENTORY_CACHE_MS = 5_000;
 const FAN_OUT_CONCURRENCY = 4;
@@ -46,6 +47,12 @@ export type FoldRuntimeItem = {
     name: string;
   };
   available: boolean;
+  /** Why this row is in the state it is. `stale_binding` accompanies an
+   *  available row whose stored identifier no longer resolves; the rest explain
+   *  an unavailable one. Null when the binding resolved cleanly. */
+  reason: FoldRuntimeReason | null;
+  /** The stored identifier that stopped resolving, when reason is stale_binding. */
+  stale_ref: string | null;
   mutation_allowed: boolean;
   memory_count: number | null;
   associations: FoldRuntimeAssociations;
@@ -130,6 +137,10 @@ type Candidate = {
   project: FoldProject | null;
   client: FoldClient | null;
   available: boolean;
+  /** The slug the same source declared, tried only when projectRef 404s. */
+  fallbackSlug: string | null;
+  reason: FoldRuntimeReason | null;
+  staleRef: string | null;
   associations: {
     projects: Map<string, FoldRuntimeAssociation>;
     memories: Map<string, FoldRuntimeMemoryAssociation>;
@@ -422,13 +433,16 @@ export class FoldRuntimeService {
       project?: FoldProject | null;
       client?: FoldClient | null;
       available?: boolean;
+      fallbackSlug?: string | null;
     }): Candidate => {
       const key = candidateKey(input.endpointKey, input.projectRef);
       const existing = candidates.get(key);
       if (existing) {
         if (!existing.project && input.project) existing.project = input.project;
         if (!existing.client && input.client) existing.client = input.client;
+        if (!existing.fallbackSlug && input.fallbackSlug) existing.fallbackSlug = input.fallbackSlug;
         existing.available ||= input.available === true;
+        if (existing.available) existing.reason = null;
         return existing;
       }
       const value: Candidate = {
@@ -437,6 +451,9 @@ export class FoldRuntimeService {
         project: input.project ?? null,
         client: input.client ?? null,
         available: input.available === true,
+        fallbackSlug: input.fallbackSlug ?? null,
+        reason: null,
+        staleRef: null,
         associations: emptyAssociations(),
       };
       candidates.set(key, value);
@@ -444,12 +461,17 @@ export class FoldRuntimeService {
     };
 
     for (const source of sources) {
-      const projectRef = sourceFoldProjectId(source) ||
-        (source.config as { slug?: string }).slug?.trim();
+      const sourceSlug = (source.config as { slug?: string }).slug?.trim() || null;
+      const projectRef = sourceFoldProjectId(source) || sourceSlug;
       if (!projectRef) continue;
       const endpointKey = sourceEndpoint(source);
       const client = await getClientForSource(source).catch(() => null);
-      const candidate = addCandidate({ endpointKey, projectRef, client });
+      const candidate = addCandidate({
+        endpointKey,
+        projectRef,
+        client,
+        fallbackSlug: sourceSlug,
+      });
       candidate.associations.sources.set(source.id, { id: source.id, name: source.name });
       const byProject = sourcesByProject.get(projectRef) ?? [];
       byProject.push(source);
@@ -509,6 +531,7 @@ export class FoldRuntimeService {
         endpointKey,
         projectRef: memory.fold_project_id,
         client,
+        fallbackSlug: memory.fold_project,
       });
       candidate.associations.memories.set(memory.slug, {
         slug: memory.slug,
@@ -580,13 +603,15 @@ export class FoldRuntimeService {
 
     const unresolved = [...candidates.values()].filter((candidate) => !candidate.project);
     await mapFoldRuntimeWithConcurrency(unresolved, FAN_OUT_CONCURRENCY, async (candidate) => {
-      if (!candidate.client) return;
-      try {
-        candidate.project = await candidate.client.getProject(candidate.projectRef);
-        candidate.available = true;
-      } catch {
-        candidate.available = false;
-      }
+      const resolved = await resolveCandidateProject({
+        client: candidate.client,
+        projectRef: candidate.projectRef,
+        fallbackSlug: candidate.fallbackSlug,
+      });
+      candidate.project = resolved.project;
+      candidate.available = resolved.available;
+      candidate.reason = resolved.reason;
+      candidate.staleRef = resolved.staleRef;
     });
 
     const canonical = new Map<string, Candidate>();
@@ -603,7 +628,20 @@ export class FoldRuntimeService {
       }
       if (!existing.project && candidate.project) existing.project = candidate.project;
       if (!existing.client && candidate.client) existing.client = candidate.client;
+      if (!existing.fallbackSlug && candidate.fallbackSlug) {
+        existing.fallbackSlug = candidate.fallbackSlug;
+      }
+      const wasAvailable = existing.available;
       existing.available ||= candidate.available;
+      // A row that resolves through any of its copies is available; keep the
+      // reason only from the copy that actually explains its state.
+      if (!wasAvailable && candidate.available) {
+        existing.reason = candidate.reason;
+        existing.staleRef = candidate.staleRef;
+      } else if (!existing.available && !existing.reason && candidate.reason) {
+        existing.reason = candidate.reason;
+        existing.staleRef = candidate.staleRef;
+      }
       mergeAssociations(existing.associations, candidate.associations);
     }
 
@@ -626,6 +664,11 @@ export class FoldRuntimeService {
               "Search index",
           },
           available: candidate.available && candidate.client !== null,
+          reason:
+            candidate.client === null && !candidate.available
+              ? "endpoint_unavailable"
+              : candidate.reason,
+          stale_ref: candidate.staleRef,
           mutation_allowed: !this.readOnlyRuntimeIds.has(runtimeId),
           memory_count: candidate.project?.memory_count ?? null,
           associations: publicAssociations(candidate.associations),
