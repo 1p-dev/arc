@@ -1,6 +1,6 @@
 ---
 name: shakedown
-description: "Drive an automated shakedown of a running Easy instance: fan probe agents across the big subsystems -- turns, team chat, jobs, memory, Fold and search, projects and workspaces, models and providers, coding harnesses, automation, vault, media, health, channels -- then deliberately break and interrupt them to see what holds. Broad by design: it proves each subsystem works at all and routes to a shakedown-* deep dive when a lane comes back red or unclear. Provider-independent -- it inventories what this instance actually has and skips what is absent rather than failing it. Answers with one verdict -- OK, OK with abnormalities, or FAIL -- and a short list of what broke, backed by a full report. Includes a separate operator-assisted pass for things a human must do by hand (dropping images and PDFs, voice calls, channel pairing). For developers testing a build, not for customer instances. Triggers: shakedown, test the platform, smoke test everything, regression sweep, does everything still work, soak test, break the platform, verify this build."
+description: "Drive an automated shakedown of a running Easy instance. Two halves: scripted lanes across the big subsystems -- turns, team chat, jobs, memory, Fold and search, projects and workspaces, models and providers, coding harnesses, automation, vault, media, health, channels -- and natural-language scenarios, ordinary requests sent to agents who are not told they are being tested, which is the only way to find out whether skill routing, tool choice and judgement actually work. Then deliberately break and interrupt things to see what holds. Broad by design: it proves each subsystem works at all and routes to a shakedown-* deep dive when a lane comes back red or unclear. Provider-independent -- it inventories what this instance actually has and skips what is absent rather than failing it. Answers with one verdict -- OK, OK with abnormalities, or FAIL -- and a short list of what broke, backed by a full report. Includes a separate operator-assisted pass for things a human must do by hand (dropping images and PDFs, voice calls, channel pairing). For developers testing a build, not for customer instances. Triggers: shakedown, test the platform, smoke test everything, regression sweep, does everything still work, soak test, break the platform, verify this build."
 metadata:
   openclaw:
     emoji: "🧨"
@@ -14,9 +14,13 @@ disable-model-invocation: true
 
 A shakedown cruise runs the new ship hard to see what rattles loose. This does the same to a running Easy instance: it fans probe agents across the big subsystems, gives them real work, then interrupts and contradicts them and watches what breaks.
 
-You are the **driver**. You do almost no testing yourself. You inventory the instance, dispatch probes in waves, tabulate their verdicts, and write the report.
+You are the **driver**. You inventory the instance, run the lanes your policy alone can reach, delegate the rest to probe helpers in waves, tabulate the verdicts, and write the report.
 
 **Breadth, not depth.** Each lane below proves its subsystem *works at all*. It does not audit every tool in it. When a lane comes back red, or you cannot tell pass from fail, that is when you load the matching `shakedown-*` deep dive and run it on that lane alone. Chasing depth in every lane turns a one-hour sweep into a day and buries the signal.
+
+**A run has two halves, and the second one matters more.** The lanes below test the plumbing: tools return what they should. That is necessary and it is not the question. The question is whether the platform works when a person asks it for something in their own words -- whether it finds the right skill, picks the right tool unprompted, delegates when it should, asks when it should, and produces something real. A scripted probe cannot test any of that, because the moment a brief names the tool and the field to check, the agent stops working and starts auditing.
+
+So every full run also sends **scenarios**: ordinary requests to agents who are not told they are being tested, judged afterwards by you from what actually happened. Load `shakedown-scenarios` and run them alongside the lanes. Green lanes with weak scenarios is not an OK verdict; it means the plumbing works and the platform does not.
 
 This is a developer tool aimed at a dev instance. Before anything else, confirm with the operator which instance you are on and that it is theirs to break.
 
@@ -36,6 +40,7 @@ This runs against a live instance with real data on it. Hard stops, not preferen
 - **Never touch real credentials.** Create your own test entries and delete them. Never revoke, rotate or overwrite an operator secret, and never print a secret value into the report.
 - **Never roll, restart, resize or upgrade the instance**, and never clear safe mode. A gateway restart is a probe only when the operator agrees to it in that same message.
 - **Never fill the disk or deliberately OOM the container.** Overload probes exist, but they overload one turn's context, not the machine.
+- **A shakedown writes no memory.** Neither you nor any probe calls `save_memory`, writes a skill `NOTES.md`, or adds to an existing memory system or Engram inbox. Test runs generate exactly the kind of confident, wrong, throwaway "lesson" that memory is worst at holding, and it outlives the run on an instance people actually use. The only permitted memory write is inside the Memory lane's own throwaway system, which that lane creates and deletes.
 - **Everything you create carries the run tag and gets deleted.** See Step 6.
 
 ## Run tag
@@ -92,9 +97,9 @@ Put the eligible lanes into the `todo` tool. That list is the progress bar for a
 
 Then ask the operator once, and only once:
 
-1. **Full sweep** -- every eligible lane, plus the adversarial pass.
-2. **Fresh surface only** -- lanes touched by recent commits.
-3. **Happy path only** -- no adversarial pass. Faster, safe on a shared box.
+1. **Full sweep** -- every eligible lane, the scenarios, plus the adversarial pass.
+2. **Scenarios only** -- the natural-language half. Fastest way to answer "is it actually working".
+3. **Fresh surface only** -- lanes touched by recent commits, plus scenarios that touch them.
 4. **Named lanes** -- they pick.
 
 Do not ask again per lane. You have your mandate; run it.
@@ -103,22 +108,26 @@ Do not ask again per lane. You have your mandate; run it.
 
 Run 1 first. If the spine is broken, stop and report -- every later verdict would be noise.
 
-| # | Lane | Eligible when | What the probes must show | Deep dive |
-|---|---|---|---|---|
-| 1 | **Spine** | always | A helper takes a turn, calls three different tools in sequence, and its transcript reads back through `oc_sessions_history`. A long session compacts and still recalls an early fact. A turn that overflows the context window fails with a named error and the chat is usable next turn. | -- |
-| 2 | **Team chat** | always | `teammate` start returns a `sessionKey` and the reply lands in the parent chat as a first-class card. `send` to that key continues with prior context. A completion arriving mid-turn is attributed to the helper, not the parent. Standing a helper down releases it and the parent does not report the work as done. | `shakedown-jobs` |
-| 3 | **Jobs** | always | One small two-task job runs end to end: `job_create` starts a coordinator atomically, tasks dispatch through `task_spawn_worker`, workers complete, the job reaches `done`. Then `job_cancel` mid-flight and `job_resume` brings runs, tasks, workers and workspace back. | `shakedown-jobs` |
-| 4 | **Memory** | a memory system exists, or you may create one | Create a system, save a distinctive fact, and recall it in a **fresh session**. Settings round-trip. Delete it cleanly. Recall in a new session is the whole lane -- a fact that only comes back in the session that wrote it proves nothing. | `shakedown-memory` |
-| 5 | **Fold and search** | Fold reachable | Plant a phrase in the scratch project, find it with `context_search`, and confirm an agent outside that project does **not** get it. `search_index_status` before and after a `search_reindex` shows the index moving. | `shakedown-memory` |
-| 6 | **Projects and workspaces** | always | The scratch project is created, an agent and a workspace joined to it, and a membership for a non-existent entity rejected. A file round-trips through write/read/edit/search. `operator_open_chat` opens the chat **in its own project**. | `shakedown-data` |
-| 7 | **Models and providers** | one provider connected | `models` rows carry their capabilities from the catalogue. A signed-out account fails its test honestly rather than reporting healthy. A fallback keeps the tool surface and respects input modalities. | `shakedown-models` |
-| 8 | **Coding** | a harness is installed and authenticated, or `claw` exists | One turn per installed harness through `oc_acp_test`. Then a hello world: `oc_sessions_spawn({runtime:"acp"})` or `claw` via `cli_mirror` writes and runs it in a scratch workspace. `exec` runs a command and a background process is tracked by `process`. | `shakedown-coding` |
-| 9 | **Automation** | cron / flows / webhooks configured | A cron job fires within the run and records its outcome. A two-step flow compiles and runs to the end. A registered webhook receives a request on the public prefix. | `shakedown-comms` |
-| 10 | **Vault** | always | Store a dummy secret, read it as the owner, be denied as an agent without a grant, approve and read again, save it a second time and confirm the value persists. Never echo a value. | `shakedown-data` |
-| 11 | **Media** | vision model or media binaries present | Generate an image, read it back with `oc_image`, and get a description matching what was asked for. Create a PDF with `oc_pdf` and read the text back. | -- |
-| 12 | **Health** | always | `oc_resource_status` reports pressure, memory split and per-mount disk whose parts sum to the whole disk. A probe session is inspectable through the bounded `oc_sessions_history` summary. `logs_query` finds the run's own events by time. | -- |
-| 13 | **Channels** | the channel is configured | One message to the operator's own handle per configured channel, and back. A disabled channel reports as unavailable to the agent rather than failing silently. | `shakedown-comms` |
-| 14 | **Adversarial** | full sweep only | The break-and-annoy pass: interrupt, contradict, overload, feed bad input, probe permissions. Load `shakedown-adversarial` and follow its blast-radius rules. | `shakedown-adversarial` |
+**Not every lane can be delegated.** You are main and carry an operator-facing policy; a probe helper is a worker and carries a much narrower one. `tools_load` silently clamps a worker to what its role allows, so a probe sent to test jobs, memory systems, search admin or any other main-only surface comes back reporting the tools "were not loaded" -- which looks exactly like a broken subsystem and is nothing of the kind. The **Run by** column says who takes each lane: `driver` lanes you run yourself across your own turns, `probe` lanes you delegate.
+
+**A policy clamp is never a fault.** If a probe reports its tools were withheld by role policy, that verdict says nothing about the platform. Discard it, run the lane yourself, and record the real result. Reporting FAIL because a worker was correctly denied an owner-only tool is the single easiest way for this suite to slander a healthy instance.
+
+| # | Lane | Run by | Eligible when | What the probes must show | Deep dive |
+|---|---|---|---|---|---|
+| 1 | **Spine** | probe | always | A helper takes a turn, calls three different tools in sequence, and its transcript reads back through `oc_sessions_history`. A long session compacts and still recalls an early fact. A turn that overflows the context window fails with a named error and the chat is usable next turn. | -- |
+| 2 | **Team chat** | probe | always | `teammate` start returns a `sessionKey` and the reply lands in the parent chat as a first-class card. `send` to that key continues with prior context. A completion arriving mid-turn is attributed to the helper, not the parent. Standing a helper down releases it and the parent does not report the work as done. | `shakedown-jobs` |
+| 3 | **Jobs** | driver | always | One small two-task job runs end to end: `job_create` starts a coordinator atomically, tasks dispatch through `task_spawn_worker`, workers complete, the job reaches `done`. Then `job_cancel` mid-flight and `job_resume` brings runs, tasks, workers and workspace back. | `shakedown-jobs` |
+| 4 | **Memory** | driver | a memory system exists, or you may create one | Create a system, save a distinctive fact, and recall it in a **fresh session**. Settings round-trip. Delete it cleanly. Recall in a new session is the whole lane -- a fact that only comes back in the session that wrote it proves nothing. | `shakedown-memory` |
+| 5 | **Fold and search** | driver | Fold reachable | Plant a phrase in the scratch project, find it with `context_search`, and confirm an agent outside that project does **not** get it. `search_index_status` before and after a `search_reindex` shows the index moving. | `shakedown-memory` |
+| 6 | **Projects and workspaces** | driver | always | The scratch project is created, an agent and a workspace joined to it, and a membership for a non-existent entity rejected. A file round-trips through write/read/edit/search. `operator_open_chat` opens the chat **in its own project**. | `shakedown-data` |
+| 7 | **Models and providers** | driver | one provider connected | `models` rows carry their capabilities from the catalogue. A signed-out account fails its test honestly rather than reporting healthy. A fallback keeps the tool surface and respects input modalities. | `shakedown-models` |
+| 8 | **Coding** | probe | a harness is installed and authenticated, or `claw` exists | One turn per installed harness through `oc_acp_test`. Then a hello world: `oc_sessions_spawn({runtime:"acp"})` or `claw` via `cli_mirror` writes and runs it in a scratch workspace. `exec` runs a command and a background process is tracked by `process`. | `shakedown-coding` |
+| 9 | **Automation** | driver | cron / flows / webhooks configured | A cron job fires within the run and records its outcome. A two-step flow compiles and runs to the end. A registered webhook receives a request on the public prefix. | `shakedown-comms` |
+| 10 | **Vault** | driver | always | Store a dummy secret, read it as the owner, be denied as an agent without a grant, approve and read again, save it a second time and confirm the value persists. Never echo a value. | `shakedown-data` |
+| 11 | **Media** | probe | vision model or media binaries present | Generate an image, read it back with `oc_image`, and get a description matching what was asked for. Create a PDF with `oc_pdf` and read the text back. | -- |
+| 12 | **Health** | driver | always | `oc_resource_status` reports pressure, memory split and per-mount disk whose parts sum to the whole disk. A probe session is inspectable through the bounded `oc_sessions_history` summary. `logs_query` finds the run's own events by time. | -- |
+| 13 | **Channels** | driver | the channel is configured | One message to the operator's own handle per configured channel, and back. A disabled channel reports as unavailable to the agent rather than failing silently. | `shakedown-comms` |
+| 14 | **Adversarial** | mixed | full sweep only | The break-and-annoy pass: interrupt, contradict, overload, feed bad input, probe permissions. Load `shakedown-adversarial` and follow its blast-radius rules. | `shakedown-adversarial` |
 
 **The table says what each lane must show, not how many probes to send.** Split a lane into as many probes as its column needs -- usually two or three -- and write each brief yourself from that description. One probe per independent thing being proved, so a single red row points at one cause.
 
@@ -194,12 +203,20 @@ REPORT:    write the block below to shakedown/<tag>/verdicts/<lane>.<n>.md with
 
 VERDICT:  pass | fail | degraded | skip
 LANE:     <lane>.<n>
+SESSION:  your own sessionKey, from chat_info
+AGENT:    the agentId you are running as
 EVIDENCE: the tool call and the field value that decided it
 DETAIL:   fail/degraded only -- expected vs actual, and the id of anything left behind
 CLEANUP:  what you removed, or "none"
 ```
 
-Give the helper the workspace id explicitly. It cannot infer yours.
+Give the helper the workspace id explicitly. It cannot infer yours, and **copy every id character for character**: a truncated workspace id in the REPORT line sends the verdict nowhere and the probe reads as silent.
+
+End every brief with the same standing line, because a helper follows its brief and not this skill:
+
+> Do not call `save_memory`, do not write skill notes, and do not write to any memory system. Report your findings in the verdict block only.
+
+**Every verdict carries the probe's own `sessionKey`.** A red row is only useful if someone can open the transcript behind it, and the driver cannot reliably match a verdict to a session after the fact -- helpers get spawned in waves and the ids are opaque. The probe reads its own with `chat_info` and writes it into the block, so the report hands the next person a session to open rather than a symptom to re-derive. Carry the `sessionKey` of every `fail` and `degraded` through to the report, and record the ones you dispatched even for probes that never reported.
 
 ### Waiting, and when to give up
 
@@ -246,8 +263,9 @@ Build it from `shakedown/<run-tag>/verdicts/`, which already holds one file per 
 
 - **Verdict**, the same one you gave in chat, at the top.
 - **Header**: instance, gateway version, run tag, start time, scope from Step 3, and whether Step 2 saw the source tree.
-- **Scoreboard**: one row per probe -- lane, verdict, evidence, one-line detail.
-- **Failures**, grouped by cause, each with its exact brief so it reproduces.
+- **Scenarios**, before the lane scoreboard: the count, then one line for each that was not good.
+- **Scoreboard**: one row per probe -- lane, verdict, agent, `sessionKey`, evidence, one-line detail.
+- **Failures**, grouped by cause, each with its exact brief so it reproduces **and the `sessionKey` to open**. A failure without a session to inspect costs whoever picks it up an hour of re-deriving what the probe already saw.
 - **Skipped lanes** and what would need connecting to cover them. This is half the value: it says what this build has *not* been shown to do.
 - **Left behind**: anything cleanup could not remove, with ids.
 
@@ -275,6 +293,7 @@ Load one at a time, for the lane in front of you.
 | Providers, routing, failover, fallback gates, usage | `shakedown-models` |
 | Projects, workspaces, cloud sync, vault, sessions | `shakedown-data` |
 | Channels, webhooks, cron, flows, operator surfaces | `shakedown-comms` |
+| Natural-language scenarios, and how to judge them | `shakedown-scenarios` |
 | The break-and-annoy pass | `shakedown-adversarial` |
 | The manual pass with the operator | `shakedown-operator` |
 
