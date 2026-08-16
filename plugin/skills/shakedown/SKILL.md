@@ -127,6 +127,8 @@ Run 1 first. If the spine is broken, stop and report -- every later verdict woul
 
 **A policy clamp is never a fault.** If a probe reports its tools were withheld by role policy, that verdict says nothing about the platform. Discard it, run the lane yourself, and record the real result. Reporting FAIL because a worker was correctly denied an owner-only tool is the single easiest way for this suite to slander a healthy instance.
 
+**A project-boundary refusal is a caller mismatch, not a fault.** `context_search`, workspace writes and verdict files follow the chat's CURRENT project only; passing `project_id` to a create tool scopes the thing created, never the chat doing the searching. A refusal naming two projects ("belongs to project X; this chat is in project Y") means Step 0's switch was skipped or lost: `project_current` into the testing project, re-run the lane, and report nothing. The first live run reported the Memory and Fold lanes red for exactly this while recall was healthy all along.
+
 | # | Lane | Run by | Eligible when | What the probes must show | Deep dive |
 |---|---|---|---|---|---|
 | 1 | **Spine** | probe | always | A helper takes a turn, calls three different tools in sequence, and its transcript reads back through `oc_sessions_history` with the calls in order. A second turn in the same session still has the facts from the first. | -- |
