@@ -423,6 +423,8 @@ interface StorageSegment {
   percent: number;
   color: string;
   truncated: boolean;
+  /** Sized-forever-unknown: shown by name, never as a number. */
+  unreadable?: boolean;
   /** Extra line in the hover tooltip, when the segment needs explaining. */
   description?: string;
 }
@@ -452,11 +454,13 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
     });
   }
   for (const entry of entries) {
-    // A zero-byte entry that is flagged truncated is not nothing: it is a
-    // directory the gateway is not permitted to read (sandbox homes are
-    // root-owned and per-principal private). Keeping it means the legend can
-    // say so, instead of its bytes sitting silently inside System.
-    if (entry.bytes <= 0 && !entry.truncated) continue;
+    // Nothing with no size earns a row -- except a folder we are not permitted
+    // to read, which is a real grower reporting zero because it can never be
+    // measured (sandbox homes are root-owned and per-principal private).
+    // Dropping that one silently returns its bytes to System, where they read
+    // as the machine's own files. A merely truncated zero is just an unlucky
+    // scan and stays hidden until it has a size to show.
+    if (entry.bytes <= 0 && !entry.unreadable) continue;
     segments.push({
       key: entry.label,
       name: diskCategoryName(entry.label),
@@ -464,11 +468,12 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
       percent: (entry.bytes / total) * 100,
       color: STORAGE_PALETTE[diskCategoryColorIndex(entry.label, STORAGE_PALETTE.length)],
       truncated: entry.truncated,
-      description: !entry.truncated
-        ? undefined
-        : entry.bytes > 0
+      unreadable: entry.unreadable === true,
+      description: entry.unreadable
+        ? "Easy is not permitted to read this folder, so its size is counted under System."
+        : entry.truncated
           ? "The scan hit its limit here, so the real size is larger."
-          : "Easy is not permitted to read this folder, so its size is counted under System.",
+          : undefined,
     });
   }
   return segments;
@@ -598,13 +603,13 @@ function StorageLegend({ breakdown }: { breakdown: DiskMountBreakdown }) {
           />
           <span className="min-w-0 truncate text-muted-foreground">{segment.name}</span>
           <span className="shrink-0 font-medium tabular-nums text-foreground">
-            {segment.bytes > 0 ? (
+            {segment.unreadable ? (
+              <span className="font-normal italic text-muted-foreground">not measurable</span>
+            ) : (
               <>
                 {formatBytes(segment.bytes)}
                 {segment.truncated ? "+" : ""}
               </>
-            ) : (
-              <span className="font-normal italic text-muted-foreground">not measurable</span>
             )}
           </span>
         </li>

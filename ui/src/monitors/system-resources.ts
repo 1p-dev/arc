@@ -58,6 +58,10 @@ export interface DiskUsageEntry {
   bytes: number;
   /** True when the bounded walk hit its entry budget under this label. */
   truncated: boolean;
+  /** True when Easy is not permitted to read this path, so it can never be
+   *  sized. Unlike `truncated`, retrying will not help. Older gateways omit
+   *  it. */
+  unreadable?: boolean;
 }
 
 /** Disk section (#138 Phase 5); absent on older gateways = unknown. */

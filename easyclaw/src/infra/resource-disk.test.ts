@@ -435,6 +435,9 @@ describe("measureDiskAttribution", () => {
     const entry = entries.find((item) => item.label === "runtime-principals");
     expect(entry).toBeDefined();
     expect(entry?.truncated).toBe(true);
+    // `unreadable` is what lets the UI print "not measurable" instead of a
+    // misleading 0 B, and distinguishes this from an unlucky truncated scan.
+    expect(entry?.unreadable).toBe(true);
   });
 
   it("folds the tail into `other` rather than dropping its bytes", async () => {

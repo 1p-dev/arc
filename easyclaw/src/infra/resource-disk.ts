@@ -242,6 +242,13 @@ export interface DiskUsageEntry {
   bytes: number;
   /** True when the bounded walk hit its entry budget under this label. */
   truncated: boolean;
+  /**
+   * True when the walk was denied a path it is not permitted to read, so this
+   * label can never be sized by us. Distinct from `truncated`, which means
+   * "ran out of budget, try again": an unreadable label will read zero forever,
+   * and the UI must say so rather than showing a misleading 0 B.
+   */
+  unreadable?: boolean;
 }
 
 /** The snapshot's additive disk section (carried on `ResourceSnapshot.disk`). */
@@ -691,6 +698,7 @@ export async function measureDiskAttribution(opts?: {
         path: walk.firstPath,
         bytes: walk.bytes,
         truncated: walk.bytesTruncated,
+        ...(walk.unreadable ? { unreadable: true } : {}),
       });
     }
   }

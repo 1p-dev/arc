@@ -126,7 +126,10 @@ function snapshot(): ResourceSnapshot {
           path: "/data/state/runtime-principals",
           bytes: 0,
           truncated: true,
+          unreadable: true,
         },
+        // A merely truncated zero is an unlucky scan, not a finding: no row.
+        { label: "cron", path: "/data/state/cron", bytes: 0, truncated: true },
       ],
     },
   };
@@ -288,6 +291,7 @@ describe("SystemResources page", () => {
     // into System where it reads as the machine's own files.
     expect(screen.getByText("Sandbox homes")).toBeInTheDocument();
     expect(screen.getByText("not measurable")).toBeInTheDocument();
+    expect(screen.queryByText("Scheduled tasks")).not.toBeInTheDocument();
   });
 
   it("focuses section hashes and shows ownership-safe browser, gateway, and command detail", async () => {
