@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { supportsXHighThinking } from "../../auto-reply/thinking.js";
-import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import { supportsBuiltInXHighThinking } from "../../auto-reply/thinking.shared.js";
 import { providerContractRegistry } from "./registry.js";
 
@@ -27,16 +26,20 @@ import { providerContractRegistry } from "./registry.js";
 
 const easyclawRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
+function readSource(relativePath: string): string {
+  return fs.readFileSync(path.join(easyclawRoot, relativePath), "utf8");
+}
+
 /**
  * Pulls a `const NAME = [...] as const` string-array literal out of a source
- * file. Reading the source rather than importing is deliberate: BOTH of these
- * lists are module-private, and exporting them purely to be testable would
- * widen a fork-patched surface for no runtime benefit. It also means a NEW id
- * added to either list is picked up automatically, which a hard-coded probe
- * set in this file could never do.
+ * file. Reading the source rather than importing is deliberate: the list is
+ * module-private, and exporting it purely to be testable would widen a
+ * fork-patched surface for no runtime benefit. It also means a NEW id added to
+ * the list is picked up automatically, which a hard-coded probe set in this
+ * file could never do.
  */
 function readStringArrayConst(relativePath: string, constName: string): string[] {
-  const source = fs.readFileSync(path.join(easyclawRoot, relativePath), "utf8");
+  const source = readSource(relativePath);
   const match = new RegExp(`const\\s+${constName}[^=]*=\\s*\\[([^\\]]*)\\]`).exec(source);
   if (!match) {
     throw new Error(`${constName} not found in ${relativePath}; the guard cannot pass vacuously`);
@@ -52,133 +55,74 @@ function findContractProvider(providerId: string) {
   return entry.provider;
 }
 
-describe("github-copilot xhigh model ids are duplicated and must stay in step", () => {
-  // The same two ids are written out twice, in two packages, neither exported:
-  //   easyclaw/extensions/github-copilot/index.ts  COPILOT_XHIGH_MODEL_IDS
-  //   easyclaw/src/auto-reply/thinking.shared.ts   GITHUB_COPILOT_XHIGH_MODEL_IDS
-  // github-copilot is the only bundled provider that carries BOTH a core list
-  // and its own hook, so it is the only place the two can disagree today.
-  const extensionIds = readStringArrayConst(
-    "extensions/github-copilot/index.ts",
-    "COPILOT_XHIGH_MODEL_IDS",
-  );
-  const coreIds = readStringArrayConst(
-    "src/auto-reply/thinking.shared.ts",
-    "GITHUB_COPILOT_XHIGH_MODEL_IDS",
-  );
+describe("the catalogue answers xhigh; nobody hardcodes model ids", () => {
+  /**
+   * curated-models.ts states the rule where EffortSpec is defined: the
+   * catalogue owns which effort levels a model distinguishes, and per-model
+   * level tables must not be written anywhere else. It names the xhigh id lists
+   * that used to live in thinking.shared.ts as the trap it is warning about.
+   *
+   * Those lists are gone as of 2026-08-16. Every id in them was either already
+   * curated, so the branch could never run, or a retired model: only 5.5 and
+   * 5.6 are in use, on the OpenAI API as well as the subscription surfaces.
+   * github-copilot's two ids were a verbatim copy of the list its own extension
+   * carries, so its hook still answers through the plugin path.
+   *
+   * This is the guard that keeps them gone. A baseline of known-dead entries
+   * would only have let them rot in place.
+   */
+  it("leaves no hardcoded per-model id list in the thinking fallbacks", () => {
+    const source = readSource("src/auto-reply/thinking.shared.ts");
+    // A model id in a string literal here is the shape being banned. The two
+    // surviving regexes match a model FAMILY for self-hosted Claude, which has
+    // no catalogue row and never will -- a different thing from naming ids.
+    const modelIdLiterals = [...source.matchAll(/["'](gpt-[\d.]+[a-z0-9.-]*|claude-[a-z0-9.-]+)["']/gi)];
+    expect(modelIdLiterals.map((match) => match[1])).toEqual([]);
+  });
 
-  it("reads both lists, so the comparison is not vacuous", () => {
+  it("answers xhigh for the models in use, from the catalogue alone", () => {
+    // No plugin registry is active here, so this is the plugin-less answer:
+    // whatever a bare install would do.
+    for (const modelId of ["gpt-5.5", "gpt-5.5-pro"]) {
+      expect({ modelId, xhigh: supportsXHighThinking("openai", modelId) }).toEqual({
+        modelId,
+        xhigh: true,
+      });
+    }
+  });
+
+  it("no longer claims xhigh for a retired model", () => {
+    for (const modelId of ["gpt-5.4", "gpt-5.2", "gpt-4o-mini"]) {
+      expect({ modelId, xhigh: supportsXHighThinking("openai", modelId) }).toEqual({
+        modelId,
+        xhigh: false,
+      });
+    }
+    for (const modelId of ["gpt-5.4", "gpt-5.2-codex", "gpt-5.1-codex"]) {
+      expect({ modelId, xhigh: supportsXHighThinking("openai-codex", modelId) }).toEqual({
+        modelId,
+        xhigh: false,
+      });
+    }
+  });
+
+  it("leaves github-copilot's uncurated ids to its own extension hook", () => {
+    // Core no longer carries a copy. The extension is the single owner, and
+    // this is what makes removing core's duplicate behaviour-neutral.
+    const extensionIds = readStringArrayConst(
+      "extensions/github-copilot/index.ts",
+      "COPILOT_XHIGH_MODEL_IDS",
+    );
     expect(extensionIds.length).toBeGreaterThan(0);
-    expect(coreIds.length).toBeGreaterThan(0);
-  });
-
-  it("keeps the extension list and the core list identical", () => {
-    expect([...extensionIds].sort()).toEqual([...coreIds].sort());
-  });
-
-  it("gives the same answer through the core path and the provider hook", () => {
     const hook = findContractProvider("github-copilot").supportsXHighThinking;
     expect(typeof hook).toBe("function");
-    for (const modelId of new Set([...extensionIds, ...coreIds])) {
-      const viaHook = hook?.({ provider: "github-copilot", modelId });
-      const viaCore = supportsBuiltInXHighThinking("github-copilot", modelId);
-      expect({ modelId, viaHook, viaCore }).toEqual({ modelId, viaHook: true, viaCore: true });
+    for (const modelId of extensionIds) {
+      expect({
+        modelId,
+        viaHook: hook?.({ provider: "github-copilot", modelId }),
+        viaCore: supportsBuiltInXHighThinking("github-copilot", modelId),
+      }).toEqual({ modelId, viaHook: true, viaCore: false });
     }
-  });
-
-  it("agrees on a model that is in neither list", () => {
-    const modelId = "gpt-4.1-not-a-real-xhigh-model";
-    const hook = findContractProvider("github-copilot").supportsXHighThinking;
-    expect(hook?.({ provider: "github-copilot", modelId })).toBe(false);
-    expect(supportsBuiltInXHighThinking("github-copilot", modelId)).toBe(false);
-  });
-});
-
-describe("openai and openai-codex keep a working core fallback", () => {
-  // These two providers had their capability hooks LIFTED OUT of the bundled
-  // extensions into the agency-agent plugin (plugin/extensions/easy-models),
-  // so new GPT models ship without an openclaw rebuild. The plugin is not
-  // loaded in this process, and it is not loaded in a plugin-less deployment
-  // either, so core's own list is what answers there.
-  //
-  // The failure this catches: someone deletes core's list because "the plugin
-  // owns it now". Nothing breaks in the fleet, because the plugin is loaded.
-  // Every plugin-less install silently loses xhigh.
-  const cases = [
-    { provider: "openai", constName: "OPENAI_XHIGH_MODEL_IDS" },
-    { provider: "openai-codex", constName: "OPENAI_CODEX_XHIGH_MODEL_IDS" },
-  ] as const;
-
-  for (const { provider, constName } of cases) {
-    it(`answers xhigh for every ${provider} id core still lists`, () => {
-      const ids = readStringArrayConst("src/auto-reply/thinking.shared.ts", constName);
-      expect(ids.length).toBeGreaterThan(0);
-      for (const modelId of ids) {
-        expect({ modelId, xhigh: supportsXHighThinking(provider, modelId) }).toEqual({
-          modelId,
-          xhigh: true,
-        });
-      }
-    });
-  }
-
-  it("does not mark an arbitrary model as xhigh", () => {
-    expect(supportsXHighThinking("openai", "gpt-4o-mini")).toBe(false);
-    expect(supportsXHighThinking("openai-codex", "gpt-4o-mini")).toBe(false);
-  });
-});
-
-describe("the curated catalogue is the authority; the id lists are legacy", () => {
-  // curated-models.ts states the rule at its EffortSpec definition: the
-  // catalogue owns which effort levels a model distinguishes, and hardcoded
-  // per-model level tables must not be reintroduced elsewhere -- naming these
-  // very lists as the trap it is warning about.
-  //
-  // supportsBuiltInXHighThinking honours that: it asks curatedEffortSpec FIRST
-  // and only reaches the hardcoded lists for ids the catalogue does not carry.
-  // So an entry whose id IS curated can never fire. It is dead weight that
-  // still reads as authoritative, and it is why the core lists and the
-  // agency-agent plugin's lists look like they disagree: most of what differs
-  // between them is unreachable on both sides.
-  //
-  // Baseline, measured 2026-08-16. Entries may be REMOVED as the lists are
-  // cleaned up; a new one means someone hardcoded a level for a model the
-  // catalogue already describes.
-  const KNOWN_UNREACHABLE = new Set([
-    "openai|gpt-5.4-pro",
-    "openai|gpt-5.4-mini",
-    "openai|gpt-5.4-nano",
-  ]);
-
-  const LISTS: Array<{ provider: string; constName: string }> = [
-    { provider: "openai", constName: "OPENAI_XHIGH_MODEL_IDS" },
-    { provider: "openai-codex", constName: "OPENAI_CODEX_XHIGH_MODEL_IDS" },
-    { provider: "github-copilot", constName: "GITHUB_COPILOT_XHIGH_MODEL_IDS" },
-  ];
-
-  function unreachableEntries(): string[] {
-    const found: string[] = [];
-    for (const { provider, constName } of LISTS) {
-      for (const id of readStringArrayConst("src/auto-reply/thinking.shared.ts", constName)) {
-        if (curatedEffortSpec(provider, id)) {
-          found.push(`${provider}|${id}`);
-        }
-      }
-    }
-    return found.sort();
-  }
-
-  it("still finds curated rows, so the check is not vacuous", () => {
-    expect(curatedEffortSpec("openai", "gpt-5.5")?.levels).toContain("xhigh");
-  });
-
-  it("adds no new hardcoded level for a model the catalogue already carries", () => {
-    expect(unreachableEntries().filter((entry) => !KNOWN_UNREACHABLE.has(entry))).toEqual([]);
-  });
-
-  it("keeps the baseline honest as the lists are trimmed", () => {
-    const found = unreachableEntries();
-    expect([...KNOWN_UNREACHABLE].filter((entry) => !found.includes(entry)).toSorted()).toEqual([]);
   });
 });
 

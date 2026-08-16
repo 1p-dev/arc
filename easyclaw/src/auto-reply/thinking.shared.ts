@@ -25,28 +25,12 @@ export type ThinkingCatalogEntry = {
 // the catalogue's per-row EffortSpec (curated-models.ts) — the single source of
 // truth for per-model effort — so never add per-model knowledge here.
 const BASE_THINKING_LEVELS: ThinkLevel[] = ["off", "minimal", "low", "medium", "high", "adaptive"];
-// Uncurated-model fallbacks (bedrock / custom anthropic-compatible providers /
-// github-copilot are not in the curated catalogue).
+// Uncurated-model fallbacks for bedrock and custom anthropic-compatible
+// providers. These match a model FAMILY rather than naming ids, which is why
+// they survived the 2026-08-16 removal of the hardcoded xhigh id lists: a
+// self-hosted Claude 4.6 has no catalogue row and never will.
 const ANTHROPIC_CLAUDE_46_MODEL_RE = /^claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i;
 const AMAZON_BEDROCK_CLAUDE_46_MODEL_RE = /claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i;
-const OPENAI_XHIGH_MODEL_IDS = [
-  "gpt-5.4",
-  "gpt-5.4-pro",
-  "gpt-5.4-mini",
-  "gpt-5.4-nano",
-  "gpt-5.2",
-] as const;
-const OPENAI_CODEX_XHIGH_MODEL_IDS = [
-  "gpt-5.4",
-  "gpt-5.3-codex-spark",
-  "gpt-5.2-codex",
-  "gpt-5.1-codex",
-] as const;
-const GITHUB_COPILOT_XHIGH_MODEL_IDS = ["gpt-5.2", "gpt-5.2-codex"] as const;
-
-function matchesExactOrPrefix(modelId: string, ids: readonly string[]): boolean {
-  return ids.some((candidate) => modelId === candidate || modelId.startsWith(`${candidate}-`));
-}
 
 export function normalizeProviderId(provider?: string | null): string {
   if (!provider) {
@@ -75,22 +59,21 @@ export function supportsBuiltInXHighThinking(
   if (!providerId || !modelId) {
     return false;
   }
-  // Curated models: the catalogue effort spec is authoritative.
-  const spec = curatedEffortSpec(providerId, modelId);
-  if (spec) {
-    return spec.levels.includes("xhigh");
-  }
-  // Uncurated fallbacks (github-copilot, stale/custom ids).
-  if (providerId === "openai") {
-    return matchesExactOrPrefix(modelId, OPENAI_XHIGH_MODEL_IDS);
-  }
-  if (providerId === "openai-codex") {
-    return matchesExactOrPrefix(modelId, OPENAI_CODEX_XHIGH_MODEL_IDS);
-  }
-  if (providerId === "github-copilot") {
-    return GITHUB_COPILOT_XHIGH_MODEL_IDS.includes(modelId as never);
-  }
-  return false;
+  // The curated catalogue is the only authority here.
+  //
+  // Until 2026-08-16 this fell through to hardcoded id lists for openai,
+  // openai-codex and github-copilot -- exactly the per-model level table the
+  // catalogue's own EffortSpec docs tell you not to write. Every id in them was
+  // either already curated, so the branch was unreachable, or a retired model
+  // (5.1 through 5.4); only 5.5 and 5.6 are in use, on the API as well as the
+  // subscription surfaces. github-copilot's two ids were a verbatim copy of the
+  // list its own extension carries, so its hook still answers for them through
+  // the plugin path and nothing there changes.
+  //
+  // An uncurated model now gets no xhigh from core. Its provider may still
+  // claim one through `supportsXHighThinking`, which is where a provider-owned
+  // opinion belongs.
+  return curatedEffortSpec(providerId, modelId)?.levels.includes("xhigh") ?? false;
 }
 
 // Normalize user-provided thinking level strings to the canonical enum.
