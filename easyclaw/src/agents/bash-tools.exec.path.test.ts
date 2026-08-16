@@ -227,6 +227,11 @@ describe("exec host env validation", () => {
     });
     const text = normalizeText(result.content.find((c) => c.type === "text")?.text);
     expect(text).toContain("ok");
+    // The missing sandbox runtime is a standing config condition, reported once
+    // to the gateway log (#386). It must never prefix the tool output: callers
+    // parse that text, and a banner on every command corrupts them.
+    expect(text).not.toContain("Warning:");
+    expect(text).not.toContain("gateway host");
 
     const err = await tool
       .execute("call2", {

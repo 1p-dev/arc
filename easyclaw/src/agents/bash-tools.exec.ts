@@ -30,7 +30,7 @@ import {
   getShellPathFromLoginShell,
   resolveShellEnvFallbackTimeoutMs,
 } from "../infra/shell-env.js";
-import { logInfo } from "../logger.js";
+import { logInfo, logWarn } from "../logger.js";
 import {
   extractCronJobIdFromSessionKey,
   isCronSessionKey,
@@ -297,6 +297,9 @@ export function createExecTool(
     120_000,
   );
   const allowBackground = defaults?.allowBackground ?? true;
+  // Latched so the standing "no sandbox runtime" condition is reported once per
+  // tool instance rather than on every command (#386).
+  let warnedNoSandboxRuntime = false;
   const defaultTimeoutSec =
     typeof defaults?.timeoutSec === "number" && defaults.timeoutSec > 0
       ? defaults.timeoutSec
@@ -522,8 +525,13 @@ export function createExecTool(
           throw new Error(routing.refusal.message);
         }
         host = routing.host;
-        if (routing.warning) {
-          warnings.push(routing.warning);
+        if (routing.warning && !warnedNoSandboxRuntime) {
+          // Operator-facing, and deliberately NOT in the tool result: this is a
+          // standing config condition, not a per-call anomaly, so it would
+          // otherwise prefix every exec output on any instance without a sandbox
+          // and corrupt callers that parse that output. Once per tool instance.
+          warnedNoSandboxRuntime = true;
+          logWarn(`exec: ${routing.warning}`);
         }
       }
 
