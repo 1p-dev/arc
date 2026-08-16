@@ -104,6 +104,8 @@ const STATE_FILENAME = "site-mounts.json";
 interface GlobalState {
   __hostSiteStateDir?: string;
   __hostSiteMounts?: Map<string, SiteMount>;
+  /** In-flight registry read; see loadMounts. */
+  __hostSiteMountsInflight?: Promise<Map<string, SiteMount>>;
   /** OpenClawPluginApi captured at boot so the POST handler can wake agents. */
   __hostSiteApi?: any;
   /** Tail of the registry write queue; see persistMounts. */
@@ -120,27 +122,78 @@ function statePath(): string {
   return path.join(dir, STATE_FILENAME);
 }
 
-async function loadMounts(): Promise<Map<string, SiteMount>> {
-  const cached = g().__hostSiteMounts;
-  if (cached) return cached;
+function warnHosting(message: string): void {
+  const logger = g().__hostSiteApi?.logger;
+  if (typeof logger?.warn === "function") logger.warn(message);
+  else console.warn(message);
+}
+
+/**
+ * Read and parse the registry, or throw.
+ *
+ * An absent file is the one benign outcome: a fresh instance has never hosted
+ * anything, and an empty registry is the true answer. Every other fault -- a
+ * permission error while the volume is still being chowned, EMFILE under boot
+ * pressure, EIO, a document that will not parse -- means we do not know what is
+ * registered, which is not the same fact and must not be reported as one.
+ */
+async function readMountsFile(): Promise<Map<string, SiteMount>> {
   const map = new Map<string, SiteMount>();
+  let raw: string;
   try {
-    const raw = await fs.readFile(statePath(), "utf-8");
-    const obj = JSON.parse(raw) as Record<string, unknown>;
-    for (const [id, entry] of Object.entries(obj)) {
-      if (
-        entry &&
-        typeof entry === "object" &&
-        typeof (entry as SiteMount).workspaceId === "string"
-      ) {
-        map.set(id, entry as SiteMount);
-      }
-    }
-  } catch {
-    // No file yet or unreadable -- start empty.
+    raw = await fs.readFile(statePath(), "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return map;
+    throw err;
   }
-  g().__hostSiteMounts = map;
+  const obj = JSON.parse(raw) as Record<string, unknown>;
+  for (const [id, entry] of Object.entries(obj)) {
+    if (entry && typeof entry === "object" && typeof (entry as SiteMount).workspaceId === "string") {
+      map.set(id, entry as SiteMount);
+    }
+  }
   return map;
+}
+
+/**
+ * The registry, read once and cached for the life of the process.
+ *
+ * Only a successful read is cached. A failed one used to be swallowed and
+ * cached as an empty registry, which told every later caller that the instance
+ * hosts nothing: `/__files__/<id>` fell through to the ephemeral lookup and
+ * answered 404 for every hosted site until someone restarted the gateway, and
+ * the next `mount` wrote that empty registry back over the file. `initHostSite`
+ * fires the first read during register(), so a boot-time blip was enough. It
+ * cost issue #364 a customer's scheduled run, and left no log line behind.
+ *
+ * A fault now propagates to the caller: a hosted URL answers 500 rather than
+ * claiming the site does not exist, a tool action reports the fault, and the
+ * next call retries the read. Concurrent callers share one read rather than
+ * racing each other's result into the cache.
+ */
+async function loadMounts(): Promise<Map<string, SiteMount>> {
+  const gs = g();
+  const cached = gs.__hostSiteMounts;
+  if (cached) return cached;
+  const inflight = gs.__hostSiteMountsInflight;
+  if (inflight) return inflight;
+  const run = readMountsFile().then(
+    (map) => {
+      gs.__hostSiteMounts = map;
+      gs.__hostSiteMountsInflight = undefined;
+      return map;
+    },
+    (err: unknown) => {
+      gs.__hostSiteMountsInflight = undefined;
+      warnHosting(
+        `[easy] hosting: registry unreadable at ${statePath()} (${err instanceof Error ? err.message : String(err)}); ` +
+          `hosted sites stay unavailable until a read succeeds`,
+      );
+      throw err;
+    },
+  );
+  gs.__hostSiteMountsInflight = run;
+  return run;
 }
 
 /**
@@ -171,7 +224,10 @@ async function persistMounts(map: Map<string, SiteMount>): Promise<void> {
 export function initHostSite(stateDir: string, api?: any): void {
   g().__hostSiteStateDir = stateDir;
   if (api) g().__hostSiteApi = api;
-  void loadMounts();
+  // Warm the cache so the first request doesn't pay for the read. A fault here
+  // is already logged and retried on the next call, so it must not escape as an
+  // unhandled rejection out of register().
+  void loadMounts().catch(() => undefined);
 }
 
 // ── One-time migration nudge ───────────────────────────────────────────────
@@ -255,6 +311,7 @@ export async function ackHostSiteMigration(): Promise<{ stamped: number }> {
 export function __resetHostSiteStateForTests(): void {
   const gs = g();
   gs.__hostSiteMounts = undefined;
+  gs.__hostSiteMountsInflight = undefined;
   gs.__hostSiteStateDir = undefined;
   gs.__hostSiteApi = undefined;
 }
@@ -679,20 +736,38 @@ async function resolveAppWorkspaceRoot(m: { workspaceId?: string }): Promise<str
   return ws?.localPath;
 }
 
+/**
+ * The registry for a durable-state write, or undefined if it cannot be read.
+ *
+ * Both callers below run from the supervisor's process-exit handler, which is
+ * fired without a catch: a throw there becomes an unhandled rejection and takes
+ * the respawn path with it. Recording an app's status is best-effort by nature
+ * (the live pid is in memory, and the next boot reconciles), so an unreadable
+ * registry is logged and skipped here rather than propagated.
+ */
+async function mountsForBestEffortWrite(context: string): Promise<Map<string, SiteMount> | undefined> {
+  try {
+    return await loadMounts();
+  } catch {
+    warnHosting(`[easy] hosting: skipped ${context} while the registry is unreadable`);
+    return undefined;
+  }
+}
+
 /** Merge a patch onto a mount's durable appState. */
 async function setAppState(id: string, patch: AppState): Promise<void> {
-  const map = await loadMounts();
-  const m = map.get(id);
-  if (!m) return;
+  const map = await mountsForBestEffortWrite(`app-state update for ${id}`);
+  const m = map?.get(id);
+  if (!map || !m) return;
   m.appState = { ...m.appState, ...patch };
   await persistMounts(map);
 }
 
 /** Persist a mount's stable public URL binding. */
 async function setAppUrlBinding(id: string, urlBinding: AppUrlBinding): Promise<void> {
-  const map = await loadMounts();
-  const m = map.get(id);
-  if (!m?.app) return;
+  const map = await mountsForBestEffortWrite(`URL binding update for ${id}`);
+  const m = map?.get(id);
+  if (!map || !m?.app) return;
   m.app.urlBinding = urlBinding;
   await persistMounts(map);
 }

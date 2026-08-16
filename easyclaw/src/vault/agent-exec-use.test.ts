@@ -16,6 +16,28 @@ import {
   settleAgentExecVaultUse,
 } from "./agent-exec-use.js";
 
+const WORKSPACE = {
+  agentId: "worker-a",
+  workspaceRoot: "/workspace/worker-a",
+  workdir: "/workspace/worker-a",
+  runtimeIdentity: "uid:22001",
+};
+const USE_INPUT = { ...WORKSPACE, bindingId: "binding-1" };
+const REFERENCE_INPUT = {
+  ...WORKSPACE,
+  mainAgentId: "main",
+  itemIds: ["item-1"],
+  command: "easy-vault tool vault:{item-1}",
+};
+const CONNECTION_INPUT = {
+  agentId: WORKSPACE.agentId,
+  workspaceRoot: WORKSPACE.workspaceRoot,
+  workdir: WORKSPACE.workdir,
+  connectionRef: { source: "vault" as const, provider: "easy" as const, id: "item-1" },
+};
+const IMPORT_INPUT = { ...WORKSPACE, metadata: { name: "generated-api-key" } };
+const RELEASE_INPUT = { ...WORKSPACE, sessionIds: ["session-1"] };
+
 describe("agent exec vault-use bridge", () => {
   afterEach(() => resetAgentExecVaultUseHandlerForTests());
 
@@ -99,6 +121,82 @@ describe("agent exec vault-use bridge", () => {
     expect(handler).toHaveBeenCalledWith(input);
     unregister();
     await expect(prepareAgentExecVaultImport(input)).rejects.toThrow(/not registered/i);
+  });
+
+  // The five bridges share one generic register helper and one process-global
+  // slot object, so a mistake in either lands on all of them at once and stays
+  // silent: the consumer only reports that the bridge is not registered.
+  it("keeps the live bridge when a superseded registration disposes", async () => {
+    const replaced = vi.fn(async () => ({
+      bindingId: "binding-1",
+      sessionId: "replaced",
+      environment: {},
+    }));
+    const live = vi.fn(async () => ({
+      bindingId: "binding-1",
+      sessionId: "live",
+      environment: {},
+    }));
+    const disposeReplaced = registerAgentExecVaultUseHandler(replaced);
+    registerAgentExecVaultUseHandler(live);
+
+    // A plugin reload disposes the registration it replaced. That must not
+    // unregister whoever holds the slot now.
+    disposeReplaced();
+
+    await expect(prepareAgentExecVaultUse(USE_INPUT)).resolves.toMatchObject({
+      sessionId: "live",
+    });
+    expect(replaced).not.toHaveBeenCalled();
+  });
+
+  it("scopes dispose to its own bridge, not the whole registry", async () => {
+    const disposeImport = registerAgentExecVaultImportHandler(async () => ({ environment: {} }));
+    registerAgentExecVaultUseHandler(async () => ({
+      bindingId: "binding-1",
+      sessionId: "session-1",
+      environment: {},
+    }));
+
+    disposeImport();
+
+    await expect(prepareAgentExecVaultImport(IMPORT_INPUT)).rejects.toThrow(/not registered/i);
+    await expect(prepareAgentExecVaultUse(USE_INPUT)).resolves.toMatchObject({
+      sessionId: "session-1",
+    });
+  });
+
+  it("resets every bridge, not only the use handler", async () => {
+    registerAgentExecVaultUseHandler(async () => ({
+      bindingId: "binding-1",
+      sessionId: "session-1",
+      environment: {},
+    }));
+    registerAgentExecVaultReferenceUseHandler(async () => ({
+      bindingId: "binding-1",
+      sessionId: "session-1",
+      environment: {},
+    }));
+    registerAgentExecVaultConnectionHandler(async () => ({
+      itemId: "item-1",
+      consumer: "test",
+    }));
+    registerAgentExecVaultImportHandler(async () => ({ environment: {} }));
+    registerAgentExecVaultReleaseHandler(async () => undefined);
+
+    // This file's own afterEach depends on it, and the slots now outlive the
+    // module, so a bridge missed here leaks into whatever runs next.
+    resetAgentExecVaultUseHandlerForTests();
+
+    await expect(prepareAgentExecVaultUse(USE_INPUT)).rejects.toThrow(/not registered/i);
+    await expect(prepareAgentExecVaultReferenceUse(REFERENCE_INPUT)).rejects.toThrow(
+      /not registered/i,
+    );
+    await expect(prepareAgentExecVaultConnection(CONNECTION_INPUT)).rejects.toThrow(
+      /not registered/i,
+    );
+    await expect(prepareAgentExecVaultImport(IMPORT_INPUT)).rejects.toThrow(/not registered/i);
+    await expect(releaseAgentExecVaultUse(RELEASE_INPUT)).rejects.toThrow(/not registered/i);
   });
 
   it("finds deduplicated refs only in explicit easy-vault commands", () => {
