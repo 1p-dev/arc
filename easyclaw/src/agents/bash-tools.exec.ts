@@ -548,9 +548,10 @@ export function createExecTool(
         ask = "off";
       }
 
-      // resolveExecHostRouting above owns every sandbox-unavailable refusal, so a
-      // host of "sandbox" without a runtime can only be the tolerated implicit
-      // default, which falls through to the gateway host with a warning attached.
+      // resolveExecHostRouting above owns every sandbox-unavailable outcome: it
+      // refuses an explicit sandbox host with no runtime, and resolves the
+      // implicit default to the gateway host (#389). So a host of "sandbox" here
+      // always has a runtime behind it.
       const sandbox = host === "sandbox" ? defaults?.sandbox : undefined;
       const rawWorkdir = params.workdir?.trim() || defaults?.cwd || process.cwd();
       let workdir = rawWorkdir;

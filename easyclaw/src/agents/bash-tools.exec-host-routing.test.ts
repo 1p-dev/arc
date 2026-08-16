@@ -151,14 +151,16 @@ describe("resolveExecHostRouting", () => {
   });
 
   describe("implicit sandbox default without a runtime", () => {
+    const implicitDefault = {
+      configuredHost: "sandbox",
+      configuredHostIsExplicit: false,
+      sandboxRuntimeAvailable: false,
+    } as const;
+
     it("runs, but says the command landed on the gateway host", () => {
       // Long-standing behaviour, deliberately unchanged. Previously silent: the
       // default intends sandbox and quietly degrades to the gateway host.
-      const decision = resolveExecHostRouting({
-        configuredHost: "sandbox",
-        configuredHostIsExplicit: false,
-        sandboxRuntimeAvailable: false,
-      });
+      const decision = resolveExecHostRouting({ ...implicitDefault });
 
       expect(decision.kind).toBe("run");
       if (decision.kind !== "run") {
@@ -167,6 +169,63 @@ describe("resolveExecHostRouting", () => {
       expect(decision.warning).toBeDefined();
       expect(decision.warning).toContain("gateway host");
     });
+
+    it("#389: resolves to the gateway host, so the gateway's boundaries apply", () => {
+      // The defect. This returned host "sandbox" for a command that runs on the
+      // gateway, and every downstream boundary is gated on `host === "gateway"`:
+      // runtime-principal isolation, the allowlist and its approval gate, and
+      // the environment sanitizer. Naming the wrong host skipped all of them,
+      // on every instance with no explicit tools.exec.host -- the default.
+      const decision = resolveExecHostRouting({ ...implicitDefault });
+
+      expect(decision.kind).toBe("run");
+      if (decision.kind !== "run") {
+        return;
+      }
+      expect(decision.host).toBe("gateway");
+      expect(decision.host).not.toBe("sandbox");
+    });
+
+    it("#389: still resolves to the gateway host when the sandbox is the agent default", () => {
+      // Same decision via the other route into it: an agent-level default that
+      // is not explicit config. The warning must survive either way, because it
+      // is the only signal that the intended sandbox never applied.
+      const decision = resolveExecHostRouting({
+        ...implicitDefault,
+        requestedHost: undefined,
+      });
+
+      expect(decision.kind).toBe("run");
+      if (decision.kind !== "run") {
+        return;
+      }
+      expect(decision.host).toBe("gateway");
+      expect(decision.warning).toContain("no sandbox runtime is available");
+    });
+  });
+
+  it("#389: never resolves to a run on the sandbox host without a sandbox runtime", () => {
+    // The property behind #389, across the whole matrix: if the decision is to
+    // RUN, the named host must be one the command can actually run on under its
+    // own rules. A run on "sandbox" with no runtime is the state that silently
+    // bypassed isolation, approvals and environment sanitization.
+    const hosts = ["sandbox", "gateway", "node"] as const;
+    for (const configuredHost of hosts) {
+      for (const requestedHost of [undefined, ...hosts]) {
+        for (const configuredHostIsExplicit of [true, false]) {
+          const decision = resolveExecHostRouting({
+            requestedHost,
+            configuredHost,
+            configuredHostIsExplicit,
+            sandboxRuntimeAvailable: false,
+          });
+          if (decision.kind !== "run") {
+            continue;
+          }
+          expect(decision.host).not.toBe("sandbox");
+        }
+      }
+    }
   });
 
   describe("routes that work carry no warning", () => {
