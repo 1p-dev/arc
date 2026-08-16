@@ -365,6 +365,39 @@ describe("exec approvals", () => {
     expect(calls).not.toContain("exec.approval.request");
   });
 
+  // Issue #386. Elevated forces the gateway host and deliberately bypasses host
+  // routing, which makes it the one remaining route when the configured sandbox
+  // host has no runtime for the session. Every other elevated test in this file
+  // runs with no configured host, so moving the routing call ahead of the
+  // elevated branch would refuse elevated on exactly the instances that depend
+  // on it, and leave all of them green.
+  it("still reaches the gateway host when the configured sandbox host has no runtime", async () => {
+    vi.mocked(callGatewayTool).mockImplementation(async () => ({ ok: true }));
+
+    const tool = createExecTool({
+      host: "sandbox",
+      ask: "off",
+      security: "full",
+      approvalRunningNoticeMs: 0,
+      // defaultLevel "off" makes elevation opt-in per call. With "ask", as the
+      // tests above use, elevatedMode defaults to "ask" and EVERY call is
+      // elevated, which would take the plain call down the gateway path too and
+      // quietly void the first assertion.
+      elevated: { enabled: true, allowed: true, defaultLevel: "off" },
+    });
+
+    // Same tool, same config: without elevated there is no route at all.
+    await expect(tool.execute("call-386-plain", { command: "echo ok" })).rejects.toThrow(
+      /no supported execution route/,
+    );
+
+    const result = await tool.execute("call-386-elevated", {
+      command: "echo ok",
+      elevated: true,
+    });
+    expect(result.details.status).toBe("completed");
+  });
+
   it("uses exec-approvals ask=off to suppress gateway prompts", async () => {
     await expectGatewayExecWithoutApproval({
       config: {
