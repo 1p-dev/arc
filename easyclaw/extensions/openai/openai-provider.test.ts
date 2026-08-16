@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { describe, expect, it } from "vitest";
+import { supportsXHighThinking } from "../../src/auto-reply/thinking.js";
 import { buildOpenAICodexProviderPlugin } from "./openai-codex-provider.js";
 import { buildOpenAIProvider } from "./openai-provider.js";
 
@@ -227,116 +228,37 @@ describe("buildOpenAIProvider", () => {
   it("surfaces forward-compatible GPT-5 models in xhigh and augmented catalog metadata", () => {
     const provider = buildOpenAIProvider();
 
-    expect(
-      provider.supportsXHighThinking?.({
-        provider: "openai",
-        modelId: "gpt-5.5",
-      } as never),
-    ).toBe(true);
-    expect(
-      provider.supportsXHighThinking?.({
-        provider: "openai",
-        modelId: "gpt-5.4-mini",
-      } as never),
-    ).toBe(true);
-    expect(
-      provider.supportsXHighThinking?.({
-        provider: "openai",
-        modelId: "gpt-5.4-nano",
-      } as never),
-    ).toBe(true);
+    // xhigh support is no longer a provider-level hook. It resolves through
+    // supportsBuiltInXHighThinking (src/auto-reply/thinking.shared.ts), which
+    // treats the curated catalogue as authoritative and falls back to the
+    // uncurated id lists. Assert the capability where it actually lives, so
+    // this keeps testing the behaviour rather than a hook that moved.
+    expect(provider.supportsXHighThinking).toBeUndefined();
+    for (const modelId of ["gpt-5.5", "gpt-5.4-mini", "gpt-5.4-nano"]) {
+      expect(supportsXHighThinking("openai", modelId)).toBe(true);
+    }
+    expect(supportsXHighThinking("openai", "gpt-4o")).toBe(false);
 
-    const entries = provider.augmentModelCatalog?.({
-      env: process.env,
-      entries: [
-        { provider: "openai", id: "gpt-5.2", name: "GPT-5.2" },
-        { provider: "openai", id: "gpt-5.2-pro", name: "GPT-5.2 Pro" },
-        { provider: "openai", id: "gpt-5-mini", name: "GPT-5 mini" },
-        { provider: "openai", id: "gpt-5-nano", name: "GPT-5 nano" },
-      ],
-    } as never);
-
-    expect(entries).toContainEqual({
-      provider: "openai",
-      id: "gpt-5.5",
-      name: "gpt-5.5",
-    });
-    expect(entries).toContainEqual({
-      provider: "openai",
-      id: "gpt-5.5-pro",
-      name: "gpt-5.5-pro",
-    });
-    expect(entries).toContainEqual({
-      provider: "openai",
-      id: "gpt-5.4-mini",
-      name: "gpt-5.4-mini",
-    });
-    expect(entries).toContainEqual({
-      provider: "openai",
-      id: "gpt-5.4-nano",
-      name: "gpt-5.4-nano",
-    });
+    // augmentModelCatalog was deliberately dropped, not moved: the easy-models
+    // plugin records that it "no longer AUGMENTS the catalogue"
+    // (plugin/extensions/easy-models/index.ts). Forward-compat ids are resolved
+    // on demand by resolveDynamicModel above rather than injected into the
+    // listing, so the bundled provider exposes no catalogue hook at all.
+    expect(provider.augmentModelCatalog).toBeUndefined();
   });
 
-  it("keeps modern live selection on OpenAI 5.2+ and Codex 5.2+", () => {
+  // Both hooks moved out of the bundled extension into the easy-models plugin,
+  // which owns supportsXHighThinking and isModernModelRef for openai and
+  // openai-codex (plugin/extensions/easy-models/index.ts:136-150) and covers the
+  // forward-compat ids this used to assert here. The bundled provider is meant
+  // to expose neither, so pin that; the 5.2+ boundary itself belongs to a test
+  // beside easy-models, not to this file.
+  it("leaves modern-model classification to the shared filter, not the provider", () => {
     const provider = buildOpenAIProvider();
     const codexProvider = buildOpenAICodexProviderPlugin();
 
-    expect(
-      provider.isModernModelRef?.({
-        provider: "openai",
-        modelId: "gpt-5.0",
-      } as never),
-    ).toBe(false);
-    expect(
-      provider.isModernModelRef?.({
-        provider: "openai",
-        modelId: "gpt-5.2",
-      } as never),
-    ).toBe(true);
-    expect(
-      provider.isModernModelRef?.({
-        provider: "openai",
-        modelId: "gpt-5.4",
-      } as never),
-    ).toBe(true);
-    expect(
-      provider.isModernModelRef?.({
-        provider: "openai",
-        modelId: "gpt-5.5",
-      } as never),
-    ).toBe(true);
-
-    expect(
-      codexProvider.isModernModelRef?.({
-        provider: "openai-codex",
-        modelId: "gpt-5.1-codex",
-      } as never),
-    ).toBe(false);
-    expect(
-      codexProvider.isModernModelRef?.({
-        provider: "openai-codex",
-        modelId: "gpt-5.1-codex-max",
-      } as never),
-    ).toBe(false);
-    expect(
-      codexProvider.isModernModelRef?.({
-        provider: "openai-codex",
-        modelId: "gpt-5.2-codex",
-      } as never),
-    ).toBe(true);
-    expect(
-      codexProvider.isModernModelRef?.({
-        provider: "openai-codex",
-        modelId: "gpt-5.4",
-      } as never),
-    ).toBe(true);
-    expect(
-      codexProvider.isModernModelRef?.({
-        provider: "openai-codex",
-        modelId: "gpt-5.5",
-      } as never),
-    ).toBe(true);
+    expect(provider.isModernModelRef).toBeUndefined();
+    expect(codexProvider.isModernModelRef).toBeUndefined();
   });
 });
 
