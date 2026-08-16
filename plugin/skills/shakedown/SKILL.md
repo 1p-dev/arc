@@ -261,6 +261,7 @@ Four rules behind the verdict shape, each of which has cost a run before:
 - **A "no verdict" fail is rerun only on a calm instance.** If `oc_resource_status` is clean and nothing else is queued, rerun it once. If the box is busy, say so and report it as `degraded` with the reason: a probe that never got a slot has told you nothing about the lane.
 - **Never rewrite a verdict.** If you disagree with a probe, rerun it or read its transcript with `oc_sessions_history({ sessionKey })`. Do not overrule it from the chair.
 - **Group by cause, not by lane.** Three lanes failing on "provider returned 429" is one provider fault, not three platform bugs. Check `logs_query` around the failure time before naming a mechanism.
+- **Read the shape before you read the values.** A field name you guessed comes back `null`, not as an error, so inspecting a response against an imagined schema manufactures findings out of nothing. List the keys a response actually carries, then assert on those. This has already produced a false finding in a real run -- `flow_runs_list` was reported as returning empty timestamps when the fields were simply called something else.
 - **Do not root-cause from the driver's seat.** The report says what broke and what the evidence was. Diagnosis is the next piece of work.
 
 ## Step 6 -- One verdict, then the list
