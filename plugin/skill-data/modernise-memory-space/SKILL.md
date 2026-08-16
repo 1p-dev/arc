@@ -8,7 +8,9 @@ metadata:
 
 # Modernise a legacy Memory Space
 
-Conversion moves the Space's content directory to `memory/` and flips its registry flag. Every relative path *inside* the content root stays exactly where it was, so Fold's project only changes its root and the whole index survives a metadata-only relocate. Nothing is copied and nothing is re-embedded, which is why this is a short operation rather than a migration.
+Conversion moves the Space's content directory to `memory/` and flips its registry flag. Every relative path *inside* the content root stays exactly where it was, so Fold's project only changes its root and the relocate itself is metadata.
+
+**It still costs a full re-index of that Space, and you tell the operator so before you start.** Moving the files one at a time is churn the workspace watcher reports to Fold, and that batch lands after the relocate as removals against the new root, whose relative paths are identical. Fold drops those memories and re-embeds them from the new location minutes later. Measured on a five-file Space: the index went to zero, then rebuilt itself. Recall for that Space returns nothing in between, and on a large Space this is real time and real provider tokens. Nothing is lost and no file is copied, but this is not a free rename.
 
 ## What you are converting
 
@@ -52,6 +54,8 @@ Inventory both trees with `workspace_list_files` before you start and count them
 
 Run it after the move, never before. It refuses a root that does not exist yet, and that refusal is the guard against relocating onto an empty tree.
 
+Leaving `reindex` off does not keep the index. The watcher's own batch re-indexes the Space regardless, a few minutes later and outside your turn, so treat the flag as "do not queue a second job" rather than as index preservation.
+
 ## Leave the zone configuration absent
 
 A legacy Space with no `zones` in its settings resolves to the compatibility default, which names `inbox`, `concepts`, `events`, `library` and `user` -- the shape it actually has. Writing the new-Space zone set would re-police those trees under different policies. This operation converts location within the Space, not policy. Engram refines the taxonomy during a later sleep.
@@ -59,7 +63,7 @@ A legacy Space with no `zones` in its settings resolves to the compatibility def
 ## Done looks like
 
 - `engram_status` shows the Space with sleep enabled and its baseline checking clean on the modern layout. Its `faultAt` and `faultReason` stay behind as diagnostic history; they are not a field you clear, and their presence after a good check means nothing.
-- A `context_search` you ran before the conversion still returns the same hit. This is the check that proves the index survived; a silent re-index would show up as an empty result while Fold works through the tree again.
+- A `context_search` you ran before the conversion returns the same hit **again once re-indexing has finished**, now from its `memory/` path. Immediately after the move it returns nothing, which is the rebuild in progress and not a fault. Tell the operator recall for that Space is briefly cold rather than letting them discover it.
 - `memory/inbox` and `memory/library` hold the content, and nothing remains under the old route. The empty directories left behind are harmless.
 - `memory_system_rescan` on the slug refreshes the derived registry fields.
 
