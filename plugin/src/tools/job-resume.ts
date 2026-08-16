@@ -51,10 +51,24 @@ export function createJobResumeTool() {
       // can reconcile a half-finished board far better than a blanket refusal
       // that discarded its entire context and made the operator start over.
       const now = new Date().toISOString();
-      const wasCancelled = job.status === "cancelled";
-      const revived = wasCancelled
-        ? await reviveCancelledJobWork({ jobId, reason })
-        : null;
+      // Revive whenever there is cancelled work, not only when the JOB itself
+      // carries the cancelled status. A job can sit `active` over a board whose
+      // run and tasks are cancelled -- job_cancel writes runs and tasks before
+      // the job record, and any later write that reactivates the job leaves
+      // exactly that shape. Keying the revival off job.status alone skipped it
+      // there, so resume re-armed a job whose every task stayed cancelled and
+      // the coordinator had nothing to claim (shakedown, mai, 2026-08-16).
+      //
+      // reviveCancelledJobWork is a no-op when nothing is cancelled, so this is
+      // safe on an ordinary re-arm: it reports null and the response is
+      // unchanged.
+      const revivedWork = await reviveCancelledJobWork({ jobId, reason });
+      const revived =
+        revivedWork.runsRevived > 0 ||
+        revivedWork.tasksRevived > 0 ||
+        revivedWork.workersRevived > 0
+          ? revivedWork
+          : null;
       const cleared = {
         bailedOutAt: job.orchestrator?.bailedOutAt ?? null,
         needsOperatorAt: job.orchestrator?.needsOperatorAt ?? null,
@@ -75,6 +89,7 @@ export function createJobResumeTool() {
         needsOperatorAt: undefined,
         needsOperatorReason: undefined,
       };
+      const priorStatus = job.status;
       job.status = "active";
       job.updatedAt = now;
       await saveJob(job);
@@ -113,7 +128,9 @@ export function createJobResumeTool() {
         ...(revived
           ? {
               revived: {
-                fromStatus: "cancelled",
+                // The status the job was actually in. Cancelled work can sit
+                // under an active job, so this is not always "cancelled".
+                fromStatus: priorStatus,
                 runs: revived.runsRevived,
                 tasks: revived.tasksRevived,
                 workers: revived.workersRevived,
