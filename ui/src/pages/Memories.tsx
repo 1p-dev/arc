@@ -487,14 +487,23 @@ export default function Memories() {
               title="Ask Easy Support about memories"
             />
           }
-          actions={
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
-              <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
-              <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
-            </div>
-          }
         />
+
+        {/* Their own row in equal columns, rather than bunched against the right
+            edge of the header: three counts of the same kind read as one set,
+            and at equal width none looks more important than the others.
+
+            auto-fit, not grid-cols-3 with breakpoints: what contracts here is
+            the CONTAINER (the assist panel opening, a resized window), while the
+            viewport a breakpoint would read stays wide. auto-fit measures the
+            space actually available, so the row drops to two columns and then
+            one on its own, and the tiles stay equal and left-aligned at every
+            width instead of squeezing to a sliver. */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2 sm:gap-3">
+          <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
+          <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
+          <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
+        </div>
 
         {/* Search */}
         <div className="relative">
