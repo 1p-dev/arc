@@ -61,7 +61,7 @@ function slimPreviewForTool(
  * because raising a resource to `manage` widens who can write to it and that is
  * an operator decision, not a cleanup.
  */
-async function listUnmanagedResources(kind?: string, limit = 25) {
+async function listUnmanagedResources(kind?: string, limit = 25, query?: string) {
   const [{ listUnmanageableResources, getProject }, { isDirectProjectResourceLinkable }] =
     await Promise.all([import("../projects.js"), import("../project-workspace-scope.js")]);
   const wanted = kind === "workspaces" ? "workspace" : kind === "memory_spaces" ? "memory" : null;
@@ -74,13 +74,24 @@ async function listUnmanagedResources(kind?: string, limit = 25) {
       isDirectProjectResourceLinkable(row.entityType, row.entityId),
   );
   const names = await resourceNames(candidates.some((row) => row.entityType === "workspace"));
+  // Ordering is by id, so on an instance carrying dozens the resource somebody
+  // actually asked about is as likely to fall outside the cap as inside it.
+  // query narrows by name or id first, which is how this gets reached: a caller
+  // hit a refusal on one resource and wants to know why.
+  const needle = query?.trim().toLocaleLowerCase();
+  const matched = needle
+    ? candidates.filter((row) =>
+        row.entityId.toLocaleLowerCase().includes(needle)
+        || (names.get(row.entityId) ?? "").toLocaleLowerCase().includes(needle))
+    : candidates;
   // One repair template rather than a rendered call per row: an instance that
   // has carried this for a while lists dozens, and the per-row strings differed
   // only by the id while costing more than the findings themselves.
-  const shown = candidates.slice(0, limit);
+  const shown = matched.slice(0, limit);
   return {
-    count: candidates.length,
-    ...(shown.length < candidates.length ? { shown: shown.length, truncated: true } : {}),
+    count: matched.length,
+    ...(needle ? { query: needle, ofTotal: candidates.length } : {}),
+    ...(shown.length < matched.length ? { shown: shown.length, truncated: true } : {}),
     items: shown.map((row) => ({
       entityType: row.entityType,
       entityId: row.entityId,
@@ -125,7 +136,7 @@ export function createContextConnectionsTool(
     name: "context_connections",
     label: "Context Connections",
     description:
-      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and explicitly added standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied. unmanaged lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants use only: they refuse edits and deletion until one is raised to manage. It is read-only and takes an optional kind of workspaces or memory_spaces.",
+      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and explicitly added standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied. unmanaged lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants use only: they refuse edits and deletion until one is raised to manage. It is read-only and takes an optional kind of workspaces or memory_spaces, plus query to narrow by resource name or id.",
     parameters: {
       type: "object",
       properties: {
@@ -234,6 +245,7 @@ export function createContextConnectionsTool(
           return toolResult(await listUnmanagedResources(
             raw.kind as string | undefined,
             typeof raw.limit === "number" ? raw.limit : undefined,
+            typeof raw.query === "string" ? raw.query : undefined,
           ));
         }
         throw new ContextConnectionsError("invalid_action", "Unknown context_connections action.");
