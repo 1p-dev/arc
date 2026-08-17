@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import {
   ensureAgentRuntimePrincipal,
@@ -5,6 +6,7 @@ import {
   type RuntimePrincipalResolution,
 } from "../runtime-principals/provision.js";
 import { applyAgentRuntimePrincipalEnv } from "./agent-runtime-env.js";
+import { grantPrincipalReadAccess } from "./principal-read-grant.js";
 import {
   REMOTE_ENV_PREAMBLE,
   writeIsolatedEnvFile,
@@ -52,7 +54,46 @@ type PrepareAgentExecRuntimeParams = {
     canonicalCliCredentialSource?: string;
     canonicalCliCredentialScope?: string;
   }) => Promise<RuntimePrincipalResolution>;
+  /** Test seam for the out-of-workspace workdir grant. */
+  grantWorkdirAccess?: (params: {
+    directory: string;
+    username: string;
+    directoryPermissions?: "r-X" | "rwx";
+  }) => Promise<void>;
 };
+
+/**
+ * Is `child` the same directory as `parent`, or inside it?
+ *
+ * Resolved through realpath first, because a tenant reaches the same tree by
+ * more than one root: a workspace the gateway calls
+ * `/home/node/.openclaw/workspaces/x` is `/data/workspaces/x` to other
+ * services, and on k8s one is a symlink to the other. A textual compare would
+ * call those different directories and, below, grant a workspace it did not
+ * need to. realpath collapses them to one name.
+ *
+ * realpath needs the path to exist, so each side falls back to its lexical
+ * form when it does not. Both failure directions are safe: a false "outside"
+ * costs one redundant ACL, and a false "inside" leaves exactly the EACCES the
+ * caller would have hit anyway.
+ *
+ * Compared with a trailing separator so `/data/ws` does not swallow a sibling
+ * `/data/ws-other`.
+ */
+function canonicalDir(value: string): string {
+  const resolved = path.resolve(value);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+function isInside(parent: string, child: string): boolean {
+  const from = canonicalDir(parent);
+  const to = canonicalDir(child);
+  return to === from || to.startsWith(from.endsWith(path.sep) ? from : `${from}${path.sep}`);
+}
 
 export type PreparedAgentExecRuntime =
   | {
@@ -201,6 +242,34 @@ export async function prepareAgentExecRuntime(
   }
 
   const principal = resolution.principal;
+
+  // The principal is granted the WORKSPACE, but the remote command cds into
+  // `workdir`. When the caller hands us a workdir outside that workspace --
+  // a managed temp dir being the usual case -- nothing has ever granted it, so
+  // the run dies on its first line with
+  //   bash: line 1: cd: /tmp/easy/managed/...: Permission denied
+  // which reads as a broken harness rather than a missing ACL. oc_acp_test
+  // defaults to exactly such a directory, so EVERY harness failed there, on
+  // both bare metal and k8s, however healthy it actually was.
+  //
+  // Grant traverse on the gateway-owned ancestors and rwx on the directory
+  // itself, the same shape the credential-bundle grant uses. Fails soft: the
+  // spawn then hits the same EACCES it would have anyway.
+  if (!isInside(workspaceRoot, params.workdir)) {
+    try {
+      await (params.grantWorkdirAccess ?? grantPrincipalReadAccess)({
+        directory: params.workdir,
+        username: principal.username,
+        directoryPermissions: "rwx",
+      });
+    } catch {
+      // Best effort, like the grant helper's own default. A host without
+      // setfacl still gets its isolated runtime and the same EACCES it would
+      // have had; losing the identity boundary over a missed ACL would be the
+      // worse trade.
+    }
+  }
+
   const transportEnv = { ...params.env };
   let env = applyAgentRuntimePrincipalEnv(params.env, principal);
   if (params.canonicalCliCredential === "codex" && params.canonicalCliCredentialScope) {

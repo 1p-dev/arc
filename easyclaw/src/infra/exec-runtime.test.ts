@@ -380,4 +380,89 @@ describe("agent exec runtime", () => {
     expect(resolvePrincipal).not.toHaveBeenCalled();
     expect(() => requireSecureRuntimeIdentity(result)).toThrow(/secure vault use is denied/i);
   });
+
+  // Regression: the principal is granted the WORKSPACE, but the remote command
+  // cds into `workdir`. A workdir outside that workspace -- a managed temp dir,
+  // which is what oc_acp_test defaults to -- was never granted, so every run
+  // there died on its first line with "cd: /tmp/easy/managed/...: Permission
+  // denied" and every harness looked broken however healthy it was.
+  describe("workdir outside the workspace", () => {
+    it("grants the principal access to a managed temp workdir", async () => {
+      const grantWorkdirAccess = vi.fn(async () => {});
+      await prepareAgentExecRuntime({
+        ...baseParams(),
+        workdir: "/tmp/easy/managed/acp-test-Ip1hhB",
+        workspaceRoot: "/workspace/worker-a",
+        resolvePrincipal: async () => isolatedPrincipal,
+        grantWorkdirAccess,
+      });
+
+      expect(grantWorkdirAccess).toHaveBeenCalledTimes(1);
+      expect(grantWorkdirAccess).toHaveBeenCalledWith({
+        directory: "/tmp/easy/managed/acp-test-Ip1hhB",
+        username: isolatedPrincipal.principal.username,
+        // rwx, not r-X: the harness writes into its own working directory.
+        directoryPermissions: "rwx",
+      });
+    });
+
+    it("does not re-grant a workdir already inside the workspace", async () => {
+      const grantWorkdirAccess = vi.fn(async () => {});
+      await prepareAgentExecRuntime({
+        ...baseParams(),
+        workdir: "/workspace/worker-a/sub/dir",
+        workspaceRoot: "/workspace/worker-a",
+        resolvePrincipal: async () => isolatedPrincipal,
+        grantWorkdirAccess,
+      });
+
+      // The workspace grant already covers it, and setfacl -R over a real
+      // workspace on every exec would be expensive.
+      expect(grantWorkdirAccess).not.toHaveBeenCalled();
+    });
+
+    it("treats the workspace root itself as inside", async () => {
+      const grantWorkdirAccess = vi.fn(async () => {});
+      await prepareAgentExecRuntime({
+        ...baseParams(),
+        workdir: "/workspace/worker-a",
+        workspaceRoot: "/workspace/worker-a",
+        resolvePrincipal: async () => isolatedPrincipal,
+        grantWorkdirAccess,
+      });
+
+      expect(grantWorkdirAccess).not.toHaveBeenCalled();
+    });
+
+    it("does not mistake a sibling with a shared prefix for a child", async () => {
+      const grantWorkdirAccess = vi.fn(async () => {});
+      await prepareAgentExecRuntime({
+        ...baseParams(),
+        workdir: "/workspace/worker-a-other",
+        workspaceRoot: "/workspace/worker-a",
+        resolvePrincipal: async () => isolatedPrincipal,
+        grantWorkdirAccess,
+      });
+
+      expect(grantWorkdirAccess).toHaveBeenCalledTimes(1);
+    });
+
+    it("still prepares an isolated runtime when the grant fails", async () => {
+      // A host without setfacl must still get its identity boundary: the run
+      // then hits the same EACCES it would have anyway, which is a far better
+      // trade than dropping to a direct, unisolated run over a missed ACL.
+      const result = await prepareAgentExecRuntime({
+        ...baseParams(),
+        workdir: "/tmp/easy/managed/acp-test-nogrant",
+        workspaceRoot: "/workspace/worker-a",
+        resolvePrincipal: async () => isolatedPrincipal,
+        grantWorkdirAccess: async () => {
+          throw new Error("setfacl: command not found");
+        },
+      });
+
+      expect(result.mode).toBe("isolated");
+      expect(result.identityStatus).toBe("isolated");
+    });
+  });
 });
