@@ -489,7 +489,7 @@ describe("runFoldNoChunksHeal", () => {
   it("deletes only no_chunks markers, queues one incremental reindex, and is once-per-instance", async () => {
     await wipeRegistry();
     const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
-    const { runFoldNoChunksHeal, readHealDb, healDbPath } = await import("../../plugin/src/fold-heal.js");
+    const { runFoldNoChunksHeal, readHealDb, healDbPath, FOLD_NO_CHUNKS_HEAL_VERSION } = await import("../../plugin/src/fold-heal.js");
 
     const mainWs = path.join(stateDir, "main-nochunks-a");
     // Pre-existing binding-sweep marker must survive the merge.
@@ -540,7 +540,7 @@ describe("runFoldNoChunksHeal", () => {
 
     const db = readHealDb(mainWs);
     expect(db?.foldMemoryHealVersion).toBe(2);
-    expect(db?.foldNoChunksHealVersion).toBe(1);
+    expect(db?.foldNoChunksHealVersion).toBe(FOLD_NO_CHUNKS_HEAL_VERSION);
 
     // Second run is a no-op: once per instance, whatever the fold state.
     foldMock.getProjectStats.mockClear();
@@ -553,7 +553,7 @@ describe("runFoldNoChunksHeal", () => {
   it("records a per-project failure without stopping the pass, and still writes the marker", async () => {
     await wipeRegistry();
     const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
-    const { runFoldNoChunksHeal, readHealDb } = await import("../../plugin/src/fold-heal.js");
+    const { runFoldNoChunksHeal, readHealDb, FOLD_NO_CHUNKS_HEAL_VERSION } = await import("../../plugin/src/fold-heal.js");
 
     const mainWs = path.join(stateDir, "main-nochunks-b");
     const ws = path.join(stateDir, "ws-nochunks-b");
@@ -583,7 +583,53 @@ describe("runFoldNoChunksHeal", () => {
     expect(result.healed).toEqual([{ ref: "memory-system:kb-good", markersDeleted: 1 }]);
     // Per-project errors are recorded, not fatal: the marker still lands so a
     // broken project cannot make every future boot re-run the pass.
-    expect(readHealDb(mainWs)?.foldNoChunksHealVersion).toBe(1);
+    expect(readHealDb(mainWs)?.foldNoChunksHealVersion).toBe(FOLD_NO_CHUNKS_HEAL_VERSION);
     expect(readHealDb(mainWs)?.noChunksResult).toMatchObject({ checked: 2 });
+  });
+});
+
+// Appended after the live v1 run on mai: fold caps list pages at 100 rows
+// whatever limit the client requests, and v1's offset arithmetic assumed its
+// requested size came back, so corpora past the cap healed only alternating
+// blocks. This drives the heal against a server that caps pages well below
+// the requested limit, with markers spread across pages.
+describe("runFoldNoChunksHeal pagination", () => {
+  it("finds every marker when the server caps pages below the requested limit", async () => {
+    await wipeRegistry();
+    const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { runFoldNoChunksHeal } = await import("../../plugin/src/fold-heal.js");
+
+    const mainWs = path.join(stateDir, "main-nochunks-c");
+    const ws = path.join(stateDir, "ws-nochunks-c");
+    const root = path.join(ws, "memories", "kb-paged");
+    seedContractFiles(root);
+    registerMemorySystem({
+      slug: "kb-paged", workspace_path: ws, system_root: root,
+      fold_project: "kb-paged", fold_project_id: "pp-1",
+    });
+
+    // Seven rows, markers at positions 0, 2, 3, 5 and 6; server serves at
+    // most TWO rows per page regardless of the requested limit.
+    const corpus = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+      id: `m-${i}`,
+      content: [0, 2, 3, 5, 6].includes(i) ? "(no indexable content)" : `real ${i}`,
+      metadata: [0, 2, 3, 5, 6].includes(i) ? { no_chunks: true } : {},
+    }));
+    foldMock.getProjectStats.mockResolvedValue({
+      total_memories: corpus.length,
+      skipped_by_reason: { no_chunks: 5 },
+    });
+    foldMock.listMemories.mockImplementation(async (_ref: string, params?: { limit?: number; offset?: number }) => {
+      const offset = params?.offset ?? 0;
+      return { total: corpus.length, memories: corpus.slice(offset, offset + 2) };
+    });
+    foldMock.deleteMemory.mockResolvedValue(undefined);
+    foldMock.reindexProject.mockResolvedValue({ job_id: "j3", status: "queued", message: "" });
+
+    const result = await runFoldNoChunksHeal({ mainWorkspace: mainWs, paceMs: 0 });
+    expect(result.healed).toEqual([{ ref: "memory-system:kb-paged", markersDeleted: 5 }]);
+    expect(foldMock.deleteMemory.mock.calls.map((c) => c[1]).sort()).toEqual([
+      "m-0", "m-2", "m-3", "m-5", "m-6",
+    ]);
   });
 });

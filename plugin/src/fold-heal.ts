@@ -232,8 +232,11 @@ export async function runFoldBindingHealSweep(opts: {
   return result;
 }
 
-/** Bump to ship another one-time no-chunks heal pass on the next roll. */
-export const FOLD_NO_CHUNKS_HEAL_VERSION = 1;
+/** Bump to ship another one-time no-chunks heal pass on the next roll.
+ *  v2: v1 advanced list pagination by the requested page size while fold caps
+ *  pages at 100 rows, so corpora past 100 memories healed only alternating
+ *  blocks (mai's main corpus kept 19 of its 33 markers). */
+export const FOLD_NO_CHUNKS_HEAL_VERSION = 2;
 
 export interface NoChunksHealResult {
   ran: boolean;
@@ -310,15 +313,19 @@ export async function runFoldNoChunksHeal(opts: {
       if (stale <= 0) continue;
 
       const markerIds: string[] = [];
-      const pageSize = 200;
-      for (let offset = 0; ; offset += pageSize) {
+      // Fold caps list pages at 100 rows whatever limit is requested, so
+      // advance by what actually came back. Advancing by the requested size
+      // is how v1 skipped alternating blocks on corpora past 100 memories.
+      const pageSize = 100;
+      for (let offset = 0; ; ) {
         const page = await client.listMemories(projectRef, { limit: pageSize, offset });
         for (const m of page.memories) {
           if ((m.metadata as Record<string, unknown> | undefined)?.no_chunks === true) {
             markerIds.push(m.id);
           }
         }
-        if (page.memories.length === 0 || offset + page.memories.length >= page.total) break;
+        offset += page.memories.length;
+        if (page.memories.length === 0 || offset >= page.total) break;
         await pause(Math.min(paceMs, 500));
       }
       if (markerIds.length === 0) {
