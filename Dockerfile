@@ -535,6 +535,14 @@ COPY --chown=node:node deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
 ENV OPENCLAW_STATE_DIR=/data/state
+# V8 compile cache on the persistent state volume (PVC on k8s, host volume on
+# compose), so pod restarts and reschedules boot with warm bytecode instead of
+# recompiling the whole module graph. entry.ts already enables the cache; this
+# only places it somewhere that survives the container. Unset, Node defaults to
+# the container-local tmpdir, which made every fresh pod a cold compile. The
+# first boot after an image roll is still cold (entries are content-keyed) and
+# each generation costs ~34MB. Bare metal sets the same var via systemd drop-in.
+ENV NODE_COMPILE_CACHE=/data/state/.node-compile-cache
 ENV HOME=/home/node
 ENV NODE_ENV=production
 # Cap glibc malloc arenas. On glibc (this base is node:24-bookworm) the default
