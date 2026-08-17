@@ -537,6 +537,18 @@ export default function Fold() {
   }, [matchedRuntimeId]);
 
   const writableItems = useMemo(() => items.filter(foldItemCanWrite), [items]);
+  // A bulk action targets what it can actually change, not every index we are
+  // allowed to write to. Counting the writable set made "Resume all 44" offer
+  // to resume forty-four indexes when none of them were paused, and firing it
+  // sent a resume for every one of them.
+  const pausableItems = useMemo(
+    () => writableItems.filter((item) => !foldHealthIsPaused(healthById.get(item.runtime_id))),
+    [writableItems, healthById],
+  );
+  const resumableItems = useMemo(
+    () => writableItems.filter((item) => foldHealthIsPaused(healthById.get(item.runtime_id))),
+    [writableItems, healthById],
+  );
   const summary = useMemo(() => {
     let updating = 0;
     let paused = 0;
@@ -564,7 +576,7 @@ export default function Fold() {
 
   const runPause = async (target: FoldRuntimeItem | "all", until: string | null) => {
     const isBulk = target === "all";
-    const targetIds = isBulk ? writableItems.map((item) => item.runtime_id) : [target.runtime_id];
+    const targetIds = isBulk ? pausableItems.map((item) => item.runtime_id) : [target.runtime_id];
     if (targetIds.length === 0) return;
     if (isBulk) {
       const id = operationId();
@@ -614,7 +626,7 @@ export default function Fold() {
 
   const runResume = async (target?: FoldRuntimeItem) => {
     const isBulk = !target;
-    const targetIds = isBulk ? writableItems.map((item) => item.runtime_id) : [target.runtime_id];
+    const targetIds = isBulk ? resumableItems.map((item) => item.runtime_id) : [target.runtime_id];
     if (targetIds.length === 0) return;
     const id = operationId();
     if (isBulk) {
@@ -676,22 +688,22 @@ export default function Fold() {
                 type="button"
                 variant="outline"
                 className="min-h-11"
-                disabled={bulkBusy || writableItems.length === 0}
+                disabled={bulkBusy || pausableItems.length === 0}
                 onClick={() => setPauseTarget("all")}
               >
                 <Pause className="h-4 w-4" aria-hidden="true" />
-                Pause all {writableItems.length}{" "}
-                {writableItems.length === 1 ? "index" : "indexes"}
+                Pause all {pausableItems.length}{" "}
+                {pausableItems.length === 1 ? "index" : "indexes"}
               </Button>
               <Button
                 type="button"
                 className="min-h-11"
-                disabled={bulkBusy || writableItems.length === 0}
+                disabled={bulkBusy || resumableItems.length === 0}
                 onClick={() => setResumeAllOpen(true)}
               >
                 <Play className="h-4 w-4" aria-hidden="true" />
-                Resume all {writableItems.length}{" "}
-                {writableItems.length === 1 ? "index" : "indexes"}
+                Resume all {resumableItems.length}{" "}
+                {resumableItems.length === 1 ? "index" : "indexes"}
               </Button>
             </>
           }
@@ -846,7 +858,7 @@ export default function Fold() {
         open={pauseTarget !== null}
         onOpenChange={(open) => !open && setPauseTarget(null)}
         title={pauseTarget === "all" ? "Pause all indexing" : "Pause indexing"}
-        count={pauseTarget === "all" ? writableItems.length : 1}
+        count={pauseTarget === "all" ? pausableItems.length : 1}
         busy={bulkBusy || busyRuntimeId !== null}
         onConfirm={(until) => (pauseTarget ? runPause(pauseTarget, until) : undefined)}
       />
@@ -855,8 +867,8 @@ export default function Fold() {
         <AlertDialogContent data-assist-surface="Resume all Fold indexing">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Resume all {writableItems.length}{" "}
-              {writableItems.length === 1 ? "index" : "indexes"}?
+              Resume all {resumableItems.length}{" "}
+              {resumableItems.length === 1 ? "index" : "indexes"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
               Queued changes can start immediately and may use tokens.
