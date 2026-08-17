@@ -152,7 +152,23 @@ describe("deploy/start.sh persistent tool ownership", () => {
 
     // Sanity-check the parse before trusting it to gate anything.
     expect(declared).toEqual(
-      ["bin", "cargo", "go", "npm", "pip", "pipx", "pnpm", "rustup", "uv", "yarn"].sort(),
+      [
+        "bin",
+        "cargo",
+        "go",
+        "npm",
+        // Shared package-manager caches, added by #396 so principals stop
+        // re-downloading the same tarballs. start.sh already chowns both; this
+        // list is the parse sanity-check, and it was the only half that lagged.
+        "npm-cache",
+        "pip",
+        "pip-cache",
+        "pipx",
+        "pnpm",
+        "rustup",
+        "uv",
+        "yarn",
+      ].sort(),
     );
 
     // This is the omission that produced #300: pnpm, pipx and yarn had persistent
