@@ -30,6 +30,11 @@ const POSIX_ALLOWED_ENV_KEYS = new Set([
   "COREPACK_HOME",
   "PNPM_HOME",
   "NPM_CONFIG_PREFIX",
+  // Shared caches under the persistent tool tree (#396). Without these each
+  // runtime principal rebuilds a private ~/.npm and ~/.cache/pip inside a home
+  // the disk safeguard cannot size.
+  "NPM_CONFIG_CACHE",
+  "PIP_CACHE_DIR",
   "PYTHONPATH",
   "PYTHONUSERBASE",
   "PIP_TARGET",

@@ -91,6 +91,10 @@ describe("agent runtime environment", () => {
       sourceEnv: {
         EASY_TOOLS: "/data/state/tools",
         NPM_CONFIG_PREFIX: "/data/state/tools/npm",
+        // The shared caches (#396): without these each runtime principal
+        // rebuilds a private ~/.npm and ~/.cache/pip in an unmeasurable home.
+        NPM_CONFIG_CACHE: "/data/state/tools/npm-cache",
+        PIP_CACHE_DIR: "/data/state/tools/pip-cache",
         PIPX_HOME: "/data/state/tools/pipx",
         CARGO_HOME: "/data/state/tools/cargo",
         UV_PYTHON_INSTALL_DIR: "/data/state/tools/uv/python",
@@ -103,6 +107,8 @@ describe("agent runtime environment", () => {
     expect(env).toEqual({
       EASY_TOOLS: "/data/state/tools",
       NPM_CONFIG_PREFIX: "/data/state/tools/npm",
+      NPM_CONFIG_CACHE: "/data/state/tools/npm-cache",
+      PIP_CACHE_DIR: "/data/state/tools/pip-cache",
       PIPX_HOME: "/data/state/tools/pipx",
       CARGO_HOME: "/data/state/tools/cargo",
       UV_PYTHON_INSTALL_DIR: "/data/state/tools/uv/python",

@@ -226,6 +226,7 @@ GWS_STATE_DIR="$VAULT_STATE_DIR/gws"
 SERVICE_CREDENTIALS_DIR="$VAULT_STATE_DIR/service-credentials"
 mkdir -p \
   "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm/lib/node_modules" "$TOOLS_ROOT/npm/bin" \
+  "$TOOLS_ROOT/npm-cache" "$TOOLS_ROOT/pip-cache" \
   "$TOOLS_ROOT/pip" "$TOOLS_ROOT/pipx" "$TOOLS_ROOT/pnpm" "$TOOLS_ROOT/yarn" \
   "$TOOLS_ROOT/cargo" "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" \
   "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache" \
@@ -234,6 +235,7 @@ chown node:node \
   "$TOOLS_ROOT" "$TOOLS_ROOT/uv" \
   "$TOOLS_ROOT/bin" "$TOOLS_ROOT/npm" "$TOOLS_ROOT/npm/lib" \
   "$TOOLS_ROOT/npm/lib/node_modules" "$TOOLS_ROOT/npm/bin" \
+  "$TOOLS_ROOT/npm-cache" "$TOOLS_ROOT/pip-cache" \
   "$TOOLS_ROOT/pip" "$TOOLS_ROOT/pipx" "$TOOLS_ROOT/pnpm" "$TOOLS_ROOT/yarn" \
   "$TOOLS_ROOT/cargo" "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" \
   "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache" \
@@ -256,7 +258,8 @@ if getent group easy-tools >/dev/null 2>&1; then
     for tools_dir in \
       "$TOOLS_ROOT" "$TOOLS_ROOT/bin" \
       "$TOOLS_ROOT/npm" "$TOOLS_ROOT/npm/lib" "$TOOLS_ROOT/npm/lib/node_modules" \
-      "$TOOLS_ROOT/npm/bin" "$TOOLS_ROOT/pip" "$TOOLS_ROOT/pipx" \
+      "$TOOLS_ROOT/npm/bin" "$TOOLS_ROOT/npm-cache" "$TOOLS_ROOT/pip-cache" \
+      "$TOOLS_ROOT/pip" "$TOOLS_ROOT/pipx" \
       "$TOOLS_ROOT/pnpm" "$TOOLS_ROOT/yarn" "$TOOLS_ROOT/cargo" \
       "$TOOLS_ROOT/rustup" "$TOOLS_ROOT/go" "$TOOLS_ROOT/uv" \
       "$TOOLS_ROOT/uv/tools" "$TOOLS_ROOT/uv/python" "$TOOLS_ROOT/uv/cache"; do

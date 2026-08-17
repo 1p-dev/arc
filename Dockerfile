@@ -605,8 +605,14 @@ RUN mkdir -p /etc/gemini-cli \
 ENV EASY_TOOLS=/data/state/tools
 ENV TOOLBOX_DIR=${EASY_TOOLS}
 ENV NPM_CONFIG_PREFIX=${EASY_TOOLS}/npm
+# One npm/pip cache for the whole instance, shared through the easy-tools group
+# like the install prefixes above. Without this, every runtime principal builds
+# its own ~/.npm (~500 MB each) inside a root-711 home the safeguard cannot even
+# size, which is what filled a 20 GB tenant PVC in #396.
+ENV NPM_CONFIG_CACHE=${EASY_TOOLS}/npm-cache
 ENV PIP_TARGET=${EASY_TOOLS}/pip
 ENV PYTHONPATH=${EASY_TOOLS}/pip
+ENV PIP_CACHE_DIR=${EASY_TOOLS}/pip-cache
 ENV PIPX_HOME=${EASY_TOOLS}/pipx
 ENV PIPX_BIN_DIR=${EASY_TOOLS}/bin
 ENV CARGO_HOME=${EASY_TOOLS}/cargo
@@ -645,8 +651,8 @@ ENV GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file
 RUN printf '%s\n' \
       'export EASY_TOOLS=/data/state/tools' \
       'export TOOLBOX_DIR="$EASY_TOOLS"' \
-      'export NPM_CONFIG_PREFIX="$EASY_TOOLS/npm"' \
-      'export PIP_TARGET="$EASY_TOOLS/pip" PYTHONPATH="$EASY_TOOLS/pip"' \
+      'export NPM_CONFIG_PREFIX="$EASY_TOOLS/npm" NPM_CONFIG_CACHE="$EASY_TOOLS/npm-cache"' \
+      'export PIP_TARGET="$EASY_TOOLS/pip" PYTHONPATH="$EASY_TOOLS/pip" PIP_CACHE_DIR="$EASY_TOOLS/pip-cache"' \
       'export PIPX_HOME="$EASY_TOOLS/pipx" PIPX_BIN_DIR="$EASY_TOOLS/bin"' \
       'export CARGO_HOME="$EASY_TOOLS/cargo" RUSTUP_HOME="$EASY_TOOLS/rustup" GOPATH="$EASY_TOOLS/go" GOBIN="$EASY_TOOLS/bin"' \
       'export UV_TOOL_DIR="$EASY_TOOLS/uv/tools" UV_TOOL_BIN_DIR="$EASY_TOOLS/bin"' \
