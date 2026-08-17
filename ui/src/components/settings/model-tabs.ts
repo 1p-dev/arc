@@ -4,7 +4,7 @@ export const MODELS_SUB_TABS = [
     label: "Default",
     path: "/admin/models",
     segment: "",
-    description: "Used when no routing rule matches. Primary first, then fallbacks in order.",
+    description: "The models your agents use when nothing more specific applies. The first one answers; the rest are there for when it cannot.",
   },
   {
     key: "effort",
@@ -12,7 +12,7 @@ export const MODELS_SUB_TABS = [
     path: "/admin/models/effort",
     segment: "effort",
     description:
-      "Set instance-wide thinking defaults. Chat-specific effort still wins, followed by per-model, global, agent-specific, then catalogue defaults.",
+      "How hard your agents think by default. A single chat can still be set to think harder or less, and that choice wins over this one.",
   },
   {
     key: "advanced",
@@ -20,7 +20,7 @@ export const MODELS_SUB_TABS = [
     path: "/admin/models/routing",
     segment: "routing",
     description:
-      "Rules are checked top to bottom; the first match decides the models. Conditions on a rule must all match. Chats with their own model choice are applied before these rules.",
+      "Send particular work to particular models. Rules are read top to bottom and the first one that fits decides, so put the most specific first.",
   },
   {
     key: "simulate",
@@ -28,7 +28,7 @@ export const MODELS_SUB_TABS = [
     path: "/admin/models/simulate",
     segment: "simulate",
     description:
-      "Pretend a request just arrived and see which rule matches and which models would answer.",
+      "Try a request without sending it, and see which rule catches it and which model would answer.",
   },
 ] as const;
 

@@ -22,6 +22,18 @@ const TAB_LABELS: Record<EngramTab, string> = {
   settings: "Settings",
 };
 
+const TAB_PROMPTS: Record<EngramTab, string> = {
+  overview: "Explain what sleep does to a Memory Space, when it decides to run, and what it means if something is queued for a while.",
+  history: "Explain this run history: what a failed sleep run means for what my agents remember, and what I should do about one.",
+  settings: "Explain these sleep settings: how often sleep should run, and what the health checks and recovery do when a run goes wrong.",
+};
+
+const TAB_DESCRIPTIONS: Record<EngramTab, string> = {
+  overview: "What the memory sleep coordinator is doing now: what is queued, what is running, and whether it is healthy.",
+  history: "Past sleep runs and how each one ended, so a failure can be traced to the run that caused it.",
+  settings: "When sleep runs, how often it checks itself, and what it does when a run does not recover.",
+};
+
 const ENGRAM_ASSIST_DEFINITIONS = [
   defineAssist({
     id: "manage-engram-overview",
@@ -129,14 +141,14 @@ export default function EngramCoordinator() {
       pageHeader={(
         <PageHeader
           icon={MoonStar}
-          title="Engram"
+          title={TAB_LABELS[tab]}
           titleAction={(
             <AssistExplainButton
-              prompt="Explain Engram: what sleep does to a Memory Space, when it runs, and what I should do when a run fails."
+              prompt={TAB_PROMPTS[tab]}
               title="Ask Easy Support about Engram"
             />
           )}
-          description="The memory sleep coordinator: queue and run status, run history, scheduling, health checks and recovery."
+          description={TAB_DESCRIPTIONS[tab]}
         />
       )}
     >

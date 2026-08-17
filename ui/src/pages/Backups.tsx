@@ -11,6 +11,21 @@ const BACKUP_TABS: readonly BackupTab[] = [
   "memorySpaces", "scheduledTasks", "contacts", "imports", "audit",
 ];
 
+/** One line per tab, saying what that export actually contains. The page used
+ *  to describe the whole feature once, above ten different things. */
+const BACKUP_TAB_DESCRIPTIONS: Partial<Record<BackupTab, string>> = {
+  projects: "A whole project in one file: its agents, files, automations and settings, ready to move somewhere else or keep as a copy.",
+  agents: "Your agents, with the training and settings that make them behave the way they do.",
+  skills: "The skills installed here, so another instance can have the same ones.",
+  flowsJobs: "Your flows and the jobs built from them.",
+  workspaces: "The files your agents work in.",
+  memorySpaces: "What your agents remember, and the settings that shape how they file it.",
+  scheduledTasks: "Work that runs on a timetable, with its schedule intact.",
+  contacts: "Your address book: people, their channels and the lists they belong to.",
+  imports: "Bring a file back in. You see exactly what it will add or change before anything is written.",
+  audit: "What has been exported or imported here, and when.",
+};
+
 /** camelCase keys would make ugly URLs; the panels keep their keys. */
 const BACKUP_TAB_SLUGS: Partial<Record<BackupTab, string>> = {
   flowsJobs: "flows-jobs",
@@ -115,14 +130,14 @@ export default function Backups() {
       pageHeader={(
         <PageHeader
           icon={Archive}
-          title="Export / Import"
+          title={TABS.find(([value]) => value === tab)?.[1] ?? "Export / Import"}
           titleAction={(
             <AssistExplainButton
-              prompt="Explain export and import: what a backup contains, what is left out, and what happens when I import one back."
+              prompt={`Explain the ${TABS.find(([value]) => value === tab)?.[1] ?? "Export / Import"} tab on the backups page: what a file from here contains, what is left out of it, and what happens when I bring one back in.`}
               title="Ask Easy Support about backups"
             />
           )}
-          description="Move complete projects or selected resources as portable zip archives. Imports keep existing items by default and show the exact project and resource plan before writing."
+          description={BACKUP_TAB_DESCRIPTIONS[tab] ?? "Take a copy of your work out of Easy, or bring one back in. Importing shows you exactly what it will add or change before anything is written."}
         />
       )}
     >

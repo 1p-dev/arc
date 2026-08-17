@@ -34,6 +34,24 @@ function VaultTabs({
 }
 
 const LIST_TABS = ["items", "requests", "activity"] as const;
+
+const VAULT_TAB_PROMPTS: Record<(typeof LIST_TABS)[number], string> = {
+  items: "Explain the Vault: what belongs in it, who and what can read a secret, and how an agent uses one without ever seeing it.",
+  requests: "Explain access requests: what an agent is asking for when one appears here, what approving it lets it do, and what refusing it costs.",
+  activity: "Explain the vault activity log: what gets recorded, whether reads show up as well as changes, and what I should look for if I am worried.",
+};
+
+const VAULT_TAB_TITLES: Record<(typeof LIST_TABS)[number], string> = {
+  items: "Vault",
+  requests: "Access requests",
+  activity: "Activity",
+};
+
+const VAULT_TAB_DESCRIPTIONS: Record<(typeof LIST_TABS)[number], string> = {
+  items: "Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed.",
+  requests: "Agents asking to use something in the vault. Approve or refuse each one; a secret is never revealed to them either way.",
+  activity: "Who and what has reached into the vault, and when. Reads are recorded as well as changes.",
+};
 const ITEM_TABS = ["requests", "activity"] as const;
 
 /**
@@ -124,14 +142,14 @@ export default function Vault() {
       pageHeader={(
         <PageHeader
           icon={FileKey2}
-          title="Vault"
+          title={VAULT_TAB_TITLES[listTab]}
           titleAction={(
             <AssistExplainButton
-              prompt="Explain the Vault: what belongs in it, who and what can read a secret, and how an agent uses one without seeing it."
+              prompt={VAULT_TAB_PROMPTS[listTab]}
               title="Ask Easy Support about the vault"
             />
           )}
-          description="Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed."
+          description={VAULT_TAB_DESCRIPTIONS[listTab]}
         />
       )}
     >

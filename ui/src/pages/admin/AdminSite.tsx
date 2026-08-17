@@ -70,16 +70,18 @@ export default function AdminSite() {
       pageHeader={(
         <PageHeader
           icon={Globe}
-          title="Branding"
+          title={TABS.find((t) => t.key === tab)?.label ?? "Branding"}
           titleAction={(
             <AssistExplainButton
-              prompt="Explain the Branding page: what changes when I set a name, logo and accent colour, who sees them, and what the theme affects."
+              prompt={tab === "site"
+                ? "Explain the Site branding: where the name, logo and colours actually show up, who sees them, and what the theme changes."
+                : "Explain the User tab: where my name, role and picture appear, and who sees them."}
               title="Ask Easy Support about branding"
             />
           )}
           description={tab === "site"
-            ? "The name, artwork and colours this instance presents, and the theme for your own browser."
-            : "The name you go by in this workspace."}
+            ? "The name, logo and colours this instance shows everyone, plus the light or dark theme for your own browser."
+            : "Your own name, role and picture, as they appear to the people and agents you work with."}
         />
       )}
     >
