@@ -61,7 +61,7 @@ function slimPreviewForTool(
  * because raising a resource to `manage` widens who can write to it and that is
  * an operator decision, not a cleanup.
  */
-async function listUnmanagedResources(kind?: string) {
+async function listUnmanagedResources(kind?: string, limit = 25) {
   const [{ listUnmanageableResources, getProject }, { isDirectProjectResourceLinkable }] =
     await Promise.all([import("../projects.js"), import("../project-workspace-scope.js")]);
   const wanted = kind === "workspaces" ? "workspace" : kind === "memory_spaces" ? "memory" : null;
@@ -74,22 +74,27 @@ async function listUnmanagedResources(kind?: string) {
       isDirectProjectResourceLinkable(row.entityType, row.entityId),
   );
   const names = await resourceNames(candidates.some((row) => row.entityType === "workspace"));
+  // One repair template rather than a rendered call per row: an instance that
+  // has carried this for a while lists dozens, and the per-row strings differed
+  // only by the id while costing more than the findings themselves.
+  const shown = candidates.slice(0, limit);
   return {
     count: candidates.length,
-    items: candidates.map((row) => ({
+    ...(shown.length < candidates.length ? { shown: shown.length, truncated: true } : {}),
+    items: shown.map((row) => ({
       entityType: row.entityType,
       entityId: row.entityId,
       name: names.get(row.entityId) ?? row.entityId,
       projects: row.projectIds.map((projectId) => getProject(projectId)?.name ?? projectId),
-      fix: `context_connections(action=bulk_update, ${
-        row.entityType === "workspace" ? "workspace_ids" : "memory_ids"
-      }=["${row.entityId}"], membership_action=ensure, link_policy=manage, project="${
-        row.projectIds[0] ?? ""
-      }")`,
     })),
     note:
-      "Every connection these hold grants use only, so they refuse edits and deletion. "
-      + "Raise one to manage before removing it. Resources owned by an agent or a Memory Space are excluded: they follow their owner.",
+      "Every connection these hold grants use only, so nobody can edit or delete them. "
+      + "Resources owned by an agent or a Memory Space are excluded: they follow their owner. "
+      + "A use-only link is also how a resource shared deliberately read-only looks, so treat this as "
+      + "candidates to discuss rather than a list to sweep.",
+    fix:
+      "context_connections(action=bulk_update, workspace_ids|memory_ids=[\"<entityId>\"], "
+      + "membership_action=ensure, link_policy=manage, project=\"<one of its projects>\")",
   };
 }
 
@@ -226,7 +231,10 @@ export function createContextConnectionsTool(
           }, context));
         }
         if (action === "unmanaged") {
-          return toolResult(await listUnmanagedResources(raw.kind as string | undefined));
+          return toolResult(await listUnmanagedResources(
+            raw.kind as string | undefined,
+            typeof raw.limit === "number" ? raw.limit : undefined,
+          ));
         }
         throw new ContextConnectionsError("invalid_action", "Unknown context_connections action.");
       } catch (error) {
