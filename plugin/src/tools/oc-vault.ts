@@ -26,6 +26,20 @@ import {
 import { getAgentProfile } from "../agent-registry.js";
 import { getProject } from "../projects.js";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../vault-broker-control.js";
+import {
+  InvalidVaultGenerateSpecError,
+  VAULT_GENERATE_FORMATS,
+  VAULT_GENERATE_MAX_LENGTH,
+  VAULT_GENERATE_MIN_LENGTH,
+  generateVaultSecretValue,
+  parseVaultGenerateSpec,
+  type VaultGenerateSpec,
+} from "../vault-generate.js";
+import {
+  InvalidCredentialNameError,
+  saveAgentImportedVaultCredential,
+  type SavedUserPromptVaultCredential,
+} from "../user-prompt-vault.js";
 import { askOperator } from "../operatorChannel.js";
 
 const VAULT_USE_HELP = {
@@ -307,7 +321,7 @@ export function createOcVaultTool(
     name: "oc_vault",
     label: "Secure Vault",
     description:
-      "Fuzzy-search encrypted-vault metadata, page through candidates, share items inside an owned project, request operator approval for boundary changes, inspect request state, prepare compatibility bindings, or read an explicitly shared secure note. Main can search metadata across projects but cannot share across them without the operator. Omit query to browse; load vault-router for help. Ordinary exec uses stable refs and owns session cleanup. Values and broker capabilities are never returned.",
+      "Fuzzy-search encrypted-vault metadata, page through candidates, generate a new random secret as an owned item, share items inside an owned project, request operator approval for boundary changes, inspect request state, prepare compatibility bindings, or read an explicitly shared secure note. Main can search metadata across projects but cannot share across them without the operator. Omit query to browse; load vault-router for help. Ordinary exec uses stable refs and owns session cleanup. Stored values and broker capabilities are never returned; generate returns its newly created value once only when reveal is requested.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -317,6 +331,7 @@ export function createOcVaultTool(
           type: "string",
           enum: [
             "search",
+            "generate",
             "request",
             "access_request",
             "access_request_status",
@@ -325,6 +340,34 @@ export function createOcVaultTool(
             "release",
             "read",
           ],
+        },
+        name: {
+          type: "string",
+          maxLength: 128,
+          description:
+            "generate: item name (letters, digits, dot, dash, underscore). Repeating a name rotates that item in place and keeps its ref.",
+        },
+        length: {
+          type: "integer",
+          minimum: VAULT_GENERATE_MIN_LENGTH,
+          maximum: VAULT_GENERATE_MAX_LENGTH,
+          description: "generate: value length in characters. Default 32.",
+        },
+        format: {
+          type: "string",
+          enum: [...VAULT_GENERATE_FORMATS],
+          description: "generate: character set. Default hex.",
+        },
+        reveal: {
+          type: "boolean",
+          description:
+            "generate: also return the new value once so it can be handed to the user or an external service. It enters the transcript; omit when only vault-mediated use is needed.",
+        },
+        title: { type: "string", maxLength: 200, description: "generate: display title." },
+        description: {
+          type: "string",
+          maxLength: 1000,
+          description: "generate: searchable item description.",
         },
         query: {
           type: "string",
@@ -468,6 +511,80 @@ export function createOcVaultTool(
             total: page.total,
             nextCursor: page.nextCursor,
             next,
+            help: VAULT_USE_HELP,
+          });
+        }
+
+        if (raw.action === "generate") {
+          const name = text(raw.name);
+          if (!name) {
+            return errorResult("invalid_request", {
+              message: "generate requires name.",
+              help: VAULT_USE_HELP,
+            });
+          }
+          const kind = text(raw.kind);
+          if (kind && !VAULT_ITEM_KINDS.includes(kind as VaultItemKind)) {
+            return errorResult("invalid_request");
+          }
+          const tags = stringArray(raw.tags);
+          if (raw.tags !== undefined && !tags) return errorResult("invalid_request");
+          let spec: VaultGenerateSpec;
+          try {
+            spec = parseVaultGenerateSpec({ length: raw.length, format: raw.format });
+          } catch (error) {
+            if (error instanceof InvalidVaultGenerateSpecError) {
+              return errorResult("invalid_request", { message: error.message });
+            }
+            throw error;
+          }
+          const authorization = createVaultAgentContext(context, {
+            consumer: "oc_vault",
+            purpose: "generate a random secret value",
+          });
+          const agentId = authorization.agentId;
+          const projectId = authorization.projectId;
+          if (!agentId || !projectId) {
+            return errorResult("invalid_request", {
+              reason: "project_required",
+              message: "generate needs an active project to own the new item.",
+            });
+          }
+          const value = generateVaultSecretValue(spec);
+          let saved: SavedUserPromptVaultCredential;
+          try {
+            saved = await saveAgentImportedVaultCredential({
+              name,
+              value,
+              agentId,
+              projectId,
+              kind: kind ?? "api-key",
+              title: text(raw.title),
+              description: text(raw.description),
+              tags: ["agent-generated", ...(tags ?? [])],
+              importedAt: Date.now(),
+            });
+          } catch (error) {
+            if (error instanceof InvalidCredentialNameError) {
+              return errorResult("invalid_request", { message: error.message });
+            }
+            throw error;
+          }
+          return jsonResult({
+            ok: true,
+            status: saved.rotated ? "rotated" : "created",
+            name: saved.name,
+            ref: saved.ref,
+            commandRef: `vault:{${saved.ref.id}}`,
+            length: spec.length,
+            format: spec.format,
+            ...(boolean(raw.reveal)
+              ? {
+                  value,
+                  valueNote:
+                    "Shown once because reveal was requested; the vault never reveals stored values later. Hand it over or configure the consumer now.",
+                }
+              : {}),
             help: VAULT_USE_HELP,
           });
         }

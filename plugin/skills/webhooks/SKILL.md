@@ -83,7 +83,7 @@ External service (e.g. GitHub)
 ## Prerequisites
 
 - Gateway running and reachable via HTTPS (e.g. behind Traefik/Caddy/Cloudflare)
-- A dedicated hook token captured directly into the Easy vault. Never reuse the gateway auth token.
+- A dedicated hook token in the Easy vault -- `oc_vault generate` mints one (see Quick Setup). Never reuse the gateway auth token.
 
 ---
 
@@ -91,39 +91,24 @@ External service (e.g. GitHub)
 
 ### 1. Enable hooks
 
-Collect the token without putting it in chat or an agent process:
+Generate the token yourself -- do not ask the user to invent one:
 
 ```
-user_prompt({
-  title: "Webhook token",
-  description: "Create or paste a long, unique token for this webhook endpoint.",
-  fields: [{
-    type: "secret", id: "hook_token", label: "Webhook token",
-    persist: { name: "hooks-shared", default: true }
-  }]
+oc_vault({
+  action: "generate", name: "hooks-shared", kind: "api-key",
+  description: "Bearer token for the inbound webhook endpoint",
+  reveal: true
 })
 ```
 
-Use only the returned native reference when patching config:
+The receipt carries the item `ref` for config and, because `reveal` was requested, the value exactly once -- hand it to the user in your reply, because external callers authenticate with it and the vault never shows it again. Omit `reveal` while no external caller needs the value; re-running with the same name later rotates the token in place and keeps the ref valid, so reveal at rotation when one does.
 
-```json5
-// gateway config.patch path: "hooks"
-{
-  "enabled": true,
-  "token": <persisted.hook_token.secretRef>,
-  "path": "/hooks",
-  "defaultSessionKey": "hook:ingress",
-  "allowRequestSessionKey": false,
-  "allowedSessionKeyPrefixes": ["hook:"],
-  "allowedAgentIds": ["main"]
-}
-```
+Patch config with the returned `ref`:
 
-Use the `gateway` tool:
 ```
 gateway({ action: "config.patch", path: "hooks", raw: JSON.stringify({
   enabled: true,
-  token: <persisted.hook_token.secretRef>,
+  token: <ref from the generate receipt>,
   path: "/hooks",
   defaultSessionKey: "hook:ingress",
   allowRequestSessionKey: false,
@@ -132,9 +117,11 @@ gateway({ action: "config.patch", path: "hooks", raw: JSON.stringify({
 }) })
 ```
 
+**Alternative -- user-supplied token.** When the user wants to choose the token themselves, capture it with a `user_prompt` secret field (`persist: { name: "hooks-shared", default: true }`) and patch the returned native reference the same way. Never ask them to paste a secret into chat.
+
 ### 2. Test the endpoint
 
-Ask the operator or configured external service to send the test request. If an agent must test it, load `vault-use` and run `easy-vault curl` with the hook item's literal reference in the bearer header. An existing grant works immediately; otherwise request access with `oc_vault`. A successful wake returns `200` and triggers the main session.
+The generating agent owns the vault item, so it can test immediately: load `vault-use` and run `easy-vault curl` with the item's literal reference in the bearer header. A successful wake returns `200` and triggers the main session.
 
 ---
 
@@ -442,7 +429,7 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
 
 ## Security Checklist
 
-- [ ] **Strong token** — capture a unique value of at least 32 characters through `user_prompt`
+- [ ] **Strong token** — `oc_vault generate` defaults to 32 characters; raise `length` if the caller allows it. User-supplied tokens come in through `user_prompt`, never chat
 - [ ] **Dedicated token** — do NOT reuse the gateway auth token
 - [ ] **HTTPS only** — never expose hooks over plain HTTP
 - [ ] **Restrict agent routing** — set `allowedAgentIds` to limit which agents can be targeted
@@ -506,6 +493,8 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
 ```
 gateway({ action: "config.get", path: "hooks" })
 ```
+
+`Config path not found: hooks` means the section was never configured -- hooks are simply disabled, not broken. Proceed to Quick Setup.
 
 ### Test wake endpoint locally
 

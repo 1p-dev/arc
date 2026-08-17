@@ -118,6 +118,88 @@ describe("secure vault agent tools", () => {
     expect(createOcVaultManageTool(operatorContext())).not.toBeNull();
   });
 
+  it("generates an owned random secret, rotates by name and reveals only on request", async () => {
+    const worker = requireTool(createOcVaultTool(context("worker-a")));
+
+    const missingName = payload(
+      (await worker.execute("generate-no-name", { action: "generate" })) as ToolResult,
+    );
+    expect(missingName).toMatchObject({ ok: false, error: "invalid_request" });
+
+    const badLength = payload(
+      (await worker.execute("generate-bad-length", {
+        action: "generate",
+        name: "hooks-shared",
+        length: 8,
+      })) as ToolResult,
+    );
+    expect(badLength).toMatchObject({ ok: false, error: "invalid_request" });
+
+    const created = payload(
+      (await worker.execute("generate", {
+        action: "generate",
+        name: "hooks-shared",
+        format: "base64url",
+        length: 48,
+        description: "Inbound webhook endpoint token",
+        tags: ["webhooks"],
+      })) as ToolResult,
+    );
+    expect(created).toMatchObject({
+      ok: true,
+      status: "created",
+      name: "hooks-shared",
+      format: "base64url",
+      length: 48,
+    });
+    expect(created.ref).toMatchObject({ source: "vault", provider: "easy" });
+    expect(created.commandRef).toBe(`vault:{${created.ref.id}}`);
+    expect(created.value).toBeUndefined();
+
+    const rotated = payload(
+      (await worker.execute("generate-rotate", {
+        action: "generate",
+        name: "hooks-shared",
+        reveal: true,
+      })) as ToolResult,
+    );
+    expect(rotated).toMatchObject({ ok: true, status: "rotated" });
+    expect(rotated.ref.id).toBe(created.ref.id);
+    expect(rotated.value).toMatch(/^[0-9a-f]{32}$/);
+
+    const found = payload(
+      (await worker.execute("generate-search", {
+        action: "search",
+        query: "inbound webhook endpoint token",
+      })) as ToolResult,
+    );
+    expect(found.items).toEqual([
+      expect.objectContaining({
+        ref: created.ref,
+        tags: expect.arrayContaining(["agent-generated", "webhooks"]),
+      }),
+    ]);
+  });
+
+  it("stores exactly the revealed value", async () => {
+    const worker = requireTool(createOcVaultTool(context("worker-a")));
+    const generated = payload(
+      (await worker.execute("generate-note", {
+        action: "generate",
+        name: "generated-note",
+        kind: "secure-note",
+        reveal: true,
+      })) as ToolResult,
+    );
+    expect(generated).toMatchObject({ ok: true, status: "created" });
+    const read = (await worker.execute("read-note", {
+      action: "read",
+      ref: generated.ref,
+    })) as ToolResult;
+    expect(read.isError).not.toBe(true);
+    expect(read.content[0]?.text).toBe(generated.value);
+  });
+
   it("keeps trusted temporary transport reusable until explicit invalidation", () => {
     const token = vaultStore("reusable-temporary-secret");
     expect(vaultResolve(token)).toBe("reusable-temporary-secret");

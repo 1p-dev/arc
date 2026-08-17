@@ -50,6 +50,8 @@ export interface SavedUserPromptVaultCredential {
   ref: VaultRef;
   item: VaultStoredItem;
   grantedToAgent: boolean;
+  /** True when an existing same-source item was rotated in place (id retained). */
+  rotated: boolean;
 }
 
 function normalizedOptionalText(value: unknown): string | undefined {
@@ -251,6 +253,7 @@ export async function saveUserPromptVaultCredential(
       ref: { source: "vault", provider: "easy", id: item.id },
       item,
       grantedToAgent,
+      rotated: Boolean(existing),
     };
   } finally {
     material.fill(0);
