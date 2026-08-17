@@ -1,11 +1,24 @@
 /**
  * Unit tests — runtime capabilities.
  *
- * The module is a pure read of process.env, so tests just frob the env
- * around each call and assert the structured output. No DB, no gateway.
+ * Reads process.env AND config, so tests frob the env and stub the config read.
+ * No DB, no gateway.
+ *
+ * The config stub is not decoration: webhook availability needs a public URL
+ * AND `hooks.enabled`, because a URL alone left the Webhooks page advertising
+ * live ingress over endpoints that could never answer (ticket 2408). Without
+ * the stub these cases read the DEVELOPER'S OWN config, so they passed or
+ * failed on whether that machine happened to have inbound hooks on.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const configState = vi.hoisted(() => ({ hooksEnabled: true }));
+
+vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  loadConfig: () => ({ hooks: { enabled: configState.hooksEnabled } }),
+}));
 import {
   getRuntimeCapabilities,
   getPublicBaseUrl,
@@ -70,6 +83,16 @@ describe("runtime capabilities", () => {
       const caps = getRuntimeCapabilities();
       expect(caps.webhooks.available).toBe(true);
       expect(caps.webhooks.reason).toBeUndefined();
+    });
+
+    it("reports webhooks unavailable when inbound hooks are switched off", () => {
+      // A public URL alone is not enough (ticket 2408).
+      process.env[ENV_KEY] = "https://host.example.com";
+      configState.hooksEnabled = false;
+      const caps = getRuntimeCapabilities();
+      expect(caps.webhooks.available).toBe(false);
+      expect(caps.webhooks.reason).toMatch(/hooks\.enabled is false/);
+      configState.hooksEnabled = true;
     });
 
     it("re-reads env on every call (no caching)", () => {
