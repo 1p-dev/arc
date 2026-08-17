@@ -608,7 +608,14 @@ async function metadataForExistingRef(
   );
   const skillFile = path.join(directoryPath, "SKILL.md");
   const skillStat = await lstatOrNull(skillFile);
-  if (!skillStat?.isFile() || skillStat.isSymbolicLink() || skillStat.nlink > 1) {
+  if (!skillStat) {
+    // A directory without SKILL.md is a project note OVERLAY (project-scoped
+    // notes for a skill whose body lives outside the project). Overlays are
+    // note homes, never skills: skip them here so listings and lookups treat
+    // them as absent rather than corrupt.
+    return null;
+  }
+  if (!skillStat.isFile() || skillStat.isSymbolicLink() || skillStat.nlink > 1) {
     throw new Error("project_skill_manifest_required");
   }
   return {
@@ -1064,6 +1071,104 @@ export async function appendProjectSkillNote(
     } finally {
       await fs.rm(staged.operationRoot, { recursive: true, force: true }).catch(() => undefined);
     }
+  });
+}
+
+/**
+ * Project note OVERLAY: project-scoped notes for a skill whose BODY lives
+ * outside the project (system, custom or workspace). The overlay is a
+ * notes-only directory at the exact location bundle notes use --
+ * `projects/<id>/<library>/<name>/` holding ONLY `NOTES.md` -- created on
+ * demand by the first project-scoped save. A notes-only directory is never a
+ * body: every body resolver requires `SKILL.md`, so an overlay cannot shadow
+ * the shared skill. When a real bundle exists at the ref, the bundle note
+ * path (full staging + audit) is used instead, transparently.
+ *
+ * Contract (operator-pinned 2026-08-17,
+ * planning/skills-resolution-rearchitecture/README.md): attachment is
+ * additive, general -> specific (shared, agent, project; most specific reads
+ * last); copy-into-project merges an existing overlay into the bundle notes.
+ */
+export async function readProjectSkillNotesAt(
+  refValue: ProjectSkillRef,
+): Promise<{ content: string | null; path: string }> {
+  const ref = normalizeProjectSkillRef(refValue);
+  const notesPath = path.join(resolveProjectSkillDirectory(ref), "NOTES.md");
+  try {
+    const raw = await fs.readFile(notesPath, "utf8");
+    return { content: raw.trim() ? raw : null, path: notesPath };
+  } catch {
+    return { content: null, path: notesPath };
+  }
+}
+
+export async function appendProjectSkillOverlayNote(
+  inputValue: ProjectSkillNoteAppendInput,
+): Promise<ProjectSkillNoteAppendResult> {
+  const ref = normalizeProjectSkillRef(inputValue);
+  const bundleDir = resolveProjectSkillDirectory(ref);
+  if (await lstatOrNull(path.join(bundleDir, "SKILL.md"))) {
+    return await appendProjectSkillNote(inputValue);
+  }
+  return await withMutation(async () => {
+    const entry = typeof inputValue.entry === "string" ? inputValue.entry.trim() : "";
+    if (!entry.startsWith("-") || entry.length > 2_048 || entry.includes("\0")) {
+      throw new Error("invalid_project_skill_note_entry");
+    }
+    const notesPath = path.join(bundleDir, "NOTES.md");
+    const existingContent = await fs.readFile(notesPath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    const existing = existingContent?.toString("utf8") ?? null;
+    if (isDuplicateProjectSkillLesson(entry, existing)) {
+      return { written: false, reason: "duplicate_lesson_recent" };
+    }
+    const body = (existing ?? "").trimStart();
+    const proposedContent = body ? `${entry}\n${body}` : `${entry}\n`;
+    const limitExceeded = checkSkillNotesLimit(existingContent, proposedContent);
+    if (limitExceeded) {
+      return { written: false, reason: "skill_notes_limit_exceeded", ...limitExceeded };
+    }
+    await fs.mkdir(bundleDir, { recursive: true, mode: 0o700 });
+    await writeTextAtomic(notesPath, proposedContent, { mode: 0o600 });
+    emitProjectSkillsChanged([ref]);
+    return { written: true };
+  });
+}
+
+export async function replaceProjectSkillOverlayNotes(
+  inputValue: ProjectSkillNotesReplaceInput,
+): Promise<ProjectSkillNotesReplaceResult> {
+  const ref = normalizeProjectSkillRef(inputValue);
+  const bundleDir = resolveProjectSkillDirectory(ref);
+  if (await lstatOrNull(path.join(bundleDir, "SKILL.md"))) {
+    return await replaceProjectSkillNotes(inputValue);
+  }
+  return await withMutation(async () => {
+    const content = typeof inputValue.content === "string" ? inputValue.content : "";
+    if (content.includes("\0")) {
+      throw new Error("invalid_project_skill_notes_content");
+    }
+    const notesPath = path.join(bundleDir, "NOTES.md");
+    const trimmed = content.trim();
+    if (!trimmed) {
+      // Clearing an overlay leaves no husk: remove the file, then the dir if
+      // nothing else lives there (rmdir refuses non-empty by design).
+      await fs.rm(notesPath, { force: true }).catch(() => undefined);
+      await fs.rmdir(bundleDir).catch(() => undefined);
+      emitProjectSkillsChanged([ref]);
+      return { written: true, cleared: true };
+    }
+    const proposed = trimmed.endsWith("\n") ? trimmed : `${trimmed}\n`;
+    const limitExceeded = checkSkillNotesLimit(null, proposed);
+    if (limitExceeded) {
+      return { written: false, cleared: false, reason: "skill_notes_limit_exceeded", ...limitExceeded };
+    }
+    await fs.mkdir(bundleDir, { recursive: true, mode: 0o700 });
+    await writeTextAtomic(notesPath, proposed, { mode: 0o600 });
+    emitProjectSkillsChanged([ref]);
+    return { written: true, cleared: false };
   });
 }
 
