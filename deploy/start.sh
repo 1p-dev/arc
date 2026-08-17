@@ -537,9 +537,14 @@ log "Starting OpenClaw gateway..."
 # restarts within the same Node process.  This avoids Docker detecting
 # the parent exit and restarting the entire container (~8s overhead).
 export OPENCLAW_NO_RESPAWN=1
+# OPENCLAW_SUPERVISED tells the gateway run loop that this script (and the
+# container runtime behind it) relaunches a dead gateway, so a restart that
+# fails with the port still bound by the previous listener may exit for a
+# clean relaunch instead of staying alive as a half-dead process (#416).
+export OPENCLAW_SUPERVISED=1
 # util-linux su forwards TERM to its direct child. Replace the intermediary
 # shell so Kubernetes shutdown reaches the gateway's clean-shutdown handler.
-su -s /bin/sh node -c "exec env OPENCLAW_NO_RESPAWN=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &
+su -s /bin/sh node -c "exec env OPENCLAW_NO_RESPAWN=1 OPENCLAW_SUPERVISED=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &
 OPENCLAW_PID=$!
 log "Gateway started (pid $OPENCLAW_PID)."
 

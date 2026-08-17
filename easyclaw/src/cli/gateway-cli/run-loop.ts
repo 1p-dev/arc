@@ -5,7 +5,7 @@ import {
   waitForActiveEmbeddedRuns,
 } from "../../agents/pi-embedded-runner/runs.js";
 import type { startGatewayServer } from "../../gateway/server.js";
-import { acquireGatewayLock } from "../../infra/gateway-lock.js";
+import { acquireGatewayLock, GatewayLockError } from "../../infra/gateway-lock.js";
 import { restartGatewayProcessWithFreshPid } from "../../infra/process-respawn.js";
 import { writeCleanShutdownSentinelSync } from "../../infra/resource-safe-mode.js";
 import {
@@ -27,6 +27,30 @@ import type { RuntimeEnv } from "../../runtime.js";
 const gatewayLog = createSubsystemLogger("gateway");
 
 type GatewayRunSignalAction = "stop" | "restart";
+
+/**
+ * A non-first start that dies on the gateway port conflict proves this
+ * process's own previous listener is still bound: close() tears listeners
+ * down in its finally, and the bind retried past TIME_WAIT before throwing.
+ * The process cannot heal in place, and staying alive leaves a half-dead
+ * zombie serving with stopped runtimes (#393/#394). Under a supervisor
+ * (Kubernetes, or an explicit OPENCLAW_SUPERVISED=1 from the wrapper)
+ * exiting hands the relaunch to the supervisor for a clean full boot.
+ * Anywhere else the stay-alive policy (#35862, macOS TCC) wins, and any
+ * other startup failure keeps it too: a deterministic boot error must not
+ * become a crash loop when the zombie still serves most of the platform.
+ */
+export function shouldExitAfterFailedInProcessRestart(
+  err: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const isPortConflict =
+    err instanceof GatewayLockError || (err instanceof Error && err.name === "GatewayLockError");
+  if (!isPortConflict) {
+    return false;
+  }
+  return Boolean(env.KUBERNETES_SERVICE_HOST) || env.OPENCLAW_SUPERVISED === "1";
+}
 
 export async function runGatewayLoop(params: {
   start: () => Promise<Awaited<ReturnType<typeof startGatewayServer>>>;
@@ -265,6 +289,14 @@ export async function runGatewayLoop(params: {
           throw err;
         }
         server = null;
+        if (shouldExitAfterFailedInProcessRestart(err)) {
+          gatewayLog.error(
+            `gateway restart failed with the port still bound by this process's previous listener: ${String(err)}. Exiting so the supervisor relaunches a clean process.`,
+          );
+          await releaseLockIfHeld();
+          exitProcess(1);
+          return;
+        }
         // Release the gateway lock so that `daemon restart/stop` (which
         // discovers PIDs via the gateway port) can still manage the process.
         // Without this, the process holds the lock but is not listening,
