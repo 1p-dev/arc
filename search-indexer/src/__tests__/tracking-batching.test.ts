@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ensureSchema, openDatabase } from "../db.js";
 import {
+  beginRun,
   classifyDocumentsToUpsert,
+  completeRun,
   deleteDocumentsByType,
   deleteStaleDocumentRows,
   deleteScopeRows,
@@ -12,6 +14,7 @@ import {
   listSessionScopesNotSeen,
   loadScopeDocumentStates,
   readSyncCursor,
+  recordRunProgress,
   upsertDocumentRows,
   writeSyncCursor,
 } from "../tracking.js";
@@ -25,6 +28,45 @@ afterEach(() => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   tempDirs.clear();
+});
+
+describe("run progress reporting", () => {
+  it("publishes counters mid-run and leaves a completed run's final counts alone", () => {
+    const db = createTestDb();
+    try {
+      beginRun({ db, runId: "run-1", runType: "full", source: "all" });
+      const opening = readRun(db, "run-1");
+      expect(opening.status).toBe("running");
+      expect(opening.processed_count).toBe(0);
+      expect(opening.progress_at).toEqual(expect.any(String));
+
+      recordRunProgress({ db, runId: "run-1", stats: { processed: 40, upserted: 30, deleted: 2, errors: 1 } });
+      const midRun = readRun(db, "run-1");
+      expect(midRun.status).toBe("running");
+      expect(midRun.processed_count).toBe(40);
+      expect(midRun.upserted_count).toBe(30);
+      expect(midRun.deleted_count).toBe(2);
+      expect(midRun.error_count).toBe(1);
+
+      completeRun({
+        db,
+        runId: "run-1",
+        status: "done",
+        stats: { processed: 90, upserted: 70, deleted: 5, errors: 1 },
+      });
+
+      // A straggling reporter must never roll a finished run back to a mid-run snapshot,
+      // which would leave the record claiming less work than the run actually did.
+      recordRunProgress({ db, runId: "run-1", stats: { processed: 40, upserted: 30, deleted: 2, errors: 1 } });
+      const finished = readRun(db, "run-1");
+      expect(finished.status).toBe("done");
+      expect(finished.processed_count).toBe(90);
+      expect(finished.upserted_count).toBe(70);
+      expect(finished.deleted_count).toBe(5);
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("batched delete helpers", () => {
@@ -250,6 +292,12 @@ function createTestDb(): Database {
   const db = openDatabase(path.join(dir, "search.db"));
   ensureSchema(db);
   return db;
+}
+
+function readRun(db: Database, runId: string): Record<string, string | number> {
+  const row = db.prepare("SELECT * FROM search_sync_runs WHERE id = ?").get(runId);
+  if (!row) throw new Error(`missing run row: ${runId}`);
+  return row as Record<string, string | number>;
 }
 
 async function seedDocuments(db: Database, documents: SearchDocument[]): Promise<void> {

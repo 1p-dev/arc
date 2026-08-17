@@ -82,6 +82,8 @@ export async function streamGatewaySessions(params: {
   paceMs: number;
   counters: SessionSyncCounters;
   fullCursorSource?: string;
+  /** Called after each session so a long sweep can publish how far it has got. */
+  onProgress?: () => void;
 }): Promise<void> {
   const fullCursorSource = params.fullCursorSource ?? FULL_CATALOG_CURSOR_SOURCE;
   const storedFullCursor = params.mode === "full"
@@ -114,6 +116,7 @@ export async function streamGatewaySessions(params: {
         forceFull:
           params.mode === "full" && existing?.seenRunId !== sweepId,
       });
+      params.onProgress?.();
       await pace(params.paceMs);
     }
 

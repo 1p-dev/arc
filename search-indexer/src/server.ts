@@ -38,6 +38,7 @@ import {
   deleteSyncCursor,
   listDistinctScopeKeys,
   loadScopeDocumentStates,
+  recordRunProgress,
   upsertDocumentRows,
 } from "./tracking.js";
 import type { SearchDocument, SearchRunStats } from "./types.js";
@@ -76,6 +77,10 @@ const SLOW_SEARCH_MS = readPositiveIntEnv("SEARCH_INDEXER_SLOW_SEARCH_MS", 250);
 // Disk reclaim (FTS optimize + VACUUM) after a full reindex. Off by default because it spikes
 // and holds memory; opt in where disk matters more than peak memory.
 const RECLAIM_ON_FULL = process.env.SEARCH_INDEXER_RECLAIM_ON_FULL === "1";
+// How often a running sweep publishes its counters to its run row. Work-driven, not a timer:
+// the sweep reports after a unit of work, and this only throttles how many of those reports
+// reach SQLite.
+const PROGRESS_INTERVAL_MS = readPositiveIntEnv("SEARCH_INDEXER_PROGRESS_INTERVAL_MS", 2_000);
 
 // ---------------------------------------------------------------------------
 // FTS5 search helpers
@@ -381,6 +386,21 @@ export function createServer(params: {
     errors: counters.errors,
   });
 
+  /**
+   * A throttled publisher of a running sweep's counters. Long sweeps would otherwise leave
+   * their run row on its opening zeros until completion, making a healthy multi-minute run
+   * indistinguishable from a wedged one (issue #402). Each reporter is bound to one run.
+   */
+  function createProgressReporter(runId: string, counters: Counters): () => void {
+    let lastProgressAt = 0;
+    return () => {
+      const now = Date.now();
+      if (now - lastProgressAt < PROGRESS_INTERVAL_MS) return;
+      lastProgressAt = now;
+      recordRunProgress({ db: params.db, runId, stats: runStats(counters) });
+    };
+  }
+
   let activeReindex: ActiveReindex | null = null;
   let sessionCatalogueSweepTail: Promise<void> = Promise.resolve();
 
@@ -399,7 +419,7 @@ export function createServer(params: {
    * disappeared. The whole scope is committed before the caller moves on, so peak memory
    * is one scope and a crash leaves all earlier scopes durably indexed.
    */
-  async function applyScope(scopeKey: string, docs: SearchDocument[], counters: Counters, live: Set<string>, force = false): Promise<void> {
+  async function applyScope(scopeKey: string, docs: SearchDocument[], counters: Counters, live: Set<string>, force = false, onProgress?: () => void): Promise<void> {
     live.add(scopeKey);
     normalizeDocumentsInPlace(docs);
     const existing = loadScopeDocumentStates(params.db, scopeKey);
@@ -418,6 +438,7 @@ export function createServer(params: {
     counters.processed += docs.length;
     counters.upserted += documentsToUpsert.length;
     counters.deleted += staleIds.length;
+    onProgress?.();
     await yieldEventLoop();
   }
 
@@ -427,12 +448,14 @@ export function createServer(params: {
     counters: Counters,
     prefix?: string,
     excludedPrefix?: string,
+    onProgress?: () => void,
   ): Promise<void> {
     for (const scopeKey of listDistinctScopeKeys(params.db)) {
       if (prefix && !scopeKey.startsWith(prefix)) continue;
       if (excludedPrefix && scopeKey.startsWith(excludedPrefix)) continue;
       if (live.has(scopeKey)) continue;
       counters.deleted += await deleteScopeRows({ db: params.db, scopeKey });
+      onProgress?.();
       await yieldEventLoop();
     }
   }
@@ -449,14 +472,16 @@ export function createServer(params: {
     beginRun({ db: params.db, runId, runType: mode === "delta" ? "incremental" : "full", source: "all" });
     invalidateAdminStatusCache();
 
+    const reportProgress = createProgressReporter(runId, counters);
+
     try {
       // Jobs + tasks: bounded metadata, grouped by scope_key.
       for (const [scopeKey, docs] of groupByScope(readJobTaskDocuments(params.config.pluginDbPath))) {
-        await applyScope(scopeKey, docs, counters, live, force);
+        await applyScope(scopeKey, docs, counters, live, force, reportProgress);
       }
       // Workspace files: streamed one workspace at a time.
       for (const { scopeKey, documents } of iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath)) {
-        await applyScope(scopeKey, documents, counters, live, force);
+        await applyScope(scopeKey, documents, counters, live, force, reportProgress);
       }
       // Agents + skills: bounded, grouped by scope_key.
       const agentDocs = readOpenClawAgentDocuments({
@@ -464,7 +489,7 @@ export function createServer(params: {
         stateDir: params.config.openclawStateDir,
       });
       for (const [scopeKey, docs] of groupByScope(agentDocs)) {
-        await applyScope(scopeKey, docs, counters, live, force);
+        await applyScope(scopeKey, docs, counters, live, force, reportProgress);
       }
       const skillDocs = readOpenClawSkillDocuments({
         configPath: params.config.openclawConfigPath,
@@ -472,7 +497,7 @@ export function createServer(params: {
         homeDir: params.config.homeDir,
       });
       for (const [scopeKey, docs] of groupByScope(skillDocs)) {
-        await applyScope(scopeKey, docs, counters, live, force);
+        await applyScope(scopeKey, docs, counters, live, force, reportProgress);
       }
       // Sessions: streamed per session, delta-aware (the memory-critical source).
       await serializeSessionCatalogueSweep(
@@ -483,11 +508,12 @@ export function createServer(params: {
           runId,
           paceMs: params.config.sessionPaceMs,
           counters,
+          onProgress: reportProgress,
         }),
       );
       // Whole non-session scopes that vanished entirely. Session orphan convergence is
       // handled by the complete catalogue sweep without keeping an O(N) in-memory set.
-      await sweepOrphanScopes(live, counters, undefined, "session:");
+      await sweepOrphanScopes(live, counters, undefined, "session:", reportProgress);
 
       completeRun({
         db: params.db,
@@ -737,6 +763,7 @@ export function createServer(params: {
                   paceMs: params.config.sessionPaceMs,
                   counters,
                   fullCursorSource: SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE,
+                  onProgress: createProgressReporter(runId, counters),
                 });
                 clearSessionScopeReindexCursor(params.db);
               });
@@ -1063,7 +1090,7 @@ function computeAdminStatus(db: Database): Record<string, unknown> {
   `).get();
 
   const lastRunRow = db.prepare(`
-    SELECT id, run_type, source, status, started_at, finished_at,
+    SELECT id, run_type, source, status, started_at, finished_at, progress_at,
       processed_count, upserted_count, deleted_count, error_count, error_text
     FROM search_sync_runs ORDER BY started_at DESC LIMIT 1
   `).get();
@@ -1073,7 +1100,7 @@ function computeAdminStatus(db: Database): Record<string, unknown> {
   `).all();
 
   const recentRunRows = db.prepare(`
-    SELECT id, run_type, source, status, started_at, finished_at,
+    SELECT id, run_type, source, status, started_at, finished_at, progress_at,
       processed_count, upserted_count, deleted_count, error_count, error_text
     FROM search_sync_runs ORDER BY started_at DESC LIMIT 20
   `).all();
@@ -1114,6 +1141,9 @@ function mapRunRow(row: Record<string, unknown>) {
     status: stringValue(row.status),
     startedAt: stringValue(row.started_at),
     finishedAt: stringValue(row.finished_at),
+    // When the counters below last moved. On a `running` run this is the difference between
+    // "still working" and "wedged"; the counters alone cannot say (issue #402).
+    progressAt: stringValue(row.progress_at),
     processedCount: numberValue(row.processed_count),
     upsertedCount: numberValue(row.upserted_count),
     deletedCount: numberValue(row.deleted_count),

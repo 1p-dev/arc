@@ -40,11 +40,45 @@ export function beginRun(params: {
   runType: "full" | "incremental" | "scope" | "replace";
   source: SearchRunSource;
 }): void {
+  const startedAt = new Date().toISOString();
   params.db.prepare(
     `INSERT INTO search_sync_runs
-      (id, run_type, source, status, started_at, processed_count, upserted_count, deleted_count, error_count)
-     VALUES (?, ?, ?, 'running', ?, 0, 0, 0, 0)`,
-  ).run(params.runId, params.runType, params.source, new Date().toISOString());
+      (id, run_type, source, status, started_at, progress_at, processed_count, upserted_count, deleted_count, error_count)
+     VALUES (?, ?, ?, 'running', ?, ?, 0, 0, 0, 0)`,
+  ).run(params.runId, params.runType, params.source, startedAt, startedAt);
+}
+
+/**
+ * Publish what a still-running sweep has done so far. Without this a run row keeps its
+ * opening zeros until it completes, so `search_index_status` shows a healthy multi-minute
+ * reindex and a wedged one identically -- zero work, no errors, status running (issue #402).
+ * Writes are throttled by the caller and are pure observability: the indexed documents and
+ * the resume cursors are already durable by the time progress is reported.
+ *
+ * Scoped to `status = 'running'` so a late write can never reopen or overwrite a run that
+ * has already recorded its final counts.
+ */
+export function recordRunProgress(params: {
+  db: Database;
+  runId: string;
+  stats: SearchRunStats;
+}): void {
+  params.db.prepare(
+    `UPDATE search_sync_runs
+        SET processed_count = ?,
+            upserted_count = ?,
+            deleted_count = ?,
+            error_count = ?,
+            progress_at = ?
+      WHERE id = ? AND status = 'running'`,
+  ).run(
+    params.stats.processed,
+    params.stats.upserted,
+    params.stats.deleted,
+    params.stats.errors,
+    new Date().toISOString(),
+    params.runId,
+  );
 }
 
 export function completeRun(params: {

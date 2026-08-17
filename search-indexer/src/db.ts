@@ -80,6 +80,10 @@ export function ensureSchema(db: Database): void {
       error_text TEXT
     )
   `);
+  // When a long sweep last moved. Counters alone cannot separate a working run from a wedged
+  // one, because both sit at their last written value; this timestamp is what makes the
+  // difference observable.
+  ensureTableColumn(db, "search_sync_runs", "progress_at", "TEXT");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS search_sync_cursors (

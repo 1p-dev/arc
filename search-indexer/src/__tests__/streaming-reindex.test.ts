@@ -83,6 +83,38 @@ describe("gateway-backed streaming reindex", () => {
     }
   });
 
+  it("publishes progress on the run row while a full reindex is still sweeping", async () => {
+    const fixture = createFixture({ catalogPageSize: 1 });
+    fixture.reader.addSession("session:one", [historyItem(1, "one-1", "user", "first")]);
+    fixture.reader.addSession("session:two", [historyItem(1, "two-1", "user", "second")]);
+    const pause = fixture.reader.pauseCatalogCursorOnce("1");
+
+    try {
+      const run = fixture.server.runFullReindex();
+      await pause.entered;
+
+      // Parked between catalogue pages: session:one is indexed, session:two is not.
+      // A caller polling here must be able to tell a working run from a wedged one.
+      const status = await getJson(fixture.server, "/admin/status");
+      const running = (status.runs as { recent: Array<Record<string, unknown>> }).recent
+        .find((row) => row.status === "running");
+      expect(running).toBeDefined();
+      expect(running?.processedCount).toBeGreaterThan(0);
+      expect(running?.progressAt).toEqual(expect.any(String));
+
+      pause.release();
+      await run;
+
+      const finished = await getJson(fixture.server, "/admin/status");
+      const done = (finished.runs as { latest: Record<string, unknown> }).latest;
+      expect(done.status).toBe("done");
+      expect(Number(done.processedCount)).toBeGreaterThanOrEqual(Number(running?.processedCount));
+    } finally {
+      await closeServer(fixture.server);
+      fixture.close();
+    }
+  });
+
   it("skips unchanged history and resumes an append from the last durable seq", async () => {
     const fixture = createFixture();
     fixture.reader.addSession("session:a", [
@@ -892,6 +924,28 @@ async function getSearchHits(
         try {
           const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
           resolve(payload.hits ?? []);
+        } catch (error) {
+          reject(error);
+        }
+      });
+    }).on("error", reject);
+  });
+}
+
+async function getJson(
+  server: ReturnType<typeof createServer>,
+  pathname: string,
+): Promise<Record<string, unknown>> {
+  await listen(server);
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  return await new Promise((resolve, reject) => {
+    http.get(`http://127.0.0.1:${port}${pathname}`, (response) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+      response.on("end", () => {
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
         } catch (error) {
           reject(error);
         }
