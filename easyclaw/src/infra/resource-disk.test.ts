@@ -9,6 +9,8 @@ import {
   PrivilegedPrincipalHomesSizer,
   applyPrincipalHomesUsage,
   measureDiskAttribution,
+  pruneNpxInstallTrees,
+  resolveNpxInstallTreeDir,
   runDiskSelfHelp,
   sampleDiskMounts,
   worstDiskFraction,
@@ -668,6 +670,141 @@ describe("pruneAllCronRunLogs", () => {
   });
 });
 
+describe("pruneNpxInstallTrees", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  /** Build one `_npx/<hash>` tree with the shape npx actually creates. */
+  async function makeTree(
+    npxDir: string,
+    hash: string,
+    opts: { spec?: string; atMs: number; mtMs: number; sizeBytes?: number },
+  ): Promise<string> {
+    const dir = path.join(npxDir, hash);
+    const modules = path.join(dir, "node_modules");
+    await fs.mkdir(modules, { recursive: true });
+    await fs.writeFile(
+      path.join(dir, "package.json"),
+      JSON.stringify({ dependencies: opts.spec ? { [opts.spec]: "^1.0.0" } : {} }),
+    );
+    await fs.writeFile(path.join(modules, ".package-lock.json"), "{}");
+    await fs.writeFile(path.join(modules, "payload.bin"), "x".repeat(opts.sizeBytes ?? 1024));
+    // Deepest first: touching a child rewrites its parent's mtime.
+    for (const target of [
+      path.join(modules, "payload.bin"),
+      path.join(modules, ".package-lock.json"),
+      modules,
+      path.join(dir, "package.json"),
+      dir,
+    ]) {
+      await fs.utimes(target, new Date(opts.atMs), new Date(opts.mtMs));
+    }
+    return dir;
+  }
+
+  it("removes a tree nothing has touched for longer than the age limit", async () => {
+    const npxDir = await makeTempDir("npx-prune-");
+    const nowMs = Date.parse("2026-08-17T12:00:00Z");
+    const stale = await makeTree(npxDir, "aaaa", {
+      spec: "@agentclientprotocol/claude-agent-acp",
+      atMs: nowMs - 50 * DAY_MS,
+      mtMs: nowMs - 50 * DAY_MS,
+      sizeBytes: 4096,
+    });
+
+    const result = await pruneNpxInstallTrees({ nowMs, maxAgeMs: 14 * DAY_MS, npxDir });
+
+    expect(result.scanned).toBe(1);
+    expect(result.removed).toHaveLength(1);
+    expect(result.removed[0].spec).toBe("@agentclientprotocol/claude-agent-acp@^1.0.0");
+    expect(result.removed[0].unusedDays).toBe(50);
+    expect(result.removed[0].bytes).toBeGreaterThanOrEqual(4096);
+    expect(result.bytesReclaimed).toBe(result.removed[0].bytes);
+    expect(result.errors).toEqual([]);
+    await expect(fs.stat(stale)).rejects.toThrow();
+  });
+
+  it("keeps a tree that is still being used, even though npx never rewrites it", async () => {
+    // The regression this pins: re-running an existing spec reuses the tree
+    // without touching mtime, so an mtime-only rule deletes the adapter we
+    // launch every day and pays a ~500 MB re-download for it.
+    const npxDir = await makeTempDir("npx-prune-atime-");
+    const nowMs = Date.parse("2026-08-17T12:00:00Z");
+    const inUse = await makeTree(npxDir, "bbbb", {
+      spec: "@agentclientprotocol/codex-acp",
+      atMs: nowMs - 2 * DAY_MS,
+      mtMs: nowMs - 60 * DAY_MS,
+    });
+
+    const result = await pruneNpxInstallTrees({ nowMs, maxAgeMs: 14 * DAY_MS, npxDir });
+
+    expect(result.removed).toEqual([]);
+    await expect(fs.stat(inUse)).resolves.toBeDefined();
+  });
+
+  it("keeps a freshly installed tree", async () => {
+    const npxDir = await makeTempDir("npx-prune-fresh-");
+    const nowMs = Date.parse("2026-08-17T12:00:00Z");
+    const fresh = await makeTree(npxDir, "cccc", { atMs: nowMs, mtMs: nowMs });
+
+    const result = await pruneNpxInstallTrees({ nowMs, maxAgeMs: 14 * DAY_MS, npxDir });
+
+    expect(result.scanned).toBe(1);
+    expect(result.removed).toEqual([]);
+    await expect(fs.stat(fresh)).resolves.toBeDefined();
+  });
+
+  it("prunes what it can when one tree cannot be removed, and never throws", async () => {
+    const npxDir = await makeTempDir("npx-prune-partial-");
+    const nowMs = Date.parse("2026-08-17T12:00:00Z");
+    const locked = await makeTree(npxDir, "dddd", {
+      atMs: nowMs - 40 * DAY_MS,
+      mtMs: nowMs - 40 * DAY_MS,
+    });
+    const removable = await makeTree(npxDir, "eeee", {
+      atMs: nowMs - 40 * DAY_MS,
+      mtMs: nowMs - 40 * DAY_MS,
+    });
+    // Trees belong to other principals on a tenant; the read-only parent is the
+    // portable stand-in for "we are not allowed to unlink this".
+    await fs.chmod(locked, 0o500);
+
+    let result: Awaited<ReturnType<typeof pruneNpxInstallTrees>>;
+    try {
+      result = await pruneNpxInstallTrees({ nowMs, maxAgeMs: 14 * DAY_MS, npxDir });
+    } finally {
+      await fs.chmod(locked, 0o700);
+    }
+
+    expect(result.removed.map((tree) => tree.dir)).toEqual([removable]);
+    await expect(fs.stat(locked)).resolves.toBeDefined();
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain(locked);
+  });
+
+  it("reports nothing when the host has no npx cache directory", async () => {
+    const result = await pruneNpxInstallTrees({ nowMs: Date.now(), npxDir: null });
+    expect(result).toMatchObject({ npxDir: null, scanned: 0, removed: [], bytesReclaimed: 0 });
+    expect(result.errors).toEqual([]);
+  });
+
+  it("resolves the cache directory from NPM_CONFIG_CACHE, not a guessed home", async () => {
+    const cacheDir = await makeTempDir("npx-resolve-");
+    const previous = process.env.NPM_CONFIG_CACHE;
+    process.env.NPM_CONFIG_CACHE = cacheDir;
+    try {
+      expect(resolveNpxInstallTreeDir()).toBeNull();
+      await fs.mkdir(path.join(cacheDir, "_npx"));
+      expect(resolveNpxInstallTreeDir()).toBe(path.join(cacheDir, "_npx"));
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NPM_CONFIG_CACHE;
+      } else {
+        process.env.NPM_CONFIG_CACHE = previous;
+      }
+    }
+  });
+});
+
 describe("runDiskSelfHelp", () => {
   it("never throws and reports each lever individually", async () => {
     const cronDir = await makeTempDir("disk-selfhelp-");
@@ -690,5 +827,29 @@ describe("runDiskSelfHelp", () => {
     const result = await runDiskSelfHelp({ nowMs: Date.now() });
     expect(result.cronLogsPruned).toBe(0);
     expect(result.errors).toEqual([]);
+  });
+
+  it("prunes stale npx install trees as one of its levers", async () => {
+    const npxDir = await makeTempDir("selfhelp-npx-");
+    const nowMs = Date.parse("2026-08-17T12:00:00Z");
+    const stale = path.join(npxDir, "ffff");
+    await fs.mkdir(stale);
+    await fs.writeFile(path.join(stale, "package.json"), '{"dependencies":{"pi-acp":"^1.0.0"}}');
+    const old = new Date(nowMs - 60 * 24 * 60 * 60 * 1000);
+    await fs.utimes(path.join(stale, "package.json"), old, old);
+    await fs.utimes(stale, old, old);
+
+    const result = await runDiskSelfHelp({ nowMs, npxDir });
+
+    expect(result.npxTreesPruned).toBe(1);
+    expect(result.npxBytesReclaimed).toBeGreaterThan(0);
+    expect(result.errors).toEqual([]);
+    await expect(fs.stat(stale)).rejects.toThrow();
+  });
+
+  it("leaves the real npx cache alone under vitest when no directory is given", async () => {
+    const result = await runDiskSelfHelp({ nowMs: Date.now() });
+    expect(result.npxTreesPruned).toBe(0);
+    expect(result.npxBytesReclaimed).toBe(0);
   });
 });

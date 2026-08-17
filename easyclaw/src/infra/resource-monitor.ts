@@ -26,6 +26,7 @@ import {
   DiskPressureTracker,
   DiskSafeguardTracker,
   measureDiskAttribution,
+  pruneNpxInstallTrees,
   resolveDefaultDiskTargets,
   runDiskSelfHelp,
   sampleDiskMounts,
@@ -207,6 +208,14 @@ export const PRESSURE_MARKER_FILENAME = "last-pressure.json";
 const MAX_CONSECUTIVE_FAILURES = 5;
 
 const MAINTENANCE_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * npx install trees are pruned on their own slow cadence as well as inside the
+ * self-help pass (#415). Pressure-only would mean a tenant sits permanently at
+ * 90% full holding gigabytes of superseded package trees nothing will ever ask
+ * for again; a cache condemned by an age rule should not wait for an alert.
+ */
+const NPX_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 const TOP_PROCESS_COUNT = 8;
 const RECENT_PEAK_RETENTION_MS = 10 * 60 * 1000;
@@ -565,6 +574,7 @@ export function startResourceMonitor(opts: {
   statfs?: StatfsFn;
   diskTargets?: typeof resolveDefaultDiskTargets;
   diskSelfHelp?: typeof runDiskSelfHelp;
+  npxPrune?: typeof pruneNpxInstallTrees;
   diskAttribution?: typeof measureDiskAttribution;
   /** Test hook for loading a persisted Development Testing override. */
   diskTestOverrideStateDir?: string;
@@ -592,6 +602,7 @@ export function startResourceMonitor(opts: {
   let lastDisk: DiskSnapshot | null = null;
   let recentPressurePeak: RecentPressurePeak | null = null;
   let lastSelfHelpMs = 0;
+  let lastNpxPruneMs = 0;
   if (!process.env.VITEST || opts.diskTestOverrideStateDir) {
     loadDiskTestOverrideSync(opts.diskTestOverrideStateDir);
   }
@@ -603,6 +614,7 @@ export function startResourceMonitor(opts: {
   // contract from resource-safe-mode).
   const statfsFn = opts.statfs ?? (process.env.VITEST ? null : undefined);
   const selfHelpFn = opts.diskSelfHelp ?? (process.env.VITEST ? null : runDiskSelfHelp);
+  const npxPruneFn = opts.npxPrune ?? (process.env.VITEST ? null : pruneNpxInstallTrees);
   const attributionFn =
     opts.diskAttribution ?? (process.env.VITEST ? null : measureDiskAttribution);
 
@@ -749,7 +761,9 @@ export function startResourceMonitor(opts: {
           log.info(
             `disk self-help pass: history pruned ${selfHelp.historyPruned}, ` +
               `cron logs pruned ${selfHelp.cronLogsPruned}, ` +
-              `sessions WAL ${selfHelp.sessionsWalCheckpointed ? "truncated" : "skipped"}`,
+              `sessions WAL ${selfHelp.sessionsWalCheckpointed ? "truncated" : "skipped"}, ` +
+              `npx trees pruned ${selfHelp.npxTreesPruned} ` +
+              `(${Math.round(selfHelp.npxBytesReclaimed / (1024 * 1024))} MB)`,
           );
         } catch (err) {
           log.warn(`disk self-help pass failed: ${String(err)}`);
@@ -1126,6 +1140,24 @@ export function startResourceMonitor(opts: {
       if (atMs - lastMaintainMs >= MAINTENANCE_INTERVAL_MS) {
         lastMaintainMs = atMs;
         maintainResourceStore({ nowMs: atMs, retention: resolved.retention });
+      }
+
+      // Guarded like the self-help pass: a throwing prune degrades to "not
+      // pruned this day", never to a tick failure. The first pass runs shortly
+      // after boot, which is also when nothing is executing out of a tree.
+      if (npxPruneFn !== null && atMs - lastNpxPruneMs >= NPX_PRUNE_INTERVAL_MS) {
+        lastNpxPruneMs = atMs;
+        try {
+          const pruned = await npxPruneFn({ nowMs: atMs });
+          if (pruned.removed.length > 0) {
+            recordResourceEvent("npx-prune", {
+              removed: pruned.removed.length,
+              bytesReclaimed: pruned.bytesReclaimed,
+            });
+          }
+        } catch (err) {
+          log.warn(`npx install-tree prune failed: ${String(err)}`);
+        }
       }
 
       consecutiveFailures = 0;

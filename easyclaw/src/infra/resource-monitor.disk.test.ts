@@ -137,6 +137,8 @@ describe("resource monitor disk sampling", () => {
           historyPruned: 3,
           cronLogsPruned: 1,
           sessionsWalCheckpointed: true,
+          npxTreesPruned: 0,
+          npxBytesReclaimed: 0,
           errors: [],
         };
       },
@@ -172,6 +174,8 @@ describe("resource monitor disk sampling", () => {
           historyPruned: 0,
           cronLogsPruned: 0,
           sessionsWalCheckpointed: false,
+          npxTreesPruned: 0,
+          npxBytesReclaimed: 0,
           errors: [],
         };
       },
@@ -187,6 +191,60 @@ describe("resource monitor disk sampling", () => {
     expect(alerts).toHaveLength(0);
     expect(getResourceMonitorSnapshot()?.disk?.attribution?.[0]?.label).toBe("media");
     // Memory is healthy: the disk episode must not touch the memory state.
+    expect(getResourceMonitorSnapshot()?.state).toBe("ok");
+  });
+
+  it("prunes npx install trees on a healthy disk, and only once a day", async () => {
+    // Pressure-gating alone would leave a tenant parked at 90% full holding
+    // superseded package trees, so the prune has to run at ok too (#415).
+    const pruneCalls: number[] = [];
+    running = startResourceMonitor({
+      cfg: { resources: { sampleSeconds: 2, disk: { sampleEveryTicks: 1 } } } as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs: statfsAt(0.5),
+      diskSelfHelp: async () => {
+        throw new Error("must not run at ok");
+      },
+      npxPrune: async ({ nowMs }) => {
+        pruneCalls.push(nowMs);
+        return {
+          npxDir: "/state/tools/npm-cache/_npx",
+          scanned: 2,
+          removed: [],
+          bytesReclaimed: 0,
+          errors: [],
+        };
+      },
+      diskAttribution: noAttribution,
+    });
+    await vi.waitFor(() => {
+      expect(pruneCalls).toHaveLength(1);
+    });
+    // Later ticks in the same day must not re-run it.
+    requestResourceDiskRefresh();
+    await vi.waitFor(() => {
+      expect(getResourceMonitorSnapshot()?.disk).toBeTruthy();
+    });
+    expect(pruneCalls).toHaveLength(1);
+  });
+
+  it("keeps ticking when the npx prune throws", async () => {
+    running = startResourceMonitor({
+      cfg: {} as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs: statfsAt(0.5),
+      npxPrune: async () => {
+        throw new Error("cache dir vanished");
+      },
+      diskAttribution: noAttribution,
+    });
+    await vi.waitFor(() => {
+      expect(getResourceMonitorSnapshot()?.disk?.state).toBe("ok");
+    });
     expect(getResourceMonitorSnapshot()?.state).toBe("ok");
   });
 
@@ -212,6 +270,8 @@ describe("resource monitor disk sampling", () => {
         historyPruned: 0,
         cronLogsPruned: 0,
         sessionsWalCheckpointed: false,
+        npxTreesPruned: 0,
+        npxBytesReclaimed: 0,
         errors: [],
       }),
       diskAttribution: noAttribution,
@@ -302,6 +362,8 @@ describe("resource monitor disk sampling", () => {
         historyPruned: 0,
         cronLogsPruned: 0,
         sessionsWalCheckpointed: false,
+        npxTreesPruned: 0,
+        npxBytesReclaimed: 0,
         errors: [],
       }),
       diskAttribution: noAttribution,
@@ -407,6 +469,8 @@ describe("resource monitor disk sampling", () => {
         historyPruned: 0,
         cronLogsPruned: 0,
         sessionsWalCheckpointed: false,
+        npxTreesPruned: 0,
+        npxBytesReclaimed: 0,
         errors: [],
       }),
       diskAttribution: noAttribution,

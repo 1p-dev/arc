@@ -858,11 +858,7 @@ const PRINCIPAL_HOMES_SIZING_TTL_MS = 6 * 60 * 60 * 1000;
 const PRINCIPAL_HOMES_SIZING_TIMEOUT_MS = 10 * 60 * 1000;
 const RUNTIME_PRINCIPAL_HELPER = "/usr/local/bin/runtime-principal";
 
-type PrincipalHelperRunner = (
-  file: string,
-  args: string[],
-  timeoutMs: number,
-) => Promise<string>;
+type PrincipalHelperRunner = (file: string, args: string[], timeoutMs: number) => Promise<string>;
 
 const defaultPrincipalHelperRunner: PrincipalHelperRunner = (file, args, timeoutMs) =>
   new Promise((resolve, reject) => {
@@ -1075,6 +1071,241 @@ function foldAttributionTail(entries: DiskUsageEntry[], topN: number): DiskUsage
   return kept;
 }
 
+// ── npx install-tree pruning ────────────────────────────────────────────────
+
+/**
+ * `npx` keys its install trees on the exact invocation spec and never removes
+ * one (#415). Every ACP coding harness we launch goes through `npx`, so each
+ * adapter release mints a fresh ~500 MB tree and orphans the previous one: a
+ * dev tenant reached 1.4 GB across three trees, one stale for seven weeks.
+ *
+ * The trees are pure cache — removing one costs a re-download the next time
+ * that exact spec runs, and nothing else. So the policy is an age rule, and
+ * every removal is logged with what it was and how long it sat unused, because
+ * an unexplained re-download is the only thing a person would notice.
+ *
+ * "Unused" reads access time as well as write time. Re-running an existing
+ * spec reuses the tree WITHOUT rewriting it, so mtime alone would condemn the
+ * adapter we launch every day. On a `noatime` mount atime never moves and this
+ * degrades to install age, which costs a periodic re-download rather than
+ * breaking anything.
+ */
+export const DEFAULT_NPX_TREE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * Entry cap for sizing one condemned tree. An install tree is inherently
+ * bounded, so this only reaps a pathological one; the size is for the log, and
+ * a truncated figure never blocks the removal.
+ */
+const NPX_TREE_SIZE_ENTRY_BUDGET = 200_000;
+
+/**
+ * Files stat'd to date a tree. Stat does not itself touch atime, so the
+ * decision is made without disturbing the evidence — only the sizing walk that
+ * follows a decision to delete reads directories.
+ */
+const NPX_TREE_USE_MARKERS = ["package.json", path.join("node_modules", ".package-lock.json")];
+
+export interface PrunedNpxTree {
+  dir: string;
+  /** `name@range` entries from the tree's own package.json, when readable. */
+  spec: string | null;
+  bytes: number;
+  /** The size walk hit its entry cap; the tree was still removed. */
+  truncated: boolean;
+  lastUsedAtMs: number;
+  unusedDays: number;
+}
+
+export interface NpxPruneResult {
+  /** Null when no npx cache directory exists on this host. */
+  npxDir: string | null;
+  scanned: number;
+  removed: PrunedNpxTree[];
+  bytesReclaimed: number;
+  errors: string[];
+}
+
+/**
+ * Resolve the npx install-tree directory the way the container actually sets
+ * it: `NPM_CONFIG_CACHE` is the contract (Dockerfile ENV, the bare-metal
+ * systemd drop-in, and the principal env allowlist all carry it), and the
+ * state dir is the documented fallback layout. Never guesses a home directory.
+ * Returns null when the directory does not exist, which is the normal case on
+ * a host that has never run npx.
+ */
+export function resolveNpxInstallTreeDir(): string | null {
+  const configured = process.env.NPM_CONFIG_CACHE?.trim();
+  let cacheDir: string;
+  if (configured) {
+    cacheDir = configured;
+  } else {
+    try {
+      cacheDir = path.join(resolveStateDir(), "tools", "npm-cache");
+    } catch {
+      return null;
+    }
+  }
+  const npxDir = path.join(cacheDir, "_npx");
+  try {
+    return fs.statSync(npxDir).isDirectory() ? npxDir : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Newest of atime/mtime across the tree root and its manifest files. */
+function npxTreeLastUsedAtMs(dir: string): number | null {
+  let newest: number | null = null;
+  for (const marker of ["", ...NPX_TREE_USE_MARKERS]) {
+    try {
+      const stat = fs.statSync(marker ? path.join(dir, marker) : dir);
+      const candidate = Math.max(stat.atimeMs, stat.mtimeMs);
+      if (newest === null || candidate > newest) {
+        newest = candidate;
+      }
+    } catch {
+      // A missing marker is normal; an unreadable root is caught by the caller
+      // seeing a null result.
+    }
+  }
+  return newest;
+}
+
+/** `name@range` pairs from the tree's manifest, for a log line a person can read. */
+function npxTreeSpec(dir: string): string | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as {
+      dependencies?: Record<string, unknown>;
+    };
+    const deps = parsed.dependencies;
+    if (!deps || typeof deps !== "object") {
+      return null;
+    }
+    const specs = Object.entries(deps)
+      .filter(([, range]) => typeof range === "string")
+      .map(([name, range]) => `${name}@${String(range)}`);
+    return specs.length > 0 ? specs.join(", ") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Bounded recursive size of one tree; stops counting at the entry budget. */
+function measureTreeBytes(dir: string): { bytes: number; truncated: boolean } {
+  let bytes = 0;
+  let entries = 0;
+  let truncated = false;
+  const pending: string[] = [dir];
+  while (pending.length > 0) {
+    const current = pending.pop() as string;
+    let children: fs.Dirent[];
+    try {
+      children = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const child of children) {
+      if (entries >= NPX_TREE_SIZE_ENTRY_BUDGET) {
+        truncated = true;
+        return { bytes, truncated };
+      }
+      entries += 1;
+      const childPath = path.join(current, child.name);
+      if (child.isDirectory()) {
+        pending.push(childPath);
+        continue;
+      }
+      if (!child.isFile()) {
+        continue;
+      }
+      try {
+        bytes += fs.statSync(childPath).size;
+      } catch {
+        // Raced with something else removing it; it is not our space either way.
+      }
+    }
+  }
+  return { bytes, truncated };
+}
+
+/**
+ * Remove npx install trees unused for longer than `maxAgeMs`.
+ *
+ * Never throws: a tree another principal owns and we cannot delete is an
+ * error line, not a failed pass, and the next tree is still considered.
+ */
+export async function pruneNpxInstallTrees(opts: {
+  nowMs: number;
+  maxAgeMs?: number;
+  /** Test seam; production resolves the directory itself. */
+  npxDir?: string | null;
+}): Promise<NpxPruneResult> {
+  const maxAgeMs = opts.maxAgeMs ?? DEFAULT_NPX_TREE_MAX_AGE_MS;
+  const npxDir = opts.npxDir === undefined ? resolveNpxInstallTreeDir() : opts.npxDir;
+  const result: NpxPruneResult = {
+    npxDir,
+    scanned: 0,
+    removed: [],
+    bytesReclaimed: 0,
+    errors: [],
+  };
+  if (!npxDir) {
+    return result;
+  }
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(npxDir, { withFileTypes: true });
+  } catch (err) {
+    result.errors.push(`read ${npxDir}: ${String(err)}`);
+    return result;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    result.scanned += 1;
+    const dir = path.join(npxDir, entry.name);
+    const lastUsedAtMs = npxTreeLastUsedAtMs(dir);
+    if (lastUsedAtMs === null) {
+      result.errors.push(`stat ${dir}: unreadable`);
+      continue;
+    }
+    const ageMs = opts.nowMs - lastUsedAtMs;
+    if (ageMs <= maxAgeMs) {
+      continue;
+    }
+    const spec = npxTreeSpec(dir);
+    const { bytes, truncated } = measureTreeBytes(dir);
+    try {
+      await fs.promises.rm(dir, { recursive: true, force: true });
+    } catch (err) {
+      result.errors.push(`remove ${dir}: ${String(err)}`);
+      continue;
+    }
+    result.removed.push({
+      dir,
+      spec,
+      bytes,
+      truncated,
+      lastUsedAtMs,
+      unusedDays: Math.floor(ageMs / (24 * 60 * 60 * 1000)),
+    });
+    result.bytesReclaimed += bytes;
+  }
+  for (const tree of result.removed) {
+    log.info(
+      `pruned npx install tree ${tree.spec ?? path.basename(tree.dir)}: ` +
+        `${Math.round(tree.bytes / (1024 * 1024))} MB${tree.truncated ? "+" : ""}, ` +
+        `unused ${tree.unusedDays} days`,
+    );
+  }
+  if (result.errors.length > 0) {
+    log.warn(`npx install-tree prune had failures: ${result.errors.join("; ")}`);
+  }
+  return result;
+}
+
 // ── Self-help maintenance pass ───────────────────────────────────────────────
 
 export interface DiskSelfHelpResult {
@@ -1085,15 +1316,20 @@ export interface DiskSelfHelpResult {
   cronLogsPruned: number;
   /** Whether the sessions.db WAL checkpoint ran. */
   sessionsWalCheckpointed: boolean;
+  /** npx install trees removed by the age rule. */
+  npxTreesPruned: number;
+  /** Bytes those trees held. */
+  npxBytesReclaimed: number;
   errors: string[];
 }
 
 /**
  * Reclaim space with machinery that already exists BEFORE anyone is alerted:
  * history rollup/retention (incl. its WAL truncate), a cron run-log sweep,
- * and a sessions.db WAL checkpoint. All levers are bounded and delete nothing
- * a retention policy has not already condemned — anything more aggressive is
- * the resource-guard agent's cooperative job, not the monitor's.
+ * a sessions.db WAL checkpoint, and the npx install-tree age rule. All levers
+ * are bounded and delete nothing a retention policy has not already condemned
+ * — anything more aggressive is the resource-guard agent's cooperative job,
+ * not the monitor's.
  *
  * Never throws; every lever is individually guarded.
  */
@@ -1102,11 +1338,15 @@ export async function runDiskSelfHelp(opts: {
   retention?: Partial<ResourceRetention>;
   /** Test seam; the default store path is skipped under vitest (hermeticity). */
   cronStorePath?: string;
+  /** Test seam; production resolves the npx cache directory itself. */
+  npxDir?: string | null;
 }): Promise<DiskSelfHelpResult> {
   const errors: string[] = [];
   let historyPruned = 0;
   let cronLogsPruned = 0;
   let sessionsWalCheckpointed = false;
+  let npxTreesPruned = 0;
+  let npxBytesReclaimed = 0;
   try {
     const result = maintainResourceStore({ nowMs: opts.nowMs, retention: opts.retention });
     historyPruned = result.pruned;
@@ -1133,6 +1373,21 @@ export async function runDiskSelfHelp(opts: {
   } catch (err) {
     errors.push(`sessions-wal: ${String(err)}`);
   }
+  try {
+    // Same hermeticity contract as the cron sweep: an explicit directory is
+    // the deliberate test seam, the implicit real one is skipped under vitest.
+    if (opts.npxDir !== undefined || !process.env.VITEST) {
+      const pruned = await pruneNpxInstallTrees({
+        nowMs: opts.nowMs,
+        ...(opts.npxDir !== undefined ? { npxDir: opts.npxDir } : {}),
+      });
+      npxTreesPruned = pruned.removed.length;
+      npxBytesReclaimed = pruned.bytesReclaimed;
+      errors.push(...pruned.errors.map((error) => `npx: ${error}`));
+    }
+  } catch (err) {
+    errors.push(`npx: ${String(err)}`);
+  }
   if (errors.length > 0) {
     log.warn(`disk self-help pass had failures: ${errors.join("; ")}`);
   }
@@ -1141,6 +1396,8 @@ export async function runDiskSelfHelp(opts: {
     historyPruned,
     cronLogsPruned,
     sessionsWalCheckpointed,
+    npxTreesPruned,
+    npxBytesReclaimed,
     errors,
   };
 }
