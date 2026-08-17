@@ -194,12 +194,41 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     expect(sessionKeys).toEqual([`agent:coordinator:subagent:job-${JOB_ID}-${RUN_ID}`]);
   });
 
-  it("parks the job for the operator instead of dispatching anything", async () => {
-    // The replacement for the fabricated run id has to leave the job VISIBLE.
-    // Returning false quietly would swap a silently dead job for a silently
-    // idle one, and leaving needsResume armed would re-enter this path every
-    // tick without ever changing the outcome.
-    const job = await seedCancelledBoard();
+  it("resumes into a finished run that never had a coordinator session (#150)", async () => {
+    // The case a stricter guard broke. An approved plan whose planning run is
+    // already `done`, with no coordinator session recorded and no pending task,
+    // has no active run and nothing pending -- and resuming is still exactly
+    // what has to happen next so the build can start.
+    //
+    // The run id must come from that real run. Inventing one (the old
+    // `resume-<uuid>`) is what produced a coordinator with nothing to work in,
+    // and refusing outright silently drops the operator's approval.
+    await saveJob(makeJob());
+    await saveRuns(JOB_ID, [{ ...makeRun("done"), coordinatorSessionKey: undefined } as Run]);
+    await saveTasks(JOB_ID, [makeTask("t-done", "done")]);
+    const job = (await getJob(JOB_ID)) as Job;
+    const { run, sessionKeys } = recordingSubagentRun();
+
+    const resumed = await resumeJob(job, run, log);
+
+    expect(resumed).toBe(true);
+    expect(sessionKeys).toEqual([`agent:coordinator:subagent:job-${JOB_ID}-${RUN_ID}`]);
+  });
+
+  it("parks the job for the operator when there is no run at all", async () => {
+    // Parking is for a job with nowhere to go: no run to key a coordinator to.
+    // It deliberately does NOT cover "no active run and no pending task" --
+    // that shape is legitimate and resuming into an existing terminal run is
+    // the correct answer there (#150, an approved plan whose planning run has
+    // already finished). Assuming otherwise broke that guarantee.
+    //
+    // What parking has to avoid is swapping a silently dead job for a silently
+    // idle one, so it raises operator attention and clears needsResume rather
+    // than re-entering every tick to the same non-answer.
+    await saveJob(makeJob());
+    await saveRuns(JOB_ID, []);
+    await saveTasks(JOB_ID, []);
+    const job = (await getJob(JOB_ID)) as Job;
     const { run, sessionKeys } = recordingSubagentRun();
 
     const resumed = await resumeJob(job, run, log);
@@ -307,17 +336,21 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     });
   });
 
-  it("does not report a resume it could not actually perform", async () => {
+  it("only reports a resume it actually drove into a real run", async () => {
     const job = await seedCancelledBoard();
-    const { run } = recordingSubagentRun();
+    const { run, sessionKeys } = recordingSubagentRun();
 
     const resumed = await resumeJob(job, run, log);
 
-    // Either it genuinely resumed real work, or it says it did not. Reporting
-    // success while leaving the board cancelled is what let the job sit dead.
+    // The invariant that survived #150: a reported resume must have driven a
+    // session belonging to a run that exists. It is NOT "an active run must
+    // exist" -- resuming into a terminal run is legitimate.
     if (resumed) {
-      const runs = await listRuns(JOB_ID);
-      expect(runs.some((r) => r.status === "active")).toBe(true);
+      const realRunIds = new Set((await listRuns(JOB_ID)).map((r) => r.id));
+      expect(sessionKeys).not.toHaveLength(0);
+      for (const key of sessionKeys) {
+        expect(realRunIds.has(runIdFromSessionKey(key) ?? "")).toBe(true);
+      }
     }
   });
 });

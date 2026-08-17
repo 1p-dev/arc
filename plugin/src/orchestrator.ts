@@ -629,7 +629,20 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   // were patching around.
   const allRuns = await listRuns(job.id);
   const activeRuns = allRuns.filter((r) => r.status === "active" && r.coordinatorSessionKey);
-  const existingSessionKey = activeRuns[0]?.coordinatorSessionKey ?? undefined;
+  // Prefer the active run. Failing that, take the newest run that has a
+  // coordinator session at all, so the coordinator resumes WITH its context
+  // rather than in a fresh session.
+  //
+  // "No active run and no pending task" is not the same as "nothing to resume
+  // into", which is what an earlier version of this guard assumed and what
+  // broke #150: an approved plan whose planning run has already finished has
+  // neither, and resuming is exactly what has to happen next so the build can
+  // start. A terminal run is still a real run with real history.
+  const newestRunWithCoordinator = [...allRuns]
+    .filter((r) => r.coordinatorSessionKey)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+  const existingSessionKey =
+    activeRuns[0]?.coordinatorSessionKey ?? newestRunWithCoordinator?.coordinatorSessionKey;
 
   // A resume has to land in a run that EXISTS. This used to fall back to
   // `resume-${randomUUID()}` when there was no active run and no pending task
@@ -641,10 +654,21 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   //
   // There is no honest synthetic answer here. Having nothing runnable to resume
   // into is a condition to put in front of the operator, not to paper over.
+  // No coordinator session exists yet, so one has to be spawned. The run it is
+  // keyed to must be a REAL run: the old `resume-${randomUUID()}` fallback
+  // invented one, which produced a coordinator with no run to work in and no
+  // task to claim (#386). A pending task names the run it belongs to; failing
+  // that the newest run is the honest answer, and #150 depends on it -- an
+  // approved plan whose planning run is `done` and carries no coordinator
+  // session still has to start its build somewhere real.
   const knownRunIds = new Set(allRuns.map((run) => run.id));
-  const resumeRunId = pendingTasks.find(
-    (task) => task.runId && knownRunIds.has(task.runId),
-  )?.runId;
+  const resumeRunId = existingSessionKey
+    ? undefined
+    : (pendingTasks.find((task) => task.runId && knownRunIds.has(task.runId))?.runId ??
+      [...allRuns].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      )[0]?.id);
+  // Only a job with no runs at all has nowhere to go.
   if (!existingSessionKey && !resumeRunId) {
     return await parkResumeWithNoRunnableRun(job, subagentRun, log, allRuns.length);
   }
