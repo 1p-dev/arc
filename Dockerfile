@@ -504,6 +504,13 @@ RUN mkdir -p /app/easy-models/node_modules \
 # ships TS source so it never hit this) -- this is what broke the email channel on
 # Docker deployments, so the rewrite must happen before this copy.
 COPY --from=email-build --chown=node:node /email /app/email
+# Symlink openclaw into the email plugin so its externalised
+# "openclaw/plugin-sdk/*" imports resolve natively (require(esm)), letting the
+# loader skip jiti's babel transform of the 407KB ESM bundle on every fresh
+# pod. Mirrors the team-orchestration/easy-models symlinks and the bare-metal
+# email install, which already carries this link. If resolution ever fails,
+# jiti falls back to the transform, so the worst case is the status quo.
+RUN ln -sfn /app/team-orchestration/node_modules/openclaw /app/email/node_modules/openclaw
 
 # Stamp build info (version + commit from build args; no .git in context)
 ARG BUILD_COMMIT
