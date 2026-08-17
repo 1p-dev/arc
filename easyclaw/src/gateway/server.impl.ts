@@ -1380,6 +1380,18 @@ async function startOwnedGatewayServer(
   const resourcePressureUnsub = minimalTestGateway ? null : installResourcePressureNotices();
   const resourceDiskUnsub = minimalTestGateway ? null : installResourceDiskNotices();
   if (!minimalTestGateway) {
+    // Eager skill-catalog init: validates every source signature against the
+    // persisted snapshot at BOOT, so a deploy-changed tree bumps the session
+    // snapshot version before any turn runs (first-turn freshness, the
+    // guarantee the retired boot-time snapshot sweep used to provide) and the
+    // catalog's cold build cost never lands inside a user turn.
+    void import("../agents/skills/catalog/wiring.js")
+      .then((mod) => mod.ensureSkillCatalog())
+      .catch((error) => {
+        console.warn(`[skill-catalog] eager init failed (lazy init remains): ${String(error)}`);
+      });
+  }
+  if (!minimalTestGateway) {
     writeSafeModeCommandNotices();
   }
 
