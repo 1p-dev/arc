@@ -30,6 +30,7 @@ import { useAgentList } from "@/monitors/hooks";
 import { EDGE_TAB_BASE, EDGE_TAB_OFFSET } from "./edge-tab";
 import { appendSiteMarker, buildSiteMarker } from "./site-marker";
 import { takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
+import { MOBILE_ASSIST_TABS_HEIGHT_PX, useMobileAssistTabsVisible } from "./SiteAssistMobileTabs";
 
 /** Append the site-context marker to the outgoing text at send time (the
  *  operator's bubble shows displayText, without it). Module scope keeps the
@@ -166,6 +167,7 @@ export default function SiteAssistPanel() {
   } = useSiteAssist();
   const agents = useAgentList();
   const isMobile = useIsMobile();
+  const mobileTabsVisible = useMobileAssistTabsVisible();
   const navigate = useNavigate();
   // Read with the other hooks, above every early return: the panel returns null
   // when closed, and a hook below that changes hook order between renders.
@@ -207,11 +209,15 @@ export default function SiteAssistPanel() {
   // send -- programmatic prompt sends bypass onChatStarted, which previously
   // left the key unpersisted so every visit started a fresh session). The
   // greeter deliberately mints nothing.
+  // The !isMobile guard here was a leftover from when the panel refused to
+  // render on a phone: with it, tapping Chat on mobile opened a panel whose
+  // chat body waits on a session key that nothing was ever going to mint, so
+  // it drew nothing at all.
   useEffect(() => {
-    if (isOpen && panelMode === "chat" && !isMobile && mainAgentId && !sessionKey) {
+    if (isOpen && panelMode === "chat" && mainAgentId && !sessionKey) {
       ensureSessionKey(mainAgentId);
     }
-  }, [isOpen, panelMode, isMobile, mainAgentId, sessionKey, ensureSessionKey]);
+  }, [isOpen, panelMode, mainAgentId, sessionKey, ensureSessionKey]);
 
   if (!isOpen) return null;
 
@@ -241,8 +247,13 @@ export default function SiteAssistPanel() {
   //          no reflow).
   // Admin has no header, so reserving its height leaves a gap at the top.
   const topbarOffset = isAdminPath(pathname) ? "0px" : "var(--topbar-height)";
-  const top =
-    presentation === "push"
+  // On a phone the chat takes the content area, so it starts below the tab
+  // strip that switches back to the page -- otherwise it would cover the only
+  // way out of itself.
+  const mobileTabsOffset = mobileTabsVisible ? ` + ${MOBILE_ASSIST_TABS_HEIGHT_PX}px` : "";
+  const top = isMobile
+    ? `calc(var(--debug-panel-h, 0px) + ${topbarOffset}${mobileTabsOffset})`
+    : presentation === "push"
       ? "var(--debug-panel-h, 0px)"
       : `calc(var(--debug-panel-h, 0px) + ${topbarOffset})`;
 

@@ -14,6 +14,7 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
+import { MOBILE_ASSIST_TABS_HEIGHT_PX, useMobileAssistTabsVisible } from "@/site-assist/SiteAssistMobileTabs";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -2032,6 +2033,7 @@ export default function Layout() {
 
   // Shared header search context -- pages read this for live filtering
   const headerSearch = useHeaderSearch();
+  const mobileAssistTabsVisible = useMobileAssistTabsVisible();
 
   // When on /search, sync the header input with ?q= in the URL
   const [searchParams, setSearchParams] = useSearchParams();
@@ -2418,6 +2420,9 @@ export default function Layout() {
             // Site-assist squeeze: only the content area narrows; the
             // topbar and sidebar keep their full width.
             marginRight: assistMainOffsetPx ? `${assistMainOffsetPx}px` : undefined,
+            // The mobile assist tab strip is fixed under the topbar, so the
+            // page starts below it rather than under it.
+            paddingTop: mobileAssistTabsVisible ? `${MOBILE_ASSIST_TABS_HEIGHT_PX}px` : undefined,
             ...(isMobile
               ? { transition: "padding-bottom 300ms cubic-bezier(0.34, 1.56, 0.64, 1)" }
               : null),
