@@ -58,6 +58,8 @@ const foldMock = {
   reindexProject: vi.fn(),
   listProjects: vi.fn(),
   deleteProject: vi.fn(),
+  listMemories: vi.fn(),
+  deleteMemory: vi.fn(),
   health: vi.fn(),
 };
 
@@ -476,5 +478,112 @@ describe("runFoldEmptyIndexProbe", () => {
     expect(foldMock.reindexProject).toHaveBeenCalledWith("pr-1");
     expect(foldMock.reindexProject).toHaveBeenCalledWith("wp-1");
     expect(result.errors).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// runFoldNoChunksHeal — the one-time pre-0.5.50 skip-marker backlog heal
+// ---------------------------------------------------------------------------
+
+describe("runFoldNoChunksHeal", () => {
+  it("deletes only no_chunks markers, queues one incremental reindex, and is once-per-instance", async () => {
+    await wipeRegistry();
+    const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { runFoldNoChunksHeal, readHealDb, healDbPath } = await import("../../plugin/src/fold-heal.js");
+
+    const mainWs = path.join(stateDir, "main-nochunks-a");
+    // Pre-existing binding-sweep marker must survive the merge.
+    fs.mkdirSync(path.dirname(healDbPath(mainWs)), { recursive: true });
+    fs.writeFileSync(
+      healDbPath(mainWs),
+      JSON.stringify({ foldMemoryHealVersion: 2, updatedAt: "2026-08-01T00:00:00Z" }) + "\n",
+    );
+
+    const ws = path.join(stateDir, "ws-nochunks-a");
+    const root = path.join(ws, "memories", "kb-heal");
+    seedContractFiles(root);
+    registerMemorySystem({
+      slug: "kb-heal", workspace_path: ws, system_root: root,
+      fold_project: "kb-heal", fold_project_id: "ph-1",
+    });
+    await seedWorkspace("ws-heal-row", path.join(stateDir, "agent-nochunks"), "pw-1");
+
+    foldMock.getProjectStats.mockImplementation(async (ref: string) =>
+      ref === "ph-1"
+        ? { total_memories: 5, skipped_by_reason: { no_chunks: 2, tiny_file: 1 } }
+        : { total_memories: 3, skipped_by_reason: { tiny_file: 4 } },
+    );
+    foldMock.listMemories.mockResolvedValue({
+      total: 4,
+      memories: [
+        { id: "m-marker-1", content: "(no indexable content)", metadata: { no_chunks: true } },
+        { id: "m-real", content: "a real memory", metadata: {} },
+        { id: "m-tiny", content: "(no indexable content)", metadata: { tiny_file: true } },
+        { id: "m-marker-2", content: "(no indexable content)", metadata: { no_chunks: true } },
+      ],
+    });
+    foldMock.deleteMemory.mockResolvedValue(undefined);
+    foldMock.reindexProject.mockResolvedValue({ job_id: "j1", status: "queued", message: "" });
+
+    const result = await runFoldNoChunksHeal({ mainWorkspace: mainWs, paceMs: 0 });
+    expect(result.ran).toBe(true);
+    // Both projects checked; only the one with no_chunks healed. tiny_file
+    // markers are correct skips and MUST survive.
+    expect(result.checked).toBe(2);
+    expect(result.healed).toEqual([{ ref: "memory-system:kb-heal", markersDeleted: 2 }]);
+    expect(result.errors).toEqual([]);
+    expect(foldMock.deleteMemory.mock.calls.map((c) => c[1]).sort()).toEqual(["m-marker-1", "m-marker-2"]);
+    expect(foldMock.reindexProject).toHaveBeenCalledTimes(1);
+    // Incremental, never force: the whole point is that unchanged files
+    // hash-skip and only the healed files re-embed.
+    expect(foldMock.reindexProject).toHaveBeenCalledWith("ph-1");
+
+    const db = readHealDb(mainWs);
+    expect(db?.foldMemoryHealVersion).toBe(2);
+    expect(db?.foldNoChunksHealVersion).toBe(1);
+
+    // Second run is a no-op: once per instance, whatever the fold state.
+    foldMock.getProjectStats.mockClear();
+    const again = await runFoldNoChunksHeal({ mainWorkspace: mainWs, paceMs: 0 });
+    expect(again.ran).toBe(false);
+    expect(again.reason).toBe("already_done");
+    expect(foldMock.getProjectStats).not.toHaveBeenCalled();
+  });
+
+  it("records a per-project failure without stopping the pass, and still writes the marker", async () => {
+    await wipeRegistry();
+    const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { runFoldNoChunksHeal, readHealDb } = await import("../../plugin/src/fold-heal.js");
+
+    const mainWs = path.join(stateDir, "main-nochunks-b");
+    const ws = path.join(stateDir, "ws-nochunks-b");
+    for (const slug of ["kb-bad", "kb-good"]) {
+      const root = path.join(ws, "memories", slug);
+      seedContractFiles(root);
+      registerMemorySystem({
+        slug, workspace_path: ws, system_root: root,
+        fold_project: slug, fold_project_id: `p-${slug}`,
+      });
+    }
+
+    foldMock.getProjectStats.mockImplementation(async (ref: string) => {
+      if (ref === "p-kb-bad") throw new Error("fold hiccup");
+      return { total_memories: 2, skipped_by_reason: { no_chunks: 1 } };
+    });
+    foldMock.listMemories.mockResolvedValue({
+      total: 1,
+      memories: [{ id: "m-1", content: "(no indexable content)", metadata: { no_chunks: true } }],
+    });
+    foldMock.deleteMemory.mockResolvedValue(undefined);
+    foldMock.reindexProject.mockResolvedValue({ job_id: "j2", status: "queued", message: "" });
+
+    const result = await runFoldNoChunksHeal({ mainWorkspace: mainWs, paceMs: 0 });
+    expect(result.ran).toBe(true);
+    expect(result.errors).toEqual([{ ref: "memory-system:kb-bad", error: "fold hiccup" }]);
+    expect(result.healed).toEqual([{ ref: "memory-system:kb-good", markersDeleted: 1 }]);
+    // Per-project errors are recorded, not fatal: the marker still lands so a
+    // broken project cannot make every future boot re-run the pass.
+    expect(readHealDb(mainWs)?.foldNoChunksHealVersion).toBe(1);
+    expect(readHealDb(mainWs)?.noChunksResult).toMatchObject({ checked: 2 });
   });
 });

@@ -40,8 +40,11 @@ const HEAL_DB_FILENAME = "heal-db.json";
 
 export interface HealDb {
   foldMemoryHealVersion: number;
+  /** One-time no-chunks marker heal (fold >= 0.5.50 backlog); absent = not run. */
+  foldNoChunksHealVersion?: number;
   updatedAt: string;
   lastResult?: Record<string, unknown>;
+  noChunksResult?: Record<string, unknown>;
 }
 
 export function healDbPath(mainWorkspace: string): string {
@@ -225,6 +228,131 @@ export async function runFoldBindingHealSweep(opts: {
   });
   logger?.info?.(
     `[fold-heal] binding heal sweep v${FOLD_HEAL_VERSION} done: healed=${result.healed.length} failed=${result.failed.length} orphansDeleted=${result.orphansDeleted.length} orphansReported=${result.orphansReported.length}`,
+  );
+  return result;
+}
+
+/** Bump to ship another one-time no-chunks heal pass on the next roll. */
+export const FOLD_NO_CHUNKS_HEAL_VERSION = 1;
+
+export interface NoChunksHealResult {
+  ran: boolean;
+  reason?: string;
+  checked: number;
+  healed: Array<{ ref: string; markersDeleted: number }>;
+  errors: Array<{ ref: string; error: string }>;
+}
+
+/**
+ * One-time (per instance, per version) heal for the pre-fold-0.5.50 skip
+ * markers. Fold used to write a "(no indexable content)" memory for any file
+ * that chunked to nothing — one-line memory notes included — and its change
+ * detection considers those files done forever, so the content they hide never
+ * indexes on its own (fold #37; fixed for NEW files in 0.5.50). Deleting the
+ * marker rows and queueing ONE incremental reindex re-admits those files
+ * through fold's raw-content path; every already-indexed file hash-skips, so
+ * the cost is embeddings for the healed files only. Never force here.
+ *
+ * Runs in the background well after boot, sequentially, with pauses between
+ * fold calls — tenant fold containers run at ~0.2 CPU (operator call: a slow
+ * unattended pass, never during startup). Scope is what this instance OWNS:
+ * fold-bound memory systems and workspace corpora. Manual/context sources are
+ * consumed, not owned; their backlog belongs to whoever operates that index.
+ *
+ * The marker is written when the pass ran, per-project errors included (they
+ * are recorded, and the heal is idempotent — bump the version to ship another
+ * pass). A pass that could not run at all leaves the marker absent so the
+ * next boot retries.
+ */
+export async function runFoldNoChunksHeal(opts: {
+  mainWorkspace: string;
+  logger?: Log;
+  /** Pause between fold operations. Tests pass 0. */
+  paceMs?: number;
+}): Promise<NoChunksHealResult> {
+  const { mainWorkspace, logger } = opts;
+  const paceMs = opts.paceMs ?? 3_000;
+  const pause = (ms: number) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
+  const skipped = (reason: string): NoChunksHealResult =>
+    ({ ran: false, reason, checked: 0, healed: [], errors: [] });
+
+  const existing = readHealDb(mainWorkspace);
+  if ((existing?.foldNoChunksHealVersion ?? 0) >= FOLD_NO_CHUNKS_HEAL_VERSION) {
+    return skipped("already_done");
+  }
+  if (!isFoldConfigured()) return skipped("fold_not_configured");
+  const client = await getFoldClient();
+  if (!client) return skipped("fold_not_configured");
+
+  const { listMemorySystems } = await import("./memory-systems.js");
+  const refs: Array<{ ref: string; projectRef: string }> = [];
+  for (const row of listMemorySystems()) {
+    const projectRef = row.fold_project_id || row.fold_project;
+    if (projectRef) refs.push({ ref: `memory-system:${row.slug}`, projectRef });
+  }
+  const db = getDb();
+  const wsRows = db
+    .prepare("SELECT id, name, foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
+    .all() as Array<{ id: string; name?: string; foldProjectId: string }>;
+  for (const w of wsRows) refs.push({ ref: `workspace:${w.name ?? w.id}`, projectRef: w.foldProjectId });
+
+  const result: NoChunksHealResult = { ran: true, checked: 0, healed: [], errors: [] };
+  // A 0.2.2 shared binding can put a memory system and its agent's workspace
+  // on the SAME fold project; heal each project once.
+  const seen = new Set<string>();
+  for (const { ref, projectRef } of refs) {
+    if (seen.has(projectRef)) continue;
+    seen.add(projectRef);
+    result.checked++;
+    try {
+      const stats = await client.getProjectStats(projectRef);
+      const stale = stats.skipped_by_reason?.no_chunks ?? 0;
+      if (stale <= 0) continue;
+
+      const markerIds: string[] = [];
+      const pageSize = 200;
+      for (let offset = 0; ; offset += pageSize) {
+        const page = await client.listMemories(projectRef, { limit: pageSize, offset });
+        for (const m of page.memories) {
+          if ((m.metadata as Record<string, unknown> | undefined)?.no_chunks === true) {
+            markerIds.push(m.id);
+          }
+        }
+        if (page.memories.length === 0 || offset + page.memories.length >= page.total) break;
+        await pause(Math.min(paceMs, 500));
+      }
+      if (markerIds.length === 0) {
+        logger?.warn?.(`[fold-heal] no-chunks heal: ${ref} stats report ${stale} stale marker(s) but no marker rows found — skipping`);
+        continue;
+      }
+      for (const id of markerIds) {
+        await client.deleteMemory(projectRef, id);
+        await pause(Math.min(paceMs, 250));
+      }
+      await client.reindexProject(projectRef);
+      result.healed.push({ ref, markersDeleted: markerIds.length });
+      logger?.info?.(`[fold-heal] no-chunks heal: ${ref} markers_deleted=${markerIds.length} reindex_queued`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      result.errors.push({ ref, error: msg });
+      logger?.warn?.(`[fold-heal] no-chunks heal failed for ${ref}: ${msg}`);
+    }
+    await pause(paceMs);
+  }
+
+  const current = readHealDb(mainWorkspace);
+  writeHealDb(mainWorkspace, {
+    ...(current ?? { foldMemoryHealVersion: 0 }),
+    foldNoChunksHealVersion: FOLD_NO_CHUNKS_HEAL_VERSION,
+    updatedAt: new Date().toISOString(),
+    noChunksResult: {
+      checked: result.checked,
+      healed: result.healed,
+      errors: result.errors,
+    },
+  });
+  logger?.info?.(
+    `[fold-heal] no-chunks heal v${FOLD_NO_CHUNKS_HEAL_VERSION} done: checked=${result.checked} healed=${result.healed.length} markers=${result.healed.reduce((n, h) => n + h.markersDeleted, 0)} errors=${result.errors.length}`,
   );
   return result;
 }
