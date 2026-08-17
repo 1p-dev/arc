@@ -212,6 +212,9 @@ describe("models tool switching", () => {
         key: "agent:main:test",
         thinkingLevel: "high",
         rejectUnsupportedThinkingLevel: true,
+        // #331: the patch names who switched, so the divider can say the agent
+        // did it rather than implying the operator chose.
+        initiatedBy: "agent",
       },
     });
     expect(result.status).toBe("ok");
@@ -231,6 +234,7 @@ describe("models tool switching", () => {
       model: "anthropic/claude-opus-4-8",
       thinkingLevel: "max",
       rejectUnsupportedThinkingLevel: true,
+      initiatedBy: "agent",
     });
   });
 
@@ -240,6 +244,7 @@ describe("models tool switching", () => {
     expect(requests[0]?.params).toEqual({
       key: "agent:main:test",
       thinkingLevel: null,
+      initiatedBy: "agent",
     });
   });
 

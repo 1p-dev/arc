@@ -54,6 +54,10 @@ function createTestRun(overrides: Partial<Parameters<typeof createRun>[0]> = {})
     agentId: "main",
     sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
     workspaceId: "ws_test",
+    // Required since cd131e99f (project-owned skills): every run belongs to a
+    // project, and flow_runs.projectId is NOT NULL. Overridable, because the
+    // listRuns cases below filter on canonical project identity.
+    projectId: "proj_test",
     ...overrides,
   });
 }

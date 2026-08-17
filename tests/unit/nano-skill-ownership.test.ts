@@ -30,7 +30,9 @@ describe("nano skill ownership", () => {
     expect(saving).toContain("`READ.md` is already in your prompt");
     expect(saving).toContain("load that exact tool once with `tools_load`");
     expect(saving).toContain("follow the `Saving changes:` line");
-    expect(saving).toContain("future-facing guidance that could belong in the skill body");
+    // The note-versus-memory rule, in its current wording. Assert the rule,
+    // not the sentence it was once phrased in (see the note below).
+    expect(saving).toContain("needed on every load, it is a note");
     // The rule that job-specific detail is not skill content, in its current
     // wording. Assert the rule, not the sentence it was once phrased in.
     expect(saving).toContain("stay in the task or session record");

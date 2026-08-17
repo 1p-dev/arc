@@ -60,7 +60,7 @@ describe("work router surface", () => {
       "utf8",
     );
 
-    expect(router).toContain("an outcome brief");
+    expect(router).toContain("outcome brief");
     expect(router).toContain("execution constraints the operator explicitly requested");
     expect(router).toContain("Leave task breakdown, agent selection, sequencing, tools, synthesis and verification approach to the coordinator");
     expect(router).toContain("unless a specialist workflow contract requires something specific");
