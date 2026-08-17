@@ -919,7 +919,12 @@ async function startOwnedGatewayServer(
   // Construct the durable queue before exposing connection callback listeners.
   // Delivery can enqueue safely before start(); the late-bound subagent facade
   // resolves only when the existing post-context startup phase begins draining.
-  clearGatewaySessionInputRuntime();
+  //
+  // Do NOT clear the process-global session-input/connections bindings here.
+  // A boot attempt that fails before rebinding them (at the port bind when a
+  // previous instance still holds the socket, #393/#394) must leave the
+  // still-serving instance's runtimes attached. Orderly teardown already
+  // clears them in close(), and a successful boot overwrites them below.
   const sessionInputService = minimalTestGateway
     ? null
     : createGatewaySessionInputDeliveryService({
@@ -928,8 +933,6 @@ async function startOwnedGatewayServer(
         logger: logSessionInput,
         beforeRunTurn: registerGatewayRestartRecoveryRun,
       });
-  clearGatewayConnectionsRuntime();
-  clearGatewayConnectionRuntime();
   const connectionService = minimalTestGateway
     ? null
     : initializeGatewayConnectionService({

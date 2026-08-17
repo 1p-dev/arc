@@ -7,8 +7,11 @@ import { stopGmailWatcher } from "../hooks/gmail-watcher.js";
 import type { ResourceGovernor } from "../infra/resource-governor.js";
 import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import type { DiskSafeguardCoordinator } from "./disk-safeguard.js";
+
+const logClose = createSubsystemLogger("gateway");
 
 export function createGatewayCloseHandler(params: {
   bonjourStop: (() => Promise<void>) | null;
@@ -54,19 +57,31 @@ export function createGatewayCloseHandler(params: {
   httpServer: HttpServer;
   httpServers?: HttpServer[];
 }) {
+  // Every step is individually guarded and the listener teardown lives in the
+  // finally: one throwing subsystem stop must never abort the rest of close.
+  // An aborted close that leaves the socket bound wedges every later
+  // in-process restart behind EADDRINUSE while the old handlers keep serving,
+  // with the session-input and engram runtimes already stopped (#393/#394).
+  const warnStep = (step: string, err: unknown) => {
+    logClose.warn(`close: ${step} failed; continuing teardown: ${String(err)}`);
+  };
   return async (opts?: { reason?: string; restartExpectedMs?: number | null }) => {
+    const reasonRaw = typeof opts?.reason === "string" ? opts.reason.trim() : "";
+    const reason = reasonRaw || "gateway stopping";
+    // First thing, before any await can hang: this exit is deliberate.
     try {
-      const reasonRaw = typeof opts?.reason === "string" ? opts.reason.trim() : "";
-      const reason = reasonRaw || "gateway stopping";
-      // First thing, before any await can hang: this exit is deliberate.
-      try {
-        params.noteCleanShutdown();
-      } catch {
-        /* fail open — worst case is one false-positive safe-mode boot */
-      }
-      // Stop callback production before its session-input consumer. Do this
-      // before the first await so no due timer can race with shutdown work.
+      params.noteCleanShutdown();
+    } catch {
+      /* fail open — worst case is one false-positive safe-mode boot */
+    }
+    // Stop callback production before its session-input consumer. Do this
+    // before the first await so no due timer can race with shutdown work.
+    try {
       params.cron.stop();
+    } catch (err) {
+      warnStep("cron stop", err);
+    }
+    try {
       const restartExpectedMs =
         typeof opts?.restartExpectedMs === "number" && Number.isFinite(opts.restartExpectedMs)
           ? Math.max(0, Math.floor(opts.restartExpectedMs))
@@ -89,7 +104,11 @@ export function createGatewayCloseHandler(params: {
         }
       }
       if (params.tailscaleCleanup) {
-        await params.tailscaleCleanup();
+        try {
+          await params.tailscaleCleanup();
+        } catch (err) {
+          warnStep("tailscale cleanup", err);
+        }
       }
       if (params.canvasHost) {
         try {
@@ -105,19 +124,46 @@ export function createGatewayCloseHandler(params: {
           /* ignore */
         }
       }
+      // Guard each channel separately: one channel whose stored config no
+      // longer parses (the #393/#394 tenant's channels.email) must not skip
+      // stopping the channels after it.
       for (const plugin of listChannelPlugins()) {
-        await params.stopChannel(plugin.id);
+        try {
+          await params.stopChannel(plugin.id);
+        } catch (err) {
+          warnStep(`channel ${plugin.id} stop`, err);
+        }
       }
       if (params.pluginServices) {
         await params.pluginServices.stop().catch(() => {});
       }
-      await stopGmailWatcher();
-      params.sentryRunner.stop();
+      try {
+        await stopGmailWatcher();
+      } catch (err) {
+        warnStep("gmail watcher stop", err);
+      }
+      try {
+        params.sentryRunner.stop();
+      } catch (err) {
+        warnStep("sentry stop", err);
+      }
       // Governor before monitor: releasing narrowed lanes must happen while
       // the pressure signal source is still alive.
-      params.resourceGovernor.stop();
-      params.diskSafeguardCoordinator?.stop();
-      params.resourceMonitor.stop();
+      try {
+        params.resourceGovernor.stop();
+      } catch (err) {
+        warnStep("resource governor stop", err);
+      }
+      try {
+        params.diskSafeguardCoordinator?.stop();
+      } catch (err) {
+        warnStep("disk safeguard stop", err);
+      }
+      try {
+        params.resourceMonitor.stop();
+      } catch (err) {
+        warnStep("resource monitor stop", err);
+      }
       try {
         params.updateCheckStop?.();
       } catch {
@@ -127,10 +173,14 @@ export function createGatewayCloseHandler(params: {
         clearInterval(timer);
       }
       params.nodePresenceTimers.clear();
-      params.broadcast("shutdown", {
-        reason,
-        restartExpectedMs,
-      });
+      try {
+        params.broadcast("shutdown", {
+          reason,
+          restartExpectedMs,
+        });
+      } catch (err) {
+        warnStep("shutdown broadcast", err);
+      }
       clearInterval(params.tickInterval);
       clearInterval(params.healthInterval);
       clearInterval(params.dedupeCleanup);
@@ -199,7 +249,11 @@ export function createGatewayCloseHandler(params: {
           /* ignore */
         }
       }
-      params.chatRunState.clear();
+      try {
+        params.chatRunState.clear();
+      } catch (err) {
+        warnStep("chat run state clear", err);
+      }
       for (const c of params.clients) {
         try {
           c.socket.close(1012, "service restart");
@@ -213,7 +267,15 @@ export function createGatewayCloseHandler(params: {
       if (params.browserControl) {
         await params.browserControl.stop().catch(() => {});
       }
-      await new Promise<void>((resolve) => params.wss.close(() => resolve()));
+    } finally {
+      // Listener teardown must run no matter what failed above: the socket
+      // staying bound is what turns one bad subsystem stop into a permanently
+      // wedged process (#393/#394).
+      try {
+        await new Promise<void>((resolve) => params.wss.close(() => resolve()));
+      } catch (err) {
+        warnStep("websocket server close", err);
+      }
       const servers =
         params.httpServers && params.httpServers.length > 0
           ? params.httpServers
@@ -222,14 +284,17 @@ export function createGatewayCloseHandler(params: {
         const httpServer = server as HttpServer & {
           closeIdleConnections?: () => void;
         };
-        if (typeof httpServer.closeIdleConnections === "function") {
-          httpServer.closeIdleConnections();
+        try {
+          if (typeof httpServer.closeIdleConnections === "function") {
+            httpServer.closeIdleConnections();
+          }
+          await new Promise<void>((resolve, reject) =>
+            httpServer.close((err) => (err ? reject(err) : resolve())),
+          );
+        } catch (err) {
+          warnStep("http server close", err);
         }
-        await new Promise<void>((resolve, reject) =>
-          httpServer.close((err) => (err ? reject(err) : resolve())),
-        );
       }
-    } finally {
       try {
         params.releasePluginRouteRegistry?.();
       } catch {
