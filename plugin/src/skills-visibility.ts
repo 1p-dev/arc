@@ -25,6 +25,7 @@ import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "./conversation-modes.js";
 import { getLoadedSkills } from "./session-skill-state.js";
 import {
+  catalogSkillMeta,
   resolveActiveProjectId,
   resolveSkillWithContext,
   type SkillResolutionContext,
@@ -248,13 +249,27 @@ export async function resolveSkillVisibility(
         promptScope: promptScopeForSearchEntry(entry),
       });
     } else {
-      console.log(`[skills-visibility] WARN: skill "${name}" not in search index (${allSkills.length} indexed)`);
-      hinted.push({
-        name,
-        description: "",
-        path: path.join(skillsDir, name, "SKILL.md"),
-        promptScope: "shared",
-      });
+      // Not in the search index (children are excluded by design). The
+      // catalog carries every source, so resolve the metadata there and warn
+      // only on a genuine absence.
+      const meta = await catalogSkillMeta(name);
+      if (meta) {
+        hinted.push({
+          name,
+          description: meta.description,
+          path: meta.path,
+          emoji: meta.emoji,
+          promptScope: "shared",
+        });
+      } else {
+        console.log(`[skills-visibility] WARN: skill "${name}" not in search index (${allSkills.length} indexed)`);
+        hinted.push({
+          name,
+          description: "",
+          path: path.join(skillsDir, name, "SKILL.md"),
+          promptScope: "shared",
+        });
+      }
     }
   }
 

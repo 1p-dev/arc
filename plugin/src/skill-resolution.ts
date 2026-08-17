@@ -156,6 +156,44 @@ async function workspaceSkillFileViaCatalog(
 }
 
 /**
+ * Hinted-metadata lookup for a skill name the search index does not carry
+ * (deliberately, for skill-data children). The catalog holds every source, so
+ * a policy list naming a child resolves its description instead of rendering
+ * blank with a per-turn WARN. Null when the catalog misses too (real absence)
+ * or is unavailable (older gateway).
+ */
+export async function catalogSkillMeta(
+  skillName: string,
+): Promise<{ description: string; emoji?: string; path: string } | null> {
+  if (catalogSeam === false) return null;
+  if (catalogSeam === null) {
+    // Reuse the seam loader below; a workspace probe with an empty dir is not
+    // valid, so load the module directly here with the same soft failure.
+    try {
+      const specifier = "openclaw/plugin-sdk/skill-catalog";
+      catalogSeam = (await import(specifier)) as unknown as CatalogSeam;
+    } catch {
+      catalogSeam = false;
+      return null;
+    }
+  }
+  try {
+    const entry = await (catalogSeam as unknown as {
+      catalogResolve(name: string, ctx: object): Promise<{
+        description: string;
+        emoji?: string;
+        skillFile: string;
+      } | null>;
+    }).catalogResolve(skillName, {});
+    return entry
+      ? { description: entry.description, emoji: entry.emoji, path: entry.skillFile }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Workspace body resolution: catalog lookup first (no traversal; skills/ scope
  * only), legacy recursive scan only when the catalog is unavailable.
  */
