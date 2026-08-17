@@ -9,6 +9,7 @@
  */
 
 import fsSync from "node:fs";
+import os from "node:os";
 import * as nodePath from "node:path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { bootRecord, bootEmitNow } from "./boot/boot-profiler.js";
@@ -16,13 +17,73 @@ import { resolveOpenClawDistDir } from "./openclaw-dist-path.js";
 
 export type GatewayWarmupStatus = "idle" | "starting" | "ready" | "failed";
 
+export type JitiCacheStats = {
+  dirs: string[];
+  preExisting: number;
+  compiledDuringWarmup: string[];
+};
+
 export type GatewayWarmupState = {
   status: GatewayWarmupStatus;
   startedAt?: string;
   finishedAt?: string;
   elapsedMs?: number;
   error?: string;
+  jitiCache?: JitiCacheStats;
 };
+
+type JitiCacheSnapshot = { dirs: string[]; files: Set<string> };
+
+/**
+ * Snapshot every plausible jiti fs-cache directory. Jiti writes to
+ * node_modules/.cache/jiti when that directory exists, else {TMP}/jiti;
+ * deployments differ (k8s symlinks /tmp/jiti into the image layer), so
+ * scan all candidates and dedupe through realpath.
+ */
+export function snapshotJitiCache(distDir?: string): JitiCacheSnapshot {
+  const candidates = new Set<string>([
+    nodePath.join(os.tmpdir(), "jiti"),
+    "/tmp/jiti",
+    nodePath.resolve(process.cwd(), "node_modules", ".cache", "jiti"),
+  ]);
+  if (distDir) {
+    candidates.add(nodePath.resolve(distDir, "..", "node_modules", ".cache", "jiti"));
+  }
+  const dirs: string[] = [];
+  const seen = new Set<string>();
+  const files = new Set<string>();
+  for (const dir of candidates) {
+    let real: string;
+    try {
+      real = fsSync.realpathSync(dir);
+    } catch {
+      continue;
+    }
+    if (seen.has(real)) {
+      continue;
+    }
+    seen.add(real);
+    let names: string[];
+    try {
+      names = fsSync.readdirSync(real);
+    } catch {
+      continue;
+    }
+    dirs.push(real);
+    for (const name of names) {
+      files.add(nodePath.join(real, name));
+    }
+  }
+  return { dirs, files };
+}
+
+export function diffJitiCache(before: JitiCacheSnapshot, after: JitiCacheSnapshot): JitiCacheStats {
+  const compiledDuringWarmup = [...after.files]
+    .filter((f) => !before.files.has(f))
+    .map((f) => nodePath.basename(f))
+    .sort();
+  return { dirs: after.dirs, preExisting: before.files.size, compiledDuringWarmup };
+}
 
 const GATEWAY_READY_MARKER_PATH = "/tmp/gateway-ready";
 const GATEWAY_READY_STATUS_PATH = "/tmp/gateway-ready.json";
@@ -112,9 +173,12 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
     const t0 = Date.now();
     const cpu0 = process.cpuUsage();
     const rss0 = process.memoryUsage().rss;
-    api.logger.info("[warm-up] loading model catalog (expect <2s with build-time cache)...");
     try {
       const distDir = resolveOpenClawDistDir(require.resolve, require.main?.filename);
+      const cacheBefore = snapshotJitiCache(distDir);
+      api.logger.info(
+        `[warm-up] loading model catalog (jiti cache: ${cacheBefore.files.size} files in ${cacheBefore.dirs.join(", ") || "no cache dir yet"})...`,
+      );
       const chunk = fsSync
         .readdirSync(distDir)
         .find((f: string) => f.startsWith("model-catalog.runtime"));
@@ -126,8 +190,12 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
       await loadModelCatalog();
 
       const elapsed = Date.now() - t0;
-      const hitOrMiss = elapsed < 5000 ? "cache hit" : "cache miss (cold compile)";
-      api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${hitOrMiss})`);
+      const jitiCache = diffJitiCache(cacheBefore, snapshotJitiCache(distDir));
+      const compileSummary =
+        jitiCache.compiledDuringWarmup.length === 0
+          ? "no runtime compile, cache warm"
+          : `jiti compiled ${jitiCache.compiledDuringWarmup.length} modules at runtime: ${jitiCache.compiledDuringWarmup.join(", ")}`;
+      api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${compileSummary})`);
       recordWarmupSpan(elapsed, cpu0, rss0, "ok");
       g.__gatewayReady = true;
       persistGatewayWarmupState({
@@ -135,6 +203,7 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
         startedAt,
         finishedAt: new Date().toISOString(),
         elapsedMs: elapsed,
+        jitiCache,
       }, api);
       api.logger.info("[warm-up] readiness marker written to /tmp/gateway-ready");
       // Gateway is now ready -- force the boot-timing report to emit so the

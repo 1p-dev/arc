@@ -25,6 +25,7 @@
 
 # Build outputs rebuilt inside the images
 plugin/dist
+plugin/extensions/easy-models/dist
 ui/dist
 easyclaw/dist
 easyclaw/dist-runtime

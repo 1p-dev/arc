@@ -468,6 +468,11 @@ RUN cd /app/team-orchestration \
     && rm -rf src/ index.ts index.js prompts/ tsconfig.json \
     && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > index.cjs \
     && sed -i 's/"entry": "index.ts"/"entry": "index.cjs"/' openclaw.plugin.json \
+    && mkdir -p /app/easy-models \
+    && cp -r extensions/easy-models/dist /app/easy-models/dist \
+    && cp extensions/easy-models/openclaw.plugin.json /app/easy-models/openclaw.plugin.json \
+    && sed 's/"index.ts"/"index.cjs"/' extensions/easy-models/package.json > /app/easy-models/package.json \
+    && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > /app/easy-models/index.cjs \
     && npm prune --omit=dev \
     && mkdir -p node_modules \
     && ln -sfn /app node_modules/openclaw
@@ -479,14 +484,15 @@ RUN cd /app/team-orchestration \
 # "openclaw/plugin-sdk/*" specifiers resolve natively (parity with the
 # bare-metal deploy scripts); easy-models' symlink below chains through it.
 
-# Copy easy-models sibling plugin (owns curated catalogues for
-# anthropic/openai/openai-codex via api.registerProvider with unique ids
-# that don't collide with bundled provider plugin ids). team-orchestration's
-# boot adds it to plugins.allow/entries automatically (see ensure-easy-models-trust.ts).
-COPY --chown=node:node plugin/extensions/easy-models /app/easy-models
-# Symlink openclaw into easy-models so its `import "openclaw/plugin-sdk/plugin-entry"`
-# resolves at runtime via jiti. Reuses the openclaw package installed by
-# team-orchestration's `npm ci` step above. Mirrors the bare-metal deploy step.
+# easy-models sibling plugin (owns curated catalogues for
+# anthropic/openai/openai-codex; team-orchestration's boot adds it to
+# plugins.allow/entries automatically -- see ensure-easy-models-trust.ts).
+# Staged COMPILED by the team-orchestration build step above (dist/index.cjs
+# plus .cjs shim, no TS source), so the loader native-requires it and nothing
+# compiles through jiti at boot -- as source it recompiled ~9 modules on every
+# fresh pod. The symlink makes the bundle's externalised
+# "openclaw/plugin-sdk/*" requires resolve, chaining through
+# team-orchestration's node_modules/openclaw -> /app.
 RUN mkdir -p /app/easy-models/node_modules \
     && ln -s /app/team-orchestration/node_modules/openclaw /app/easy-models/node_modules/openclaw
 
@@ -645,9 +651,10 @@ RUN printf '%s\n' \
       'export PATH="$EASY_TOOLS/bin:$EASY_TOOLS/npm/bin:$EASY_TOOLS/pip/bin:$EASY_TOOLS/cargo/bin:$PNPM_HOME/bin:$PNPM_HOME:$PATH"' \
       > /etc/profile.d/easy-tools.sh
 
-# Jiti runtime cache dir (writable by the gateway user). With extensions
-# shipping compiled, runtime TS compilation is near-zero (easy-models' tiny
-# entry and any tenant-added TS extensions); no build-time warm-up needed.
+# Jiti runtime cache dir (writable by the gateway user). With extensions,
+# team-orchestration and easy-models all shipping compiled, only tenant-added
+# TS extensions compile at runtime; no build-time warm-up needed. The
+# warm-up logs and /tmp/gateway-ready.json report any runtime compiles.
 RUN mkdir -p /app/node_modules/.cache/jiti \
     && chown -R node:node /app/node_modules/.cache
 
