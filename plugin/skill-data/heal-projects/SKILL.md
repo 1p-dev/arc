@@ -25,6 +25,20 @@ Inspect before changing anything:
 3. For Knowledge faults, page the relevant `context_connections` kind and use
    its bounded preview for the affected agent.
 4. Distinguish a missing project connection from a missing or stale Fold binding. A Memory Space is expected to have a valid binding. A Project default or ordinary standalone Workspace with `not_attached` is healthy. `source_unavailable` means an intentional Workspace attachment cannot resolve its source and needs diagnosis.
+5. When the complaint is that something cannot be edited, moved or deleted, run `context_connections({ action: "unmanaged" })` before anything else. It lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants `use` only. Those are readable and listable and refuse every mutation including their own deletion, which reads as a broken delete rather than as a policy.
+
+## A resource nobody can manage
+
+`workspace_manage_access_required`, or the Memory equivalent, on a resource the operator can plainly see is this fault, not a broken tool. `use` grants read; `manage` is what deletion and editing need, and a resource holding only `use` links has no caller who can supply it.
+
+It arises from history rather than from a live defect. Deleting a project used to re-home its members into Default Project on `use` regardless of the access they held, stranding them there ([#403](https://github.com/agency-agent/agency-agent/issues/403), fixed in 0.3.157). The re-home now carries the access forward, so this stops being created, but existing rows were never rewritten: once the source project is gone there is no record of what the access should have been, so nothing repairs them automatically.
+
+`unmanaged` reports each one with its projects and the exact `bulk_update` call that raises it. Two things it deliberately does not do:
+
+- It never repairs. Raising a resource to `manage` widens who may write to it, so it is the operator's decision and not a cleanup you perform while diagnosing.
+- It excludes anything owned by an agent or a Memory Space. Those follow their owner, carry no link of their own, and are manageable already.
+
+A `use` link is also the correct state for a resource someone deliberately shared read-only. Do not sweep the list. Raise only the resource the operator named, and only after saying what gaining `manage` there lets other members of that project do.
 
 ## Invariants
 

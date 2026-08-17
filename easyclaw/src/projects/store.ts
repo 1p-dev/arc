@@ -870,6 +870,47 @@ export function setGlobalLink(input: SetGlobalLinkInput): GlobalLink {
   return getGlobalLink(entityType, entityId)!;
 }
 
+export type UnmanageableResource = {
+  entityType: GlobalLinkEntityType;
+  entityId: string;
+  projectIds: string[];
+};
+
+/**
+ * Shared resources that no project or global connection can manage: every link
+ * they hold grants `use` only. Such a resource is readable and listable and
+ * refuses every mutation, including its own deletion, which reads as a broken
+ * delete rather than as a policy (#403).
+ *
+ * This answers the link half of the question and nothing else. A Workspace that
+ * belongs to an agent or to a Memory Space is manageable through its owner and
+ * has no link of its own, and that ownership lives in another service's
+ * database, so the caller filters owner-bound entities out. Callers that cannot
+ * do that should treat the result as candidates rather than as findings.
+ */
+export function listUnmanageableResources(): UnmanageableResource[] {
+  const rows = getEasyDb()
+    .prepare(
+      `SELECT link.entity_type, link.entity_id, GROUP_CONCAT(link.project_id) AS project_ids
+         FROM project_links link
+        WHERE link.entity_type IN ('workspace', 'memory')
+          AND NOT EXISTS (
+                SELECT 1 FROM global_links global
+                 WHERE global.entity_type = link.entity_type
+                   AND global.entity_id = link.entity_id
+                   AND global.access = 'manage')
+        GROUP BY link.entity_type, link.entity_id
+       HAVING SUM(CASE WHEN link.access = 'manage' THEN 1 ELSE 0 END) = 0
+        ORDER BY link.entity_type, link.entity_id`,
+    )
+    .all() as Array<{ entity_type: string; entity_id: string; project_ids: string | null }>;
+  return rows.map((row) => ({
+    entityType: assertGlobalLinkEntityType(row.entity_type),
+    entityId: row.entity_id,
+    projectIds: (row.project_ids ?? "").split(",").filter(Boolean),
+  }));
+}
+
 export function deleteGlobalLink(
   entityTypeValue: GlobalLinkEntityType,
   entityIdValue: string,

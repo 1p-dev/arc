@@ -54,6 +54,7 @@ import {
   listPinnedProjectIds,
   listProjects,
   listProjectsForEntity,
+  listUnmanageableResources,
   projectMembershipSet,
   purgeAbsentProjectEntityLinks,
   reconcileProjectEntityIds,
@@ -740,6 +741,45 @@ describe("easy.db Projects store", () => {
     linkEntity("workspace", "ws-plain", plain.id);
     deleteProject(plain.id);
     expect(getProjectLink(DEFAULT_PROJECT_ID, "workspace", "ws-plain")?.access).toBe("use");
+  });
+
+  it("reports only the shared resources that no connection can manage", () => {
+    const alpha = createProject({ name: "Alpha" });
+    const beta = createProject({ name: "Beta" });
+    const manageable = (entityType: "workspace" | "memory", entityId: string, projectId: string) =>
+      setProjectLink({ projectId, entityType, entityId, access: "manage" });
+
+    // Stranded: every link it holds grants use only.
+    linkEntity("workspace", "ws-stranded", [alpha.id, beta.id]);
+    linkEntity("memory", "mem-stranded", alpha.id);
+    // Manageable somewhere, so not stranded even though Alpha only grants use.
+    linkEntity("workspace", "ws-elsewhere", alpha.id);
+    manageable("workspace", "ws-elsewhere", beta.id);
+    // Manageable globally rather than through a project.
+    linkEntity("workspace", "ws-global", alpha.id);
+    setGlobalLink({ entityType: "workspace", entityId: "ws-global", access: "manage" });
+    // A global link that only grants use does not rescue it.
+    linkEntity("memory", "mem-global-use", alpha.id);
+    setGlobalLink({ entityType: "memory", entityId: "mem-global-use", access: "use" });
+    // Other entity types are managed through their own surfaces, never here.
+    linkEntity("job", "job-use", alpha.id);
+
+    expect(listUnmanageableResources()).toEqual([
+      { entityType: "memory", entityId: "mem-global-use", projectIds: [alpha.id] },
+      { entityType: "memory", entityId: "mem-stranded", projectIds: [alpha.id] },
+      {
+        entityType: "workspace",
+        entityId: "ws-stranded",
+        projectIds: expect.arrayContaining([alpha.id, beta.id]),
+      },
+    ]);
+
+    // Raising the access on any one link clears it, which is the documented fix.
+    manageable("workspace", "ws-stranded", beta.id);
+    expect(listUnmanageableResources().map(({ entityId }) => entityId)).toEqual([
+      "mem-global-use",
+      "mem-stranded",
+    ]);
   });
 
   it.each(["job", "scheduled_task"] as const)(

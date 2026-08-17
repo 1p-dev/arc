@@ -30,6 +30,7 @@ export {
   linkEntity,
   listLinksForProject,
   listGlobalLinks,
+  listUnmanageableResources,
   listProjects,
   listProjectsForEntity,
   projectMembershipSet,

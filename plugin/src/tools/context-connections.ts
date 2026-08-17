@@ -49,6 +49,67 @@ function slimPreviewForTool(
   };
 }
 
+/**
+ * Report shared resources that no caller can manage, instance-wide.
+ *
+ * The store answers the link half: every connection the resource holds grants
+ * `use` only. Ownership lives in the orchestration database, so agent-owned and
+ * Memory-Space-owned containers are filtered out here -- they carry no link of
+ * their own and are managed through their owner, so they are not stranded.
+ *
+ * Deliberately read-only. It names the repair rather than performing it,
+ * because raising a resource to `manage` widens who can write to it and that is
+ * an operator decision, not a cleanup.
+ */
+async function listUnmanagedResources(kind?: string) {
+  const [{ listUnmanageableResources, getProject }, { isDirectProjectResourceLinkable }] =
+    await Promise.all([import("../projects.js"), import("../project-workspace-scope.js")]);
+  const wanted = kind === "workspaces" ? "workspace" : kind === "memory_spaces" ? "memory" : null;
+  if (kind && !wanted) {
+    throw new ContextConnectionsError("invalid_kind", "Use kind:workspaces or kind:memory_spaces.");
+  }
+  const candidates = listUnmanageableResources().filter(
+    (row) =>
+      (!wanted || row.entityType === wanted) &&
+      isDirectProjectResourceLinkable(row.entityType, row.entityId),
+  );
+  const names = await resourceNames(candidates.some((row) => row.entityType === "workspace"));
+  return {
+    count: candidates.length,
+    items: candidates.map((row) => ({
+      entityType: row.entityType,
+      entityId: row.entityId,
+      name: names.get(row.entityId) ?? row.entityId,
+      projects: row.projectIds.map((projectId) => getProject(projectId)?.name ?? projectId),
+      fix: `context_connections(action=bulk_update, ${
+        row.entityType === "workspace" ? "workspace_ids" : "memory_ids"
+      }=["${row.entityId}"], membership_action=ensure, link_policy=manage, project="${
+        row.projectIds[0] ?? ""
+      }")`,
+    })),
+    note:
+      "Every connection these hold grants use only, so they refuse edits and deletion. "
+      + "Raise one to manage before removing it. Resources owned by an agent or a Memory Space are excluded: they follow their owner.",
+  };
+}
+
+async function resourceNames(includeWorkspaces: boolean): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  const [{ listMemorySystems }, workspaces] = await Promise.all([
+    import("../memory-systems.js"),
+    includeWorkspaces
+      ? import("./workspace-manager.js").then(({ workspaceList }) => workspaceList())
+      : Promise.resolve([]),
+  ]);
+  for (const workspace of workspaces) names.set(workspace.id, workspace.name);
+  // Memory Spaces are linked by slug, and title is a nullable cache of the
+  // README H1, so callers fall back to the slug.
+  for (const memory of listMemorySystems()) {
+    if (memory.slug) names.set(memory.slug, memory.title ?? memory.slug);
+  }
+  return names;
+}
+
 export function createContextConnectionsTool(
   callerAgentId: string,
   sessionKey?: string,
@@ -59,11 +120,11 @@ export function createContextConnectionsTool(
     name: "context_connections",
     label: "Context Connections",
     description:
-      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and explicitly added standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied.",
+      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and explicitly added standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied. unmanaged lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants use only: they refuse edits and deletion until one is raised to manage. It is read-only and takes an optional kind of workspaces or memory_spaces.",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["inspect", "preview", "bulk_update"] },
+        action: { type: "string", enum: ["inspect", "preview", "bulk_update", "unmanaged"] },
         project: { type: "string", description: "Project id or exact name. Defaults to the current chat project." },
         kind: { type: "string", enum: ["agents", "memory_spaces", "workspaces", "sources"] },
         membership: { type: "string", enum: ["linked", "available", "all"] },
@@ -163,6 +224,9 @@ export function createContextConnectionsTool(
             confirmGlobalWrite: raw.confirm_global_write === true,
             confirmSandboxTargets: raw.confirm_sandbox_targets === true,
           }, context));
+        }
+        if (action === "unmanaged") {
+          return toolResult(await listUnmanagedResources(raw.kind as string | undefined));
         }
         throw new ContextConnectionsError("invalid_action", "Unknown context_connections action.");
       } catch (error) {
