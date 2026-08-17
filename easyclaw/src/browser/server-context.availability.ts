@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   CHROME_MCP_ATTACH_READY_POLL_MS,
   CHROME_MCP_ATTACH_READY_WINDOW_MS,
@@ -36,6 +37,8 @@ import type {
   ProfileRuntimeState,
 } from "./server-context.types.js";
 import { hasVisualBrowserBackend, stopVisualBrowserBackend } from "./visual-browser-registry.js";
+
+const log = createSubsystemLogger("browser").child("availability");
 
 type AvailabilityDeps = {
   opts: ContextOptions;
@@ -270,6 +273,10 @@ export function createProfileAvailability({
           `Visible browser for profile "${profile.name}" is not reachable. Stop and restart the visible browser session instead of launching a separate automation browser.`,
         );
       }
+      log.info(
+        `evt=browser.launch profile="${profile.name}" reason=cdp-http-unreachable ` +
+          `replacedRunning=${Boolean(previousRunning)}`,
+      );
       const launched = await launchOpenClawChrome(current.resolved, profile);
       attachRunning(launched);
       try {
@@ -346,6 +353,9 @@ export function createProfileAvailability({
       );
     }
 
+    log.info(
+      `evt=browser.launch profile="${profile.name}" reason=cdp-ws-unreachable replacedRunning=true`,
+    );
     const relaunched = await launchOpenClawChrome(current.resolved, profile);
     attachRunning(relaunched);
 

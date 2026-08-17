@@ -10,6 +10,7 @@ import { CONFIG_DIR } from "../utils.js";
 import {
   CHROME_BOOTSTRAP_EXIT_TIMEOUT_MS,
   CHROME_BOOTSTRAP_PREFS_TIMEOUT_MS,
+  CHROME_EXIT_LOG_STDERR_GRACE_MS,
   CHROME_LAUNCH_READY_POLL_MS,
   CHROME_LAUNCH_READY_WINDOW_MS,
   CHROME_REACHABILITY_TIMEOUT_MS,
@@ -80,6 +81,113 @@ export type RunningChrome = {
   startedAt: number;
   proc: ChildProcess;
 };
+
+export type ManagedBrowserProcessDiagnostics = {
+  readStderrTail: () => string;
+};
+
+// Browsers we asked to stop. An exit outside this set is the browser dying on
+// its own, which is the case worth the reader's attention.
+const stopRequestedProcesses = new WeakSet<ChildProcess>();
+
+function markManagedBrowserStopRequested(proc: ChildProcess): void {
+  stopRequestedProcesses.add(proc);
+}
+
+export function formatManagedBrowserExitLine(params: {
+  profileName: string;
+  pid: number;
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  uptimeMs: number;
+  expected: boolean;
+  stderrTail: string;
+}): string {
+  const line =
+    `evt=browser.exit profile="${params.profileName}" pid=${params.pid} ` +
+    `expected=${params.expected} code=${params.code ?? "none"} ` +
+    `signal=${params.signal ?? "none"} uptimeMs=${Math.max(0, Math.round(params.uptimeMs))}`;
+  // The stderr tail explains a death nobody asked for; a stop we requested
+  // needs no explanation and its output is noise.
+  if (params.expected || !params.stderrTail) {
+    return line;
+  }
+  return `${line}\nChrome stderr (tail):\n${params.stderrTail.slice(-CHROME_STDERR_HINT_MAX_CHARS)}`;
+}
+
+/**
+ * Records why a managed browser process ended. Without this the gateway log has
+ * launches and no deaths, so a browser that dies seconds after a healthy start
+ * is indistinguishable from one that stopped answering (agency-agent#373).
+ *
+ * Retains a bounded stderr tail for the process lifetime: the stream stays in
+ * flowing mode so the pipe cannot fill, and only the last chunk of output is
+ * held.
+ */
+export function attachManagedBrowserProcessDiagnostics(params: {
+  proc: ChildProcess;
+  profileName: string;
+  userDataDir: string;
+  startedAt: number;
+}): ManagedBrowserProcessDiagnostics {
+  const { proc, profileName, userDataDir, startedAt } = params;
+  let stderrTail = "";
+  proc.stderr?.on("data", (chunk: Buffer) => {
+    stderrTail += chunk.toString("utf8");
+    if (stderrTail.length > CHROME_STDERR_HINT_MAX_CHARS) {
+      stderrTail = stderrTail.slice(-CHROME_STDERR_HINT_MAX_CHARS);
+    }
+  });
+
+  const pid = typeof proc.pid === "number" ? proc.pid : -1;
+  let logged = false;
+  const logExit = (code: number | null, signal: NodeJS.Signals | null) => {
+    if (logged) {
+      return;
+    }
+    logged = true;
+    const expected = stopRequestedProcesses.has(proc);
+    const line = formatManagedBrowserExitLine({
+      profileName,
+      pid,
+      code,
+      signal,
+      uptimeMs: Date.now() - startedAt,
+      expected,
+      stderrTail: stderrTail.trim(),
+    });
+    if (expected) {
+      log.info(line);
+    } else {
+      log.warn(line);
+    }
+  };
+
+  proc.once("exit", (code, signal) => {
+    if (pid > 0) {
+      try {
+        removeOwnedChromiumProcessSingleton(userDataDir, { pid });
+      } catch (error) {
+        log.warn(
+          `failed to clean Chromium ProcessSingleton files for profile "${profileName}": ${String(error)}`,
+        );
+      }
+    }
+    // Chromium writes its dying words just before exit, and that output can
+    // still be in flight. Wait briefly for the stream to close so the tail
+    // carries them, but never let a child holding the pipe delay the line.
+    const graceTimer = setTimeout(() => logExit(code, signal), CHROME_EXIT_LOG_STDERR_GRACE_MS);
+    graceTimer.unref?.();
+    proc.once("close", () => {
+      clearTimeout(graceTimer);
+      logExit(code, signal);
+    });
+  });
+
+  return {
+    readStderrTail: () => stderrTail.trim(),
+  };
+}
 
 function resolveBrowserExecutable(resolved: ResolvedBrowserConfig): BrowserExecutable | null {
   return resolveBrowserExecutableForPlatform(resolved, process.platform);
@@ -358,19 +466,13 @@ export async function launchOpenClawChrome(
         ...opts?.env,
       },
     }) as unknown as ChildProcessWithoutNullStreams;
-    const pid = proc.pid;
-    if (typeof pid === "number" && pid > 0) {
-      proc.once("exit", () => {
-        try {
-          removeOwnedChromiumProcessSingleton(userDataDir, { pid });
-        } catch (error) {
-          log.warn(
-            `failed to clean Chromium ProcessSingleton files for profile "${profile.name}": ${String(error)}`,
-          );
-        }
-      });
-    }
-    return proc;
+    const diagnostics = attachManagedBrowserProcessDiagnostics({
+      proc,
+      profileName: profile.name,
+      userDataDir,
+      startedAt: Date.now(),
+    });
+    return { proc, diagnostics };
   };
 
   const startedAt = Date.now();
@@ -382,7 +484,7 @@ export async function launchOpenClawChrome(
   // If the profile doesn't exist yet, bootstrap it once so Chrome creates defaults.
   // Then decorate (if needed) before the "real" run.
   if (needsBootstrap) {
-    const bootstrap = spawnOnce();
+    const bootstrap = spawnOnce().proc;
     const deadline = Date.now() + CHROME_BOOTSTRAP_PREFS_TIMEOUT_MS;
     while (Date.now() < deadline) {
       if (exists(localStatePath) && exists(preferencesPath)) {
@@ -421,16 +523,8 @@ export async function launchOpenClawChrome(
     log.warn(`Easy browser clean-exit prefs failed: ${String(err)}`);
   }
 
-  const proc = spawnOnce(opts?.initialUrl);
-
-  // Collect stderr for diagnostics in case Chrome fails to start.
-  // The listener is removed on success to avoid unbounded memory growth
-  // from a long-lived Chrome process that emits periodic warnings.
-  const stderrChunks: Buffer[] = [];
-  const onStderr = (chunk: Buffer) => {
-    stderrChunks.push(chunk);
-  };
-  proc.stderr?.on("data", onStderr);
+  const { proc, diagnostics } = spawnOnce(opts?.initialUrl);
+  const readyStartedAt = Date.now();
 
   // Wait for CDP to come up.
   const readyDeadline = Date.now() + CHROME_LAUNCH_READY_WINDOW_MS;
@@ -442,7 +536,7 @@ export async function launchOpenClawChrome(
   }
 
   if (!(await isChromeReachable(profile.cdpUrl))) {
-    const stderrOutput = Buffer.concat(stderrChunks).toString("utf8").trim();
+    const stderrOutput = diagnostics.readStderrTail();
     const stderrHint = stderrOutput
       ? `\nChrome stderr:\n${stderrOutput.slice(0, CHROME_STDERR_HINT_MAX_CHARS)}`
       : "";
@@ -466,13 +560,10 @@ export async function launchOpenClawChrome(
     );
   }
 
-  // Chrome started successfully — detach the stderr listener and release the buffer.
-  proc.stderr?.off("data", onStderr);
-  stderrChunks.length = 0;
-
   const pid = proc.pid ?? -1;
   log.info(
-    `Easy browser started (${exe.kind}) profile "${profile.name}" on 127.0.0.1:${profile.cdpPort} (pid ${pid})`,
+    `Easy browser started (${exe.kind}) profile "${profile.name}" on 127.0.0.1:${profile.cdpPort} ` +
+      `(pid ${pid}) readyMs=${Date.now() - readyStartedAt}`,
   );
 
   return {
@@ -489,6 +580,7 @@ export async function stopOpenClawChrome(
   running: RunningChrome,
   timeoutMs = CHROME_STOP_TIMEOUT_MS,
 ) {
+  markManagedBrowserStopRequested(running.proc);
   if (hasRunningChromeExited(running)) {
     return;
   }
