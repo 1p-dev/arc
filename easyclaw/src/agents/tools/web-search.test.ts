@@ -276,7 +276,7 @@ describe("web_search kimi config resolution", () => {
   });
 
   it("falls back to default model", () => {
-    expect(resolveKimiModel({})).toBe("kimi-k2.6");
+    expect(resolveKimiModel({})).toBe("kimi-k2.7-code");
   });
 
   it("uses config baseUrl when provided", () => {

@@ -229,15 +229,18 @@ describe("buildOpenAIProvider", () => {
     const provider = buildOpenAIProvider();
 
     // xhigh support is no longer a provider-level hook. It resolves through
-    // supportsBuiltInXHighThinking (src/auto-reply/thinking.shared.ts), which
-    // treats the curated catalogue as authoritative and falls back to the
-    // uncurated id lists. Assert the capability where it actually lives, so
-    // this keeps testing the behaviour rather than a hook that moved.
+    // supportsBuiltInXHighThinking (src/auto-reply/thinking.shared.ts), and as
+    // of 2026-08-16 the curated catalogue is its ONLY source: the uncurated id
+    // lists this used to fall back to are gone, along with the GPT-5.4 family
+    // they named. Assert the capability where it actually lives, so this keeps
+    // testing the behaviour rather than a hook that moved.
     expect(provider.supportsXHighThinking).toBeUndefined();
-    for (const modelId of ["gpt-5.5", "gpt-5.4-mini", "gpt-5.4-nano"]) {
+    for (const modelId of ["gpt-5.5", "gpt-5.5-pro", "gpt-5.6-sol"]) {
       expect(supportsXHighThinking("openai", modelId)).toBe(true);
     }
     expect(supportsXHighThinking("openai", "gpt-4o")).toBe(false);
+    // Retired, so no longer xhigh from anywhere.
+    expect(supportsXHighThinking("openai", "gpt-5.4-mini")).toBe(false);
 
     // augmentModelCatalog was deliberately dropped, not moved: the easy-models
     // plugin records that it "no longer AUGMENTS the catalogue"

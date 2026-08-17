@@ -17,7 +17,9 @@ describe("resolveOllamaThink", () => {
     expect(resolveOllamaThink(m("qwen3.5:397b"), "high")).toBe(true);
     expect(resolveOllamaThink(m("qwen3.5:397b"), "max")).toBe(true);
     expect(resolveOllamaThink(m("qwen3.5:397b"), "off")).toBe(false);
-    expect(resolveOllamaThink(m("kimi-k2.6"), "medium")).toBe(true);
+    // A second binary row, so this is not qwen-specific. Was kimi-k2.6
+    // until it was uncurated on 2026-08-16 (Ollama Cloud now serves K3).
+    expect(resolveOllamaThink(m("glm-5.1"), "medium")).toBe(true);
   });
 
   it("supports GLM 5.2's high/max tiers", () => {
