@@ -24,6 +24,10 @@ export default defineConfig({
     // targetResolver tests) overlay this with vi.mock("openclaw/...").
     alias: [
       {
+        find: /^openclaw\/plugin-sdk\/skill-catalog$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/skill-catalog.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/conversation-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/conversation-runtime.js"),
       },

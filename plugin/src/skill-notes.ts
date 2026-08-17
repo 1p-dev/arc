@@ -31,7 +31,7 @@
  * home -- including ones re-introduced later by an old backup import.
  *
  * A notes folder is created on demand and holds ONLY the NOTES.md -- the
- * skill body is never copied into it. Loaders must therefore treat the two
+ * skill body is never copied into it. Loaders must therefore treat these
  * homes as note sources only and keep resolving SKILL.md the normal way.
  */
 
@@ -495,53 +495,3 @@ export async function migrateLegacySkillNotesToShared(
     log.warn(`skill-notes: could not write migration marker: ${err}`);
   }
 }
-
-/**
- * Project note OVERLAY seam (gateway skills-store). Soft-loaded so this
- * plugin still runs against gateways that predate the overlay functions;
- * callers fall back to the pre-overlay error message when null.
- */
-export type OverlayNotesApi = {
-  appendProjectSkillOverlayNote(input: {
-    projectId: string;
-    library: "skills" | "skill-data";
-    name: string;
-    entry: string;
-  }): Promise<{ written: boolean; reason?: string; path?: string } & Record<string, unknown>>;
-  replaceProjectSkillOverlayNotes(input: {
-    projectId: string;
-    library: "skills" | "skill-data";
-    name: string;
-    content: string;
-  }): Promise<{ written: boolean; cleared: boolean; reason?: string; path?: string } & Record<string, unknown>>;
-  readProjectSkillNotesAt(ref: {
-    projectId: string;
-    library: "skills" | "skill-data";
-    name: string;
-  }): Promise<{ content: string | null; path: string }>;
-};
-let overlayNotesApi: OverlayNotesApi | false | null = null;
-export async function getOverlayNotesApi(): Promise<OverlayNotesApi | null> {
-  if (overlayNotesApi === false) return null;
-  if (overlayNotesApi === null) {
-    try {
-      const specifier = "openclaw/plugin-sdk/projects";
-      const mod = (await import(specifier)) as Partial<OverlayNotesApi>;
-      if (
-        typeof mod.appendProjectSkillOverlayNote === "function" &&
-        typeof mod.replaceProjectSkillOverlayNotes === "function" &&
-        typeof mod.readProjectSkillNotesAt === "function"
-      ) {
-        overlayNotesApi = mod as OverlayNotesApi;
-      } else {
-        overlayNotesApi = false;
-        return null;
-      }
-    } catch {
-      overlayNotesApi = false;
-      return null;
-    }
-  }
-  return overlayNotesApi;
-}
-

@@ -45,9 +45,8 @@ import {
   resolveWorkspaceSkill,
   type ResolvedSkill,
 } from "../skill-resolution.js";
-import { readProjectSkillsConfig } from "../projects.js";
+import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../projects.js";
 import {
-  getOverlayNotesApi,
   limitSkillNoteForLoad,
   readSkillNoteSources,
   type LimitedSkillNote,
@@ -429,15 +428,12 @@ export function createSkillsLoadTool(
           if (!hit.projectId && !sandbox) {
             const activeProjectId = resolveActiveProjectId({ sessionKey, workspaceDir, agentId });
             if (activeProjectId) {
-              const overlayApi = await getOverlayNotesApi();
-              if (overlayApi) {
-                const overlay = await overlayApi.readProjectSkillNotesAt({
-                  projectId: activeProjectId,
-                  library: "skills",
-                  name,
-                });
-                if (overlay.content?.trim()) notes.project = overlay.content;
-              }
+              const overlay = await readProjectSkillNotesAt({
+                projectId: activeProjectId,
+                library: "skills",
+                name,
+              });
+              if (overlay.content?.trim()) notes.project = overlay.content;
             }
           }
           const bundledGlobal = hit.source === "global"

@@ -43,18 +43,19 @@ import { clearFailures } from "../turn-failures.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
 import {
   appendProjectSkillNote,
+  appendProjectSkillOverlayNote,
   getSessionProjectId,
+  readProjectSkillNotesAt,
   replaceProjectSkillNotes,
+  replaceProjectSkillOverlayNotes,
 } from "../projects.js";
 import { resolveSkillWithContext } from "../skill-resolution.js";
 import {
   appendSkillNote,
-  getOverlayNotesApi,
   readSkillNoteSources,
   replaceSkillNotes,
   sharedSkillNotesDir,
   userSkillNotesDir,
-  type OverlayNotesApi,
   type SkillNoteSources,
 } from "../skill-notes.js";
 import {
@@ -529,16 +530,6 @@ export function createSaveMemoryTool(
           // demand; the shared body never forks. Requires an active project.
           const overlayProjectId =
             scope === "project" && !resolved.projectId ? projectId : undefined;
-          let overlayApi: OverlayNotesApi | null = null;
-          if (overlayProjectId) {
-            overlayApi = await getOverlayNotesApi();
-            if (!overlayApi) {
-              return err(
-                "project_skill_required",
-                `This gateway predates project note overlays. Omit scope to use shared notes, or use scope: "agent" for a private lesson.`,
-              );
-            }
-          }
           if (scope === "project" && !resolved.projectId && !projectId) {
             return err(
               "project_skill_required",
@@ -568,8 +559,8 @@ export function createSaveMemoryTool(
                 : { workspaceDir, workspaceSkillDir },
             );
             const reveal: Record<string, string> = {};
-            if (overlayProjectId && overlayApi) {
-              const overlay = await overlayApi.readProjectSkillNotesAt({
+            if (overlayProjectId) {
+              const overlay = await readProjectSkillNotesAt({
                 projectId: overlayProjectId,
                 library: "skills",
                 name: skillName,
@@ -603,8 +594,8 @@ export function createSaveMemoryTool(
           });
 
           if (notesEdit !== undefined) {
-            const editResult = overlayProjectId && overlayApi
-              ? await overlayApi.replaceProjectSkillOverlayNotes({
+            const editResult = overlayProjectId
+              ? await replaceProjectSkillOverlayNotes({
                   projectId: overlayProjectId,
                   library: "skills",
                   name: skillName,
@@ -640,8 +631,8 @@ export function createSaveMemoryTool(
           }
 
           const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
-          const result = overlayProjectId && overlayApi
-            ? await overlayApi.appendProjectSkillOverlayNote({
+          const result = overlayProjectId
+            ? await appendProjectSkillOverlayNote({
                 projectId: overlayProjectId,
                 library: "skills",
                 name: skillName,

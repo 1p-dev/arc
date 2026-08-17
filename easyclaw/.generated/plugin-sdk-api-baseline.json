@@ -352,7 +352,7 @@
           "exportName": "ImageGenerationProvider",
           "kind": "type",
           "source": {
-            "line": 66,
+            "line": 75,
             "path": "src/image-generation/types.ts"
           }
         },
@@ -3162,7 +3162,7 @@
           "exportName": "getChatChannelMeta",
           "kind": "function",
           "source": {
-            "line": 158,
+            "line": 159,
             "path": "src/channels/registry.ts"
           }
         },
