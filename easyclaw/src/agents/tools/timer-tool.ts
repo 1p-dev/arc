@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { loadConfig, type OpenClawConfig } from "../../config/config.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { optionalStringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
@@ -16,28 +17,54 @@ const MAX_REPEAT_COUNT = 10;
 const MAX_SYSTEM_MESSAGE_CHARS = 8_000;
 const MAX_UI_MESSAGE_CHARS = 1_000;
 
+const TIMER_ACTIONS = ["set", "cancel", "list"] as const;
+
+// The gateway caps cron.list pages at 200 jobs; the page cap bounds the scan
+// on stores with an unexpectedly large job list.
+const TIMER_LIST_PAGE_LIMIT = 200;
+const TIMER_LIST_MAX_PAGES = 25;
+
 const TimerToolSchema = Type.Object(
   {
-    system_message: Type.String({
-      minLength: 1,
-      maxLength: MAX_SYSTEM_MESSAGE_CHARS,
-      description: "System message injected into this chat for the agent when the timer fires.",
+    action: optionalStringEnum(TIMER_ACTIONS, {
+      description:
+        '"set" schedules a callback (default). "cancel" removes a pending timer by timer_id before its remaining callbacks fire. "list" returns this chat\'s pending timers.',
     }),
-    ui_message: Type.String({
-      minLength: 1,
-      maxLength: MAX_UI_MESSAGE_CHARS,
-      description: "Message shown to the user in this chat when the timer fires.",
-    }),
-    delay_seconds: Type.Number({
-      minimum: MIN_DELAY_SECONDS,
-      description: "Seconds until the first callback and between any repeated callbacks.",
-    }),
+    system_message: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: MAX_SYSTEM_MESSAGE_CHARS,
+        description:
+          'System message injected into this chat for the agent when the timer fires. Required for action:"set".',
+      }),
+    ),
+    ui_message: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: MAX_UI_MESSAGE_CHARS,
+        description:
+          'Message shown to the user in this chat when the timer fires. Required for action:"set".',
+      }),
+    ),
+    delay_seconds: Type.Optional(
+      Type.Number({
+        minimum: MIN_DELAY_SECONDS,
+        description:
+          'Seconds until the first callback and between any repeated callbacks. Required for action:"set".',
+      }),
+    ),
     repeat_count: Type.Optional(
       Type.Integer({
         minimum: 1,
         maximum: MAX_REPEAT_COUNT,
         description:
-          "Total callbacks including the first. Defaults to 1; maximum 10. For polling that should stop when a condition becomes terminal, keep this at 1 and schedule another one-shot callback only after confirming the condition is still pending. Repeating timers cannot be cancelled from chat and always use their full count.",
+          'Total callbacks including the first. Defaults to 1; maximum 10. For polling that should stop when a condition becomes terminal, keep this at 1 and schedule another one-shot callback only after confirming the condition is still pending, or cancel a repeating timer with action:"cancel" once it is done.',
+      }),
+    ),
+    timer_id: Type.Optional(
+      Type.String({
+        description:
+          'Timer id, as returned by action:"set" (timerId) or action:"list". Required for action:"cancel".',
       }),
     ),
   },
@@ -54,6 +81,15 @@ type TimerToolDeps = {
   nowMs?: () => number;
 };
 
+type TimerCronJob = {
+  id?: string;
+  name?: string;
+  sessionKey?: string;
+  schedule?: { kind?: string; everyMs?: number };
+  payload?: { kind?: string; maxRuns?: number };
+  state?: { nextRunAtMs?: number; completedRuns?: number };
+};
+
 function timerName(uiMessage: string): string {
   const firstLine =
     uiMessage
@@ -63,6 +99,55 @@ function timerName(uiMessage: string): string {
   return `Timer: ${truncateUtf16Safe(firstLine, 52)}`;
 }
 
+/**
+ * Collect this chat's timers: sessionInput cron jobs bound to the caller's
+ * resolved session key. The timer tool is available to every ordinary role
+ * (including sandbox), so cancel/list must never see another session's jobs.
+ */
+async function listChatTimers(params: {
+  callGateway: typeof callGatewayTool;
+  sessionKey: string;
+}): Promise<TimerCronJob[]> {
+  const timers: TimerCronJob[] = [];
+  let offset = 0;
+  for (let page = 0; page < TIMER_LIST_MAX_PAGES; page += 1) {
+    const res = await params.callGateway<{
+      jobs?: TimerCronJob[];
+      nextOffset?: number | null;
+    }>(
+      "cron.list",
+      { timeoutMs: 30_000 },
+      { includeDisabled: true, limit: TIMER_LIST_PAGE_LIMIT, offset },
+    );
+    const jobs = Array.isArray(res?.jobs) ? res.jobs : [];
+    for (const job of jobs) {
+      if (job?.payload?.kind === "sessionInput" && job.sessionKey === params.sessionKey) {
+        timers.push(job);
+      }
+    }
+    if (typeof res?.nextOffset !== "number") {
+      break;
+    }
+    offset = res.nextOffset;
+  }
+  return timers;
+}
+
+function describeTimer(job: TimerCronJob) {
+  const everyMs = job.schedule?.kind === "every" ? job.schedule.everyMs : undefined;
+  return {
+    timerId: job.id,
+    name: job.name,
+    nextCallbackAt:
+      typeof job.state?.nextRunAtMs === "number"
+        ? new Date(job.state.nextRunAtMs).toISOString()
+        : undefined,
+    completedCallbacks: job.state?.completedRuns ?? 0,
+    repeatCount: job.payload?.maxRuns,
+    ...(typeof everyMs === "number" ? { intervalSeconds: everyMs / 1_000 } : {}),
+  };
+}
+
 export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps): AnyAgentTool {
   const callGateway = deps?.callGatewayTool ?? callGatewayTool;
   const nowMs = deps?.nowMs ?? (() => Date.now());
@@ -70,10 +155,56 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
     label: "Timer",
     name: "timer",
     description:
-      "Schedule a quick reminder or callback into this current chat only. Use it to revisit a background command, process or external condition that will not emit its own completion event. Never poll jobs, tasks, workers, delegated agents or Flowdown builds: their lifecycle events or team chat messages wake the session. Cron-backed callbacks survive gateway restarts and auto-delete after their final run. For stop-on-condition polling, use a one-shot callback and schedule the next only if the condition is still pending; repeating callbacks cannot be cancelled from chat and continue for their full count. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. Use Scheduled Tasks for absolute dates, cron expressions or another session.",
+      'Schedule a quick reminder or callback into this current chat only, and manage those timers. Use it to revisit a background command, process or external condition that will not emit its own completion event. Never poll jobs, tasks, workers, delegated agents or Flowdown builds: their lifecycle events or team chat messages wake the session. Actions: "set" (default) schedules a callback; "list" returns this chat\'s pending timers; "cancel" removes one by timer_id before its remaining callbacks fire (one-shot or repeating). Cron-backed callbacks survive gateway restarts and auto-delete after their final run. For stop-on-condition polling, use a one-shot callback and schedule the next only if the condition is still pending, or cancel a repeating timer once its condition is met instead of letting it run out its count. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. Use Scheduled Tasks for absolute dates, cron expressions or another session.',
     parameters: TimerToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
+      const action = readStringParam(params, "action") ?? "set";
+      if (!(TIMER_ACTIONS as readonly string[]).includes(action)) {
+        throw new ToolInputError(`Unknown action: ${action}`);
+      }
+
+      const rawSessionKey = options?.agentSessionKey?.trim();
+      if (!rawSessionKey) {
+        throw new ToolInputError("timer requires an originating chat");
+      }
+
+      const cfg = options?.config ?? loadConfig();
+      const { mainKey, alias } = resolveMainSessionAlias(cfg);
+      const mainTargetKey = resolveMainAliasTargetKey({
+        cfg,
+        requesterInternalKey: rawSessionKey,
+      });
+      const sessionKey = resolveInternalSessionKey({
+        key: rawSessionKey,
+        alias,
+        mainKey,
+        requesterInternalKey: rawSessionKey,
+        mainTargetKey,
+      });
+
+      if (action === "list") {
+        const timers = await listChatTimers({ callGateway, sessionKey });
+        return jsonResult({
+          status: "ok",
+          count: timers.length,
+          timers: timers.map(describeTimer),
+        });
+      }
+
+      if (action === "cancel") {
+        const timerId = readStringParam(params, "timer_id", { required: true });
+        const timers = await listChatTimers({ callGateway, sessionKey });
+        const match = timers.find((job) => job.id === timerId);
+        if (!match) {
+          throw new ToolInputError(
+            `timer ${timerId} was not found among this chat's pending timers; it may have already completed. Use action:"list" to see pending timers.`,
+          );
+        }
+        await callGateway("cron.remove", { timeoutMs: 30_000 }, { id: timerId });
+        return jsonResult({ status: "canceled", timerId, name: match.name });
+      }
+
       const systemMessage = readStringParam(params, "system_message", { required: true });
       const uiMessage = readStringParam(params, "ui_message", { required: true });
       if (systemMessage.length > MAX_SYSTEM_MESSAGE_CHARS) {
@@ -83,11 +214,6 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
       }
       if (uiMessage.length > MAX_UI_MESSAGE_CHARS) {
         throw new ToolInputError(`ui_message must be at most ${MAX_UI_MESSAGE_CHARS} characters`);
-      }
-
-      const rawSessionKey = options?.agentSessionKey?.trim();
-      if (!rawSessionKey) {
-        throw new ToolInputError("timer requires an originating chat");
       }
 
       const delaySeconds = readNumberParam(params, "delay_seconds", {
@@ -117,19 +243,6 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
         throw new ToolInputError("timer date is outside the supported date range");
       }
 
-      const cfg = options?.config ?? loadConfig();
-      const { mainKey, alias } = resolveMainSessionAlias(cfg);
-      const mainTargetKey = resolveMainAliasTargetKey({
-        cfg,
-        requesterInternalKey: rawSessionKey,
-      });
-      const sessionKey = resolveInternalSessionKey({
-        key: rawSessionKey,
-        alias,
-        mainKey,
-        requesterInternalKey: rawSessionKey,
-        mainTargetKey,
-      });
       const agentId = resolveSessionAgentId({ sessionKey, config: cfg });
       const schedule =
         repeatCountValue === 1

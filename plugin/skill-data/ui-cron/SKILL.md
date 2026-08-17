@@ -18,11 +18,11 @@ Opening a job (its row, or the `/cron/<jobId>` route) shows its **run history** 
 
 ## Current-chat timers
 
-A timer row is a quick reminder, poll or callback created from one chat. Its **timer completed/max** badge shows how many callbacks have fired. It survives a restart and removes itself after its final callback, with at most ten callbacks. Timer rows cannot be edited or cloned on this page; their run history and delete action remain available. Use the `timer` tool to create one for the current chat. Use an ordinary Scheduled Job for an absolute date, a cron-style schedule, a longer workflow or a different session.
+A timer row is a quick reminder, poll or callback created from one chat. Its **timer completed/max** badge shows how many callbacks have fired. It survives a restart and removes itself after its final callback, with at most ten callbacks. Timer rows cannot be edited or cloned on this page; their run history and delete action remain available. The `timer` tool creates one for the current chat, lists that chat's pending timers and cancels one early; deleting the row here does the same thing from the operator's side. Use an ordinary Scheduled Job for an absolute date, a cron-style schedule, a longer workflow or a different session.
 
 ## Acting on this page
 
-The `oc_cron` tool is the ordinary schedule surface, the `timer` tool creates short callbacks for the current chat, and the `cron-scheduling` skill has the syntax and common patterns. The agent owns this surface end to end: create a job, change its schedule, run it now or remove it, and the page reflects the change. Prefer translating the operator's intent ("every Monday at 9") into the schedule rather than making them write it.
+The `oc_cron` tool is the ordinary schedule surface, the `timer` tool creates, lists and cancels short callbacks for the current chat, and the `cron-scheduling` skill has the syntax and common patterns. The agent owns this surface end to end: create a job, change its schedule, run it now or remove it, and the page reflects the change. Prefer translating the operator's intent ("every Monday at 9") into the schedule rather than making them write it.
 
 Deleting or disabling a job stops future runs -- treat it as a change worth confirming first, the same as any destructive edit.
 

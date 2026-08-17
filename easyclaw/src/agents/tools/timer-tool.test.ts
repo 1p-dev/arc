@@ -8,16 +8,41 @@ const CONFIG = {
 const SESSION_KEY = "agent:main:aa:project-chat";
 const NOW = Date.parse("2026-07-23T12:00:00.000Z");
 
-function createHarness() {
-  const callGatewayTool = vi.fn().mockResolvedValue({
-    id: "timer-1",
-    state: { nextRunAtMs: NOW + 60_000 },
+type GatewayResponses = {
+  listPages?: Array<{ jobs: unknown[]; nextOffset: number | null }>;
+};
+
+function createHarness(responses?: GatewayResponses) {
+  const listPages = [...(responses?.listPages ?? [{ jobs: [], nextOffset: null }])];
+  const callGatewayTool = vi.fn(async (method: string) => {
+    if (method === "cron.add") {
+      return { id: "timer-1", state: { nextRunAtMs: NOW + 60_000 } };
+    }
+    if (method === "cron.list") {
+      return listPages.length > 1 ? listPages.shift() : listPages[0];
+    }
+    if (method === "cron.remove") {
+      return { removed: true };
+    }
+    return {};
   });
   const tool = createTimerTool(
     { agentSessionKey: SESSION_KEY, config: CONFIG },
-    { callGatewayTool, nowMs: () => NOW },
+    { callGatewayTool: callGatewayTool as never, nowMs: () => NOW },
   );
   return { tool, callGatewayTool };
+}
+
+function ownTimerJob(overrides?: Record<string, unknown>) {
+  return {
+    id: "timer-1",
+    name: "Timer: check the deploy",
+    sessionKey: SESSION_KEY,
+    schedule: { kind: "every", everyMs: 30_000 },
+    payload: { kind: "sessionInput", maxRuns: 5 },
+    state: { nextRunAtMs: NOW + 30_000, completedRuns: 2 },
+    ...overrides,
+  };
 }
 
 describe("timer tool", () => {
@@ -73,7 +98,7 @@ describe("timer tool", () => {
     const { tool, callGatewayTool } = createHarness();
 
     expect(tool.description).toContain("For stop-on-condition polling, use a one-shot callback");
-    expect(tool.description).toContain("repeating callbacks cannot be cancelled from chat");
+    expect(tool.description).toContain('"cancel" removes one by timer_id');
     expect(
       (tool.parameters as { properties?: { repeat_count?: { description?: string } } }).properties
         ?.repeat_count?.description,
@@ -129,6 +154,133 @@ describe("timer tool", () => {
         repeat_count: 11,
       }),
     ).rejects.toThrow("repeat_count must be an integer from 1 to 10");
+    expect(callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending timer belonging to this chat", async () => {
+    const { tool, callGatewayTool } = createHarness({
+      listPages: [{ jobs: [ownTimerJob()], nextOffset: null }],
+    });
+
+    const result = await tool.execute("timer-call", {
+      action: "cancel",
+      timer_id: "timer-1",
+    });
+
+    expect(callGatewayTool).toHaveBeenCalledWith(
+      "cron.remove",
+      { timeoutMs: 30_000 },
+      { id: "timer-1" },
+    );
+    expect(result.details).toEqual(
+      expect.objectContaining({ status: "canceled", timerId: "timer-1" }),
+    );
+  });
+
+  it("refuses to cancel jobs that are not this chat's timers", async () => {
+    const { tool, callGatewayTool } = createHarness({
+      listPages: [
+        {
+          jobs: [
+            ownTimerJob({ id: "foreign-1", sessionKey: "agent:main:aa:other-chat" }),
+            ownTimerJob({ id: "job-2", payload: { kind: "agentTurn" } }),
+          ],
+          nextOffset: null,
+        },
+      ],
+    });
+
+    await expect(
+      tool.execute("timer-call", { action: "cancel", timer_id: "foreign-1" }),
+    ).rejects.toThrow("not found among this chat's pending timers");
+    await expect(
+      tool.execute("timer-call", { action: "cancel", timer_id: "job-2" }),
+    ).rejects.toThrow("not found among this chat's pending timers");
+    expect(callGatewayTool).not.toHaveBeenCalledWith(
+      "cron.remove",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("requires timer_id for cancel", async () => {
+    const { tool, callGatewayTool } = createHarness();
+
+    await expect(tool.execute("timer-call", { action: "cancel" })).rejects.toThrow(/timer_id/);
+    expect(callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("lists only this chat's timers", async () => {
+    const { tool } = createHarness({
+      listPages: [
+        {
+          jobs: [
+            ownTimerJob(),
+            ownTimerJob({ id: "foreign-1", sessionKey: "agent:main:aa:other-chat" }),
+            ownTimerJob({ id: "job-2", payload: { kind: "agentTurn" } }),
+          ],
+          nextOffset: null,
+        },
+      ],
+    });
+
+    const result = await tool.execute("timer-call", { action: "list" });
+
+    expect(result.details).toEqual(
+      expect.objectContaining({
+        status: "ok",
+        count: 1,
+        timers: [
+          expect.objectContaining({
+            timerId: "timer-1",
+            name: "Timer: check the deploy",
+            nextCallbackAt: "2026-07-23T12:00:30.000Z",
+            completedCallbacks: 2,
+            repeatCount: 5,
+            intervalSeconds: 30,
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("follows cron.list pagination when scanning for this chat's timers", async () => {
+    const { tool, callGatewayTool } = createHarness({
+      listPages: [
+        {
+          jobs: [ownTimerJob({ id: "foreign-1", sessionKey: "agent:main:aa:other-chat" })],
+          nextOffset: 200,
+        },
+        { jobs: [ownTimerJob()], nextOffset: null },
+      ],
+    });
+
+    const result = await tool.execute("timer-call", {
+      action: "cancel",
+      timer_id: "timer-1",
+    });
+
+    expect(callGatewayTool).toHaveBeenCalledWith(
+      "cron.list",
+      { timeoutMs: 30_000 },
+      expect.objectContaining({ offset: 0 }),
+    );
+    expect(callGatewayTool).toHaveBeenCalledWith(
+      "cron.list",
+      { timeoutMs: 30_000 },
+      expect.objectContaining({ offset: 200 }),
+    );
+    expect(result.details).toEqual(
+      expect.objectContaining({ status: "canceled", timerId: "timer-1" }),
+    );
+  });
+
+  it("rejects unknown actions", async () => {
+    const { tool, callGatewayTool } = createHarness();
+
+    await expect(tool.execute("timer-call", { action: "pause" })).rejects.toThrow(
+      "Unknown action: pause",
+    );
     expect(callGatewayTool).not.toHaveBeenCalled();
   });
 });
