@@ -65,6 +65,7 @@ const NATIVE_DISCOVERY_EXCEPTIONS: Readonly<Record<string, string>> = {
   apply_patch: "Conditionally constructed only for supported model/runtime combinations.",
   browser: "Legacy runtime alias for the discoverable oc_browser name.",
   oc_gateway: "Legacy policy alias for the discoverable gateway name.",
+  host_site: "Legacy policy alias for the discoverable hosting name.",
 };
 
 const EXTERNAL_FACTORY_NAMES: Readonly<Record<string, readonly string[]>> = {
@@ -220,6 +221,14 @@ function staticRegisteredPluginToolNames(): Set<string> {
       ) {
         const registrationFactory = node.arguments[0];
         const creatorNames = new Set<string>();
+        // Take the OUTERMOST imported create* call and stop there. What is
+        // nested inside a factory's arguments is its configuration, not another
+        // tool: `createJobResumeTool(async (id) => { ... createTaggedLogger() ... })`
+        // registers one tool and merely builds a logger on the way. Descending
+        // into it collected both and tripped the "exactly one" check, which took
+        // the whole file down at collection -- so this reported ZERO tests
+        // rather than a failure, and the inventory silently stopped covering
+        // anything.
         const findCreator = (candidate: ts.Node): void => {
           if (
             ts.isCallExpression(candidate) &&
@@ -228,6 +237,7 @@ function staticRegisteredPluginToolNames(): Set<string> {
             imports.has(candidate.expression.text)
           ) {
             creatorNames.add(candidate.expression.text);
+            return;
           }
           ts.forEachChild(candidate, findCreator);
         };
