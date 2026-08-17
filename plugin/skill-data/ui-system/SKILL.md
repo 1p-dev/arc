@@ -57,6 +57,8 @@ Decided at startup: when the previous run probably died of memory (a recent high
 
 They will ask what it is, and the honest answer is short: it is **not a folder**. Every category on the bar is measured by scanning a real directory; this segment is simply the disk's used figure minus all of them. Nothing lives "in" it, so there is nothing in it to delete.
 
+That subtraction is also where anything Easy could not identify ends up: a file outside every known category, a folder it is not permitted to read, and the part of a category whose scan ran out of budget all land here rather than being dropped. So the segment is never purely operating system, and its size alone says nothing about what is in it.
+
 What is actually inside it depends on the disk, which is why the label changes:
 
 - **System** (the disk is the machine's main filesystem): genuinely the operating system, installed programs, and anything else on the machine that is not Easy's. A large share here is normal and not a problem to solve.

@@ -457,10 +457,10 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
       color: STORAGE_SYSTEM_COLOR,
       truncated: false,
       description: scanTruncated
-        ? "Used space no category above accounts for. One of them hit its scan limit, so part of this really belongs to it."
+        ? "Everything the categories below do not account for, including files Easy could not identify. One category hit its scan limit, so some of this belongs to it."
         : mount.sharesRootFilesystem === true
-          ? "The operating system and everything else on this disk outside Easy's folders."
-          : "Used space no category above accounts for. The operating system is on a different disk.",
+          ? "The operating system, and anything else on this disk outside Easy's own folders. Files Easy cannot identify are counted here too, so this is not all system files."
+          : "Everything the categories below do not account for, including files Easy could not identify. The operating system is on a different disk, so it is not in here.",
     });
   }
   for (const entry of entries) {
@@ -481,7 +481,7 @@ function storageSegments(breakdown: DiskMountBreakdown): StorageSegment[] {
       unreadable: entry.unreadable === true,
       ...(entry.children?.length ? { children: entry.children } : {}),
       description: entry.unreadable
-        ? "Easy is not permitted to read this folder, so its size is counted under the leftover."
+        ? "Easy is not permitted to read this folder, so its size is counted in the leftover segment instead."
         : entry.truncated
           ? "The scan hit its limit here, so the real size is larger."
           : undefined,
@@ -605,7 +605,7 @@ function StorageLegend({ breakdown }: { breakdown: DiskMountBreakdown }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   if (segments.length === 0) return null;
   return (
-    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
+    <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-3">
       {segments.map((segment) => {
         const children = segment.children;
         const isOpen = expanded === segment.key;
@@ -650,7 +650,7 @@ function StorageLegend({ breakdown }: { breakdown: DiskMountBreakdown }) {
               <span className="flex min-w-0 items-center gap-1.5 text-xs">{row}</span>
             )}
             {children && isOpen ? (
-              <ul className="mb-1 ml-4 mt-1.5 space-y-1 border-l border-border pl-3">
+              <ul className="mb-1 ml-4 mt-2 space-y-1.5 border-l border-border pl-3">
                 {children.map((child) => (
                   <li key={child.name} className="flex min-w-0 items-center gap-2 text-[11px]">
                     <span className="min-w-0 truncate text-muted-foreground">{child.name}</span>
@@ -1533,7 +1533,7 @@ export default function SystemResources() {
                     : "ok";
                   return (
                     <div key={mount.path}>
-                      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                         <span
                           className="min-w-0 truncate font-medium text-foreground"
                           title={mount.path}
