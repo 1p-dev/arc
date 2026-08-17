@@ -57,6 +57,31 @@ async function registerWorkspaceSources(catalog: SkillCatalog): Promise<void> {
   }
 }
 
+async function registerProjectSources(catalog: SkillCatalog): Promise<void> {
+  // Project bundles live under <state>/projects/<projectId>/<library>/ (the
+  // gateway skills-store owns writes there). Register both libraries per
+  // existing project; projects created after boot are picked up by the next
+  // init (restart) until write-path registration lands with the store cutover.
+  const projectsRoot = path.join(resolveStateDir(), "projects");
+  let ids: string[] = [];
+  try {
+    const dirents = await fsp.readdir(projectsRoot, { withFileTypes: true });
+    ids = dirents.filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name);
+  } catch {
+    return; // no projects tree yet (lazily created on first project-skill write)
+  }
+  for (const projectId of ids) {
+    for (const library of ["skills", "skill-data"] as const) {
+      const ref = { kind: "project" as const, projectId, library };
+      catalog.registerSource({
+        key: sourceKey(ref),
+        ref,
+        rootDir: path.join(projectsRoot, projectId, library),
+      });
+    }
+  }
+}
+
 /** Initialize (idempotent). Warm-boots from snapshot, logs the parity line. */
 export function ensureSkillCatalog(): Promise<SkillCatalog> {
   if (initPromise) return initPromise;
@@ -70,6 +95,7 @@ export function ensureSkillCatalog(): Promise<SkillCatalog> {
     });
     registerFixedSources(catalog);
     await registerWorkspaceSources(catalog);
+    await registerProjectSources(catalog);
     const startedAt = Date.now();
     const { reused, rescanned } = await catalog.loadSnapshotAndValidate();
     const entries = catalog.allEntries();
