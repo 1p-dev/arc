@@ -112,10 +112,6 @@
       "types": "./dist/plugin-sdk/projects.d.ts",
       "default": "./dist/plugin-sdk/projects.js"
     },
-    "./plugin-sdk/skill-catalog": {
-      "types": "./dist/plugin-sdk/skill-catalog.d.ts",
-      "default": "./dist/plugin-sdk/skill-catalog.js"
-    },
     "./plugin-sdk/curated-models": {
       "types": "./dist/plugin-sdk/curated-models.d.ts",
       "default": "./dist/plugin-sdk/curated-models.js"
@@ -631,6 +627,10 @@
     "./plugin-sdk/tool-file-content": {
       "types": "./dist/plugin-sdk/tool-file-content.d.ts",
       "default": "./dist/plugin-sdk/tool-file-content.js"
+    },
+    "./plugin-sdk/skill-catalog": {
+      "types": "./dist/plugin-sdk/skill-catalog.d.ts",
+      "default": "./dist/plugin-sdk/skill-catalog.js"
     },
     "./extension-api": "./dist/extensionAPI.js",
     "./cli-entry": "./openclaw.mjs"
