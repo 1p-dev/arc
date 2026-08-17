@@ -1157,9 +1157,30 @@ export function resolveNpxInstallTreeDir(): string | null {
       return null;
     }
   }
-  const npxDir = path.join(cacheDir, "_npx");
+  // Build the one path we are allowed to touch; never search for `_npx`
+  // anywhere. A directory merely CONTAINING that segment is not this
+  // directory, and a relative cache setting is not a location we trust.
+  if (!path.isAbsolute(cacheDir)) {
+    return null;
+  }
+  const npxDir = path.join(path.resolve(cacheDir), "_npx");
   try {
-    return fs.statSync(npxDir).isDirectory() ? npxDir : null;
+    // lstat, not stat: if `_npx` is a symlink, following it would put every
+    // delete below in whatever it points at. A link here is not the known
+    // location, so there is nothing to prune.
+    const stat = fs.lstatSync(npxDir);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  // Belt and braces after resolution: the directory we return must genuinely
+  // be the npm cache's own `_npx`, not something a symlinked ancestor moved us
+  // to. `realpath` collapses the lot, and the last segment has to be exact.
+  try {
+    const real = fs.realpathSync(npxDir);
+    return path.basename(real) === "_npx" ? real : null;
   } catch {
     return null;
   }
@@ -1259,7 +1280,14 @@ function measureTreeBytes(dir: string): { bytes: number; truncated: boolean } {
  * Remove npx install trees unused for longer than `maxAgeMs`.
  *
  * Never throws: a tree another principal owns and we cannot delete is an
- * error line, not a failed pass, and the next tree is still considered.
+ * error line, not a failed pass, and the next tree is still considered. The
+ * callers guard it too, so nothing here can take the gateway down.
+ *
+ * EVERY comparison fails CLOSED. A missing or nonsense number keeps the tree,
+ * because the failure modes are not symmetric: keeping a stale tree costs disk
+ * we can reclaim tomorrow, and deleting a live one costs a re-download now.
+ * Note that `NaN <= maxAgeMs` is false, so an unchecked NaN would fall through
+ * to the delete — which is why the numbers are checked rather than trusted.
  */
 export async function pruneNpxInstallTrees(opts: {
   nowMs: number;
@@ -1267,7 +1295,13 @@ export async function pruneNpxInstallTrees(opts: {
   /** Test seam; production resolves the directory itself. */
   npxDir?: string | null;
 }): Promise<NpxPruneResult> {
-  const maxAgeMs = opts.maxAgeMs ?? DEFAULT_NPX_TREE_MAX_AGE_MS;
+  // A zero, negative or nonsense age limit would condemn the whole cache, so it
+  // is not honoured: fall back to the default rather than to "delete everything".
+  const requestedMaxAgeMs = opts.maxAgeMs ?? DEFAULT_NPX_TREE_MAX_AGE_MS;
+  const maxAgeMs =
+    Number.isFinite(requestedMaxAgeMs) && requestedMaxAgeMs > 0
+      ? requestedMaxAgeMs
+      : DEFAULT_NPX_TREE_MAX_AGE_MS;
   const npxDir = opts.npxDir === undefined ? resolveNpxInstallTreeDir() : opts.npxDir;
   const result: NpxPruneResult = {
     npxDir,
@@ -1279,6 +1313,18 @@ export async function pruneNpxInstallTrees(opts: {
   if (!npxDir) {
     return result;
   }
+  // An unusable clock dates nothing, so there is no safe removal to make.
+  if (!Number.isFinite(opts.nowMs)) {
+    result.errors.push(`refusing to prune: nowMs is ${String(opts.nowMs)}`);
+    return result;
+  }
+  // The seam accepts a directory directly; hold it to the same rule as the
+  // resolved one, so a relative or empty path can never make `rm` act on the
+  // working directory.
+  if (!path.isAbsolute(npxDir)) {
+    result.errors.push(`refusing to prune a non-absolute path: ${npxDir}`);
+    return result;
+  }
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(npxDir, { withFileTypes: true });
@@ -1287,18 +1333,23 @@ export async function pruneNpxInstallTrees(opts: {
     return result;
   }
   for (const entry of entries) {
+    // isDirectory() is false for a symlink, so a linked entry is skipped here
+    // and never recursed into. That matters: this function deletes recursively,
+    // and a link is the only way something inside `_npx` could point out of it.
     if (!entry.isDirectory()) {
       continue;
     }
     result.scanned += 1;
     const dir = path.join(npxDir, entry.name);
     const lastUsedAtMs = npxTreeLastUsedAtMs(dir);
-    if (lastUsedAtMs === null) {
-      result.errors.push(`stat ${dir}: unreadable`);
+    if (lastUsedAtMs === null || !Number.isFinite(lastUsedAtMs)) {
+      result.errors.push(`stat ${dir}: no usable timestamp`);
       continue;
     }
     const ageMs = opts.nowMs - lastUsedAtMs;
-    if (ageMs <= maxAgeMs) {
+    // Positive test, not a negated one: only an age we can compute AND that
+    // exceeds the limit removes anything.
+    if (!(Number.isFinite(ageMs) && ageMs > maxAgeMs)) {
       continue;
     }
     const spec = npxTreeSpec(dir);

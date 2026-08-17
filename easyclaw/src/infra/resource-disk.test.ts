@@ -777,6 +777,50 @@ describe("pruneNpxInstallTrees", () => {
     await expect(fs.stat(dir)).resolves.toBeDefined();
   });
 
+  it("never follows a symlink out of the cache directory", async () => {
+    const npxDir = await makeTempDir("npx-prune-symlink-");
+    const outside = await makeTempDir("npx-prune-outside-");
+    const nowMs = Date.parse("2026-08-17T12:00:00Z");
+    // Something precious, linked to from inside the cache.
+    await fs.mkdir(path.join(outside, "node_modules"), { recursive: true });
+    await fs.writeFile(path.join(outside, "customer-data.txt"), "not a cache");
+    await fs.utimes(outside, new Date(nowMs - 90 * DAY_MS), new Date(nowMs - 90 * DAY_MS));
+    await fs.symlink(outside, path.join(npxDir, "linked"), "dir");
+
+    // And a real stale tree beside it, so the pass is doing work either way.
+    const real = await makeTree(npxDir, "aged0", {
+      atMs: nowMs - 40 * DAY_MS,
+      mtMs: nowMs - 40 * DAY_MS,
+    });
+
+    const result = await pruneNpxInstallTrees({ nowMs, maxAgeMs: 14 * DAY_MS, npxDir });
+
+    expect(result.removed.map((tree) => tree.dir)).toEqual([real]);
+    await expect(fs.stat(path.join(outside, "customer-data.txt"))).resolves.toBeDefined();
+    await expect(fs.lstat(path.join(npxDir, "linked"))).resolves.toBeDefined();
+  });
+
+  it("removes only children of a directory named _npx, never the cache root", async () => {
+    const cacheDir = await makeTempDir("npx-prune-root-");
+    const nowMs = Date.parse("2026-08-17T12:00:00Z");
+    const npxDir = path.join(cacheDir, "_npx");
+    await fs.mkdir(npxDir);
+    // A sibling of _npx that a careless glob could reach.
+    const cacache = path.join(cacheDir, "_cacache");
+    await fs.mkdir(path.join(cacache, "node_modules"), { recursive: true });
+    await fs.utimes(cacache, new Date(nowMs - 90 * DAY_MS), new Date(nowMs - 90 * DAY_MS));
+    const stale = await makeTree(npxDir, "aged1", {
+      atMs: nowMs - 40 * DAY_MS,
+      mtMs: nowMs - 40 * DAY_MS,
+    });
+
+    const result = await pruneNpxInstallTrees({ nowMs, maxAgeMs: 14 * DAY_MS, npxDir });
+
+    expect(result.removed.map((tree) => tree.dir)).toEqual([stale]);
+    await expect(fs.stat(cacache)).resolves.toBeDefined();
+    await expect(fs.stat(npxDir)).resolves.toBeDefined();
+  });
+
   it("keeps a freshly installed tree", async () => {
     const npxDir = await makeTempDir("npx-prune-fresh-");
     const nowMs = Date.parse("2026-08-17T12:00:00Z");
@@ -815,6 +859,51 @@ describe("pruneNpxInstallTrees", () => {
     await expect(fs.stat(locked)).resolves.toBeDefined();
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]).toContain(locked);
+  });
+
+  it.each([
+    ["an unusable clock", { nowMs: Number.NaN, maxAgeMs: 14 * DAY_MS }],
+    ["a zero age limit", { nowMs: Date.parse("2026-08-17T12:00:00Z"), maxAgeMs: 0 }],
+    ["a negative age limit", { nowMs: Date.parse("2026-08-17T12:00:00Z"), maxAgeMs: -1 }],
+  ])("refuses to treat %s as a licence to delete everything", async (_label, args) => {
+    // NaN <= limit is false, so an unchecked comparison would fall THROUGH to
+    // the delete and take the whole cache with it. Every guard fails closed.
+    const npxDir = await makeTempDir("npx-prune-guard-");
+    const fresh = await makeTree(npxDir, "keep0", {
+      atMs: Date.parse("2026-08-17T12:00:00Z"),
+      mtMs: Date.parse("2026-08-17T12:00:00Z"),
+    });
+
+    const result = await pruneNpxInstallTrees({ ...args, npxDir });
+
+    expect(result.removed).toEqual([]);
+    await expect(fs.stat(fresh)).resolves.toBeDefined();
+  });
+
+  it("refuses a relative directory, so rm can never act on the working directory", async () => {
+    const result = await pruneNpxInstallTrees({
+      nowMs: Date.now(),
+      npxDir: "relative/_npx",
+    });
+    expect(result.removed).toEqual([]);
+    expect(result.errors[0]).toContain("non-absolute");
+  });
+
+  it("refuses a cache whose _npx is a symlink to somewhere else", async () => {
+    const cacheDir = await makeTempDir("npx-resolve-link-");
+    const elsewhere = await makeTempDir("npx-resolve-target-");
+    await fs.symlink(elsewhere, path.join(cacheDir, "_npx"), "dir");
+    const previous = process.env.NPM_CONFIG_CACHE;
+    process.env.NPM_CONFIG_CACHE = cacheDir;
+    try {
+      expect(resolveNpxInstallTreeDir()).toBeNull();
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NPM_CONFIG_CACHE;
+      } else {
+        process.env.NPM_CONFIG_CACHE = previous;
+      }
+    }
   });
 
   it("reports nothing when the host has no npx cache directory", async () => {
