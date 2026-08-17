@@ -31,6 +31,7 @@ import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
 import { SiteAssistProvider, SiteAssistRouteSync, useSiteAssist } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
+import { SiteAssistMobileTabs } from "@/site-assist/SiteAssistMobileTabs";
 import { useIsMobile } from "./hooks/use-mobile";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { PROJECT_ROUTE } from "./lib/project-routes";
@@ -287,6 +288,7 @@ const App = () => (
                 </HeaderSearchProvider>
                 </ClipboardProvider>
                 <SiteAssistButton />
+                <SiteAssistMobileTabs />
                 <DeferredSiteAssistPanel />
                 <ChatDebugPanel />
                 <StickyLayer />

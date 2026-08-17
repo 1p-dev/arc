@@ -373,7 +373,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   }, [isMobile, routePathname]);
 
   useEffect(() => {
-    if (isMobile) return; // assist disabled on mobile -- never auto-open
+    if (isMobile) return; // on a phone the chat takes the page, so only a tap opens it
     if (!autoOpenDefinition) {
       // Admin is one auto-open AREA, not a set of independent auto-open pages.
       // Without this, the panel closes on any Admin page that has no assist

@@ -12,7 +12,7 @@ import { isAdminPath } from "@/lib/admin-routes";
 /** Only the dedicated chat surfaces hide the assist button: the homepage
  *  (the main chat) and resumed-session routes. Everything else shows it --
  *  a page that wants no assist can opt out via `hidden` on its definition. */
-function hasInlineChat(pathname: string): boolean {
+export function hasInlineChat(pathname: string): boolean {
   return pathname === "/" || pathname.startsWith("/chat/");
 }
 

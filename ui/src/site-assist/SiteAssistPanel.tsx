@@ -213,9 +213,7 @@ export default function SiteAssistPanel() {
     }
   }, [isOpen, panelMode, isMobile, mainAgentId, sessionKey, ensureSessionKey]);
 
-  // v1 is desktop-only, like the old ChatWidget FAB -- mobile gets a
-  // full-screen overlay treatment in a later phase.
-  if (!isOpen || isMobile) return null;
+  if (!isOpen) return null;
 
   const onResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -257,10 +255,17 @@ export default function SiteAssistPanel() {
       // chrome above the chat is the topbar usage dropdowns (z-[600], they
       // can't coexist with a modal). Stacking policy reversed 2026-06-14 per
       // operator: modals take precedence over the assistant panel.
-      className={`fixed right-0 bottom-0 z-40 flex flex-col bg-card border-l border-border animate-in slide-in-from-right-4 fade-in duration-200 ${
-        presentation === "overlay" ? "shadow-2xl" : ""
+      className={`fixed z-40 flex flex-col bg-card animate-in fade-in duration-200 ${
+        // A phone has no room for a column beside the page, so the chat takes
+        // the content area instead and the tab strip above it swaps back. On
+        // desktop it stays the resizable right-hand column it has always been.
+        isMobile
+          // Stops above the bottom bar (h-16 plus the home-indicator inset) so
+          // the app's own navigation stays reachable while the chat is up.
+          ? "left-0 right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] border-t border-border"
+          : `right-0 bottom-0 border-l border-border slide-in-from-right-4 ${presentation === "overlay" ? "shadow-2xl" : ""}`
       }`}
-      style={{ width: widthPx, top }}
+      style={{ width: isMobile ? undefined : widthPx, top }}
     >
       {/* Drag handle: the panel's left border, draggable left/right. The
           chosen width persists (easy.siteAssist.v1). */}
