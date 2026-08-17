@@ -35,14 +35,25 @@ export const getHandshakeTimeoutMs = () => {
   }
   return DEFAULT_HANDSHAKE_TIMEOUT_MS;
 };
-export const TICK_INTERVAL_MS = 30_000;
+// Periodic timers are all created in the same tick at boot, so two of them
+// coincide for the life of the process at every multiple of the LCM of their
+// periods, and their costs land in one stall. 60 = 2^2 * 3 * 5, so any period
+// sharing a factor with the health refresh collapses that LCM: 30s divides it and
+// so collided on EVERY refresh, and 70s shares a factor of 10 and collided every
+// 7 minutes. Periods coprime to 60 push the coincidence out to period * 60
+// seconds, which is why these two are primes rather than round numbers.
+//
+// This only makes coincidence rarer; it cannot remove it. A single sequential
+// maintenance scheduler is the structural fix (#404).
+//
+// The keepalive period is advertised to clients in the hello policy, and the UI
+// derives its dead-connection timeout from it (tickIntervalMs * 2), so clients
+// scale themselves and no hardcoded 30s assumption breaks.
+export const TICK_INTERVAL_MS = 31_000;
 export const HEALTH_REFRESH_INTERVAL_MS = 60_000;
-// The dedupe and chat-abort sweep used the health refresh's own 60s period, and
-// both timers are created in the same tick, so they fired together on every
-// cycle for the life of the process and their costs landed in one stall. Keeping
-// the periods unequal separates them on six cycles out of seven. Nothing here is
-// deadline-sensitive: the dedupe TTL is five minutes, and the abort sweep is a
-// backstop for run expiry rather than the thing that enforces it.
-export const MAINTENANCE_SWEEP_INTERVAL_MS = 70_000;
+// Nothing in the sweep is deadline-sensitive: the dedupe TTL is five minutes, and
+// the abort sweep is a backstop for run expiry (the entry already carries a 60s
+// grace over the run's own timeout) rather than the thing that enforces it.
+export const MAINTENANCE_SWEEP_INTERVAL_MS = 71_000;
 export const DEDUPE_TTL_MS = 5 * 60_000;
 export const DEDUPE_MAX = 1000;

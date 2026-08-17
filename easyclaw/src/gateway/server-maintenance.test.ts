@@ -4,6 +4,7 @@ import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import {
   HEALTH_REFRESH_INTERVAL_MS,
   MAINTENANCE_SWEEP_INTERVAL_MS,
+  TICK_INTERVAL_MS,
 } from "./server-constants.js";
 
 const cleanOldMediaMock = vi.fn(async () => {});
@@ -88,10 +89,25 @@ describe("startGatewayMaintenanceTimers", () => {
     vi.clearAllMocks();
   });
 
-  // Both timers start in the same tick, so equal periods make them fire together
-  // on every cycle forever and their costs compound into one visible stall.
-  it("keeps the maintenance sweep off the health refresh cadence", () => {
-    expect(MAINTENANCE_SWEEP_INTERVAL_MS).not.toBe(HEALTH_REFRESH_INTERVAL_MS);
+  // Every timer starts in the same tick, so two of them coincide at each multiple
+  // of the LCM of their periods. Asserting the periods are coprime to the refresh
+  // pins the property that matters rather than the specific numbers: a later
+  // "let's round it to 60s" edit fails here instead of silently restoring a
+  // collision on every single cycle.
+  it.each([
+    ["maintenance sweep", MAINTENANCE_SWEEP_INTERVAL_MS],
+    ["keepalive tick", TICK_INTERVAL_MS],
+  ])("keeps the %s coprime to the health refresh period", (_label, periodMs) => {
+    const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+    const refreshSecs = HEALTH_REFRESH_INTERVAL_MS / 1000;
+    const periodSecs = periodMs / 1000;
+
+    expect(periodMs).not.toBe(HEALTH_REFRESH_INTERVAL_MS);
+    expect(gcd(periodSecs, refreshSecs)).toBe(1);
+    // LCM in minutes, so the intent is legible when this fails.
+    expect((periodSecs * refreshSecs) / gcd(periodSecs, refreshSecs) / 60).toBeGreaterThanOrEqual(
+      30,
+    );
   });
 
   it("does not run the sweep on the health refresh's cadence", async () => {
