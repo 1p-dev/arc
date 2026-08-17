@@ -35,6 +35,8 @@ A workspace can have folders from a cloud drive **synced into it**: OneDrive, Bo
 
 The `workspace_cloud_*` tools drive the OAuth providers: connect returns a browser approval link, then the tools list folders, attach one with a direction, sync, resync or detach it. The operator completes the provider approval in the browser; never collect OAuth credentials in chat. WebDAV, S3 and SFTP connect on the page because their setup uses a credential form. Once a folder is synced in, its contents are ordinary Workspace files for the file tools. The `cloud-drives` skill holds the flow and sync-error meanings.
 
+Git repository metadata (`.git`) is excluded from every sync in both directions, because a two-way sync corrupts a repository rather than copying it. Tracked files sync normally; the repository itself does not travel. `cloud-drives` has what to tell an operator who asks.
+
 ## Knowledge and Projects
 
 Knowledge shows the Fold source attached to the Workspace so its health, indexed contents and memory count can be inspected and its files found through semantic search. Its Fold identity links to the specific item on `/admin/fold`. File access alone does not imply semantic indexing, and a Project's default Workspace starts unbound intentionally. The `fold-tools` skill owns attach and detach binding changes; the `fold_status` tool reads runtime health and usage; the `fold_indexing` tool pauses, resumes or indexes; and the `context_search` tool searches an attached source.
@@ -51,8 +53,6 @@ Common destinations from here, with the routes to build links from -- the route 
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 
-## Deep material
-
-- The `git-workspace` skill -- workspaces that are git repositories (branch, status, clone), for when the operator's space is a tracked repo rather than a plain folder.
+## Coverage
 
 Coverage is partial: creating, reading, writing and searching files, OAuth cloud setup/sync, Fold binding management and project context connections have tools. Upload/download with the operator's device and WebDAV/S3/SFTP credentials are handled on the page.

@@ -264,14 +264,6 @@ export type WorkspaceRcloneStatus = {
   version?: string;
 };
 
-export type GitStatus = {
-  isRepo: true;
-  branch: string | null;
-  dirty: number;
-  ahead: number;
-  behind: number;
-};
-
 export type NamedWorkspace = {
   id: string;
   slug: string;
@@ -284,8 +276,6 @@ export type NamedWorkspace = {
   agentId?: string;
   /** Distinguishes standard workspaces, agent working dirs, and agent config dirs. */
   kind?: "workspace" | "agent" | "files";
-  /** Git status if the workspace root is a git repository. */
-  git?: GitStatus | null;
   /** Fold project ID if semantic indexing is attached. */
   foldProjectId?: string;
   /**
@@ -376,8 +366,6 @@ export type NamedWorkspaceDetail = {
   protectedPaths?: string[];
   /** Relative paths (exact only) that cannot be deleted, renamed, or moved. Children are free. */
   protectedExact?: string[];
-  /** Git status if the workspace root is a git repository. */
-  git?: GitStatus | null;
 };
 
 export type WorkspaceSyncAllResult = Array<{

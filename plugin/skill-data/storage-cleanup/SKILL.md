@@ -34,11 +34,21 @@ Only these. Each is regenerable or already condemned by a retention rule.
 
 ## What you never touch
 
-`agents/` and session transcripts. `workspaces/` and any workspace. `memory/` and Memory Spaces. Databases (`sessions.db`, `easy.db`, `vault.db`, `routing.db`, `providers.db`) and their `-wal`/`-shm` sidecars. Skills, `custom-skills`, credentials, `openclaw.json` and its backups. Anything under `runtime-principals/` -- those are sandbox home directories and may hold real work, and they are owned by other UIDs.
+`agents/` and session transcripts. `workspaces/` and any workspace, with the single operator-gated exception below. `memory/` and Memory Spaces. Databases (`sessions.db`, `easy.db`, `vault.db`, `routing.db`, `providers.db`) and their `-wal`/`-shm` sidecars. Skills, `custom-skills`, credentials, `openclaw.json` and its backups. Anything under `runtime-principals/` -- those are sandbox home directories and may hold real work, and they are owned by other UIDs.
 
 **Most of `$EASY_TOOLS` is installed software, not cache.** The persistent tools directory is how this machine keeps tools across restarts, so treat everything in it as installed unless the table above names it. In particular `$EASY_TOOLS/pip` is a package *install* target on `PYTHONPATH` (not a cache), `$EASY_TOOLS/uv/python` holds installed Python runtimes, `$EASY_TOOLS/uv/tools` and `$EASY_TOOLS/pipx` hold installed tools, `$EASY_TOOLS/npm` holds global npm packages, and `$EASY_TOOLS/bin` holds binaries on PATH. Deleting any of those uninstalls working software rather than freeing scratch space. A large SDK (`$EASY_TOOLS/dotnet` and similar) is installed tooling too: it can be reinstalled via the `toolbox` skill, but that is a decision for the operator, not a cleanup.
 
-Not on either list means **ask**, with the size and what it appears to be. Do not guess.
+Not on either list means **ask**, with the size and what it appears to be. Do not guess. The one thing worth actively looking for inside a workspace is below, and it is still an ask.
+
+## Stranded repository copies in synced folders
+
+Git repository metadata is excluded from cloud sync, because a two-way sync corrupts a repository rather than copying it. Folders synced before that exclusion existed can still hold a `.git` directory that no longer updates and may be large -- a repository's history is often bigger than the files beside it.
+
+When you are cleaning up, look for `.git` inside cloud-synced workspace folders and report what you find with sizes. Then **ask, per folder, and take a plain yes**. Never batch them into one confirmation, and never fold them into a summary of things you are about to remove anyway.
+
+Be honest about what removal costs, because it is not a cache: deleting `.git` throws away the project's entire version history and every uncommitted change, and nothing regenerates it. It is safe only when the project also lives somewhere else -- a GitHub or GitLab remote it was cloned from, or a copy on the operator's own machine. If they do not know, the answer is leave it.
+
+Two things you cannot do here, and should say so rather than imply otherwise: a copy sitting on the operator's cloud drive is on their drive, not this disk, so it is theirs to delete from there; and a `.git` in a workspace that is *not* cloud-synced is an ordinary working repository, so leave it alone entirely.
 
 ## Check everything
 

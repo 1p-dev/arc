@@ -5,14 +5,13 @@ export type WorkspaceListParams = {
   description?: string;
   kind?: Workspace["kind"];
   name?: string;
-  includeGit?: boolean;
   limit?: number;
 };
 
 export function selectWorkspacesForList(
   workspaces: Workspace[],
   rawParams: unknown,
-): { workspaces: Workspace[]; includeGit: boolean } {
+): { workspaces: Workspace[] } {
   const params =
     rawParams && typeof rawParams === "object"
       ? (rawParams as WorkspaceListParams)
@@ -54,8 +53,5 @@ export function selectWorkspacesForList(
     selected = selected.slice(0, limit);
   }
 
-  return {
-    workspaces: selected,
-    includeGit: params.includeGit !== false,
-  };
+  return { workspaces: selected };
 }

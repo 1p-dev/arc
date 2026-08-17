@@ -82,6 +82,14 @@ call with the same `path` and **no `basePath`** to reach the real one. If you
 genuinely want a scratch copy that does not sync, use a folder name that does
 not start with the mounted folder's name.
 
+## What never syncs
+
+Git repository metadata — a `.git` directory, and the `.git` pointer file a linked worktree uses — is excluded from every sync, in both directions.
+
+It is not a setting and there is nothing to turn on. A repository is a content-addressed object store plus a binary index; a two-way sync is not atomic and renames on conflict, so pushing one through the other reliably destroys it. Tracked files inside the repository sync normally, as do `.gitignore` and `.gitattributes` — it is only the metadata that stays put.
+
+If the operator asks why their repo will not open on the other machine: a synced copy is a working tree, not a clone. Tell them to clone it from its remote instead. If a `.git` folder is already sitting on their drive from before this exclusion existed, it stays there untouched and simply stops updating; it is theirs to delete.
+
 ## Syncing and monitoring
 
 Syncs also run on a schedule; `workspace_cloud_sync` is for "sync it now".

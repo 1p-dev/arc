@@ -14,7 +14,6 @@ export async function findWorkspace(
 ): Promise<NamedWorkspace | null> {
   const res = await gw.request("workspace.list", {
     ...lookup,
-    includeGit: false,
     limit: 1,
   });
   if (!res.ok) {

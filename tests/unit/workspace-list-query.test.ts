@@ -32,45 +32,38 @@ describe("workspace.list query", () => {
     workspace("second", { agentId: "alpha", kind: "workspace" }),
   ];
 
-  it("preserves the full enriched-list defaults", () => {
+  it("preserves the full list when no filters are supplied", () => {
     expect(selectWorkspacesForList(rows, undefined)).toEqual({
       workspaces: rows,
-      includeGit: true,
     });
   });
 
-  it("filters and limits rows before optional Git enrichment", () => {
+  it("filters and limits rows", () => {
     expect(
       selectWorkspacesForList(rows, {
         agentId: " alpha ",
         kind: "agent",
-        includeGit: false,
         limit: 1,
       }),
     ).toEqual({
       workspaces: [rows[0]],
-      includeGit: false,
     });
     expect(
       selectWorkspacesForList(rows, {
         description: "__personal_notes__",
-        includeGit: false,
         limit: 1,
       }),
     ).toEqual({
       workspaces: [rows[1]],
-      includeGit: false,
     });
     expect(
       selectWorkspacesForList(rows, {
         name: "notes",
         kind: "workspace",
-        includeGit: false,
         limit: 1,
       }),
     ).toEqual({
       workspaces: [rows[1]],
-      includeGit: false,
     });
   });
 });

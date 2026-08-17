@@ -37,7 +37,6 @@ describe("findWorkspace", () => {
     expect(request).toHaveBeenCalledWith("workspace.list", {
       agentId: "alpha",
       kind: "agent",
-      includeGit: false,
       limit: 1,
     });
   });

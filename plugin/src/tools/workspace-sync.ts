@@ -1060,6 +1060,29 @@ export async function handleWorkspaceOAuthCallback(params: {
 }
 
 /**
+ * Repository metadata never travels over a workspace sync, in either direction.
+ *
+ * A git directory is a content-addressed object store plus a binary index, and
+ * bisync is non-atomic, eventually consistent, and renames on conflict. Pushing
+ * one through the other corrupts it by construction: a pack file that arrives
+ * without the objects it references, an index restored from the wrong side, or
+ * a `.conflict1` copy of `HEAD` all leave a repository git can no longer open.
+ * Issue #292 reported exactly that shape -- `.conflict1` files inside a linked
+ * worktree, then thousands of unexplained status entries and a missing worktree
+ * index.
+ *
+ * The bare `.git` rule matters as much as the directory ones: a linked
+ * worktree's `.git` is a FILE holding an absolute gitdir pointer. That pointer
+ * is meaningful only on the machine that wrote it, so copying it to a drive and
+ * back hands git a path that does not exist. Excluding all three forms costs
+ * nothing, and missing one costs a repository.
+ *
+ * Deliberately NOT excluded: `.gitignore`, `.gitattributes` and friends are
+ * ordinary tracked files the operator edits, and they sync like any other text.
+ */
+const WORKSPACE_SYNC_EXCLUDES: readonly string[] = [".git/**", ".git/", ".git"];
+
+/**
  * Per-job rclone resource caps, applied to every transfer we start. rclone's
  * defaults (4 transfers / 8 checkers) are tuned for a dedicated CLI run, not
  * for a shared instance where several mounts sync in the background.
@@ -1115,12 +1138,15 @@ export function buildRcloneTransferRequest(input: {
       opt.force = true;
       if (input.resync) opt.resync = true;
     }
+    // `--exclude` repeats, so it cannot ride in the option map (one key, one
+    // value) -- append the flags directly.
+    const excludeArgs = WORKSPACE_SYNC_EXCLUDES.map((rule) => `--exclude=${rule}`);
     return {
       endpoint: "core/command",
       payload: {
         _async: true,
         command: input.direction === "bisync" ? "bisync" : "sync",
-        arg: rcloneMemoryOnlyArgs([source, destination], opt),
+        arg: rcloneMemoryOnlyArgs([...excludeArgs, source, destination], opt),
       },
     };
   }
@@ -1129,6 +1155,7 @@ export function buildRcloneTransferRequest(input: {
   const payload: Record<string, unknown> = {
     _async: true,
     _config: rcloneJobConfig(),
+    _filter: { ExcludeRule: [...WORKSPACE_SYNC_EXCLUDES] },
   };
   if (input.direction === "bisync") {
     endpoint = "sync/bisync";
@@ -1194,6 +1221,14 @@ export async function workspaceSync(params: {
   // closest signal: no completed bisync for this job+remote yet. (A prior
   // success on a different sub-path can suppress a needed resync; the panels
   // surface rclone's real error text for that case.)
+  //
+  // Adding WORKSPACE_SYNC_EXCLUDES deliberately does NOT force a resync here.
+  // Verified against rclone 1.72.1 on 2026-08-17: introducing the filter to an
+  // already-baselined pair propagates nothing, leaves the excluded files intact
+  // on both sides, and leaves the pair syncing normally afterwards. bisync
+  // treats filtered paths as out of scope rather than as deletions. Forcing a
+  // resync would have imposed resync's own path1-wins conflict resolution on
+  // every existing mount, which is a real risk taken against an imagined one.
   const firstBisync =
     params.direction === "bisync" &&
     !db
@@ -1313,7 +1348,9 @@ export async function workspaceSyncMount(params: {
 export function workspaceMountHasSuccessfulSync(mountId: string): boolean {
   const db = getDb();
   const row = db
-    .prepare("SELECT 1 AS hit FROM sync_operations WHERE mountId = ? AND status = 'done' LIMIT 1")
+    .prepare(
+      "SELECT 1 AS hit FROM sync_operations WHERE mountId = ? AND status = 'done' LIMIT 1",
+    )
     .get(mountId) as { hit?: number } | undefined;
   return Boolean(row?.hit);
 }

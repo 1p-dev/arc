@@ -153,7 +153,7 @@ This is separate from tier:
 
 | Agent | Preloaded skills |
 |-------|-----------------|
-| coder | `job-worker-code`, `git-workspace` |
+| coder | `job-worker-code` |
 | researcher | `job-worker-research`, `jina-reader` |
 | designer | `job-worker-creative`, `frontend-design`, `laws-of-ux` |
 | writer | `job-worker-writing`, `british-writing-style` |

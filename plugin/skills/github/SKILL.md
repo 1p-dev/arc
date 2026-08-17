@@ -1,6 +1,6 @@
 ---
 name: github
-description: "GitHub operations via the gh CLI: issues, pull requests, CI runs, code review, and API queries. Activate when the user says: open a GitHub issue, create a PR, check CI, review a pull request, query the GitHub API, gh. (Distinct from local git-workspace.)"
+description: "GitHub operations via the gh CLI: issues, pull requests, CI runs, code review, and API queries. Activate when the user says: open a GitHub issue, create a PR, check CI, review a pull request, query the GitHub API, gh."
 tier: deferred
 tags: [github, gh, issues, pull-request, pr, ci, code-review, api]
 metadata:

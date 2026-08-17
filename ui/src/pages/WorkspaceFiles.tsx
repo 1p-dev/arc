@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Download, FolderPlus, GitBranch, Loader2, Search as SearchIcon, Upload, X } from "lucide-react";
+import { Download, FolderPlus, Loader2, Search as SearchIcon, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   useJobsApi,
@@ -331,7 +331,6 @@ export default function WorkspaceFiles() {
   const handleNewFolderClick = () => explorerRef.current?.triggerCreateFolder();
   const handleDownloadClick = () => explorerRef.current?.downloadCurrentDirAsZip();
 
-  const git = detail.git;
   const workspaceName = detail.workspace.name;
   const mountCount = (detail.mounts ?? []).length;
   const failingMounts = (detail.mounts ?? []).filter((m) => m.lastSync?.status === "failed").length;
@@ -342,22 +341,11 @@ export default function WorkspaceFiles() {
         className="space-y-4"
         data-assist-surface={`Workspace > ${WORKSPACE_TABS.find((item) => item.key === tab)?.label ?? "Files"}`}
       >
-        {/* Header — title + git status + workspace-level actions */}
+        {/* Header — title + workspace-level actions */}
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-[15px] font-bold text-foreground truncate min-w-0">
             Workspace <span className="text-brand-icon">{workspaceName}</span>
           </h2>
-          {git && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <GitBranch className="h-3.5 w-3.5 text-[hsl(var(--status-done))]" />
-              <span className="font-medium text-foreground">{git.branch ?? "detached HEAD"}</span>
-              {git.dirty > 0 && (
-                <span className="text-[hsl(var(--status-warn))]">{git.dirty} uncommitted change{git.dirty !== 1 ? "s" : ""}</span>
-              )}
-              {git.ahead > 0 && <span>{git.ahead} ahead</span>}
-              {git.behind > 0 && <span>{git.behind} behind</span>}
-            </div>
-          )}
           <div className="ml-auto">
             <WorkspaceActionsMenu
               workspace={detail.workspace}

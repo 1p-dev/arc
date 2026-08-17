@@ -52,7 +52,9 @@ describe("prompt-config role inference", () => {
     });
 
     expect(config.forceLoaded).toContain("job-worker-code");
-    expect(config.hinted).toContain("git-workspace");
+    // A coder's only domain hint used to be git-workspace. That skill is gone,
+    // so the role now contributes nothing beyond its force-loaded set.
+    expect(config.hinted).toEqual([]);
   });
 
   it("keeps passthrough skill defaults empty", () => {
@@ -148,7 +150,7 @@ describe("prompt-config role inference", () => {
   it("gives workers lean domain hints, not memory or the legacy meta tail", () => {
     expect(getDefaultHintedSkills("general")).toEqual([]);
     const coder = getDefaultHintedSkills("coder");
-    expect(coder).toContain("git-workspace");
+    expect(coder).toEqual([]);
     expect(coder).not.toContain("agent-memory");
     expect(coder).not.toContain("work-router");
     expect(coder).not.toContain("things-we-can-do");
@@ -193,7 +195,7 @@ describe("prompt-config role inference", () => {
 
   it("retires the old memory hint while preserving worker domain hints", () => {
     expect(RETIRED_HINTED_SKILLS).toContain("agent-memory");
-    for (const kept of ["git-workspace", "editing-documents", "laws-of-ux", "job-debugger"]) {
+    for (const kept of ["editing-documents", "laws-of-ux", "job-debugger"]) {
       expect(DEPRECATED_HINTED_SKILLS).not.toContain(kept);
       expect(RETIRED_HINTED_SKILLS).not.toContain(kept);
     }
