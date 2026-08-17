@@ -33,7 +33,7 @@ Inspect before changing anything:
 
 It arises from history rather than from a live defect. Deleting a project used to re-home its members into Default Project on `use` regardless of the access they held, stranding them there ([#403](https://github.com/agency-agent/agency-agent/issues/403), fixed in 0.3.157). The re-home now carries the access forward, so this stops being created, but existing rows were never rewritten: once the source project is gone there is no record of what the access should have been, so nothing repairs them automatically.
 
-`unmanaged` reports each one with its projects and the exact `bulk_update` call that raises it. Two things it deliberately does not do:
+`unmanaged` reports each one with its projects, plus the `bulk_update` template that raises it. Pass `query` with the resource name or id when you are chasing a specific complaint: an instance that has carried this a while lists dozens, and the list is capped, so the one you were asked about may not be in the first page. Two things it deliberately does not do:
 
 - It never repairs. Raising a resource to `manage` widens who may write to it, so it is the operator's decision and not a cleanup you perform while diagnosing.
 - It excludes anything owned by an agent or a Memory Space. Those follow their owner, carry no link of their own, and are manageable already.
