@@ -112,6 +112,38 @@ describe("computeSourceSignature", () => {
   });
 });
 
+describe("admission guards", () => {
+  it("skips an oversized SKILL.md but keeps its signature part stable", async () => {
+    const d = path.join(root, "huge");
+    await fsp.mkdir(d, { recursive: true });
+    await fsp.writeFile(path.join(d, "SKILL.md"), `---\nname: huge\n---\n${"x".repeat(300_000)}`);
+    const scan = await scanSourceRoot(root, { kind: "custom" });
+    expect(scan.entries).toEqual([]);
+    // Sweep signature (guard-free) must equal the scan signature.
+    expect(await computeSourceSignature(root)).toBe(scan.signature);
+  });
+
+  it("refuses a symlink-escaping skill dir, signatures still converge", async () => {
+    const outside = await fsp.mkdtemp(path.join(os.tmpdir(), "skill-outside-"));
+    await fsp.writeFile(path.join(outside, "SKILL.md"), "---\nname: escape\n---\nbody\n");
+    await fsp.symlink(outside, path.join(root, "escape"));
+    const scan = await scanSourceRoot(root, { kind: "custom" });
+    expect(scan.entries).toEqual([]);
+    expect(await computeSourceSignature(root)).toBe(scan.signature);
+    await fsp.rm(outside, { recursive: true, force: true });
+  });
+
+  it("caps candidates per root identically in scan and signature", async () => {
+    // Beyond-cap entries are invisible to BOTH, so the pair stays consistent.
+    for (let i = 0; i < 310; i++) {
+      await writeSkill(root, `s${String(i).padStart(3, "0")}`);
+    }
+    const scan = await scanSourceRoot(root, { kind: "custom" });
+    expect(scan.entries.length).toBe(300);
+    expect(await computeSourceSignature(root)).toBe(scan.signature);
+  });
+});
+
 describe("findStraySkillFiles", () => {
   it("reports SKILL.md outside skills/ and ignores the skills/ scope itself", async () => {
     await writeSkill(path.join(root, "skills"), "legit");

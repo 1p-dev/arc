@@ -18,6 +18,24 @@ function md5(text: string): string {
   return createHash("md5").update(text).digest("hex");
 }
 
+/**
+ * Safety limits, mirroring the native loader's defaults (workspace.ts): a
+ * pathological root must not turn an index scan into unbounded work, and an
+ * oversized or symlink-escaping SKILL.md must not enter the catalog.
+ */
+export const SCAN_MAX_CANDIDATES_PER_ROOT = 300;
+export const SCAN_MAX_SKILL_FILE_BYTES = 256_000;
+
+/** Realpath containment: the resolved file must stay inside the root. */
+async function containedRealPath(rootReal: string, candidate: string): Promise<string | null> {
+  try {
+    const real = await fsp.realpath(candidate);
+    return real === rootReal || real.startsWith(rootReal + path.sep) ? real : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Frontmatter values are flat strings; tags arrive as "[a, b]" or "a, b". */
 export function normalizeTagList(raw: string | undefined): string[] {
   if (!raw) return [];
@@ -46,7 +64,11 @@ export async function computeSourceSignature(rootDir: string): Promise<string> {
   let names: string[];
   try {
     const dirents = await fsp.readdir(rootDir, { withFileTypes: true });
-    names = dirents.filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name).sort();
+    names = dirents
+      .filter((d) => d.isDirectory() && !d.name.startsWith("."))
+      .map((d) => d.name)
+      .sort()
+      .slice(0, SCAN_MAX_CANDIDATES_PER_ROOT); // MUST match scanSourceRoot or signatures never converge
   } catch {
     return md5("absent");
   }
@@ -72,9 +94,19 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
   let names: string[] = [];
   try {
     const dirents = await fsp.readdir(rootDir, { withFileTypes: true });
-    names = dirents.filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name).sort();
+    names = dirents
+      .filter((d) => d.isDirectory() && !d.name.startsWith("."))
+      .map((d) => d.name)
+      .sort()
+      .slice(0, SCAN_MAX_CANDIDATES_PER_ROOT); // MUST match computeSourceSignature
   } catch {
     return { entries, noteHomes, signature: md5("absent") };
+  }
+  let rootReal: string | null = null;
+  try {
+    rootReal = await fsp.realpath(rootDir);
+  } catch {
+    rootReal = null;
   }
   const sigParts: string[] = [];
   for (const name of names) {
@@ -86,7 +118,17 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
     if (notesStat) {
       noteHomes.set(name, { path: notesPath, mtimeMs: notesStat.mtimeMs, size: notesStat.size });
     }
-    if (skillStat) {
+    // Admission guards decide catalog ENTRY only; the signature parts below
+    // always use the raw stat, so computeSourceSignature (guard-free) and this
+    // scan can never desynchronize into a rescan loop over a guarded skill.
+    let admitted = skillStat;
+    if (admitted && admitted.size > SCAN_MAX_SKILL_FILE_BYTES) {
+      admitted = null;
+    }
+    if (admitted && rootReal && !(await containedRealPath(rootReal, skillFile))) {
+      admitted = null;
+    }
+    if (admitted) {
       let content: string;
       try {
         content = await fsp.readFile(skillFile, "utf8");
@@ -104,8 +146,8 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
         tags: normalizeTagList(fm.tags),
         tier: fm.tier?.trim() || undefined,
         parent: fm.parent?.trim() || undefined,
-        mtimeMs: skillStat.mtimeMs,
-        size: skillStat.size,
+        mtimeMs: admitted.mtimeMs,
+        size: admitted.size,
       });
     }
     sigParts.push(
