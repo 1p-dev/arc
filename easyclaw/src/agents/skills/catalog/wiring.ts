@@ -62,7 +62,10 @@ export function ensureSkillCatalog(): Promise<SkillCatalog> {
   if (initPromise) return initPromise;
   initPromise = (async () => {
     const catalog = new SkillCatalog({
-      snapshotPath: path.join(resolveStateDir(), "skills", "catalog.json"),
+      // Dedicated state subdir: on bare metal the state dir IS the config
+      // home, so "skills/" would land the snapshot inside the shipped
+      // universal source root, which deploys wipe and skills-sync prunes.
+      snapshotPath: path.join(resolveStateDir(), "skill-catalog", "catalog.json"),
       onChange: () => bumpSkillsInvalidationEpoch(),
     });
     registerFixedSources(catalog);
