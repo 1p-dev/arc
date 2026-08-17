@@ -21,6 +21,9 @@ import {
   describeRun,
   formatDateTime,
 } from "@/components/settings/section-parts";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
+import SearchIndexPanel from "./search/SearchIndexPanel";
+import { indexHealth, pollIntervalFor } from "./search/index-health";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
 
@@ -57,6 +60,7 @@ const ASSIST_DEFS = [
       "Admin > Search Index > Session: the cache that powers the sidebar's chat list -- totals, " +
       "per-agent counts, token totals, and a rebuild that refreshes counts and previews without " +
       "changing chat titles.",
+    skills: ["ui-search-index"],
     panel: { autoOpen: true, title: "Session Index", placeholder: "Ask about the session index…" },
   }),
   defineAssist({
@@ -65,16 +69,22 @@ const ASSIST_DEFS = [
     coverage: {
       level: "info",
       notes:
-        "Read-only diagnostics plus a heavy operator-triggered Full Resync. To actually search, " +
-        "use the context_search tool rather than this page.",
+        "Read-only diagnostics plus a heavy operator-triggered rebuild. The live figures come from " +
+        "the page's own polling while it is open, so quote them from the operator's screen rather " +
+        "than assuming you can read them elsewhere. To actually search, use the context_search tool.",
     },
     summary:
       "Admin > Search Index > Search: health of the full-text index that powers context_search over " +
-      "chats, sessions, workspace files and documents -- reachability, document counts by type, the " +
-      "latest run, and Full Resync.",
+      "chats, sessions, workspace files and documents. It leads with what the index is doing right " +
+      "now -- and while a run works, its processed, updated, removed and error counts climb live, " +
+      "with the time since the run last reported progress. A run is alive or wedged by how old that " +
+      "progress report is, never by how long it has been running: a full rebuild here legitimately " +
+      "takes several minutes. Then what is searchable by type, the Rebuild everything action, and " +
+      "the service details (runs, watchers, index name, version, address).",
     context:
       "The index described here is what the context_search tool queries, so answer find/search " +
       "questions by running context_search, not by reading this page.",
+    skills: ["ui-search-index"],
     panel: { autoOpen: true, title: "Search Index", placeholder: "Ask about the search index…" },
   }),
   defineAssist({
@@ -84,6 +94,7 @@ const ASSIST_DEFS = [
     summary:
       "Admin > Search Index > Recent runs: the latest 20 indexing runs with their outcome, counts " +
       "and any recorded error.",
+    skills: ["ui-search-index"],
     panel: { autoOpen: true, title: "Recent runs", placeholder: "Ask about indexing runs…" },
   }),
 ] as const;
@@ -129,6 +140,22 @@ export default function AdminSearch() {
     void loadSessionIndexStats();
   }, [status, loadSearchStatus, loadSessionIndexStats]);
 
+  // Live status, without becoming a background load on the instance.
+  //
+  // useVisiblePolling only runs while this component is mounted AND the tab is
+  // visible, so leaving the page or backgrounding the browser stops it dead --
+  // nothing here polls on behalf of a page nobody is looking at. The interval
+  // then follows the work: about three seconds while a run is actually moving
+  // (the indexer stamps progress roughly every two), and half a minute when
+  // nothing is happening. The Session tab has no live state to chase, so it
+  // does not poll at all.
+  const watchingIndex = tab === "index" || tab === "runs";
+  useVisiblePolling(
+    loadSearchStatus,
+    status === "connected" && watchingIndex,
+    pollIntervalFor(searchStatus),
+  );
+
   async function handleFullReindex() {
     setReindexing(true);
     setReindexResult(null);
@@ -157,19 +184,24 @@ export default function AdminSearch() {
     }
   }
 
+  // What the operator needs after pressing the button, and nothing else. The
+  // run id was the loudest thing in every one of these lines and is the least
+  // useful: the state it identified is now drawn live above the button.
   function describeFullReindexResult(result: SearchIndexerReindexResult): string {
-    if (!result.ok) return `Full reindex failed: ${result.error ?? "unknown error"}`;
+    if (!result.ok) return `Couldn't start the rebuild: ${result.error ?? "unknown error"}`;
     if (result.accepted) {
       return result.alreadyRunning
-        ? `Full reindex already running. Run ${result.runId ?? "unknown"} is still in progress.`
-        : `Full reindex queued. Run ${result.runId ?? "unknown"} is now running in the background.`;
+        ? "Already rebuilding. Progress is shown above."
+        : "Rebuild started. Progress is shown above.";
     }
-    if (result.skipped) return `Full reindex completed. Run ${result.runId ?? "unknown"} found no changes.`;
-    return `Full reindex completed. Run ${result.runId ?? "unknown"} indexed ${result.indexed ?? 0} documents and deleted ${result.deleted ?? 0}.`;
+    if (result.skipped) return "Everything was already up to date, so nothing changed.";
+    const indexed = (result.indexed ?? 0).toLocaleString();
+    const deleted = result.deleted ?? 0;
+    return deleted > 0
+      ? `Rebuilt: ${indexed} indexed, ${deleted.toLocaleString()} removed.`
+      : `Rebuilt: ${indexed} indexed.`;
   }
 
-  const latestRun = searchStatus?.runs?.latest;
-  const documentsByType = Object.entries(searchStatus?.documents?.byType ?? {});
   const recentRuns = searchStatus?.runs?.recent ?? [];
 
   const tabStatus: { tone: "ok" | "warn" | "bad" | "unknown"; label: string } =
@@ -179,15 +211,7 @@ export default function AdminSearch() {
         : sessionIndexStats
           ? { tone: "ok", label: `${sessionIndexStats.total} sessions` }
           : { tone: "unknown", label: "Unknown" }
-      : searchStatusLoading
-        ? { tone: "unknown", label: "Checking…" }
-        : !searchStatus
-          ? { tone: "unknown", label: "Unknown" }
-          : !searchStatus.configured
-            ? { tone: "warn", label: "Not configured" }
-            : searchStatus.ok
-              ? { tone: "ok", label: "Healthy" }
-              : { tone: "bad", label: "Unavailable" };
+      : indexHealth(searchStatus, Date.now(), searchStatusLoading);
 
   const TAB_DESCRIPTIONS: Record<SearchTab, string> = {
     session: "The cache behind the sidebar's chat list. Kept current as you chat; rebuild only if the sidebar drifts, which refreshes counts and previews without changing chat titles.",
@@ -287,103 +311,15 @@ export default function AdminSearch() {
         ) : null}
 
         {tab === "index" ? (
-          <>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <Metric label="Configured" value={searchStatus ? (searchStatus.configured ? "Yes" : "No") : "Unknown"} />
-              <Metric label="Indexed Documents" value={searchStatus?.documents?.total ?? 0} />
-              <Metric label="Meili Documents" value={searchStatus?.documents?.meiliNumberOfDocuments ?? 0} />
-              <Metric label="Successful Runs" value={searchStatus?.runs?.successful ?? 0} />
-              <Metric label="Failed Runs" value={searchStatus?.runs?.failed ?? 0} tone={(searchStatus?.runs?.failed ?? 0) > 0 ? "danger" : "default"} />
-              {searchStatus?.watchers ? (
-                <Metric label="File Watchers" value={`${searchStatus.watchers.watcherCount} roots, ${searchStatus.watchers.workspaceCount} workspaces`} />
-              ) : null}
-              <Metric label="Index Name" value={searchStatus?.indexName || "Unknown"} tone="mono" />
-              <Metric label="Last Indexed" value={formatDateTime(searchStatus?.documents?.lastIndexedAt)} tone="muted" />
-              <Metric label="Last Finished Run" value={formatDateTime(searchStatus?.runs?.lastFinishedAt)} tone="muted" />
-              <Metric
-                label="Indexer URL"
-                value={searchStatus?.url || "Not configured in plugin runtime"}
-                tone={searchStatus?.url ? "mono" : "muted"}
-                fullWidth
-              />
-            </div>
-
-            {latestRun ? (
-              <div className="space-y-2">
-                <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Latest Run</div>
-                <div className="rounded-xl border border-border bg-muted/30 p-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusPill
-                      tone={latestRun.status === "done" ? "ok" : latestRun.status === "failed" ? "bad" : "unknown"}
-                      label={latestRun.status === "done" ? "Completed" : latestRun.status === "failed" ? "Failed" : latestRun.status ?? "Run"}
-                    />
-                    <span className="text-sm font-medium text-foreground">{describeRun(latestRun)}</span>
-                  </div>
-                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <RunMetric label="Processed" value={latestRun.processedCount ?? 0} />
-                    <RunMetric label="Updated" value={latestRun.upsertedCount ?? 0} />
-                    <RunMetric label="Deleted" value={latestRun.deletedCount ?? 0} />
-                    <RunMetric label="Errors" value={latestRun.errorCount ?? 0} />
-                  </div>
-                  <div className="mt-3 text-xs text-muted-foreground">
-                    {`${formatDateTime(latestRun.startedAt)} → ${formatDateTime(latestRun.finishedAt)}`}
-                  </div>
-                  {latestRun.errorText ? (
-                    <div className="mt-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                      {latestRun.errorText}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-
-            {documentsByType.length > 0 ? (
-              <div className="space-y-2">
-                <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Documents By Type</div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                  {documentsByType.map(([type, count]) => (
-                    <div key={type} className="rounded-lg border border-border bg-card px-3 py-2">
-                      <div className="text-xs text-muted-foreground truncate">{type}</div>
-                      <div className="text-sm font-medium text-foreground">{count}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {searchStatus?.error ? (
-              <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive break-all">
-                <span className="font-semibold">Last error: </span>{searchStatus.error}
-              </div>
-            ) : null}
-
-            <div className="flex items-center gap-3 pt-1">
-              <button
-                onClick={() => void loadSearchStatus()}
-                disabled={searchStatusLoading}
-                className="px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50 flex items-center gap-2"
-              >
-                {searchStatusLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Refresh Status
-              </button>
-
-              <button
-                onClick={() => void handleFullReindex()}
-                disabled={reindexing || !searchStatus?.configured}
-                className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
-              >
-                {reindexing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Full Resync
-              </button>
-            </div>
-
-            {reindexResult ? (
-              <div className={`rounded-lg border px-3 py-2 text-sm ${reindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
-                {describeFullReindexResult(reindexResult)}
-              </div>
-            ) : null}
-          </>
+          <SearchIndexPanel
+            status={searchStatus}
+            loading={searchStatusLoading}
+            reindexing={reindexing}
+            reindexResult={reindexResult}
+            onRefresh={() => void loadSearchStatus()}
+            onFullReindex={() => void handleFullReindex()}
+            describeReindexResult={describeFullReindexResult}
+          />
         ) : null}
 
         {tab === "runs" ? (

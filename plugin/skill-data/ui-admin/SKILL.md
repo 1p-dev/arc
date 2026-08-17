@@ -39,7 +39,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, enable, configure credentials. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |
 | Fold (`/admin/fold`) | the `ui-fold` skill | global health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls |
-| Search Index (`/admin/search`) | -- (info, Advanced) | three routed tabs: Session (`/admin/search`), Search (`/admin/search/index`) and Recent runs (`/admin/search/runs`). Diagnostics only; the `context_search` tool is how you actually search |
+| Search Index (`/admin/search`) | the `ui-search-index` skill (Advanced) | the sidebar's chat cache, the full-text index behind `context_search`, how to read a running rebuild, and what the rebuild buttons do |
 | System Logs (`/admin/logs`) | -- (Advanced) | live-tailing platform log viewer |
 | Observe (`/admin/observe`) | -- (development only) | read-only LLM trace viewer: per agent turn, the system prompt, last user turn, tools loaded and token counts. For platform-wide token spend use Usage, not Observe |
 | Development Testing (`/admin/development-testing`) | -- (development only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard) |

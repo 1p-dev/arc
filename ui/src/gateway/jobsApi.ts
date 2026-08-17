@@ -751,6 +751,11 @@ export type SearchIndexerStatus = {
       deletedCount?: number;
       errorCount?: number;
       errorText?: string;
+      /** Last time the run reported progress. The indexer stamps this roughly
+       *  every two seconds while working, so a run is alive or wedged by how
+       *  old this is -- never by how long it has been going. Absent on runs
+       *  begun before the indexer gained progress reporting. */
+      progressAt?: string;
     } | null;
     recent?: Array<{
       id?: string;
@@ -764,6 +769,7 @@ export type SearchIndexerStatus = {
       deletedCount?: number;
       errorCount?: number;
       errorText?: string;
+      progressAt?: string;
     }>;
   };
   watchers?: {

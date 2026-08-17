@@ -1,0 +1,53 @@
+---
+name: ui-search-index
+description: "Page layer for Admin > Search Index (/admin/search and its Session, Search and Recent runs tabs): the sidebar's chat cache, the full-text index that context_search queries, how to read a running rebuild, and what the rebuild buttons actually do. Sits behind the Advanced toggle."
+parent: ui-admin
+metadata:
+  openclaw:
+    emoji: "\U0001F50E"
+disable-model-invocation: true
+---
+
+# Search Index (`/admin/search`)
+
+Diagnostics for the two indexes behind search, plus the buttons that rebuild them. Nothing here performs a search: when the operator wants to find something, use the `context_search` tool and answer from it.
+
+Three routed tabs, each its own URL so a deep link opens the view it names:
+
+- **Session** (`/admin/search`) -- the cache behind the sidebar's chat list: totals, per-agent counts, token totals. **Rebuild Sidebar Cache** refreshes counts and previews. It does not change chat titles, which is the usual worry when someone is about to press it.
+- **Search** (`/admin/search/index`) -- the full-text index `context_search` queries over chats, sessions, workspace files and documents. Described in full below.
+- **Recent runs** (`/admin/search/runs`) -- the last 20 indexing runs with their outcome, counts and any recorded error. Older runs are pruned automatically, so an absent run is not evidence of anything.
+
+## Reading the Search tab
+
+It answers three questions in order, and that order is deliberate: what is it doing now, what does it hold, and only then the service plumbing.
+
+**Is it working?** A state panel leads the page. While a rebuild runs it shows a moving bar, the counters climbing (processed, updated, removed, errors), how long the run has been going, and how long ago it last reported progress.
+
+**Alive or wedged is a question about the last progress report, never about elapsed time.** A full rebuild on a real instance can legitimately run for seven minutes or more, so "it has been going a while" says nothing. The page says *Working, but quiet* only when the run itself has stopped reporting. If the operator asks whether a run is stuck, ask what the "updated Ns ago" figure says: seconds means healthy however long the run has lasted, minutes means genuinely quiet. A run started before the indexer gained progress reporting shows *this run does not report progress*; that is a missing instrument, not a stall, and nothing can be concluded from it either way.
+
+**What is searchable** breaks the index down by type, largest first, so a missing category (no workspace files, no chats) is visible at a glance.
+
+**Service** is last on purpose: run tallies, watched roots, index name, version and address. It matters when something is broken and is noise the rest of the time.
+
+The page keeps itself current **only while it is open**: it polls quickly while a run is moving, slowly when nothing is happening, and stops entirely when the operator leaves the page or backgrounds the tab. So the live figures come from the operator's screen. Do not assume you can read them elsewhere, and do not tell the operator a number is live if they have navigated away.
+
+## The rebuild button
+
+**Rebuild everything** on the Search tab re-reads every chat and file. It is heavy, runs in the background, and takes minutes on a real instance. It is disabled while a run is already going, because the page is already following that run.
+
+There is no progress percentage. The indexer reports how much it has done but not how much there is to do, so the page shows throughput and counts rather than inventing a fraction. If the operator asks for a percentage, say that plainly instead of estimating one.
+
+## Acting on this area
+
+- The `search_index_status` tool returns the same reading this page shows, including the live counters and the last progress stamp, so "is my search index healthy" can be answered from anywhere.
+- The `search_reindex` tool triggers the same rebuild as the button. It is heavy: confirm with the operator first, say it will take minutes, and never fire it to "make sure" when the status already reads healthy.
+- To actually find something, use `context_search`. Reading this page tells you whether search is working, not what is in it.
+
+## Related places
+
+- Memory indexing and per-item Fold health -- `/admin/fold`
+- A Memory Space's own index -- `/manage/memories`
+- Files a workspace exposes to search -- `/workspaces`
+
+The `page.navigate` panel command can take the operator to any of these; the `web-ui-pages` skill is the authority for routes not listed here.
