@@ -2,6 +2,7 @@ import * as http from "node:http";
 import type { Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { wrapStreamFnRepairMalformedToolCallArguments } from "../pi-embedded-runner/run/attempt.js";
 import { TEST_HARNESS_MODELS, TEST_HARNESS_PROVIDER_ID, testHarnessBaseUrl } from "./catalog.js";
 import { buildTestHarnessProviderConfig } from "./registry.js";
 import { TestHarnessState, parseTestHarnessScenario, type TestHarnessStep } from "./scenario.js";
@@ -564,6 +565,67 @@ describe("test harness HTTP provider", () => {
             type: "toolCall",
             name: "read",
             arguments: { path: "README.md", limit: 10 },
+          }),
+        ]),
+      );
+    },
+  );
+
+  // Regression: agency-agent#418. The kimi repair wrapper cleared finalised
+  // arguments whenever a delta carried a closing brace but the buffer needed no
+  // repair. A local HTTP response lands in one burst, so the adapter finalises
+  // the block before the consumer drains the queued events -- the same ordering
+  // as the live kimi serving path. The wrapper must leave the arguments alone.
+  it.each(["delta" as const, "inline" as const])(
+    "keeps Anthropic tool arguments intact through the kimi repair wrapper (%s delivery)",
+    async (delivery) => {
+      const { handle, port } = await start();
+      handle.state.setScenario(
+        "pi-session",
+        parseTestHarnessScenario({
+          steps: [
+            {
+              type: "tool_call",
+              name: "exec",
+              arguments: { command: "echo hello world" },
+              argumentsDelivery: delivery,
+            },
+          ],
+        }),
+      );
+      const row = TEST_HARNESS_MODELS.find((entry) => entry.id === "anthropic-128k")!;
+      const model: Model<any> = {
+        id: row.id,
+        name: row.name,
+        api: row.api,
+        provider: TEST_HARNESS_PROVIDER_ID,
+        baseUrl: testHarnessBaseUrl(row.api, port),
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: row.contextWindow,
+        maxTokens: row.maxTokens, // secret-scan-ok: model output limit
+        compat: row.compat,
+      };
+      const wrappedStreamFn = wrapStreamFnRepairMalformedToolCallArguments(
+        streamSimple as never,
+      ) as typeof streamSimple;
+      const stream = wrappedStreamFn(
+        model,
+        { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
+        { apiKey: "test", headers: { "x-easy-harness-session": "pi-session" } },
+      );
+      for await (const _event of stream) {
+        // Drain like the embedded runner does; the wrapper acts on these events.
+      }
+      const result = await stream.result();
+
+      expect(result.content).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: "toolCall",
+            name: "exec",
+            arguments: { command: "echo hello world" },
           }),
         ]),
       );
