@@ -631,4 +631,78 @@ describe("test harness HTTP provider", () => {
       );
     },
   );
+
+  // Complement to the intact-arguments case: trailing junk through the same
+  // real-adapter burst ordering. Two facts are pinned. First, pi's lenient
+  // partial-json parse already tolerates a short trailing suffix, so the raw
+  // adapter yields the parsed arguments on its own -- the wrapper's repair is
+  // second-line defense, and a pi upgrade that changes this leniency shows up
+  // here first. Second, the wrapped run must end with the same repaired
+  // arguments: the wrapper recomputes them from its buffer (it logs a repair,
+  // strict JSON.parse rejects the junk) and must never make the block worse.
+  it("repairs Kimi trailing junk through the real adapter", async () => {
+    const { handle, port } = await start();
+    const malformedStep = {
+      type: "malformed_tool_call",
+      name: "exec",
+      arguments: '{"command": "echo hello world"}xx',
+    };
+    handle.state.setScenario("pi-raw-418", parseTestHarnessScenario({ steps: [malformedStep] }));
+    handle.state.setScenario(
+      "pi-wrapped-418",
+      parseTestHarnessScenario({ steps: [malformedStep] }),
+    );
+    const row = TEST_HARNESS_MODELS.find((entry) => entry.id === "anthropic-128k")!;
+    const model: Model<any> = {
+      id: row.id,
+      name: row.name,
+      api: row.api,
+      provider: TEST_HARNESS_PROVIDER_ID,
+      baseUrl: testHarnessBaseUrl(row.api, port),
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: row.contextWindow,
+      maxTokens: row.maxTokens, // secret-scan-ok: model output limit
+      compat: row.compat,
+    };
+
+    const rawStream = streamSimple(
+      model,
+      { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
+      { apiKey: "test", headers: { "x-easy-harness-session": "pi-raw-418" } },
+    );
+    for await (const _event of rawStream) {
+      // Drain like the embedded runner does.
+    }
+    const rawResult = await rawStream.result();
+    const rawCall = rawResult.content.find(
+      (block) => (block as { type?: string }).type === "toolCall",
+    ) as { arguments?: unknown } | undefined;
+    expect(rawCall).toBeDefined();
+    expect(rawCall?.arguments).toEqual({ command: "echo hello world" });
+
+    const wrappedStreamFn = wrapStreamFnRepairMalformedToolCallArguments(
+      streamSimple as never,
+    ) as typeof streamSimple;
+    const stream = wrappedStreamFn(
+      model,
+      { messages: [{ role: "user", content: "normal prompt", timestamp: Date.now() }] },
+      { apiKey: "test", headers: { "x-easy-harness-session": "pi-wrapped-418" } },
+    );
+    for await (const _event of stream) {
+      // Drain like the embedded runner does; the wrapper acts on these events.
+    }
+    const result = await stream.result();
+
+    expect(result.content).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "toolCall",
+          name: "exec",
+          arguments: { command: "echo hello world" },
+        }),
+      ]),
+    );
+  });
 });
