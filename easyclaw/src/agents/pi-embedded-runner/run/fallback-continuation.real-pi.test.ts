@@ -9,16 +9,13 @@ import {
   type AssistantMessage,
   type Model,
 } from "@earendil-works/pi-ai";
-import {
-  createAgentSession,
-  DefaultResourceLoader,
-  ModelRuntime,
-  SessionManager,
-  SettingsManager,
-  type AgentSession,
-  type AgentSessionEvent,
-  type ToolDefinition,
-} from "@earendil-works/pi-coding-agent";
+import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
+import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
+import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent/core/agent-session";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithModelFallback, type ModelFallbackTransition } from "../../model-fallback.js";

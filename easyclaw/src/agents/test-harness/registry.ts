@@ -1,4 +1,4 @@
-import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import {
   TEST_HARNESS_API_KEY,
   TEST_HARNESS_MODELS,

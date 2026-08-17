@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it, vi } from "vitest";
 import {
   getSessionTranscriptSeqForEntry,

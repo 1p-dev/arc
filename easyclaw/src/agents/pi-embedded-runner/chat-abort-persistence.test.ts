@@ -1,4 +1,4 @@
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __testing,

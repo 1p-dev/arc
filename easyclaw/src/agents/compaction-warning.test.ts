@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it, vi } from "vitest";
 import { appendSystemEntryToSessionManager } from "../gateway/system-entry.js";
 import {

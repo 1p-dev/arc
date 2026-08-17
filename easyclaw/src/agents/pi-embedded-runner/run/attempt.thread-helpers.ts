@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { OpenClawConfig } from "../../../config/config.js";
 import { emitSessionTranscriptUpdate } from "../../../sessions/transcript-events.js";
 import { invalidateSessionTranscriptMutation } from "../../../sessions/transcript-mutations.js";

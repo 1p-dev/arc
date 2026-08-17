@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { onSessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
 import { installSessionToolResultGuard } from "../session-tool-result-guard.js";

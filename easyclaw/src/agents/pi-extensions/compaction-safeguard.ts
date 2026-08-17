@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { ExtensionAPI, FileOperations } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent/core/extensions/types";
+import type { FileOperations } from "@earendil-works/pi-coding-agent/core/compaction";
 import { serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
 import type { CompactionPreparation } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";

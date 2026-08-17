@@ -1,9 +1,6 @@
 import os from "node:os";
-import {
-  createSyntheticSourceInfo,
-  formatSkillsForPrompt,
-  type Skill,
-} from "@earendil-works/pi-coding-agent";
+import { createSyntheticSourceInfo } from "@earendil-works/pi-coding-agent/core/source-info";
+import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent/core/skills";
 import { describe, expect, it } from "vitest";
 import type { SkillEntry } from "./types.js";
 import {

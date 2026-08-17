@@ -1,4 +1,4 @@
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { buildGatewayInjectedAssistantMessage } from "../../gateway/server-methods/chat-transcript-inject.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { type SystemEntryMeta, systemForwardingPolicy } from "../../sessions/system-entry.js";

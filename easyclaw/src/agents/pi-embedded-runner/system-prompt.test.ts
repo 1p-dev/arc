@@ -1,4 +1,4 @@
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import { describe, expect, it } from "vitest";
 import {
   applySystemPromptOverrideToSession,

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";

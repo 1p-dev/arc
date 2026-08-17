@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import type { Agent } from "@earendil-works/pi-agent-core";
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import {
   appendSystemEntryToSessionManager,
   appendSystemEntryToTranscript,

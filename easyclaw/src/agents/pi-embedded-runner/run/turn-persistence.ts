@@ -1,5 +1,6 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 
 const PERSISTENCE_LATCH_TIMEOUT_MS = 10_000;
 

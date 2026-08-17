@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it } from "vitest";
 import { onSessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
 import { makeAgentAssistantMessage } from "../test-helpers/agent-message-fixtures.js";

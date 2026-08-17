@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -341,6 +341,35 @@ describe("headless Pi production import graph", () => {
     expect(
       violations,
       "Gateway boot must stay on Pi's headless static graph. Literal dynamic stock fallbacks are allowed until they are evaluated.",
+    ).toEqual([]);
+  });
+
+  it("keeps the pi-coding-agent barrel out of every source file", () => {
+    // The barrel evaluates ~900ms/+104MB of graph per fresh process (Stage 3,
+    // 2026-08-17), and runtime seams outside the traced closures still execute
+    // at boot, so the closure checks above cannot catch a reintroduced barrel
+    // import on their own. Every needed symbol has a deep ./core/* home; ban
+    // the bare specifier outright, in tests too, so the closure stays honest.
+    const barrelSpecifierPattern =
+      /(?:from\s*|import\s*\(\s*)["']@earendil-works\/pi-coding-agent["']/;
+    const sourceRoot = path.join(packageRoot, "src");
+    const offenders: string[] = [];
+    const stack = [sourceRoot];
+    while (stack.length > 0) {
+      const dir = stack.pop() as string;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(fullPath);
+        } else if (entry.name.endsWith(".ts") && barrelSpecifierPattern.test(readFileSync(fullPath, "utf8"))) {
+          offenders.push(path.relative(packageRoot, fullPath));
+        }
+      }
+    }
+
+    expect(
+      offenders,
+      "Import the needed symbol from its deep @earendil-works/pi-coding-agent/core/* subpath instead of the barrel.",
     ).toEqual([]);
   });
 

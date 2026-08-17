@@ -4,13 +4,11 @@ import {
   type AssistantMessage,
   type Model,
 } from "@earendil-works/pi-ai";
-import {
-  createAgentSession,
-  DefaultResourceLoader,
-  ModelRuntime,
-  SessionManager,
-  SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
+import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
 import { describe, expect, it, vi } from "vitest";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
 import {

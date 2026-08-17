@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { markSessionTranscriptSeqFullRewrite } from "../../sessions/transcript-seq.js";
 type SessionHeaderEntry = {
   type: "session";

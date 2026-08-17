@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { convertToLlm, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {

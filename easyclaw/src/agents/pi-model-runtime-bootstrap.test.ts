@@ -1,5 +1,5 @@
 import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { describe, expect, it, vi } from "vitest";
 
 function createCredentialStore(): CredentialStore & {

@@ -1,4 +1,4 @@
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { settlePersistedEngramSleepCompletion } from "../engram/adapter-registry.js";
 import {
   ENGRAM_COMPLETION_TOOL_NAME,
