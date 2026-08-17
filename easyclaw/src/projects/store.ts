@@ -1281,6 +1281,13 @@ export function purgeAbsentProjectEntityLinks(): number {
       .prepare("SELECT DISTINCT entity_id FROM project_links WHERE entity_type = ?")
       .all(entityType) as Array<{ entity_id: string }>;
     for (const row of rows) {
+      // System and primary agents hold membership no write path may change, and
+      // the store derives it rather than reading these rows. Leave them to the
+      // reconcilers: an agent that is briefly missing from the registration
+      // projection must not lose them here.
+      if (isDerivedAgent(entityType, row.entity_id) || isPrimaryAgent(entityType, row.entity_id)) {
+        continue;
+      }
       if (isProjectEntityAbsent(entityType, row.entity_id)) {
         absent.push({ entityType, entityId: row.entity_id });
       }

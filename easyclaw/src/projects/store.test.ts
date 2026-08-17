@@ -10,11 +10,17 @@ import {
   upsertFoldSource,
 } from "../context-sources/store.js";
 import {
+  clearRuntimeConfigSnapshot,
+  setRuntimeConfigSnapshot,
+  type OpenClawConfig,
+} from "../config/config.js";
+import {
   closeEasyDb,
   getEasyDb,
   resolveEasyDbPath,
   setEasyDbPathForTests,
 } from "../easy-db/database.js";
+import { registerAgentProjectEntityPresenceCheck } from "./agent-presence.js";
 import {
   clearProjectEntityPresenceChecks,
   registerProjectEntityPresenceCheck,
@@ -82,10 +88,20 @@ afterEach(() => {
   // Presence checks live on globalThis, so a test that registers one would
   // otherwise leak it into every later test in this worker.
   clearProjectEntityPresenceChecks();
+  clearRuntimeConfigSnapshot();
+  vi.unstubAllEnvs();
   closeEasyDb();
   setEasyDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
+
+/** Pin the composed registration projection the agent presence check reads. */
+function pinAgentRegistrations(agentIds: string[]): void {
+  vi.stubEnv("OPENCLAW_AGENT_FILES", "off");
+  setRuntimeConfigSnapshot({
+    agents: { list: agentIds.map((id) => ({ id })) },
+  } as OpenClawConfig);
+}
 
 describe("easy.db Projects store", () => {
   it("uses easy.db, seeds Default Project once, and survives a reopen", () => {
@@ -437,6 +453,89 @@ describe("easy.db Projects store", () => {
     // Unclaimed types are left exactly as they were.
     expect(bulkMembership("flow")).toEqual({ "ws::flow": [project.id] });
     expect(getProject(project.id)?.counts).toMatchObject({ job: 1, flow: 1 });
+  });
+
+  it("refuses membership for an agent id that names no registered agent", () => {
+    pinAgentRegistrations(["main", "coder"]);
+    registerAgentProjectEntityPresenceCheck();
+    const project = createProject({ name: "Delivery" });
+
+    expect(() => linkEntity("agent", "no-such-agent", project.id)).toThrow(
+      "project_entity_not_found:agent:no-such-agent",
+    );
+    expect(() => setEntityProjects("agent", "no-such-agent", [project.id])).toThrow(
+      "project_entity_not_found:agent:no-such-agent",
+    );
+    expect(bulkMembership("agent")["no-such-agent"]).toBeUndefined();
+
+    linkEntity("agent", "coder", project.id);
+    expect(bulkMembership("agent").coder).toEqual([project.id]);
+  });
+
+  it("clears a phantom agent row instead of re-homing it to Default Project", () => {
+    // The row a pre-fix instance left behind: written when nothing could tell
+    // the store that the agent had never existed.
+    const project = createProject({ name: "Delivery" });
+    linkEntity("agent", "no-such-agent", project.id);
+    pinAgentRegistrations(["main", "general", "coder"]);
+    registerAgentProjectEntityPresenceCheck();
+
+    unlinkEntity("agent", "no-such-agent", project.id);
+    expect(listProjectsForEntity("agent", "no-such-agent")).toEqual([]);
+
+    // And the boot sweep clears one nobody removes by hand.
+    linkEntity("agent", "coder", project.id);
+    getEasyDb()
+      .prepare(
+        `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
+         VALUES (?, 'agent', 'no-such-agent-rerun', ?, 'use')`,
+      )
+      .run(DEFAULT_PROJECT_ID, new Date().toISOString());
+    expect(purgeAbsentProjectEntityLinks()).toBe(1);
+    expect(listProjectsForEntity("agent", "no-such-agent-rerun")).toEqual([]);
+    expect(bulkMembership("agent").coder).toEqual([project.id]);
+  });
+
+  it("keeps agent membership writable while the registration projection is unavailable", () => {
+    // Boot sanitization drops a schema-invalid `agents` entry and carries on, so
+    // an empty projection is a configuration that lost its agents rather than an
+    // instance without any. Answering "absent" from it would purge the lot.
+    const project = createProject({ name: "Delivery" });
+    linkEntity("agent", "coder", project.id);
+    pinAgentRegistrations([]);
+    registerAgentProjectEntityPresenceCheck();
+
+    linkEntity("agent", "researcher", project.id);
+    expect(purgeAbsentProjectEntityLinks()).toBe(0);
+    expect(bulkMembership("agent").coder).toEqual([project.id]);
+    expect(bulkMembership("agent").researcher).toEqual([project.id]);
+  });
+
+  it("never purges the derived membership of a system or primary agent", () => {
+    setSystemAgentIds(["coordinator"]);
+    const project = createProject({ name: "Delivery" });
+    const now = new Date().toISOString();
+    for (const agentId of ["main", "coordinator", "passthrough"]) {
+      getEasyDb()
+        .prepare(
+          `INSERT OR IGNORE INTO project_links (project_id, entity_type, entity_id, created_at, access)
+           VALUES (?, 'agent', ?, ?, 'use')`,
+        )
+        .run(project.id, agentId, now);
+    }
+    // Neither the system nor the primary agent appears in the projection, so
+    // only the skip keeps their rows.
+    pinAgentRegistrations(["general"]);
+    registerAgentProjectEntityPresenceCheck();
+
+    expect(purgeAbsentProjectEntityLinks()).toBe(0);
+    expect(Object.keys(bulkMembership("agent")).sort()).toEqual([
+      "coordinator",
+      "engram",
+      "general",
+      "main",
+      "passthrough",
+    ]);
   });
 
   it("drops an import membership whose entity is missing instead of failing the whole graph", () => {

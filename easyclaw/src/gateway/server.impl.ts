@@ -104,6 +104,7 @@ import {
 } from "../plugins/runtime/index.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import { getTotalQueueSize } from "../process/command-queue.js";
+import { registerAgentProjectEntityPresenceCheck } from "../projects/agent-presence.js";
 import { onProjectsChanged } from "../projects/events.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
@@ -555,6 +556,10 @@ async function startOwnedGatewayServer(
     }
     assertValidGatewayStartupConfigSnapshot(configSnapshot, { includeDoctorHint: true });
   }
+
+  // Before anything can write a membership: the plugin registers the presence
+  // checks for the entities it owns, and agents are ours.
+  registerAgentProjectEntityPresenceCheck();
 
   const autoEnable = applyPluginAutoEnable({ config: configSnapshot.config, env: process.env });
   if (autoEnable.changes.length > 0) {
