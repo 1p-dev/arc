@@ -1437,8 +1437,17 @@ async function agentCommandInternalAdmitted(
       resolveAgentSkillsSnapshotForRun({
         agentId: sessionAgentId,
         resolveOrdinarySnapshot: () => {
-          const needsPersistence = isNewSession || !sessionEntry?.skillsSnapshot;
           const skillsSnapshotVersion = getSkillsSnapshotVersion(workspaceDir);
+          // A snapshot older than the skills version is stale: skill changes
+          // (catalog sweeps, write paths, watchers) bump the version, and this
+          // comparison is what lets stale snapshots self-invalidate instead of
+          // relying on the plugin's former boot-time clear-every-session sweep.
+          // Mirrors session-updates.ts's shouldRefreshSnapshot.
+          const staleSnapshot =
+            skillsSnapshotVersion > 0 &&
+            (sessionEntry?.skillsSnapshot?.version ?? 0) < skillsSnapshotVersion;
+          const needsPersistence =
+            isNewSession || !sessionEntry?.skillsSnapshot || staleSnapshot;
           const skillFilter = resolveAgentSkillsFilter(cfg, sessionAgentId);
           return {
             skillsSnapshot: needsPersistence
