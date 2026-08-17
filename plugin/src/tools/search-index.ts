@@ -118,8 +118,13 @@ export function createSearchReindexTool() {
         if (!result.ok) {
           return err("search_reindex_failed", result.error ?? "unknown error");
         }
+        // alreadyRunning matters to the caller: it means no new run started and runId
+        // names the sweep that was already in flight (drivers polling for "their" run id
+        // on 2026-08-17 could not tell they had attached to the startup sweep).
         return ok({
           runId: result.runId,
+          accepted: result.accepted,
+          alreadyRunning: result.alreadyRunning,
           indexed: result.indexed,
           deleted: result.deleted,
         });

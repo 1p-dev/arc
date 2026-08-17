@@ -3,6 +3,7 @@ import https from "node:https";
 import { loadConfig } from "./config.js";
 import { openDatabase, ensureSchema, readIndexVersion, CURRENT_INDEX_VERSION } from "./db.js";
 import { createServer } from "./server.js";
+import { markInterruptedRuns } from "./tracking.js";
 
 // Nothing reconciles until the process has been up this long, health gate or not. A healthy
 // gateway answers within seconds of boot, but the rest of the tenant -- plugins, channels,
@@ -19,6 +20,14 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const db = openDatabase(config.dbPath);
   ensureSchema(db);
+
+  // Nothing is running at boot (the active-run slot is in-memory), so rows still
+  // 'running' were interrupted by the previous process and would otherwise sit as
+  // phantoms forever now that pruning preserves running rows.
+  const interrupted = markInterruptedRuns(db);
+  if (interrupted > 0) {
+    console.log(`[startup] marked ${interrupted} interrupted run(s) from a previous process as failed`);
+  }
 
   const server = createServer({ config, db });
 

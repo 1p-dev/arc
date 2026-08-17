@@ -88,7 +88,8 @@ export function completeRun(params: {
   stats: SearchRunStats;
   errorText?: string;
 }): void {
-  params.db.prepare(
+  const finishedAt = new Date().toISOString();
+  const updated = params.db.prepare(
     `UPDATE search_sync_runs
         SET status = ?,
             finished_at = ?,
@@ -100,14 +101,37 @@ export function completeRun(params: {
       WHERE id = ?`,
   ).run(
     params.status,
-    new Date().toISOString(),
+    finishedAt,
     params.stats.processed,
     params.stats.upserted,
     params.stats.deleted,
     params.stats.errors,
     params.errorText ?? null,
     params.runId,
-  );
+  ).changes;
+
+  // Belt-and-braces: if the row is gone (it should no longer be -- pruning preserves
+  // running rows), completion still leaves a record. A failed sweep that vanishes
+  // entirely is the worst observability outcome, so recreate the row rather than no-op.
+  if (updated === 0) {
+    params.db.prepare(
+      `INSERT INTO search_sync_runs
+        (id, run_type, source, status, started_at, finished_at, progress_at,
+         processed_count, upserted_count, deleted_count, error_count, error_text)
+       VALUES (?, 'unknown', 'unknown', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      params.runId,
+      params.status,
+      finishedAt,
+      finishedAt,
+      finishedAt,
+      params.stats.processed,
+      params.stats.upserted,
+      params.stats.deleted,
+      params.stats.errors,
+      params.errorText ?? null,
+    );
+  }
 
   pruneOldRuns(params.db, 50);
 }
@@ -617,12 +641,36 @@ export function resolveStalenessKey(doc: SearchDocument, contentHash = hashDocum
 }
 
 function pruneOldRuns(db: Database, keepLatest: number): void {
+  // Never prune a running row. A long full sweep starts before the churn of scope and
+  // replace runs that completes around it, so retention-by-recency would delete its row
+  // mid-run: status stops showing the sweep, and its eventual completeRun updates a row
+  // that no longer exists -- the run (and any failure it records) vanishes without trace.
+  // Observed live on ai.host.example.com 2026-08-17: full run 60c85088 was invisible to two
+  // separate status observers and its "socket hang up" failure left no record.
   db.prepare(
     `DELETE FROM search_sync_runs
-     WHERE id NOT IN (
-       SELECT id FROM search_sync_runs
-       ORDER BY COALESCE(finished_at, started_at) DESC
-       LIMIT ?
-     )`,
+     WHERE status != 'running'
+       AND id NOT IN (
+         SELECT id FROM search_sync_runs
+         ORDER BY COALESCE(finished_at, started_at) DESC
+         LIMIT ?
+       )`,
   ).run(keepLatest);
 }
+
+/**
+ * Mark rows left in 'running' by a previous process as failed. Nothing is running at
+ * startup -- the active-run slot is in-memory -- and now that pruning preserves running
+ * rows, an indexer killed mid-sweep would otherwise leave a phantom row running forever.
+ * Call once at boot, before the server starts taking traffic.
+ */
+export function markInterruptedRuns(db: Database): number {
+  return db.prepare(
+    `UPDATE search_sync_runs
+        SET status = 'failed',
+            finished_at = ?,
+            error_text = COALESCE(error_text, 'interrupted: indexer restarted mid-run')
+      WHERE status = 'running'`,
+  ).run(new Date().toISOString()).changes;
+}
+
