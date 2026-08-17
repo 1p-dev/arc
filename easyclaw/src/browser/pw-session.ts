@@ -10,12 +10,19 @@ import type {
 import { chromium } from "playwright-core";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   getActiveBrowserAgentProfile,
   markBrowserAgentConnectionAttached,
   markBrowserAgentConnectionDetached,
 } from "./agent-activity.js";
 import { withNoProxyForCdpUrl } from "./cdp-proxy-bypass.js";
+import {
+  closeUnresponsivePageTargets,
+  describeUnresponsiveTargets,
+  findUnresponsivePageTargets,
+  type UnresponsivePageTarget,
+} from "./cdp-target-health.js";
 import {
   appendCdpPath,
   fetchJson,
@@ -37,6 +44,13 @@ import {
   getVisualBrowserBackendForCdpUrl,
   type VisualBrowserBackend,
 } from "./visual-browser-registry.js";
+
+const log = createSubsystemLogger("browser").child("attach");
+
+export function isCdpAttachTimeoutError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return message.includes("connectOverCDP") && message.includes("Timeout");
+}
 
 export type BrowserConsoleMessage = {
   type: string;
@@ -418,6 +432,49 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
 
   const connectWithRetry = async (): Promise<ConnectedBrowser> => {
     let lastErr: unknown;
+    let recoveryAttempted = false;
+    let wedgedTargets: UnresponsivePageTarget[] = [];
+
+    // Playwright's attach waits for every existing page to initialize, so one
+    // wedged renderer times out the whole connection and keeps doing so until
+    // that target is gone. Find it, close it, and let the next attempt through
+    // (agency-agent#373).
+    const recoverFromWedgedTargets = async (browserWsUrl: string): Promise<void> => {
+      if (recoveryAttempted) {
+        return;
+      }
+      recoveryAttempted = true;
+      const found = await findUnresponsivePageTargets({ wsUrl: browserWsUrl }).catch((err) => {
+        log.warn(
+          `evt=browser.attach.probe_failed cdpUrl=${normalized} error=${formatErrorMessage(err)}`,
+        );
+        return null;
+      });
+      if (!found) {
+        return;
+      }
+      if (found.unresponsive.length === 0) {
+        log.warn(
+          `evt=browser.attach.timeout cdpUrl=${normalized} pageTargets=${found.checked} ` +
+            `unresponsive=0 note=attach timed out while every page answered`,
+        );
+        return;
+      }
+      wedgedTargets = found.unresponsive;
+      log.warn(
+        `evt=browser.attach.blocked cdpUrl=${normalized} pageTargets=${found.checked} ` +
+          `unresponsive=${found.unresponsive.length} pages="${describeUnresponsiveTargets(found.unresponsive)}"`,
+      );
+      const closed = await closeUnresponsivePageTargets({
+        wsUrl: browserWsUrl,
+        targets: found.unresponsive,
+      }).catch(() => []);
+      log.info(
+        `evt=browser.attach.recovery cdpUrl=${normalized} closed=${closed.length} ` +
+          `pages="${describeUnresponsiveTargets(closed)}"`,
+      );
+    };
+
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const timeout = 5000 + attempt * 2000;
@@ -462,9 +519,25 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
         if (errMsg.includes("rate limit")) {
           break;
         }
+        if (isCdpAttachTimeoutError(err)) {
+          const browserWsUrl = await getChromeWebSocketUrl(normalized, 2000).catch(() => null);
+          if (browserWsUrl) {
+            await recoverFromWedgedTargets(browserWsUrl);
+          }
+        }
         const delay = 250 + attempt * 250;
         await new Promise((r) => setTimeout(r, delay));
       }
+    }
+    if (wedgedTargets.length > 0 && isCdpAttachTimeoutError(lastErr)) {
+      // The caller is an agent, so say what blocked it and what changed, not
+      // just that a timeout elapsed.
+      throw new Error(
+        `Could not attach to the browser: ${wedgedTargets.length} page(s) stopped responding ` +
+          `and blocked the connection (${describeUnresponsiveTargets(wedgedTargets)}). ` +
+          `Those pages were closed. Retry the browser action; if it fails again, restart the ` +
+          `browser profile and avoid reopening that page.`,
+      );
     }
     if (lastErr instanceof Error) {
       throw lastErr;
