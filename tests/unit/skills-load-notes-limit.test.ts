@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -14,6 +15,21 @@ const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 
 vi.mock("openclaw/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
+}));
+
+// Workspace bodies resolve through the gateway skill catalog, not a disk scan:
+// 1261f72dd deleted the legacy findWorkspaceSkill recursive walk, and
+// skill-resolution.ts now treats a null from the catalog as a real miss with no
+// rescue. Without this the fixtures below are invisible and every case fails as
+// "No skill matched". All three value exports are listed, so nothing this
+// module provides is dropped by the mock.
+vi.mock("openclaw/plugin-sdk/skill-catalog", () => ({
+  ensureSkillCatalog: async () => undefined,
+  catalogResolve: async () => null,
+  catalogWorkspaceSkillFileByDir: async (workspaceDir: string, skillName: string) => {
+    const candidate = join(workspaceDir, "skills", skillName, "SKILL.md");
+    return existsSync(candidate) ? candidate : null;
+  },
 }));
 
 vi.mock("../../plugin/src/openclaw-paths.js", async (importOriginal) => ({

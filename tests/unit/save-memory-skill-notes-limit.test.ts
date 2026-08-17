@@ -13,6 +13,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 
+// Same catalog seam as skills-load-notes-limit: 1261f72dd deleted the legacy
+// workspace scan, so a fixture on disk is invisible unless the catalog resolves
+// it, and save_memory uses the same resolver as a skill-name typo guard.
+vi.mock("openclaw/plugin-sdk/skill-catalog", () => ({
+  ensureSkillCatalog: async () => undefined,
+  catalogResolve: async () => null,
+  catalogWorkspaceSkillFileByDir: async (workspaceDir: string, skillName: string) => {
+    const candidate = join(workspaceDir, "skills", skillName, "SKILL.md");
+    return existsSync(candidate) ? candidate : null;
+  },
+}));
+
 vi.mock("../../plugin/src/openclaw-paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getCustomSkillsDir: () => testPaths.customSkillsDir,
