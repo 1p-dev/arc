@@ -55,10 +55,31 @@ export function diffSessionSettings(
   return Object.keys(delta).length > 0 ? delta : undefined;
 }
 
+/**
+ * Who asked for the change. Absent means the operator drove it directly (the
+ * picker, a slash directive, or the session-overrides bag a new chat opens
+ * with), which is the ordinary case and reads as before. `"agent"` marks a
+ * switch the agent made for itself through its own `models` tool — a real
+ * capability, but one an operator has no other way to tell apart, because the
+ * event text is identical on every path (agency-agent/agency-agent#331).
+ */
+export type SessionSettingsOrigin = "agent";
+
 // Canonical agent-facing event texts. The slash-directive path re-exports and
 // uses these too — one wording everywhere.
-export const formatModelSwitchEvent = (label: string, alias?: string) =>
-  alias ? `Model switched to ${alias} (${label}).` : `Model switched to ${label}.`;
+export const formatModelSwitchEvent = (
+  label: string,
+  alias?: string,
+  initiatedBy?: SessionSettingsOrigin,
+) => {
+  const target = alias ? `${alias} (${label})` : label;
+  // These events are drained into the next prompt body, and the web UI renders
+  // that block verbatim as a "System event" card, so this one string is read by
+  // both the agent ("I did this") and the operator ("the agent did this").
+  return initiatedBy === "agent"
+    ? `Model switched to ${target} by the agent.`
+    : `Model switched to ${target}.`;
+};
 
 export const formatThinkingSwitchEvent = (level: string | undefined) =>
   !level || level === "off"
@@ -97,11 +118,14 @@ export const formatReasoningEvent = (level: ReasoningLevel) => {
 export function announceSessionSettingsChange(params: {
   sessionKey: string;
   delta: SessionSettingsDelta;
+  initiatedBy?: SessionSettingsOrigin;
 }): void {
-  const { sessionKey, delta } = params;
+  const { sessionKey, delta, initiatedBy } = params;
   if (delta.model?.to) {
-    enqueueSystemEvent(formatModelSwitchEvent(delta.model.to), {
+    enqueueSystemEvent(formatModelSwitchEvent(delta.model.to, undefined, initiatedBy), {
       sessionKey,
+      // Keep the context key on the target alone: it dedupes repeat announcements
+      // of the same model, and who asked must not open a second slot for it.
       contextKey: `model:${delta.model.to}`,
     });
   }

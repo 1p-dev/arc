@@ -858,6 +858,10 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
     // the target's context window after the gateway has validated the switch.
     const patched = await client.request<SessionsPatchPayload>("sessions.patch", {
       key: sessionKey,
+      // The operator cannot otherwise tell this apart from their own picker
+      // change: every path announces the same sentence. Say it was us
+      // (agency-agent/agency-agent#331).
+      initiatedBy: "agent",
       ...(rawModel ? { model: resetModelToDefault ? null : rawModel } : {}),
       ...(rawThinking ? { thinkingLevel: resetThinkingToDefault ? null : rawThinking } : {}),
       ...(rawThinking && !resetThinkingToDefault ? { rejectUnsupportedThinkingLevel: true } : {}),

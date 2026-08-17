@@ -138,6 +138,13 @@ export const SessionsPatchParamsSchema = Type.Object(
     execAsk: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     execNode: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     model: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    /**
+     * Set by a caller patching a session on the agent's behalf rather than the
+     * operator's, so the announced change can say who asked. Only the agent's
+     * own `models` tool sends it; every operator surface omits it and reads as
+     * before (agency-agent/agency-agent#331).
+     */
+    initiatedBy: Type.Optional(Type.Literal("agent")),
     spawnedBy: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     /** Append a child session key to this session's forward children index. */
     appendChildSessionKey: Type.Optional(NonEmptyString),

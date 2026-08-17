@@ -1543,6 +1543,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       announceSessionSettingsChange({
         sessionKey: target.canonicalKey,
         delta: applied.changes,
+        ...(p.initiatedBy ? { initiatedBy: p.initiatedBy } : {}),
       });
     }
     emitSessionsChanged(context, {
