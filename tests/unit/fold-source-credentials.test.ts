@@ -38,11 +38,15 @@ function operatorContext(projectId = PROJECT_ID) {
 
 describe("Fold source credentials", () => {
   let stateDir: string;
+  let previousVaultProfile: string | undefined;
 
   beforeEach(async () => {
     // Pin the vault installation profile: it decides whether the legacy
     // plaintext file is unlinked after import, and reading whatever the host
     // happened to have made that assertion depend on the developer's machine.
+    // Restored in afterEach -- an env var set and left behind is the same
+    // cross-test leak this pin exists to remove.
+    previousVaultProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
     process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
     stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-source-credentials-"));
     setStateDir(stateDir);
@@ -58,6 +62,11 @@ describe("Fold source credentials", () => {
   });
 
   afterEach(async () => {
+    if (previousVaultProfile === undefined) {
+      delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
+    } else {
+      process.env.EASY_VAULT_INSTALLATION_PROFILE = previousVaultProfile;
+    }
     resetFoldSourceCredentialStoreForTests();
     closeVaultRuntimeForTests();
     await rm(stateDir, { recursive: true, force: true });
