@@ -19,6 +19,7 @@ import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
+  deleteProject,
   deleteProjectLink,
   listProjectsForEntity,
   setProjectDefaultWorkspace,
@@ -464,6 +465,36 @@ describe("Workspace project access", () => {
     await expect(requireWorkspaceAccess(unrelated.id, context, "use")).rejects.toThrow(
       "workspace_in_another_project",
     );
+  });
+
+  it("keeps a re-homed Workspace manageable after its Project is deleted", async () => {
+    // #403. Deleting a Project re-homes its Workspaces into Default Project so
+    // they stay reachable, and the chat goes with them. The move used to land
+    // the link on "use", so workspace_delete refused the very Workspace
+    // workspace_create had handed back and nothing could remove it. The store
+    // test covers the link value; this covers the surface the caller hits.
+    const project = createProject({ name: "Doomed workspace project" });
+    const context = { agentId: "worker-a", sessionKey: "agent:worker-a:doomed" };
+    setSessionProjectId(context.sessionKey, project.id);
+    const created = payload<{ workspaceId: string }>(
+      await createWorkspaceCreateTool(context).execute("call", { name: "Re-homed" }),
+    );
+
+    deleteProject(project.id);
+    expect(listProjectsForEntity("workspace", created.workspaceId).map(({ id }) => id)).toEqual([
+      DEFAULT_PROJECT_ID,
+    ]);
+
+    await expect(
+      requireWorkspaceAccess(created.workspaceId, context, "manage"),
+    ).resolves.toMatchObject({ access: { manage: true, scope: "project" } });
+    const deleted = payload<{ deleted?: boolean; error?: string; message?: string }>(
+      await createWorkspaceDeleteTool(context).execute("call", {
+        workspaceId: created.workspaceId,
+      }),
+    );
+    expect(deleted).toMatchObject({ deleted: true });
+    expect((await workspaceList()).some(({ id }) => id === created.workspaceId)).toBe(false);
   });
 
   it("allows only owner and global Workspaces without a current project", async () => {
