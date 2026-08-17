@@ -221,6 +221,9 @@ STEPS:     what to do, in order.
 OBSERVE:   the specific tool response field that decides pass or fail.
 BUDGET:    a wall-clock limit. Stop and report at the limit; do not keep retrying.
 CLEANUP:   what to delete before writing your verdict.
+LOGS:      before reporting anything other than pass, `logs_query` your own run
+           window and quote what you find, including "nothing" if it is silent.
+           It arrives with `tools_load job-debug`, so name that toolset in LOAD.
 REPORT:    write the block below to shakedown/<tag>/verdicts/<lane>.<n>.md with
            workspace_write_file in workspace <id>, THEN reply with the same block.
 
@@ -229,6 +232,7 @@ LANE:     <lane>.<n>
 SESSION:  your own sessionKey, from chat_info
 AGENT:    the agentId you are running as
 EVIDENCE: the tool call and the field value that decided it
+LOGS:     fail/degraded only -- what the log window showed, or "silent"
 DETAIL:   fail/degraded only -- expected vs actual, and the id of anything left behind
 CLEANUP:  what you removed, or "none"
 ```
@@ -263,6 +267,7 @@ Four rules behind the verdict shape, each of which has cost a run before:
 - **Absence of an error is not a pass.** A probe that could not tell reports `degraded`. Probes reach for `pass` if you let them.
 - **A hang is a finding.** That is what `BUDGET` is for. A probe that burns its budget reports `fail` with what it was waiting on, and does not retry into a loop.
 - **The probe cleans up, then replies.** Anything it could not remove goes in `DETAIL` with its id.
+- **A red verdict carries its log window.** A tool response says what happened at the surface; the log says whether the subsystem underneath was working, idle or throwing, and that is usually the difference between a fault and a caller mistake. So a probe reporting anything other than `pass` runs `logs_query` over its own window first and quotes the result in the verdict, silence included -- **silence is a reading, not a blank**. Collect it at the moment of the failure, not later from the chair: the probe knows which minute matters and the driver does not. A run reported a subsystem dead on a tool field alone; the log showed that same subsystem working normally throughout, and would have killed the finding on the spot.
 
 ### Triage
 
