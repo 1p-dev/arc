@@ -1480,13 +1480,13 @@ const CLOUD_OLLAMA: CuratedModel[] = [
       true,
       T,
       {
-        releasedAt: "2026-04-24",
+        releasedAt: "2026-08-13",
         tokenUsage: "high",
-        tagline: "Frontier open MoE: top coding and reasoning",
+        tagline: "Frontier open MoE: top coding, reasoning and agents",
         description:
-          "DeepSeek-V4-Pro (24 Apr 2026): a 1.6T-parameter Mixture-of-Experts model (49B active) with a 1M-token context and three reasoning modes. Frontier open-weight coding and agentic performance -- 93.5% LiveCodeBench, 3206 Codeforces, 80.6% SWE-bench Verified.",
+          "DeepSeek-V4-Pro (GA 13 Aug 2026, build 0813; in preview since 24 Apr): a 1.6T-parameter Mixture-of-Experts model (49B active) with a 1M-token context and three reasoning modes; the GA release sharpens agentic tool use, code execution and multi-step workflows. Frontier open-weight coding -- 93.5% LiveCodeBench, 3206 Codeforces, 80.6% SWE-bench Verified.",
       },
-      undefined,
+      { coding: "native", reasoning: "native" },
       { ...DEEPSEEK_V4_EFFORT },
     ),
     recommended: true,
@@ -1499,11 +1499,11 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     true,
     T,
     {
-      releasedAt: "2026-04-24",
+      releasedAt: "2026-07-31",
       tokenUsage: "low",
       tagline: "Fast, cheaper DeepSeek V4 with 1M context",
       description:
-        "DeepSeek-V4-Flash (24 Apr 2026): a lighter 284B-parameter MoE (13B active) sibling of V4-Pro that keeps the 1M-token context but activates fewer parameters for faster, cheaper inference. Strong on knowledge, long-context and agentic tasks.",
+        "DeepSeek-V4-Flash (official build 0731, 31 Jul 2026): a lighter 284B-parameter MoE (13B active) sibling of V4-Pro that keeps the 1M-token context but activates fewer parameters for faster, cheaper inference. Strong on knowledge, long-context and agentic tasks.",
     },
     undefined,
     { ...DEEPSEEK_V4_EFFORT },

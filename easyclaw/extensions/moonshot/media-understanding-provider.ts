@@ -8,14 +8,22 @@ import {
   normalizeBaseUrl,
   postJsonRequest,
 } from "openclaw/plugin-sdk/media-understanding";
+import { CURATED } from "openclaw/plugin-sdk/curated-models";
+import { MOONSHOT_DEFAULT_MODEL_ID } from "./provider-catalog.js";
 
 export const DEFAULT_MOONSHOT_VIDEO_BASE_URL = "https://api.moonshot.ai/v1";
-// kimi-k2.5 (the old default) is closed to new users and sunsets 2026-08-31.
-// K2.7 Code is the cheapest current curated tier with vision: it carries K2.6's
-// price and 256k context exactly, and supersedes it (K2.6 was uncurated on
-// 2026-08-16, so leaving the default there would have pinned this to a model
-// the catalogue no longer describes).
-const DEFAULT_MOONSHOT_VIDEO_MODEL = "kimi-k2.7-code";
+// The cheapest curated moonshot row that accepts image input, DERIVED from the
+// catalogue rather than pinned. Media understanding is high-volume, so it wants
+// the cheapest vision tier -- and deriving it means a retirement can't strand a
+// hardcoded id here (this line chased k2.5 -> k2.6 -> k2.7 Code by hand). Falls
+// back to the recommended moonshot model if no vision row exists.
+const DEFAULT_MOONSHOT_VIDEO_MODEL =
+  [...CURATED.moonshot]
+    .filter((m) => m.api && m.input.includes("image"))
+    .sort(
+      (a, b) =>
+        (a.cost?.input ?? Number.POSITIVE_INFINITY) - (b.cost?.input ?? Number.POSITIVE_INFINITY),
+    )[0]?.id ?? MOONSHOT_DEFAULT_MODEL_ID;
 const DEFAULT_MOONSHOT_VIDEO_PROMPT = "Describe the video.";
 
 type MoonshotVideoPayload = {
