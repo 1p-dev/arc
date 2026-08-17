@@ -379,7 +379,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
           icon={header.icon}
           title={header.title}
           description={header.description}
-          actions={activeTab === "Providers" ? <ProvidersHeaderActions /> : undefined}
+          underDescription={activeTab === "Providers" ? <ProvidersHeaderActions /> : undefined}
         />
       )}
     >

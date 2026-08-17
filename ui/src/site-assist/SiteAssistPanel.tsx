@@ -70,7 +70,7 @@ function AssistChatIntro({ agentLabel }: { agentLabel: string }) {
 /** Consumes queued opening prompts (predefined, computed, or typed) once the
  *  chat runtime is mounted: `send` fires immediately with the Site context
  *  attached; `draft` prefills the composer for the operator to edit. */
-function PendingPromptBridge() {
+function PendingPromptBridge({ onSent }: { onSent: () => void }) {
   const { pendingPrompt, consumePendingPrompt } = useSiteAssist();
   const { sendMessage } = useChatComposer();
   const aui = useAui();
@@ -91,7 +91,8 @@ function PendingPromptBridge() {
       undefined,
       prompt.text,
     );
-  }, [pendingPrompt, consumePendingPrompt, sendMessage, aui]);
+    onSent();
+  }, [pendingPrompt, consumePendingPrompt, sendMessage, aui, onSent]);
 
   return null;
 }
@@ -176,6 +177,10 @@ export default function SiteAssistPanel() {
   // that is separating nothing. setState is a stable identity, so passing it
   // straight through keeps Thread's effect from re-subscribing each render.
   const [scrolled, setScrolled] = useState(false);
+  // Bumped when a prompt button sends on the operator's behalf, so the
+  // transcript jumps to the new message instead of leaving it below the fold.
+  const [promptSentSignal, setPromptSentSignal] = useState(0);
+  const handlePromptSent = useCallback(() => setPromptSentSignal((n) => n + 1), []);
 
   // Site assist always talks to the main agent (owner territory: config,
   // routing, providers); fall back to the default agent only if no "main".
@@ -337,9 +342,10 @@ export default function SiteAssistPanel() {
               onChatStarted={onSessionStarted}
               presenceSurface="site-assist"
             >
-              <PendingPromptBridge />
+              <PendingPromptBridge onSent={handlePromptSent} />
               <Thread
                 squeezed
+                scrollToBottomSignal={promptSentSignal}
                 agentName={mainAgent.id}
                 placeholder={def.panel?.placeholder ?? "Ask about this page…"}
                 hiddenSystemNotices={HIDDEN_NOTICES}

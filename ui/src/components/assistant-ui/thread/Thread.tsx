@@ -218,6 +218,10 @@ interface ThreadProps {
    *  the site-assist panel's title-bar shadow and top fade. Thread owns the
    *  scroll viewport, so only Thread can answer this. */
   onScrolledChange?: (scrolled: boolean) => void;
+  /** Bump to pin the transcript to the bottom. For a send the host makes on the
+   *  operator's behalf -- an assist prompt button -- which never passes through
+   *  the composer and so never reaches the composer's own scroll. */
+  scrollToBottomSignal?: number;
   /** Show an existing transcript without exposing any action that changes it. */
   readOnly?: boolean;
   /** Rendered inside the read-only footer note in place of the default Engram
@@ -568,6 +572,7 @@ const Thread = ({
   topRight,
   hideScrollbar = false,
   onScrolledChange,
+  scrollToBottomSignal,
   readOnly = false,
   readOnlyNotice,
   aboveComposer,
@@ -907,6 +912,16 @@ const Thread = ({
     };
     requestAnimationFrame(tick);
   }, []);
+
+  // A host-driven send lands like the operator's own: same latch re-arm, same
+  // settle-and-hold, so the answer is not composed off-screen.
+  const firstScrollSignalRef = useRef(scrollToBottomSignal);
+  useEffect(() => {
+    if (scrollToBottomSignal === undefined) return;
+    if (firstScrollSignalRef.current === scrollToBottomSignal) return;
+    firstScrollSignalRef.current = scrollToBottomSignal;
+    scrollToBottom();
+  }, [scrollToBottomSignal, scrollToBottom]);
 
   // Leave the follow latch released after an explicit jump up. An instant jump
   // avoids a smooth-scroll frame near the bottom re-arming the latch and pulling

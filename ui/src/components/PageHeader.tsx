@@ -37,6 +37,13 @@ export interface PageHeaderProps {
    * belongs in `actions` where the eye already looks for controls.
    */
   titleAction?: ReactNode;
+  /**
+   * A row beneath the description, spanning the header. For helpers that
+   * belong to the whole page rather than to its title -- a walkthrough, a
+   * hint, a "do this for me" button -- which would crowd the title in
+   * `titleAction` and read as page controls in `actions`.
+   */
+  underDescription?: ReactNode;
   /** Extra className applied to the outer flex container. */
   className?: string;
 }
@@ -47,6 +54,7 @@ export function PageHeader({
   description,
   actions,
   titleAction,
+  underDescription,
   className,
 }: PageHeaderProps) {
   return (
@@ -74,6 +82,9 @@ export function PageHeader({
           )}
           {description ? (
             <p className="text-sm text-muted-foreground mt-1 max-w-2xl">{description}</p>
+          ) : null}
+          {underDescription ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">{underDescription}</div>
           ) : null}
         </div>
       </div>

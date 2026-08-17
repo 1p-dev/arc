@@ -46,13 +46,23 @@ describe("AssistExplainButton", () => {
     expect(reduced).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*\.assist-shine::after\s*\{\s*animation: none/);
   });
 
-  it("is the only definition of the explain affordance", () => {
-    // A second hand-rolled Sparkles pill would drift from this one; pages ask
-    // for the button by name instead.
+  it("is the only definition of the assist pill", () => {
+    // The affordance has two legitimate shapes -- explain this page, and hand
+    // this task over -- but one styling. A file wearing the shine without
+    // taking it from AssistPrompt is a third copy waiting to drift.
     const offenders = globSync("src/**/*.tsx", { exclude: (p) => p.includes("/test/") })
       .filter((file) => !file.endsWith("site-assist/AssistPrompt.tsx"))
       .filter((file) => readFileSync(file, "utf8").includes("assist-shine"))
-      .filter((file) => !readFileSync(file, "utf8").includes("AssistExplainButton"));
+      .filter((file) => !/from "@\/site-assist\/AssistPrompt"/.test(readFileSync(file, "utf8")));
     expect(offenders).toEqual([]);
+  });
+
+  it("keeps every pill the same height", () => {
+    const src = readFileSync("src/site-assist/AssistPrompt.tsx", "utf8");
+    const pill = src.slice(src.indexOf("export const ASSIST_PILL_CLASS"), src.indexOf("interface AssistExplainButtonProps"));
+    expect(pill).toContain("h-9");
+    // A vertical padding here instead of a height is what let three copies of
+    // this pill end up at three different heights beside each other.
+    expect(pill).not.toContain("py-");
   });
 });

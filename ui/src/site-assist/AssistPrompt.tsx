@@ -67,6 +67,19 @@ export function AssistPromptButton({
   );
 }
 
+/**
+ * The assist pill: how every "hand this to the assistant" button looks.
+ *
+ * Exported because the affordance appears as more than one kind of action --
+ * explaining a page, updating routing -- and three copies of these classes had
+ * already started to differ in height. h-9 matches the icon buttons it sits
+ * beside in a header row.
+ */
+export const ASSIST_PILL_CLASS =
+  "assist-shine inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-brand-icon/30 "
+  + "bg-background px-3 text-xs font-medium text-brand-icon transition-colors hover:bg-brand-icon/10 "
+  + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 interface AssistExplainButtonProps {
   /** What the panel should answer. Write it as the operator would ask it. */
   prompt: string;
@@ -98,10 +111,7 @@ export function AssistExplainButton({
       prompt={prompt}
       title={title ?? "Ask Easy Support about this page"}
       icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
-      className={
-        className ??
-        "assist-shine shrink-0 inline-flex items-center gap-1.5 rounded-full border border-brand-icon/30 bg-background px-3 py-1.5 text-xs font-medium text-brand-icon transition-colors hover:bg-brand-icon/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      }
+      className={className ?? ASSIST_PILL_CLASS}
     >
       {children}
     </AssistPromptButton>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Lightbulb, GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX } from "lucide-react";
+import { Lightbulb, GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX, SlidersHorizontal } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { ASSIST_PILL_CLASS, AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
 
 // ---------------------------------------------------------------------------
@@ -360,7 +361,7 @@ type ProvidersSectionProps = {
 /** The Providers page's header actions: the cost tip and the walkthrough video. */
 export function ProvidersHeaderActions() {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
           {/* Cost tip — tucked behind a subtle lightbulb so it's available
               without a loud amber banner dominating the page. */}
           <Popover>
@@ -368,7 +369,7 @@ export function ProvidersHeaderActions() {
               <button
                 type="button"
                 title="Tip: save on tokens"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-all hover:border-primary/40 hover:text-primary hover:shadow-md"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-all hover:border-primary/40 hover:text-primary hover:shadow-md"
               >
                 <Lightbulb className="h-4 w-4" />
               </button>
@@ -390,6 +391,18 @@ export function ProvidersHeaderActions() {
             </PopoverContent>
           </Popover>
           <ProviderHelpVideo className="shrink-0" />
+          {/* Routing is the question providers raise and this page cannot
+              answer: which of these actually gets used, and when. Rather than
+              sending the operator to another page to work it out, hand it to
+              the assistant with the question already asked. */}
+          <AssistPromptButton
+            prompt="Help me update my model routing. Show me what my agents use now, ask what I want to change, and make the change once I confirm."
+            title="Update model routing with the assistant"
+            icon={<SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+            className={ASSIST_PILL_CLASS}
+          >
+            Update your model routing
+          </AssistPromptButton>
         </div>
   );
 }
