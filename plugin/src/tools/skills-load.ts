@@ -47,6 +47,7 @@ import {
 } from "../skill-resolution.js";
 import { readProjectSkillsConfig } from "../projects.js";
 import {
+  getOverlayNotesApi,
   limitSkillNoteForLoad,
   readSkillNoteSources,
   type LimitedSkillNote,
@@ -223,15 +224,18 @@ function formatHit(
   changeRoute: SkillChangeRoute,
 ): string {
   const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}\n${formatChangeGuidance(name, changeRoute, notes, false)}\n\n${content}`;
+  // Attachment order is general -> specific (shared, agent, project) so the
+  // most specific guidance reads last and wins conflicts in practice
+  // (operator-pinned contract, planning/skills-resolution-rearchitecture).
   const sections: string[] = [];
-  if (notes?.project) {
-    sections.push(formatNotesSection(name, "Skill notes from project", notes.project, "project", changeRoute.mode === "owner"));
+  if (notes?.shared) {
+    sections.push(formatNotesSection(name, "Skill notes from shared folder", notes.shared, "shared", changeRoute.mode === "owner"));
   }
   if (notes?.user) {
     sections.push(formatNotesSection(name, "Skill notes from user's folder", notes.user, "agent", changeRoute.mode === "owner"));
   }
-  if (notes?.shared) {
-    sections.push(formatNotesSection(name, "Skill notes from shared folder", notes.shared, "shared", changeRoute.mode === "owner"));
+  if (notes?.project) {
+    sections.push(formatNotesSection(name, "Skill notes from project", notes.project, "project", changeRoute.mode === "owner"));
   }
   if (sections.length === 0) return head;
   const sep = content.endsWith("\n") ? "" : "\n";
@@ -418,6 +422,24 @@ export function createSkillsLoadTool(
             projectSkillDir: hit.projectId ? hit.dir : undefined,
             includeShared: !sandbox,
           });
+          // Project note OVERLAY: project-scoped notes for a shared-skill
+          // body. Attach additively alongside agent + shared notes (the
+          // project-OWNED case above stays exclusive). Jailed agents never
+          // see project overlays.
+          if (!hit.projectId && !sandbox) {
+            const activeProjectId = resolveActiveProjectId({ sessionKey, workspaceDir, agentId });
+            if (activeProjectId) {
+              const overlayApi = await getOverlayNotesApi();
+              if (overlayApi) {
+                const overlay = await overlayApi.readProjectSkillNotesAt({
+                  projectId: activeProjectId,
+                  library: "skills",
+                  name,
+                });
+                if (overlay.content?.trim()) notes.project = overlay.content;
+              }
+            }
+          }
           const bundledGlobal = hit.source === "global"
             ? (await readCanonicalBundledSkill(name)) !== null
             : false;

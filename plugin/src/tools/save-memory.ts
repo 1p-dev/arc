@@ -49,10 +49,12 @@ import {
 import { resolveSkillWithContext } from "../skill-resolution.js";
 import {
   appendSkillNote,
+  getOverlayNotesApi,
   readSkillNoteSources,
   replaceSkillNotes,
   sharedSkillNotesDir,
   userSkillNotesDir,
+  type OverlayNotesApi,
   type SkillNoteSources,
 } from "../skill-notes.js";
 import {
@@ -379,7 +381,7 @@ export function createSaveMemoryTool(
     label: "Save Memory",
     description:
       "Save a learning. Call this directly when a save trigger fires; no memory search or memory skill load is required first. A skill note has to pass both halves of the test: it relates to that skill, AND it is needed on every load of it. Relating to the skill is only half -- a note is prompt text every future load pays for, so anything not needed every time is a Memory Space save, found by search when it matters. Job facts, outputs, paths, IDs, dates and status stay in the task or session record. Each NOTES.md is capped at 4 KiB persisted UTF-8 -- a budget for the few rules that must be resident, not space to fill; consolidate rather than splitting material across notes, scopes or skills. Two destinations:\n" +
-      "- `{ skill, lesson }`: appends one future-facing correction or addition to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope. The response includes the file's current text so you can spot stale or duplicated entries.\n" +
+      "- `{ skill, lesson }`: appends one future-facing correction or addition to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope, or scope: \"project\" on a project chat for a project-specific lesson about a shared skill (a note overlay -- the skill stays shared). The response includes the file's current text so you can spot stale or duplicated entries.\n" +
       "- `{ skill, notes }`: bulk edit — replaces that skill's NOTES.md for the resolved scope with exactly this text. Send the entries to keep (edited as needed); anything omitted is deleted, and an empty string clears the file.\n" +
       "- `{ target_slug }`: returns that memory system's READ.md + WRITE.md + guarded Workspace target. Create ordinary durable notes only in its inbox and retain intact source/reference files only in its library.\n" +
       "- `{}`: list writable memory systems. If only one exists, its full guide is returned; reuse it.\n\n" +
@@ -416,7 +418,7 @@ export function createSaveMemoryTool(
           type: "string",
           enum: ["shared", "agent", "project"],
           description:
-            "Skill notes only. Omit normally: project-owned skills use project scope; others use shared. Use agent only for a private note. Project is invalid for a non-project skill.",
+            "Skill notes only. Omit normally: project-owned skills use project scope; others use shared. Use agent only for a private note. On a chat with an active project, scope: \"project\" also works for a SHARED skill: it writes a project note overlay (the skill stays shared, the note stays the project's). Copy a skill into the project only when the project needs different behaviour, not different notes.",
         },
         refresh: {
           type: "boolean",
@@ -522,33 +524,58 @@ export function createSaveMemoryTool(
           if (scope === "agent" && !workspaceDir) {
             return err("no_workspace", "This agent has no workspace, so `scope: \"agent\"` has nowhere to write. Use the default scope instead.");
           }
-          if (scope === "project" && !resolved.projectId) {
+          // Project scope for a skill whose BODY lives outside the project:
+          // the note OVERLAY. A notes-only dir is created in the project on
+          // demand; the shared body never forks. Requires an active project.
+          const overlayProjectId =
+            scope === "project" && !resolved.projectId ? projectId : undefined;
+          let overlayApi: OverlayNotesApi | null = null;
+          if (overlayProjectId) {
+            overlayApi = await getOverlayNotesApi();
+            if (!overlayApi) {
+              return err(
+                "project_skill_required",
+                `This gateway predates project note overlays. Omit scope to use shared notes, or use scope: "agent" for a private lesson.`,
+              );
+            }
+          }
+          if (scope === "project" && !resolved.projectId && !projectId) {
             return err(
               "project_skill_required",
-              `skill '${skillName}' resolves outside this project. Omit scope to use shared notes, or use scope: "agent" for a private lesson. Create or copy the skill into the project only if the skill itself should become project-owned.`,
+              `scope: "project" needs an active project on this chat. Omit scope to use shared notes, or use scope: "agent" for a private lesson.`,
             );
           }
           const workspaceSkillDir = resolved.source === "workspace" ? resolved.dir : undefined;
           const destDir = scope === "project"
-            ? resolved.dir
+            ? resolved.dir // unused for overlays: their writes go through the store API
             : scope === "agent"
               ? userSkillNotesDir(skillName, workspaceDir as string, workspaceSkillDir)
               : sharedSkillNotesDir(skillName);
-          const scopeLabel = scope === "project"
-            ? "the project skill"
-            : scope === "agent"
-              ? "your workspace folder"
-              : "the shared skills folder";
+          const scopeLabel = overlayProjectId
+            ? "this project's notes for the shared skill"
+            : scope === "project"
+              ? "the project skill"
+              : scope === "agent"
+                ? "your workspace folder"
+                : "the shared skills folder";
           // Re-read AFTER the write so the reveal is the file the write left
           // behind, not the pre-write snapshot the dedup used.
           const revealNotes = async (): Promise<Record<string, string>> => {
             const sources: SkillNoteSources = await readSkillNoteSources(
               skillName,
-              scope === "project"
+              scope === "project" && !overlayProjectId
                 ? { projectSkillDir: destDir }
                 : { workspaceDir, workspaceSkillDir },
             );
             const reveal: Record<string, string> = {};
+            if (overlayProjectId && overlayApi) {
+              const overlay = await overlayApi.readProjectSkillNotesAt({
+                projectId: overlayProjectId,
+                library: "skills",
+                name: skillName,
+              });
+              if (overlay.content !== null) reveal.project = truncateReveal(overlay.content);
+            }
             if (sources.project !== null) reveal.project = truncateReveal(sources.project);
             if (sources.user !== null) reveal.agent = truncateReveal(sources.user);
             if (sources.shared !== null) reveal.shared = truncateReveal(sources.shared);
@@ -576,14 +603,21 @@ export function createSaveMemoryTool(
           });
 
           if (notesEdit !== undefined) {
-            const editResult = scope === "project"
-              ? await replaceProjectSkillNotes({
-                  projectId: resolved.projectId!,
-                  library: resolved.projectLibrary!,
+            const editResult = overlayProjectId && overlayApi
+              ? await overlayApi.replaceProjectSkillOverlayNotes({
+                  projectId: overlayProjectId,
+                  library: "skills",
                   name: skillName,
                   content: notesEdit,
                 })
-              : await replaceSkillNotes(destDir, notesEdit);
+              : scope === "project"
+                ? await replaceProjectSkillNotes({
+                    projectId: resolved.projectId!,
+                    library: resolved.projectLibrary!,
+                    name: skillName,
+                    content: notesEdit,
+                  })
+                : await replaceSkillNotes(destDir, notesEdit);
             if (sessionKey) clearFailures(sessionKey);
             if (isSkillNotesLimitResult(editResult)) {
               console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${editResult.reason} current_bytes=${editResult.currentBytes} proposed_bytes=${editResult.proposedBytes}`);
@@ -606,7 +640,14 @@ export function createSaveMemoryTool(
           }
 
           const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
-          const result = scope === "project"
+          const result = overlayProjectId && overlayApi
+            ? await overlayApi.appendProjectSkillOverlayNote({
+                projectId: overlayProjectId,
+                library: "skills",
+                name: skillName,
+                entry: skillEntry,
+              })
+            : scope === "project"
             ? await appendProjectSkillNote({
                 projectId: resolved.projectId!,
                 library: resolved.projectLibrary!,

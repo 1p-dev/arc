@@ -1,17 +1,27 @@
 /**
- * Skill notes -- the two-home model.
+ * Skill notes -- the three-home model.
  *
- * A lower-scope skill's accumulated lessons (NOTES.md) live in two places,
- * keyed by skill NAME and decoupled from wherever the SKILL.md itself resolves:
+ * A skill's accumulated lessons (NOTES.md) live in up to three places, keyed
+ * by skill NAME and decoupled from wherever the SKILL.md itself resolves:
  *
  *   1. The agent's own workspace   <workspace>/skills/<name>/NOTES.md
  *      (or next to a workspace-local SKILL.md when the agent carries one)
  *   2. The instance-shared home    ~/.openclaw/custom-skills/<name>/NOTES.md
+ *   3. The project note OVERLAY    projects/<id>/skills/<name>/NOTES.md --
+ *      a notes-only directory (no SKILL.md) holding project-scoped lessons
+ *      for a skill whose body lives outside the project. Created on demand
+ *      by save_memory scope:"project"; written and read through the gateway
+ *      store (openclaw/plugin-sdk/projects), never by path construction.
  *
- * A project-owned skill keeps NOTES.md inside its own project bundle. Those
+ * Attachment is additive, general -> specific: shared, then agent, then
+ * project overlay, so the most specific note reads last and wins conflicts
+ * in practice (operator-pinned, planning/skills-resolution-rearchitecture).
+ *
+ * A project-OWNED skill keeps NOTES.md inside its own project bundle. Those
  * notes travel with the project skill and are the only notes attached while
  * that project body wins resolution. This avoids applying same-named shared or
- * agent notes to a different project-specific contract.
+ * agent notes to a different project-specific contract; copying a skill into
+ * a project merges any existing overlay into the bundle notes.
  *
  * Notes are NEVER written next to deploy-managed skills (`~/.openclaw/skills`,
  * `skills-<role>`, `skill-data`): those dirs are overwritten/pruned by
@@ -485,3 +495,53 @@ export async function migrateLegacySkillNotesToShared(
     log.warn(`skill-notes: could not write migration marker: ${err}`);
   }
 }
+
+/**
+ * Project note OVERLAY seam (gateway skills-store). Soft-loaded so this
+ * plugin still runs against gateways that predate the overlay functions;
+ * callers fall back to the pre-overlay error message when null.
+ */
+export type OverlayNotesApi = {
+  appendProjectSkillOverlayNote(input: {
+    projectId: string;
+    library: "skills" | "skill-data";
+    name: string;
+    entry: string;
+  }): Promise<{ written: boolean; reason?: string; path?: string } & Record<string, unknown>>;
+  replaceProjectSkillOverlayNotes(input: {
+    projectId: string;
+    library: "skills" | "skill-data";
+    name: string;
+    content: string;
+  }): Promise<{ written: boolean; cleared: boolean; reason?: string; path?: string } & Record<string, unknown>>;
+  readProjectSkillNotesAt(ref: {
+    projectId: string;
+    library: "skills" | "skill-data";
+    name: string;
+  }): Promise<{ content: string | null; path: string }>;
+};
+let overlayNotesApi: OverlayNotesApi | false | null = null;
+export async function getOverlayNotesApi(): Promise<OverlayNotesApi | null> {
+  if (overlayNotesApi === false) return null;
+  if (overlayNotesApi === null) {
+    try {
+      const specifier = "openclaw/plugin-sdk/projects";
+      const mod = (await import(specifier)) as Partial<OverlayNotesApi>;
+      if (
+        typeof mod.appendProjectSkillOverlayNote === "function" &&
+        typeof mod.replaceProjectSkillOverlayNotes === "function" &&
+        typeof mod.readProjectSkillNotesAt === "function"
+      ) {
+        overlayNotesApi = mod as OverlayNotesApi;
+      } else {
+        overlayNotesApi = false;
+        return null;
+      }
+    } catch {
+      overlayNotesApi = false;
+      return null;
+    }
+  }
+  return overlayNotesApi;
+}
+

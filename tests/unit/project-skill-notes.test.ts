@@ -23,6 +23,7 @@ import {
 } from "../../easyclaw/src/easy-db/database.js";
 import {
   createProjectSkill,
+  getProjectSkill,
   readProjectSkillFile,
   resolveProjectSkillDirectory,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
@@ -230,7 +231,7 @@ describe("project skill notes", () => {
       .toContain("Shared same-name note.");
   });
 
-  it("explains that a non-project skill should use its default scope", async () => {
+  it("writes a project note OVERLAY for a shared skill on a project chat", async () => {
     const project = createProject({ name: "Shared skill note routing" });
     const sessionKey = "agent:main:aa:shared-skill-note-routing";
     const workspace = join(directory, "workspace");
@@ -245,16 +246,29 @@ describe("project skill notes", () => {
     setSessionProjectId(sessionKey, project.id);
 
     const tool = createSaveMemoryTool(workspace, { sessionKey, agentId: "main" });
-    const refused = await tool.execute("project-scope", {
+    // Operator-pinned contract (planning/skills-resolution-rearchitecture):
+    // scope "project" on a shared skill writes a notes-only OVERLAY in the
+    // project; the shared body never forks and never becomes project-owned.
+    const overlaid = await tool.execute("project-scope", {
       skill: skillName,
       lesson: "Let resolved skill ownership select the notes destination.",
       scope: "project",
     });
-    expect(refused).toMatchObject({
-      status: "error",
-      error: "project_skill_required",
-      message: expect.stringContaining("Omit scope to use shared notes"),
+    expect(overlaid).toMatchObject({
+      saved: true,
+      target: "skill_notes",
+      scope: "project",
     });
+    const overlayDir = resolveProjectSkillDirectory({
+      projectId: project.id,
+      library: "skills",
+      name: skillName,
+    });
+    expect(readFileSync(join(overlayDir, "NOTES.md"), "utf8"))
+      .toContain("Let resolved skill ownership select the notes destination.");
+    expect(existsSync(join(overlayDir, "SKILL.md"))).toBe(false);
+    expect(await getProjectSkill({ projectId: project.id, library: "skills", name: skillName }))
+      .toBeNull();
 
     const saved = await tool.execute("default-scope", {
       skill: skillName,
