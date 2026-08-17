@@ -293,7 +293,8 @@ describe("project schema and data layer", () => {
     linkEntity("contact_list", "list_main", project.id);
     expect(getProject(project.id)?.counts.job).toBe(3);
 
-    registerProjectEntityPresenceChecks();
+    // Deliberately not registering first: the sweep claims the types it needs,
+    // so losing the boot call cannot quietly turn it into a no-op.
     expect(reconcileOrphanProjectLinks()).toBeGreaterThan(0);
     expect(reconcileOrphanProjectLinks()).toBe(0);
 
