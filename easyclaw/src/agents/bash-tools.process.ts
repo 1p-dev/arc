@@ -745,4 +745,7 @@ export function createProcessTool(
   };
 }
 
-export const processTool = createProcessTool();
+// Deliberately no eager singleton -- see the note where `execTool` used to be
+// in bash-tools.exec.ts. Constructing at module scope runs on IMPORT and takes
+// out any suite whose graph is still initialising; this one kept
+// bash-tools.exec.pty-fallback-failure dark. Callers build their own.

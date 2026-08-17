@@ -1175,4 +1175,15 @@ export function createExecTool(
   };
 }
 
-export const execTool = createExecTool();
+// No eager `execTool` singleton here. Building one at module scope ran a full
+// tool construction on IMPORT, and that is what kept three test files dark:
+// bash-tools.exec-runtime, bash-tools.exec-approval-request and
+// bash-tools.exec.pty-fallback-failure each collected ZERO tests, dying during
+// module init on `normalizePathPrepend is not a function` and `Cannot access
+// 'makeSupervisor' before initialization` -- the eager call reaching into a
+// module that had not finished evaluating. It had no consumer: every caller
+// builds its own with options (pi-tools.ts, auto-reply/reply/bash-command.ts),
+// and the two suites that once used it now construct their own too.
+//
+// If a shared instance is ever wanted again, resolve it on FIRST USE with a
+// cached result, never at module scope.
