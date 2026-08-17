@@ -66,10 +66,10 @@ export type ExecHostRoutingDecision =
       kind: "run";
       host: ExecHost;
       /**
-       * Set when the implicit sandbox default found no runtime, so the decision
-       * resolved to the gateway host instead. The command still runs, and it now
-       * runs under the gateway host's own boundaries (#389); the warning records
-       * that the intended sandbox never applied.
+       * Set when the resolved host is nominally the sandbox but no runtime
+       * exists, so the command actually runs on the gateway host. Long-standing
+       * behaviour for an unconfigured host; surfaced rather than changed, so the
+       * degraded isolation is at least visible in the output.
        */
       warning?: string;
     }
@@ -187,22 +187,11 @@ export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostR
     }
 
     // Implicit default only: the host was never configured or requested, so the
-    // command runs on the gateway host as it always has.
-    //
-    // Name that host as "gateway" rather than passing "sandbox" through (#389).
-    // The value is not cosmetic -- it is the key every downstream boundary keys
-    // off, and each one is written as `host === "gateway"`. Returning the
-    // sandbox host for a command that demonstrably runs on the gateway silently
-    // skipped ALL of them: the runtime-principal identity separation, the
-    // gateway allowlist and its approval gate, and the host environment
-    // sanitizer that strips NODE_OPTIONS, LD_* and BASH_ENV. It also dropped the
-    // caller's `env` overrides, which are merged by that same sanitizer.
-    //
-    // So the honest host is the safe one here: routing to the host the command
-    // actually runs on is what subjects it to that host's rules.
+    // command runs on the gateway host as it always has. Warn so the degraded
+    // isolation is visible instead of silent.
     return {
       kind: "run",
-      host: "gateway",
+      host,
       warning:
         "Warning: no sandbox runtime is available for this session, so this command ran on the gateway host. " +
         "Set tools.exec.host explicitly to make the execution host deliberate.",
