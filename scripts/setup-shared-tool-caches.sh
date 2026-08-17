@@ -52,3 +52,17 @@ echo "  mkdir -p ~/.config/systemd/user/openclaw-gateway.service.d"
 echo "  printf '[Service]\\nEnvironment=NPM_CONFIG_CACHE=$tools/npm-cache\\nEnvironment=PIP_CACHE_DIR=$tools/pip-cache\\n' \\"
 echo "    > ~/.config/systemd/user/openclaw-gateway.service.d/71-shared-tool-caches.conf"
 echo "  systemctl --user daemon-reload && systemctl --user restart openclaw-gateway"
+echo
+echo "THEN LOG THE USER OUT AND BACK IN, or reboot. This is not optional and a"
+echo "service restart does not do it: every 'systemctl --user' service inherits the"
+echo "supplementary groups the systemd USER MANAGER had when IT started, and that"
+echo "manager predates the easy-tools group you just created. Until it restarts, the"
+echo "gateway is not in easy-tools and cannot write to or reclaim anything under"
+echo "$tools -- it fails with EACCES while every permission and ACL above looks"
+echo "correct. Cost several hours on mai, 2026-08-17 (#415)."
+echo
+echo "  loginctl terminate-user $user      # or reboot"
+echo
+echo "Verify, do not assume:"
+echo "  pgrep -f 'openclaw.*gateway' | tail -1 | xargs -I{} grep ^Groups /proc/{}/status"
+echo "  # $(getent group easy-tools | cut -d: -f3) must appear in that list"
