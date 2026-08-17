@@ -1100,9 +1100,20 @@ export const DEFAULT_NPX_TREE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const NPX_TREE_SIZE_ENTRY_BUDGET = 200_000;
 
 /**
- * Files stat'd to date a tree. Stat does not itself touch atime, so the
- * decision is made without disturbing the evidence — only the sizing walk that
- * follows a decision to delete reads directories.
+ * Files stat'd to date a tree, and the reason it is these and not the tree
+ * itself.
+ *
+ * Reading a DIRECTORY updates its atime, so any walk of the state dir — our
+ * own attribution pass every half hour, a backup, someone's `du` — refreshes
+ * the tree root and makes every tree look freshly used forever. The manifests
+ * are files: a directory walk stats them without reading them and leaves their
+ * atime alone, while an npx run that reuses the tree reads them and moves it.
+ * Measured both ways on 2026-08-17; the first live run pruned nothing because
+ * this code trusted the root's atime.
+ *
+ * Stat itself never updates atime, so dating a tree does not disturb the
+ * evidence — only the sizing walk that follows a decision to delete reads
+ * directories.
  */
 const NPX_TREE_USE_MARKERS = ["package.json", path.join("node_modules", ".package-lock.json")];
 
@@ -1154,19 +1165,34 @@ export function resolveNpxInstallTreeDir(): string | null {
   }
 }
 
-/** Newest of atime/mtime across the tree root and its manifest files. */
+/**
+ * When the tree was last read or written: newest atime/mtime across its
+ * manifests, plus the root's mtime as a floor.
+ *
+ * The root contributes its mtime and NOT its atime — writes into a directory
+ * are real use, reads of it are usually somebody else's walk. A tree with no
+ * readable manifest therefore dates from its install, which keeps a malformed
+ * tree alive to its full age rather than deleting something we cannot date.
+ */
 function npxTreeLastUsedAtMs(dir: string): number | null {
   let newest: number | null = null;
-  for (const marker of ["", ...NPX_TREE_USE_MARKERS]) {
+  const consider = (value: number): void => {
+    if (newest === null || value > newest) {
+      newest = value;
+    }
+  };
+  try {
+    consider(fs.statSync(dir).mtimeMs);
+  } catch {
+    // Unreadable root: the caller sees the null and records it.
+    return null;
+  }
+  for (const marker of NPX_TREE_USE_MARKERS) {
     try {
-      const stat = fs.statSync(marker ? path.join(dir, marker) : dir);
-      const candidate = Math.max(stat.atimeMs, stat.mtimeMs);
-      if (newest === null || candidate > newest) {
-        newest = candidate;
-      }
+      const stat = fs.statSync(path.join(dir, marker));
+      consider(Math.max(stat.atimeMs, stat.mtimeMs));
     } catch {
-      // A missing marker is normal; an unreadable root is caught by the caller
-      // seeing a null result.
+      // A missing manifest is normal; the root's mtime still dates the tree.
     }
   }
   return newest;

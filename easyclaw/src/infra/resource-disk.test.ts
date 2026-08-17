@@ -741,6 +741,42 @@ describe("pruneNpxInstallTrees", () => {
     await expect(fs.stat(inUse)).resolves.toBeDefined();
   });
 
+  it("prunes a stale tree whose root was walked over by something else", async () => {
+    // The live failure this pins (2026-08-17): reading a DIRECTORY updates its
+    // atime, and the disk attribution pass walks the state dir every half hour,
+    // so trusting the tree root's atime made every tree look freshly used and
+    // the first live run pruned nothing. Only the manifests, which a walk stats
+    // but never reads, carry an honest last-used time.
+    const npxDir = await makeTempDir("npx-prune-walked-");
+    const nowMs = Date.parse("2026-08-17T12:00:00Z");
+    const stale = await makeTree(npxDir, "dead0", {
+      spec: "@agentclientprotocol/claude-agent-acp",
+      atMs: nowMs - 40 * DAY_MS,
+      mtMs: nowMs - 40 * DAY_MS,
+    });
+    // What a `du` leaves behind: the root's atime is now, the manifests are not.
+    await fs.utimes(stale, new Date(nowMs), new Date(nowMs - 40 * DAY_MS));
+
+    const result = await pruneNpxInstallTrees({ nowMs, maxAgeMs: 14 * DAY_MS, npxDir });
+
+    expect(result.removed).toHaveLength(1);
+    await expect(fs.stat(stale)).rejects.toThrow();
+  });
+
+  it("keeps a tree whose root mtime is recent even with no readable manifest", async () => {
+    const npxDir = await makeTempDir("npx-prune-nomanifest-");
+    const nowMs = Date.parse("2026-08-17T12:00:00Z");
+    const dir = path.join(npxDir, "bare0");
+    await fs.mkdir(dir, { recursive: true });
+    await fs.utimes(dir, new Date(nowMs - 40 * DAY_MS), new Date(nowMs));
+
+    const result = await pruneNpxInstallTrees({ nowMs, maxAgeMs: 14 * DAY_MS, npxDir });
+
+    expect(result.scanned).toBe(1);
+    expect(result.removed).toEqual([]);
+    await expect(fs.stat(dir)).resolves.toBeDefined();
+  });
+
   it("keeps a freshly installed tree", async () => {
     const npxDir = await makeTempDir("npx-prune-fresh-");
     const nowMs = Date.parse("2026-08-17T12:00:00Z");
