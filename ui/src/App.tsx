@@ -29,10 +29,10 @@ import { TrashActionProvider } from "./contexts/TrashActionContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
-import { SiteAssistProvider, SiteAssistRouteSync, useSiteAssist } from "./site-assist/SiteAssistContext";
+import { SiteAssistProvider, SiteAssistRouteSync } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
 import { SiteAssistMobileTabs } from "@/site-assist/SiteAssistMobileTabs";
-import { useIsMobile } from "./hooks/use-mobile";
+import { DeferredSiteAssistPanel } from "@/site-assist/DeferredSiteAssistPanel";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { PROJECT_ROUTE } from "./lib/project-routes";
 import { adminRouteForLegacyPath, LEGACY_ROUTE_MAP } from "./lib/legacy-routes";
@@ -90,21 +90,6 @@ const SystemResources = lazyWithRetry(() => import("./pages/SystemResources"));
 const EngramCoordinator = lazyWithRetry(() => import("./pages/EngramCoordinator"));
 const Vault = lazyWithRetry(() => import("./pages/Vault"));
 const Projects = lazyWithRetry(() => import("./pages/Projects"));
-const SiteAssistPanel = lazyWithRetry(() => import("./site-assist/SiteAssistPanel"));
-
-function DeferredSiteAssistPanel() {
-  const { isOpen } = useSiteAssist();
-  const isMobile = useIsMobile();
-
-  if (!isOpen || isMobile) return null;
-
-  return (
-    <Suspense fallback={null}>
-      <SiteAssistPanel />
-    </Suspense>
-  );
-}
-
 const queryClient = new QueryClient();
 
 /**
