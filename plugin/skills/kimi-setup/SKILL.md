@@ -37,12 +37,12 @@ You install only the `kimi` CLI, sudo-free.
 Persistent and sudo-free. It lands in the configured tools directory and survives restarts:
 
 ```bash
-command -v kimi || npm i -g @kimi-code/cli
+command -v kimi || npm i -g @moonshot-ai/kimi-code
 kimi --version
 ```
 
-(See `toolbox`.) Kimi Code CLI is the **Node** distribution (`@kimi-code/cli`); the
-legacy Python/uv `kimi-cli` is unmaintained — don't install that one.
+(See `toolbox`.) Kimi Code CLI is the **Node** distribution (`@moonshot-ai/kimi-code`,
+binary `kimi`); the legacy Python/uv `kimi-cli` is unmaintained — don't install that one.
 
 ### 2. Enable the ACP runtime
 
