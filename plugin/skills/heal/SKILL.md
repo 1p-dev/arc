@@ -25,6 +25,7 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | Hosted site, process, port or public URL | `heal-hosting` |
 | Job, worker, cancellation or duplicate work | `job-debugger` |
 | Project membership, Knowledge, project search scope or default agents | `heal-projects` |
+| A Workspace or Memory Space that refuses editing, moving or deletion, or reports that manage access is required | `heal-projects` |
 | Engram sleep, queue, health check, cooldown or Memory Space consolidation | `heal-engram` |
 | Fold search, indexing or API | `fold-api` |
 | Flow trigger or provider | `flow-router` |

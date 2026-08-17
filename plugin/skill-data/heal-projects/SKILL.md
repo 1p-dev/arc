@@ -40,6 +40,24 @@ It arises from history rather than from a live defect. Deleting a project used t
 
 A `use` link is also the correct state for a resource someone deliberately shared read-only. Do not sweep the list. Raise only the resource the operator named, and only after saying what gaining `manage` there lets other members of that project do.
 
+### Recovering one resource
+
+Once the operator has agreed, raise the access and then delete or edit. Run both from a chat that is **in the project holding the link**, naming that project explicitly:
+
+```
+context_connections(action=bulk_update,
+                    project="<project holding the link>",
+                    workspace_ids=["<id>"],
+                    membership_action=ensure,
+                    link_policy=manage)
+
+workspace_delete(workspaceId="<id>")
+```
+
+Use `memory_ids` for a Memory Space. `ensure` raises an existing link rather than skipping it: it only leaves a link alone when the policy already matches.
+
+**Check the chat's project before you conclude anything.** A caller outside that project is refused with `workspace_in_another_project`, not `workspace_manage_access_required`, and the two are different faults with different fixes. Reading the first as the second sends you to repair access that was never the problem. `project_current` settles it in one call.
+
 ## Invariants
 
 - Default Project always exists. `main` is a required member of every project;
