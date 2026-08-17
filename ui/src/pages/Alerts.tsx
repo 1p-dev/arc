@@ -342,6 +342,25 @@ export default function Alerts() {
     { key: "history" as const,  label: "Recent messages",    short: "History" },
   ];
 
+  const ALERT_TAB_HEADERS = {
+    routing: {
+      title: "What to send where",
+      description: "Which kinds of message reach you, and on which channel. Anything an agent or flow needs to ask you goes through here.",
+      prompt: "Explain alert routing: what kinds of thing my agents will interrupt me about, and how I choose where each one arrives.",
+    },
+    channels: {
+      title: "Where to reach you",
+      description: "The ways we can reach you, and the addresses we use. Turn one on to start receiving there, and send a test to check it works.",
+      prompt: "Explain alert channels: how I add a way to be reached, how to test one, and what happens if none of them are working.",
+    },
+    history: {
+      title: "Recent messages",
+      description: "What has been sent to you recently, and how you answered. Replies on any channel come straight back to the agent that asked.",
+      prompt: "Explain this alert history: what is recorded here, and what happens to an ask I never replied to.",
+    },
+  } as const;
+  const alertHeader = ALERT_TAB_HEADERS[activeTab];
+
   const stickyHeader = (
     <ResponsiveTabHeader>
       {ALERT_TABS.map((tab) => (
@@ -365,14 +384,14 @@ export default function Alerts() {
       pageHeader={(
         <PageHeader
           icon={Bell}
-          title="Alerts"
+          title={alertHeader.title}
           titleAction={(
             <AssistExplainButton
-              prompt="Explain alerts: what the platform will contact me about, how a rule decides that, and where the alerts are delivered."
+              prompt={alertHeader.prompt}
               title="Ask Easy Support about alerts"
             />
           )}
-          description="When an agent or flow needs to ask you something, we send it everywhere you've turned on below. Your reply on any channel comes straight back."
+          description={alertHeader.description}
         />
       )}
     >

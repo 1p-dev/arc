@@ -13,6 +13,7 @@ import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, 
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersHeaderActions, ProvidersSection } from "@/components/settings/ProvidersSection";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { ModelsMovedShortcut } from "@/components/settings/ModelsSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
 import { ImagesSection } from "@/components/settings/ImagesSection";
@@ -166,6 +167,16 @@ function useGatewayRestart() {
  * other page: tabs (where a page has them) at the top, then title and
  * description, then the body.
  */
+const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
+  Branding: "Explain the Branding page: where the name, logo and colours actually show up, who sees them, and what the theme changes.",
+  Gateway: "Explain the Gateway page: what the gateway does for me, what restarting it interrupts, and when I would need to.",
+  Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
+  Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
+  Images: "Explain image models: what this model is used for, how it differs from the models my agents chat with, and when to change it.",
+  Voice: "Explain voice: what the default voice is used for, how an agent gets its own, and what to check when voice is not working.",
+  Search: "Explain the chat index: what it makes searchable, and when I would rebuild it.",
+};
+
 const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; description: string }> = {
   Branding: {
     icon: Globe,
@@ -200,7 +211,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Search: {
     icon: Globe,
     title: "Chat Index",
-    description: "Index diagnostics.",
+    description: "Your chat list and what your agents can search through, with the controls to rebuild either.",
   },
   "Development Testing": {
     icon: Bug,
@@ -379,6 +390,12 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
           icon={header.icon}
           title={header.title}
           description={header.description}
+          titleAction={PAGE_PROMPTS[activeTab] ? (
+            <AssistExplainButton
+              prompt={PAGE_PROMPTS[activeTab]!}
+              title={`Ask Easy Support about ${header.title}`}
+            />
+          ) : undefined}
           underDescription={activeTab === "Providers" ? <ProvidersHeaderActions /> : undefined}
         />
       )}

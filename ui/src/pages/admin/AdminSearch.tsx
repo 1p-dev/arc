@@ -25,6 +25,7 @@ import SearchIndexPanel from "./search/SearchIndexPanel";
 import RecentRunsTable from "./search/RecentRunsTable";
 import { indexHealth, pollIntervalFor } from "./search/index-health";
 import { defineAssist } from "@/site-assist/schema";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
 
 /**
@@ -219,6 +220,12 @@ export default function AdminSearch() {
     runs: "Recent runs",
   };
 
+  const TAB_PROMPTS: Record<SearchTab, string> = {
+    session: "Explain the chat list cache: what it is for, why it can drift out of step with my chats, and what rebuilding it does and does not change.",
+    index: "Explain what my agents can search: what goes into it, what a rebuild does, and how long one takes.",
+    runs: "Explain this run history: what a failed indexing run means for search, and whether I need to do anything about one.",
+  };
+
   const TAB_DESCRIPTIONS: Record<SearchTab, string> = {
     session: "The list of chats in your sidebar, kept up to date as you talk. Rebuild it only if the sidebar looks wrong: it refreshes counts and previews, and never changes chat titles.",
     index: "What your agents can search through: your chats, your files and the documents in them. Rebuild it if a search misses something you know is there.",
@@ -244,6 +251,12 @@ export default function AdminSearch() {
           icon={SearchIcon}
           title={TAB_TITLES[tab]}
           description={TAB_DESCRIPTIONS[tab]}
+          titleAction={(
+            <AssistExplainButton
+              prompt={TAB_PROMPTS[tab]}
+              title="Ask Easy Support about the chat index"
+            />
+          )}
           actions={(
             <div className="flex items-center gap-2">
               <StatusPill tone={tabStatus.tone} label={tabStatus.label} />

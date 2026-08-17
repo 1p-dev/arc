@@ -281,8 +281,12 @@ describe("Engram UI links", () => {
     expect(screen.getByText(/Starts for the same Memory Space/)).toHaveTextContent(
       "Starts for the same Memory Space remain at least one hour apart. The coordinator starts up to its configured limit and queues extra runs.",
     );
+    // The button appends its "what can you do about it" close, so the page's
+    // own question is a prefix rather than the whole prompt.
     expect(state.openWithPrompt).toHaveBeenCalledWith(
-      "Explain how sleep works for the travel-memory Memory Space, including when it runs and what its safety controls mean.",
+      expect.stringContaining(
+        "Explain how sleep works for the travel-memory Memory Space, including when it runs and what its safety controls mean.",
+      ),
       undefined,
     );
   });
