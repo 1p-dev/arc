@@ -1362,6 +1362,14 @@ export async function workspaceSyncStatus(params: { operationId: string }): Prom
 }
 
 /**
+ * Recorded when an operation's rclone job was reaped before its outcome was
+ * read. Legacy rows carry the misnamed "rclone_job_evicted_before_completion"
+ * with status "failed"; both spellings mean the same lost-outcome event and
+ * the streak/pacing logic in workspace-manager treats them alike.
+ */
+export const RCLONE_JOB_REAPED_OUTCOME_UNKNOWN = "rclone_job_reaped_outcome_unknown";
+
+/**
  * Reconcile one persisted operation with rclone's authoritative job state.
  * Safe to call concurrently from the service timer, a waiting sync and the UI:
  * terminal writes only win while the row is still marked running.
@@ -1438,15 +1446,30 @@ export async function refreshSyncOperation(
       operation.id,
     );
   } catch (error) {
-    // rclone evicts finished jobs from in-memory state. A missing job is
-    // terminal: close the row so it cannot block this mount forever.
+    // rclone's rc registry only ever expires FINISHED jobs (measured against
+    // 1.72.1: a running job answers finished=false however long it runs, and
+    // expiry lands ~60-75s after the job ends -- the default 60s
+    // --rc-job-expire-duration plus its 10s reaper). So "job not found" means
+    // the transfer ENDED and we asked too late: after a gateway restart with
+    // the row left running, or a poll tick that overran the window. The
+    // outcome cannot be recovered either -- the job's stats group dies with
+    // it and reads back as zeros, indistinguishable from "nothing measured".
+    //
+    // That makes the honest terminal state "unknown", never "failed".
+    // Recording these as failures showed operators failures that never
+    // happened and fed the scheduling failure circuit until it paused
+    // perfectly healthy mounts (#417; the same false verdict sent #292's
+    // corruption hunt after a runaway transfer that never existed).
     const message = parseSyncError(error);
     if (/job not found/i.test(message)) {
       db.prepare(
         `UPDATE sync_operations
          SET status = ?, completedAt = ?, error = ?
          WHERE id = ? AND status = 'running'`,
-      ).run("failed", toIsoNow(), "rclone_job_evicted_before_completion", operation.id);
+      ).run("unknown", toIsoNow(), RCLONE_JOB_REAPED_OUTCOME_UNKNOWN, operation.id);
+      logger?.info?.(
+        `[workspace-sync] operation ${operation.id} (rclone job ${operation.rcloneJobId}) finished before its outcome was read; recorded as unknown`,
+      );
     } else {
       logger?.warn?.(`[workspace-sync] poll failed for operation ${operation.id}: ${message}`);
     }

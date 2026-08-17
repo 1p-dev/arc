@@ -110,10 +110,14 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
       detail,
     };
   }
-  if (lower.includes("rclone_job_evicted_before_completion")) {
+  if (lower.includes("rclone_job_reaped_outcome_unknown") || lower.includes("rclone_job_evicted_before_completion")) {
+    // Not a failure: rclone only reaps FINISHED jobs, so the transfer ended --
+    // usually fine -- and its result expired before it was read (typically a
+    // gateway restart mid-sync). Both spellings are the same event; the older
+    // one is what rows written before the #417 fix carry.
     return {
       kind: "service",
-      message: "Failed: the cloud sync result was lost before completion could be confirmed. Use Sync now to retry. Repeated failures pause automatic sync.",
+      message: "Result unconfirmed — the sync finished but its outcome expired before it could be read (usually a restart). The next sync settles it.",
       detail,
     };
   }

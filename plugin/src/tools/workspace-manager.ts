@@ -957,7 +957,7 @@ export async function workspaceMountList(workspaceId: string): Promise<Workspace
 export type WorkspaceSyncSummary = {
   mountId: string;
   operationId: string;
-  status: "done" | "failed" | "running" | "skipped";
+  status: "done" | "failed" | "running" | "skipped" | "unknown";
   error?: string;
   bytesTransferred?: number;
 };
@@ -981,10 +981,22 @@ export function syncPassRanAnyMount(results: readonly WorkspaceSyncSummary[]): b
 }
 
 /**
+ * True for a row whose rclone job was reaped before its outcome was read --
+ * the transfer finished but nobody knows how it went. Current rows are
+ * status "unknown"; rows written before the fix carry status "failed" with
+ * the old error string, and both must stay invisible to failure streaks and
+ * duration pacing.
+ */
+function isLostOutcomeRow(row: { status: string; error: string | null }): boolean {
+  return row.status === "unknown" || row.error === "rclone_job_evicted_before_completion";
+}
+
+/**
  * Scheduling signals for a mount: consecutive trailing failures (a success or
- * empty history resets to 0), the start of the most recent attempt, and the
- * completion time + duration of the most recent FINISHED pass (any status) --
- * the latter two drive duration-aware pacing (see scheduledSyncPacingMs).
+ * empty history resets to 0; a lost-outcome row is skipped entirely), the
+ * start of the most recent attempt, and the completion time + duration of the
+ * most recent FINISHED pass (any status) -- the latter two drive
+ * duration-aware pacing (see scheduledSyncPacingMs).
  */
 function mountRecentSyncSignals(db: ReturnType<typeof getDb>, mountId: string): {
   failures: number;
@@ -997,16 +1009,21 @@ function mountRecentSyncSignals(db: ReturnType<typeof getDb>, mountId: string): 
     .all(mountId) as Array<{ status: string; startedAt: string; completedAt: string | null; error: string | null }>;
   let failures = 0;
   for (const row of rows) {
+    // A lost outcome is transparent to the streak: it neither counts as a
+    // failure (rclone only reaps FINISHED jobs, so the transfer very likely
+    // succeeded and we just asked too late) nor breaks one (we cannot claim
+    // success either). Legacy rows recorded the same event as a "failed" row
+    // with the old error string, and on upgraded tenants six of those were
+    // enough to pause a perfectly healthy mount (#417).
+    if (isLostOutcomeRow(row)) continue;
     if (row.status !== "failed") break;
     failures += 1;
   }
   const lastAttemptAt = rows[0]?.startedAt ? Date.parse(rows[0].startedAt) : NaN;
-  // An evicted rclone job is closed when reconciliation notices it, not when
+  // A reaped rclone job is closed when reconciliation notices it, not when
   // the transfer actually ended. Treating that artificial interval as the
   // pass duration can delay the recovery sync for up to an hour.
-  const lastFinished = rows.find(
-    (row) => row.completedAt && row.error !== "rclone_job_evicted_before_completion",
-  );
+  const lastFinished = rows.find((row) => row.completedAt && !isLostOutcomeRow(row));
   const completedMs = lastFinished?.completedAt ? Date.parse(lastFinished.completedAt) : NaN;
   const startedMs = lastFinished?.startedAt ? Date.parse(lastFinished.startedAt) : NaN;
   const durationMs = Number.isFinite(completedMs) && Number.isFinite(startedMs) ? Math.max(0, completedMs - startedMs) : NaN;

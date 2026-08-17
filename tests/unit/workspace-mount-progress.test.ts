@@ -157,6 +157,6 @@ describe("workspace mount progress", () => {
     expect(response).toEqual({ ok: true, payload: { running: false } });
     expect(
       getDb().prepare("SELECT status, error FROM sync_operations WHERE id = ?").get("operation-1"),
-    ).toEqual({ status: "failed", error: "rclone_job_evicted_before_completion" });
+    ).toEqual({ status: "unknown", error: "rclone_job_reaped_outcome_unknown" });
   });
 });

@@ -110,7 +110,7 @@ export type WorkspaceMountPoint = {
 
 export type SyncDirection = "push" | "pull" | "bisync";
 
-export type SyncOperationStatus = "running" | "done" | "failed";
+export type SyncOperationStatus = "running" | "done" | "failed" | "unknown";
 
 export type SyncOperation = {
   id: string;

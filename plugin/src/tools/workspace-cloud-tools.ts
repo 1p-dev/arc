@@ -230,7 +230,12 @@ function friendlySyncStatus(status: string, rawError?: string): string | undefin
   if (status === "running") return "Sync in progress.";
   if (status === "done") return "Synced OK.";
   const classified = classifySyncError(rawError);
-  return classified?.message ?? (status === "failed" ? "Failed." : undefined);
+  if (classified?.message) return classified.message;
+  if (status === "failed") return "Failed.";
+  // The rclone job finished but was reaped before its outcome was read; the
+  // transfer very likely succeeded and the next sync confirms it either way.
+  if (status === "unknown") return "Finished, result unconfirmed.";
+  return undefined;
 }
 
 /** Resolve a mount's absolute local folder from its workspace. */

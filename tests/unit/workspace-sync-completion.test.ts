@@ -195,7 +195,12 @@ describe("workspace sync completion", () => {
     expect(operation?.bytesTransferred ?? null).toBeNull();
   });
 
-  it("closes an operation whose rclone job was evicted before it was read", async () => {
+  it("records a reaped rclone job as unknown, never as failed", async () => {
+    // rclone's rc registry only expires FINISHED jobs (measured on 1.72.1),
+    // so "job not found" means the transfer ended and the poll asked too late
+    // -- typically after a gateway restart. Recording it as "failed" showed
+    // operators failures that never happened and fed the scheduling failure
+    // circuit until it paused healthy mounts (#417).
     const id = insertRunningOperation(42_500);
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       new Response(JSON.stringify({ error: "job not found" }), { status: 500 }),
@@ -203,8 +208,8 @@ describe("workspace sync completion", () => {
 
     const operation = await refreshSyncOperation({ operationId: id });
 
-    expect(operation?.status).toBe("failed");
-    expect(operation?.error).toBe("rclone_job_evicted_before_completion");
+    expect(operation?.status).toBe("unknown");
+    expect(operation?.error).toBe("rclone_job_reaped_outcome_unknown");
   });
 
   describe("transfer direction", () => {

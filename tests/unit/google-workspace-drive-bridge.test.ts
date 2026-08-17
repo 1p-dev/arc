@@ -499,7 +499,10 @@ describe("Google Workspace Drive rclone bridge", () => {
         "bisync",
         at,
         at,
-        "rclone_job_evicted_before_completion",
+        // A genuine rclone failure. Lost-outcome rows no longer count
+        // (see the companion test below), so the streak here must be
+        // built from real ones.
+        "bisync aborted: permission denied on path",
       );
     }
 
@@ -536,6 +539,131 @@ describe("Google Workspace Drive rclone bridge", () => {
       expect.objectContaining({ mountId: "mount-circuit", status: "done" }),
     ]);
     expect(fetch).toHaveBeenCalled();
+  });
+
+  it("treats lost outcomes as transparent to the failure streak, in both directions", async () => {
+    // rclone only reaps FINISHED jobs, so a row whose job vanished before the
+    // poll read it describes a transfer that (very likely) succeeded -- not
+    // one that failed. Six of them used to open the failure circuit and pause
+    // a perfectly healthy mount (#417). Both spellings must stay transparent:
+    // status "unknown" on rows the fix writes, and the legacy "failed" +
+    // rclone_job_evicted_before_completion on rows that predate it.
+    configureGoogleWorkspaceDriveRuntime({
+      googleWorkspaceDriveCredentials: async () => ({
+        connectionId: "vault-item-1",
+        accountEmail: DRIVE_USER_EMAIL,
+        clientId: "client.apps.googleusercontent.com", // secret-scan-ok: fixture
+        clientSecret: "client-secret", // secret-scan-ok: fixture
+        refreshToken: "refresh-token", // secret-scan-ok: fixture
+        accessToken: "access-token", // secret-scan-ok: fixture
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+      }),
+    });
+    const remote = workspaceGoogleDriveRemoteConnect({
+      connectionId: "vault-item-1",
+      projectId: "project-a",
+      accountEmail: DRIVE_USER_EMAIL,
+    });
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      "INSERT INTO workspaces (id, slug, name, localPath, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run("workspace-lost", "workspace-lost", "Workspace", root, now, now);
+    db.prepare(
+      `INSERT INTO workspace_mount_points
+       (id, workspaceId, remoteId, remotePath, localSubPath, direction, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run("mount-lost", "workspace-lost", remote.id, "Easy", "Google Drive", "bisync", now);
+    db.prepare(
+      `INSERT INTO workspace_mount_points
+       (id, workspaceId, remoteId, remotePath, localSubPath, direction, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run("mount-masked", "workspace-lost", remote.id, "Easy", "Drive Masked", "bisync", now);
+    const insertOp = db.prepare(
+      `INSERT INTO sync_operations
+       (id, jobId, remoteId, mountId, direction, status, startedAt, completedAt, error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    // mount-lost: six legacy lost-outcome rows and nothing else. Before the
+    // fix these counted as six failures and opened the circuit.
+    for (let index = 0; index < 6; index += 1) {
+      const at = new Date(Date.now() - (20 + index) * 60_000).toISOString();
+      insertOp.run(
+        `lost-operation-${index}`,
+        "workspace-lost",
+        remote.id,
+        "mount-lost",
+        "bisync",
+        "failed",
+        at,
+        at,
+        "rclone_job_evicted_before_completion",
+      );
+    }
+    // mount-masked: a fresh "unknown" in front of six GENUINE failures.
+    // Before the fix the unknown row broke the streak at one glance and a
+    // mount that was failing hard kept its schedule.
+    insertOp.run(
+      "masked-operation-unknown",
+      "workspace-lost",
+      remote.id,
+      "mount-masked",
+      "bisync",
+      "unknown",
+      new Date(Date.now() - 19 * 60_000).toISOString(),
+      new Date(Date.now() - 19 * 60_000).toISOString(),
+      "rclone_job_reaped_outcome_unknown",
+    );
+    for (let index = 0; index < 6; index += 1) {
+      const at = new Date(Date.now() - (20 + index) * 60_000).toISOString();
+      insertOp.run(
+        `masked-operation-${index}`,
+        "workspace-lost",
+        remote.id,
+        "mount-masked",
+        "bisync",
+        "failed",
+        at,
+        at,
+        "bisync aborted: permission denied on path",
+      );
+    }
+
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/core/command")) {
+        return new Response(JSON.stringify({ jobid: 42 }), { status: 200 });
+      }
+      if (url.endsWith("/job/status")) {
+        return new Response(JSON.stringify({ finished: true, success: true, output: {} }), { status: 200 });
+      }
+      throw new Error(`Unexpected rclone endpoint: ${url}`);
+    });
+
+    await expect(workspaceSyncAll({
+      workspaceId: "workspace-lost",
+      jobId: "workspace-lost",
+      mountId: "mount-lost",
+      scheduled: true,
+    })).resolves.toEqual([
+      expect.objectContaining({ mountId: "mount-lost", status: "done" }),
+    ]);
+    expect(fetch).toHaveBeenCalled();
+
+    fetch.mockClear();
+    await expect(workspaceSyncAll({
+      workspaceId: "workspace-lost",
+      jobId: "workspace-lost",
+      mountId: "mount-masked",
+      scheduled: true,
+    })).resolves.toEqual([
+      expect.objectContaining({
+        mountId: "mount-masked",
+        status: "skipped",
+        error: "automatic sync paused after 6 consecutive failures; use Sync now to retry",
+      }),
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("reuses one logical remote and disconnects it without touching persistent rclone config", async () => {

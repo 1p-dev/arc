@@ -13,10 +13,20 @@ describe("workspace mount error classification", () => {
     });
   });
 
-  it("explains an rclone job that disappeared before completion", () => {
-    expect(classifySyncError("rclone_job_evicted_before_completion")).toEqual({
+  it("explains a reaped rclone job without calling it a failure", () => {
+    // Both spellings mean "the job finished and its result expired before it
+    // was read": the new one on rows the fix writes, the old one on rows that
+    // predate it. Neither is a failure -- rclone only reaps finished jobs.
+    const expected = {
       kind: "service",
-      message: "Failed: the cloud sync result was lost before completion could be confirmed. Use Sync now to retry. Repeated failures pause automatic sync.",
+      message: "Result unconfirmed — the sync finished but its outcome expired before it could be read (usually a restart). The next sync settles it.",
+    };
+    expect(classifySyncError("rclone_job_reaped_outcome_unknown")).toEqual({
+      ...expected,
+      detail: "rclone_job_reaped_outcome_unknown",
+    });
+    expect(classifySyncError("rclone_job_evicted_before_completion")).toEqual({
+      ...expected,
       detail: "rclone_job_evicted_before_completion",
     });
   });

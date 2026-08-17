@@ -235,7 +235,7 @@ export type WorkspaceSyncStatus = {
   jobId: string;
   remoteId: string;
   direction: WorkspaceSyncDirection;
-  status: "running" | "done" | "failed";
+  status: "running" | "done" | "failed" | "unknown";
   startedAt: string;
   completedAt?: string;
   error?: string;
@@ -323,7 +323,7 @@ export type WorkspaceMountPoint = {
   createdAt: string;
   /** Most recent sync operation for this mount, if any. */
   lastSync?: {
-    status: "running" | "done" | "failed";
+    status: "running" | "done" | "failed" | "unknown";
     startedAt: string;
     completedAt?: string;
     /** Raw (ANSI-stripped) detail -- debug material, show behind a tooltip/expander. */
@@ -349,7 +349,7 @@ export type WorkspaceMountCapacityPreflight = {
 
 export type MountSyncRun = {
   id: string;
-  status: "running" | "done" | "failed";
+  status: "running" | "done" | "failed" | "unknown";
   startedAt: string;
   completedAt?: string;
   durationMs?: number;
@@ -372,7 +372,7 @@ export type WorkspaceSyncAllResult = Array<{
   mountId: string;
   operationId: string;
   /** "skipped" = the scheduler backed off a repeatedly failing mount. */
-  status: "done" | "failed" | "running" | "skipped";
+  status: "done" | "failed" | "running" | "skipped" | "unknown";
   error?: string;
   bytesTransferred?: number;
 }>;

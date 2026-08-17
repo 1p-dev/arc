@@ -85,12 +85,23 @@ function syncStatusBadge(mount: WorkspaceMountPoint): JSX.Element {
       </span>
     );
   }
+  if (sync.status === "unknown") {
+    // The rclone job finished but its result expired before it was read
+    // (usually a restart mid-sync). Not a failure, and not a confirmed
+    // success either -- never render this as "synced".
+    return (
+      <span className="text-muted-foreground" title={sync.friendlyError}>
+        finished, unconfirmed {ago}
+      </span>
+    );
+  }
   return <span className="text-[hsl(var(--status-done))]">synced {ago}</span>;
 }
 
 function runStatusIcon(run: MountSyncRun): JSX.Element {
   if (run.status === "running") return <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />;
   if (run.status === "done") return <Check className="h-3 w-3 text-[hsl(var(--status-done))]" />;
+  if (run.status === "unknown") return <RefreshCw className="h-3 w-3 text-muted-foreground" />;
   if (run.errorKind === "collision") return <RefreshCw className="h-3 w-3 text-muted-foreground" />;
   return <X className="h-3 w-3 text-destructive" />;
 }
@@ -465,6 +476,11 @@ export default function CloudMountsPanel({
                                 </span>
                               )}
                               {run.status === "running" && <span className="text-muted-foreground">in progress…</span>}
+                              {run.status === "unknown" && (
+                                <span className="text-muted-foreground truncate">
+                                  {run.friendlyError ?? "finished, result unconfirmed"}
+                                </span>
+                              )}
                               {run.status === "failed" && (
                                 <span className={`truncate ${isCollision ? "text-muted-foreground" : "text-destructive"}`}>
                                   {run.friendlyError ?? "Failed."}
