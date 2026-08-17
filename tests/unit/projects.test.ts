@@ -304,6 +304,38 @@ describe("project schema and data layer", () => {
     expect(bulkMembership("contact_list")).toEqual({ list_main: [project.id] });
   });
 
+  // agency-agent#401: the same gap, for the type whose id names its Workspace.
+  it("refuses a flow whose Workspace is gone and keeps one whose Workspace survives", () => {
+    const timestamp = "2026-07-10T10:00:00.000Z";
+    getDb()
+      .prepare(
+        `INSERT INTO workspaces (id, slug, name, createdAt, updatedAt)
+         VALUES ('workspace-live', 'workspace-live', 'Live', ?, ?)`,
+      )
+      .run(timestamp, timestamp);
+    const project = createProject({ name: "Automations" });
+    linkEntity("flow", "workspace-deleted::orphaned", project.id);
+
+    registerProjectEntityPresenceChecks();
+
+    expect(() => linkEntity("flow", "workspace-deleted::another", project.id)).toThrow(
+      "project_entity_not_found:flow:workspace-deleted::another",
+    );
+    // An id that is not a flow id at all names nothing either.
+    expect(() => linkEntity("flow", "not-a-flow-id", project.id)).toThrow(
+      "project_entity_not_found:flow:not-a-flow-id",
+    );
+
+    // A flow in a live Workspace is accepted without reading its file, so a
+    // FLOW.md that is mid-edit cannot cost it a membership.
+    linkEntity("flow", "workspace-live::daily-digest", project.id);
+
+    expect(reconcileOrphanProjectLinks()).toBeGreaterThan(0);
+    expect(bulkMembership("flow")).toEqual({
+      "workspace-live::daily-digest": [project.id],
+    });
+  });
+
   it("keeps generic Project links only for shared Memory Spaces and standalone Workspaces", () => {
     const db = getDb();
     const project = createProject({ name: "Resource ownership" });

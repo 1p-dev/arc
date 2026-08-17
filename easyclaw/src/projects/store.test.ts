@@ -26,6 +26,7 @@ import {
   registerProjectEntityPresenceCheck,
 } from "./entity-presence.js";
 import { onProjectsChanged } from "./events.js";
+import { registerScheduledTaskProjectEntityPresenceCheck } from "./scheduled-task-presence.js";
 import {
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
@@ -509,6 +510,30 @@ describe("easy.db Projects store", () => {
     expect(purgeAbsentProjectEntityLinks()).toBe(0);
     expect(bulkMembership("agent").coder).toEqual([project.id]);
     expect(bulkMembership("agent").researcher).toEqual([project.id]);
+  });
+
+  it("refuses a scheduled task the cron service does not hold, and waits while it is unloaded", () => {
+    const jobs = new Set(["task-real"]);
+    let loaded = false;
+    registerScheduledTaskProjectEntityPresenceCheck(() => ({
+      hasLoadedStore: () => loaded,
+      getJob: (id: string) => (jobs.has(id) ? { id } : undefined),
+    }));
+    const project = createProject({ name: "Automations" });
+
+    // An unloaded or disabled cron service knows nothing about any task and
+    // must not be able to report every one of them as deleted.
+    linkEntity("scheduled_task", "task-ghost", project.id);
+    expect(purgeAbsentProjectEntityLinks()).toBe(0);
+
+    loaded = true;
+    expect(() => linkEntity("scheduled_task", "task-ghost", project.id)).toThrow(
+      "project_entity_not_found:scheduled_task:task-ghost",
+    );
+    expect(purgeAbsentProjectEntityLinks()).toBe(1);
+
+    linkEntity("scheduled_task", "task-real", project.id);
+    expect(bulkMembership("scheduled_task")).toEqual({ "task-real": [project.id] });
   });
 
   it("never purges the derived membership of a system or primary agent", () => {

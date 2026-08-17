@@ -106,6 +106,7 @@ import type { PluginServicesHandle } from "../plugins/services.js";
 import { getTotalQueueSize } from "../process/command-queue.js";
 import { registerAgentProjectEntityPresenceCheck } from "../projects/agent-presence.js";
 import { onProjectsChanged } from "../projects/events.js";
+import { registerScheduledTaskProjectEntityPresenceCheck } from "../projects/scheduled-task-presence.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
 import {
@@ -1202,6 +1203,9 @@ async function startOwnedGatewayServer(
     broadcast,
   });
   let { cron, storePath: cronStorePath } = cronState;
+  // Read through the binding, not the instance: a config reload rebuilds the
+  // service and rebinds `cron` below.
+  registerScheduledTaskProjectEntityPresenceCheck(() => cron);
 
   const { getRuntimeSnapshot, startChannels, startChannel, stopChannel, markChannelLoggedOut } =
     channelManager;

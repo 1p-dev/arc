@@ -66,6 +66,17 @@ export class CronService {
     return this.state.store?.jobs.find((job) => job.id === id);
   }
 
+  /**
+   * Whether the persisted store has been read into memory.
+   *
+   * `getJob` returns undefined both for a job that does not exist and for a
+   * service that has not loaded yet, and a caller deciding whether a scheduled
+   * task is gone must not treat the second as proof of the first.
+   */
+  hasLoadedStore(): boolean {
+    return this.state.store !== null;
+  }
+
   wake(opts: { mode: "now" | "next-sentry"; text: string }) {
     return ops.wakeNow(this.state, opts);
   }

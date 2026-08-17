@@ -7,17 +7,19 @@ import { installGatewayTestHooks, withGatewayServer } from "./test-helpers.serve
 
 installGatewayTestHooks();
 
-describe("gateway boot registers the agent presence check", () => {
-  // Without this, the project store cannot tell a real agent id from one that
-  // names nothing, and membership writes accept both (#401). Every other test
-  // of that behaviour registers the check itself, so only this one fails if
-  // boot stops calling it.
-  test("agent is a claimed entity type once the server has started", async () => {
+describe("gateway boot registers the presence checks it owns", () => {
+  // Without these, the project store cannot tell a real id from one that names
+  // nothing, and membership writes accept both (#401). Every other test of that
+  // behaviour registers the check itself, so only this one fails if boot stops
+  // calling them.
+  test("agent and scheduled_task are claimed once the server has started", async () => {
     clearProjectEntityPresenceChecks();
-    expect(projectEntityTypesWithPresenceCheck()).not.toContain("agent");
+    expect(projectEntityTypesWithPresenceCheck()).toEqual([]);
 
     await withGatewayServer(async () => {
-      expect(projectEntityTypesWithPresenceCheck()).toContain("agent");
+      expect(projectEntityTypesWithPresenceCheck()).toEqual(
+        expect.arrayContaining(["agent", "scheduled_task"]),
+      );
     });
   });
 });
