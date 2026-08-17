@@ -18,6 +18,7 @@ import {
   type JobCancellationTurnResult,
   type SessionInputDeliver,
 } from "../job-completion-turn.js";
+import { terminationStateFromStops } from "./termination-state.js";
 
 type SubagentRunFn = (params: {
   sessionKey: string;
@@ -270,7 +271,9 @@ export function createJobCancelTool(
         runsCancelled: activeRunIds.size,
         tasksCancelled: cancelledTaskIds.length,
         workersCancelled: workers.length,
-        killConfirmed: false,
+        // Not "did they die" -- "did the stop reach them". Nothing observes
+        // the targets afterwards, so this is never "confirmed" (#390).
+        termination: terminationStateFromStops([...coordinatorStops, ...stopMessages]),
         cancellationTurn,
         stopMessages,
         coordinatorsStopped: coordinatorStops.length,

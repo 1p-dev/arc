@@ -5,6 +5,7 @@ import {
   markWorkerTerminal,
   type ListWorkerRunsParams,
 } from "../worker-ledger.js";
+import { terminationStateFromStops } from "./termination-state.js";
 
 type SubagentRunFn = (params: {
   sessionKey: string;
@@ -178,7 +179,14 @@ export function createWorkerCancelTool(callerSessionKey?: string, subagentRun?: 
       return json({
         status: "ok",
         cancelled: true,
-        killConfirmed: false,
+        // The ledger row is terminal either way; this says only whether the
+        // worker was actually told. A queued stop message cannot confirm the
+        // worker stopped, so it is never "confirmed" (#390).
+        termination: terminationStateFromStops([
+          stopMessageRunId !== undefined
+            ? {}
+            : { error: stopMessageError ?? "no stop signal was sent" },
+        ]),
         controlMode: "cooperative_stop_message",
         worker: updated ? projectWorker(updated) : projectWorker(before),
         stopMessageRunId,
