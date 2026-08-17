@@ -146,6 +146,7 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
         tags: normalizeTagList(fm.tags),
         tier: fm.tier?.trim() || undefined,
         parent: fm.parent?.trim() || undefined,
+        frontmatter: fm,
         mtimeMs: admitted.mtimeMs,
         size: admitted.size,
       });

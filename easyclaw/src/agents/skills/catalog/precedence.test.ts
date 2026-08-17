@@ -10,6 +10,7 @@ function entry(name: string, source: SkillSourceRef): CatalogEntry {
     dir: `/x/${sourceLabel(source)}/${name}`,
     description: "",
     tags: [],
+    frontmatter: {},
     mtimeMs: 1,
     size: 1,
   };

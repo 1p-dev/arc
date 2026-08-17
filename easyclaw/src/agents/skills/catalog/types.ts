@@ -42,6 +42,13 @@ export interface CatalogEntry {
   tier?: string;
   /** Set for children routed by a parent skill; children never appear in search. */
   parent?: string;
+  /**
+   * The full parsed frontmatter map, verbatim. Downstream consumers (the
+   * embedded runner's SkillEntry, install/eligibility metadata, invocation
+   * policy) need fields the projection above does not carry; storing the map
+   * at scan time keeps every later consumer a pure transform.
+   */
+  frontmatter: Record<string, string>;
   /** Stat integrity at scan time; content reads stat-revalidate independently. */
   mtimeMs: number;
   size: number;
