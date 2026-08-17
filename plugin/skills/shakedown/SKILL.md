@@ -207,6 +207,8 @@ in the scratch workspace, via `workspace_write_file`. The reply is a courtesy; t
 
 You then collect by **reading that directory**, never by waiting on messages. Dispatch a wave, do your own driver work, and pick the verdicts up on your next pass. A wave is complete when every probe in it has a verdict file.
 
+**This binds you too, and you are the one who forgets.** A probe is told to write a file and does. A driver running a lane already knows the answer, says so in its reply, and moves to the next lane, so `driver` lanes are exactly the ones missing when someone reads the directory. That someone is usually the next driver: a handover found only the Spine probe on disk while six settled lanes existed nowhere but a chat transcript nobody could reach, and they had to be dictated back in by hand. **Write the verdict file before you report the lane, and confirm it exists.** A result that lives only in your reply is a result you are about to lose.
+
 ### The probe brief
 
 The helper cannot see this chat. Every brief is standalone and carries all eight of these:
