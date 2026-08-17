@@ -1879,6 +1879,67 @@ describe("wrapStreamFnRepairMalformedToolCallArguments", () => {
     expect(partialToolCall.arguments).toEqual({});
     expect(streamedToolCall.arguments).toEqual({});
   });
+
+  it("keeps arguments the adapter already finalised when the streamed JSON needs no repair", async () => {
+    // pi's EventStream is a queue: when the SSE body arrives in a burst the
+    // adapter has already parsed the deltas and finalised block.arguments
+    // before the consumer sees the first toolcall_delta. event.partial and
+    // event.message are that same live block, so the wrapper must never write
+    // {} over it for a stream that needs no repair (agency-agent#334 note).
+    const finalisedToolCall = {
+      type: "toolCall",
+      name: "exec",
+      arguments: { command: "echo hello world" },
+    };
+    const streamedToolCall = {
+      type: "toolCall",
+      name: "exec",
+      arguments: { command: "echo hello world" },
+    };
+    const liveMessage = { role: "assistant", content: [finalisedToolCall] };
+    const baseFn = vi.fn(() =>
+      createFakeStream({
+        events: [
+          {
+            type: "toolcall_delta",
+            contentIndex: 0,
+            delta: '{"command": "',
+            partial: liveMessage,
+          },
+          {
+            type: "toolcall_delta",
+            contentIndex: 0,
+            delta: "echo hello world",
+            partial: liveMessage,
+          },
+          {
+            type: "toolcall_delta",
+            contentIndex: 0,
+            delta: '"}',
+            partial: liveMessage,
+          },
+          {
+            type: "toolcall_end",
+            contentIndex: 0,
+            toolCall: streamedToolCall,
+            partial: liveMessage,
+            message: liveMessage,
+          },
+        ],
+        resultMessage: liveMessage,
+      }),
+    );
+
+    const stream = await invokeWrappedStream(baseFn);
+    for await (const _item of stream) {
+      // drain
+    }
+    const result = await stream.result();
+
+    expect(finalisedToolCall.arguments).toEqual({ command: "echo hello world" });
+    expect(streamedToolCall.arguments).toEqual({ command: "echo hello world" });
+    expect(result).toBe(liveMessage);
+  });
 });
 
 describe("isOllamaCompatProvider", () => {

@@ -1278,18 +1278,6 @@ const MAX_TOOLCALL_REPAIR_TRAILING_CHARS = 3;
 const TOOLCALL_REPAIR_ALLOWED_TRAILING_RE = /^[^\s{}[\]":,\\]{1,3}$/;
 const MAX_BTW_SNAPSHOT_MESSAGES = 100;
 
-function shouldAttemptMalformedToolCallRepair(partialJson: string, delta: string): boolean {
-  if (/[}\]]/.test(delta)) {
-    return true;
-  }
-  const trimmedDelta = delta.trim();
-  return (
-    trimmedDelta.length > 0 &&
-    trimmedDelta.length <= MAX_TOOLCALL_REPAIR_TRAILING_CHARS &&
-    /[}\]]/.test(partialJson)
-  );
-}
-
 type ToolCallArgumentRepair = {
   args: Record<string, unknown>;
   trailingSuffix: string;
@@ -1349,25 +1337,6 @@ function repairToolCallArgumentsInMessage(
   typedBlock.arguments = repairedArgs;
 }
 
-function clearToolCallArgumentsInMessage(message: unknown, contentIndex: number): void {
-  if (!message || typeof message !== "object") {
-    return;
-  }
-  const content = (message as { content?: unknown }).content;
-  if (!Array.isArray(content)) {
-    return;
-  }
-  const block = content[contentIndex];
-  if (!block || typeof block !== "object") {
-    return;
-  }
-  const typedBlock = block as { type?: unknown; arguments?: unknown };
-  if (!isToolCallBlockType(typedBlock.type)) {
-    return;
-  }
-  typedBlock.arguments = {};
-}
-
 function repairMalformedToolCallArgumentsInMessage(
   message: unknown,
   repairedArgsByIndex: Map<number, Record<string, unknown>>,
@@ -1390,7 +1359,6 @@ function wrapStreamRepairMalformedToolCallArguments(
   const partialJsonByIndex = new Map<number, string>();
   const repairedArgsByIndex = new Map<number, Record<string, unknown>>();
   const disabledIndices = new Set<number>();
-  const loggedRepairIndices = new Set<number>();
   const originalResult = stream.result.bind(stream);
   stream.result = async () => {
     const message = await originalResult();
@@ -1398,7 +1366,6 @@ function wrapStreamRepairMalformedToolCallArguments(
     partialJsonByIndex.clear();
     repairedArgsByIndex.clear();
     disabledIndices.clear();
-    loggedRepairIndices.clear();
     return message;
   };
 
@@ -1431,46 +1398,37 @@ function wrapStreamRepairMalformedToolCallArguments(
                 (partialJsonByIndex.get(event.contentIndex) ?? "") + event.delta;
               if (nextPartialJson.length > MAX_TOOLCALL_REPAIR_BUFFER_CHARS) {
                 partialJsonByIndex.delete(event.contentIndex);
-                repairedArgsByIndex.delete(event.contentIndex);
                 disabledIndices.add(event.contentIndex);
                 return result;
               }
               partialJsonByIndex.set(event.contentIndex, nextPartialJson);
-              if (shouldAttemptMalformedToolCallRepair(nextPartialJson, event.delta)) {
-                const repair = tryParseMalformedToolCallArguments(nextPartialJson);
-                if (repair) {
-                  repairedArgsByIndex.set(event.contentIndex, repair.args);
-                  repairToolCallArgumentsInMessage(event.partial, event.contentIndex, repair.args);
-                  repairToolCallArgumentsInMessage(event.message, event.contentIndex, repair.args);
-                  if (!loggedRepairIndices.has(event.contentIndex)) {
-                    loggedRepairIndices.add(event.contentIndex);
-                    log.warn(
-                      `repairing Kimi tool call arguments after ${repair.trailingSuffix.length} trailing chars`,
-                    );
-                  }
-                } else {
-                  repairedArgsByIndex.delete(event.contentIndex);
-                  clearToolCallArgumentsInMessage(event.partial, event.contentIndex);
-                  clearToolCallArgumentsInMessage(event.message, event.contentIndex);
-                }
-              }
             }
             if (
               typeof event.contentIndex === "number" &&
               Number.isInteger(event.contentIndex) &&
               event.type === "toolcall_end"
             ) {
-              const repairedArgs = repairedArgsByIndex.get(event.contentIndex);
-              if (repairedArgs) {
+              // Repair is decided once, from the complete delta buffer. The
+              // event's partial/message are the adapter's single live message
+              // object, and when SSE arrives in a burst the adapter has already
+              // finalised the real arguments on it before this consumer runs --
+              // so the only sound mutation is writing a repair computed here,
+              // never a placeholder for "no repair needed" (agency-agent#418).
+              const raw = partialJsonByIndex.get(event.contentIndex);
+              const repair = raw ? tryParseMalformedToolCallArguments(raw) : undefined;
+              if (repair) {
+                repairedArgsByIndex.set(event.contentIndex, repair.args);
                 if (event.toolCall && typeof event.toolCall === "object") {
-                  (event.toolCall as { arguments?: unknown }).arguments = repairedArgs;
+                  (event.toolCall as { arguments?: unknown }).arguments = repair.args;
                 }
-                repairToolCallArgumentsInMessage(event.partial, event.contentIndex, repairedArgs);
-                repairToolCallArgumentsInMessage(event.message, event.contentIndex, repairedArgs);
+                repairToolCallArgumentsInMessage(event.partial, event.contentIndex, repair.args);
+                repairToolCallArgumentsInMessage(event.message, event.contentIndex, repair.args);
+                log.warn(
+                  `repairing Kimi tool call arguments after ${repair.trailingSuffix.length} trailing chars`,
+                );
               }
               partialJsonByIndex.delete(event.contentIndex);
               disabledIndices.delete(event.contentIndex);
-              loggedRepairIndices.delete(event.contentIndex);
             }
           }
           return result;
