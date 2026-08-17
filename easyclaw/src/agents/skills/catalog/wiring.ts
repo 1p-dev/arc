@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { resolveStateDir } from "../../../config/paths.js";
 import { CONFIG_DIR } from "../../../utils.js";
 import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
+import { bumpSkillsSnapshotVersion } from "../refresh.js";
 import { SkillCatalog, sourceKey } from "./service.js";
 import type { CatalogEntry, ResolveContext } from "./types.js";
 
@@ -91,7 +92,15 @@ export function ensureSkillCatalog(): Promise<SkillCatalog> {
       // home, so "skills/" would land the snapshot inside the shipped
       // universal source root, which deploys wipe and skills-sync prunes.
       snapshotPath: path.join(resolveStateDir(), "skill-catalog", "catalog.json"),
-      onChange: () => bumpSkillsInvalidationEpoch(),
+      onChange: () => {
+        // Both counters: the epoch invalidates shared list caches; the
+        // snapshot version invalidates per-session skillsSnapshots, which is
+        // what lets the plugin's boot-time clear-every-session sweep retire
+        // (a deploy-changed tree is detected by the catalog's first sweep and
+        // bumps this globally, so stale snapshots self-invalidate).
+        bumpSkillsInvalidationEpoch();
+        bumpSkillsSnapshotVersion();
+      },
     });
     registerFixedSources(catalog);
     await registerWorkspaceSources(catalog);
