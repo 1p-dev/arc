@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -213,6 +214,12 @@ export default function Usage() {
           <PageHeader
             icon={BarChart3}
             title="Usage"
+            titleAction={(
+              <AssistExplainButton
+                prompt="Explain this Usage page: what a token is, what drives the cost, and how I find what is spending the most."
+                title="Ask Easy Support about usage"
+              />
+            )}
             description="Token consumption and cost across providers, agents, and models."
           />
 

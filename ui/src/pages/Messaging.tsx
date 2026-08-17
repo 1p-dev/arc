@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { toast } from "sonner";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
@@ -310,6 +311,12 @@ export default function Messaging() {
         <PageHeader
           icon={MessageCircle}
           title="Messaging"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain Communications: what connecting a channel lets my agents do, and what happens to messages that arrive on one."
+              title="Ask Easy Support about communications"
+            />
+          )}
           description="Connections to messaging platforms your agents can use. Choose any available channel to start secure setup with the site assistant."
           actions={(
             <button

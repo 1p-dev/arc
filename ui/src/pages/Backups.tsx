@@ -1,4 +1,5 @@
 import { Archive } from "lucide-react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useTabRoute } from "@/lib/tab-routes";
 
 export type BackupTab =
@@ -115,6 +116,12 @@ export default function Backups() {
         <PageHeader
           icon={Archive}
           title="Export / Import"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain export and import: what a backup contains, what is left out, and what happens when I import one back."
+              title="Ask Easy Support about backups"
+            />
+          )}
           description="Move complete projects or selected resources as portable zip archives. Imports keep existing items by default and show the exact project and resource plan before writing."
         />
       )}

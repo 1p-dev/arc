@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import { useTabRoute } from "@/lib/tab-routes";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
@@ -365,6 +366,12 @@ export default function Alerts() {
         <PageHeader
           icon={Bell}
           title="Alerts"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain alerts: what the platform will contact me about, how a rule decides that, and where the alerts are delivered."
+              title="Ask Easy Support about alerts"
+            />
+          )}
           description="When an agent or flow needs to ask you something, we send it everywhere you've turned on below. Your reply on any channel comes straight back."
         />
       )}

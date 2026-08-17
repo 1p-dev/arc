@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { defineAssist } from "@/site-assist/schema";
@@ -306,6 +307,12 @@ export default function Devices() {
         <PageHeader
           icon={MonitorSmartphone}
           title="Devices"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain devices in Easy: what pairing a device does, what a paired device can reach, and what revoking one stops."
+              title="Ask Easy Support about devices"
+            />
+          )}
           description={`Devices paired with this instance, including protected system connections.${
             devices.length > 0 ? ` ${devices.length} paired.` : ""
           }`}

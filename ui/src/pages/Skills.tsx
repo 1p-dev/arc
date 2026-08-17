@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState } from "react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { Loader2, Download, Sparkles, ChevronLeft, ChevronRight } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
@@ -226,6 +227,12 @@ export default function Skills() {
         <PageHeader
           icon={Sparkles}
           title="Skills"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain skills: what a skill gives an agent, how enabling one changes what it can do, and where installed skills come from."
+              title="Ask Easy Support about skills"
+            />
+          )}
           description="Browse built-in and shared skills. Skills owned by the current project are managed under Project > Manage > Skills."
         />
 

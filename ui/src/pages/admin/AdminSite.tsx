@@ -1,4 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { Globe } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
@@ -70,6 +71,12 @@ export default function AdminSite() {
         <PageHeader
           icon={Globe}
           title="Branding"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain the Branding page: what changes when I set a name, logo and accent colour, who sees them, and what the theme affects."
+              title="Ask Easy Support about branding"
+            />
+          )}
           description={tab === "site"
             ? "The name, artwork and colours this instance presents, and the theme for your own browser."
             : "The name you go by in this workspace."}

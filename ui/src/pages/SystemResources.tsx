@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import {
   Cpu,
   Globe,
@@ -1101,6 +1102,12 @@ export default function SystemResources() {
           <PageHeader
             icon={Cpu}
             title="Resources"
+            titleAction={(
+              <AssistExplainButton
+                prompt="Explain this Resources page: what the pressure states mean, what I should do when memory is high, and what is safe to leave alone."
+                title="Ask Easy Support about resources"
+              />
+            )}
             description="CPU, memory, and pressure for this instance."
           />
           <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">

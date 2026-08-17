@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import {
   AlertCircle,
   Brain,
@@ -668,6 +669,12 @@ export default function Fold() {
         <PageHeader
           icon={Brain}
           title="Fold"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain Fold: what indexing does for my chats and files, what pausing an index means, and when I would rebuild one."
+              title="Ask Easy Support about Fold"
+            />
+          )}
           description="Search indexing and token usage"
           actions={
             <>

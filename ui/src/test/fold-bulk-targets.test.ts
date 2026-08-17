@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import {
-  foldHealthIsPaused,
-  foldItemCanWrite,
-  type FoldRuntimeHealth,
-  type FoldRuntimeItem,
-} from "@/components/fold/FoldRuntimeUi";
+import { foldHealthIsPaused, foldItemCanWrite } from "@/components/fold/FoldRuntimeUi";
+import type { FoldRuntimeHealth, FoldRuntimeItem } from "@/gateway/foldApi";
 
 /**
  * Pause all and Resume all must count and target what they can actually

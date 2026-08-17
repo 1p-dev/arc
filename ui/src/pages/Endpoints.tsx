@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
@@ -357,6 +358,12 @@ export default function Endpoints() {
         <PageHeader
           icon={KeyRound}
           title="LLM Endpoints"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain LLM endpoints: what the OpenAI-compatible endpoint is for, what an API key here can do, and how to use it from another app."
+              title="Ask Easy Support about LLM endpoints"
+            />
+          )}
           description="OpenAI-compatible endpoints and access keys for external apps. They provide raw model streams from your registered providers, not Easy agents or their sandboxed sessions."
           actions={
             <Button

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { FileKey2 } from "lucide-react";
 import PageShell from "@/components/PageShell";
@@ -124,6 +125,12 @@ export default function Vault() {
         <PageHeader
           icon={FileKey2}
           title="Vault"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain the Vault: what belongs in it, who and what can read a secret, and how an agent uses one without seeing it."
+              title="Ask Easy Support about the vault"
+            />
+          )}
           description="Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed."
         />
       )}

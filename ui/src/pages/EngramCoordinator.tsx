@@ -1,4 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
+import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
@@ -129,6 +130,12 @@ export default function EngramCoordinator() {
         <PageHeader
           icon={MoonStar}
           title="Engram"
+          titleAction={(
+            <AssistExplainButton
+              prompt="Explain Engram: what sleep does to a Memory Space, when it runs, and what I should do when a run fails."
+              title="Ask Easy Support about Engram"
+            />
+          )}
           description="The memory sleep coordinator: queue and run status, run history, scheduling, health checks and recovery."
         />
       )}
