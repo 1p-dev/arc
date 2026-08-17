@@ -16,6 +16,13 @@ export type SearchDocument = {
   body: string;
   scope_key?: string;
   staleness_key?: string;
+  /**
+   * Pre-computed content hash override. Workspace-file enrichment sets this to the hash of
+   * the UNenriched base document before appending file content to the body, so a later
+   * path-only payload from the plugin hashes to the same value and the staleness skip
+   * holds. When unset, the upsert hashes the document as-is.
+   */
+  content_hash?: string;
   created_at?: string;
   updated_at?: string;
   job_id?: string;

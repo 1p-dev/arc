@@ -389,7 +389,9 @@ export async function upsertDocumentRows(params: {
     try {
       for (; end < params.documents.length; end++) {
         const doc = params.documents[end];
-        const contentHash = hashDocument(doc);
+        // content_hash override: see SearchDocument.content_hash -- enriched workspace
+        // docs pin the hash of their unenriched base so path-only payloads still match.
+        const contentHash = doc.content_hash ?? hashDocument(doc);
         const stalenessKey = resolveStalenessKey(doc, contentHash);
         stmt.run(
           doc.id,
@@ -606,7 +608,7 @@ export async function deleteDocumentsByType(params: {
   }
 }
 
-function hashDocument(doc: SearchDocument): string {
+export function hashDocument(doc: SearchDocument): string {
   return crypto
     .createHash("sha256")
     .update(
@@ -672,5 +674,22 @@ export function markInterruptedRuns(db: Database): number {
             error_text = COALESCE(error_text, 'interrupted: indexer restarted mid-run')
       WHERE status = 'running'`,
   ).run(new Date().toISOString()).changes;
+}
+
+/** Read a small named meta value stored in the sync-cursor table (null when unset). */
+export function readMetaCursorValue(db: Database, source: string): string | null {
+  const row = db.prepare(
+    "SELECT cursor_value FROM search_sync_cursors WHERE source = ?",
+  ).get(source);
+  return row?.cursor_value != null ? String(row.cursor_value) : null;
+}
+
+/** Write a small named meta value into the sync-cursor table. */
+export function writeMetaCursorValue(db: Database, source: string, value: string): void {
+  db.prepare(
+    `INSERT INTO search_sync_cursors (source, cursor_value, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(source) DO UPDATE SET cursor_value = excluded.cursor_value, updated_at = excluded.updated_at`,
+  ).run(source, value, new Date().toISOString());
 }
 

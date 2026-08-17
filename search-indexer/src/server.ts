@@ -7,7 +7,12 @@ import {
   readIndexVersion,
   type Database,
 } from "./db.js";
-import { readJobTaskDocuments, iterateWorkspaceScopes } from "./sources/plugin-db.js";
+import { createWorkspaceRootResolver, readJobTaskDocuments, iterateWorkspaceScopes } from "./sources/plugin-db.js";
+import {
+  enrichWorkspaceDocumentsWithContent,
+  WORKSPACE_CONTENT_VERSION,
+  WORKSPACE_CONTENT_VERSION_CURSOR,
+} from "./sources/workspace-content.js";
 import {
   readOpenClawAgentDocuments,
   readOpenClawSkillDocuments,
@@ -36,10 +41,12 @@ import {
   deleteScopeRows,
   deleteStaleDocumentRows,
   deleteSyncCursor,
+  hashDocument,
   listDistinctScopeKeys,
   loadScopeDocumentStates,
   recordRunProgress,
   upsertDocumentRows,
+  writeMetaCursorValue,
 } from "./tracking.js";
 import type { SearchDocument, SearchRunStats } from "./types.js";
 
@@ -346,12 +353,27 @@ export function createServer(params: {
 }): http.Server & {
   runFullReindex: () => Promise<ReindexResultPublic>;
   runDeltaReindex: () => Promise<ReindexResultPublic>;
+  runWorkspacesReindex: () => Promise<ReindexResultPublic>;
 } {
   const gatewayReader = params.gatewayReader ?? createGatewayHistoryReader({
     baseUrl: params.config.gatewayUrl,
     apiKeyFile: params.config.gatewayApiKeyFile,
     timeoutMs: params.config.gatewayRequestTimeoutMs,
   });
+
+  const resolveWorkspaceRoot = createWorkspaceRootResolver({
+    pluginDbPath: params.config.pluginDbPath,
+    workspaceBasePath: params.config.workspaceBasePath,
+  });
+
+  /** Enrich the workspace_file docs actually being upserted with bounded file content. */
+  const enrichWorkspaceUpserts = (documents: SearchDocument[]): Promise<void> =>
+    enrichWorkspaceDocumentsWithContent({
+      documents,
+      resolveRoot: resolveWorkspaceRoot,
+      hashBaseDocument: hashDocument,
+      log: (message) => console.log(message),
+    });
 
   type ReindexMode = "full" | "delta";
 
@@ -433,6 +455,13 @@ export function createServer(params: {
       : classifyDocumentsToUpsert({ documents: docs, existingStates: existing });
     const staleIds = await deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existing });
     if (documentsToUpsert.length > 0) {
+      // Content is read only for docs that are actually being written (post-classify), so
+      // an unchanged workspace flush costs zero file reads.
+      // Content is read only for docs that are actually being written (post-classify), so
+      // an unchanged workspace flush costs zero file reads.
+      if (scopeKey.startsWith("workspace_files:")) {
+        await enrichWorkspaceUpserts(documentsToUpsert);
+      }
       await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
     }
     counters.processed += docs.length;
@@ -523,6 +552,9 @@ export function createServer(params: {
         errorText: syncErrorSummary(counters),
       });
       if (force) finalizeFullSessionReindex(params.db);
+      // A forced sweep rewrote every workspace_file doc through enrichment, so the
+      // content-migration marker is satisfied without a separate workspaces sweep.
+      if (force) writeMetaCursorValue(params.db, WORKSPACE_CONTENT_VERSION_CURSOR, String(WORKSPACE_CONTENT_VERSION));
       // Disk reclaim (FTS optimize + VACUUM) is OFF by default: it briefly spikes and holds
       // memory (~+120MB) and memory is the priority here. SQLite reuses freed pages internally
       // so the file plateaus rather than growing unbounded. Opt in with SEARCH_INDEXER_RECLAIM_ON_FULL=1
@@ -591,6 +623,58 @@ export function createServer(params: {
 
   const runFullReindex = (): Promise<ReindexResultPublic> => runReindex("full");
   const runDeltaReindex = (): Promise<ReindexResultPublic> => runReindex("delta");
+
+  let activeWorkspacesSweep: Promise<ReindexResultPublic> | null = null;
+
+  /**
+   * Forced sweep over workspace_file scopes only: re-crawls every workspace from local
+   * disk, enriches with bounded content, and deletes orphaned workspace scopes. Never
+   * touches session, job, agent or skill documents, and never talks to the gateway --
+   * this is the content-migration path for indexes whose workspace docs predate content
+   * indexing (see WORKSPACE_CONTENT_VERSION).
+   */
+  async function runWorkspacesReindexTask(runId: string): Promise<ReindexResultPublic> {
+    const counters = newCounters();
+    const live = new Set<string>();
+    beginRun({ db: params.db, runId, runType: "scope", source: "workspaces" });
+    invalidateAdminStatusCache();
+    const reportProgress = createProgressReporter(runId, counters);
+
+    try {
+      for (const { scopeKey, documents } of iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath)) {
+        await applyScope(scopeKey, documents, counters, live, true, reportProgress);
+      }
+      await sweepOrphanScopes(live, counters, "workspace_files:", undefined, reportProgress);
+      completeRun({ db: params.db, runId, status: "done", stats: runStats(counters) });
+      writeMetaCursorValue(params.db, WORKSPACE_CONTENT_VERSION_CURSOR, String(WORKSPACE_CONTENT_VERSION));
+      invalidateAdminStatusCache();
+      return { ok: true, indexed: counters.upserted, deleted: counters.deleted };
+    } catch (error) {
+      completeRun({
+        db: params.db,
+        runId,
+        status: "failed",
+        stats: { ...runStats(counters), errors: counters.errors + 1 },
+        errorText: error instanceof Error ? error.message : String(error),
+      });
+      invalidateAdminStatusCache();
+      throw error;
+    }
+  }
+
+  async function runWorkspacesReindex(): Promise<ReindexResultPublic> {
+    if (activeWorkspacesSweep) return activeWorkspacesSweep;
+    const task = (async () => {
+      // A concurrent full/delta sweep writes the same scopes; run after it settles. If it
+      // was a full sweep it also satisfied the content marker itself.
+      if (activeReindex) await activeReindex.promise.catch(() => undefined);
+      return runWorkspacesReindexTask(createRunId());
+    })().finally(() => {
+      activeWorkspacesSweep = null;
+    });
+    activeWorkspacesSweep = task;
+    return task;
+  }
 
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
@@ -662,6 +746,9 @@ export function createServer(params: {
           existingIds: existingStates,
         });
         if (documentsToUpsert.length > 0) {
+          if (scopeKey.startsWith("workspace_files:")) {
+            await enrichWorkspaceUpserts(documentsToUpsert);
+          }
           await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
         }
         if (documents.length === 0 && scopeKey.startsWith("session:")) {
@@ -819,6 +906,14 @@ export function createServer(params: {
             completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
             res.end(JSON.stringify({ ok: true, scope, indexed: documents.length, deleted }));
+            return;
+          }
+          case "workspaces": {
+            // Single-flighted force sweep over workspace_file scopes only (local disk, no
+            // gateway). Also the manual trigger for the content migration.
+            const result = await runWorkspacesReindex();
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ ok: result.ok, scope, indexed: result.indexed, deleted: result.deleted }));
             return;
           }
           default:
@@ -1018,7 +1113,7 @@ export function createServer(params: {
     res.end(JSON.stringify({ ok: false, error: "not_found" }));
   });
 
-  return Object.assign(server, { runFullReindex, runDeltaReindex });
+  return Object.assign(server, { runFullReindex, runDeltaReindex, runWorkspacesReindex });
 }
 
 /**

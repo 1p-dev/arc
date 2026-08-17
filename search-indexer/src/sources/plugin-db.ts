@@ -122,6 +122,48 @@ export function readJobTaskDocuments(pluginDbPath: string): SearchDocument[] {
 export type WorkspaceScope = { scopeKey: string; documents: SearchDocument[] };
 
 /**
+ * Cached workspaceId -> filesystem root lookup for content enrichment. The replace path
+ * receives docs carrying only workspace_id + relative path, so the root comes from the
+ * plugin DB the same way {@link iterateWorkspaceScopes} derives it. Cached briefly:
+ * workspace roots change on the order of user actions, not requests.
+ */
+export function createWorkspaceRootResolver(params: {
+  pluginDbPath: string;
+  workspaceBasePath: string;
+  ttlMs?: number;
+}): (workspaceId: string) => string | null {
+  const ttlMs = params.ttlMs ?? 60_000;
+  let cache = new Map<string, string>();
+  let refreshedAt = 0;
+
+  return (workspaceId: string) => {
+    const now = Date.now();
+    if (now - refreshedAt > ttlMs) {
+      refreshedAt = now;
+      cache = new Map();
+      if (fs.existsSync(params.pluginDbPath)) {
+        const { DatabaseSync } = requireSqlite();
+        const db = new DatabaseSync(params.pluginDbPath);
+        try {
+          for (const row of db.prepare("SELECT id, slug, localPath FROM workspaces").all()) {
+            const id = String(row.id);
+            const localPath = asOptionalString(row.localPath);
+            const root = localPath ?? path.join(params.workspaceBasePath, String(row.slug ?? id));
+            cache.set(id, path.resolve(root));
+          }
+        } catch {
+          // A locked or mid-migration plugin DB degrades to path-only documents for one
+          // TTL window rather than failing the ingest.
+        } finally {
+          db.close();
+        }
+      }
+    }
+    return cache.get(workspaceId) ?? null;
+  };
+}
+
+/**
  * Yield one scope of workspace_file documents per workspace, crawling each workspace's
  * tree lazily. Streaming per workspace means the reindex holds at most one workspace's
  * file list at a time instead of every file across every workspace.

@@ -3,7 +3,8 @@ import https from "node:https";
 import { loadConfig } from "./config.js";
 import { openDatabase, ensureSchema, readIndexVersion, CURRENT_INDEX_VERSION } from "./db.js";
 import { createServer } from "./server.js";
-import { markInterruptedRuns } from "./tracking.js";
+import { markInterruptedRuns, readMetaCursorValue } from "./tracking.js";
+import { WORKSPACE_CONTENT_VERSION, WORKSPACE_CONTENT_VERSION_CURSOR } from "./sources/workspace-content.js";
 
 // Nothing reconciles until the process has been up this long, health gate or not. A healthy
 // gateway answers within seconds of boot, but the rest of the tenant -- plugins, channels,
@@ -80,6 +81,17 @@ function startReconciliation(
     const why = empty ? "index empty" : `index v${storedVersion} < v${CURRENT_INDEX_VERSION}`;
     console.log(`[startup] ${why} -- triggering full reindex`);
     void runFullReconcileWithRetry(server, db);
+  } else if (readMetaCursorValue(db, WORKSPACE_CONTENT_VERSION_CURSOR) !== String(WORKSPACE_CONTENT_VERSION)) {
+    // Workspace docs predate content indexing (or its rules changed shape). Rebuild just
+    // the workspace_file scopes from local disk -- deliberately NOT a full corpus sweep:
+    // re-reading every session through the gateway to refresh 20k workspace docs is the
+    // expensive hammer this scoped migration exists to avoid. A failure leaves the marker
+    // unset, so the next boot retries.
+    console.log(`[startup] workspace content v${WORKSPACE_CONTENT_VERSION} not yet applied -- triggering workspaces scope sweep`);
+    server.runWorkspacesReindex().then(
+      (result) => console.log(`[startup] workspace content sweep done: ${result.indexed} indexed, ${result.deleted} deleted`),
+      (error) => console.error(`[startup] workspace content sweep failed: ${error instanceof Error ? error.message : String(error)}`),
+    );
   }
 
   // Periodic delta reconciliation (default: hourly). Cheap: only sessions whose transcript
