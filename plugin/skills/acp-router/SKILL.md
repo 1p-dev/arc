@@ -131,14 +131,24 @@ Harness aliases:
 Built-in adapter commands:
 
 - `pi -> npx pi-acp`
-- `claude -> npx -y @zed-industries/claude-agent-acp`
-- `codex -> npx @zed-industries/codex-acp`
+- `claude -> npx -y @agentclientprotocol/claude-agent-acp`
+- `codex -> npx -y @agentclientprotocol/codex-acp`
 - `opencode -> npx -y opencode-ai acp`
 - `gemini -> gemini`
 - `kimi -> kimi acp`
 
+The runtime pins its own adapter versions, so these are names to recognise, not commands to run. The `@zed-industries` scope some older notes and configs still name was renamed to `@agentclientprotocol`; a config still pointing there runs an abandoned adapter.
+
 If `~/.acpx/config.json` overrides `agents`, those overrides replace defaults.
 
 Kimi's built-in command is `kimi acp`. An override of `kimi` alone bypasses ACP mode and must be corrected.
+
+## Do not hand-install adapters
+
+Never `npx` or `npm install` an ACP adapter yourself, and do not add an `agents` override to pin one, unless the user asked for that exact version. The runtime installs what it needs on first use.
+
+Each distinct command spec leaves its own complete install tree of roughly 500 MB in the package cache, which is why this matters more than it looks: an override that differs from the built-in even by a version range doubles that cost rather than replacing it, and a hand-run `npx` adds a third. The platform now removes trees nothing has used for a fortnight, so the space comes back, but the download does not.
+
+If an adapter genuinely looks broken, run the setup and smoke-test path above. Reinstalling by hand is not a repair.
 
 When relaying a diagnostic result, return the final harness reply or the exact actionable error. Keep process noise and credential paths out of the user-facing response.

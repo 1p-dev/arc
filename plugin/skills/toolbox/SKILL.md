@@ -58,6 +58,8 @@ npm install -g <package>
 
 `NPM_CONFIG_PREFIX` (and `PNPM_HOME`) are pre-configured, so plain global installs persist. Binaries land in the tools directory's `npm/bin` (already on PATH). Run `hash -r` before using a freshly installed binary in the same shell.
 
+**Install it once rather than reaching for `npx` each time.** `npx` keeps a complete install tree per exact command spec -- for a large package that is hundreds of megabytes, and a differing version or flag makes another one rather than reusing the first. A global install is a single copy on PATH that survives restarts. Trees nothing has used for a fortnight are removed automatically, so `npx` for a genuine one-off is fine; it is repeated use that costs.
+
 ### Rust, Go, uv tools
 
 `CARGO_HOME`, `RUSTUP_HOME`, `GOPATH`/`GOBIN` and the `uv` tool dirs are all pre-pointed at the tools directory; `cargo install`, `go install` and `uv tool install` persist without extra flags.

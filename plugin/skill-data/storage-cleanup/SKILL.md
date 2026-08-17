@@ -23,7 +23,7 @@ Only these. Each is regenerable or already condemned by a retention rule.
 
 | Allowed | What it is | Note |
 |---|---|---|
-| `$EASY_TOOLS/npm-cache` (including its `_npx` subdirectory) | npm/npx download cache | rebuilt on next install |
+| `$EASY_TOOLS/npm-cache` (including its `_npx` subdirectory) | npm/npx download cache | rebuilt on next install; `_npx` trees unused for a fortnight are already removed automatically, so what is left is recent |
 | `$EASY_TOOLS/npm/_cacache` | npm content cache | rebuilt on next install |
 | `$EASY_TOOLS/uv/cache` | uv download cache -- **the `cache` subdirectory only** | rebuilt on next install |
 | `$EASY_TOOLS/yarn/cache` | yarn cache -- **the `cache` subdirectory only** | rebuilt on next install |
