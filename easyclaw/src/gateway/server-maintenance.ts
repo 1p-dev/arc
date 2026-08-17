@@ -15,6 +15,7 @@ import {
   DEDUPE_MAX,
   DEDUPE_TTL_MS,
   HEALTH_REFRESH_INTERVAL_MS,
+  MAINTENANCE_SWEEP_INTERVAL_MS,
   TICK_INTERVAL_MS,
 } from "./server-constants.js";
 import type { DedupeEntry } from "./server-shared.js";
@@ -170,7 +171,7 @@ export function startGatewayMaintenanceTimers(params: {
       params.chatDeltaSentAt.delete(runId);
       params.chatDeltaLastBroadcastLen.delete(runId);
     }
-  }, 60_000);
+  }, MAINTENANCE_SWEEP_INTERVAL_MS);
 
   // Model Router store hygiene: gateways run for weeks, so expired voice
   // activations, per-chat rows for deleted sessions, and aged unavailable

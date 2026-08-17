@@ -37,5 +37,12 @@ export const getHandshakeTimeoutMs = () => {
 };
 export const TICK_INTERVAL_MS = 30_000;
 export const HEALTH_REFRESH_INTERVAL_MS = 60_000;
+// The dedupe and chat-abort sweep used the health refresh's own 60s period, and
+// both timers are created in the same tick, so they fired together on every
+// cycle for the life of the process and their costs landed in one stall. Keeping
+// the periods unequal separates them on six cycles out of seven. Nothing here is
+// deadline-sensitive: the dedupe TTL is five minutes, and the abort sweep is a
+// backstop for run expiry rather than the thing that enforces it.
+export const MAINTENANCE_SWEEP_INTERVAL_MS = 70_000;
 export const DEDUPE_TTL_MS = 5 * 60_000;
 export const DEDUPE_MAX = 1000;

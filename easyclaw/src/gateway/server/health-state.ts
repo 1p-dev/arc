@@ -9,6 +9,7 @@ import { STATE_DIR, createConfigIO, loadConfig } from "../../config/config.js";
 import { resolveMainSessionKey } from "../../config/sessions.js";
 import { listSystemPresence } from "../../infra/system-presence.js";
 import { getUpdateAvailable } from "../../infra/update-startup.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
 import { resolveGatewayAuth } from "../auth.js";
 import type { Snapshot } from "../protocol/index.js";
@@ -27,6 +28,22 @@ let healthCache: HealthSummary | null = null;
 let slimHealthCache: SlimHealthSummary | null = null;
 let healthRefresh: Promise<HealthSummary> | null = null;
 let broadcastHealthUpdate: ((snap: SlimHealthSummary) => void) | null = null;
+
+const logHealthState = createSubsystemLogger("gateway/health");
+
+/**
+ * Budget for the refresh's synchronous work. The refresh runs on a timer for the
+ * life of the gateway, so anything slow in its blocking phases surfaces to users
+ * as a mid-reply hiccup. Above this budget the cost is worth a line; below it the
+ * refresh stays silent, which keeps a once-a-minute timer out of the log.
+ *
+ * The line exists because the event-loop monitor reports only that something
+ * blocked, never what: a stall was attributed to this refresh for two months on
+ * cadence alone, and the phase split is what settles that question. Keep the two
+ * phases named separately, because they fail for different reasons -- prepare
+ * grows with agents and session stores, publish grows with connected clients.
+ */
+const HEALTH_REFRESH_SYNC_BUDGET_MS = 150;
 
 export function buildGatewaySnapshot(): Snapshot {
   const cfg = loadConfig();
@@ -93,7 +110,9 @@ export function setBroadcastHealthUpdate(fn: ((snap: SlimHealthSummary) => void)
 export async function refreshGatewayHealthSnapshot(opts?: { probe?: boolean }) {
   if (!healthRefresh) {
     healthRefresh = (async () => {
+      const startedAt = Date.now();
       const snap = await getHealthSnapshot({ probe: opts?.probe });
+      const snapshotAt = Date.now();
       healthCache = snap;
       // Recompute the slim projection alongside the full cache so the broadcast
       // + hello paths can serve it without re-projecting per send.
@@ -101,6 +120,17 @@ export async function refreshGatewayHealthSnapshot(opts?: { probe?: boolean }) {
       healthVersion += 1;
       if (broadcastHealthUpdate) {
         broadcastHealthUpdate(slimHealthCache);
+      }
+      // The snapshot's own durationMs covers the channel probe loop, which is
+      // awaited network I/O and yields the loop; the rest of the refresh does
+      // not, so the remainder is the part a stall is actually made of.
+      const probeMs = typeof snap.durationMs === "number" ? snap.durationMs : 0;
+      const prepareMs = Math.max(0, snapshotAt - startedAt - probeMs);
+      const publishMs = Date.now() - snapshotAt;
+      if (prepareMs + publishMs >= HEALTH_REFRESH_SYNC_BUDGET_MS) {
+        logHealthState.warn(
+          `refresh blocked the loop for ${prepareMs + publishMs}ms (prepare ${prepareMs}ms, publish ${publishMs}ms, probes ${probeMs}ms awaited, agents ${snap.agents?.length ?? 0})`,
+        );
       }
       return snap;
     })().finally(() => {

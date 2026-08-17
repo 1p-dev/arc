@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HealthSummary } from "../commands/health.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
+import {
+  HEALTH_REFRESH_INTERVAL_MS,
+  MAINTENANCE_SWEEP_INTERVAL_MS,
+} from "./server-constants.js";
 
 const cleanOldMediaMock = vi.fn(async () => {});
 const reapStaleManagedTempEntriesMock = vi.fn(async () => ({
@@ -82,6 +86,32 @@ describe("startGatewayMaintenanceTimers", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.clearAllMocks();
+  });
+
+  // Both timers start in the same tick, so equal periods make them fire together
+  // on every cycle forever and their costs compound into one visible stall.
+  it("keeps the maintenance sweep off the health refresh cadence", () => {
+    expect(MAINTENANCE_SWEEP_INTERVAL_MS).not.toBe(HEALTH_REFRESH_INTERVAL_MS);
+  });
+
+  it("does not run the sweep on the health refresh's cadence", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-22T00:00:00Z"));
+    const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
+    const deps = createMaintenanceTimerDeps();
+    const runId = "run-orphaned";
+    deps.chatRunBuffers.set(runId, "buffer");
+    deps.chatDeltaSentAt.set(runId, Date.now() - ABORTED_RUN_TTL_MS - 1);
+
+    const timers = startGatewayMaintenanceTimers(deps);
+
+    await vi.advanceTimersByTimeAsync(HEALTH_REFRESH_INTERVAL_MS);
+    expect(deps.chatRunBuffers.has(runId)).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(MAINTENANCE_SWEEP_INTERVAL_MS - HEALTH_REFRESH_INTERVAL_MS);
+    expect(deps.chatRunBuffers.has(runId)).toBe(false);
+
+    stopMaintenanceTimers(timers);
   });
 
   it("does not schedule recursive media cleanup unless ttl is configured", async () => {
@@ -211,7 +241,7 @@ describe("startGatewayMaintenanceTimers", () => {
 
     const timers = startGatewayMaintenanceTimers(deps);
 
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(MAINTENANCE_SWEEP_INTERVAL_MS);
 
     expect(deps.chatRunBuffers.get(runId)).toBe("buffer");
     expect(deps.chatDeltaSentAt.has(runId)).toBe(true);
@@ -232,7 +262,7 @@ describe("startGatewayMaintenanceTimers", () => {
 
     const timers = startGatewayMaintenanceTimers(deps);
 
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(MAINTENANCE_SWEEP_INTERVAL_MS);
 
     expect(deps.chatRunBuffers.has(runId)).toBe(false);
     expect(deps.chatDeltaSentAt.has(runId)).toBe(false);
@@ -254,7 +284,7 @@ describe("startGatewayMaintenanceTimers", () => {
 
     const timers = startGatewayMaintenanceTimers(deps);
 
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(MAINTENANCE_SWEEP_INTERVAL_MS);
 
     expect(deps.chatRunState.abortedRuns.has(runId)).toBe(false);
     expect(deps.chatRunBuffers.has(runId)).toBe(false);
