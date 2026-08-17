@@ -118,15 +118,48 @@ require_sudo() {
   command -v setfacl >/dev/null 2>&1 || die "acl not installed (apt install acl)"
 }
 
+# Resolve the sshd LISTENER, never a session child. `pkill -HUP sshd` matches on
+# process name, and every forked per-session sshd child is named `sshd` too, so
+# the broad signal reached live sessions and tore them down mid-run (#391).
+sshd_listener_pid() {
+  local pid ppid parent_comm
+  if [ -r /run/sshd.pid ]; then
+    pid=$(cat /run/sshd.pid 2>/dev/null || true)
+    if [ -n "$pid" ] && [ -z "${pid//[0-9]/}" ] &&
+      [ "$(cat "/proc/$pid/comm" 2>/dev/null || true)" = "sshd" ]; then
+      printf '%s' "$pid"
+      return 0
+    fi
+  fi
+  for pid in $(pgrep -x sshd 2>/dev/null || true); do
+    ppid=$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null || true)
+    [ -n "$ppid" ] || continue
+    parent_comm=$(cat "/proc/$ppid/comm" 2>/dev/null || true)
+    if [ "$parent_comm" != "sshd" ]; then
+      printf '%s' "$pid"
+      return 0
+    fi
+  done
+  return 1
+}
+
 reload_sshd() {
-  # Containers without systemd: fall back to pkill -HUP
+  local listener
   if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet ssh 2>/dev/null; then
     sudo systemctl reload ssh
+    return 0
   elif command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet sshd 2>/dev/null; then
     sudo systemctl reload sshd
-  else
-    sudo pkill -HUP sshd 2>/dev/null || true
+    return 0
   fi
+  # Containers without systemd.
+  listener=$(sshd_listener_pid || true)
+  if [ -n "$listener" ] && sudo kill -HUP "$listener" 2>/dev/null; then
+    return 0
+  fi
+  # Last resort: a missed reload leaves a new sandbox agent unable to
+  # authenticate at all, which is worse than the collateral this avoids.
+  sudo pkill -HUP sshd 2>/dev/null || true
 }
 
 allocate_uid() {
