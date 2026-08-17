@@ -100,6 +100,17 @@ interface AssistExplainButtonProps {
  * button nobody notices; the sweep is compositor-only and respects
  * prefers-reduced-motion.
  */
+/**
+ * Appended to every explain prompt, so the answer ends somewhere useful.
+ *
+ * An explanation on its own leaves the operator to work out what to do with
+ * it. The assistant can act on most of these surfaces, and the page cannot
+ * say so as well as the assistant can, so every question closes by asking.
+ * Written once here rather than at the end of twenty page prompts.
+ */
+const EXPLAIN_FOLLOW_UP =
+  " Then tell me what you can do for me here, and what you would need from me to do it.";
+
 export function AssistExplainButton({
   prompt,
   title,
@@ -108,7 +119,7 @@ export function AssistExplainButton({
 }: AssistExplainButtonProps) {
   return (
     <AssistPromptButton
-      prompt={prompt}
+      prompt={`${prompt.trimEnd()}${EXPLAIN_FOLLOW_UP}`}
       title={title ?? "Ask Easy Support about this page"}
       icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
       className={className ?? ASSIST_PILL_CLASS}

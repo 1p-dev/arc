@@ -17,7 +17,16 @@ describe("AssistExplainButton", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /explain more/i }));
 
-    expect(openWithPrompt).toHaveBeenCalledWith("Explain what workspaces are.", undefined);
+    // The page asks what the thing is; the button asks what Easy can do about
+    // it, because an explanation the operator cannot act on stops half way.
+    expect(openWithPrompt).toHaveBeenCalledWith(
+      expect.stringContaining("Explain what workspaces are."),
+      undefined,
+    );
+    expect(openWithPrompt).toHaveBeenCalledWith(
+      expect.stringContaining("what you can do for me here"),
+      undefined,
+    );
   });
 
   it("carries the shine class so the affordance is noticed", () => {
