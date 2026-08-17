@@ -379,6 +379,20 @@ function insertLinks(
   return changed;
 }
 
+/**
+ * The Default Project fallback is a move, not a demotion. Re-homing used to
+ * take `insertLinks`' "use" default, which silently dropped the access the
+ * member already held: a Workspace created with manage came out of its
+ * project's deletion readable but unmanageable, so a scoped `workspace_delete`
+ * refused it with `workspace_manage_access_required` and nothing could remove
+ * it (#403). Memory Spaces share the same links and lost write policy the same
+ * way. Carry what the member had; never grant more than that.
+ */
+function strongestAccess(values: Iterable<ResourceAccessPolicy>): ResourceAccessPolicy {
+  for (const value of values) if (value === "manage") return "manage";
+  return "use";
+}
+
 export function setSystemAgentIds(agentIds: string[]): void {
   // Main stays the canonical primary agent even if its tag set includes System.
   // Keeping its direct links makes repair counts accurate and idempotent.
@@ -653,8 +667,8 @@ export function deleteProject(projectIdValue: string): void {
   prepareProjectInstructionsForDeleteSync(projectId);
   assertProjectSkillRootEmpty(projectId);
   const affected = db
-    .prepare("SELECT entity_type, entity_id FROM project_links WHERE project_id = ?")
-    .all(projectId) as Array<{ entity_type: string; entity_id: string }>;
+    .prepare("SELECT entity_type, entity_id, access FROM project_links WHERE project_id = ?")
+    .all(projectId) as Array<{ entity_type: string; entity_id: string; access: string }>;
   // Members that no longer exist go with the project instead of being re-homed
   // into Default Project, where they would land as permanent orphans.
   const rehomed = affected.filter(
@@ -673,7 +687,14 @@ export function deleteProject(projectIdValue: string): void {
     for (const link of rehomed) {
       const entityType = assertProjectEntityType(link.entity_type);
       if (!hasLink.get(entityType, link.entity_id)) {
-        insertLinks(db, entityType, link.entity_id, [DEFAULT_PROJECT_ID], now);
+        insertLinks(
+          db,
+          entityType,
+          link.entity_id,
+          [DEFAULT_PROJECT_ID],
+          now,
+          assertResourceAccessPolicy(link.access),
+        );
       }
     }
     db.exec("COMMIT");
@@ -935,6 +956,11 @@ export function unlinkEntity(
   const absent = isProjectEntityAbsent(entityType, entityId);
   db.exec("BEGIN IMMEDIATE");
   try {
+    const removed = db
+      .prepare(
+        "SELECT access FROM project_links WHERE project_id = ? AND entity_type = ? AND entity_id = ?",
+      )
+      .get(projectId, entityType, entityId) as { access: string } | undefined;
     db.prepare(
       "DELETE FROM project_links WHERE project_id = ? AND entity_type = ? AND entity_id = ?",
     ).run(projectId, entityType, entityId);
@@ -948,7 +974,14 @@ export function unlinkEntity(
         .prepare("SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1")
         .get(entityType, entityId)
     ) {
-      insertLinks(db, entityType, entityId, [DEFAULT_PROJECT_ID], new Date().toISOString());
+      insertLinks(
+        db,
+        entityType,
+        entityId,
+        [DEFAULT_PROJECT_ID],
+        new Date().toISOString(),
+        removed ? assertResourceAccessPolicy(removed.access) : "use",
+      );
     }
     db.exec("COMMIT");
   } catch (error) {
@@ -1000,6 +1033,10 @@ export function setEntityProjects(
       entityId,
     );
     const now = new Date().toISOString();
+    // Only the Default Project fallback carries access forward. An explicitly
+    // requested project starts from its own row, so naming a new project does
+    // not import manage from one the entity is leaving.
+    const carried = requested.length === 0 ? strongestAccess(existing.values()) : "use";
     for (const projectId of projectIds) {
       insertLinks(
         db,
@@ -1007,7 +1044,9 @@ export function setEntityProjects(
         entityId,
         [projectId],
         now,
-        defaultWorkspaceProjectIds.has(projectId) ? "manage" : (existing.get(projectId) ?? "use"),
+        defaultWorkspaceProjectIds.has(projectId)
+          ? "manage"
+          : (existing.get(projectId) ?? carried),
       );
     }
     db.exec("COMMIT");

@@ -682,6 +682,41 @@ describe("easy.db Projects store", () => {
     expect(getSessionProjectId("agent:main:chat")).toBe(DEFAULT_PROJECT_ID);
   });
 
+  it("carries manage access into Default Project when a member is re-homed", () => {
+    // The fallback exists to keep a resource reachable. Landing it on the
+    // default "use" instead of the access it held strands it: a scoped
+    // workspace_delete needs manage, so the Workspace could never be removed.
+    const setUp = (projectName: string, entityId: string) => {
+      const project = createProject({ name: projectName });
+      linkEntity("workspace", entityId, project.id);
+      setProjectLink({
+        projectId: project.id,
+        entityType: "workspace",
+        entityId,
+        access: "manage",
+      });
+      return project;
+    };
+
+    deleteProject(setUp("Deleted", "ws-deleted").id);
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "workspace", "ws-deleted")?.access).toBe("manage");
+
+    const unlinked = setUp("Unlinked", "ws-unlinked");
+    unlinkEntity("workspace", "ws-unlinked", unlinked.id);
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "workspace", "ws-unlinked")?.access).toBe("manage");
+
+    const cleared = setUp("Cleared", "ws-cleared");
+    setEntityProjects("workspace", "ws-cleared", []);
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "workspace", "ws-cleared")?.access).toBe("manage");
+    expect(getProjectLink(cleared.id, "workspace", "ws-cleared")).toBeNull();
+
+    // A member that only ever had "use" is not silently promoted by the move.
+    const plain = createProject({ name: "Plain" });
+    linkEntity("workspace", "ws-plain", plain.id);
+    deleteProject(plain.id);
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "workspace", "ws-plain")?.access).toBe("use");
+  });
+
   it.each(["job", "scheduled_task"] as const)(
     "moves each %s atomically between projects",
     (entityType) => {
