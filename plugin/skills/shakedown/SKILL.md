@@ -129,6 +129,8 @@ Run 1 first. If the spine is broken, stop and report -- every later verdict woul
 
 **A policy clamp is never a fault.** If a probe reports its tools were withheld by role policy, that verdict says nothing about the platform. Discard it, run the lane yourself, and record the real result. Reporting FAIL because a worker was correctly denied an owner-only tool is the single easiest way for this suite to slander a healthy instance.
 
+**Coding is `mixed` because the clamp cuts through the middle of it.** `oc_acp_test` is main-only, so a probe sent at the whole lane comes back `degraded` with the harness auth paths untouched -- the half that actually matters. Take the ACP diagnostics yourself, one turn per installed harness, and delegate the rest: the hello world, `exec`, `process` and the `claw` group through `cli_mirror` all run fine as a worker.
+
 **A project-boundary refusal is a caller mismatch, not a fault.** `context_search`, workspace writes and verdict files follow the chat's CURRENT project only; passing `project_id` to a create tool scopes the thing created, never the chat doing the searching. A refusal naming two projects ("belongs to project X; this chat is in project Y") means Step 0's switch was skipped or lost: `project_current` into the testing project, re-run the lane, and report nothing. The first live run reported the Memory and Fold lanes red for exactly this while recall was healthy all along.
 
 | # | Lane | Run by | Eligible when | What the probes must show | Deep dive |
@@ -140,7 +142,7 @@ Run 1 first. If the spine is broken, stop and report -- every later verdict woul
 | 5 | **Fold and search** | driver | Fold reachable | Plant a phrase in the scratch project, find it with `context_search`, and confirm an agent outside that project does **not** get it. `search_index_status` before and after a `search_reindex` shows the index moving. | `shakedown-memory` |
 | 6 | **Projects and workspaces** | driver | always | The scratch project is created, an agent and a workspace joined to it, and a membership for a non-existent entity rejected. A file round-trips through write/read/edit/search. `operator_open_chat` opens the chat **in its own project**. | `shakedown-data` |
 | 7 | **Models and providers** | driver | one provider connected | `models` rows carry their capabilities from the catalogue. A signed-out account fails its test honestly rather than reporting healthy. A fallback keeps the tool surface and respects input modalities. | `shakedown-models` |
-| 8 | **Coding** | probe | a harness is installed and authenticated, or `claw` exists | One turn per installed harness through `oc_acp_test`. Then a hello world: `oc_sessions_spawn({runtime:"acp"})` or `claw` via `cli_mirror` writes and runs it in a scratch workspace. `exec` runs a command and a background process is tracked by `process`. | `shakedown-coding` |
+| 8 | **Coding** | mixed | a harness is installed and authenticated, or `claw` exists | One turn per installed harness through `oc_acp_test`. Then a hello world: `oc_sessions_spawn({runtime:"acp"})` or `claw` via `cli_mirror` writes and runs it in a scratch workspace. `exec` runs a command and a background process is tracked by `process`. | `shakedown-coding` |
 | 9 | **Automation** | driver | cron / flows / webhooks configured | A cron job fires within the run and records its outcome. A two-step flow compiles and runs to the end. A registered webhook receives a request on the public prefix. | `shakedown-comms` |
 | 10 | **Vault** | driver | always | Store a dummy secret, read it as the owner, be denied as an agent without a grant, approve and read again, save it a second time and confirm the value persists. Never echo a value. Skip the whole lane rather than create a secret you cannot remove: check for a delete path first, because the exposed surface is often search/read/share/grant only. | `shakedown-data` |
 | 11 | **Media** | probe | vision model or media binaries present | Generate an image, read it back with `oc_image`, and get a description matching what was asked for. Create a small PDF and read the exact text back with `oc_pdf`. Keep the text inside the page bounds (at 12pt Helvetica, roughly 75 characters fit across a Letter page from a 72pt margin): glyphs past the page edge are invisible to viewers, models and extractors alike, so an overflowing line reads back truncated and that is a probe bug, not a platform defect. | -- |
@@ -246,6 +248,14 @@ A helper on a contended instance can take minutes just to start: the box is shar
 - A probe with no verdict file once its budget plus a five-minute grace has passed is `fail`, reason "no verdict". Record it and move on.
 - **Never delete a helper session before its verdict file exists.** If you are giving up on a probe, leave the session alone and note its `sessionKey` in the report -- its transcript is the only evidence of what went wrong. Cleaning up a silent helper is how you turn "still starting" into "failed", permanently.
 - If a whole wave produces no verdict files, stop and check `oc_resource_status` and `oc_sessions_list` before dispatching another. Something instance-wide is wrong, and firing more probes into it just makes noise.
+
+### Hand the driver's seat over before you run out of it
+
+A full sweep is longer than one driver's context. You read every probe's verdict, every scenario transcript and every tool response, so you fill up faster than anything you dispatch, and the failure is quiet: the last lanes come back as thin, unevidenced verdicts. A run has already ended with `skip` reasons that were really the driver giving up -- "not confirmed reachable in this pass" is not a skip, it is exhaustion wearing a verdict's clothes.
+
+So watch for it in yourself. **A lane that slips three turns running, or a verdict you cannot back with a named field, means you are done driving, not that the lane is unreachable.** Stop, and hand over: everything that matters is already in `shakedown/<run-tag>/verdicts/`, which is exactly why verdicts go to disk.
+
+A handover brief is short, because the disk carries the state: the run tag, the testing project id, the workspace id, the instance and version, the scope, which lanes are settled, and what is left. Tell the fresh driver to read the verdicts directory first and treat it as authoritative over the brief. It then finishes the lanes, sweeps and writes the report as if it had been there all along.
 
 Four rules behind the verdict shape, each of which has cost a run before:
 
