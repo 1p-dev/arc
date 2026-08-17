@@ -23,6 +23,7 @@ import {
   requestBodyErrorToText,
 } from "../infra/http-body.js";
 import {
+  getEndpointByName,
   recordEndpointFireByName,
   resolveEndpoint,
   type WebhookEndpoint,
@@ -435,10 +436,70 @@ function isGatewayOwnedHookName(name: string, hooksConfig: HooksConfigResolved):
   if (hooksConfig.mappings.some((mapping) => mapping.matchPath === name)) {
     return true;
   }
+  return lookupGatewayRegistryEndpoint(name) !== null;
+}
+
+/** Percent-decoded path segment, or the raw one when the escape is malformed. */
+function decodeHookSubPath(raw: string): string {
   try {
-    return resolveEndpoint(name) !== null;
+    return decodeURIComponent(raw);
   } catch {
-    return false;
+    // A malformed escape cannot equal any stored name, so leaving it raw simply
+    // reaches the normal not-found answer instead of throwing mid-request.
+    return raw;
+  }
+}
+
+type GatewayRegistryLookup =
+  | { kind: "active"; endpoint: WebhookEndpoint }
+  | { kind: "inactive"; status: number; error: string; reason: string };
+
+/**
+ * Resolve a name against the gateway registry, distinguishing "no such endpoint"
+ * from "exists but is not callable right now" (#405).
+ *
+ * `resolveEndpoint` filters on enabled and expiry, so a disabled or expired
+ * endpoint used to look identical to a name that never existed: the gateway
+ * disowned it and the plugin answered `unknown_or_expired`. Every one of those
+ * arrived as the same support ticket. Owning the name lets us say which it is.
+ *
+ * Inactive rows are only claimed for agent- and runtime-created endpoints, the
+ * same scope the dispatch branch takes over. Config-source rows stay with the
+ * mapping path, which is their source of truth -- claiming those here would
+ * answer for an endpoint `hooks.mappings` still legitimately serves.
+ */
+function lookupGatewayRegistryEndpoint(
+  name: string,
+  nowMs: number = Date.now(),
+): GatewayRegistryLookup | null {
+  try {
+    const active = resolveEndpoint(name, nowMs);
+    if (active) {
+      return { kind: "active", endpoint: active };
+    }
+    const row = getEndpointByName(name); // excludes revoked rows
+    if (!row || (row.source !== "agent" && row.source !== "runtime")) {
+      return null;
+    }
+    if (!row.enabled) {
+      return {
+        kind: "inactive",
+        status: 403,
+        error: "endpoint_disabled",
+        reason: "this webhook exists but is currently disabled; re-enable it to accept requests",
+      };
+    }
+    if (typeof row.expiresAt === "number" && row.expiresAt <= nowMs) {
+      return {
+        kind: "inactive",
+        status: 410,
+        error: "endpoint_expired",
+        reason: "this webhook has expired; create a new one to accept requests",
+      };
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -652,7 +713,16 @@ export function createHooksRequestHandler(
     }
 
     const matchedPrefix = onBasePath ? basePath : PUBLIC_HOOKS_PREFIX;
-    const subPath = url.pathname.slice(matchedPrefix.length).replace(/^\/+/, "");
+    // Decode ONCE, here. Endpoint names are stored decoded, and the plugin ingress
+    // decodes its own segment (webhookIngress.extractName), so a gateway that
+    // compared the raw segment disagreed with both: "my hook" arrived as
+    // "my%20hook", missed every lookup, and the request fell through to the plugin
+    // -- which decoded correctly but cannot see the gateway registry -- as
+    // unknown_or_expired (#405). Doing it at extraction keeps ownership, dispatch
+    // and the path-auth re-check (webhook-auth re-asserts endpoint.name ===
+    // requestName) on one string; decoding later would let ownership say yes while
+    // dispatch looked up something else.
+    const subPath = decodeHookSubPath(url.pathname.slice(matchedPrefix.length).replace(/^\/+/, ""));
     if (onPublicPrefix && !isGatewayOwnedHookName(subPath, hooksConfig)) {
       return false;
     }
@@ -687,12 +757,23 @@ export function createHooksRequestHandler(
     // the wake/agent built-ins and config-source rows (which also have a
     // hooks.mappings entry) are intentionally left to the existing path.
     if (subPath !== "wake" && subPath !== "agent") {
-      const registryEndpoint = resolveEndpoint(subPath);
+      const lookup = lookupGatewayRegistryEndpoint(subPath);
       if (
-        registryEndpoint &&
-        (registryEndpoint.source === "agent" || registryEndpoint.source === "runtime")
+        lookup?.kind === "active" &&
+        (lookup.endpoint.source === "agent" || lookup.endpoint.source === "runtime")
       ) {
-        return await handleRegistryEndpoint(req, res, registryEndpoint, subPath, url, hooksConfig);
+        return await handleRegistryEndpoint(req, res, lookup.endpoint, subPath, url, hooksConfig);
+      }
+      // Exists, but not callable: say which, instead of leaving the caller to read
+      // the plugin's unknown_or_expired and conclude the endpoint never existed.
+      if (lookup?.kind === "inactive") {
+        sendJson(res, lookup.status, {
+          ok: false,
+          error: lookup.error,
+          reason: lookup.reason,
+          name: subPath,
+        });
+        return true;
       }
     }
 

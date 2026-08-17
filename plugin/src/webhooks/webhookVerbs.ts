@@ -96,7 +96,13 @@ export function registerWebhookVerbs(api: OpenClawPluginApi): void {
   // and surface-specific metadata. UI uses this to render /manage/webhooks.
   registerRuntimeMethod(api, "webhook.list", async () => {
     const baseUrl = getPublicBaseUrl();
-    const urlFor = (name: string) => baseUrl ? `${baseUrl}/webhooks/${name}` : `/webhooks/${name}`;
+    // Encode the segment: a stored name is a decoded string, so a legacy row named
+    // e.g. "my hook" would otherwise be advertised as a literally malformed URL
+    // that no client can send as-is (#405). The gateway decodes on the way back in.
+    const urlFor = (name: string) => {
+      const segment = encodeURIComponent(name);
+      return baseUrl ? `${baseUrl}/webhooks/${segment}` : `/webhooks/${segment}`;
+    };
 
     const oneShots = listActiveWebhooks({ limit: 500 }).map((row) => ({
       kind: "one_shot" as const,

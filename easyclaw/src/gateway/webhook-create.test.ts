@@ -50,6 +50,39 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
     expect(r).toMatchObject({ ok: false, error: "invalid_kind" });
   });
 
+  // #405: a name needing percent-encoding used to be stored happily and then never
+  // resolve, so the caller was handed a URL that always 404'd. Refuse it up front.
+  it.each(["my hook", "café", "team/alerts", "a?b", "x".repeat(129)])(
+    "rejects the non-URL-safe name %j",
+    async (name) => {
+      const r = await createWebhookEndpoint(
+        { name, kind: "notify", target: { channel: "telegram", to: "123", messageTemplate: "{{payload.text}}" } },
+        deps(),
+      );
+      expect(r).toMatchObject({ ok: false, error: "invalid_name" });
+      expect(getEndpointByName(name)).toBeNull();
+    },
+  );
+
+  it("still accepts URL-safe punctuation and an omitted name", async () => {
+    const named = await createWebhookEndpoint(
+      { name: "ci.alerts_v2~final-1", kind: "notify", target: { channel: "telegram", to: "123", messageTemplate: "{{payload.text}}" } },
+      deps(),
+    );
+    expect(named.ok).toBe(true);
+
+    const minted = await createWebhookEndpoint(
+      { kind: "notify", target: { channel: "telegram", to: "123", messageTemplate: "{{payload.text}}" } },
+      deps(),
+    );
+    expect(minted.ok).toBe(true);
+    // A minted name is base64url, so it must clear the same bar it enforces.
+    if (minted.ok) {
+      expect(minted.name).toMatch(/^[A-Za-z0-9._~-]{1,128}$/);
+      expect(minted.url).toBe(`https://gw.example/webhooks/${minted.name}`);
+    }
+  });
+
   it("creates a notify endpoint when the target resolves, returning a public /webhooks URL", async () => {
     const r = await createWebhookEndpoint(
       { name: "alerts", kind: "notify", target: { channel: "telegram", to: "123", messageTemplate: "{{payload.text}}" } },

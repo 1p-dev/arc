@@ -2,6 +2,11 @@ import fs from "node:fs/promises";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { drainSystemEvents, peekSystemEvents } from "../infra/system-events.js";
+import {
+  createEndpoint,
+  setEndpointEnabled,
+  setWebhookDbPathForTests,
+} from "../infra/webhook-endpoints.js";
 import { DEDUPE_TTL_MS } from "./server-constants.js";
 import {
   cronIsolatedRun,
@@ -695,6 +700,123 @@ describe("gateway server hooks", () => {
 
       const unowned = await postHook(port, "/webhooks/plugin-name", {}, { token: null });
       expect(unowned.status).not.toBe(401);
+    });
+  });
+
+  // Issue #405 / the coverage gap it names: nothing POSTed to an AGENT-CREATED
+  // registry endpoint on the public prefix, which is the case #395 was reported
+  // about. These endpoints carry their own path auth (the name is the secret), so
+  // they take the registry branch rather than the shared-bearer one.
+  describe("agent-created registry endpoints on /webhooks", () => {
+    const withRegistry = async (run: () => Promise<void>) => {
+      setWebhookDbPathForTests(":memory:");
+      try {
+        await run();
+      } finally {
+        setWebhookDbPathForTests(null);
+      }
+    };
+
+    test("serves an endpoint whose name is already URL-safe", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
+        setMainAndHooksAgents();
+        createEndpoint({
+          name: "safe-name",
+          kind: "agent_turn",
+          target: { agentId: "main", deliver: false, message: "hi" },
+          source: "agent",
+          auth: { mode: "path" },
+        });
+        await withGatewayServer(async ({ port }) => {
+          mockIsolatedRunOk();
+          // No bearer: path auth means knowing the name proved the caller's right.
+          const res = await postHook(port, "/webhooks/safe-name", { message: "go" }, { token: null });
+          expect(res.status).toBe(200);
+        });
+      });
+    });
+
+    // #405, second half: a disabled or expired endpoint resolved to nothing, so the
+    // gateway disowned it and the caller read the plugin's unknown_or_expired --
+    // identical to a name that never existed. Every one of those arrived as the same
+    // support ticket, so the two cases now answer differently.
+    test("says an endpoint is disabled rather than unknown", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
+        setMainAndHooksAgents();
+        const ep = createEndpoint({
+          name: "switched-off",
+          kind: "agent_turn",
+          target: { agentId: "main", deliver: false },
+          source: "agent",
+          auth: { mode: "path" },
+        });
+        setEndpointEnabled(ep.id, false);
+        await withGatewayServer(async ({ port }) => {
+          const res = await postHook(port, "/webhooks/switched-off", {}, { token: null });
+          expect(res.status).toBe(403);
+          expect(await res.json()).toMatchObject({ error: "endpoint_disabled" });
+        });
+      });
+    });
+
+    test("says an endpoint has expired rather than unknown", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
+        setMainAndHooksAgents();
+        createEndpoint({
+          name: "long-gone",
+          kind: "agent_turn",
+          target: { agentId: "main", deliver: false },
+          source: "agent",
+          auth: { mode: "path" },
+          expiresAt: Date.now() - 60_000,
+        });
+        await withGatewayServer(async ({ port }) => {
+          const res = await postHook(port, "/webhooks/long-gone", {}, { token: null });
+          expect(res.status).toBe(410);
+          expect(await res.json()).toMatchObject({ error: "endpoint_expired" });
+        });
+      });
+    });
+
+    // A name with no row at all must still fall through to the plugin untouched,
+    // or the gateway starts answering for endpoints it does not own.
+    test("leaves a name with no registry row to the plugin", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
+        setMainAndHooksAgents();
+        await withGatewayServer(async ({ port }) => {
+          const res = await postHook(port, "/webhooks/never-existed", {}, { token: null });
+          expect(res.status).not.toBe(403);
+          expect(res.status).not.toBe(410);
+          expect(res.status).not.toBe(401);
+        });
+      });
+    });
+
+    // The #405 defect itself. A name needing percent-encoding was stored happily,
+    // then the gateway compared the RAW segment ("my%20hook") against the stored
+    // name ("my hook"), disowned the request, and the plugin ingress -- which does
+    // decode, but cannot see the gateway registry -- answered unknown_or_expired.
+    test("serves an endpoint whose name arrives percent-encoded", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
+        setMainAndHooksAgents();
+        createEndpoint({
+          name: "my hook",
+          kind: "agent_turn",
+          target: { agentId: "main", deliver: false, message: "hi" },
+          source: "agent",
+          auth: { mode: "path" },
+        });
+        await withGatewayServer(async ({ port }) => {
+          mockIsolatedRunOk();
+          const res = await postHook(port, "/webhooks/my%20hook", { message: "go" }, { token: null });
+          expect(res.status).toBe(200);
+        });
+      });
     });
   });
 });

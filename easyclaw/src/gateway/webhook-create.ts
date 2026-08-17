@@ -64,6 +64,9 @@ export type WebhookCreateDeps = {
 
 const AGENT_CREATABLE_KINDS = new Set<WebhookCreateKind>(["notify", "agent_turn"]);
 
+/** RFC 3986 unreserved characters: safe in a path segment with no encoding. */
+const WEBHOOK_NAME_PATTERN = /^[A-Za-z0-9._~-]{1,128}$/;
+
 /** Externally-reachable base URL, or null if unset (capability gate). */
 export function webhookPublicBaseUrl(): string | null {
   const raw = process.env.OPENCLAW_PUBLIC_URL?.trim();
@@ -120,6 +123,24 @@ export async function createWebhookEndpoint(
       ok: false,
       error: "invalid_kind",
       reason: `webhook.create supports notify and agent_turn, not "${String(input.kind)}"`,
+    };
+  }
+
+  // A name is a URL path segment and, for path auth, the secret itself. Anything
+  // needing percent-encoding used to be stored happily and then never resolve,
+  // handing the caller a URL that always 404'd (#405). Refuse it at the point of
+  // asking rather than minting something uncallable. Deliberately not enforced in
+  // the registry layer: config-declared `hooks.mappings` write rows there too, and
+  // rejecting those would drop an operator's mapping off the Webhooks page while
+  // the mapping itself kept working.
+  const requestedName = typeof input.name === "string" ? input.name.trim() : "";
+  if (requestedName && !WEBHOOK_NAME_PATTERN.test(requestedName)) {
+    return {
+      ok: false,
+      error: "invalid_name",
+      reason:
+        `webhook name "${requestedName}" is not URL-safe. Use letters, digits, dot, dash, ` +
+        `underscore or tilde (1-128 characters), or omit the name for an unguessable one.`,
     };
   }
 
@@ -192,7 +213,7 @@ export async function createWebhookEndpoint(
       // Hand out the public prefix, not hooks.basePath: it is what tenant ingress
       // routes to the gateway and what webhook.list shows, so the URL an agent
       // gives out matches the one the operator sees on the Webhooks page.
-      url: `${baseUrl}${PUBLIC_HOOKS_PREFIX}/${ep.name}`,
+      url: `${baseUrl}${PUBLIC_HOOKS_PREFIX}/${encodeURIComponent(ep.name)}`,
       kind: ep.kind as WebhookCreateKind,
       expiresAt: ep.expiresAt,
       auth: ep.auth,
