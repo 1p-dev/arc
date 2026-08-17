@@ -146,6 +146,10 @@ describe("cli_mirror runtime boundary", () => {
         OPENAI_BASE_URL: "http://127.0.0.1:18789/v1",
         OPENAI_API_KEY: "elrc_test_runtime_token",
       },
+      // stdin is IGNORED, not inherited: the isolated CLI must not be able to
+      // read whatever the parent had on stdin. Asserted rather than relaxed to
+      // objectContaining, so loosening it back to "inherit" fails here.
+      stdio: ["ignore", "pipe", "pipe"],
     });
     expect(runtimeMocks.revokeCapability).toHaveBeenCalledWith("capability-1");
   });

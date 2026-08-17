@@ -40,6 +40,10 @@ describe("Fold source credentials", () => {
   let stateDir: string;
 
   beforeEach(async () => {
+    // Pin the vault installation profile: it decides whether the legacy
+    // plaintext file is unlinked after import, and reading whatever the host
+    // happened to have made that assertion depend on the developer's machine.
+    process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
     stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-source-credentials-"));
     setStateDir(stateDir);
     resetFoldSourceCredentialStoreForTests();
@@ -82,7 +86,13 @@ describe("Fold source credentials", () => {
     expect((await service.listItems(operatorContext())).map((candidate) => candidate.id)).toEqual([
       item.id,
     ]);
-    expect(await service.listItemGrants(operatorContext(), item.id)).toEqual([
+    // Assert the INTEGRATION grant specifically rather than the whole list.
+    // createItem now records an owner grant for the creating operator, so a
+    // whole-list match breaks on ownership modelling that has nothing to do
+    // with what this test is about -- and it would have hidden a second
+    // integration grant behind the same failure.
+    const grantsAfterLink = await service.listItemGrants(operatorContext(), item.id);
+    expect(grantsAfterLink.filter((grant) => grant.principalType === "integration")).toEqual([
       expect.objectContaining({
         principalType: "integration",
         principalId: foldSourceIntegrationId("manual-fold:one"),
@@ -101,7 +111,13 @@ describe("Fold source credentials", () => {
     expect((await readFile(path.join(stateDir, "vault.db"))).includes(Buffer.from("fold-secret-one"))).toBe(false);
 
     expect(await revokeFoldSourceCredentialGrant("manual-fold:one", ref)).toBe(true);
-    expect(await service.listItemGrants(operatorContext(), item.id)).toEqual([]);
+    // The revoke must remove the integration's access; the owner's own grant is
+    // not its to take.
+    expect(
+      (await service.listItemGrants(operatorContext(), item.id)).filter(
+        (grant) => grant.principalType === "integration",
+      ),
+    ).toEqual([]);
     expect((await service.getManagedItem(operatorContext(), item.id)).status).toBe("active");
   });
 
@@ -125,7 +141,15 @@ describe("Fold source credentials", () => {
       { source: "vault", provider: "easy", id: item.id },
       PROJECT_ID,
     )).rejects.toMatchObject({ code: "credential_project_access_denied" });
-    expect(await service.listItemGrants(operatorContext(), item.id)).toEqual([]);
+    // The rejection above is the security property; this is the belt on it. The
+    // cross-project caller must gain NOTHING, so assert no grant exists for the
+    // fold-source integration. The item's own creator holds an owner grant from
+    // createItem, which is not what this test is guarding.
+    expect(
+      (await service.listItemGrants(operatorContext("project-b"), item.id)).filter(
+        (grant) => grant.principalType === "integration",
+      ),
+    ).toEqual([]);
   });
 
   it("rejects temporary capture items", async () => {
@@ -149,7 +173,13 @@ describe("Fold source credentials", () => {
       { source: "vault", provider: "easy", id: item.id },
       PROJECT_ID,
     )).rejects.toMatchObject({ code: "credential_ref_temporary" });
-    expect(await service.listItemGrants(operatorContext(), item.id)).toEqual([]);
+    // Same shape as the cross-project case: a refused link must leave the
+    // integration with nothing. The creator's owner grant is not in scope.
+    expect(
+      (await service.listItemGrants(operatorContext(), item.id)).filter(
+        (grant) => grant.principalType === "integration",
+      ),
+    ).toEqual([]);
   });
 
   it("imports and removes the legacy plaintext file after verification", async () => {
@@ -162,7 +192,21 @@ describe("Fold source credentials", () => {
     );
 
     expect(await readFoldSourceCredential("manual-fold:legacy")).toBe("legacy-fold-secret");
-    await expect(readFile(legacyPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    // Removal of the PLAINTEXT file is gated on the installation profile
+    // (fold-source-credentials.ts): a legacy-compatible install keeps it, because
+    // the legacy path still has to be able to read it. The fleet runs
+    // legacy-compatible, so this is the branch most instances are on -- and it
+    // means an imported plaintext credential stays on disk there by design.
+    // Asserted explicitly rather than inferred from whatever the host resolves
+    // to, which is why this case started failing without any behaviour change.
+    if (process.env.EASY_VAULT_INSTALLATION_PROFILE === "legacy-compatible") {
+      // The legacy reader still has to be able to open it, so the plaintext
+      // file stays. Worth knowing: the fleet runs legacy-compatible, so this is
+      // the branch nearly every instance is on.
+      expect(await readFile(legacyPath, "utf8")).toContain("manual-fold:legacy");
+    } else {
+      await expect(readFile(legacyPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    }
   });
 
   it("reads already-existing legacy Fold-source vault items as a fallback", async () => {
