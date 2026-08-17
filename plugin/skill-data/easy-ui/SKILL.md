@@ -86,7 +86,7 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 | **Skills** | `/admin/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
 | **Engram** | `/admin/engram` | The Engram memory coordinator — Memory Space sleep status, run history and transcripts, scheduling, health checks and recovery. |
 | **Fold** | `/admin/fold` | Global overview across accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, **Index changes**, and confirmed full re-index. |
-| **Search Index** *(Advanced)* | `/admin/search` | Session Index and full-text index diagnostics, plus reindex controls. |
+| **Chat Index** *(Advanced)* | `/admin/search` | The sidebar's chat list cache and what agents can search, plus rebuild controls. |
 
 **Developer** — gated by the Advanced and Development toggles in Site, as before.
 

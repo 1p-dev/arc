@@ -1,6 +1,6 @@
 ---
 name: ui-admin
-description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Site, Maintenance, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Search Index, Resources, Usage, Backups, Skills, Communications, Webhooks, Alerts or LLM Endpoints."
+description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Site, Maintenance, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Communications, Webhooks, Alerts or LLM Endpoints."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -14,7 +14,7 @@ Admin is the second menu: everything the operator configures or supervises about
 
 Every page is its own route, and every tab under a page is a route too, so a link you give the operator opens exactly the view you meant. The site-context marker reads `Admin > <Page>`, so a marker is a location on a specific page.
 
-The **Advanced** toggle on the Site page reveals Search Index, System Logs and the Voice Harness. **Development** mode reveals Observe and Development Testing, both hidden on production.
+The **Advanced** toggle on the Site page reveals Chat Index, System Logs and the Voice Harness. **Development** mode reveals Observe and Development Testing, both hidden on production.
 
 Match the page in front of the operator to its skill -- one hop, not the family:
 
@@ -39,13 +39,13 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, enable, configure credentials. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |
 | Fold (`/admin/fold`) | the `ui-fold` skill | global health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls |
-| Search Index (`/admin/search`) | the `ui-search-index` skill (Advanced) | the sidebar's chat cache, the full-text index behind `context_search`, how to read a running rebuild, and what the rebuild buttons do |
+| Chat Index (`/admin/search`) | the `ui-search-index` skill (Advanced) | the sidebar's chat cache, the full-text index behind `context_search`, how to read a running rebuild, and what the rebuild buttons do |
 | System Logs (`/admin/logs`) | -- (Advanced) | live-tailing platform log viewer |
 | Observe (`/admin/observe`) | -- (development only) | read-only LLM trace viewer: per agent turn, the system prompt, last user turn, tools loaded and token counts. For platform-wide token spend use Usage, not Observe |
 | Development Testing (`/admin/development-testing`) | -- (development only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard) |
 | Voice Harness (`/admin/voice-harness`) | -- (Advanced) | standalone voice-chat page for voice-only interaction and diagnostics |
 
-Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Branding has Site (`/admin/branding`) and User (`/admin/branding/user`); Search Index, Vault, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
+Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Branding has Site (`/admin/branding`) and User (`/admin/branding/user`); Chat Index, Vault, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
 
 **Redirects.** `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` redirect permanently into their `/admin/*` home, keeping their sub-path. Use the `/admin/*` form when pointing an operator somewhere.
 

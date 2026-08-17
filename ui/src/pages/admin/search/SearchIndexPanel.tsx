@@ -1,5 +1,5 @@
 /**
- * Admin > Search Index > Search.
+ * Admin > Chat Index > Search.
  *
  * Ordered by what the operator came to find out: whether it is working right
  * now, then how much it holds, then the plumbing. The old layout put ten
@@ -77,6 +77,13 @@ export function SearchIndexPanel({
   const rate = active && elapsed !== null && elapsed > 5_000 && counts.processed > 0
     ? Math.max(1, Math.round(counts.processed / (elapsed / 1000)))
     : null;
+  // Only an operator's own press spins this button. The background poll also
+  // sets `loading`, several times a minute while a run works, and following it
+  // made the control blink on its own.
+  const [manualRefresh, setManualRefresh] = useState(false);
+  useEffect(() => {
+    if (!loading) setManualRefresh(false);
+  }, [loading]);
   const groups = documentGroups(status);
   const totalDocuments = status?.documents?.total ?? 0;
 
@@ -98,7 +105,6 @@ export function SearchIndexPanel({
           {active ? (
             <span className="text-sm text-muted-foreground">
               {elapsed !== null ? `Running for ${formatAgo(elapsed)}` : "Running"}
-              {beat.kind === "beating" ? ` · updated ${formatAgo(beat.agoMs)} ago` : null}
               {beat.kind === "unreported" ? " · this run does not report progress" : null}
             </span>
           ) : (
@@ -108,6 +114,14 @@ export function SearchIndexPanel({
                 : "Nothing indexed yet"}
             </span>
           )}
+          {/* The heartbeat sits out on the right: it is the one figure that
+              says alive or wedged, so it reads as its own answer rather than
+              as a clause on the end of the elapsed time. */}
+          {active && beat.kind !== "unreported" ? (
+            <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+              updated {formatAgo(beat.agoMs)} ago
+            </span>
+          ) : null}
         </div>
 
         {health.detail ? (
@@ -195,11 +209,11 @@ export function SearchIndexPanel({
       <section aria-label="Index actions" className="flex flex-wrap items-center gap-3">
         <button
           type="button"
-          onClick={onRefresh}
-          disabled={loading}
+          onClick={() => { setManualRefresh(true); onRefresh(); }}
+          disabled={manualRefresh}
           className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-50"
         >
-          {loading
+          {manualRefresh
             ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
             : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
           Refresh

@@ -1099,10 +1099,13 @@ function computeAdminStatus(db: Database): Record<string, unknown> {
     SELECT type, COUNT(*) AS total FROM search_documents GROUP BY type ORDER BY type ASC
   `).all();
 
+  // Matches what the pruner keeps (pruneOldRuns holds the latest 50), so the
+  // page can show every run that still exists rather than an arbitrary subset
+  // of them.
   const recentRunRows = db.prepare(`
     SELECT id, run_type, source, status, started_at, finished_at, progress_at,
       processed_count, upserted_count, deleted_count, error_count, error_text
-    FROM search_sync_runs ORDER BY started_at DESC LIMIT 20
+    FROM search_sync_runs ORDER BY started_at DESC LIMIT 50
   `).all();
 
   const documentsByType = Object.fromEntries(

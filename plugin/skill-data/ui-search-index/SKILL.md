@@ -1,6 +1,6 @@
 ---
 name: ui-search-index
-description: "Page layer for Admin > Search Index (/admin/search and its Session, Search and Recent runs tabs): the sidebar's chat cache, the full-text index that context_search queries, how to read a running rebuild, and what the rebuild buttons actually do. Sits behind the Advanced toggle."
+description: "Page layer for Admin > Chat Index (/admin/search and its Chats, Search and Recent runs tabs): the sidebar's chat cache, the full-text index that context_search queries, how to read a running rebuild, and what the rebuild buttons actually do. Sits behind the Advanced toggle."
 parent: ui-admin
 metadata:
   openclaw:
@@ -8,15 +8,15 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Search Index (`/admin/search`)
+# Chat Index (`/admin/search`)
 
 Diagnostics for the two indexes behind search, plus the buttons that rebuild them. Nothing here performs a search: when the operator wants to find something, use the `context_search` tool and answer from it.
 
 Three routed tabs, each its own URL so a deep link opens the view it names:
 
-- **Session** (`/admin/search`) -- the cache behind the sidebar's chat list: totals, per-agent counts, token totals. **Rebuild Sidebar Cache** refreshes counts and previews. It does not change chat titles, which is the usual worry when someone is about to press it.
+- **Chats** (`/admin/search`) -- the cache behind the sidebar's chat list: totals, per-agent counts, token totals. **Rebuild Sidebar Cache** refreshes counts and previews. It does not change chat titles, which is the usual worry when someone is about to press it.
 - **Search** (`/admin/search/index`) -- the full-text index `context_search` queries over chats, sessions, workspace files and documents. Described in full below.
-- **Recent runs** (`/admin/search/runs`) -- the last 20 indexing runs with their outcome, counts and any recorded error. Older runs are pruned automatically, so an absent run is not evidence of anything.
+- **Recent runs** (`/admin/search/runs`) -- one table row per indexing run, up to the fifty the service keeps: outcome, when it started, how long it took, and its counts, with any error on the row beneath. Older runs are pruned automatically, so an absent run is not evidence of anything.
 
 ## Reading the Search tab
 

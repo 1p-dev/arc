@@ -26,7 +26,7 @@ Common destinations from here, shown to the operator as readable labels, never b
 - Gateway (toggles, cache flush, restart, versions) -- `/admin/gateway`
 - Providers -- `/admin/providers`
 - Models default chain -- `/admin/models`
-- Search Index -- `/admin/search`
+- Chat Index -- `/admin/search`
 - Fold -- `/admin/fold`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

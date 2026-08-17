@@ -63,7 +63,7 @@ const SETTINGS_ASSIST = defineAssist({
   },
   summary:
     "Admin: instance configuration as pages under /admin (Site, Maintenance, Providers, Agent " +
-    "Models, Image Models, Voice, Search Index and Development Testing). The on-screen markers name " +
+    "Models, Image Models, Voice, Chat Index and Development Testing). The on-screen markers name " +
     "the active page. Most settings map to gateway config or dedicated tools.",
   panel: {
     autoOpen: true,
@@ -199,7 +199,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   },
   Search: {
     icon: Globe,
-    title: "Search Index",
+    title: "Chat Index",
     description: "Index diagnostics.",
   },
   "Development Testing": {

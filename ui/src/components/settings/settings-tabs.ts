@@ -22,7 +22,7 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 const TAB_LABELS: Partial<Record<SettingsTab, string>> = {
   Models: "Agent Models",
   Images: "Image Models",
-  Search: "Search Index",
+  Search: "Chat Index",
 };
 
 export function settingsTabLabel(tab: SettingsTab): string {

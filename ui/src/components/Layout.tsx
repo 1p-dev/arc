@@ -88,7 +88,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/models/simulate": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
   "/admin/images": { title: "Image Models", subtitle: "The model used for image generation" },
   "/admin/voice": { title: "Voice", subtitle: "Voice health and per-agent voice assignment" },
-  "/admin/search": { title: "Search Index", subtitle: "Session and full-text index diagnostics" },
+  "/admin/search": { title: "Chat Index", subtitle: "Your chat list and what your agents can search" },
   "/admin/development-testing": { title: "Development Testing", subtitle: "Internal test surfaces" },
   "/admin/devices": { title: "Devices", subtitle: "Paired devices and access" },
   "/admin/voice-harness": { title: "Voice Harness", subtitle: "Voice bot test harness" },

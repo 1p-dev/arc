@@ -18,17 +18,17 @@ import {
   RunMetric,
   SessionsByAgent,
   StatusPill,
-  describeRun,
   formatDateTime,
 } from "@/components/settings/section-parts";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import SearchIndexPanel from "./search/SearchIndexPanel";
+import RecentRunsTable from "./search/RecentRunsTable";
 import { indexHealth, pollIntervalFor } from "./search/index-health";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
 
 /**
- * Admin > Search Index.
+ * Admin > Chat Index.
  *
  * Three routed tabs rather than one long scroll of stacked cards: the session
  * cache that feeds the sidebar, the full-text index that `context_search`
@@ -36,7 +36,7 @@ import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
  * opens the view it names and Back walks between them.
  */
 const TABS = [
-  { key: "session", label: "Session", path: "/admin/search" },
+  { key: "session", label: "Chats", path: "/admin/search" },
   { key: "index", label: "Search", path: "/admin/search/index" },
   { key: "runs", label: "Recent runs", path: "/admin/search/runs" },
 ] as const;
@@ -51,21 +51,21 @@ export function searchTabForPath(pathname: string): SearchTab {
 const ASSIST_DEFS = [
   defineAssist({
     id: "admin-search-session",
-    title: "Session Index",
+    title: "Chats",
     coverage: {
       level: "info",
       notes: "Rebuild is an operator button; no write actions are wired here.",
     },
     summary:
-      "Admin > Search Index > Session: the cache that powers the sidebar's chat list -- totals, " +
+      "Admin > Chat Index > Chats: the cache that powers the sidebar's chat list -- totals, " +
       "per-agent counts, token totals, and a rebuild that refreshes counts and previews without " +
       "changing chat titles.",
     skills: ["ui-search-index"],
-    panel: { autoOpen: true, title: "Session Index", placeholder: "Ask about the session index…" },
+    panel: { autoOpen: true, title: "Chats", placeholder: "Ask about the chat list cache…" },
   }),
   defineAssist({
     id: "admin-search-index",
-    title: "Search Index",
+    title: "Chat Index",
     coverage: {
       level: "info",
       notes:
@@ -74,7 +74,7 @@ const ASSIST_DEFS = [
         "than assuming you can read them elsewhere. To actually search, use the context_search tool.",
     },
     summary:
-      "Admin > Search Index > Search: health of the full-text index that powers context_search over " +
+      "Admin > Chat Index > Search: health of the full-text index that powers context_search over " +
       "chats, sessions, workspace files and documents. It leads with what the index is doing right " +
       "now -- and while a run works, its processed, updated, removed and error counts climb live, " +
       "with the time since the run last reported progress. A run is alive or wedged by how old that " +
@@ -85,14 +85,14 @@ const ASSIST_DEFS = [
       "The index described here is what the context_search tool queries, so answer find/search " +
       "questions by running context_search, not by reading this page.",
     skills: ["ui-search-index"],
-    panel: { autoOpen: true, title: "Search Index", placeholder: "Ask about the search index…" },
+    panel: { autoOpen: true, title: "Chat Index", placeholder: "Ask about the chat index…" },
   }),
   defineAssist({
     id: "admin-search-runs",
     title: "Recent runs",
     coverage: { level: "info", notes: "Read-only history." },
     summary:
-      "Admin > Search Index > Recent runs: the latest 20 indexing runs with their outcome, counts " +
+      "Admin > Chat Index > Recent runs: the latest 20 indexing runs with their outcome, counts " +
       "and any recorded error.",
     skills: ["ui-search-index"],
     panel: { autoOpen: true, title: "Recent runs", placeholder: "Ask about indexing runs…" },
@@ -213,10 +213,16 @@ export default function AdminSearch() {
           : { tone: "unknown", label: "Unknown" }
       : indexHealth(searchStatus, Date.now(), searchStatusLoading);
 
+  const TAB_TITLES: Record<SearchTab, string> = {
+    session: "Chats",
+    index: "Search",
+    runs: "Recent runs",
+  };
+
   const TAB_DESCRIPTIONS: Record<SearchTab, string> = {
-    session: "The cache behind the sidebar's chat list. Kept current as you chat; rebuild only if the sidebar drifts, which refreshes counts and previews without changing chat titles.",
-    index: "The full-text index the context_search tool queries over chats, sessions, workspace files and documents. Check it is reachable, and resync it if it needs rebuilding.",
-    runs: "The latest 20 indexing runs are kept automatically.",
+    session: "The list of chats in your sidebar, kept up to date as you talk. Rebuild it only if the sidebar looks wrong: it refreshes counts and previews, and never changes chat titles.",
+    index: "What your agents can search through: your chats, your files and the documents in them. Rebuild it if a search misses something you know is there.",
+    runs: "The last 20 times anything was indexed. Older ones are cleared automatically.",
   };
 
   const stickyHeader = (
@@ -236,7 +242,7 @@ export default function AdminSearch() {
       pageHeader={(
         <PageHeader
           icon={SearchIcon}
-          title="Search Index"
+          title={TAB_TITLES[tab]}
           description={TAB_DESCRIPTIONS[tab]}
           actions={(
             <div className="flex items-center gap-2">
@@ -252,7 +258,7 @@ export default function AdminSearch() {
       {/* Title and description sit BELOW the tabs, and the body has no card
           wrapper: the page is the container, so a card here would be a
           container inside a container. */}
-      <div className="space-y-5" data-assist-surface={`Admin › Search Index › ${TABS.find((t) => t.key === tab)?.label}`}>
+      <div className="space-y-5" data-assist-surface={`Admin › Chat Index › ${TABS.find((t) => t.key === tab)?.label}`}>
         {tab === "session" ? (
           <>
 
@@ -322,45 +328,7 @@ export default function AdminSearch() {
           />
         ) : null}
 
-        {tab === "runs" ? (
-          recentRuns.length > 0 ? (
-            <>
-              <div className="space-y-2">
-
-                <div className="space-y-2">
-                  {recentRuns.map((run) => (
-                    <div key={run.id ?? `${run.startedAt}-${run.status}`} className="rounded-xl border border-border bg-card/60 px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${run.status === "done" ? "bg-success/15 text-success" : run.status === "failed" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
-                          {run.status === "done" ? "Completed" : run.status === "failed" ? "Failed" : run.status ?? "Run"}
-                        </span>
-                        <span className="text-sm font-medium text-foreground">{describeRun(run)}</span>
-                      </div>
-                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                        <span>{`Processed ${run.processedCount ?? 0}`}</span>
-                        <span>{`Updated ${run.upsertedCount ?? 0}`}</span>
-                        <span>{`Deleted ${run.deletedCount ?? 0}`}</span>
-                        <span>{`Errors ${run.errorCount ?? 0}`}</span>
-                      </div>
-                      <div className="mt-1 text-xs text-muted-foreground">
-                        {`${formatDateTime(run.startedAt)} -> ${formatDateTime(run.finishedAt)}`}
-                      </div>
-                      {run.errorText ? (
-                        <div className="mt-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                          {run.errorText}
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground">No indexing runs recorded yet.</p>
-            </>
-          )
-        ) : null}
+        {tab === "runs" ? <RecentRunsTable runs={recentRuns} /> : null}
       </div>
     </PageShell>
   );
