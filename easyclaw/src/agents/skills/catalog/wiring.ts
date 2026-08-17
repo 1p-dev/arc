@@ -8,14 +8,32 @@
 
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
+import * as os from "node:os";
 import { resolveStateDir } from "../../../config/paths.js";
-import { CONFIG_DIR } from "../../../utils.js";
 import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
 import { bumpSkillsSnapshotVersion } from "../refresh.js";
 import { SkillCatalog, sourceKey } from "./service.js";
 import type { CatalogEntry, ResolveContext } from "./types.js";
 
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * The skills trees are populated by the plugin under the USER CONFIG HOME
+ * (~/.openclaw). Do NOT use easyclaw's CONFIG_DIR here: resolveConfigDir
+ * returns OPENCLAW_STATE_DIR when set, which on k8s is /data/state -- a root
+ * that holds no skills. The roots must resolve the way their writer does.
+ * (Found live on tenant 1a2b3c4e: catalog ready with entries=0, sources=14 --
+ * six empty fixed roots plus the eight dirs of /data/state/workspaces.)
+ */
+function skillsHome(): string {
+  return path.join(os.homedir(), ".openclaw");
+}
+
+/** Agent workspaces root: the gateway honors OPENCLAW_WORKSPACE_DIR on k8s. */
+function workspacesRoot(): string {
+  const env = process.env.OPENCLAW_WORKSPACE_DIR?.trim();
+  return env ? env : path.join(skillsHome(), "workspaces");
+}
 
 /** Shipped role dirs; matches the trees skills-sync maintains. */
 const ROLE_NAMES = ["main", "sandbox", "worker"] as const;
@@ -26,13 +44,13 @@ let sweepTimer: NodeJS.Timeout | null = null;
 
 function registerFixedSources(catalog: SkillCatalog): void {
   const roots: Array<{ ref: Parameters<typeof sourceKey>[0]; rootDir: string }> = [
-    { ref: { kind: "bundled" }, rootDir: path.join(CONFIG_DIR, "skills") },
-    { ref: { kind: "child" }, rootDir: path.join(CONFIG_DIR, "skill-data") },
+    { ref: { kind: "bundled" }, rootDir: path.join(skillsHome(), "skills") },
+    { ref: { kind: "child" }, rootDir: path.join(skillsHome(), "skill-data") },
     ...ROLE_NAMES.map((role) => ({
       ref: { kind: "role", role },
-      rootDir: path.join(CONFIG_DIR, `skills-${role}`),
+      rootDir: path.join(skillsHome(), `skills-${role}`),
     })),
-    { ref: { kind: "custom" }, rootDir: path.join(CONFIG_DIR, "custom-skills") },
+    { ref: { kind: "custom" }, rootDir: path.join(skillsHome(), "custom-skills") },
   ];
   for (const { ref, rootDir } of roots) {
     catalog.registerSource({ key: sourceKey(ref), ref: ref as CatalogEntry["source"], rootDir });
@@ -40,10 +58,10 @@ function registerFixedSources(catalog: SkillCatalog): void {
 }
 
 async function registerWorkspaceSources(catalog: SkillCatalog): Promise<void> {
-  const workspacesRoot = path.join(CONFIG_DIR, "workspaces");
+  const root = workspacesRoot();
   let names: string[] = [];
   try {
-    const dirents = await fsp.readdir(workspacesRoot, { withFileTypes: true });
+    const dirents = await fsp.readdir(root, { withFileTypes: true });
     names = dirents.filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name);
   } catch {
     return; // no workspaces yet
@@ -53,7 +71,7 @@ async function registerWorkspaceSources(catalog: SkillCatalog): Promise<void> {
     catalog.registerSource({
       key: sourceKey(ref),
       ref,
-      rootDir: path.join(workspacesRoot, agentId, "skills"),
+      rootDir: path.join(root, agentId, "skills"),
     });
   }
 }
