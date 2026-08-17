@@ -799,56 +799,9 @@ const OPENAI: CuratedModel[] = [
       note: "Reasoning floor is medium; responses can take minutes.",
     },
   },
-  // Bare GPT-5.4 is intentionally absent from both direct OpenAI and Codex
-  // (operator decision 2026-07-20). The named Pro, Mini and Nano variants remain.
-  {
-    ...openaiRow("gpt-5.4-pro", "GPT-5.4 Pro", true, {
-      releasedAt: "2026-03-05",
-      tokenUsage: "high",
-      tagline: "Maximum-effort GPT-5.4 for the toughest benchmarks",
-      description:
-        "GPT-5.4 Pro (5 Mar 2026): the higher-effort GPT-5.4 tier -- 89.3% BrowseComp, 83.3% ARC-AGI-2, 38% FrontierMath Tier 4. For the most demanding reasoning and research.",
-    }),
-    effort: {
-      levels: ["medium", "high", "xhigh"],
-      native: "medium",
-      default: "medium",
-      note: "Reasoning floor is medium.",
-    },
-  },
-  {
-    ...openaiRow("gpt-5.4-mini", "GPT-5.4 Mini", false, {
-      releasedAt: "2026-03-17",
-      tokenUsage: "low",
-      tagline: "Smaller, faster, cheaper GPT-5.4 for everyday work",
-      description:
-        "GPT-5.4 mini (17 Mar 2026): a smaller, lower-cost GPT-5.4 variant for free-tier and high-volume use; trades some peak capability for speed and price.",
-    }),
-    effort: {
-      levels: ["off", "low", "medium", "high", "xhigh"],
-      native: "off",
-      default: "medium",
-      toggles: { fast: true, verbosity: true },
-    },
-  },
-  {
-    ...openaiRow("gpt-5.4-nano", "GPT-5.4 Nano", false, {
-      releasedAt: "2026-03-17",
-      tokenUsage: "low",
-      tagline: "Smallest, cheapest GPT-5.4; API-only, high throughput",
-      description:
-        "GPT-5.4 nano (17 Mar 2026): the smallest and fastest GPT-5.4 tier, available via the API only, for high-throughput and latency-sensitive workloads.",
-    }),
-    // Smallest tier: built for high-throughput single-shot work, not for
-    // driving agent loops (operator-confirmed 2026-06-12).
-    capabilities: { agentic: "limited", reasoning: "limited" },
-    effort: {
-      levels: ["off", "low", "medium", "high", "xhigh"],
-      native: "off",
-      default: "medium",
-      toggles: { verbosity: true },
-    },
-  },
+  // The whole GPT-5.4 family is retired: only 5.5 and 5.6 are in use, on the
+  // OpenAI API as well as the subscription surfaces (operator decision
+  // 2026-08-16). Bare GPT-5.4 had already been absent since 2026-07-20.
   // Image-generation specialist (gpt-image-1). Display-only like the Google
   // image rows: NO `api`/`cost`, so toRegistryModels drops it from chat
   // dispatch and `chat: "unsupported"` gates it out of chat selection. This is
@@ -1606,23 +1559,6 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     },
   ),
   ollamaRow(
-    "kimi-k2.6",
-    "Kimi K2.6",
-    262_144,
-    32_768,
-    true,
-    TI,
-    {
-      releasedAt: "2026-03-31",
-      tokenUsage: "high",
-      tagline: "Moonshot's 1T agentic multimodal model",
-      description:
-        "Kimi K2.6 (31 Mar 2026): Moonshot AI's 1.04T-parameter open agentic model with a 256k-token context, vision and thinking. Built for long-horizon coding, generating UIs from images, and orchestrating large multi-agent workflows.",
-    },
-    undefined,
-    { ...OLLAMA_BINARY_EFFORT },
-  ),
-  ollamaRow(
     "qwen3.5:397b",
     "Qwen 3.5 397B",
     262_144,
@@ -2027,23 +1963,6 @@ const MOONSHOT: CuratedModel[] = [
     // 2x-priced duplicate never becomes a silent fallback.
     undefined,
     { input: 1.9, output: 8, cacheRead: 0.38, cacheWrite: 0 },
-  ),
-  moonshotRow(
-    "kimi-k2.6",
-    "Kimi K2.6",
-    262_144,
-    32_768,
-    {
-      releasedAt: "2026-04-20",
-      tokenUsage: "average",
-      tagline: "Moonshot's 1T agentic multimodal model",
-      description:
-        "Kimi K2.6 (20 Apr 2026): Moonshot AI's 1T-class open agentic model with a 256k-token context, vision and switchable thinking. Built for long-horizon coding, generating UIs from images, and orchestrating multi-agent workflows. Superseded by K3 as the flagship.",
-    },
-    undefined,
-    { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 },
-    undefined,
-    { ...MOONSHOT_BINARY_EFFORT },
   ),
 ];
 

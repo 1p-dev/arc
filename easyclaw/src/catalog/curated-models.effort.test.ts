@@ -107,10 +107,10 @@ describe("effortSpecForModel lookup", () => {
   });
 
   it("resolves a dated suffix against the full variant id", () => {
-    const mini = effortSpecForModel({ provider: "openai", id: "gpt-5.4-mini" });
-    expect(mini.toggles?.verbosity).toBe(true);
-    const dated = effortSpecForModel({ provider: "openai", id: "gpt-5.4-mini-2026-03-17" });
-    expect(dated).toEqual(mini);
+    const base = effortSpecForModel({ provider: "openai", id: "gpt-5.5" });
+    expect(base.toggles?.verbosity).toBe(true);
+    const dated = effortSpecForModel({ provider: "openai", id: "gpt-5.5-2026-04-23" });
+    expect(dated).toEqual(base);
   });
 
   it("derives a generic surface for uncurated models from the reasoning flag", () => {
@@ -143,8 +143,14 @@ describe("clampEffortLevel", () => {
   it("maps unsupported off/adaptive on constrained models", () => {
     const fable = curatedEffortSpec("anthropic", "claude-fable-5")!;
     expect(clampEffortLevel("off", fable)).toBe("low"); // always-on: off is impossible
-    const gpt54Mini = curatedEffortSpec("openai", "gpt-5.4-mini")!;
-    expect(clampEffortLevel("adaptive", gpt54Mini)).toBe(gpt54Mini.default);
+    // Inline no-adaptive spec (de-pinned from gpt-5.4-mini, now removed) --
+    // what this checks is the clamp, not a specific model.
+    const noAdaptive: EffortSpec = {
+      levels: ["off", "low", "medium", "high", "xhigh"],
+      native: "off",
+      default: "medium",
+    };
+    expect(clampEffortLevel("adaptive", noAdaptive)).toBe(noAdaptive.default);
     const fixed = curatedEffortSpec("xai", "grok-build-0.1")!;
     expect(clampEffortLevel("off", fixed)).toBe("adaptive"); // single fixed level
   });

@@ -119,13 +119,17 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     });
   });
 
-  it("omits bare GPT-5.4 while retaining its named direct-API variants", () => {
-    const openaiIds = CURATED.openai.map((model) => model.id);
-    expect(openaiIds).not.toContain("gpt-5.4");
-    expect(openaiIds).toEqual(
-      expect.arrayContaining(["gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.4-nano"]),
-    );
-    expect(CURATED.codex.map((model) => model.id)).not.toContain("gpt-5.4");
+  it("carries no GPT-5.4 on either OpenAI surface", () => {
+    // Bare 5.4 went on 2026-07-20; the named Pro/Mini/Nano variants followed on
+    // 2026-08-16 when the whole family was retired. Only 5.5 and 5.6 are in
+    // use, on the API as well as the subscription surfaces.
+    for (const surface of ["openai", "codex"] as const) {
+      const ids = CURATED[surface].map((model) => model.id);
+      expect({ surface, stale: ids.filter((id) => id.startsWith("gpt-5.4")) }).toEqual({
+        surface,
+        stale: [],
+      });
+    }
   });
 
   it("keeps exactly one recommended chat default per curated provider", () => {
@@ -156,14 +160,12 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       contextWindow: 1_048_576,
       cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 0 },
     });
+    // k2.6 was dropped on 2026-08-16: k2.7-code supersedes it at the identical
+    // price, same context and inputs, with a coding grade it never had.
     expect(CURATED.moonshot.map((m) => m.id)).toEqual(
-      expect.arrayContaining([
-        "kimi-k3",
-        "kimi-k2.7-code",
-        "kimi-k2.7-code-highspeed",
-        "kimi-k2.6",
-      ]),
+      expect.arrayContaining(["kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"]),
     );
+    expect(CURATED.moonshot.map((m) => m.id)).not.toContain("kimi-k2.6");
 
     // Kimi Code (subscription, plan-billed => zero cost). Default kimi-for-coding
     // (K2.7 Code); real ids k3 (1M) + k3-256k (256k); k3[1m] is Claude Code

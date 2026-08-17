@@ -11,8 +11,11 @@ import {
 
 export const DEFAULT_MOONSHOT_VIDEO_BASE_URL = "https://api.moonshot.ai/v1";
 // kimi-k2.5 (the old default) is closed to new users and sunsets 2026-08-31.
-// K2.6 is the cheapest current curated tier with vision + video input.
-const DEFAULT_MOONSHOT_VIDEO_MODEL = "kimi-k2.6";
+// K2.7 Code is the cheapest current curated tier with vision: it carries K2.6's
+// price and 256k context exactly, and supersedes it (K2.6 was uncurated on
+// 2026-08-16, so leaving the default there would have pinned this to a model
+// the catalogue no longer describes).
+const DEFAULT_MOONSHOT_VIDEO_MODEL = "kimi-k2.7-code";
 const DEFAULT_MOONSHOT_VIDEO_PROMPT = "Describe the video.";
 
 type MoonshotVideoPayload = {
