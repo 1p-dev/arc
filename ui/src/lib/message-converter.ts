@@ -158,6 +158,8 @@ export type RawChatMessage = {
     provider?: string;
     modelId?: string;
     credentialType?: string;
+    /** Set only when the agent switched the session itself, never the operator (#331). */
+    initiatedBy?: "agent";
     thinkingLevel?: string;
   };
   /**
@@ -391,6 +393,8 @@ export interface SeedMessageMeta {
     provider?: string;
     modelId?: string;
     credentialType?: string;
+    /** Set only when the agent switched the session itself, never the operator (#331). */
+    initiatedBy?: "agent";
     thinkingLevel?: string;
   };
   /** Effort-switch marker, same first-paint rationale as `modelChange`. */
@@ -418,6 +422,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
         provider?: string;
         modelId?: string;
         credentialType?: string;
+        initiatedBy?: string;
         thinkingLevel?: string;
         clientMessageId?: string;
         replyToMessage?: boolean;
@@ -448,6 +453,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
       provider: typeof oc.provider === "string" ? oc.provider : undefined,
       modelId: typeof oc.modelId === "string" ? oc.modelId : undefined,
       credentialType: typeof oc.credentialType === "string" ? oc.credentialType : undefined,
+      initiatedBy: oc.initiatedBy === "agent" ? "agent" : undefined,
       thinkingLevel: typeof oc.thinkingLevel === "string" ? oc.thinkingLevel : undefined,
     };
   }
@@ -588,6 +594,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           provider?: string;
           modelId?: string;
           credentialType?: string;
+          initiatedBy?: string;
           thinkingLevel?: string;
           usageLedger?: unknown;
           truncated?: boolean;
@@ -753,6 +760,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
         modelId: typeof ocMeta.modelId === "string" ? ocMeta.modelId : undefined,
         credentialType:
           typeof ocMeta.credentialType === "string" ? ocMeta.credentialType : undefined,
+        initiatedBy: ocMeta.initiatedBy === "agent" ? "agent" : undefined,
         thinkingLevel: typeof ocMeta.thinkingLevel === "string" ? ocMeta.thinkingLevel : undefined,
       };
     }

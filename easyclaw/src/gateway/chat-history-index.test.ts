@@ -1679,7 +1679,12 @@ describe("gateway chat history index switch-marker rendering", () => {
     thinkingLevel,
     timestamp: "2026-06-01T09:59:00.000Z",
   });
-  const snapModel = (provider: string, modelId: string, credentialType?: string): Entry => ({
+  const snapModel = (
+    provider: string,
+    modelId: string,
+    credentialType?: string,
+    initiatedBy?: "agent",
+  ): Entry => ({
     type: "custom",
     customType: "model-snapshot",
     data: {
@@ -1688,6 +1693,7 @@ describe("gateway chat history index switch-marker rendering", () => {
       modelApi: "x",
       modelId,
       ...(credentialType ? { credentialType } : {}),
+      ...(initiatedBy ? { initiatedBy } : {}),
     },
   });
   const snapThinking = (thinkingLevel: string): Entry => ({
@@ -1821,6 +1827,47 @@ describe("gateway chat history index switch-marker rendering", () => {
       __openclaw?: { thinkingLevel?: string };
     };
     expect(divider.__openclaw?.thinkingLevel).toBe("medium");
+    expect(divider.content[0].text).toBe("Switched to gpt-5.5 · effort medium");
+  });
+
+  // #331. This reader and session-utils.fs.ts must produce byte-identical
+  // divider text; the fs twin of these cases lives in session-utils.fs.test.ts.
+  it("names the agent on an agent-initiated switch", () => {
+    writeTranscript([
+      snapModel("anthropic", "claude-opus-4-8"),
+      snapThinking("medium"),
+      msg("e1", null, "user", "one"),
+      msg("e2", "e1", "assistant", "two"),
+      snapModel("cloud-ollama", "deepseek-v4-flash", undefined, "agent"),
+      msg("e3", "e2", "user", "three"),
+    ]);
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    expect(kinds(page.messages)).toEqual([undefined, undefined, "model_change", undefined]);
+    const divider = page.messages[2] as {
+      content: { text: string }[];
+      __openclaw?: { initiatedBy?: string };
+    };
+    expect(divider.__openclaw?.initiatedBy).toBe("agent");
+    expect(divider.content[0].text).toBe(
+      "Switched to deepseek-v4-flash · effort medium · by the agent",
+    );
+  });
+
+  it("leaves an operator switch unattributed", () => {
+    writeTranscript([
+      snapModel("anthropic", "claude-opus-4-8"),
+      snapThinking("medium"),
+      msg("e1", null, "user", "one"),
+      msg("e2", "e1", "assistant", "two"),
+      snapModel("openai", "gpt-5.5"),
+      msg("e3", "e2", "user", "three"),
+    ]);
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    const divider = page.messages[2] as {
+      content: { text: string }[];
+      __openclaw?: { initiatedBy?: string };
+    };
+    expect(divider.__openclaw?.initiatedBy).toBeUndefined();
     expect(divider.content[0].text).toBe("Switched to gpt-5.5 · effort medium");
   });
 

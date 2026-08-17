@@ -61,7 +61,13 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
   }
 
   const modelChange = custom?.modelChange as
-    | { provider?: string; modelId?: string; credentialType?: string; thinkingLevel?: string }
+    | {
+        provider?: string;
+        modelId?: string;
+        credentialType?: string;
+        initiatedBy?: "agent";
+        thinkingLevel?: string;
+      }
     | undefined;
   if (modelChange) {
     return (
@@ -69,6 +75,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
         provider={modelChange.provider}
         modelId={modelChange.modelId}
         credentialType={modelChange.credentialType}
+        initiatedBy={modelChange.initiatedBy}
         thinkingLevel={modelChange.thinkingLevel}
         animateEntrance={animateEntrance}
       />

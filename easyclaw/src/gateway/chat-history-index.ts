@@ -2123,18 +2123,22 @@ function reconstruct(
     const modelId = typeof data.modelId === "string" ? data.modelId : undefined;
     const credentialType =
       typeof data.credentialType === "string" ? data.credentialType : undefined;
+    // Only the runner's `model-snapshot` carries an actor; pi-native records
+    // and pre-#331 snapshots do not.
+    const initiatedBy = data.initiatedBy === "agent" ? ("agent" as const) : undefined;
     if (!provider && !modelId) return null;
     const ts =
       toMs(parsed.timestamp) ?? (typeof data.timestamp === "number" ? data.timestamp : null);
     // Text format mirrors the core reader's modelSwitchText (session-utils.fs.ts).
     const level = opts?.thinkingLevel;
     const label = modelId ?? provider;
+    const withEffort = level ? `Switched to ${label} · effort ${level}` : `Switched to ${label}`;
     return {
       role: "system",
       content: [
         {
           type: "text",
-          text: level ? `Switched to ${label} · effort ${level}` : `Switched to ${label}`,
+          text: initiatedBy ? `${withEffort} · by the agent` : withEffort,
         },
       ],
       timestamp: ts ?? Date.now(),
@@ -2145,6 +2149,7 @@ function reconstruct(
         ...(provider ? { provider } : {}),
         ...(modelId ? { modelId } : {}),
         ...(credentialType ? { credentialType } : {}),
+        ...(initiatedBy ? { initiatedBy } : {}),
         ...(level ? { thinkingLevel: level } : {}),
       },
     };

@@ -3116,6 +3116,17 @@ export async function runEmbeddedAttempt(
           modelId: params.modelId,
           provider: params.provider,
           credentialType: params.credentialType,
+          // Read at run time on purpose: the setter and the snapshot record are
+          // decoupled (the RUN writes it), so this is where the actor and the
+          // effective model are first known together (#331).
+          modelInitiatedBy: params.sessionKey
+            ? (
+                getSessionEntry(
+                  resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }),
+                  params.sessionKey,
+                ) as { modelInitiatedBy?: "agent" } | undefined
+              )?.modelInitiatedBy
+            : undefined,
           // Session-level vocabulary (not the mapped pi level): the transcript
           // reader surfaces snapshot CHANGES as effort-switch dividers.
           thinkingLevel: params.thinkLevel ?? "off",

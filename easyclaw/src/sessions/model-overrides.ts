@@ -11,8 +11,15 @@ export function applyModelOverrideToSessionEntry(params: {
   selection: ModelOverrideSelection;
   profileOverride?: string;
   profileOverrideSource?: "auto" | "user";
+  /**
+   * Who chose this model, when it was not the operator. Every operator surface
+   * omits it, and omitting it CLEARS any actor the previous selection carried
+   * — otherwise an operator taking the session back would inherit the agent's
+   * attribution and the divider would keep blaming the agent (#331).
+   */
+  initiatedBy?: "agent";
 }): { updated: boolean } {
-  const { entry, selection, profileOverride } = params;
+  const { entry, selection, profileOverride, initiatedBy } = params;
   const profileOverrideSource = params.profileOverrideSource ?? "user";
   let updated = false;
   let selectionUpdated = false;
@@ -39,6 +46,18 @@ export function applyModelOverrideToSessionEntry(params: {
       updated = true;
       selectionUpdated = true;
     }
+  }
+
+  // Stamp (or clear) the actor alongside the selection itself, so the two can
+  // never drift apart: whoever writes the model writes who chose it.
+  if (initiatedBy) {
+    if (entry.modelInitiatedBy !== initiatedBy) {
+      entry.modelInitiatedBy = initiatedBy;
+      updated = true;
+    }
+  } else if (entry.modelInitiatedBy !== undefined) {
+    delete entry.modelInitiatedBy;
+    updated = true;
   }
 
   // Model overrides supersede previously recorded runtime model identity.

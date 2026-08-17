@@ -446,6 +446,7 @@ export async function applySessionsPatchToStore(params: {
           model: resolvedDefault.model,
           isDefault: true,
         },
+        ...(patch.initiatedBy ? { initiatedBy: patch.initiatedBy } : {}),
       });
       acceptedModelSelection = true;
     } else if (raw !== undefined) {
@@ -515,6 +516,7 @@ export async function applySessionsPatchToStore(params: {
             model: resolved.ref.model,
             isDefault,
           },
+          ...(patch.initiatedBy ? { initiatedBy: patch.initiatedBy } : {}),
         });
         acceptedModelSelection = true;
       }

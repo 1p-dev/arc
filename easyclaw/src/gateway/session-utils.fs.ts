@@ -123,7 +123,12 @@ export function attachOpenClawTranscriptMeta(
  */
 function readModelMarker(
   parsed: Record<string, unknown>,
-): { provider?: string; modelId?: string; credentialType?: string } | null {
+): {
+  provider?: string;
+  modelId?: string;
+  credentialType?: string;
+  initiatedBy?: "agent";
+} | null {
   if (parsed?.type === "model_change") {
     return {
       provider: typeof parsed.provider === "string" ? parsed.provider : undefined,
@@ -141,6 +146,9 @@ function readModelMarker(
         provider: typeof data.provider === "string" ? data.provider : undefined,
         modelId: typeof data.modelId === "string" ? data.modelId : undefined,
         credentialType: typeof data.credentialType === "string" ? data.credentialType : undefined,
+        // Only the runner's snapshot carries an actor; pi-native records never
+        // do, and neither do snapshots written before #331.
+        initiatedBy: data.initiatedBy === "agent" ? "agent" : undefined,
       };
     }
   }
@@ -176,9 +184,14 @@ function readThinkingMarker(parsed: Record<string, unknown>): string | null {
  * high") — the gateway's indexed reader emits the exact same text; keep them
  * in lockstep.
  */
-function modelSwitchText(label: string | undefined, thinkingLevel?: string | null): string {
+function modelSwitchText(
+  label: string | undefined,
+  thinkingLevel?: string | null,
+  initiatedBy?: "agent",
+): string {
   const base = `Switched to ${label}`;
-  return thinkingLevel ? `${base} · effort ${thinkingLevel}` : base;
+  const withEffort = thinkingLevel ? `${base} · effort ${thinkingLevel}` : base;
+  return initiatedBy === "agent" ? `${withEffort} · by the agent` : withEffort;
 }
 
 // Yield to the event loop every N parsed lines in the async reader, so a large
@@ -345,7 +358,11 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
         content: [
           {
             type: "text",
-            text: modelSwitchText(marker.modelId ?? marker.provider, st.lastThinkingMarker),
+            text: modelSwitchText(
+              marker.modelId ?? marker.provider,
+              st.lastThinkingMarker,
+              marker.initiatedBy,
+            ),
           },
         ],
         timestamp,
@@ -356,6 +373,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
           ...(marker.provider ? { provider: marker.provider } : {}),
           ...(marker.modelId ? { modelId: marker.modelId } : {}),
           ...(marker.credentialType ? { credentialType: marker.credentialType } : {}),
+          ...(marker.initiatedBy ? { initiatedBy: marker.initiatedBy } : {}),
           // The effective effort level at the switch point, so the divider
           // can read "Switched to X · effort high". Null for transcripts
           // predating thinking markers.

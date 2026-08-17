@@ -5,6 +5,10 @@ interface ModelSwitchDividerProps {
   provider?: string;
   modelId?: string;
   credentialType?: string;
+  /** Set only when the AGENT moved the session, via its own `models` tool. The
+   *  operator has no other way to tell that apart from their own picker change,
+   *  and the switch is not gated, so the divider has to say it (#331). */
+  initiatedBy?: "agent";
   animateEntrance?: boolean;
   /** Effort level in effect at the switch point — shown as "· <level>" so the
    *  one squiggle tells the whole story. A simultaneous model+effort change is
@@ -19,16 +23,22 @@ interface ModelSwitchDividerProps {
  * `~~~ Switched to <model> · <effort> ~~~` in line with the timeline, so model
  * switches (picker, sessions.patch, sticky fallback promotion) are visible in
  * the replay.
+ *
+ * A switch the AGENT made for itself adds `· by the agent`. That case is
+ * otherwise indistinguishable from the operator's own picker change, and the
+ * agent is deliberately not prevented from switching, so the divider is where
+ * an operator finds out (#331).
  */
-export function ModelSwitchDivider({ provider, modelId, credentialType, thinkingLevel, animateEntrance = false }: ModelSwitchDividerProps) {
+export function ModelSwitchDivider({ provider, modelId, credentialType, initiatedBy, thinkingLevel, animateEntrance = false }: ModelSwitchDividerProps) {
   const label = modelId ?? provider;
   if (!label) return null;
   const accountType = provider ? providerAccountTypeLabel(provider, credentialType) : undefined;
   const effort = thinkingLevel ? (EFFORT_LABELS[thinkingLevel] ?? thinkingLevel) : undefined;
+  const byAgent = initiatedBy === "agent";
   return (
     <div
       className="my-3 flex items-center gap-3 select-none"
-      title={`${provider && modelId ? `${provider}/${modelId}` : label}${accountType ? ` · ${accountType}` : ""}${effort ? ` · effort: ${effort}` : ""}`}
+      title={`${provider && modelId ? `${provider}/${modelId}` : label}${accountType ? ` · ${accountType}` : ""}${effort ? ` · effort: ${effort}` : ""}${byAgent ? " · switched by the agent" : ""}`}
     >
       <Squiggle animate={animateEntrance} />
       <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -43,6 +53,12 @@ export function ModelSwitchDivider({ provider, modelId, credentialType, thinking
           <>
             {" · "}
             <span className="font-medium text-foreground/70">{effort}</span>
+          </>
+        )}
+        {byAgent && (
+          <>
+            {" · "}
+            <span className="font-medium text-foreground/70">by the agent</span>
           </>
         )}
       </span>

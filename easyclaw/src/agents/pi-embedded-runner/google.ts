@@ -407,6 +407,14 @@ type ModelSnapshotEntry = {
   modelApi?: string | null;
   modelId?: string;
   credentialType?: ResolvedProviderAuth["mode"];
+  /**
+   * Who chose this model, when it was not the operator. Read off the session
+   * entry at run time, because the setter and the record are deliberately
+   * decoupled -- the RUN writes the snapshot, so this is the first moment the
+   * actor and the effective model are known together (#331). Absent on every
+   * operator switch and on all records written before this field existed.
+   */
+  initiatedBy?: "agent";
 };
 
 const MODEL_SNAPSHOT_CUSTOM_TYPE = "model-snapshot";
@@ -559,6 +567,8 @@ export async function sanitizeSessionHistory(params: {
   modelId?: string;
   provider?: string;
   credentialType?: ResolvedProviderAuth["mode"];
+  /** Actor that selected the model this run executes with, when not the operator (#331). */
+  modelInitiatedBy?: "agent";
   /** Session-level ThinkLevel this run executes with (user vocabulary, e.g. "adaptive"). */
   thinkingLevel?: string;
   config?: OpenClawConfig;
@@ -640,6 +650,7 @@ export async function sanitizeSessionHistory(params: {
       modelApi: params.modelApi,
       modelId: params.modelId,
       credentialType: params.credentialType,
+      ...(params.modelInitiatedBy ? { initiatedBy: params.modelInitiatedBy } : {}),
     });
   }
 

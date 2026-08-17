@@ -118,3 +118,81 @@ describe("applyModelOverrideToSessionEntry", () => {
     expect((entry.updatedAt ?? 0) > before).toBe(true);
   });
 });
+
+describe("model switch attribution (#331)", () => {
+  // The agent can switch its own model and is deliberately not stopped from
+  // doing so, so the actor rides along with the selection that caused it.
+  const freshEntry = (): SessionEntry => ({ sessionId: "sess-attr", updatedAt: Date.now() - 5_000 });
+
+  it("stamps the agent when the agent chose the model", () => {
+    const entry = freshEntry();
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2" },
+      initiatedBy: "agent",
+    });
+    expect(entry.modelInitiatedBy).toBe("agent");
+  });
+
+  it("leaves an operator switch unattributed", () => {
+    const entry = freshEntry();
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2" },
+    });
+    expect(entry.modelInitiatedBy).toBeUndefined();
+  });
+
+  it("clears the agent stamp when the operator takes the session back", () => {
+    // Without this the operator's own picker change would inherit the agent's
+    // attribution and the divider would keep naming the agent forever.
+    const entry = freshEntry();
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2" },
+      initiatedBy: "agent",
+    });
+    expect(entry.modelInitiatedBy).toBe("agent");
+
+    const before = Date.now() - 1_000;
+    entry.updatedAt = before;
+    const result = applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "anthropic", model: "claude-opus-5" },
+    });
+    expect(entry.modelInitiatedBy).toBeUndefined();
+    expect(result.updated).toBe(true);
+  });
+
+  it("clears the agent stamp on an automatic fallback promotion", () => {
+    // promoteSessionFallbackModel applies a selection with no actor; an
+    // automatic promotion is nobody's deliberate choice.
+    const entry = freshEntry();
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2" },
+      initiatedBy: "agent",
+    });
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2-mini" },
+      profileOverrideSource: "auto",
+    });
+    expect(entry.modelInitiatedBy).toBeUndefined();
+  });
+
+  it("reports the stamp alone as a change, so it is never silently dropped", () => {
+    const entry = freshEntry();
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2" },
+    });
+    const result = applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "openai", model: "gpt-5.2" },
+      initiatedBy: "agent",
+    });
+    expect(result.updated).toBe(true);
+    expect(entry.modelInitiatedBy).toBe("agent");
+  });
+});

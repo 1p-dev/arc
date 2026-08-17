@@ -152,6 +152,15 @@ export type SessionEntry = {
   responseUsage?: "on" | "off" | "tokens" | "full";
   providerOverride?: string;
   modelOverride?: string;
+  /**
+   * Who selected the current model override, when it was not the operator.
+   * Set by `sessions.patch` when the agent switches itself through its own
+   * `models` tool, and cleared by any other writer, so the run that first
+   * executes on the new model can stamp the actor onto its model snapshot and
+   * the divider can say who moved the session (agency-agent/agency-agent#331).
+   * Absent means the operator did it, which is the ordinary case.
+   */
+  modelInitiatedBy?: "agent";
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;

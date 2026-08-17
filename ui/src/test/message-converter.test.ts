@@ -1995,6 +1995,51 @@ describe("message-converter model-change account metadata", () => {
     );
   });
 
+  // #331: the agent can switch the session's model itself, and the divider is
+  // the surface an operator actually sees. The actor has to survive both hops
+  // (seed metadata and the raw-message map) or the divider silently drops it.
+  it("carries the agent actor through to the model-change divider metadata", () => {
+    const raw = {
+      role: "system",
+      content: "Switched model",
+      __openclaw: {
+        id: "model-change-by-agent",
+        seq: 7_101,
+        kind: "model_change",
+        provider: "cloud-ollama",
+        modelId: "deepseek-v4-flash",
+        initiatedBy: "agent",
+        thinkingLevel: "medium",
+      },
+    };
+
+    expect(extractSeedMeta(raw).modelChange?.initiatedBy).toBe("agent");
+
+    const mapped = mapRawChatMessages([raw]);
+    expect(mapped[0].modelChange?.initiatedBy).toBe("agent");
+    expect(
+      (convertToThreadMessages(mapped)[0].metadata?.custom?.modelChange as { initiatedBy?: string })
+        ?.initiatedBy,
+    ).toBe("agent");
+  });
+
+  it("leaves an operator model switch unattributed", () => {
+    const raw = {
+      role: "system",
+      content: "Switched model",
+      __openclaw: {
+        id: "model-change-by-operator",
+        seq: 7_102,
+        kind: "model_change",
+        provider: "openai",
+        modelId: "gpt-5.5",
+      },
+    };
+
+    expect(extractSeedMeta(raw).modelChange?.initiatedBy).toBeUndefined();
+    expect(mapRawChatMessages([raw])[0].modelChange?.initiatedBy).toBeUndefined();
+  });
+
   it("renders only the latest state of each exec approval lifecycle", () => {
     const entry = (seq: number, event: "requested" | "resolved" | "completed"): RawChatMessage => ({
       role: "user",

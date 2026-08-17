@@ -707,7 +707,12 @@ describe("readSessionMessages switch-marker dividers", () => {
     modelId,
   });
   const piThinking = (thinkingLevel: string) => ({ type: "thinking_level_change", thinkingLevel });
-  const snapModel = (provider: string, modelId: string, credentialType?: string) => ({
+  const snapModel = (
+    provider: string,
+    modelId: string,
+    credentialType?: string,
+    initiatedBy?: "agent",
+  ) => ({
     type: "custom",
     customType: "model-snapshot",
     data: {
@@ -716,6 +721,7 @@ describe("readSessionMessages switch-marker dividers", () => {
       modelApi: "x",
       modelId,
       ...(credentialType ? { credentialType } : {}),
+      ...(initiatedBy ? { initiatedBy } : {}),
     },
   });
   const snapThinking = (thinkingLevel: string) => ({
@@ -797,6 +803,62 @@ describe("readSessionMessages switch-marker dividers", () => {
     };
     expect(divider.__openclaw?.thinkingLevel).toBe("medium");
     expect(divider.content?.[0]?.text).toBe("Switched to gpt-5.5 · effort medium");
+  });
+
+  // #331: the agent can switch its own model through its `models` tool, and is
+  // deliberately not stopped from doing so. The divider is the only surface an
+  // operator reliably sees, so it has to name the actor.
+  test("an agent-initiated switch names the agent", () => {
+    const out = readLines("markers-model-by-agent", [
+      snapModel("anthropic", "claude-opus-4-8"),
+      snapThinking("medium"),
+      userMsg("one"),
+      assistantMsg("two"),
+      snapModel("cloud-ollama", "deepseek-v4-flash", undefined, "agent"),
+      userMsg("three"),
+    ]);
+    expect(kinds(out)).toEqual([undefined, undefined, "model_change", undefined]);
+    const divider = out[2] as {
+      content?: Array<{ text?: string }>;
+      __openclaw?: { initiatedBy?: string };
+    };
+    expect(divider.__openclaw?.initiatedBy).toBe("agent");
+    expect(divider.content?.[0]?.text).toBe(
+      "Switched to deepseek-v4-flash · effort medium · by the agent",
+    );
+  });
+
+  test("an operator switch stays unattributed", () => {
+    const out = readLines("markers-model-by-operator", [
+      snapModel("anthropic", "claude-opus-4-8"),
+      snapThinking("medium"),
+      userMsg("one"),
+      assistantMsg("two"),
+      snapModel("openai", "gpt-5.5"),
+      userMsg("three"),
+    ]);
+    const divider = out[2] as {
+      content?: Array<{ text?: string }>;
+      __openclaw?: { initiatedBy?: string };
+    };
+    expect(divider.__openclaw?.initiatedBy).toBeUndefined();
+    expect(divider.content?.[0]?.text).toBe("Switched to gpt-5.5 · effort medium");
+  });
+
+  test("a pi-native model_change record can never carry an actor", () => {
+    // Only the runner's snapshot knows who asked; pi writes its own records.
+    const out = readLines("markers-model-pi-native", [
+      piModel("anthropic", "claude-opus-4-8"),
+      userMsg("one"),
+      assistantMsg("two"),
+      piModel("openai", "gpt-5.5"),
+      userMsg("three"),
+    ]);
+    const divider = out.find(
+      (m) => (m as { __openclaw?: { kind?: string } }).__openclaw?.kind === "model_change",
+    ) as { content?: Array<{ text?: string }>; __openclaw?: { initiatedBy?: string } };
+    expect(divider.__openclaw?.initiatedBy).toBeUndefined();
+    expect(divider.content?.[0]?.text).toBe("Switched to gpt-5.5");
   });
 
   test("effort-only change still renders its own divider", () => {
