@@ -299,6 +299,37 @@ describe("attachFoldToMemorySystem migration guards", () => {
 // ---------------------------------------------------------------------------
 
 describe("getMemorySystemFoldStatus", () => {
+  it("carries fold's skipped-file counts beside the verdict, and leaves them null when stats fail", async () => {
+    const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { getMemorySystemFoldStatus } = await import("../../plugin/src/tools/fold-manager.js");
+
+    const ws = path.join(stateDir, "ws-skips");
+    const root = path.join(ws, "memories", "kb-skips");
+    seedContractFiles(root);
+    registerMemorySystem({
+      slug: "kb-skips", workspace_path: ws, system_root: root,
+      fold_project: "kb-skips", fold_project_id: "sk-1",
+    });
+    foldMock.getProject.mockResolvedValue({
+      id: "sk-1", slug: "kb-skips", root_path: path.join(root, "memory"), memory_count: 2,
+    });
+    foldMock.getProjectStats.mockResolvedValue({
+      total_memories: 2, files_skipped: 3, skipped_by_reason: { tiny_file: 3 },
+    });
+
+    let s = await getMemorySystemFoldStatus("kb-skips");
+    expect(s?.health).toBe("live");
+    expect(s?.files_skipped).toBe(3);
+    expect(s?.skipped_by_reason).toEqual({ tiny_file: 3 });
+
+    // A stats failure must not change the binding verdict, only the counts.
+    foldMock.getProjectStats.mockRejectedValue(new Error("stats down"));
+    s = await getMemorySystemFoldStatus("kb-skips");
+    expect(s?.health).toBe("live");
+    expect(s?.files_skipped).toBeNull();
+    expect(s?.skipped_by_reason).toBeNull();
+  });
+
   it("classifies unbound / live / half_binding / dead_binding / stale_root", async () => {
     const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
     const { getMemorySystemFoldStatus } = await import("../../plugin/src/tools/fold-manager.js");

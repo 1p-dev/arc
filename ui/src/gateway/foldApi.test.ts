@@ -47,7 +47,7 @@ describe("Fold API", () => {
                 },
                 errors: { issues: [] },
               },
-              stats: { total_memories: 12 },
+              stats: { total_memories: 12, files_skipped: 4, skipped_by_reason: { tiny_file: 3, no_chunks: 1 } },
             },
           ],
           totals: { requested: 1, succeeded: 1, unavailable: 0 },
@@ -100,6 +100,8 @@ describe("Fold API", () => {
 
     const health = await api.getRuntimeHealth(["runtime-1"]);
     expect(health.items[0]).toMatchObject({
+      files_skipped: 4,
+      skipped_by_reason: { tiny_file: 3, no_chunks: 1 },
       status: "indexing",
       memory_count: 12,
       last_indexed: "2026-07-30T12:00:00Z",
@@ -175,5 +177,18 @@ describe("Fold API", () => {
       progress: { completed: 3, total: 12, percent: 25 },
       indexing: { token_usage: { total_tokens: 240 } },
     });
+  });
+});
+
+describe("describeFoldSkipReasons", () => {
+  it("labels known reasons, falls back to the raw reason, and returns undefined for nothing to say", async () => {
+    const { describeFoldSkipReasons } = await import("./foldApi");
+    expect(describeFoldSkipReasons({ tiny_file: 2, no_chunks: 1 })).toBe(
+      "2 too small to index, 1 no indexable sections",
+    );
+    expect(describeFoldSkipReasons({ future_reason: 3 })).toBe("3 future reason");
+    expect(describeFoldSkipReasons({ tiny_file: 0 })).toBeUndefined();
+    expect(describeFoldSkipReasons(null)).toBeUndefined();
+    expect(describeFoldSkipReasons(undefined)).toBeUndefined();
   });
 });
