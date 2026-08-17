@@ -26,15 +26,19 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getDb } from "./db.js";
-import { isFoldConfigured, getFoldClient } from "./tools/fold-client.js";
+import { FoldApiError, isFoldConfigured, getFoldClient } from "./tools/fold-client.js";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
 
 /** Bump to ship a new one-time heal pass to every instance on the next roll.
  *  v2: re-run after the listProjects pagination fix — v1's orphan sweep only
  *  saw fold's first page (20 of 39 on ai.host.example.com) and missed duplicate
- *  projects beyond it (old `main-mem`/`general-mem` twins). */
-export const FOLD_HEAL_VERSION = 2;
+ *  projects beyond it (old `main-mem`/`general-mem` twins).
+ *  v3: workspace-corpus dead-binding heal (stale `workspaces.foldProjectId`
+ *  rows 404 on every boot probe and fool the auto-attach into thinking the
+ *  corpus is attached — mai carried five), and a re-verify pass for
+ *  memory-system bindings that died after v2 (`coordinator-engram`). */
+export const FOLD_HEAL_VERSION = 3;
 
 const HEAL_DB_FILENAME = "heal-db.json";
 
@@ -112,6 +116,7 @@ export interface HealSweepResult {
   failed: Array<{ slug: string; error: string }>;
   orphansDeleted: Array<{ id: string; slug: string; root_path: string; duplicate_of: string }>;
   orphansReported: Array<{ id: string; slug: string; root_path: string }>;
+  workspaceBindingsCleared: Array<{ id: string; name: string; foldProjectId: string }>;
 }
 
 /**
@@ -126,7 +131,7 @@ export async function runFoldBindingHealSweep(opts: {
 }): Promise<HealSweepResult> {
   const { mainWorkspace, logger } = opts;
   const skipped = (reason: string): HealSweepResult =>
-    ({ ran: false, reason, healed: [], failed: [], orphansDeleted: [], orphansReported: [] });
+    ({ ran: false, reason, healed: [], failed: [], orphansDeleted: [], orphansReported: [], workspaceBindingsCleared: [] });
 
   const existing = readHealDb(mainWorkspace);
   if (existing && existing.foldMemoryHealVersion >= FOLD_HEAL_VERSION) {
@@ -139,7 +144,7 @@ export async function runFoldBindingHealSweep(opts: {
   const { listMemorySystems, foldIndexedRoot } = await import("./memory-systems.js");
   const { attachFoldToMemorySystem, ensureMemorySystemIndexed, toFoldPath } = await import("./tools/fold-manager.js");
 
-  const result: HealSweepResult = { ran: true, healed: [], failed: [], orphansDeleted: [], orphansReported: [] };
+  const result: HealSweepResult = { ran: true, healed: [], failed: [], orphansDeleted: [], orphansReported: [], workspaceBindingsCleared: [] };
 
   // -- Per-row verify-and-heal ---------------------------------------------
   for (const row of listMemorySystems()) {
@@ -158,6 +163,44 @@ export async function runFoldBindingHealSweep(opts: {
       const msg = err instanceof Error ? err.message : String(err);
       result.failed.push({ slug: row.slug, error: msg });
       logger?.warn?.(`[fold-heal] heal failed for '${row.slug}': ${msg}`);
+    }
+  }
+
+  // -- Workspace-corpus dead-binding heal ------------------------------------
+  // A `workspaces.foldProjectId` naming a project fold no longer has makes
+  // every boot probe 404 AND fools the auto-attach into reading the corpus as
+  // attached, so it never self-repairs (mai 2026-08-17: Default, Coordinator,
+  // voice, Mediator, probe2). Clear the pointer ONLY on a definitive 404 — a
+  // transient failure must never unbind a live corpus — then run the standing
+  // agent-workspace auto-attach so eligible corpora re-attach through the
+  // sanctioned path, which owns the fold path mapping (toFoldPath /
+  // FOLD_WORKSPACE_PREFIX); nothing here constructs a path.
+  {
+    const db = getDb();
+    const wsRows = db
+      .prepare("SELECT id, name, foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
+      .all() as Array<{ id: string; name: string | null; foldProjectId: string }>;
+    for (const w of wsRows) {
+      try {
+        await client.getProject(w.foldProjectId);
+      } catch (err) {
+        if (err instanceof FoldApiError && err.status === 404) {
+          db.prepare("UPDATE workspaces SET foldProjectId = NULL WHERE id = ?").run(w.id);
+          result.workspaceBindingsCleared.push({ id: w.id, name: w.name ?? w.id, foldProjectId: w.foldProjectId });
+          logger?.info?.(`[fold-heal] cleared dead fold binding on workspace '${w.name ?? w.id}' (project ${w.foldProjectId} no longer exists)`);
+        } else {
+          logger?.warn?.(`[fold-heal] workspace binding check failed for '${w.name ?? w.id}' (${w.foldProjectId}) — left in place: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    if (result.workspaceBindingsCleared.length > 0) {
+      try {
+        const { ensureFoldAttachedForAgentWorkspaces } = await import("./tools/fold-manager.js");
+        const re = await ensureFoldAttachedForAgentWorkspaces(logger);
+        logger?.info?.(`[fold-heal] auto-attach after dead-binding clear: attached=${re.attached} failed=${re.failed}`);
+      } catch (err) {
+        logger?.warn?.(`[fold-heal] auto-attach after dead-binding clear failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
 
@@ -216,7 +259,11 @@ export async function runFoldBindingHealSweep(opts: {
     return { ...result, ran: false, reason: "orphan_sweep_failed" };
   }
 
+  // Merge over the existing marker: this file also carries the no-chunks
+  // heal's version, and a whole-file replace here would silently re-arm it.
+  const currentHealDb = readHealDb(mainWorkspace);
   writeHealDb(mainWorkspace, {
+    ...(currentHealDb ?? {}),
     foldMemoryHealVersion: FOLD_HEAL_VERSION,
     updatedAt: new Date().toISOString(),
     lastResult: {
@@ -224,10 +271,11 @@ export async function runFoldBindingHealSweep(opts: {
       failed: result.failed,
       orphansDeleted: result.orphansDeleted.length,
       orphansReported: result.orphansReported.length,
+      workspaceBindingsCleared: result.workspaceBindingsCleared,
     },
   });
   logger?.info?.(
-    `[fold-heal] binding heal sweep v${FOLD_HEAL_VERSION} done: healed=${result.healed.length} failed=${result.failed.length} orphansDeleted=${result.orphansDeleted.length} orphansReported=${result.orphansReported.length}`,
+    `[fold-heal] binding heal sweep v${FOLD_HEAL_VERSION} done: healed=${result.healed.length} failed=${result.failed.length} orphansDeleted=${result.orphansDeleted.length} orphansReported=${result.orphansReported.length} deadWorkspaceBindings=${result.workspaceBindingsCleared.length}`,
   );
   return result;
 }

@@ -63,7 +63,10 @@ const foldMock = {
   health: vi.fn(),
 };
 
-vi.mock("../../plugin/src/tools/fold-client.js", () => ({
+vi.mock("../../plugin/src/tools/fold-client.js", async (importOriginal) => ({
+  // Real module first: FoldApiError must be the REAL class, because the
+  // workspace dead-binding heal decides destructive clears via instanceof.
+  ...(await importOriginal<typeof import("../../plugin/src/tools/fold-client.js")>()),
   isFoldConfigured: () => true,
   getFoldClient: () => foldMock,
   getFoldBaseUrl: () => "http://fold.test.invalid:3030",
@@ -631,5 +634,69 @@ describe("runFoldNoChunksHeal pagination", () => {
     expect(foldMock.deleteMemory.mock.calls.map((c) => c[1]).sort()).toEqual([
       "m-0", "m-2", "m-3", "m-5", "m-6",
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Workspace-corpus dead-binding heal (binding sweep v3)
+// ---------------------------------------------------------------------------
+
+describe("runFoldBindingHealSweep workspace dead bindings", () => {
+  it("clears a binding only on a definitive 404, leaves transient failures and live bindings alone", async () => {
+    await wipeRegistry();
+    const { runFoldBindingHealSweep } = await import("../../plugin/src/fold-heal.js");
+    const { FoldApiError } = await import("../../plugin/src/tools/fold-client.js");
+    const { getDb } = await import("../../plugin/src/db.js");
+
+    const mainWs = path.join(stateDir, "main-wsdead-a");
+    await seedWorkspace("ws-dead", path.join(stateDir, "corpus-dead"), "gone-1");
+    await seedWorkspace("ws-flaky", path.join(stateDir, "corpus-flaky"), "flaky-1");
+    await seedWorkspace("ws-live", path.join(stateDir, "corpus-live"), "live-1");
+
+    foldMock.getProject.mockImplementation(async (ref: string) => {
+      if (ref === "gone-1") {
+        throw new FoldApiError({ status: 404, method: "GET", path: `/projects/${ref}`, message: "Project not found" });
+      }
+      if (ref === "flaky-1") {
+        throw new FoldApiError({ status: 503, method: "GET", path: `/projects/${ref}`, message: "fold restarting" });
+      }
+      return { id: ref, slug: ref, root_path: "/x", memory_count: 1 };
+    });
+    foldMock.listProjects.mockResolvedValue({ projects: [] });
+
+    const result = await runFoldBindingHealSweep({ mainWorkspace: mainWs });
+    expect(result.ran).toBe(true);
+    expect(result.workspaceBindingsCleared).toEqual([
+      { id: "ws-dead", name: "ws-dead", foldProjectId: "gone-1" },
+    ]);
+
+    const rows = getDb()
+      .prepare("SELECT id, foldProjectId FROM workspaces ORDER BY id")
+      .all() as Array<{ id: string; foldProjectId: string | null }>;
+    expect(rows).toEqual([
+      { id: "ws-dead", foldProjectId: null },
+      { id: "ws-flaky", foldProjectId: "flaky-1" },
+      { id: "ws-live", foldProjectId: "live-1" },
+    ]);
+  });
+
+  it("the v3 marker write preserves the no-chunks heal field", async () => {
+    await wipeRegistry();
+    const { runFoldBindingHealSweep, readHealDb, healDbPath, FOLD_HEAL_VERSION } =
+      await import("../../plugin/src/fold-heal.js");
+
+    const mainWs = path.join(stateDir, "main-wsdead-b");
+    fs.mkdirSync(path.dirname(healDbPath(mainWs)), { recursive: true });
+    fs.writeFileSync(
+      healDbPath(mainWs),
+      JSON.stringify({ foldMemoryHealVersion: 2, foldNoChunksHealVersion: 2, updatedAt: "2026-08-17T00:00:00Z" }) + "\n",
+    );
+    foldMock.listProjects.mockResolvedValue({ projects: [] });
+
+    const result = await runFoldBindingHealSweep({ mainWorkspace: mainWs });
+    expect(result.ran).toBe(true);
+    const db = readHealDb(mainWs);
+    expect(db?.foldMemoryHealVersion).toBe(FOLD_HEAL_VERSION);
+    expect(db?.foldNoChunksHealVersion).toBe(2);
   });
 });
