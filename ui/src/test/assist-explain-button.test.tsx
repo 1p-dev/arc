@@ -60,7 +60,7 @@ describe("AssistExplainButton", () => {
   it("keeps every pill the same height", () => {
     const src = readFileSync("src/site-assist/AssistPrompt.tsx", "utf8");
     const pill = src.slice(src.indexOf("export const ASSIST_PILL_CLASS"), src.indexOf("interface AssistExplainButtonProps"));
-    expect(pill).toContain("h-9");
+    expect(pill).toContain("h-8");
     // A vertical padding here instead of a height is what let three copies of
     // this pill end up at three different heights beside each other.
     expect(pill).not.toContain("py-");

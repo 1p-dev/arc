@@ -369,7 +369,7 @@ export function ProvidersHeaderActions() {
               <button
                 type="button"
                 title="Tip: save on tokens"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-all hover:border-primary/40 hover:text-primary hover:shadow-md"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-all hover:border-primary/40 hover:text-primary hover:shadow-md"
               >
                 <Lightbulb className="h-4 w-4" />
               </button>

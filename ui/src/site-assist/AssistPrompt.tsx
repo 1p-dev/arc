@@ -72,11 +72,11 @@ export function AssistPromptButton({
  *
  * Exported because the affordance appears as more than one kind of action --
  * explaining a page, updating routing -- and three copies of these classes had
- * already started to differ in height. h-9 matches the icon buttons it sits
- * beside in a header row.
+ * already started to differ in height. h-8 is the repo's standard control height, and
+ * matches the icon buttons it sits beside in a header row.
  */
 export const ASSIST_PILL_CLASS =
-  "assist-shine inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-brand-icon/30 "
+  "assist-shine inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-brand-icon/30 "
   + "bg-background px-3 text-xs font-medium text-brand-icon transition-colors hover:bg-brand-icon/10 "
   + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
