@@ -118,6 +118,60 @@ async function findWorkspaceSkill(
   return scan(workspaceDir, 0);
 }
 
+/**
+ * Gateway skill-catalog seam (openclaw/plugin-sdk/skill-catalog). When the
+ * running gateway ships the catalog, workspace bodies resolve as a pure
+ * lookup and the recursive findWorkspaceSkill scan never runs; on an older
+ * gateway the import fails once and every call falls back to the legacy scan.
+ * Transitional: deleted with the rest of plugin-side resolution once prompt
+ * assembly is gateway-native (planning/skills-resolution-rearchitecture).
+ */
+type CatalogSeam = {
+  catalogWorkspaceSkillFileByDir(workspaceDir: string, skillName: string): Promise<string | null>;
+};
+let catalogSeam: CatalogSeam | false | null = null;
+
+async function workspaceSkillFileViaCatalog(
+  workspaceDir: string,
+  skillName: string,
+): Promise<string | null | undefined> {
+  if (catalogSeam === false) return undefined;
+  if (catalogSeam === null) {
+    try {
+      // Variable specifier: invisible to the type-checker and the bundler, so
+      // the plugin builds against older gateways; resolution happens at
+      // runtime through the plugin's node_modules/openclaw link.
+      const specifier = "openclaw/plugin-sdk/skill-catalog";
+      catalogSeam = (await import(specifier)) as unknown as CatalogSeam;
+    } catch {
+      catalogSeam = false;
+      return undefined;
+    }
+  }
+  try {
+    return await catalogSeam.catalogWorkspaceSkillFileByDir(workspaceDir, skillName);
+  } catch {
+    return undefined; // catalog fault this call -> legacy scan, stay available
+  }
+}
+
+/**
+ * Workspace body resolution: catalog lookup first (no traversal; skills/ scope
+ * only), legacy recursive scan only when the catalog is unavailable.
+ */
+async function resolveWorkspaceSkillBody(
+  workspaceDir: string,
+  skillName: string,
+): Promise<{ dir: string; content: string } | null> {
+  const viaCatalog = await workspaceSkillFileViaCatalog(workspaceDir, skillName);
+  if (viaCatalog !== undefined) {
+    if (viaCatalog === null) return null;
+    const content = await readIfExists(viaCatalog);
+    return content ? { dir: path.dirname(viaCatalog), content } : null;
+  }
+  return findWorkspaceSkill(workspaceDir, skillName);
+}
+
 export async function resolveSkill(
   skillName: string,
   workspaceDir?: string,
@@ -191,7 +245,7 @@ export async function resolveSkillWithContext(
   }
 
   if (workspaceDir) {
-    const hit = await findWorkspaceSkill(workspaceDir, skillName);
+    const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName);
     if (hit) {
       return {
         dir: hit.dir,
@@ -270,7 +324,7 @@ export async function resolveWorkspaceSkill(
   workspaceDir?: string,
 ): Promise<ResolvedSkill | null> {
   if (!workspaceDir) return null;
-  const hit = await findWorkspaceSkill(workspaceDir, skillName);
+  const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName);
   if (!hit) return null;
   return {
     dir: hit.dir,

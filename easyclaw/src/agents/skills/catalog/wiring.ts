@@ -1,0 +1,132 @@
+/**
+ * Process-wide SkillCatalog wiring: registers the real source roots (resolved
+ * through the central path helpers), warm-boots from the persisted snapshot,
+ * feeds the skills invalidation epoch on change, and runs the authoritative
+ * signature sweep on an interval. Consumers (gateway or plugin via the SDK)
+ * call ensureSkillCatalog() and do pure lookups; nothing here runs per turn.
+ */
+
+import * as fsp from "node:fs/promises";
+import * as path from "node:path";
+import { resolveStateDir } from "../../../config/paths.js";
+import { CONFIG_DIR } from "../../../utils.js";
+import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
+import { SkillCatalog, sourceKey } from "./service.js";
+import type { CatalogEntry, ResolveContext } from "./types.js";
+
+const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+/** Shipped role dirs; matches the trees skills-sync maintains. */
+const ROLE_NAMES = ["main", "sandbox", "worker"] as const;
+
+let instance: SkillCatalog | null = null;
+let initPromise: Promise<SkillCatalog> | null = null;
+let sweepTimer: NodeJS.Timeout | null = null;
+
+function registerFixedSources(catalog: SkillCatalog): void {
+  const roots: Array<{ ref: Parameters<typeof sourceKey>[0]; rootDir: string }> = [
+    { ref: { kind: "bundled" }, rootDir: path.join(CONFIG_DIR, "skills") },
+    { ref: { kind: "child" }, rootDir: path.join(CONFIG_DIR, "skill-data") },
+    ...ROLE_NAMES.map((role) => ({
+      ref: { kind: "role", role },
+      rootDir: path.join(CONFIG_DIR, `skills-${role}`),
+    })),
+    { ref: { kind: "custom" }, rootDir: path.join(CONFIG_DIR, "custom-skills") },
+  ];
+  for (const { ref, rootDir } of roots) {
+    catalog.registerSource({ key: sourceKey(ref), ref: ref as CatalogEntry["source"], rootDir });
+  }
+}
+
+async function registerWorkspaceSources(catalog: SkillCatalog): Promise<void> {
+  const workspacesRoot = path.join(CONFIG_DIR, "workspaces");
+  let names: string[] = [];
+  try {
+    const dirents = await fsp.readdir(workspacesRoot, { withFileTypes: true });
+    names = dirents.filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name);
+  } catch {
+    return; // no workspaces yet
+  }
+  for (const agentId of names) {
+    const ref = { kind: "workspace" as const, agentId };
+    catalog.registerSource({
+      key: sourceKey(ref),
+      ref,
+      rootDir: path.join(workspacesRoot, agentId, "skills"),
+    });
+  }
+}
+
+/** Initialize (idempotent). Warm-boots from snapshot, logs the parity line. */
+export function ensureSkillCatalog(): Promise<SkillCatalog> {
+  if (initPromise) return initPromise;
+  initPromise = (async () => {
+    const catalog = new SkillCatalog({
+      snapshotPath: path.join(resolveStateDir(), "skills", "catalog.json"),
+      onChange: () => bumpSkillsInvalidationEpoch(),
+    });
+    registerFixedSources(catalog);
+    await registerWorkspaceSources(catalog);
+    const startedAt = Date.now();
+    const { reused, rescanned } = await catalog.loadSnapshotAndValidate();
+    const entries = catalog.allEntries();
+    console.log(
+      `[skill-catalog] ready in ${Date.now() - startedAt}ms: entries=${entries.length} sources=${catalog.listSources().length} reused=${reused.length} rescanned=${rescanned.length}`,
+    );
+    instance = catalog;
+    if (!sweepTimer && process.env.VITEST !== "true") {
+      sweepTimer = setInterval(() => {
+        void catalog.sweep().then((changed) => {
+          if (changed.length > 0) {
+            console.log(`[skill-catalog] sweep refreshed: ${changed.join(", ")}`);
+          }
+        });
+      }, SWEEP_INTERVAL_MS);
+      sweepTimer.unref();
+    }
+    return catalog;
+  })();
+  return initPromise;
+}
+
+/** Test/shutdown hook. */
+export function resetSkillCatalogForTest(): void {
+  if (sweepTimer) clearInterval(sweepTimer);
+  sweepTimer = null;
+  instance = null;
+  initPromise = null;
+}
+
+/**
+ * Turn-path helper for the plugin cutover: the winning WORKSPACE body for an
+ * agent's skill, as a path, or null when no workspace body exists. Registers a
+ * workspace source on first sight (an agent created after boot), refreshing
+ * only that one root. Never scans on the turn path beyond that first sight.
+ */
+export async function catalogWorkspaceSkillFileByDir(
+  workspaceDir: string,
+  skillName: string,
+): Promise<string | null> {
+  const catalog = await ensureSkillCatalog();
+  const agentId = path.basename(path.resolve(workspaceDir));
+  const ref = { kind: "workspace" as const, agentId };
+  const key = sourceKey(ref);
+  if (!catalog.listSources().some((s) => s.key === key)) {
+    catalog.registerSource({ key, ref, rootDir: path.join(path.resolve(workspaceDir), "skills") });
+    await catalog.refreshSource(key);
+  }
+  const winner = catalog.resolve(skillName, { agentId });
+  if (winner && winner.source.kind === "workspace" && winner.source.agentId === agentId) {
+    return winner.skillFile;
+  }
+  return null;
+}
+
+/** Pure lookup passthroughs for later phases (search, hints, notes). */
+export async function catalogResolve(
+  skillName: string,
+  ctx: ResolveContext,
+): Promise<CatalogEntry | null> {
+  const catalog = await ensureSkillCatalog();
+  return catalog.resolve(skillName, ctx);
+}
