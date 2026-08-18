@@ -38,6 +38,17 @@ export {
   type GovernorPostureChangeEvent,
   type GovernorStatus,
 } from "../infra/resource-governor.js";
+// Turn budget (#223): the orchestrator's auto-recovery reads this. Background
+// turn dispatch held by a hold (operator pause, critical disk) idles workers
+// that look exactly like dead ones to the 15-minute stuck-task reaper, so the
+// reaper must stand down for the same reason it does at shed/halt.
+// Feature-detect at runtime: older gateways ship this subpath without it.
+export {
+  getTurnBudgetSnapshot,
+  type TurnBudgetSnapshot,
+  type TurnHold,
+  type TurnWaiterInfo,
+} from "../process/turn-budget.js";
 // OOM safe mode (#138 Phase 4): read surface for plugins (operator paging at
 // boot, job-card annotations). Enforcement flows through checkGovernor's
 // posture floor — no plugin changes needed for the holds themselves.
