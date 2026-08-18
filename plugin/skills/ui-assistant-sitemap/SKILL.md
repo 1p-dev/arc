@@ -40,8 +40,8 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Vault (`/admin/vault`) | Encrypted credentials and secure notes: the Items inventory with tag search, pending operator access requests (Requests tab), sharing history and audit (Activity tab); per-item sharing as chips with project scopes including all projects. Stored values are never shown | partial | `ui-vault` |
 | LLM Endpoints (`/admin/endpoints`) | One OpenAI-compatible endpoint for calling every Easy model from external apps, with quickstarts | info | `ui-endpoints` |
 | API keys (`/admin/api-keys`) | The keys external apps authenticate with, under Security. Creation, one-time copying and revocation are operator-only | info | `ui-endpoints` |
-| API call log (`/admin/api-keys/calls`) | Individual calls external apps made through the LLM endpoints: model, prompt size and excerpt, tokens, cost, duration and outcome, filtered by key, model and outcome | full | `ui-endpoints` |
-| Usage (`/admin/usage`) | Token and cost usage dashboards (read-only) | info | -- |
+| Usage > Overview (`/admin/usage`) | Token and cost usage dashboards (read-only), on rolling Today / 7 / 30 / 90 day windows | info | -- |
+| Usage > API calls (`/admin/usage/calls`) | Individual calls external apps made through the LLM endpoints: model, prompt size and excerpt, tokens, cost, duration and outcome, filtered by key, model and outcome | full | `ui-endpoints` |
 | Dashboard (`/dashboard`) | The operator overview and launchpad: active work, recent agents, Memory Space health and quick actions. The live Agents figure opens Active agents, and memory warnings can start guided repair | partial | -- |
 | Messages (`/activity`) | Cross-job activity feed: the operator inbox and agent-to-agent traffic | info | -- |
 | Search (`/search`) | Manual cross-index search (chats, agents, sessions, files), including chats hidden from the sidebar; open one and use Unhide to restore its sidebar row. The assistant searches the same content with its tool | info | -- |

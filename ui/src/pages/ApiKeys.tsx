@@ -38,7 +38,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Copy, Eye, EyeOff, KeyRound, Loader2, Plus, ScrollText, Trash2 } from "lucide-react";
+import { Copy, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
 
 /**
  * Admin > API keys.
@@ -60,8 +60,6 @@ type ApiKeyRecord = {
   revokedAt: number | null;
   lastUsedAt: number | null;
   useCount: number;
-  /** Whether the call log may keep a short excerpt of this key's prompts. */
-  storePreview?: boolean;
 };
 
 type KeyStatus = "active" | "revoked" | "expired";
@@ -122,18 +120,6 @@ const MODEL_SCOPE = "completions";
 
 const NO_MODEL_ACCESS_HINT =
   "This key cannot call models, so it never costs anything. Its requests are reads of other kinds.";
-
-/**
- * The call log keeps a short excerpt of each prompt so a row can be recognised
- * rather than read as a line of numbers. It is on by default because this is
- * the operator's own instance reading its own traffic, and off for keys that
- * carry someone else's data. Turning it off never affects the accounting.
- */
-const PREVIEW_ON_HINT =
-  "The call log keeps a short excerpt of what this key sends. Click to stop storing excerpts; counts and costs are unaffected.";
-
-const PREVIEW_OFF_HINT =
-  "The call log stores no excerpt of what this key sends. Click to start storing one; counts and costs are unaffected.";
 
 const API_KEYS_ASSIST_DEF = defineAssist({
   id: "admin-api-keys",
@@ -319,24 +305,6 @@ export default function ApiKeys() {
     }
   }, [gw, keyName, computeExpiresAt, refresh]);
 
-  // Whether the call log keeps a readable excerpt of what this key sent. The
-  // counts, the cost and the prompt hash are recorded either way, so turning
-  // this off loses recognisability, not accounting.
-  const togglePreview = useCallback(async (key: ApiKeyRecord) => {
-    const next = key.storePreview === false;
-    try {
-      await gwCall(gw, "apikeys.setPreview", { id: key.id, storePreview: next });
-      toast.success(
-        next
-          ? `Prompt excerpts on for ${key.name}.`
-          : `Prompt excerpts off for ${key.name}.`,
-      );
-      void refresh(true);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  }, [gw, refresh]);
-
   const revokeKey = useCallback(async () => {
     if (!revokeTarget) return;
     setRevoking(true);
@@ -387,12 +355,6 @@ export default function ApiKeys() {
                 Each key authenticates one external app. The full key is shown once, when you create it.
               </p>
             </div>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/admin/api-keys/calls">
-                <ScrollText size={14} className="mr-1" />
-                Call log
-              </Link>
-            </Button>
             <Button size="sm" onClick={() => setCreateOpen(true)}>
               <Plus className="mr-1" />
               New API key
@@ -502,45 +464,17 @@ export default function ApiKeys() {
                       <td className="px-3 py-2">
                         <StatusPill status={status} />
                       </td>
-                      <td className="px-3 py-2">
-                        <div className="flex items-center justify-end gap-2">
-                          <Link
-                            to={`/admin/api-keys/calls?key=${encodeURIComponent(k.id)}`}
-                            className="text-muted-foreground hover:text-foreground"
-                            title={`See the individual calls ${k.name} made`}
+                      <td className="px-3 py-2 text-right">
+                        {status !== "revoked" && (
+                          <button
+                            type="button"
+                            onClick={() => setRevokeTarget(k)}
+                            className="text-destructive hover:text-destructive/80"
+                            title="Revoke key"
                           >
-                            <ScrollText size={14} />
-                          </Link>
-                          {k.scopes.includes(MODEL_SCOPE) && (
-                            <button
-                              type="button"
-                              onClick={() => void togglePreview(k)}
-                              className="text-muted-foreground hover:text-foreground"
-                              title={
-                                k.storePreview === false
-                                  ? PREVIEW_OFF_HINT
-                                  : PREVIEW_ON_HINT
-                              }
-                              aria-label={
-                                k.storePreview === false
-                                  ? `Turn on prompt excerpts for ${k.name}`
-                                  : `Turn off prompt excerpts for ${k.name}`
-                              }
-                            >
-                              {k.storePreview === false ? <EyeOff size={14} /> : <Eye size={14} />}
-                            </button>
-                          )}
-                          {status !== "revoked" && (
-                            <button
-                              type="button"
-                              onClick={() => setRevokeTarget(k)}
-                              className="text-destructive hover:text-destructive/80"
-                              title="Revoke key"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                        </div>
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

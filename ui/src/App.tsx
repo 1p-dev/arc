@@ -78,7 +78,6 @@ const Contacts = lazyWithRetry(() => import("./pages/Contacts"));
 const Webhooks = lazyWithRetry(() => import("./pages/Webhooks"));
 const Endpoints = lazyWithRetry(() => import("./pages/Endpoints"));
 const ApiKeys = lazyWithRetry(() => import("./pages/ApiKeys"));
-const ApiKeyCalls = lazyWithRetry(() => import("./pages/ApiKeyCalls"));
 const Memories = lazyWithRetry(() => import("./pages/Memories"));
 const Fold = lazyWithRetry(() => import("./pages/Fold"));
 const Messaging = lazyWithRetry(() => import("./pages/Messaging"));
@@ -237,6 +236,7 @@ const App = () => (
                     <Route path="/admin/backups/:tab" element={<Backups />} />
                     <Route path="/admin/resources" element={<SystemResources />} />
                     <Route path="/admin/usage" element={<Usage />} />
+                    <Route path="/admin/usage/calls" element={<Usage />} />
                     <Route path="/admin/providers" element={<AdminProviders />} />
                     <Route path="/admin/models" element={<AdminModels />} />
                     <Route path="/admin/models/effort" element={<AdminModels />} />
@@ -246,7 +246,6 @@ const App = () => (
                     <Route path="/admin/voice" element={<AdminVoice />} />
                     <Route path="/admin/endpoints" element={<Endpoints />} />
                     <Route path="/admin/api-keys" element={<ApiKeys />} />
-                    <Route path="/admin/api-keys/calls" element={<ApiKeyCalls />} />
                     <Route path="/admin/channels" element={<Messaging />} />
                     <Route path="/admin/webhooks" element={<Webhooks />} />
                     <Route path="/admin/alerts" element={<Alerts />} />

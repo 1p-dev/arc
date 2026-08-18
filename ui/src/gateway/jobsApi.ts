@@ -2338,7 +2338,12 @@ function formatUtcOffset(): string {
   return m === 0 ? `UTC${sign}${h}` : `UTC${sign}${h}:${String(m).padStart(2, "0")}`;
 }
 
-export function useUsageData(startDate?: string, endDate?: string): {
+export function useUsageData(
+  startDate?: string,
+  endDate?: string,
+  /** Skip the fetch entirely when the caller is not showing this data. */
+  enabled = true,
+): {
   data: UsageData | null;
   loading: boolean;
   error: string | null;
@@ -2352,6 +2357,10 @@ export function useUsageData(startDate?: string, endDate?: string): {
   const fetchRef = useRef(0);
 
   const doFetch = useCallback(() => {
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     if (status !== "connected") {
       setData(null);
       setLoading(false);
@@ -2413,7 +2422,7 @@ export function useUsageData(startDate?: string, endDate?: string): {
         setLoading(false);
       },
     );
-  }, [gw, status, startDate, endDate]);
+  }, [gw, status, startDate, endDate, enabled]);
 
   useEffect(() => {
     doFetch();

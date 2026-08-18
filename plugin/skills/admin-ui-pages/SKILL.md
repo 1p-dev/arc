@@ -62,7 +62,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 |-------|------|------------------------------|
 | `/admin/vault` | Vault | Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. |
 | `/admin/api-keys` | API keys | The keys external apps use to reach this instance through its LLM endpoints: create with an optional expiry, revoke, and see when each was last used. The full key is shown once, at creation. Was a section on LLM Endpoints. |
-| `/admin/api-keys/calls` | API call log | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the spend totals on the API keys page are permanent. |
+| `/admin/usage/calls` | Usage > API calls | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the daily spend totals are permanent. A tab of Usage, not a page of its own. |
 | `/admin/vault/items` | Vault: Items | The searchable inventory of secure items. |
 | `/admin/vault/requests` | Vault: Requests | Sharing changes waiting for an operator to approve or refuse. |
 | `/admin/vault/activity` | Vault: Activity | Who and what reached into the vault, and when. |
