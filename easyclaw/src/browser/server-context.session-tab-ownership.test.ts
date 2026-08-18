@@ -20,6 +20,7 @@ import * as pwAiModule from "./pw-ai-module.js";
 import { createRemoteRouteHarness, originalFetch } from "./server-context.remote-tab-ops.harness.js";
 import {
   __resetTrackedSessionBrowserTabsForTests,
+  claimTrackedTargetForSession,
   closeTrackedBrowserTabsForSessions,
 } from "./session-tab-registry.js";
 
@@ -205,5 +206,50 @@ describe("browser tab ownership across chats", () => {
     expect(first.targetId).toBe("TAB_B");
     const second = await remote.ensureTabAvailable();
     expect(second.targetId).toBe("TAB_B");
+  });
+
+  // Everything above is the state BEFORE a claim. A claim announces a takeover,
+  // so the announcement has to be worth something afterwards.
+  describe("after a claim", () => {
+    it("refuses the chat that lost the tab", async () => {
+      mockPlaywrightPages([page("TAB_A", "https://a.example"), page("TAB_B", "https://b.example")]);
+      const { remote } = createRemoteRouteHarness();
+
+      await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"));
+      claimTrackedTargetForSession({ sessionKey: CHAT_B, targetId: "TAB_A", profile: "remote" });
+
+      await expect(
+        withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A")),
+      ).rejects.toThrow(/belongs to another chat/i);
+      const b = await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("TAB_A"));
+      expect(b.targetId).toBe("TAB_A");
+    });
+
+    it("refuses the losing chat's sub-agents too", async () => {
+      mockPlaywrightPages([page("TAB_A", "https://a.example"), page("TAB_B", "https://b.example")]);
+      const { remote } = createRemoteRouteHarness();
+
+      await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A"));
+      claimTrackedTargetForSession({ sessionKey: CHAT_B, targetId: "TAB_A", profile: "remote" });
+
+      await expect(
+        withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A")),
+      ).rejects.toThrow(/belongs to another chat/i);
+    });
+
+    it("changes nothing when the claim came from the tab's own chat", async () => {
+      mockPlaywrightPages([page("TAB_A", "https://a.example")]);
+      const { remote } = createRemoteRouteHarness();
+
+      // A helper is working in a page, and its own chat claims that page. Nothing
+      // was taken from anyone, so the helper carries on.
+      await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A"));
+      claimTrackedTargetForSession({ sessionKey: CHAT_A, targetId: "TAB_A", profile: "remote" });
+
+      const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () =>
+        remote.ensureTabAvailable("TAB_A"),
+      );
+      expect(helper.targetId).toBe("TAB_A");
+    });
   });
 });
