@@ -651,7 +651,7 @@ export function collectBindingProjectFindings(cfg: OpenClawConfig): SecurityAudi
     {
       checkId: "routing.bindings.missing_project",
       severity: "warn",
-      title: `${unfiled.length} channel route${unfiled.length === 1 ? "" : "s"} files chats outside the agent's Project`,
+      title: `${unfiled.length} channel ${unfiled.length === 1 ? "route files" : "routes file"} chats outside the agent's Project`,
       detail:
         `These bindings name a non-default agent but no bindings[].projectId, so every conversation they start is filed under the default Project: ${unfiled.join(", ")}. ` +
         "An agent that is not a member of the default Project appears to have no chats at all.",
