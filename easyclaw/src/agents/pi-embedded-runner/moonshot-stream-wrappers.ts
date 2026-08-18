@@ -1,9 +1,29 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { curatedEffortSpec } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { usesMoonshotThinkingPayloadCompat } from "../provider-capabilities.js";
 
 type MoonshotThinkingType = "enabled" | "disabled";
+
+/**
+ * Whether this model can genuinely have thinking switched off, per the
+ * catalogue: EffortSpec's contract is that "off" appears in `levels` only when
+ * reasoning can be disabled. Always-on rows (K2.7 Code, K3) reject
+ * `{type:"disabled"}` with a 400, so no payload may carry it for them.
+ *
+ * Unknown to the catalogue means unknown, not "always on": uncurated and
+ * self-hosted Kimi-compatible endpoints keep the previous behaviour.
+ */
+function moonshotThinkingCanBeDisabled(model: { provider?: unknown; id?: unknown }): boolean {
+  const provider = typeof model.provider === "string" ? model.provider : "";
+  const id = typeof model.id === "string" ? model.id : "";
+  if (!provider || !id) {
+    return true;
+  }
+  const spec = curatedEffortSpec(provider, id);
+  return spec ? spec.levels.includes("off") : true;
+}
 
 function normalizeMoonshotThinkingType(value: unknown): MoonshotThinkingType | undefined {
   if (typeof value === "boolean") {
@@ -122,11 +142,20 @@ export function createMoonshotThinkingWrapper(
       onPayload: (payload) => {
         if (payload && typeof payload === "object") {
           const payloadObj = payload as Record<string, unknown>;
+          const canDisable = moonshotThinkingCanBeDisabled(model);
           let effectiveThinkingType = normalizeMoonshotThinkingType(payloadObj.thinking);
 
           if (thinkingType) {
             payloadObj.thinking = { type: thinkingType };
             effectiveThinkingType = thinkingType;
+          }
+
+          // An always-on model rejects a disabled payload outright, so drop the
+          // parameter and let its native behaviour stand rather than sending a
+          // value it cannot accept.
+          if (effectiveThinkingType === "disabled" && !canDisable) {
+            delete payloadObj.thinking;
+            effectiveThinkingType = undefined;
           }
 
           if (
@@ -136,7 +165,16 @@ export function createMoonshotThinkingWrapper(
             if (payloadObj.tool_choice === "required") {
               payloadObj.tool_choice = "auto";
             } else if (isPinnedToolChoice(payloadObj.tool_choice)) {
-              payloadObj.thinking = { type: "disabled" };
+              // Moonshot refuses thinking together with a pinned tool choice.
+              // Where thinking can be switched off, turning it off honours the
+              // pin. Where it cannot, the pin is what has to give: relaxing it
+              // to "auto" keeps the request valid (same remedy as "required"),
+              // whereas disabling would 400 the turn outright.
+              if (canDisable) {
+                payloadObj.thinking = { type: "disabled" };
+              } else {
+                payloadObj.tool_choice = "auto";
+              }
             }
           }
         }
