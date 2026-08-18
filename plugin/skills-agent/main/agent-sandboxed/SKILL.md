@@ -1,5 +1,5 @@
 ---
-name: sandboxed-agent
+name: agent-sandboxed
 description: How to design, create, equip, and maintain sandboxed (customer-facing) agents. Read this before creating any agent that will interact with users outside your organisation, or any time an operator asks about public-facing bots, support agents, intake forms, or external automations.
 metadata:
   openclaw:
@@ -18,13 +18,13 @@ internal search, and cannot spawn sub-agents or modify itself.
 **Entry point**: sandboxed agents are created through the Forge like any
 other agent -- either the operator arrives with the "Customer-facing"
 toggle on from the Forge UI (form → chat+card handoff), or they ask in
-chat and you route them through the `create-agent` skill which reads
+chat and you route them through the `agent-router` skill which reads
 *this* skill for the sandboxed-specific lifecycle. In both paths you
 end up with a pre-filled `AgentDraft` where `sandbox: true` and extra
 sections appear (`knowledge`, `tools`, `channel`, `owner`) -- use them
 to shape the design, press Forge to commit.
 
-Read the `create-agent` skill for the general creation flow before
+Read the `agent-router` skill for the general creation flow before
 diving into the sandbox specifics below.
 
 ## Why we sandbox
@@ -202,7 +202,7 @@ persona, not scaffolding. So:
 
 Prefer `agent_forge` (or the Forge UI's Customer-facing path) over the
 low-level `agent_create`; both resolve through the same pipeline and honour the
-tag + owner defaults. See the `create-agent` skill for the general flow.
+tag + owner defaults. See the `agent-router` skill for the general flow.
 
 If the role is substantial and no catalogue pack fits the niche, **synthesise a
 sandbox pack** (tagged `sandbox: true`) with `synthesise-peks`, then forge from
@@ -399,7 +399,7 @@ can add a channel later with no change to the agent itself.
 Created is not working. Before the operator (or a customer) touches the
 agent, prove it works -- pick the checks that fit THIS agent, but the
 bar is fixed: **ready to work, ready to go**. The toolkit (full detail
-in `create-agent` Step 5.7):
+in `agent-verify`):
 
 1. **Infra** -- `sudo sandbox-agent check <id>`: uid, keys, SSH path all
    verified. Catches the known provisioning failure modes (missing
@@ -449,7 +449,7 @@ own entries. That path is how prompt-injection becomes persistent.
 # Editing an existing sandboxed agent
 
 **Behaviour wrong, persona wrong, too guarded, ignoring requests?** That is a
-tuning problem, not a rebuild: load **`sandbox-tune`** and run its
+tuning problem, not a rebuild: load **`agent-tune-sandboxed`** and run its
 edit-probe-repeat loop with the operator. ROLE.md and AGENTS.md are live
 workspace files -- the prompt rebuilds every turn, so an owner edit lands on
 the agent's next message. The mechanics below are the raw edit paths that
@@ -514,12 +514,12 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 # Related skills
 
 - `sandboxed-agent-explain`: the short, plain-language capability and boundary explanation.
-- `sandbox-tune` -- the operator loop for tuning a live agent's behaviour (attribute the layer, edit, probe, repeat).
+- `agent-tune-sandboxed` -- the operator loop for tuning a live agent's behaviour (attribute the layer, edit, probe, repeat).
 - `manage-sandbox-tools` -- the full loop for giving a jailed agent external-action
   tools (register → author + `sandbox_` prefix → cue → verify → update → retire).
 - `tool-author` -- how to design and red-team a dynamic tool before saving.
 - `synthesise-peks` -- forge a `sandbox`-tagged pack's skills when no catalogue pack fits.
-- `create-agent` -- the general creation flow the forge routes through.
+- `agent-router` -- the entry point for creating, verifying, tuning and retiring agents.
 - `telegram-connect` -- bind a sandboxed agent to a Telegram bot.
 - `whatsapp-connect` -- bind a sandboxed agent to a WhatsApp Business number.
 - `email-connect` -- bind a sandboxed agent to an email address.

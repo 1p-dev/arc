@@ -212,7 +212,7 @@ const HINT_CAP = 13;
  * Role-specific hints come first.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: ["create-agent", "flow-router", "flowdown-tools", "system-knowledge", "schedule-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
+  main: ["agent-router", "flow-router", "flowdown-tools", "system-knowledge", "schedule-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
   coordinator: ["schedule-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   // Workers: lean lists containing only the role's genuinely additive skills.
   // The old platform/meta tail (things-we-can-do, easy-system, user-prompt,

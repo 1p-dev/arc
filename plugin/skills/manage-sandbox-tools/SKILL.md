@@ -27,7 +27,7 @@ Two skills own the parts this one deliberately doesn't:
   external API -- each has a child skill), the shared shape, the
   checklists, `tool_test` dry-run vs live. Don't restate it; run it for
   each tool.
-- **`sandboxed-agent`** -- the whole agent lifecycle: create, KNOWLEDGE,
+- **`agent-sandboxed`** -- the whole agent lifecycle: create, KNOWLEDGE,
   workspace sharing, channels, SUGGESTIONS triage. That's the context
   this loop sits inside.
 
@@ -219,4 +219,4 @@ agent actually fire it and get back only what you allowed.
 # Related skills
 
 - `tool-author` -- design and red-team one dynamic tool (run per tool).
-- `sandboxed-agent` -- the full sandboxed-agent lifecycle this loop lives in.
+- `agent-sandboxed` -- the full agent-sandboxed lifecycle this loop lives in.

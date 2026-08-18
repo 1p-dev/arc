@@ -33,7 +33,7 @@ A handful of skills exist to *route* a class of request to the right place. Wort
 - **`work-router`** -- classify any ambiguous work request (answer / inline / cron / job / flow).
 - **`flow-router`** -- route Flowdown work to authoring, compile, run, trigger setup, provider approval, or debugging.
 - **`creative-path`** -- scan the primitives for a smarter composition before creating a job, flow, agent, skill, trigger, or multi-step plan.
-- **`create-agent`** -- any request to make a new agent.
+- **`agent-router`** -- any request to make a new agent.
 - **`hyperframes-router`** -- anything video / animation / motion.
 - **`google-workspace`** -- anything in Gmail, Calendar, Drive, Docs, Sheets, etc.
 - **`pdf`** -- create, read, edit, OCR, fill, validate or visually review PDFs.

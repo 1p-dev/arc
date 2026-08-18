@@ -46,6 +46,8 @@ const RETIRED_UNIVERSAL = [
   "skill-create",             // -> merged into skill-learning/CREATING.md
   "agent-core",               // -> split into the nano-* skills (commit d405648b)
   "who-am-i",                 // -> moved to child of models-providers router
+  "sandboxed-agent",          // -> agent-sandboxed, moved universal -> main role (2026-08-18)
+  "sandbox-tune",             // -> agent-tune-sandboxed, moved universal -> main role (2026-08-18)
   "fold-search",              // -> fold-api router + fold-api-* / fold-tools children
   "fold-manage",              // -> fold-api router + fold-tools child
   "nano-handoff",             // -> nano-delegate (handoff removal, 2026-06-29)
@@ -73,6 +75,7 @@ const RETIRED_UNIVERSAL = [
 const RETIRED_ROLE = [
   "nano-main-flow",         // -> nano-main-router (nano-router-reorg, 2026-06-22)
   "nano-main-silent-reply", // -> nano-silent-reply, moved main -> universal (2026-06-23)
+  "create-agent",           // -> agent-router + create-agent-{worker,sandboxed} / agent-{memory-setup,verify,delete} (2026-08-18)
 ];
 
 function md5(s) {

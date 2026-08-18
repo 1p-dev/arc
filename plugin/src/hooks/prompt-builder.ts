@@ -465,12 +465,14 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           agentId,
         });
 
-      // Forge session: inject create-agent + forge skills into the
+      // Forge session: inject agent-router + forge skills into the
       // force-loaded set so the LLM has the full creation flow and UI
       // mechanics from the first turn, without the user needing to type.
+      // agent-router is the entry point (it names the create/manage children
+      // to load for the chosen fork); `forge` drives the catalogue panel.
       const forgeSessionActive = isForgeSession(sessionKey);
       if (forgeSessionActive) {
-        const forgeSkillNames = ["create-agent", "forge"];
+        const forgeSkillNames = ["agent-router", "forge"];
         const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
         for (const name of forgeSkillNames) {
           if (alreadyLoaded.has(name)) continue;

@@ -1,6 +1,6 @@
 ---
-name: sandbox-tune
-description: "The operator loop for tuning a LIVE sandboxed (customer-facing / jailed) agent's behaviour until it responds properly -- edit the behaviour surface (ROLE.md, AGENTS.md, KNOWLEDGE/, force-loaded skills), drive a real probe turn, read the transcript, repeat. Read this when an operator says 'the bot ignores requests', 'it answers as the wrong persona', 'tune / adjust / fix <sandboxed agent>', 'it's too guarded', or after forging when the confirm checks show the agent responding wrongly. Creation belongs to create-agent / sandboxed-agent; external-action tools belong to manage-sandbox-tools."
+name: agent-tune-sandboxed
+description: "The operator loop for tuning a LIVE sandboxed (customer-facing / jailed) agent's behaviour until it responds properly -- edit the behaviour surface (ROLE.md, AGENTS.md, KNOWLEDGE/, force-loaded skills), drive a real probe turn, read the transcript, repeat. Read this when an operator says 'the bot ignores requests', 'it answers as the wrong persona', 'tune / adjust / fix <sandboxed agent>', 'it's too guarded', or after forging when the confirm checks show the agent responding wrongly. Creation belongs to agent-router / agent-sandboxed; external-action tools belong to manage-sandbox-tools."
 metadata:
   openclaw:
     emoji: "\U0001F39B"
@@ -39,7 +39,7 @@ cannot change itself and its complaints about that are working as designed.
    "diagnostic" agent declining to enumerate its toolset), **tuning cannot
    fix it**. Say so plainly; the ceiling only moves with a platform-level
    kernel change, which is the operator's decision to request, not yours to
-   improvise.
+   improvise. See "Diagnostic mode" below before you act on such a request.
 2. **A force-loaded pack skill.** A pack's core skill opens with its own
    identity and sits after ROLE.md, so it wins. An agent answering as the
    wrong persona ("The Customer Service Agent") is this, and no ROLE.md
@@ -51,7 +51,7 @@ cannot change itself and its complaints about that are working as designed.
 
 ## The surfaces and their edit paths
 
-Mechanics live in `sandboxed-agent` ("Editing an existing sandboxed agent");
+Mechanics live in `agent-sandboxed` ("Editing an existing sandboxed agent");
 what matters here is which surface fixes which symptom:
 
 - **ROLE.md** (`workspace_write_file` on the agent's workspace) -- wrong
@@ -79,6 +79,12 @@ edit didn't take" without reading the evidence; both were misdiagnoses in
 the 2026-08-18 tuning sessions, and in each case the content WAS in the
 prompt and a different layer had won.
 
+## Diagnostic mode
+
+Turning a live agent into a diagnostic/testing one is a management change, not
+a tuning edit, and it must take the agent off the air first. `agent-manage-sandboxed`
+owns that procedure -- follow it rather than improvising here.
+
 ## Bounds
 
 Tuning never touches the jail: no tool-policy widening, no vault, no
@@ -88,6 +94,9 @@ change it is and let the operator decide.
 
 # Related skills
 
-- `sandboxed-agent` -- lifecycle, security model, and the raw edit mechanics.
-- `create-agent` -- forging; its confirm step hands failures to this loop.
+- `agent-sandboxed` -- lifecycle, security model, and the raw edit mechanics.
+- `agent-router` -- the entry point for anything about an agent's existence.
+- `agent-verify` -- the confirm step whose failures hand off to this loop.
 - `manage-sandbox-tools` -- external-action tools and credentials.
+- `comms-router` -- routes to the channel skill that owns connecting and
+  disconnecting a given channel.

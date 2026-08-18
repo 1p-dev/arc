@@ -1,6 +1,6 @@
 ---
 name: sandboxed-agent-explain
-parent: sandboxed-agent
+parent: agent-sandboxed
 description: "Plain-language explanation of what Easy sandboxed agents are, what information they can use, which actions they can take, and why they do not join teams or jobs. Load when an operator asks what a sandboxed, jailed, customer-facing or public agent can or cannot do, how it differs from a worker, or whether it can access data, tools, channels or other agents."
 tier: deferred
 tags: [sandbox, agents, customer-facing, capabilities, explanation]

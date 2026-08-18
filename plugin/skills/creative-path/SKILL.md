@@ -62,7 +62,7 @@ For depth on any primitive, read its router:
 
 - **`work-router`** -- classify work (answer / inline / cron / job / flow).
 - **`communication`** -- any messaging, channel, or reach-the-operator question.
-- **`create-agent`** -- any new agent.
+- **`agent-router`** -- any new agent.
 - **`hyperframes-router`** -- video, motion, animation.
 - **`google-workspace`** -- anything Gmail / Calendar / Drive / Docs / Sheets.
 - **`things-we-can-do`** -- capability catalogue in operator terms.

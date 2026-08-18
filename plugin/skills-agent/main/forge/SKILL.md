@@ -1,6 +1,6 @@
 ---
 name: forge
-description: How the Forge catalogue works -- a read-only browse/select visualiser in the right panel that operators use to pick a new agent. Two modes: gallery (browse template tiles) and preview (look at one). It creates NOTHING -- no buttons, no editable card. Covers opening it from any chat (`panel.open` with tool "forge"), the `panel_command forge.*` steer verbs, matching intent via a verbose forge_templates context_search, and how creation actually happens (you call the `agent_forge` tool once the operator confirms). Read alongside `create-agent`.
+description: How the Forge catalogue works -- a read-only browse/select visualiser in the right panel that operators use to pick a new agent. Two modes: gallery (browse template tiles) and preview (look at one). It creates NOTHING -- no buttons, no editable card. Covers opening it from any chat (`panel.open` with tool "forge"), the `panel_command forge.*` steer verbs, matching intent via a verbose forge_templates context_search, and how creation actually happens (you call the `agent_forge` tool once the operator confirms). Read alongside `agent-router`.
 metadata:
   openclaw:
     emoji: "\U0001F528"
@@ -63,22 +63,22 @@ in chat and pass them at create time.
 
 ## Creating -- `agent_forge`, once they say go
 
-Browsing a preview is not consent. Before asking for the go-ahead, call `project_current({})`, name that Project as the proposed destination, and include the access questions from `create-agent` in the same bundled ask: existing shared Workspaces and Memory Spaces, primary memory, and required saved accounts, API keys or credentials. Offer useful named choices from the current Project, explain that shared connections are Project-wide, and never ask for secret values in chat.
+Browsing a preview is not consent. Before asking for the go-ahead, call `project_current({})`, name that Project as the proposed destination, and include the access questions from `agent-router` in the same bundled ask: existing shared Workspaces and Memory Spaces, primary memory, and required saved accounts, API keys or credentials. Offer useful named choices from the current Project, explain that shared connections are Project-wide, and never ask for secret values in chat.
 
-On an explicit go-ahead ("make it", "yes that one"), call `agent_forge({ pack: "<selected id>", name, project_id: "<confirmed Project id>", ownerProfile? })`. It routes through the one creation pipeline: mints the agent, installs the pack's skills + welcome-pek + avatar, seeds ROLE.md, attaches Fold, and returns `{ agentId, chatUrl, agentUrl, installedSkills, welcomeUrl?, pendingTools }`. Verify the returned agent's membership with `project_membership`; repair and re-check it before hand-off if needed. The canonical Workspace and primary Memory Space follow the agent, while agreed shared resources and Vault access are completed through the Project/access steps in `create-agent`.
+On an explicit go-ahead ("make it", "yes that one"), call `agent_forge({ pack: "<selected id>", name, project_id: "<confirmed Project id>", ownerProfile? })`. It routes through the one creation pipeline: mints the agent, installs the pack's skills + welcome-pek + avatar, seeds ROLE.md, attaches Fold, and returns `{ agentId, chatUrl, agentUrl, installedSkills, welcomeUrl?, pendingTools }`. Verify the returned agent's membership with `project_membership`; repair and re-check it before hand-off if needed. The canonical Workspace and primary Memory Space follow the agent, while agreed shared resources and Vault access are completed through the Project/access steps in `agent-create-worker`.
 
 Relay `chatUrl` / `agentUrl` verbatim (don't hand-write URLs); walk
 `tool-author` for any `pendingTools`. Then finish the one-go build (memory
 system + hydration, agreed follow-ups, and -- for sandboxed agents -- the
-ready-to-work confirmation) per `create-agent` -- no fresh confirmation of the
+ready-to-work confirmation) per `agent-router` -- no fresh confirmation of the
 *shape*, that was agreed before you fired it. Onboarding splits by audience
-(create-agent has the full rule): for an **internal worker**, the onboarding
+(`agent-router` has the full rule): for an **internal worker**, the onboarding
 conversation belongs to the agent itself -- point the operator at `welcomeUrl`
 ("meet your new agent -- it has a few questions for you"), or at its chat when
 there's no pack meeting; for a **sandboxed agent**, YOU conduct onboarding
 up-front and don't hand over the link until the confirmation pass is green.
 Always `agent_forge`, never raw `agent_create` (which yields a blank shell).
-Full parameter set: `create-agent`.
+Full parameter set: `agent-create-worker`.
 
 If the role was hand-written or synthesised (no pack avatar), or the operator wants
 a different look than the pack ships, you can set one from the spare avatar pool after
@@ -102,7 +102,7 @@ If they still want the full roster after that, it's their call -- one at a time.
 
 If the instance runs teams (a `team-skill` exists), a forged agent joins one.
 Ask which team in the same up-front bundle as the other questions (see
-`create-agent` Step 1), then after `agent_forge` returns: load
+`agent-router` Step 1), then after `agent_forge` returns: load
 `team-management` and follow it -- roster entry in the owning team skill AND
 the membership block in the new agent's `AGENTS.md`, both, every time. The
 same rule covers removals and reshuffles: any agent or team change goes
@@ -120,8 +120,8 @@ Lean harder on this for sandboxed (customer-facing) agents.
 
 ## Related skills
 
-- `create-agent` -- the decision tree + conversation flow. Read alongside this.
+- `agent-router` -- the decision tree + conversation flow. Read alongside this.
 - `team-management` -- registering the forged agent in its team (roster + AGENTS.md).
-- `sandboxed-agent` -- customer-facing lifecycle (when `sandbox: true`).
+- `agent-sandboxed` -- customer-facing lifecycle (when `sandbox: true`).
 - `tool-author` -- dynamic tools for sandboxed agents (`pendingTools` review).
 - `panel_command` -- the full right-panel verb reference.

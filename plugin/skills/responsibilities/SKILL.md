@@ -49,7 +49,7 @@ Inside an existing job task, report extra work to the parent coordinator. A nest
 
 ### Agent lifecycle
 
-- **Create agent** -- "make a new specialist", "add a sandbox agent for customer support". Main uses `agent_create` (see `create-agent` skill).
+- **Create agent** -- "make a new specialist", "add a sandbox agent for customer support". Main uses `agent_create` (see `agent-router` skill).
 - **Edit agent** -- change name, model, emoji, skills, tools, strengths. Main owns.
 - **Delete agent** -- main owns via `agent_delete`.
 - **Reassign groups / owners** -- sandbox ownership, security groups. Main only.
