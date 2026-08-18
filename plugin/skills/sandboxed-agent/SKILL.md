@@ -448,6 +448,13 @@ own entries. That path is how prompt-injection becomes persistent.
 
 # Editing an existing sandboxed agent
 
+**Behaviour wrong, persona wrong, too guarded, ignoring requests?** That is a
+tuning problem, not a rebuild: load **`sandbox-tune`** and run its
+edit-probe-repeat loop with the operator. ROLE.md and AGENTS.md are live
+workspace files -- the prompt rebuilds every turn, so an owner edit lands on
+the agent's next message. The mechanics below are the raw edit paths that
+loop uses.
+
 Everything you do post-creation goes through the owner path:
 
 - Skills -- you install them into the agent's `<workspace>/skills/`; a jailed
@@ -507,6 +514,7 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 # Related skills
 
 - `sandboxed-agent-explain`: the short, plain-language capability and boundary explanation.
+- `sandbox-tune` -- the operator loop for tuning a live agent's behaviour (attribute the layer, edit, probe, repeat).
 - `manage-sandbox-tools` -- the full loop for giving a jailed agent external-action
   tools (register → author + `sandbox_` prefix → cue → verify → update → retire).
 - `tool-author` -- how to design and red-team a dynamic tool before saving.
