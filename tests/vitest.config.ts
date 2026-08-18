@@ -61,6 +61,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-auth.js"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/provider-models$/,
+        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-models.js"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/gateway-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/gateway-runtime.ts"),
       },

@@ -36,6 +36,8 @@ import {
 import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
 import { foldIndexedRoot, listMemorySystems } from "./memory-systems.js";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity, projectMembershipSet } from "./projects.js";
+import { isAgentSandboxed } from "./agent-sandbox.js";
+import { listSharesForAgent } from "./sandbox-workspaces.js";
 import {
   resolveMemorySystemAccess,
   type MemorySystemScopePolicy,
@@ -635,6 +637,14 @@ export function getContextSourceResourceSnapshot(
   }
   const workspaces: ContextSourceWorkspaceBinding[] = [];
   try {
+    // SANDBOX CLAMP (workspace half; the memory half lives inside
+    // resolveMemorySystemAccess). A jailed agent's only route to a shared
+    // workspace is an explicit sandbox_workspace_shares row -- project and
+    // global connections never apply, and shares are read-only.
+    const jailed = isAgentSandboxed(agentId);
+    const jailShareIds = jailed
+      ? new Set(listSharesForAgent(agentId).map((share) => share.workspaceId))
+      : undefined;
     const rows = getDb()
       .prepare(
         "SELECT id, foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != '' ORDER BY id",
@@ -646,13 +656,14 @@ export function getContextSourceResourceSnapshot(
       const connection = scope?.workspaceConnections?.get(row.id);
       const owner = scope?.ownedWorkspaceIds?.has(row.id) ?? false;
       const access = resolveProjectResourceAccess({ owner, connection });
+      const shared = jailShareIds?.has(row.id) ?? false;
       workspaces.push({
         sourceId,
         workspaceId: row.id,
         projectRelation: scope?.workspaceRelations.get(row.id) ?? null,
         global: connection?.global ?? false,
-        readAccess: access.use,
-        writeAccess: access.manage,
+        readAccess: jailed && !owner ? shared : access.use,
+        writeAccess: jailed && !owner ? false : access.manage,
         owner,
         priority: owner ? 0 : connection?.global ? 1 : connection ? 2 : 3,
       });

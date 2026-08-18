@@ -1,4 +1,5 @@
 import type { AccessJson } from "./memory-systems.js";
+import { isAgentSandboxed } from "./agent-sandbox.js";
 
 export type MemorySystemScopePolicy = {
   /** The shared Memory Space is connected to the active project. */
@@ -27,6 +28,12 @@ export type ResolveMemorySystemAccessInput = {
   ownerAgentId: string | null;
   access: AccessJson;
   policy: MemorySystemScopePolicy;
+  /**
+   * Jail override for pure callers and tests. When omitted, the resolver
+   * looks the agent up itself (cached, sync) -- so no call site can forget
+   * to pass it, which is how the 2026-07 tool-advertisement bug happened.
+   */
+  sandboxed?: boolean;
 };
 
 export const NO_MEMORY_SYSTEM_SCOPE: MemorySystemScopePolicy = {
@@ -103,6 +110,42 @@ export function resolveMemorySystemAccess(
 
   const primaryOwner =
     input.spaceKind === "agent" && input.ownerAgentId === agentId;
+
+  // SANDBOX CLAMP. A jailed (customer-facing) agent never inherits project or
+  // global scope, nor the legacy owners overlay: honouring intra-instance
+  // conveniences from a jail would hand every project-linked internal memory
+  // to the public (the same reasoning as jailReadAccess in
+  // sandbox-memory-search.ts, which this must stay in agreement with -- see
+  // tests/unit/memory-system-effective-access.test.ts). It keeps: its own
+  // primary, explicit named grants, and the `*` fallback for
+  // `audience: "public"` systems (read/search only, never write).
+  const sandboxed = input.sandboxed ?? isAgentSandboxed(agentId);
+  if (sandboxed && !primaryOwner) {
+    const named = input.access.agents[agentId];
+    // A named entry DECIDES, even all-false: an explicit `r: false` beats the
+    // public `*` fallback (same precedence as jailReadAccess).
+    const publicFallback =
+      named === undefined &&
+      input.access.audience === "public" &&
+      input.access.agents["*"]?.r === true;
+    // The legacy owners overlay stays readable in the jail (jailReadAccess
+    // honours it) but never writable.
+    const ownerOverlay = input.access.owners.includes(agentId);
+    const read = ownerOverlay || named?.r === true || publicFallback;
+    return {
+      read,
+      write: named?.w === true,
+      // Search parity with the jail: sandbox_memory_search searches every
+      // system the jail may READ, so search follows read here (an explicit
+      // named `s` may narrow it, never widen it).
+      search: ownerOverlay || (named !== undefined ? named.s === true : read),
+      primaryOwner: false,
+      legacyNamedOverlay: named !== undefined && (named.r || named.w || named.s),
+      legacyOwnerOverlay: ownerOverlay,
+      scope: read || named?.w === true ? "legacy" : "none",
+    };
+  }
+
   const sharedGlobal = input.spaceKind === "shared" && input.policy.global;
   const sharedProject =
     input.spaceKind === "shared" && input.policy.projectLinked;
