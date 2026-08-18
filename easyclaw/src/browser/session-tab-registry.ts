@@ -136,7 +136,10 @@ export function untrackSessionBrowserTab(params: {
  * closing the tab -- a page that was opened by an agent still gets closed by
  * whichever chat ends up holding it, and a page nobody opened stays borrowed.
  *
- * Returns the chat it was taken from, when it was held by a different one.
+ * Returns the chat it was taken from, when it was held by a different one. That
+ * is the chat, not whichever session happened to hold the entry: a chat and its
+ * sub-agents can both be holding the tab, and naming a helper that has since
+ * finished tells whoever reads the log nothing about who lost the page.
  */
 export function claimTrackedTargetForSession(params: {
   sessionKey?: string;
@@ -153,25 +156,32 @@ export function claimTrackedTargetForSession(params: {
   const targetId = normalizeTargetId(targetIdRaw);
   const profile = normalizeProfile(params.profile);
 
-  let previousOwner: string | undefined;
+  const claimingChat = resolveRootSessionKey(sessionKey) ?? sessionKey;
+  const losingChats: string[] = [];
   let inheritedOrigin: "opened" | "adopted" | undefined;
   for (const [ownerKey, trackedForOwner] of trackedTabsBySession) {
+    let heldIt = false;
     for (const [trackedId, tracked] of trackedForOwner) {
       if (tracked.targetId !== targetId || !profileMatches(tracked, params.profile)) {
         continue;
       }
+      heldIt = true;
       if ((tracked.origin ?? "opened") === "opened") {
         inheritedOrigin = "opened";
       }
-      if (ownerKey !== sessionKey) {
-        previousOwner = ownerKey;
-      }
       trackedForOwner.delete(trackedId);
+    }
+    if (heldIt) {
+      const ownerChat = normalizeSessionKey(resolveRootSessionKey(ownerKey) ?? ownerKey);
+      if (ownerChat !== normalizeSessionKey(claimingChat) && !losingChats.includes(ownerChat)) {
+        losingChats.push(ownerChat);
+      }
     }
     if (trackedForOwner.size === 0) {
       trackedTabsBySession.delete(ownerKey);
     }
   }
+  const previousOwner = losingChats[0];
 
   trackSessionBrowserTab({
     sessionKey,

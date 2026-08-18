@@ -1,4 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../sessions/root-session-key.js", () => ({
+  resolveRootSessionKey: (sessionKey?: string | null) => {
+    const raw = sessionKey?.trim();
+    if (!raw) {
+      return undefined;
+    }
+    return raw.includes(":subagent:") ? raw.split(":subagent:")[0] : raw;
+  },
+}));
 import {
   __countTrackedSessionBrowserTabsForTests,
   __resetTrackedSessionBrowserTabsForTests,
@@ -188,5 +198,52 @@ describe("session tab registry", () => {
       expect(previousOwner).toBeUndefined();
       expect(__countTrackedSessionBrowserTabsForTests("agent:main:chat-a")).toBe(1);
     });
+  });
+
+  it("names the chat that lost the tab, not one of its sub-agents", async () => {
+    // The chat opened the page and its helper worked in it, so both hold entries.
+    trackSessionBrowserTab({
+      sessionKey: "agent:main:chat-a",
+      targetId: "tab-1",
+      profile: "openclaw",
+      origin: "opened",
+    });
+    trackSessionBrowserTab({
+      sessionKey: "agent:main:chat-a:subagent:99999999-9999-9999-9999-999999999999",
+      targetId: "tab-1",
+      profile: "openclaw",
+      origin: "adopted",
+    });
+
+    const { previousOwner } = claimTrackedTargetForSession({
+      sessionKey: "agent:main:chat-b",
+      targetId: "tab-1",
+      profile: "openclaw",
+    });
+
+    expect(previousOwner).toBe("agent:main:chat-a");
+    expect(
+      findOtherSessionOwningTarget({
+        targetId: "tab-1",
+        sessionKey: "agent:main:chat-a",
+        profile: "openclaw",
+      }),
+    ).toBe("agent:main:chat-b");
+  });
+
+  it("says nothing was taken when a chat claims a tab its own sub-agent holds", () => {
+    trackSessionBrowserTab({
+      sessionKey: "agent:main:chat-a:subagent:99999999-9999-9999-9999-999999999999",
+      targetId: "tab-1",
+      profile: "openclaw",
+      origin: "opened",
+    });
+
+    const { previousOwner } = claimTrackedTargetForSession({
+      sessionKey: "agent:main:chat-a",
+      targetId: "tab-1",
+      profile: "openclaw",
+    });
+    expect(previousOwner).toBeUndefined();
   });
 });
