@@ -112,8 +112,14 @@ const SPEND_WINDOW_DAYS = 30;
  * a billed call is one that actually reached a model and cost something.
  */
 const REQUESTS_HINT =
-  "Every time this key was accepted, including model listings and calls that failed. " +
-  "Calls that actually cost money are counted under Spend.";
+  "Every time this key was accepted, including model listings, calls that failed, and keys that " +
+  "read history rather than calling models at all. Calls that actually cost money are counted under Spend.";
+
+/** Only a key that can call models can spend anything. */
+const MODEL_SCOPE = "completions";
+
+const NO_MODEL_ACCESS_HINT =
+  "This key cannot call models, so it never costs anything. Its requests are reads of other kinds.";
 
 const API_KEYS_ASSIST_DEF = defineAssist({
   id: "admin-api-keys",
@@ -443,8 +449,16 @@ export default function ApiKeys() {
                               {spend.calls === 1 ? "" : "s"}
                             </div>
                           </>
-                        ) : (
+                        ) : k.scopes.includes(MODEL_SCOPE) ? (
+                          // Could spend, has not yet.
                           <span className="text-muted-foreground">—</span>
+                        ) : (
+                          // Cannot spend at all: a history reader can rack up
+                          // hundreds of thousands of requests and still cost
+                          // nothing, which reads as a bug without this.
+                          <span className="text-[11px] text-muted-foreground" title={NO_MODEL_ACCESS_HINT}>
+                            No model access
+                          </span>
                         )}
                       </td>
                       <td className="px-3 py-2">

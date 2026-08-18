@@ -163,6 +163,30 @@ describe("Admin > API keys spend column", () => {
     expect(within(keyRow()).getByText("ek_abc123…")).toBeTruthy();
   });
 
+  it("separates a key that cannot spend from one that simply has not", async () => {
+    // The live history-reader key has hundreds of thousands of requests and no
+    // model access; a bare dash beside that number reads as a broken figure.
+    state.keys = [
+      key({ id: "ak_reader", name: "History reader", scopes: ["history.read"], useCount: 626_717 }),
+      key({ id: "ak_idle", name: "Idle app", scopes: ["completions"], useCount: 2 }),
+    ];
+    state.usage = { startMs: 0, endMs: 0, keys: [] };
+    render(
+      <MemoryRouter>
+        <ApiKeys />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("History reader")).toBeTruthy();
+
+    const reader = within(screen.getByText("History reader").closest("tr") as HTMLElement);
+    expect(reader.getByText("No model access")).toBeTruthy();
+    expect(reader.queryByText("—")).toBeNull();
+
+    const idle = within(screen.getByText("Idle app").closest("tr") as HTMLElement);
+    expect(idle.getByText("—")).toBeTruthy();
+    expect(idle.queryByText("No model access")).toBeNull();
+  });
+
   it("does not attribute one key's spend to another", async () => {
     state.keys = [key(), key({ id: "ak_2", name: "Other app", useCount: 0 })];
     state.usage = usage({ calls: 3, totalTokens: 2686, costUsd: 0.0349 }, "ak_1");
