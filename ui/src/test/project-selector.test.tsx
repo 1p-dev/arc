@@ -217,18 +217,18 @@ describe("ProjectSelector", () => {
     const trigger = getAllProjectsTrigger();
     expect(trigger).toHaveTextContent("All projects");
     expect(trigger).toHaveClass(
-      "bg-red-600",
+      "bg-red-700",
       "text-white",
-      "hover:bg-red-700",
+      "hover:bg-red-800",
       "hover:opacity-100",
       "focus-visible:ring-ring",
     );
     expect(trigger).not.toHaveClass("bg-[hsl(var(--brand-950)/0.9)]");
     const dashboardButton = getDashboardButton("All projects");
     expect(dashboardButton).toHaveClass(
-      "bg-red-600",
+      "bg-red-700",
       "text-white",
-      "hover:bg-red-700",
+      "hover:bg-red-800",
       "hover:opacity-100",
       "focus-visible:ring-ring",
     );

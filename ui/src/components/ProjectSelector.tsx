@@ -44,7 +44,7 @@ const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
 const PROJECT_HEADER_DARK_CLASS =
   "bg-[hsl(var(--brand-950)/0.9)] text-[hsl(var(--base-white))] shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
 const ALL_PROJECTS_HEADER_CLASS =
-  "bg-red-600 text-white shadow-sm ring-1 ring-destructive/30 hover:bg-red-700 hover:opacity-100";
+  "bg-red-700 text-white shadow-sm ring-1 ring-destructive/30 hover:bg-red-800 hover:opacity-100";
 
 interface ProjectSelectorProps {
   showDashboardButton?: boolean;
