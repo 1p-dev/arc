@@ -48,6 +48,7 @@ import {
 import {
   listUsageEvents,
   listUsageRollups,
+  usageDay,
   USAGE_LOG_MAX_LIMIT,
   type UsageRollupRow,
 } from "../usage-db/store.js";
@@ -457,6 +458,103 @@ function summariseApiKeyUsage(range: DateRange) {
   return { startMs: range.startMs, endMs: range.endMs, updatedAt: Date.now(), keys };
 }
 
+/**
+ * The Usage page's figures, served from the rollups.
+ *
+ * This replaces a read that stream-parsed every session transcript in range on
+ * every request behind a 30-second cache. A rollup read is a handful of indexed
+ * rows, so no cache is needed and none is kept -- the page is simply fast.
+ *
+ * Shape matches what the page already consumed, so the surface is unchanged:
+ * daily buckets for the chart, totals for the tiles, and breakdowns by model
+ * and by agent. Only agent work is summed here; spend through the raw LLM
+ * endpoints creates no session and stays in its own section, as it always has.
+ */
+function summariseUsage(range: DateRange) {
+  const rows = listUsageRollups({ ...range, source: "session-turn" });
+
+  const emptyTotals = () => ({
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    totalCost: 0,
+    inputCost: 0,
+    outputCost: 0,
+    cacheReadCost: 0,
+    cacheWriteCost: 0,
+    missingCostEntries: 0,
+  });
+  type Totals = ReturnType<typeof emptyTotals>;
+
+  const add = (totals: Totals, row: UsageRollupRow): void => {
+    totals.input += row.inputTokens;
+    totals.output += row.outputTokens;
+    totals.cacheRead += row.cacheReadTokens;
+    totals.cacheWrite += row.cacheWriteTokens;
+    totals.totalTokens +=
+      row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens;
+    totals.totalCost += row.costUsd;
+  };
+
+  const totals = emptyTotals();
+  const byDay = new Map<string, { tokens: number; cost: number; messages: number; toolCalls: number }>();
+  const byModel = new Map<string, { count: number; totals: Totals }>();
+  const byAgent = new Map<string, Totals>();
+  let messages = 0;
+  let toolCalls = 0;
+
+  for (const row of rows) {
+    add(totals, row);
+    messages += row.calls;
+    toolCalls += row.toolCalls;
+
+    let day = byDay.get(row.day);
+    if (!day) {
+      day = { tokens: 0, cost: 0, messages: 0, toolCalls: 0 };
+      byDay.set(row.day, day);
+    }
+    day.tokens += row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens;
+    day.cost += row.costUsd;
+    day.messages += row.calls;
+    day.toolCalls += row.toolCalls;
+
+    let model = byModel.get(row.model);
+    if (!model) {
+      model = { count: 0, totals: emptyTotals() };
+      byModel.set(row.model, model);
+    }
+    model.count += row.calls;
+    add(model.totals, row);
+
+    let agent = byAgent.get(row.subjectId);
+    if (!agent) {
+      agent = emptyTotals();
+      byAgent.set(row.subjectId, agent);
+    }
+    add(agent, row);
+  }
+
+  return {
+    startDate: usageDay(range.startMs),
+    endDate: usageDay(range.endMs),
+    totals,
+    // Ascending, so the chart reads left to right without sorting client-side.
+    daily: [...byDay.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, bucket]) => ({ date, ...bucket })),
+    byModel: [...byModel.entries()]
+      .map(([model, entry]) => ({ model, count: entry.count, totals: entry.totals }))
+      .sort((a, b) => b.totals.totalTokens - a.totals.totalTokens),
+    byAgent: [...byAgent.entries()]
+      .map(([agentId, agentTotals]) => ({ agentId, totals: agentTotals }))
+      .sort((a, b) => b.totals.totalTokens - a.totals.totalTokens),
+    messages: { total: messages, user: 0, assistant: messages, toolCalls, errors: 0 },
+    updatedAt: Date.now(),
+  };
+}
+
 export const usageHandlers: GatewayRequestHandlers = {
   "usage.status": async ({ respond, params, context }) => {
     // [G1 patch] Skip on first boot. loadProviderUsageSummary() triggers
@@ -502,6 +600,18 @@ export const usageHandlers: GatewayRequestHandlers = {
       utcOffset: params?.utcOffset,
     });
     respond(true, summariseApiKeyUsage({ startMs, endMs }), undefined);
+  },
+  "usage.summary": async ({ respond, params }) => {
+    // What the Usage page reads. Indexed rollup rows, no transcript scan and no
+    // cache in front of it.
+    const { startMs, endMs } = parseDateRange({
+      startDate: params?.startDate,
+      endDate: params?.endDate,
+      days: params?.days,
+      mode: params?.mode,
+      utcOffset: params?.utcOffset,
+    });
+    respond(true, summariseUsage({ startMs, endMs }), undefined);
   },
   "usage.log": async ({ respond, params }) => {
     // One page of individual calls behind the spend figures (#430). The ledger

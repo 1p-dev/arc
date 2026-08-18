@@ -64,6 +64,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "usage.cost",
     "usage.apiKeys",
     "usage.log",
+    "usage.summary",
     "tts.status",
     "tts.providers",
     "ui.prefs.get",

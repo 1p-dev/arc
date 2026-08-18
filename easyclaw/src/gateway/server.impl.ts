@@ -214,6 +214,7 @@ import { createReadinessChecker } from "./server/readiness.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
+import { recordSessionTurn } from "./usage-db/session-turns.js";
 import {
   startSessionLocatorRuntime,
   stopSessionLocatorRuntime,
@@ -1313,6 +1314,7 @@ async function startOwnedGatewayServer(
   let routingMaintenance: ReturnType<typeof setInterval> | null = null;
   let tempCleanup: ReturnType<typeof setInterval> | null = null;
   let usageRetention: ReturnType<typeof setInterval> | null = null;
+  let usageBackfillKickoff: ReturnType<typeof setTimeout> | null = null;
   if (!minimalTestGateway) {
     ({
       tickInterval,
@@ -1322,6 +1324,7 @@ async function startOwnedGatewayServer(
       routingMaintenance,
       tempCleanup,
       usageRetention,
+      usageBackfillKickoff,
     } = startGatewayMaintenanceTimers({
       broadcast,
       nodeSendToAllSubscribed,
@@ -1412,6 +1415,26 @@ async function startOwnedGatewayServer(
   }
 
   const liveSessionUsage = new LiveSessionUsageTracker();
+  // Accounting subscribes separately from the UI broadcast below, because that
+  // one returns early when nobody is watching the session. Spend must be
+  // recorded whether or not a browser happens to be open.
+  const usageTurnsUnsub = minimalTestGateway
+    ? null
+    : onSessionTranscriptUpdate((update) => {
+        const messageId = typeof update.messageId === "string" ? update.messageId.trim() : "";
+        const sessionKey =
+          update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile);
+        if (!sessionKey || !messageId || update.message === undefined) {
+          return;
+        }
+        try {
+          recordSessionTurn({ sessionKey, messageId, message: update.message });
+        } catch (err) {
+          // Metering degrades the numbers, never the turn that produced them.
+          log.warn(`usage turn accounting failed for ${sessionKey}: ${String(err)}`);
+        }
+      });
+
   const transcriptUnsub = minimalTestGateway
     ? null
     : onSessionTranscriptUpdate((update) => {
@@ -2188,6 +2211,7 @@ async function startOwnedGatewayServer(
     routingMaintenance,
     tempCleanup,
     usageRetention,
+    usageBackfillKickoff,
     agentUnsub,
     heartbeatUnsub,
     resourcePressureUnsub,
@@ -2195,6 +2219,7 @@ async function startOwnedGatewayServer(
     governorNoticesUnsub,
     governorPostureUnsub,
     transcriptUnsub,
+    usageTurnsUnsub,
     lifecycleUnsub,
     chatRunState,
     clients,

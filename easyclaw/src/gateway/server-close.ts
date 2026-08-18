@@ -42,6 +42,7 @@ export function createGatewayCloseHandler(params: {
   routingMaintenance?: ReturnType<typeof setInterval> | null;
   tempCleanup?: ReturnType<typeof setInterval> | null;
   usageRetention?: ReturnType<typeof setInterval> | null;
+  usageBackfillKickoff?: ReturnType<typeof setTimeout> | null;
   agentUnsub: (() => void) | null;
   heartbeatUnsub: (() => void) | null;
   resourcePressureUnsub: (() => void) | null;
@@ -49,6 +50,7 @@ export function createGatewayCloseHandler(params: {
   governorNoticesUnsub: (() => void) | null;
   governorPostureUnsub: (() => void) | null;
   transcriptUnsub: (() => void) | null;
+  usageTurnsUnsub?: (() => void) | null;
   lifecycleUnsub: (() => void) | null;
   chatRunState: { clear: () => void };
   clients: Set<{ socket: { close: (code: number, reason: string) => void } }>;
@@ -197,6 +199,9 @@ export function createGatewayCloseHandler(params: {
       if (params.usageRetention) {
         clearInterval(params.usageRetention);
       }
+      if (params.usageBackfillKickoff) {
+        clearTimeout(params.usageBackfillKickoff);
+      }
       if (params.agentUnsub) {
         try {
           params.agentUnsub();
@@ -242,6 +247,13 @@ export function createGatewayCloseHandler(params: {
       if (params.transcriptUnsub) {
         try {
           params.transcriptUnsub();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (params.usageTurnsUnsub) {
+        try {
+          params.usageTurnsUnsub();
         } catch {
           /* ignore */
         }

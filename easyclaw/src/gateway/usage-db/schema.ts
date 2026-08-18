@@ -17,6 +17,36 @@ export const USAGE_EVENT_RETENTION_DAYS = 30;
 /** Backstop when a single hot key outruns the window. Oldest rows go first. */
 export const USAGE_EVENT_ROW_CEILING = 1_000_000;
 
+function columnNames(db: DatabaseSync, table: string): Set<string> {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return new Set(rows.map((row) => row.name));
+}
+
+/**
+ * Additive columns for session turns (#430 layer 2).
+ *
+ * `tool_calls` keeps the Usage page's tool figure answerable from rollups
+ * instead of a transcript scan. `event_key` is an idempotency handle: a turn is
+ * keyed by its transcript message, so replaying a transcript update or re-running
+ * the backfill cannot double-count it. Proxy calls leave it null.
+ */
+function ensureTurnColumns(db: DatabaseSync): void {
+  const events = columnNames(db, "usage_events");
+  if (!events.has("tool_calls")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN tool_calls INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!events.has("event_key")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN event_key TEXT");
+  }
+  db.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_usage_events_key
+       ON usage_events(event_key) WHERE event_key IS NOT NULL`,
+  );
+  if (!columnNames(db, "usage_rollups").has("tool_calls")) {
+    db.exec("ALTER TABLE usage_rollups ADD COLUMN tool_calls INTEGER NOT NULL DEFAULT 0");
+  }
+}
+
 function tableExists(db: DatabaseSync, name: string): boolean {
   const row = db
     .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`)
@@ -162,5 +192,6 @@ export function migrateUsageDb(db: DatabaseSync): void {
       ON usage_rollups(subject_id, day);
   `);
 
+  ensureTurnColumns(db);
   importLegacyApiKeyUsage(db);
 }

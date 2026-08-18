@@ -2270,7 +2270,7 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Usage data (sessions.usage + usage.cost gateway APIs)
+// Usage data (usage.summary -- indexed rollups, no transcript scan)
 // ---------------------------------------------------------------------------
 
 export type UsageTotals = {
@@ -2371,49 +2371,24 @@ export function useUsageData(
     setLoading(true);
     setError(null);
 
+    // usage.summary reads indexed daily rollups; the transcript-scanning
+    // sessions.usage read this replaced took seconds on a large tenant.
     const params: Record<string, unknown> = {
-      limit: 1000,
       mode: "specific",
       utcOffset: formatUtcOffset(),
     };
     if (startDate) params.startDate = startDate;
     if (endDate) params.endDate = endDate;
 
-    gw.request("sessions.usage", params).then(
+    gw.request("usage.summary", params).then(
       (res) => {
         if (id !== fetchRef.current) return;
         if (!res.ok || !res.payload) {
-          // Older gateways may not support mode/utcOffset -- retry without them
-          const errMsg = res.error?.message ?? "";
-          const isLegacy = /unexpected property.*mode|unexpected property.*utcoffset|invalid sessions\.usage/i.test(errMsg);
-          if (isLegacy) {
-            const legacyParams: Record<string, unknown> = { limit: 1000 };
-            if (startDate) legacyParams.startDate = startDate;
-            if (endDate) legacyParams.endDate = endDate;
-            gw.request("sessions.usage", legacyParams).then(
-              (res2) => {
-                if (id !== fetchRef.current) return;
-                if (!res2.ok || !res2.payload) {
-                  setError(res2.error?.message ?? "sessions.usage failed");
-                  setLoading(false);
-                  return;
-                }
-                setData(mapPayload(res2.payload));
-                setLoading(false);
-              },
-              (err) => {
-                if (id !== fetchRef.current) return;
-                setError(err instanceof Error ? err.message : String(err));
-                setLoading(false);
-              },
-            );
-            return;
-          }
-          setError(errMsg || "sessions.usage failed");
+          setError(res.error?.message ?? "usage.summary failed");
           setLoading(false);
           return;
         }
-        setData(mapPayload(res.payload));
+        setData(mapSummaryPayload(res.payload));
         setLoading(false);
       },
       (err) => {
@@ -2941,42 +2916,22 @@ export function useProviderAccounts(): {
   return { data, loading, refetch: () => doFetch(true) };
 }
 
-type UsageDailyRaw = {
-  date: string;
-  tokens?: number;
-  cost?: number;
-  messages?: number;
-  toolCalls?: number;
-};
-
-type UsagePayload = {
-  startDate?: string;
-  endDate?: string;
-  totals?: UsageTotals;
-  aggregates?: {
-    daily?: UsageDailyRaw[];
-    byModel?: UsageModelRow[];
-    byAgent?: UsageAgentRow[];
-    messages?: UsageData["messages"];
-  };
-};
-
-function mapPayload(payload: unknown): UsageData {
-  const p = payload as UsagePayload;
+function mapSummaryPayload(payload: unknown): UsageData {
+  const p = (payload ?? {}) as Partial<UsageData> & { startDate?: string; endDate?: string };
   return {
     startDate: p.startDate ?? "",
     endDate: p.endDate ?? "",
     totals: p.totals ?? zeroCostTotals(),
-    daily: (p.aggregates?.daily ?? []).map((d) => ({
+    daily: (p.daily ?? []).map((d) => ({
       date: d.date,
       tokens: d.tokens ?? 0,
       cost: d.cost ?? 0,
       messages: d.messages ?? 0,
       toolCalls: d.toolCalls ?? 0,
     })),
-    byModel: p.aggregates?.byModel ?? [],
-    byAgent: p.aggregates?.byAgent ?? [],
-    messages: p.aggregates?.messages ?? { total: 0, user: 0, assistant: 0, toolCalls: 0, errors: 0 },
+    byModel: p.byModel ?? [],
+    byAgent: p.byAgent ?? [],
+    messages: p.messages ?? { total: 0, user: 0, assistant: 0, toolCalls: 0, errors: 0 },
   };
 }
 

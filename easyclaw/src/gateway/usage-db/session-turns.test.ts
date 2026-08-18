@@ -1,0 +1,166 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeUsageDb, setUsageDbPathForTests } from "./database.js";
+import { recordSessionTurn } from "./session-turns.js";
+import { listUsageEvents, listUsageRollups } from "./store.js";
+
+// Layer 2 of #430: agent turns land in the same store as proxy calls. The rules
+// under test are the ones that keep the numbers honest -- only billable
+// assistant turns count, spend attributes to the agent, and a turn counts once
+// no matter how many paths deliver it.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+let directory = "";
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "usage-turns-"));
+  setUsageDbPathForTests(join(directory, "usage.db"));
+});
+
+afterEach(() => {
+  closeUsageDb();
+  setUsageDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function assistantMessage(overrides: Record<string, unknown> = {}) {
+  return {
+    role: "assistant",
+    model: "anthropic/claude-opus-5",
+    usage: {
+      input: 100,
+      output: 40,
+      cacheRead: 10,
+      cacheWrite: 5,
+      cost: { total: 0.02 },
+    },
+    content: [
+      { type: "text", text: "done" },
+      { type: "toolCall", id: "t1", name: "read", arguments: {} },
+      { type: "toolCall", id: "t2", name: "edit", arguments: {} },
+    ],
+    timestamp: Date.now(),
+    ...overrides,
+  };
+}
+
+function turnRollups() {
+  return listUsageRollups({
+    startMs: Date.now() - 90 * DAY_MS,
+    endMs: Date.now() + DAY_MS,
+    source: "session-turn",
+  });
+}
+
+describe("recordSessionTurn", () => {
+  it("records a billable assistant turn against its agent", () => {
+    const recorded = recordSessionTurn({
+      sessionKey: "agent:main:main",
+      messageId: "msg-1",
+      message: assistantMessage(),
+    });
+
+    expect(recorded).toBe(true);
+    expect(listUsageEvents({ source: "session-turn" }).events).toMatchObject([
+      {
+        subjectId: "main",
+        sessionKey: "agent:main:main",
+        model: "anthropic/claude-opus-5",
+        inputTokens: 100,
+        outputTokens: 40,
+        cacheReadTokens: 10,
+        cacheWriteTokens: 5,
+        costUsd: 0.02,
+        toolCalls: 2,
+        outcome: "ok",
+        // No prompt fields: the prompt already lives in the transcript.
+        preview: null,
+        promptSha: null,
+      },
+    ]);
+    expect(turnRollups()).toMatchObject([
+      { subjectId: "main", calls: 1, inputTokens: 100, costUsd: 0.02, toolCalls: 2 },
+    ]);
+  });
+
+  it("counts the same turn once, however many paths deliver it", () => {
+    const message = assistantMessage();
+    // The live path spells the session as its store key; the backfill respells
+    // it from the file. The message id is the identity, so both are one turn.
+    recordSessionTurn({ sessionKey: "agent:main:main", messageId: "msg-1", message });
+    recordSessionTurn({
+      sessionKey: "agent:main:0d5f7a2e-archive",
+      messageId: "msg-1",
+      message,
+    });
+    recordSessionTurn({ sessionKey: "agent:main:main", messageId: "msg-1", message });
+
+    expect(listUsageEvents({ source: "session-turn" }).total).toBe(1);
+    expect(turnRollups()).toMatchObject([{ calls: 1, inputTokens: 100 }]);
+  });
+
+  it("ignores everything that is not a billable assistant turn", () => {
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:main:main",
+        messageId: "u1",
+        message: { role: "user", content: "hello" },
+      }),
+    ).toBe(false);
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:main:main",
+        messageId: "t1",
+        message: { role: "toolResult", content: [] },
+      }),
+    ).toBe(false);
+    // An assistant row the provider reported nothing for is not spend.
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:main:main",
+        messageId: "a1",
+        message: assistantMessage({
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
+        }),
+      }),
+    ).toBe(false);
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:main:main",
+        messageId: "a2",
+        message: assistantMessage({ model: "" }),
+      }),
+    ).toBe(false);
+    expect(
+      recordSessionTurn({ sessionKey: "agent:main:main", messageId: "x", message: "not-an-object" }),
+    ).toBe(false);
+
+    expect(listUsageEvents().total).toBe(0);
+    expect(turnRollups()).toEqual([]);
+  });
+
+  it("keeps a turn from a key without an agent segment rather than dropping it", () => {
+    recordSessionTurn({
+      sessionKey: "legacy-session",
+      messageId: "msg-legacy",
+      message: assistantMessage(),
+    });
+
+    expect(listUsageEvents().events[0]?.subjectId).toBe("legacy-session");
+  });
+
+  it("dates a turn by its message timestamp, so backfilled history lands on its own day", () => {
+    const lastWeek = Date.now() - 6 * DAY_MS;
+    recordSessionTurn({
+      sessionKey: "agent:main:main",
+      messageId: "msg-old",
+      message: assistantMessage({ timestamp: new Date(lastWeek).toISOString() }),
+    });
+
+    const [event] = listUsageEvents().events;
+    expect(Math.abs((event?.ts ?? 0) - lastWeek)).toBeLessThan(1000);
+  });
+});

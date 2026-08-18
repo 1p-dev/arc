@@ -225,6 +225,26 @@ describe("pruneUsageEvents", () => {
   });
 });
 
+describe("event keys", () => {
+  it("drops a second write with the same key, event and rollup together", () => {
+    record({ eventKey: "turn:abc", toolCalls: 3 });
+    record({ eventKey: "turn:abc", toolCalls: 3 });
+
+    expect(listUsageEvents().total).toBe(1);
+    // The rollup must not have been incremented by the ignored write: the two
+    // halves move together or the log and the totals tell different stories.
+    expect(rollups()).toMatchObject([{ calls: 1, inputTokens: 10, toolCalls: 3 }]);
+  });
+
+  it("treats keyless writes as always distinct", () => {
+    record();
+    record();
+
+    expect(listUsageEvents().total).toBe(2);
+    expect(rollups()).toMatchObject([{ calls: 2 }]);
+  });
+});
+
 describe("prepared-statement cache", () => {
   it("does not hand out a statement bound to a closed database", () => {
     record();

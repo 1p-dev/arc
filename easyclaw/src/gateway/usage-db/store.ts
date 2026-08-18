@@ -38,6 +38,13 @@ export type UsageEventInput = {
   sessionKey?: string;
   channel?: string;
   prompt?: PromptSummary;
+  toolCalls?: number;
+  /**
+   * Idempotency handle. When set, a second write with the same key is dropped
+   * whole -- event and rollup alike -- so a replayed transcript update or a
+   * re-run backfill cannot double-count a turn.
+   */
+  eventKey?: string;
   now?: number;
 };
 
@@ -58,6 +65,7 @@ export type UsageEventRow = {
   durationMs: number | null;
   outcome: string;
   streaming: boolean;
+  toolCalls: number;
   promptChars: number | null;
   promptMsgs: number | null;
   promptSha: string | null;
@@ -75,6 +83,7 @@ export type UsageRollupRow = {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costUsd: number;
+  toolCalls: number;
 };
 
 /** UTC day bucket. Days are stored as text so a range read is a string compare. */
@@ -101,12 +110,15 @@ function nullableText(value: string | undefined | null): string | null {
  *
  * Recording is best-effort by contract. Callers wrap it so a metering fault can
  * never fail the request it is metering.
+ *
+ * Returns whether a row was actually written: false when the input was
+ * unusable, and false when the event key says this call is already recorded.
  */
-export function recordUsageEvent(input: UsageEventInput): void {
+export function recordUsageEvent(input: UsageEventInput): boolean {
   const subjectId = input.subjectId.trim();
   const model = input.model.trim();
   if (!subjectId || !model) {
-    return;
+    return false;
   }
   const ts = input.now ?? Date.now();
   const outcome: UsageOutcome = input.outcome ?? "ok";
@@ -122,13 +134,15 @@ export function recordUsageEvent(input: UsageEventInput): void {
   const db = getUsageDb();
   db.exec("BEGIN IMMEDIATE");
   try {
-    usageStatement(
-      `INSERT INTO usage_events
+    // OR IGNORE rather than a prior SELECT: the unique index on event_key is the
+    // one arbiter, so two concurrent writers cannot both decide they are first.
+    const inserted = usageStatement(
+      `INSERT OR IGNORE INTO usage_events
          (ts, source, subject_id, session_key, model, channel,
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
-          cost_usd, duration_ms, outcome, streaming,
-          prompt_chars, prompt_msgs, prompt_sha, preview)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          cost_usd, duration_ms, outcome, streaming, tool_calls,
+          prompt_chars, prompt_msgs, prompt_sha, preview, event_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       ts,
       input.source,
@@ -146,25 +160,35 @@ export function recordUsageEvent(input: UsageEventInput): void {
         : null,
       outcome,
       input.streaming ? 1 : 0,
+      nonNegative(input.toolCalls),
       input.prompt ? input.prompt.chars : null,
       input.prompt ? input.prompt.messages : null,
       input.prompt?.sha ?? null,
       input.prompt?.preview ?? null,
+      nullableText(input.eventKey),
     );
+
+    if (Number(inserted.changes ?? 0) === 0) {
+      // Already recorded under this key. Committing an empty transaction keeps
+      // the caller's contract simple: recording twice is a no-op, not an error.
+      db.exec("COMMIT");
+      return false;
+    }
 
     if (billed) {
       usageStatement(
         `INSERT INTO usage_rollups
            (day, source, subject_id, model, calls, input_tokens, output_tokens,
-            cache_read_tokens, cache_write_tokens, cost_usd)
-         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+            cache_read_tokens, cache_write_tokens, cost_usd, tool_calls)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(day, source, subject_id, model) DO UPDATE SET
            calls              = calls + 1,
            input_tokens       = input_tokens + excluded.input_tokens,
            output_tokens      = output_tokens + excluded.output_tokens,
            cache_read_tokens  = cache_read_tokens + excluded.cache_read_tokens,
            cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens,
-           cost_usd           = cost_usd + excluded.cost_usd`,
+           cost_usd           = cost_usd + excluded.cost_usd,
+           tool_calls         = tool_calls + excluded.tool_calls`,
       ).run(
         usageDay(ts),
         input.source,
@@ -175,9 +199,11 @@ export function recordUsageEvent(input: UsageEventInput): void {
         tokens.cacheRead,
         tokens.cacheWrite,
         tokens.costUsd,
+        nonNegative(input.toolCalls),
       );
     }
     db.exec("COMMIT");
+    return true;
   } catch (error) {
     try {
       db.exec("ROLLBACK");
@@ -204,6 +230,7 @@ type EventDbRow = {
   duration_ms: number | null;
   outcome: string;
   streaming: number;
+  tool_calls: number;
   prompt_chars: number | null;
   prompt_msgs: number | null;
   prompt_sha: string | null;
@@ -232,6 +259,7 @@ function toEventRow(row: EventDbRow): UsageEventRow {
     durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
     outcome: row.outcome,
     streaming: Number(row.streaming) === 1,
+    toolCalls: Number(row.tool_calls ?? 0),
     promptChars: row.prompt_chars === null ? null : Number(row.prompt_chars),
     promptMsgs: row.prompt_msgs === null ? null : Number(row.prompt_msgs),
     promptSha: row.prompt_sha,
@@ -312,7 +340,7 @@ export function listUsageEvents(query: UsageLogQuery = {}): UsageLogPage {
   const rows = usageStatement(
     `SELECT id, ts, source, subject_id, session_key, model, channel,
               input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
-              cost_usd, duration_ms, outcome, streaming,
+              cost_usd, duration_ms, outcome, streaming, tool_calls,
               prompt_chars, prompt_msgs, prompt_sha, preview
          FROM usage_events
          ${where}
@@ -333,6 +361,7 @@ type RollupDbRow = {
   cache_read_tokens: number;
   cache_write_tokens: number;
   cost_usd: number;
+  tool_calls: number;
 };
 
 /** Rollup rows whose UTC day falls in the inclusive range covering both timestamps. */
@@ -351,7 +380,7 @@ export function listUsageRollups(params: {
   }
   const rows = usageStatement(
     `SELECT day, source, subject_id, model, calls, input_tokens, output_tokens,
-              cache_read_tokens, cache_write_tokens, cost_usd
+              cache_read_tokens, cache_write_tokens, cost_usd, tool_calls
          FROM usage_rollups
         WHERE day >= ? AND day <= ?${sourceClause}
         ORDER BY day DESC, subject_id ASC, model ASC`,
@@ -367,6 +396,7 @@ export function listUsageRollups(params: {
     cacheReadTokens: Number(row.cache_read_tokens),
     cacheWriteTokens: Number(row.cache_write_tokens),
     costUsd: Number(row.cost_usd),
+    toolCalls: Number(row.tool_calls ?? 0),
   }));
 }
 
