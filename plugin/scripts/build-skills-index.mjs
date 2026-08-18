@@ -49,6 +49,11 @@ const RETIRED_UNIVERSAL = [
   "sandboxed-agent",          // -> agent-sandboxed, moved universal -> main role (2026-08-18)
   "sandbox-tune",             // -> agent-tune-sandboxed, moved universal -> main role (2026-08-18)
   "sandboxed-agent-explain",  // -> agent-sandboxed-explain, moved child -> universal (2026-08-18)
+  // A pre-role-split UNIVERSAL copy of create-agent (April) survived on
+  // instances: RETIRED_ROLE only prunes the role dir, so the shadow in
+  // ~/.openclaw/skills stayed loadable and agents could read a months-stale
+  // router instead of agent-router. Retired on both lists.
+  "create-agent",             // -> agent-router (2026-08-18)
   "fold-search",              // -> fold-api router + fold-api-* / fold-tools children
   "fold-manage",              // -> fold-api router + fold-tools child
   "nano-handoff",             // -> nano-delegate (handoff removal, 2026-06-29)
