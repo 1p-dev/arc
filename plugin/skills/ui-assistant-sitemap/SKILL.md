@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Site-assist sitemap
 
-The web UI's main areas, one line each, with their assist coverage. This is the coverage index, not the route map -- for linking the operator to any page, load `web-ui-pages`. An area listed without a skill still works through the generic assistant plus your tools.
+The web UI's main areas, one line each, with their assist coverage. This is the coverage index, not the route map -- for linking the operator to any page, load `web-ui-pages`, or `admin-ui-pages` for the complete Admin directory. An area listed without a skill still works through the generic assistant plus your tools.
 
 | Area | What it is | Coverage | Skill |
 |---|---|---|---|

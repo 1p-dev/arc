@@ -1,6 +1,6 @@
 ---
 name: web-ui-pages
-description: Hardcoded directory of every page in the Easy web UI with its relative route, what the user does there, and the deep-link patterns (job IDs, workspace IDs, settings tabs, search scopes, etc.). Load this when the webchat agent wants to send the user to a specific page — e.g. "open the Memories page", "see this job", "jump to provider settings".
+description: Hardcoded directory of the Easy web UI with each page's relative route, what the user does there, and the deep-link patterns (job IDs, workspace IDs, search scopes, etc.). Covers the whole UI plus the Admin pages agents link to most; the admin-ui-pages skill is the complete Admin directory. Load this when the webchat agent wants to send the user to a specific page — e.g. "open the Memories page", "see this job", "jump to provider settings".
 metadata:
   openclaw:
     emoji: "\U0001F9ED"
@@ -128,39 +128,24 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 ## Admin
 
+Everything the operator configures or supervises about their instance lives under `/admin`. The pages below are the ones agents send people to most often, kept here so the common case needs one skill.
+
+**The complete Admin directory is the `admin-ui-pages` skill** -- every page, every sub-tab route, and the developer-only surfaces. Load it when the page you want is not in this table, or when you need an exact sub-tab route: Admin sub-tabs are their own routes and are not guessable from the page name.
+
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/admin/devices` | Devices | Paired devices — pair a new one or revoke access. |
-| `/admin/backups` | Backups | Project-aware export/import workbench for project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log. |
-| `/admin/backups/<tab>` | Backups tab | Each tab is a route: `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `imports`, `audit` (`/admin/backups` is Project Bundle). |
-| `/admin/fold` | Fold | Global overview of all accessible Fold items: health, indexed contents, memory counts, skipped-file counts, token usage, search, pause or resume, and indexing controls. |
-| `/admin/fold?project=<canonical-id>` | Fold: one item | Opens the same global page focused on the item with this canonical Fold project ID. Use a real ID returned by the `fold_status` tool. |
-| `/admin/observe` | Observe | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts (development-mode). |
-| `/admin/observe/conversations` | Observe: Conversations | Conversation-level diagnostics view inside Observe (development-mode). |
-| `/debug/sessions` | Sessions | Raw session browser — transcripts, metadata, token counts (dev-mode). |
-| `/admin/logs` | System Logs | Live-tailing log viewer (dev-mode). |
-| `/test-voice` | Test Voice | Voice diagnostics. |
-
-## Admin pages
-
-`/admin` is the Admin landing page. Every page below is its own route, and the Agent Models sub-tabs are routes too, so a link opens exactly the view you meant.
-
-The old `/settings/*`, `/manage/*` and bare `/skills`, `/usage`, `/devices`, `/backups`, `/debug/logs` paths all redirect permanently into these, keeping their sub-path. Link the `/admin/*` form.
-
-| Route | Page |
-|-------|-----|
-| `/admin/branding` | Branding — the instance name, display logo, app icon and colours: what everyone sees. |
-| `/admin/user` | User — the operator's own name, role and picture, plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
-| `/admin/providers` | Providers — connect LLM providers (OAuth / API keys); drag cards to set the provider ORDER (drives the implicit default); each card shows its default model + masked account. |
-| `/admin/models` | Agent Models → Default — the catch-all model chain (primary + fallbacks) agents run on. Tab is labelled **Agent Models**. Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
-| `/admin/models/effort` | Agent Models → Effort — instance-wide global and per-model thinking defaults. Changes apply immediately; an explicit chat effort setting still wins. |
-| `/admin/models/routing` | Agent Models → Advanced Routing — first-match rules picked from human scenarios (Coordinator, Job workers, Voice calls, Telegram, ...) or advanced conditions (agent/surface/task/...); rules auto-save; non-agentic chains get a red warning banner. |
-| `/admin/models/simulate` | Agent Models → Simulate — try a context, see which rule matches and which models run. |
-| `/admin/images` | Image Models — the model used for image generation (the `image_generate` tool). Separate from the Agent Models chain. |
-| `/admin/voice` | Voice — ElevenLabs health, per-agent voice config. |
-| `/admin/development-testing` | Development Testing — disk-health simulation for exercising the low-disk safeguard (development builds only). |
-| `/admin/search` | Search — Session Index config, reindex. |
-| `/admin/gateway` | Gateway — connection details, session key, language, live status, the Advanced/Development toggles, Flush Caches, Restart Gateway, and component versions. |
+| `/admin` | Admin | The Admin landing page, and a directory of every page under it. |
+| `/admin/providers` | Providers | Connect AI providers (OAuth or API key) and manage their accounts. Drag to set the order, which decides which is tried first. |
+| `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing` and `simulate` are their own routes. |
+| `/admin/gateway` | Gateway | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Gateway, and component versions. |
+| `/admin/resources` | Resources | Live machine health: memory, CPU, storage, pressure, browser and top processes. Where to look when something feels slow or full. |
+| `/admin/usage` | Usage | Token and cost usage across providers, agents and sessions: where the spend is going. |
+| `/admin/branding` | Branding | The instance name, logo, app icon and colours: what everyone sees. |
+| `/admin/user` | User | The operator's own name, role and picture, plus the browser-local theme. |
+| `/admin/vault` | Vault | Encrypted keys, passwords and secure notes. Stored values are never displayed. |
+| `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search, enable, install. |
+| `/admin/fold` | Fold | Search indexing across Fold items: health, contents, usage and controls. `?project=<canonical-id>` focuses one item. |
+| `/admin/backups` | Backups | Export and import projects or selected resources. Each tab is its own route. |
 
 ## Deep-link patterns — quick reference
 
@@ -179,7 +164,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments)
 - **Search scoped** — `/search?scope=sessions&pinned=1`
-- **Admin page** — `/admin/<page>` (see the Admin table above); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`
+- **Admin page** — `/admin/<page>` (see the Admin table above, or the `admin-ui-pages` skill for the complete list); the Agent Models sub-tabs are `/admin/models`, `/admin/models/effort`, `/admin/models/routing`, `/admin/models/simulate`
 
 ## Rules
 
@@ -187,4 +172,4 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Root-relative paths only — always lead with `/`.** No absolute URLs, no host names (webchat) — the UI handles routing. A slash-less path (`agents/x`) resolves against the user's current page, not the root, so on a `/manage/*` page it silently becomes `/manage/agents/x` and breaks.
 - **Use real IDs.** If you don't have the jobId / workspaceId / runId from a tool call, describe the page in words (e.g. "open the Jobs page and pick the one called 'X'") instead of inventing an ID.
 - **Job tabs are path segments, not query params** — `/jobs/<id>/team`, not `/jobs/<id>?tab=team`. Use the lowercase tab values shown in the tables above. (Other query params like `/search?scope=…` are still case-sensitive.)
-- **If a page isn't listed**, it isn't part of the maintained directory. Tell the operator and offer to add it rather than guessing.
+- **If a page isn't listed**, check the `admin-ui-pages` skill when it is an Admin page: only the common ones are here. Otherwise it is not part of the maintained directory, so tell the operator and offer to add it rather than guessing.

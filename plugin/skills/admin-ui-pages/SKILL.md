@@ -1,0 +1,100 @@
+---
+name: admin-ui-pages
+description: Complete directory of every page in the Easy web UI's Admin menu (/admin and its sub-routes) with what the operator does there and every sub-tab route. Load this when sending an operator to an Admin page that web-ui-pages does not list, or when you need a sub-tab route exactly. Triggers: admin page, admin route, where do I change this setting, providers page, vault page, alerts page, backups tab, engram settings, gateway restart, resources page.
+metadata:
+  openclaw:
+    emoji: "\U0001F5C2"
+---
+
+# Admin page directory
+
+Every page under the **Admin** menu, which is where everything the operator configures or supervises about their instance lives. The `web-ui-pages` skill is the directory for the rest of the UI and carries the handful of Admin pages an agent sends people to most often; **this file is the complete one**.
+
+The linking rules are `web-ui-pages`': root-relative routes with a leading `/`, always as real markdown links, and an absolute URL built from the Public UI base URL on channels outside the web UI. Read that skill for the detail rather than restating it here.
+
+> **Some rows here also appear in `web-ui-pages`, deliberately.** The common destinations are duplicated so the frequent case needs one skill rather than two. If the two ever disagree, this file is the one to trust and the one to correct: it is maintained against the router, and it is where a new Admin page gets added.
+
+Every page below is its own route, and so is every sub-tab, so a link opens exactly the view you meant. The old `/settings/*` and `/manage/*` paths, and the bare `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` paths, redirect permanently into these and keep their sub-path. Link the `/admin/*` form.
+
+## Instance
+
+| Route | Page | What the operator does here |
+|-------|------|------------------------------|
+| `/admin` | Overview | The Admin landing page: instance name, gateway state and version, and a directory of every Admin page. |
+| `/admin/resources` | Resources | Live machine health: memory against the limit, CPU, a storage breakdown per disk, pressure state and history, managed browser processes and the heaviest processes. Read-only. |
+| `/admin/resources#memory` | Resources: Memory | The memory reading and its history graph. |
+| `/admin/resources#cpu` | Resources: CPU | CPU use, its core allowance, and throttling history. |
+| `/admin/resources#disk` | Resources: Storage | One bar per disk, split into what is filling it, with a legend and a cleanup offer. |
+| `/admin/resources#browser-processes` | Resources: Browser | Managed Chrome profiles, tabs, agent use and the ownership-proved process footprint. |
+| `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Easy's own runtime split. |
+| `/admin/gateway` | Gateway | Connection details, session key and language, live status, the Advanced and Development toggles, Flush Caches, Restart Gateway, and component versions. |
+| `/admin/branding` | Branding | The instance name and description, display logo, app icon and the three colours: what everyone sees. |
+| `/admin/user` | User | The operator's own name, role and picture, plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
+| `/admin/usage` | Usage | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
+| `/admin/backups` | Backups | Export and import projects or selected resources, with dependency planning, connection mapping, merge-by-default apply and an audit log. `/admin/backups` is the Project Bundle tab. |
+| `/admin/backups/<tab>` | Backups: one tab | `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `imports`, `audit`. |
+
+## Models
+
+| Route | Page | What the operator does here |
+|-------|------|------------------------------|
+| `/admin/providers` | Providers | Connect AI providers (OAuth or API key) and manage their accounts. Drag to set the order, which decides which is tried first. Keys are held in the vault. |
+| `/admin/models` | Agent Models: Default | The models agents use when no rule matches: the first answers, the rest are fallbacks. Edits auto-save. |
+| `/admin/models/effort` | Agent Models: Effort | Instance-wide thinking defaults, global and per-model. An explicit chat setting still wins. |
+| `/admin/models/routing` | Agent Models: Advanced Routing | First-match rules sending particular work to particular models. Rules auto-save; a non-agentic chain gets a warning. |
+| `/admin/models/simulate` | Agent Models: Simulate | Try a request without sending it and see which rule catches it and which model would answer. |
+| `/admin/images` | Image Models | The model used for image generation, separate from the agent chain. |
+| `/admin/voice` | Voice | Voice health and the default voice assignments. A specific agent's voice lives on that agent's page. |
+| `/admin/endpoints` | LLM Endpoints | The OpenAI-compatible endpoint and operator-managed API keys for external apps. |
+
+## Connections
+
+| Route | Page | What the operator does here |
+|-------|------|------------------------------|
+| `/admin/channels` | Communications | Messaging and email connections: connect, disconnect, test and inspect status. |
+| `/admin/webhooks` | Webhooks | Inbound webhook endpoints that trigger flows and agents. |
+| `/admin/alerts` | Alerts | What the platform contacts the operator about, and where it arrives. |
+| `/admin/alerts/<tab>` | Alerts: one tab | `routing` (what to send where), `channels` (where to reach you), `history` (recent messages). |
+
+## Security
+
+| Route | Page | What the operator does here |
+|-------|------|------------------------------|
+| `/admin/vault` | Vault | Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. |
+| `/admin/vault/items` | Vault: Items | The searchable inventory of secure items. |
+| `/admin/vault/requests` | Vault: Requests | Sharing changes waiting for an operator to approve or refuse. |
+| `/admin/vault/activity` | Vault: Activity | Who and what reached into the vault, and when. |
+| `/admin/vault/<itemId>` | Vault: one item | That item's overview; `/requests` and `/activity` under it are scoped to it. |
+| `/admin/devices` | Devices | Paired devices: pair a new one or revoke access. |
+
+## Memory
+
+| Route | Page | What the operator does here |
+|-------|------|------------------------------|
+| `/admin/engram` | Engram: Overview | The memory sleep coordinator: what is queued, what is running, and whether it is healthy. |
+| `/admin/engram/history` | Engram: History | Past sleep runs and how each ended. |
+| `/admin/engram/settings` | Engram: Settings | When sleep runs, its health checks and its recovery behaviour. |
+| `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search, enable, install. |
+| `/admin/fold` | Fold | Search indexing across accessible Fold items: health, indexed contents, memory and skipped-file counts, token usage, and pause, resume or reindex controls. |
+| `/admin/fold?project=<canonical-id>` | Fold: one item | The same page focused on one item. Use an ID returned by the `fold_status` tool. |
+| `/admin/search` | Chat Index: Chats | The cache behind the sidebar's chat list, and the rebuild that refreshes it. Behind the Advanced toggle. |
+| `/admin/search/index` | Chat Index: Search | What agents can search through, and the rebuild for it. |
+| `/admin/search/runs` | Chat Index: Recent runs | The last fifty indexing runs, with outcome, duration and counts. |
+
+## Developer
+
+Hidden unless the operator has turned on Advanced or Development. Do not send an ordinary operator to these unprompted.
+
+| Route | Page | What the operator does here |
+|-------|------|------------------------------|
+| `/admin/logs` | System Logs | Live-tailing platform log viewer with filters and time ranges (Advanced). |
+| `/admin/voice-harness` | Voice Harness | Standalone voice-chat page for voice-only interaction and diagnostics (Advanced). |
+| `/admin/observe` | Observe | Read-only LLM trace viewer: prompts, tools loaded and token counts per turn (Development). |
+| `/admin/observe/conversations` | Observe: Conversations | Conversation-level diagnostics inside Observe (Development). |
+| `/admin/development-testing` | Development Testing | Internal test surfaces, including disk-health simulation for exercising the low-disk safeguard (Development). |
+
+## When a page is not here
+
+Say so in words and ask the operator to update this skill. Do not guess an Admin path: a wrong one 404s in front of them, and the sub-tab routes in particular are not guessable from the page name.
+
+Page-level detail lives in the `ui-*` skills, which the `ui-admin` router dispatches to. This file answers "what is the route"; those answer "how does the page work".
