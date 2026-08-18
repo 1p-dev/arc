@@ -8,6 +8,7 @@ import {
   type SessionIndexRow,
 } from "./sessionIndexReadCache";
 export type { SessionIndexRow } from "./sessionIndexReadCache";
+import { normaliseApiKeyUsage, type ApiKeyUsageResult } from "@/lib/api-key-usage";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
@@ -2412,6 +2413,84 @@ export function useUsageData(startDate?: string, endDate?: string): {
       },
     );
   }, [gw, status, startDate, endDate]);
+
+  useEffect(() => {
+    doFetch();
+  }, [doFetch]);
+
+  return { data, loading, error, refetch: doFetch };
+}
+
+// ---------------------------------------------------------------------------
+// API key usage (usage.apiKeys -- durable per-key spend through the LLM endpoints)
+// ---------------------------------------------------------------------------
+
+/**
+ * Per-key spend through the raw LLM endpoints. Pass a date range, or `days` for
+ * a trailing window. Older gateways have no `usage.apiKeys` method: that
+ * resolves to an empty result rather than an error, so the surfaces that show
+ * this alongside other data degrade to "nothing spent" instead of breaking.
+ */
+export function useApiKeyUsage(params: {
+  startDate?: string;
+  endDate?: string;
+  days?: number;
+}): {
+  data: ApiKeyUsageResult | null;
+  loading: boolean;
+  error: string | null;
+  refetch: () => void;
+} {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [data, setData] = useState<ApiKeyUsageResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const fetchRef = useRef(0);
+  const { startDate, endDate, days } = params;
+
+  const doFetch = useCallback(() => {
+    if (status !== "connected") {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+    const id = ++fetchRef.current;
+    setLoading(true);
+    setError(null);
+
+    const request: Record<string, unknown> = {};
+    if (startDate) request.startDate = startDate;
+    if (endDate) request.endDate = endDate;
+    if (days !== undefined) request.days = days;
+    if (startDate || endDate) {
+      request.mode = "specific";
+      request.utcOffset = formatUtcOffset();
+    }
+
+    gw.request("usage.apiKeys", request).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        if (!res.ok || !res.payload) {
+          const message = res.error?.message ?? "";
+          if (/unknown method|method not found|unsupported/i.test(message)) {
+            setData({ startMs: 0, endMs: 0, keys: [] });
+          } else {
+            setError(message || "usage.apiKeys failed");
+          }
+          setLoading(false);
+          return;
+        }
+        setData(normaliseApiKeyUsage(res.payload));
+        setLoading(false);
+      },
+      (err) => {
+        if (id !== fetchRef.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      },
+    );
+  }, [gw, status, startDate, endDate, days]);
 
   useEffect(() => {
     doFetch();

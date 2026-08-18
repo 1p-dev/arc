@@ -3,11 +3,13 @@ import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { Info, X, BarChart3 } from "lucide-react";
+import { Info, X, BarChart3, KeyRound } from "lucide-react";
+import { Link } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useUsageData } from "../gateway/jobsApi";
+import { useApiKeyUsage, useUsageData } from "../gateway/jobsApi";
+import { formatCost, formatTokens } from "@/lib/format-usage";
 import { useSetPageSubtitle } from "../contexts/PageSubtitleContext";
 
 const ESTIMATE_NOTICE_KEY = "oc:usage-estimate-notice-dismissed";
@@ -112,18 +114,6 @@ function formatDate(isoDate: string): string {
   return new Date(year, month - 1, day).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
-  return String(n);
-}
-
-function formatCost(n: number): string {
-  if (n === 0) return "$0.00";
-  if (n < 0.01) return `$${n.toFixed(4)}`;
-  return `$${n.toFixed(2)}`;
-}
-
 function modelLabel(provider?: string, model?: string): string {
   const m = model ?? "unknown";
   // Strip provider prefix if model already contains it (e.g. "anthropic/claude-opus-4-6")
@@ -146,12 +136,16 @@ const USAGE_ASSIST_DEF = defineAssist({
       "its tools.",
   },
   summary:
-    "The Usage page: token and cost usage broken down by provider, agent, and session, with a " +
+    "The Usage page: token and cost usage broken down by provider, agent, session and external API key, with a " +
     "time-range filter. A read-only dashboard.",
   context:
     "For \"which account am I on\", \"what plan\", or \"how much have I used\", the `whoami` tool and the " +
     "`providers_info` tool carry the live account, plan, and usage, and the `models-providers` skill " +
-    "is the wider surface. This page is the visual breakdown; nothing here is an action.",
+    "is the wider surface. This page is the visual breakdown; nothing here is an action. " +
+    "The External API keys section is a separate ledger: those calls go straight to a model through the LLM " +
+    "endpoints and never create a session, so their spend is deliberately absent from the totals, the chart " +
+    "and the agent breakdown. If someone asks why a key's spend is missing from the headline figures, that is " +
+    "the reason, not a fault. Keys themselves are managed on Admin > API keys.",
   panel: {
     autoOpen: true,
     title: "Usage",
@@ -166,6 +160,10 @@ export default function Usage() {
 
   const { startDate, endDate } = useMemo(() => periodToDates(period), [period]);
   const { data, loading, error } = useUsageData(startDate, endDate);
+  // External API keys call the LLM endpoints directly and create no session, so
+  // none of this spend appears in the figures above. It is a separate ledger and
+  // is presented as one, rather than being quietly folded into the totals.
+  const { data: keyUsage } = useApiKeyUsage({ startDate, endDate });
 
   const setSubtitle = useSetPageSubtitle("/admin/usage");
   useEffect(() => {
@@ -188,6 +186,25 @@ export default function Usage() {
   const totalTokens = totals?.totalTokens ?? 0;
   const byModel = data?.byModel ?? [];
   const byAgent = data?.byAgent ?? [];
+
+  // Only keys that actually spent something in this period. A key that exists
+  // and has done nothing belongs on the API keys page, not in a spend report.
+  const spendingKeys = useMemo(
+    () => (keyUsage?.keys ?? []).filter((entry) => entry.totals.calls > 0),
+    [keyUsage],
+  );
+  const keyTotals = useMemo(
+    () =>
+      spendingKeys.reduce(
+        (acc, entry) => ({
+          calls: acc.calls + entry.totals.calls,
+          tokens: acc.tokens + entry.totals.totalTokens,
+          cost: acc.cost + entry.totals.costUsd,
+        }),
+        { calls: 0, tokens: 0, cost: 0 },
+      ),
+    [spendingKeys],
+  );
 
   const periodPicker = (
     <div className="flex bg-muted rounded-lg p-0.5 shrink-0">
@@ -463,6 +480,105 @@ export default function Usage() {
             </table>
           )}
         </div>
+      </div>
+
+      {/* External API keys. Separate from everything above: these calls go
+          straight to a model through the LLM endpoints and never create a
+          session, so they are absent from the totals, the chart and By Agent. */}
+      <div className="bg-card rounded-lg border border-border shadow-sm p-5" id="api-keys">
+        <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-card-foreground">External API keys</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Apps calling this instance's LLM endpoints directly. Counted separately from everything
+              above, which covers work done by agents.
+            </p>
+          </div>
+          {keyTotals.calls > 0 && (
+            <div className="text-right shrink-0">
+              <div className="text-sm font-bold text-card-foreground tabular-nums">
+                {formatCost(keyTotals.cost)}
+              </div>
+              <div className="text-[11px] text-muted-foreground tabular-nums">
+                {formatTokens(keyTotals.tokens)} tokens · {keyTotals.calls} calls
+              </div>
+            </div>
+          )}
+        </div>
+        {spendingKeys.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No external key activity in this period. Keys are managed on{" "}
+            <Link to="/admin/api-keys" className="underline underline-offset-2 hover:text-foreground">
+              API keys
+            </Link>
+            .
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px]">
+              <thead>
+                <tr className="text-xs text-muted-foreground uppercase tracking-wider">
+                  <th className="text-left pb-3 font-medium">Key</th>
+                  <th className="text-left pb-3 font-medium">Cost</th>
+                  <th className="text-left pb-3 font-medium">%</th>
+                  <th className="text-right pb-3 font-medium">Calls</th>
+                  <th className="text-right pb-3 font-medium">Tokens</th>
+                </tr>
+              </thead>
+              <tbody>
+                {spendingKeys.map((entry) => {
+                  const pct = totalPct(entry.totals.totalTokens, keyTotals.tokens);
+                  return (
+                    <tr key={entry.id} className="border-t border-border">
+                      <td className="py-3">
+                        <div className="flex items-center gap-2">
+                          <KeyRound className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-card-foreground truncate">
+                              {entry.name}
+                              {entry.revokedAt !== null && (
+                                <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                                  revoked
+                                </span>
+                              )}
+                            </div>
+                            {entry.byModel.length > 0 && (
+                              <div className="text-[11px] text-muted-foreground truncate">
+                                {entry.byModel.length === 1
+                                  ? modelLabel(undefined, entry.byModel[0].model)
+                                  : `${modelLabel(undefined, entry.byModel[0].model)} +${entry.byModel.length - 1} more`}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 text-sm text-card-foreground tabular-nums">
+                        {formatCost(entry.totals.costUsd)}
+                      </td>
+                      <td className="py-3">
+                        <div className="flex items-center gap-2">
+                          <div className="w-16 h-1.5 bg-muted rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-primary rounded-full"
+                              style={{ width: `${Math.min(pct, 100)}%` }}
+                            />
+                          </div>
+                          <span className="text-xs text-muted-foreground">{pct}%</span>
+                        </div>
+                      </td>
+                      <td className="py-3 text-sm text-muted-foreground text-right tabular-nums">
+                        {entry.totals.calls}
+                      </td>
+                      <td className="py-3 text-sm text-muted-foreground text-right tabular-nums">
+                        {formatTokens(entry.totals.totalTokens)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
       </div>
     </PageShell>

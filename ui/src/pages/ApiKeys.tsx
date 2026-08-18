@@ -7,6 +7,8 @@ import EmptyState from "@/components/EmptyState";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
+import { useApiKeyUsage } from "@/gateway/jobsApi";
+import { formatCost, formatTokens } from "@/lib/format-usage";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -99,6 +101,20 @@ function formatDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
+/** Trailing window for the spend column. Long enough to be useful at a glance,
+ *  short enough that the figure still describes what the key is doing now. */
+const SPEND_WINDOW_DAYS = 30;
+
+/**
+ * Requests and billed calls deliberately disagree, and the gap confuses people
+ * who assume one is wrong. A request is counted whenever the key authenticates,
+ * which includes asking for the model list and calls the provider then refused;
+ * a billed call is one that actually reached a model and cost something.
+ */
+const REQUESTS_HINT =
+  "Every time this key was accepted, including model listings and calls that failed. " +
+  "Calls that actually cost money are counted under Spend.";
+
 const API_KEYS_ASSIST_DEF = defineAssist({
   id: "admin-api-keys",
   title: "API keys",
@@ -109,9 +125,15 @@ const API_KEYS_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin > API keys: the credentials external apps use to reach this instance's LLM endpoints. Each row shows " +
-    "the key's name, its safe prefix, when it was made, when it expires, and when it was last used. The full key " +
-    "is shown exactly once, at creation. Revoking one cuts off every app using it immediately. The endpoints " +
-    "themselves are on Admin > LLM Endpoints.",
+    "the key's name, its safe prefix, when it was made, when it expires, when it was last used, and what it has " +
+    "spent over the last 30 days in tokens and cost. The full key is shown exactly once, at creation. Revoking " +
+    "one cuts off every app using it immediately. The endpoints themselves are on Admin > LLM Endpoints.",
+  context:
+    "Requests and Spend deliberately count different things, and operators do ask why they disagree. Requests " +
+    "counts every time the key was accepted, including listing the available models and calls a provider then " +
+    "refused; Spend counts only calls that reached a model and cost money. A key can therefore show many " +
+    "requests and no spend, which usually means an app is connecting but its calls are failing. The per-model " +
+    "and per-day breakdown of the same spend is on Admin > Usage.",
   skills: ["ui-endpoints"],
   panel: {
     autoOpen: true,
@@ -170,6 +192,15 @@ export default function ApiKeys() {
   useAssistDefinition(API_KEYS_ASSIST_DEF, "page");
   const gw = useGateway();
 
+  // What each key has actually spent. Kept beside the key it belongs to,
+  // because "this key is live" and "this key is costing money" are the two
+  // things an operator wants at the same moment.
+  const { data: usage, refetch: refetchUsage } = useApiKeyUsage({ days: SPEND_WINDOW_DAYS });
+  const spendByKey = useMemo(
+    () => new Map((usage?.keys ?? []).map((entry) => [entry.id, entry.totals])),
+    [usage],
+  );
+
   const [keys, setKeys] = useState<ApiKeyRecord[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -214,8 +245,11 @@ export default function ApiKeys() {
   // Live refresh: the gateway broadcasts apikeys.changed after create/revoke
   // (covers changes made from other sessions too).
   useEffect(() => {
-    return gw.on("apikeys.changed", () => { void refresh(true); });
-  }, [gw, refresh]);
+    return gw.on("apikeys.changed", () => {
+      void refresh(true);
+      refetchUsage();
+    });
+  }, [gw, refresh, refetchUsage]);
 
   const copy = useCallback((text: string, label: string) => {
     navigator.clipboard.writeText(text)
@@ -340,7 +374,7 @@ export default function ApiKeys() {
           {/* Hide the table entirely when there are no rows; when rows
               exist, the wrapper scrolls horizontally on narrow screens. */}
           <div className={`overflow-x-auto rounded-lg border border-border bg-card shadow-sm ${sortedKeys.length === 0 ? "hidden" : ""}`}>
-            <table className="w-full text-sm min-w-[820px]">
+            <table className="w-full text-sm min-w-[980px]">
               <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-medium">Name</th>
@@ -349,7 +383,12 @@ export default function ApiKeys() {
                   <th className="px-3 py-2 font-medium">Created</th>
                   <th className="px-3 py-2 font-medium">Expires</th>
                   <th className="px-3 py-2 font-medium">Last used</th>
-                  <th className="px-3 py-2 font-medium text-right">Uses</th>
+                  <th className="px-3 py-2 font-medium text-right" title={REQUESTS_HINT}>
+                    Requests
+                  </th>
+                  <th className="px-3 py-2 font-medium text-right whitespace-nowrap">
+                    Spend ({SPEND_WINDOW_DAYS} days)
+                  </th>
                   <th className="px-3 py-2 font-medium">Status</th>
                   <th className="px-3 py-2 font-medium" />
                 </tr>
@@ -357,6 +396,7 @@ export default function ApiKeys() {
               <tbody>
                 {sortedKeys.map((k) => {
                   const status = keyStatus(k);
+                  const spend = spendByKey.get(k.id);
                   return (
                     <tr key={k.id} className="border-t border-border">
                       <td className="px-3 py-2 font-medium">{k.name}</td>
@@ -391,7 +431,22 @@ export default function ApiKeys() {
                           "Never"
                         )}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums">{k.useCount}</td>
+                      <td className="px-3 py-2 text-right tabular-nums" title={REQUESTS_HINT}>
+                        {k.useCount}
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        {spend && spend.calls > 0 ? (
+                          <>
+                            <div className="tabular-nums font-medium">{formatCost(spend.costUsd)}</div>
+                            <div className="text-[11px] text-muted-foreground tabular-nums">
+                              {formatTokens(spend.totalTokens)} tokens · {spend.calls} call
+                              {spend.calls === 1 ? "" : "s"}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2">
                         <StatusPill status={status} />
                       </td>
