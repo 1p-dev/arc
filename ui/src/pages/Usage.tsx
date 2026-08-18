@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { Info, X, BarChart3, KeyRound, ScrollText } from "lucide-react";
@@ -96,6 +96,12 @@ const TAB_PROMPTS: Record<UsageTab, string> = {
   calls:
     "Explain the API calls tab: what each row records, why there is a prompt excerpt, what happens to failed calls, and how long rows are kept.",
 };
+
+/** Labels of the Overview stat tiles, shared by the tiles and their skeleton. */
+const STAT_TILE_LABELS = ["Tokens", "Cost", "Messages", "Tool calls"] as const;
+
+/** Static placeholder bar heights: a skeleton must not animate its own shape. */
+const SKELETON_BAR_HEIGHTS = [62, 38, 74, 45, 83, 52, 68] as const;
 
 const TAB_ICONS: Record<UsageTab, typeof BarChart3> = {
   overview: BarChart3,
@@ -249,6 +255,17 @@ export default function Usage() {
     setSubtitle(tab === "overview" ? periodSubtitle(period) : "");
   }, [period, setSubtitle, tab]);
 
+  // Where metering changed, in this chart's own x vocabulary. Days before it
+  // could not count the platform's own model calls, so the boundary is drawn
+  // rather than letting the step read as a spending spike.
+  const meteringMarker = useMemo(() => {
+    if (!data?.meteringChangedAt) return null;
+    const changed = new Date(data.meteringChangedAt);
+    const isoDay = `${changed.getUTCFullYear()}-${String(changed.getUTCMonth() + 1).padStart(2, "0")}-${String(changed.getUTCDate()).padStart(2, "0")}`;
+    if (!data.daily.some((d) => d.date === isoDay)) return null;
+    return { label: formatDate(isoDay), date: changed };
+  }, [data]);
+
   const chartData = useMemo(() => {
     if (!data) return [];
     return data.daily.map((d) => ({
@@ -336,19 +353,32 @@ export default function Usage() {
     );
   }
 
-  if (loading) {
+  // First load only. Changing period keeps the figures on screen and fades
+  // them (below) rather than swapping the page for a skeleton, which is what
+  // made the chart jump on every period change.
+  if (loading && !data) {
     return (
       <PageShell stickyHeader={stickyHeader} fullBleedHeader pageHeader={pageHeader}>
         <div className="space-y-6" data-assist-surface="Admin › Usage › Overview">
           <EstimateNotice />
+          <div className="overflow-x-auto scrollbar-none -mx-1 px-1 sm:hidden">{periodPicker}</div>
           <div className="flex items-center justify-between gap-4">
-            <div className="flex gap-6">
-              <Skeleton className="h-5 w-24" />
-              <Skeleton className="h-5 w-20" />
-              <Skeleton className="h-5 w-28" />
-              <Skeleton className="h-5 w-24" />
+            {/* Mirrors the real tile grid: four bordered tiles, not the inline
+                stat row this page stopped using. A skeleton that does not match
+                its content is a layout jump waiting to happen. */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 flex-1">
+              {STAT_TILE_LABELS.map((label) => (
+                <div key={label} className="rounded-lg border border-border bg-card px-3 py-2.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {label}
+                  </div>
+                  <Skeleton className="mt-1 h-5 w-16" />
+                </div>
+              ))}
             </div>
-            {periodPicker}
+            <div className="hidden sm:block overflow-x-auto scrollbar-none -mx-1 px-1">
+              {periodPicker}
+            </div>
           </div>
           <div className="bg-card rounded-lg border border-border shadow-sm p-5">
             <div className="flex items-center justify-between mb-4">
@@ -356,12 +386,10 @@ export default function Usage() {
               <Skeleton className="h-7 w-40 rounded-lg" />
             </div>
             <div className="h-64 flex items-end gap-2 px-8 pb-4">
-              {Array.from({ length: 7 }, (_, i) => (
-                <Skeleton
-                  key={i}
-                  className="flex-1 rounded-t"
-                  style={{ height: `${30 + Math.random() * 60}%` }}
-                />
+              {/* Fixed heights: Math.random() here re-rolled every render, so
+                  the placeholder itself flickered. */}
+              {SKELETON_BAR_HEIGHTS.map((height, i) => (
+                <Skeleton key={i} className="flex-1 rounded-t" style={{ height: `${height}%` }} />
               ))}
             </div>
           </div>
@@ -389,7 +417,14 @@ export default function Usage() {
 
   return (
     <PageShell stickyHeader={stickyHeader} fullBleedHeader pageHeader={pageHeader}>
-      <div className="space-y-6" data-assist-surface="Admin › Usage › Overview">
+      <div
+        // Refetching fades the figures in place. Nothing unmounts, so the chart
+        // keeps its geometry and the page does not jump between periods.
+        className={`space-y-6 transition-opacity duration-200 motion-reduce:transition-none ${
+          loading ? "opacity-50" : "opacity-100"
+        }`}
+        data-assist-surface="Admin › Usage › Overview"
+      >
         <EstimateNotice />
         {/* Period picker first on mobile, then a 2x2 grid of stat tiles —
           the previous inline "12.3M tokens · $14.04 cost · 324 messages …"
@@ -498,10 +533,33 @@ export default function Usage() {
                     ]}
                   />
                   <Bar dataKey="value" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+                  {meteringMarker && (
+                    <ReferenceLine
+                      x={meteringMarker.label}
+                      stroke="hsl(var(--muted-foreground))"
+                      strokeDasharray="4 4"
+                      strokeWidth={1}
+                      label={{
+                        value: "New usage metering",
+                        position: "insideTopRight",
+                        fill: "hsl(var(--muted-foreground))",
+                        fontSize: 10,
+                      }}
+                    />
+                  )}
                 </BarChart>
               </ResponsiveContainer>
             )}
           </div>
+          {meteringMarker && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Metering changed on{" "}
+              {meteringMarker.date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}:
+              from then on these figures also include the platform's own model calls, such as
+              conversation compaction. Earlier days could not count them, so a step at the line is
+              the measurement changing, not spending.
+            </p>
+          )}
         </div>
 
         {/* By Model + By Agent */}

@@ -48,6 +48,7 @@ import {
 import {
   listUsageEvents,
   listUsageRollups,
+  meteringChangedAt,
   usageDay,
   USAGE_LOG_MAX_LIMIT,
   type UsageRollupRow,
@@ -471,7 +472,10 @@ function summariseApiKeyUsage(range: DateRange) {
  * endpoints creates no session and stays in its own section, as it always has.
  */
 function summariseUsage(range: DateRange) {
-  const rows = listUsageRollups({ ...range, source: "session-turn" });
+  // The instance's own work: agent turns plus the model calls the system makes
+  // for itself (compaction and its like). External API-key traffic stays in its
+  // own section, as it always has.
+  const rows = listUsageRollups({ ...range, source: ["session-turn", "system-call"] });
 
   const emptyTotals = () => ({
     input: 0,
@@ -551,6 +555,9 @@ function summariseUsage(range: DateRange) {
       .map(([agentId, agentTotals]) => ({ agentId, totals: agentTotals }))
       .sort((a, b) => b.totals.totalTokens - a.totals.totalTokens),
     messages: { total: messages, user: 0, assistant: messages, toolCalls, errors: 0 },
+    // When this instance's metering changed (system calls became visible), so
+    // the chart can mark the boundary instead of showing an unexplained step.
+    meteringChangedAt: meteringChangedAt(),
     updatedAt: Date.now(),
   };
 }

@@ -1,6 +1,10 @@
 import { getUsageDb, usageStatement } from "./database.js";
 import type { PromptSummary } from "./prompt-summary.js";
-import { USAGE_EVENT_RETENTION_DAYS, USAGE_EVENT_ROW_CEILING } from "./schema.js";
+import {
+  readMeteringChangedAt,
+  USAGE_EVENT_RETENTION_DAYS,
+  USAGE_EVENT_ROW_CEILING,
+} from "./schema.js";
 
 // Reads and writes over usage.db.
 //
@@ -10,7 +14,9 @@ import { USAGE_EVENT_RETENTION_DAYS, USAGE_EVENT_ROW_CEILING } from "./schema.js
 // in batches -- because this store must never become the reason the gateway
 // holds a large result set or a long write lock.
 
-export type UsageEventSource = "proxy-call" | "session-turn";
+// "system-call": model work the instance does for itself -- compaction and
+// anything like it -- which bills a provider but writes no transcript message.
+export type UsageEventSource = "proxy-call" | "session-turn" | "system-call";
 export type UsageOutcome = "ok" | "error" | "aborted";
 
 /** Hard ceiling on one page of events, whatever the caller asks for. */
@@ -85,6 +91,11 @@ export type UsageRollupRow = {
   costUsd: number;
   toolCalls: number;
 };
+
+/** When this instance started metering system model calls, for the chart's boundary marker. */
+export function meteringChangedAt(): number | null {
+  return readMeteringChangedAt(getUsageDb());
+}
 
 /** UTC day bucket. Days are stored as text so a range read is a string compare. */
 export function usageDay(ms: number): string {
@@ -368,15 +379,21 @@ type RollupDbRow = {
 export function listUsageRollups(params: {
   startMs: number;
   endMs: number;
-  source?: UsageEventSource;
+  /** One source, or several: the Usage page sums the instance's own work. */
+  source?: UsageEventSource | UsageEventSource[];
 }): UsageRollupRow[] {
   const startDay = usageDay(Math.min(params.startMs, params.endMs));
   const endDay = usageDay(Math.max(params.startMs, params.endMs));
   const values: Array<string | number> = [startDay, endDay];
   let sourceClause = "";
-  if (params.source) {
-    sourceClause = " AND source = ?";
-    values.push(params.source);
+  const sources = params.source
+    ? Array.isArray(params.source)
+      ? params.source
+      : [params.source]
+    : [];
+  if (sources.length > 0) {
+    sourceClause = ` AND source IN (${sources.map(() => "?").join(", ")})`;
+    values.push(...sources);
   }
   const rows = usageStatement(
     `SELECT day, source, subject_id, model, calls, input_tokens, output_tokens,

@@ -215,6 +215,7 @@ import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { recordSessionTurn } from "./usage-db/session-turns.js";
+import { installSystemUsageRecording } from "./usage-db/system-usage.js";
 import {
   startSessionLocatorRuntime,
   stopSessionLocatorRuntime,
@@ -1413,6 +1414,10 @@ async function startOwnedGatewayServer(
   if (!minimalTestGateway) {
     writeSafeModeCommandNotices();
   }
+
+  // Compaction and its like bill a provider without writing a transcript
+  // message; this is what makes that spend visible.
+  installSystemUsageRecording();
 
   const liveSessionUsage = new LiveSessionUsageTracker();
   // Accounting subscribes separately from the UI broadcast below, because that

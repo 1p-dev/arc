@@ -3,10 +3,7 @@ import { useGateway, useGatewayStatus } from "./hooks";
 import { useOrchestrationEvents } from "./useOrchestrationEvents";
 import { useVisiblePolling } from "./useVisiblePolling";
 import { findWorkspace, type WorkspaceLookup } from "./workspaceLookup";
-import {
-  loadSessionIndexEntry,
-  type SessionIndexRow,
-} from "./sessionIndexReadCache";
+import { loadSessionIndexEntry, type SessionIndexRow } from "./sessionIndexReadCache";
 export type { SessionIndexRow } from "./sessionIndexReadCache";
 import { normaliseApiKeyUsage, type ApiKeyUsageResult } from "@/lib/api-key-usage";
 import { normaliseUsageLog, type UsageLogEvent, type UsageLogResult } from "@/lib/usage-log";
@@ -135,7 +132,13 @@ export type MountSyncProgress = {
     totalTransfers?: number;
     checks?: number;
     totalChecks?: number;
-    transferring?: Array<{ name?: string; size?: number; bytes?: number; percentage?: number; speed?: number }>;
+    transferring?: Array<{
+      name?: string;
+      size?: number;
+      bytes?: number;
+      percentage?: number;
+      speed?: number;
+    }>;
   } | null;
 };
 
@@ -388,7 +391,12 @@ export type TeamMember = {
 export type JobTeam = {
   coordinator: { agentId: string; role: string; mode: "normal" | "delegate"; sessionKey?: string };
   members: TeamMember[];
-  config: { planApproval: boolean; maxSpawnDepth?: number; maxPingPongTurns?: number; requirePlanning?: boolean };
+  config: {
+    planApproval: boolean;
+    maxSpawnDepth?: number;
+    maxPingPongTurns?: number;
+    requirePlanning?: boolean;
+  };
 };
 
 export type Job = {
@@ -489,7 +497,6 @@ export type Run = {
   coordinatorSessionKey?: string;
 };
 
-
 export type ChatSessionMessage = {
   role: "user" | "assistant" | "system";
   content: string;
@@ -503,7 +510,12 @@ export type RichChatMessage = {
   createdAt?: Date;
 };
 
-export type TaskArtifactKind = "file_diff" | "test_result" | "generated_file" | "reference" | "text";
+export type TaskArtifactKind =
+  | "file_diff"
+  | "test_result"
+  | "generated_file"
+  | "reference"
+  | "text";
 
 export type TaskArtifact = {
   id: string;
@@ -521,7 +533,15 @@ export type Task = {
   runId: string;
   title: string;
   description: string;
-  status: "pending" | "planning" | "approved" | "claimed" | "done" | "failed" | "dropped" | "cancelled";
+  status:
+    | "pending"
+    | "planning"
+    | "approved"
+    | "claimed"
+    | "done"
+    | "failed"
+    | "dropped"
+    | "cancelled";
   assignedTo?: string;
   dependsOn: string[];
   createdBy: string;
@@ -639,7 +659,16 @@ export type OperatorInboxResult = {
 };
 
 /** Derived list views — mirrors the plugin `JobView` and `lib/jobState`. */
-export type JobView = "all" | "active" | "working" | "needs_input" | "paused" | "completed" | "failed" | "cancelled" | "archived";
+export type JobView =
+  | "all"
+  | "active"
+  | "working"
+  | "needs_input"
+  | "paused"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "archived";
 
 /** Per-tab job counts computed server-side, one entry per {@link JobView}. */
 /** Mirrors plugin's JobTabCounts. Add new keys here when adding tabs. */
@@ -882,933 +911,1158 @@ export type SearchQueryResult = {
 export function useJobsApi() {
   const gw = useGateway();
 
-  return useMemo(() => ({
-    ping: async () => {
-      const res = await gw.request("job.ping");
-      if (!res.ok) return null;
-      return res.payload as { ok: boolean; jobCount: number; build?: { version?: string; commit: string; builtAt: string } };
-    },
+  return useMemo(
+    () => ({
+      ping: async () => {
+        const res = await gw.request("job.ping");
+        if (!res.ok) return null;
+        return res.payload as {
+          ok: boolean;
+          jobCount: number;
+          build?: { version?: string; commit: string; builtAt: string };
+        };
+      },
 
-    /**
-     * Live versions of the four platform components surfaced in the
-     * Settings → Site panel and the system prompt's `## Component
-     * versions` block. Backed by the server-side cache in
-     * `plugin/src/component-versions.ts` -- one source of truth for both
-     * surfaces. `gateway` is the single platform version (gateway and the
-     * orchestration plugin ship one repo at one tag). Any slot is
-     * `undefined` if that source isn't reachable.
-     */
-    getComponentVersions: async (): Promise<{
-      gateway?: string;
-      fold?: string;
-      voice?: string;
-      search?: string;
-    }> => {
-      const res = await gw.request("platform.versions");
-      if (!res.ok) return {};
-      return res.payload as {
+      /**
+       * Live versions of the four platform components surfaced in the
+       * Settings → Site panel and the system prompt's `## Component
+       * versions` block. Backed by the server-side cache in
+       * `plugin/src/component-versions.ts` -- one source of truth for both
+       * surfaces. `gateway` is the single platform version (gateway and the
+       * orchestration plugin ship one repo at one tag). Any slot is
+       * `undefined` if that source isn't reachable.
+       */
+      getComponentVersions: async (): Promise<{
         gateway?: string;
         fold?: string;
         voice?: string;
         search?: string;
-      };
-    },
-
-    /**
-     * Example prompts for the homepage "try this" rotator. The gateway picks
-     * the source (the agent's own example-prompts.md, else main's default, else
-     * a builtin set) and returns a shuffled batch; the UI just rotates through
-     * them. Returns an empty list on failure so the box quietly hides.
-     */
-    getExamplePrompts: (
-      agentId?: string,
-      limit = 20,
-    ): Promise<{ agentId: string; source: "agent" | "default" | "builtin"; prompts: string[] }> =>
-      gw
-        .request("agent.examplePrompts", { agentId, limit })
-        .then((r) =>
-          r.ok
-            ? (r.payload as { agentId: string; source: "agent" | "default" | "builtin"; prompts: string[] })
-            : { agentId: agentId ?? "main", source: "builtin" as const, prompts: [] },
-        ),
-
-    // `summary: true` drops each job's full description/plan (loaded on demand
-    // via job.get); the list/dashboard only ever render summary fields.
-    listJobs: (): Promise<JobSummary[]> =>
-      gw.request("job.list", { summary: true }).then((r) => (r.ok ? (r.payload as JobSummary[]) : [])),
-
-    clearJobs: () => gw.request("job.clear").then((r) => (r.ok ? (r.payload as ClearJobsResult) : null)),
-
-    deleteJob: (jobId: string) =>
-      gw.request("job.delete", { jobId }).then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
-
-    // Delete a single run (and its tasks/activity) from a job; the job + other runs stay.
-    // Refused (ok:false, error:"run_busy") when the run still has a live task running.
-    deleteRun: (jobId: string, runId: string): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
-      gw.request("job.runDelete", { jobId, runId }).then((r) => {
-        if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;
-        const p = (r.payload ?? {}) as { error?: string; message?: string };
-        return { ok: false, error: p.error ?? "delete_failed", message: p.message } as const;
-      }),
-
-    closeJob: (jobId: string): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
-      gw.request("job.close", { jobId }).then((r) => {
-        if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;
-        // Surface the server's error so callers can show a useful message
-        // instead of the previous silent boolean-false (operator clicked
-        // Close and saw nothing happen because the rejection was swallowed).
-        const p = (r.payload ?? {}) as { error?: string; message?: string };
-        return { ok: false, error: p.error ?? "close_failed", message: p.message } as const;
-      }),
-
-    // Raw server-paged list (filter by raw status). summary:true so each row is
-    // a lean JobSummary. Used by callers that just want N recent/active jobs.
-    listJobsPaged: (params: ListJobsParams): Promise<ListJobsResult> =>
-      gw.request("job.list", { ...params, summary: true }).then((r) => {
-        const fallback: ListJobsResult = { jobs: [], total: 0, offset: params.offset ?? 0, limit: params.limit ?? 20 };
-        if (!r.ok || !r.payload) return fallback;
-        // Handle both paged response and legacy plain-array response
-        const payload = r.payload as ListJobsResult | JobSummary[];
-        if (Array.isArray(payload)) {
-          return { jobs: payload, total: payload.length, offset: params.offset ?? 0, limit: params.limit ?? 20 };
-        }
-        return {
-          jobs: payload.jobs ?? [],
-          total: typeof payload.total === "number" ? payload.total : (payload.jobs?.length ?? 0),
-          offset: typeof payload.offset === "number" ? payload.offset : (params.offset ?? 0),
-          limit: typeof payload.limit === "number" ? payload.limit : (params.limit ?? 20),
+      }> => {
+        const res = await gw.request("platform.versions");
+        if (!res.ok) return {};
+        return res.payload as {
+          gateway?: string;
+          fold?: string;
+          voice?: string;
+          search?: string;
         };
-      }),
-
-    // Derived-state view: server filters by the view, paginates, and returns
-    // per-tab counts in one round-trip (the dashboard path).
-    listJobsView: (params: { view: JobView; search?: string; offset?: number; limit?: number; projectId?: string }): Promise<JobListPage> =>
-      gw.request("job.list", { ...params, summary: true }).then((r) => {
-        const fallback: JobListPage = { jobs: [], total: 0, offset: params.offset ?? 0, limit: params.limit ?? 20 };
-        if (!r.ok || !r.payload) return fallback;
-        const p = r.payload as JobListPage;
-        return {
-          jobs: p.jobs ?? [],
-          total: typeof p.total === "number" ? p.total : (p.jobs?.length ?? 0),
-          offset: typeof p.offset === "number" ? p.offset : (params.offset ?? 0),
-          limit: typeof p.limit === "number" ? p.limit : (params.limit ?? 20),
-          counts: p.counts,
-        };
-      }),
-
-    getJob: (jobId: string) =>
-      gw.request("job.get", { jobId }).then((r) =>
-        r.ok
-          ? (r.payload as { job: Job; tasks: Task[]; messages: MailboxMessage[]; runs: Run[] })
-          : null,
-      ),
-
-    updateJobWorkspaces: async (jobId: string, workspaces: WorkspaceRef[]) => {
-      const res = await gw.request("job.workspaces.update", { jobId, workspaces });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to update job workspaces.");
-      }
-      return res.payload as { ok: boolean; workspaces: WorkspaceRef[] };
-    },
-
-    getRuns: (jobId: string) =>
-      gw.request("job.runs", { jobId }).then((r) => (r.ok ? (r.payload as Run[]) : [])),
-
-    resolveSessionKey: async (key: string) => {
-      const trimmed = key.trim();
-      if (!trimmed) return null;
-      const res = await gw.request("sessions.resolve", { key: trimmed });
-      if (!res.ok || !res.payload) return null;
-      const payload = res.payload as { key?: string };
-      if (typeof payload.key === "string" && payload.key.trim().length > 0) {
-        return payload.key.trim();
-      }
-      return null;
-    },
-
-    getChatHistory: async (sessionKey: string, limit = 500): Promise<RichChatMessage[]> => {
-      const trimmed = sessionKey.trim();
-      if (!trimmed) return [];
-      const res = await gw.request("chat.history", { sessionKey: trimmed, limit });
-      if (!res.ok || !res.payload) return [];
-      const payload = res.payload as { messages?: ChatHistoryMessage[] };
-      const raw = payload.messages ?? [];
-
-      const messages: RichChatMessage[] = [];
-      for (const msg of raw) {
-        if (msg.role !== "user" && msg.role !== "assistant" && msg.role !== "system") continue;
-        const rawTs = msg.timestamp ?? msg.createdAt ?? msg.created_at;
-        const createdAt = rawTs ? new Date(rawTs) : undefined;
-
-        // Preserve full content blocks for assistant messages
-        let content: string | ChatContentBlock[];
-        if (Array.isArray(msg.content)) {
-          content = msg.content;
-        } else {
-          const text = extractChatText(msg);
-          if (!text) continue;
-          if (msg.role === "user" && (isForgeBootstrapMessage(text) || isHiddenKickoffMessage(text))) continue;
-          content = text;
-        }
-
-        messages.push({
-          role: msg.role,
-          content,
-          ...(createdAt ? { createdAt } : {}),
-        });
-      }
-      return messages;
-    },
-
-    listWorkspace: async (jobId: string, path = "", includeHidden = false, selector?: WorkspaceSelector) => {
-      const res = await gw.request("job.workspace.list", { jobId, path, includeHidden, ...selector });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to list workspace directory.");
-      }
-      return res.payload as WorkspaceListResult;
-    },
-
-    searchWorkspace: async (jobId: string, query: string, path = "", limit = 100, selector?: WorkspaceSelector) => {
-      const res = await gw.request("job.workspace.search", { jobId, query, path, limit, ...selector });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to search workspace.");
-      }
-      return res.payload as WorkspaceSearchResult;
-    },
-
-    downloadWorkspaceFile: async (jobId: string, path: string, selector?: WorkspaceSelector) => {
-      const res = await gw.request("job.workspace.download", { jobId, path, ...selector });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to download workspace file.");
-      }
-      return res.payload as WorkspaceDownloadResult;
-    },
-
-    uploadWorkspaceFile: async (jobId: string, path: string, contentBase64: string, overwrite = true, selector?: WorkspaceSelector) => {
-      const res = await gw.request("job.workspace.upload", { jobId, path, contentBase64, overwrite, ...selector });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to upload workspace file.");
-      }
-      return res.payload as WorkspaceUploadResult;
-    },
-
-    // Named workspace file browser (workspace.files.* -- not job-scoped)
-    listNamedWorkspaceFiles: async (workspaceId: string, path = "", includeHidden = false) => {
-      const res = await gw.request("workspace.files.list", { workspaceId, path, includeHidden });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to list workspace directory.");
-      }
-      return res.payload as WorkspaceListResult;
-    },
-
-    searchNamedWorkspaceFiles: async (workspaceId: string, query: string, path = "", limit = 100) => {
-      const res = await gw.request("workspace.files.search", { workspaceId, query, path, limit });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to search workspace.");
-      }
-      return res.payload as WorkspaceSearchResult;
-    },
-
-    downloadNamedWorkspaceFile: async (workspaceId: string, path: string) => {
-      const res = await gw.request("workspace.files.download", { workspaceId, path });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to download workspace file.");
-      }
-      return res.payload as WorkspaceDownloadResult;
-    },
-
-    uploadNamedWorkspaceFile: async (workspaceId: string, path: string, contentBase64: string, overwrite = true) => {
-      const res = await gw.request("workspace.files.upload", { workspaceId, path, contentBase64, overwrite });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to upload workspace file.");
-      }
-      return res.payload as WorkspaceUploadResult;
-    },
-
-    mkdirNamedWorkspace: async (workspaceId: string, path: string) => {
-      const res = await gw.request("workspace.files.mkdir", { workspaceId, path });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to create folder.");
-      }
-      return res.payload as { root: string; path: string };
-    },
-
-    deleteNamedWorkspacePath: async (workspaceId: string, path: string) => {
-      const res = await gw.request("workspace.files.delete", { workspaceId, path });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to delete.");
-      }
-    },
-
-    renameNamedWorkspacePath: async (workspaceId: string, path: string, newName: string) => {
-      const res = await gw.request("workspace.files.rename", { workspaceId, path, newName });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to rename.");
-      }
-      return res.payload as { path: string };
-    },
-
-    moveNamedWorkspacePath: async (workspaceId: string, path: string, destPath: string) => {
-      const res = await gw.request("workspace.files.move", { workspaceId, path, destPath });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to move.");
-      }
-      return res.payload as { path: string };
-    },
-
-    copyWorkspacePath: async (srcWorkspaceId: string, srcPath: string, destWorkspaceId: string, destPath: string) => {
-      const res = await gw.request("workspace.files.copy", { sourceWorkspaceId: srcWorkspaceId, sourcePath: srcPath, destWorkspaceId, destPath });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to copy.");
-      }
-      return res.payload as { path: string };
-    },
-
-    crossMoveWorkspacePath: async (srcWorkspaceId: string, srcPath: string, destWorkspaceId: string, destPath: string) => {
-      const res = await gw.request("workspace.files.crossMove", { sourceWorkspaceId: srcWorkspaceId, sourcePath: srcPath, destWorkspaceId, destPath });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to move.");
-      }
-      return res.payload as { path: string };
-    },
-
-    downloadNamedWorkspaceDir: async (workspaceId: string, path?: string) => {
-      const res = await gw.request("workspace.files.downloadDir", { workspaceId, path });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to zip directory.");
-      }
-      return res.payload as WorkspaceDownloadResult;
-    },
-
-    summarizeNamedWorkspaceDir: async (workspaceId: string, path?: string) => {
-      const res = await gw.request("workspace.files.dirSummary", { workspaceId, path });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to summarise directory.");
-      }
-      return res.payload as WorkspaceDirSummary;
-    },
-
-    oauthStart: async (provider: OAuthProvider, jobId?: string) => {
-      const res = await gw.request("workspace.oauth.start", { provider, jobId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to start OAuth flow.");
-      }
-      return res.payload as WorkspaceOAuthStartResult;
-    },
-
-    oauthStatus: async (stateToken: string) => {
-      const res = await gw.request("workspace.oauth.status", { stateToken });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to get OAuth status.");
-      }
-      return res.payload as WorkspaceOAuthStatusResult;
-    },
-
-    connectGoogleDrive: async (params: {
-      projectId: string;
-      connectionId?: string;
-    }) => {
-      const res = await gw.request("workspace.googleDrive.connect", params);
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to connect Google Drive.");
-      }
-      return res.payload as GoogleDriveConnectResult;
-    },
-
-    listRemotes: async (jobId?: string, projectId?: string) => {
-      const res = await gw.request("workspace.remotes.list", { jobId, projectId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to list workspace remotes.");
-      }
-      return res.payload as WorkspaceRemote[];
-    },
-
-    disconnectRemote: async (jobId: string | undefined, remoteId: string, removeConfig = true, projectId?: string) => {
-      const res = await gw.request("workspace.remotes.disconnect", { jobId, remoteId, removeConfig, projectId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to disconnect workspace remote.");
-      }
-      return res.payload as WorkspaceRemoteDisconnectResult;
-    },
-
-    syncWorkspace: async (jobId: string, remoteId: string, direction: WorkspaceSyncDirection, subPath?: string, projectId?: string) => {
-      const res = await gw.request("workspace.sync", { jobId, remoteId, direction, subPath, projectId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to start workspace sync.");
-      }
-      return res.payload as WorkspaceSyncResult;
-    },
-
-    getSyncStatus: async (operationId: string) => {
-      const res = await gw.request("workspace.sync.status", { operationId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to get workspace sync status.");
-      }
-      return res.payload as WorkspaceSyncStatus;
-    },
-
-    getRcloneStatus: async () => {
-      const res = await gw.request("workspace.rclone.status");
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to check rclone status.");
-      }
-      return res.payload as WorkspaceRcloneStatus;
-    },
-
-    listWorkspaceProviders: async () => {
-      const res = await gw.request("workspace.providers.list");
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to list workspace providers.");
-      }
-      return res.payload as WorkspaceProviderStatus[];
-    },
-
-    /** Connect a credential-form storage provider (webdav/s3/sftp). Values stay in-memory only. */
-    connectFormRemote: async (provider: FormProvider, values: Record<string, string>, label?: string, jobId?: string) => {
-      const res = await gw.request("workspace.remote.connectForm", { provider, values, label, jobId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to connect storage.");
-      }
-      return res.payload as WorkspaceRemote;
-    },
-
-    createNamedWorkspace: async (name: string, description?: string, projectIds?: string[]) => {
-      const res = await gw.request("workspace.create", { name, description, projectIds });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to create workspace.");
-      }
-      return res.payload as NamedWorkspace;
-    },
-
-    listNamedWorkspaces: async () => {
-      const res = await gw.request("workspace.list");
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to list workspaces.");
-      }
-      return res.payload as NamedWorkspace[];
-    },
-
-    /** Lightweight exact lookup for always-mounted and home-route callers. */
-    findWorkspace: (lookup: WorkspaceLookup) => findWorkspace(gw, lookup),
-
-    getNamedWorkspace: async (id: string) => {
-      const res = await gw.request("workspace.get", { id });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to get workspace.");
-      }
-      return res.payload as NamedWorkspaceDetail;
-    },
-
-    getDefaultWorkspace: async () => {
-      const res = await gw.request("workspace.getDefault");
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to get default workspace.");
-      }
-      return res.payload as NamedWorkspaceDetail;
-    },
-
-    setDefaultWorkspace: async (id: string) => {
-      const res = await gw.request("workspace.setDefault", { id });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to set default workspace.");
-      }
-      return res.payload as NamedWorkspace;
-    },
-
-    deleteNamedWorkspace: async (id: string) => {
-      const res = await gw.request("workspace.delete", { id });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to delete workspace.");
-      }
-      return res.payload as { deleted: true; id: string };
-    },
-
-    pinWorkspace: async (id: string, pinned: boolean) => {
-      const res = await gw.request("workspace.pin", { id, pinned });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to pin workspace.");
-      }
-      return res.payload as NamedWorkspace;
-    },
-
-    touchWorkspace: async (id: string) => {
-      const res = await gw.request("workspace.touch", { id });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to touch workspace.");
-      }
-    },
-
-    preflightMounts: async (params: {
-      workspaceId: string;
-      remoteId: string;
-      remotePaths: string[];
-      direction?: WorkspaceSyncDirection;
-      projectId?: string;
-    }) => {
-      const res = await gw.request("workspace.mount.preflight", params);
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Could not check workspace storage. No sync was started.");
-      }
-      return res.payload as WorkspaceMountCapacityPreflight;
-    },
-
-    addMountPoint: async (params: {
-      workspaceId: string;
-      remoteId: string;
-      remotePath: string;
-      localSubPath?: string;
-      direction?: WorkspaceSyncDirection;
-      label?: string;
-      projectId?: string;
-      capacityConfirmed?: boolean;
-    }) => {
-      const res = await gw.request("workspace.mount.add", params);
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to add mount point.");
-      }
-      return res.payload as WorkspaceMountPoint & { warnings?: string[] };
-    },
-
-    removeMountPoint: async (workspaceId: string, mountId: string) => {
-      const res = await gw.request("workspace.mount.remove", { workspaceId, mountId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to remove mount point.");
-      }
-      return res.payload as { removed: true; mountId: string };
-    },
-
-    getMountHistory: async (workspaceId: string, mountId: string, limit = 10) => {
-      const res = await gw.request("workspace.mount.history", { workspaceId, mountId, limit });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to read sync history.");
-      }
-      return (res.payload as { runs: MountSyncRun[] }).runs;
-    },
-
-    getMountProgress: async (workspaceId: string, mountId: string) => {
-      const res = await gw.request("workspace.mount.progress", { workspaceId, mountId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to read sync progress.");
-      }
-      return res.payload as MountSyncProgress;
-    },
-
-    resyncMount: async (workspaceId: string, mountId: string) => {
-      const res = await gw.request("workspace.mount.resync", { workspaceId, mountId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to start full resync.");
-      }
-      return res.payload as { started: true; mountId: string };
-    },
-
-    listRemoteDir: async (remoteId: string, path?: string, projectId?: string) => {
-      const res = await gw.request("workspace.remote.listDir", { remoteId, path, projectId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to list remote directory.");
-      }
-      return (res.payload as { entries: Array<{ name: string; path: string }> }).entries;
-    },
-
-    mkdirRemote: async (remoteId: string, path: string, projectId?: string) => {
-      const res = await gw.request("workspace.remote.mkdir", { remoteId, path, projectId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to create remote folder.");
-      }
-    },
-
-    listSharePointSites: async (remoteId: string, query?: string) => {
-      const res = await gw.request("workspace.sharepoint.sites.list", { remoteId, query });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to list SharePoint sites.");
-      }
-      return res.payload as SharePointSite[];
-    },
-
-    attachSharePointSite: async (remoteId: string, siteId: string) => {
-      const res = await gw.request("workspace.sharepoint.attach", { remoteId, siteId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to add SharePoint site.");
-      }
-      return res.payload as WorkspaceRemote;
-    },
-
-    syncWorkspaceAll: async (workspaceId: string, jobId?: string, mountId?: string) => {
-      const res = await gw.request("workspace.syncAll", { workspaceId, jobId, mountId });
-      if (!res.ok) {
-        const payload = res.payload as { message?: string } | undefined;
-        throw new Error(payload?.message || res.error?.message || "Failed to sync workspace.");
-      }
-      return res.payload as WorkspaceSyncAllResult;
-    },
-
-    // -- Job tasks ---
-
-    getTasks: (jobId: string) =>
-      gw.request("job.tasks", { jobId }).then((r) => (r.ok ? (r.payload as Task[]) : [])),
-
-    getAgentTasks: (agentId: string, offset = 0, limit = 20) =>
-      gw.request("agent.tasks", { agentId, offset, limit }).then((r) =>
-        r.ok
-          ? (r.payload as { tasks: Task[]; total: number; offset: number; limit: number })
-          : { tasks: [] as Task[], total: 0, offset, limit },
-      ),
-
-    getMessages: (jobId: string, limit = 50) =>
-      gw.request("job.messages", { jobId, limit }).then((r) => (r.ok ? (r.payload as MailboxMessage[]) : [])),
-
-    getActivities: (jobId: string, taskId?: string, limit = 100) =>
-      gw.request("job.activities", { jobId, taskId, limit }).then((r) => (r.ok ? (r.payload as TaskActivity[]) : [])),
-
-    listJobSessions: (jobId: string, runId: string) =>
-      gw.request("job.sessions", { jobId, runId }).then((r) => (r.ok ? (r.payload as JobSession[]) : [])),
-
-    getTaskDetail: (jobId: string, taskId: string) =>
-      gw.request("job.taskDetail", { jobId, taskId }).then((r) => (r.ok ? (r.payload as { task: Task; activities: TaskActivity[] }) : null)),
-
-    runJob: async (jobId: string, task: string, strategy?: string) => {
-      const res = await gw.request("job.run", { jobId, task, strategy });
-      if (!res.ok) return res;
-
-      const payload = res.payload as {
-        coordinatorAgentId: string;
-        prompt: string;
-        sessionKey: string;
-        runId: string;
-      };
-      gw.request("agent", {
-        message: payload.prompt,
-        agentId: payload.coordinatorAgentId,
-        sessionKey: payload.sessionKey,
-        idempotencyKey: crypto.randomUUID(),
-      });
-
-      return res;
-    },
-
-    startPlanning: async (jobId: string) => {
-      // Planning is now handled by the coordinator. Start a run and let
-      // the coordinator see the requirePlanning flag in its prompt.
-      const res = await gw.request("job.run", { jobId, task: "Plan and execute this job." });
-      if (!res.ok) return res;
-
-      const payload = res.payload as {
-        coordinatorAgentId: string;
-        prompt: string;
-        sessionKey: string;
-      };
-      gw.request("agent", {
-        message: payload.prompt,
-        agentId: payload.coordinatorAgentId,
-        sessionKey: payload.sessionKey,
-        idempotencyKey: crypto.randomUUID(),
-      });
-
-      return res;
-    },
-
-    startRun: async (jobId: string, runId: string, strategy?: string) => {
-      const res = await gw.request("job.runStart", { jobId, runId, strategy });
-      if (!res.ok) return res;
-
-      const payload = res.payload as {
-        coordinatorAgentId: string;
-        prompt: string;
-        sessionKey: string;
-        runId: string;
-      };
-      gw.request("agent", {
-        message: payload.prompt,
-        agentId: payload.coordinatorAgentId,
-        sessionKey: payload.sessionKey,
-        idempotencyKey: crypto.randomUUID(),
-      });
-
-      return res;
-    },
-
-    // Add a task to an existing run (or the latest run if runId is omitted) and
-    // continue the job in the SAME run -- re-opens a completed run + job and
-    // resumes the coordinator. The operator's path to "revise / add more work"
-    // without forcing a new run.
-    addTaskToRun: async (jobId: string, title: string, description: string, runId?: string) => {
-      const res = await gw.request("job.taskAdd", { jobId, runId, title, description });
-      if (!res.ok) return res;
-
-      const payload = res.payload as {
-        task: unknown;
-        runId: string | null;
-        coordinatorAgentId?: string;
-        resumePrompt?: string;
-        sessionKey?: string;
-      };
-
-      if (payload.coordinatorAgentId && payload.resumePrompt) {
-        gw.request("agent", {
-          message: payload.resumePrompt,
-          agentId: payload.coordinatorAgentId,
-          sessionKey: payload.sessionKey,
-          idempotencyKey: crypto.randomUUID(),
-        });
-      }
-
-      return res;
-    },
-
-    approvePlan: (taskId: string, jobId: string, notes?: string) =>
-      gw.request("job.approvePlan", { taskId, jobId, notes }),
-
-    rejectPlan: (taskId: string, jobId: string, reason: string) =>
-      gw.request("job.rejectPlan", { taskId, jobId, reason }),
-
-    retryTask: async (taskId: string, jobId: string, reason?: string) => {
-      const res = await gw.request("job.retryTask", { taskId, jobId, reason });
-      if (!res.ok) return res;
-
-      const payload = res.payload as {
-        retried: boolean;
-        taskId: string;
-        newStatus: string;
-        coordinatorAgentId?: string;
-        resumePrompt?: string;
-        sessionKey?: string;
-      };
-
-      if (payload.coordinatorAgentId && payload.resumePrompt) {
-        gw.request("agent", {
-          message: payload.resumePrompt,
-          agentId: payload.coordinatorAgentId,
-          sessionKey: payload.sessionKey,
-          idempotencyKey: crypto.randomUUID(),
-        });
-      }
-
-      return res;
-    },
-
-    getOperatorInbox: (query: OperatorInboxQuery = {}) =>
-      gw.request("job.operatorInbox", query).then((r) => {
-        const fallback: OperatorInboxResult = {
-          messages: [],
-          total: 0,
-          offset: query.offset ?? 0,
-          limit: query.limit ?? 50,
-        };
-        if (!r.ok || !r.payload) return fallback;
-
-        const payload = r.payload as OperatorInboxResult | MailboxAlert[];
-        if (Array.isArray(payload)) {
+      },
+
+      /**
+       * Example prompts for the homepage "try this" rotator. The gateway picks
+       * the source (the agent's own example-prompts.md, else main's default, else
+       * a builtin set) and returns a shuffled batch; the UI just rotates through
+       * them. Returns an empty list on failure so the box quietly hides.
+       */
+      getExamplePrompts: (
+        agentId?: string,
+        limit = 20,
+      ): Promise<{ agentId: string; source: "agent" | "default" | "builtin"; prompts: string[] }> =>
+        gw
+          .request("agent.examplePrompts", { agentId, limit })
+          .then((r) =>
+            r.ok
+              ? (r.payload as {
+                  agentId: string;
+                  source: "agent" | "default" | "builtin";
+                  prompts: string[];
+                })
+              : { agentId: agentId ?? "main", source: "builtin" as const, prompts: [] },
+          ),
+
+      // `summary: true` drops each job's full description/plan (loaded on demand
+      // via job.get); the list/dashboard only ever render summary fields.
+      listJobs: (): Promise<JobSummary[]> =>
+        gw
+          .request("job.list", { summary: true })
+          .then((r) => (r.ok ? (r.payload as JobSummary[]) : [])),
+
+      clearJobs: () =>
+        gw.request("job.clear").then((r) => (r.ok ? (r.payload as ClearJobsResult) : null)),
+
+      deleteJob: (jobId: string) =>
+        gw
+          .request("job.delete", { jobId })
+          .then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
+
+      // Delete a single run (and its tasks/activity) from a job; the job + other runs stay.
+      // Refused (ok:false, error:"run_busy") when the run still has a live task running.
+      deleteRun: (
+        jobId: string,
+        runId: string,
+      ): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
+        gw.request("job.runDelete", { jobId, runId }).then((r) => {
+          if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;
+          const p = (r.payload ?? {}) as { error?: string; message?: string };
+          return { ok: false, error: p.error ?? "delete_failed", message: p.message } as const;
+        }),
+
+      closeJob: (
+        jobId: string,
+      ): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
+        gw.request("job.close", { jobId }).then((r) => {
+          if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;
+          // Surface the server's error so callers can show a useful message
+          // instead of the previous silent boolean-false (operator clicked
+          // Close and saw nothing happen because the rejection was swallowed).
+          const p = (r.payload ?? {}) as { error?: string; message?: string };
+          return { ok: false, error: p.error ?? "close_failed", message: p.message } as const;
+        }),
+
+      // Raw server-paged list (filter by raw status). summary:true so each row is
+      // a lean JobSummary. Used by callers that just want N recent/active jobs.
+      listJobsPaged: (params: ListJobsParams): Promise<ListJobsResult> =>
+        gw.request("job.list", { ...params, summary: true }).then((r) => {
+          const fallback: ListJobsResult = {
+            jobs: [],
+            total: 0,
+            offset: params.offset ?? 0,
+            limit: params.limit ?? 20,
+          };
+          if (!r.ok || !r.payload) return fallback;
+          // Handle both paged response and legacy plain-array response
+          const payload = r.payload as ListJobsResult | JobSummary[];
+          if (Array.isArray(payload)) {
+            return {
+              jobs: payload,
+              total: payload.length,
+              offset: params.offset ?? 0,
+              limit: params.limit ?? 20,
+            };
+          }
           return {
-            messages: payload,
-            total: payload.length,
+            jobs: payload.jobs ?? [],
+            total: typeof payload.total === "number" ? payload.total : (payload.jobs?.length ?? 0),
+            offset: typeof payload.offset === "number" ? payload.offset : (params.offset ?? 0),
+            limit: typeof payload.limit === "number" ? payload.limit : (params.limit ?? 20),
+          };
+        }),
+
+      // Derived-state view: server filters by the view, paginates, and returns
+      // per-tab counts in one round-trip (the dashboard path).
+      listJobsView: (params: {
+        view: JobView;
+        search?: string;
+        offset?: number;
+        limit?: number;
+        projectId?: string;
+      }): Promise<JobListPage> =>
+        gw.request("job.list", { ...params, summary: true }).then((r) => {
+          const fallback: JobListPage = {
+            jobs: [],
+            total: 0,
+            offset: params.offset ?? 0,
+            limit: params.limit ?? 20,
+          };
+          if (!r.ok || !r.payload) return fallback;
+          const p = r.payload as JobListPage;
+          return {
+            jobs: p.jobs ?? [],
+            total: typeof p.total === "number" ? p.total : (p.jobs?.length ?? 0),
+            offset: typeof p.offset === "number" ? p.offset : (params.offset ?? 0),
+            limit: typeof p.limit === "number" ? p.limit : (params.limit ?? 20),
+            counts: p.counts,
+          };
+        }),
+
+      getJob: (jobId: string) =>
+        gw
+          .request("job.get", { jobId })
+          .then((r) =>
+            r.ok
+              ? (r.payload as { job: Job; tasks: Task[]; messages: MailboxMessage[]; runs: Run[] })
+              : null,
+          ),
+
+      updateJobWorkspaces: async (jobId: string, workspaces: WorkspaceRef[]) => {
+        const res = await gw.request("job.workspaces.update", { jobId, workspaces });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to update job workspaces.",
+          );
+        }
+        return res.payload as { ok: boolean; workspaces: WorkspaceRef[] };
+      },
+
+      getRuns: (jobId: string) =>
+        gw.request("job.runs", { jobId }).then((r) => (r.ok ? (r.payload as Run[]) : [])),
+
+      resolveSessionKey: async (key: string) => {
+        const trimmed = key.trim();
+        if (!trimmed) return null;
+        const res = await gw.request("sessions.resolve", { key: trimmed });
+        if (!res.ok || !res.payload) return null;
+        const payload = res.payload as { key?: string };
+        if (typeof payload.key === "string" && payload.key.trim().length > 0) {
+          return payload.key.trim();
+        }
+        return null;
+      },
+
+      getChatHistory: async (sessionKey: string, limit = 500): Promise<RichChatMessage[]> => {
+        const trimmed = sessionKey.trim();
+        if (!trimmed) return [];
+        const res = await gw.request("chat.history", { sessionKey: trimmed, limit });
+        if (!res.ok || !res.payload) return [];
+        const payload = res.payload as { messages?: ChatHistoryMessage[] };
+        const raw = payload.messages ?? [];
+
+        const messages: RichChatMessage[] = [];
+        for (const msg of raw) {
+          if (msg.role !== "user" && msg.role !== "assistant" && msg.role !== "system") continue;
+          const rawTs = msg.timestamp ?? msg.createdAt ?? msg.created_at;
+          const createdAt = rawTs ? new Date(rawTs) : undefined;
+
+          // Preserve full content blocks for assistant messages
+          let content: string | ChatContentBlock[];
+          if (Array.isArray(msg.content)) {
+            content = msg.content;
+          } else {
+            const text = extractChatText(msg);
+            if (!text) continue;
+            if (
+              msg.role === "user" &&
+              (isForgeBootstrapMessage(text) || isHiddenKickoffMessage(text))
+            )
+              continue;
+            content = text;
+          }
+
+          messages.push({
+            role: msg.role,
+            content,
+            ...(createdAt ? { createdAt } : {}),
+          });
+        }
+        return messages;
+      },
+
+      listWorkspace: async (
+        jobId: string,
+        path = "",
+        includeHidden = false,
+        selector?: WorkspaceSelector,
+      ) => {
+        const res = await gw.request("job.workspace.list", {
+          jobId,
+          path,
+          includeHidden,
+          ...selector,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to list workspace directory.",
+          );
+        }
+        return res.payload as WorkspaceListResult;
+      },
+
+      searchWorkspace: async (
+        jobId: string,
+        query: string,
+        path = "",
+        limit = 100,
+        selector?: WorkspaceSelector,
+      ) => {
+        const res = await gw.request("job.workspace.search", {
+          jobId,
+          query,
+          path,
+          limit,
+          ...selector,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to search workspace.");
+        }
+        return res.payload as WorkspaceSearchResult;
+      },
+
+      downloadWorkspaceFile: async (jobId: string, path: string, selector?: WorkspaceSelector) => {
+        const res = await gw.request("job.workspace.download", { jobId, path, ...selector });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to download workspace file.",
+          );
+        }
+        return res.payload as WorkspaceDownloadResult;
+      },
+
+      uploadWorkspaceFile: async (
+        jobId: string,
+        path: string,
+        contentBase64: string,
+        overwrite = true,
+        selector?: WorkspaceSelector,
+      ) => {
+        const res = await gw.request("job.workspace.upload", {
+          jobId,
+          path,
+          contentBase64,
+          overwrite,
+          ...selector,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to upload workspace file.",
+          );
+        }
+        return res.payload as WorkspaceUploadResult;
+      },
+
+      // Named workspace file browser (workspace.files.* -- not job-scoped)
+      listNamedWorkspaceFiles: async (workspaceId: string, path = "", includeHidden = false) => {
+        const res = await gw.request("workspace.files.list", { workspaceId, path, includeHidden });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to list workspace directory.",
+          );
+        }
+        return res.payload as WorkspaceListResult;
+      },
+
+      searchNamedWorkspaceFiles: async (
+        workspaceId: string,
+        query: string,
+        path = "",
+        limit = 100,
+      ) => {
+        const res = await gw.request("workspace.files.search", { workspaceId, query, path, limit });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to search workspace.");
+        }
+        return res.payload as WorkspaceSearchResult;
+      },
+
+      downloadNamedWorkspaceFile: async (workspaceId: string, path: string) => {
+        const res = await gw.request("workspace.files.download", { workspaceId, path });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to download workspace file.",
+          );
+        }
+        return res.payload as WorkspaceDownloadResult;
+      },
+
+      uploadNamedWorkspaceFile: async (
+        workspaceId: string,
+        path: string,
+        contentBase64: string,
+        overwrite = true,
+      ) => {
+        const res = await gw.request("workspace.files.upload", {
+          workspaceId,
+          path,
+          contentBase64,
+          overwrite,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to upload workspace file.",
+          );
+        }
+        return res.payload as WorkspaceUploadResult;
+      },
+
+      mkdirNamedWorkspace: async (workspaceId: string, path: string) => {
+        const res = await gw.request("workspace.files.mkdir", { workspaceId, path });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to create folder.");
+        }
+        return res.payload as { root: string; path: string };
+      },
+
+      deleteNamedWorkspacePath: async (workspaceId: string, path: string) => {
+        const res = await gw.request("workspace.files.delete", { workspaceId, path });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to delete.");
+        }
+      },
+
+      renameNamedWorkspacePath: async (workspaceId: string, path: string, newName: string) => {
+        const res = await gw.request("workspace.files.rename", { workspaceId, path, newName });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to rename.");
+        }
+        return res.payload as { path: string };
+      },
+
+      moveNamedWorkspacePath: async (workspaceId: string, path: string, destPath: string) => {
+        const res = await gw.request("workspace.files.move", { workspaceId, path, destPath });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to move.");
+        }
+        return res.payload as { path: string };
+      },
+
+      copyWorkspacePath: async (
+        srcWorkspaceId: string,
+        srcPath: string,
+        destWorkspaceId: string,
+        destPath: string,
+      ) => {
+        const res = await gw.request("workspace.files.copy", {
+          sourceWorkspaceId: srcWorkspaceId,
+          sourcePath: srcPath,
+          destWorkspaceId,
+          destPath,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to copy.");
+        }
+        return res.payload as { path: string };
+      },
+
+      crossMoveWorkspacePath: async (
+        srcWorkspaceId: string,
+        srcPath: string,
+        destWorkspaceId: string,
+        destPath: string,
+      ) => {
+        const res = await gw.request("workspace.files.crossMove", {
+          sourceWorkspaceId: srcWorkspaceId,
+          sourcePath: srcPath,
+          destWorkspaceId,
+          destPath,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to move.");
+        }
+        return res.payload as { path: string };
+      },
+
+      downloadNamedWorkspaceDir: async (workspaceId: string, path?: string) => {
+        const res = await gw.request("workspace.files.downloadDir", { workspaceId, path });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to zip directory.");
+        }
+        return res.payload as WorkspaceDownloadResult;
+      },
+
+      summarizeNamedWorkspaceDir: async (workspaceId: string, path?: string) => {
+        const res = await gw.request("workspace.files.dirSummary", { workspaceId, path });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to summarise directory.",
+          );
+        }
+        return res.payload as WorkspaceDirSummary;
+      },
+
+      oauthStart: async (provider: OAuthProvider, jobId?: string) => {
+        const res = await gw.request("workspace.oauth.start", { provider, jobId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to start OAuth flow.");
+        }
+        return res.payload as WorkspaceOAuthStartResult;
+      },
+
+      oauthStatus: async (stateToken: string) => {
+        const res = await gw.request("workspace.oauth.status", { stateToken });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to get OAuth status.");
+        }
+        return res.payload as WorkspaceOAuthStatusResult;
+      },
+
+      connectGoogleDrive: async (params: { projectId: string; connectionId?: string }) => {
+        const res = await gw.request("workspace.googleDrive.connect", params);
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to connect Google Drive.",
+          );
+        }
+        return res.payload as GoogleDriveConnectResult;
+      },
+
+      listRemotes: async (jobId?: string, projectId?: string) => {
+        const res = await gw.request("workspace.remotes.list", { jobId, projectId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to list workspace remotes.",
+          );
+        }
+        return res.payload as WorkspaceRemote[];
+      },
+
+      disconnectRemote: async (
+        jobId: string | undefined,
+        remoteId: string,
+        removeConfig = true,
+        projectId?: string,
+      ) => {
+        const res = await gw.request("workspace.remotes.disconnect", {
+          jobId,
+          remoteId,
+          removeConfig,
+          projectId,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to disconnect workspace remote.",
+          );
+        }
+        return res.payload as WorkspaceRemoteDisconnectResult;
+      },
+
+      syncWorkspace: async (
+        jobId: string,
+        remoteId: string,
+        direction: WorkspaceSyncDirection,
+        subPath?: string,
+        projectId?: string,
+      ) => {
+        const res = await gw.request("workspace.sync", {
+          jobId,
+          remoteId,
+          direction,
+          subPath,
+          projectId,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to start workspace sync.",
+          );
+        }
+        return res.payload as WorkspaceSyncResult;
+      },
+
+      getSyncStatus: async (operationId: string) => {
+        const res = await gw.request("workspace.sync.status", { operationId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to get workspace sync status.",
+          );
+        }
+        return res.payload as WorkspaceSyncStatus;
+      },
+
+      getRcloneStatus: async () => {
+        const res = await gw.request("workspace.rclone.status");
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to check rclone status.",
+          );
+        }
+        return res.payload as WorkspaceRcloneStatus;
+      },
+
+      listWorkspaceProviders: async () => {
+        const res = await gw.request("workspace.providers.list");
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to list workspace providers.",
+          );
+        }
+        return res.payload as WorkspaceProviderStatus[];
+      },
+
+      /** Connect a credential-form storage provider (webdav/s3/sftp). Values stay in-memory only. */
+      connectFormRemote: async (
+        provider: FormProvider,
+        values: Record<string, string>,
+        label?: string,
+        jobId?: string,
+      ) => {
+        const res = await gw.request("workspace.remote.connectForm", {
+          provider,
+          values,
+          label,
+          jobId,
+        });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to connect storage.");
+        }
+        return res.payload as WorkspaceRemote;
+      },
+
+      createNamedWorkspace: async (name: string, description?: string, projectIds?: string[]) => {
+        const res = await gw.request("workspace.create", { name, description, projectIds });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to create workspace.");
+        }
+        return res.payload as NamedWorkspace;
+      },
+
+      listNamedWorkspaces: async () => {
+        const res = await gw.request("workspace.list");
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to list workspaces.");
+        }
+        return res.payload as NamedWorkspace[];
+      },
+
+      /** Lightweight exact lookup for always-mounted and home-route callers. */
+      findWorkspace: (lookup: WorkspaceLookup) => findWorkspace(gw, lookup),
+
+      getNamedWorkspace: async (id: string) => {
+        const res = await gw.request("workspace.get", { id });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to get workspace.");
+        }
+        return res.payload as NamedWorkspaceDetail;
+      },
+
+      getDefaultWorkspace: async () => {
+        const res = await gw.request("workspace.getDefault");
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to get default workspace.",
+          );
+        }
+        return res.payload as NamedWorkspaceDetail;
+      },
+
+      setDefaultWorkspace: async (id: string) => {
+        const res = await gw.request("workspace.setDefault", { id });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to set default workspace.",
+          );
+        }
+        return res.payload as NamedWorkspace;
+      },
+
+      deleteNamedWorkspace: async (id: string) => {
+        const res = await gw.request("workspace.delete", { id });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to delete workspace.");
+        }
+        return res.payload as { deleted: true; id: string };
+      },
+
+      pinWorkspace: async (id: string, pinned: boolean) => {
+        const res = await gw.request("workspace.pin", { id, pinned });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to pin workspace.");
+        }
+        return res.payload as NamedWorkspace;
+      },
+
+      touchWorkspace: async (id: string) => {
+        const res = await gw.request("workspace.touch", { id });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to touch workspace.");
+        }
+      },
+
+      preflightMounts: async (params: {
+        workspaceId: string;
+        remoteId: string;
+        remotePaths: string[];
+        direction?: WorkspaceSyncDirection;
+        projectId?: string;
+      }) => {
+        const res = await gw.request("workspace.mount.preflight", params);
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message ||
+              res.error?.message ||
+              "Could not check workspace storage. No sync was started.",
+          );
+        }
+        return res.payload as WorkspaceMountCapacityPreflight;
+      },
+
+      addMountPoint: async (params: {
+        workspaceId: string;
+        remoteId: string;
+        remotePath: string;
+        localSubPath?: string;
+        direction?: WorkspaceSyncDirection;
+        label?: string;
+        projectId?: string;
+        capacityConfirmed?: boolean;
+      }) => {
+        const res = await gw.request("workspace.mount.add", params);
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to add mount point.");
+        }
+        return res.payload as WorkspaceMountPoint & { warnings?: string[] };
+      },
+
+      removeMountPoint: async (workspaceId: string, mountId: string) => {
+        const res = await gw.request("workspace.mount.remove", { workspaceId, mountId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to remove mount point.",
+          );
+        }
+        return res.payload as { removed: true; mountId: string };
+      },
+
+      getMountHistory: async (workspaceId: string, mountId: string, limit = 10) => {
+        const res = await gw.request("workspace.mount.history", { workspaceId, mountId, limit });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to read sync history.");
+        }
+        return (res.payload as { runs: MountSyncRun[] }).runs;
+      },
+
+      getMountProgress: async (workspaceId: string, mountId: string) => {
+        const res = await gw.request("workspace.mount.progress", { workspaceId, mountId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to read sync progress.",
+          );
+        }
+        return res.payload as MountSyncProgress;
+      },
+
+      resyncMount: async (workspaceId: string, mountId: string) => {
+        const res = await gw.request("workspace.mount.resync", { workspaceId, mountId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to start full resync.");
+        }
+        return res.payload as { started: true; mountId: string };
+      },
+
+      listRemoteDir: async (remoteId: string, path?: string, projectId?: string) => {
+        const res = await gw.request("workspace.remote.listDir", { remoteId, path, projectId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to list remote directory.",
+          );
+        }
+        return (res.payload as { entries: Array<{ name: string; path: string }> }).entries;
+      },
+
+      mkdirRemote: async (remoteId: string, path: string, projectId?: string) => {
+        const res = await gw.request("workspace.remote.mkdir", { remoteId, path, projectId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to create remote folder.",
+          );
+        }
+      },
+
+      listSharePointSites: async (remoteId: string, query?: string) => {
+        const res = await gw.request("workspace.sharepoint.sites.list", { remoteId, query });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to list SharePoint sites.",
+          );
+        }
+        return res.payload as SharePointSite[];
+      },
+
+      attachSharePointSite: async (remoteId: string, siteId: string) => {
+        const res = await gw.request("workspace.sharepoint.attach", { remoteId, siteId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(
+            payload?.message || res.error?.message || "Failed to add SharePoint site.",
+          );
+        }
+        return res.payload as WorkspaceRemote;
+      },
+
+      syncWorkspaceAll: async (workspaceId: string, jobId?: string, mountId?: string) => {
+        const res = await gw.request("workspace.syncAll", { workspaceId, jobId, mountId });
+        if (!res.ok) {
+          const payload = res.payload as { message?: string } | undefined;
+          throw new Error(payload?.message || res.error?.message || "Failed to sync workspace.");
+        }
+        return res.payload as WorkspaceSyncAllResult;
+      },
+
+      // -- Job tasks ---
+
+      getTasks: (jobId: string) =>
+        gw.request("job.tasks", { jobId }).then((r) => (r.ok ? (r.payload as Task[]) : [])),
+
+      getAgentTasks: (agentId: string, offset = 0, limit = 20) =>
+        gw
+          .request("agent.tasks", { agentId, offset, limit })
+          .then((r) =>
+            r.ok
+              ? (r.payload as { tasks: Task[]; total: number; offset: number; limit: number })
+              : { tasks: [] as Task[], total: 0, offset, limit },
+          ),
+
+      getMessages: (jobId: string, limit = 50) =>
+        gw
+          .request("job.messages", { jobId, limit })
+          .then((r) => (r.ok ? (r.payload as MailboxMessage[]) : [])),
+
+      getActivities: (jobId: string, taskId?: string, limit = 100) =>
+        gw
+          .request("job.activities", { jobId, taskId, limit })
+          .then((r) => (r.ok ? (r.payload as TaskActivity[]) : [])),
+
+      listJobSessions: (jobId: string, runId: string) =>
+        gw
+          .request("job.sessions", { jobId, runId })
+          .then((r) => (r.ok ? (r.payload as JobSession[]) : [])),
+
+      getTaskDetail: (jobId: string, taskId: string) =>
+        gw
+          .request("job.taskDetail", { jobId, taskId })
+          .then((r) => (r.ok ? (r.payload as { task: Task; activities: TaskActivity[] }) : null)),
+
+      runJob: async (jobId: string, task: string, strategy?: string) => {
+        const res = await gw.request("job.run", { jobId, task, strategy });
+        if (!res.ok) return res;
+
+        const payload = res.payload as {
+          coordinatorAgentId: string;
+          prompt: string;
+          sessionKey: string;
+          runId: string;
+        };
+        gw.request("agent", {
+          message: payload.prompt,
+          agentId: payload.coordinatorAgentId,
+          sessionKey: payload.sessionKey,
+          idempotencyKey: crypto.randomUUID(),
+        });
+
+        return res;
+      },
+
+      startPlanning: async (jobId: string) => {
+        // Planning is now handled by the coordinator. Start a run and let
+        // the coordinator see the requirePlanning flag in its prompt.
+        const res = await gw.request("job.run", { jobId, task: "Plan and execute this job." });
+        if (!res.ok) return res;
+
+        const payload = res.payload as {
+          coordinatorAgentId: string;
+          prompt: string;
+          sessionKey: string;
+        };
+        gw.request("agent", {
+          message: payload.prompt,
+          agentId: payload.coordinatorAgentId,
+          sessionKey: payload.sessionKey,
+          idempotencyKey: crypto.randomUUID(),
+        });
+
+        return res;
+      },
+
+      startRun: async (jobId: string, runId: string, strategy?: string) => {
+        const res = await gw.request("job.runStart", { jobId, runId, strategy });
+        if (!res.ok) return res;
+
+        const payload = res.payload as {
+          coordinatorAgentId: string;
+          prompt: string;
+          sessionKey: string;
+          runId: string;
+        };
+        gw.request("agent", {
+          message: payload.prompt,
+          agentId: payload.coordinatorAgentId,
+          sessionKey: payload.sessionKey,
+          idempotencyKey: crypto.randomUUID(),
+        });
+
+        return res;
+      },
+
+      // Add a task to an existing run (or the latest run if runId is omitted) and
+      // continue the job in the SAME run -- re-opens a completed run + job and
+      // resumes the coordinator. The operator's path to "revise / add more work"
+      // without forcing a new run.
+      addTaskToRun: async (jobId: string, title: string, description: string, runId?: string) => {
+        const res = await gw.request("job.taskAdd", { jobId, runId, title, description });
+        if (!res.ok) return res;
+
+        const payload = res.payload as {
+          task: unknown;
+          runId: string | null;
+          coordinatorAgentId?: string;
+          resumePrompt?: string;
+          sessionKey?: string;
+        };
+
+        if (payload.coordinatorAgentId && payload.resumePrompt) {
+          gw.request("agent", {
+            message: payload.resumePrompt,
+            agentId: payload.coordinatorAgentId,
+            sessionKey: payload.sessionKey,
+            idempotencyKey: crypto.randomUUID(),
+          });
+        }
+
+        return res;
+      },
+
+      approvePlan: (taskId: string, jobId: string, notes?: string) =>
+        gw.request("job.approvePlan", { taskId, jobId, notes }),
+
+      rejectPlan: (taskId: string, jobId: string, reason: string) =>
+        gw.request("job.rejectPlan", { taskId, jobId, reason }),
+
+      retryTask: async (taskId: string, jobId: string, reason?: string) => {
+        const res = await gw.request("job.retryTask", { taskId, jobId, reason });
+        if (!res.ok) return res;
+
+        const payload = res.payload as {
+          retried: boolean;
+          taskId: string;
+          newStatus: string;
+          coordinatorAgentId?: string;
+          resumePrompt?: string;
+          sessionKey?: string;
+        };
+
+        if (payload.coordinatorAgentId && payload.resumePrompt) {
+          gw.request("agent", {
+            message: payload.resumePrompt,
+            agentId: payload.coordinatorAgentId,
+            sessionKey: payload.sessionKey,
+            idempotencyKey: crypto.randomUUID(),
+          });
+        }
+
+        return res;
+      },
+
+      getOperatorInbox: (query: OperatorInboxQuery = {}) =>
+        gw.request("job.operatorInbox", query).then((r) => {
+          const fallback: OperatorInboxResult = {
+            messages: [],
+            total: 0,
             offset: query.offset ?? 0,
             limit: query.limit ?? 50,
           };
+          if (!r.ok || !r.payload) return fallback;
+
+          const payload = r.payload as OperatorInboxResult | MailboxAlert[];
+          if (Array.isArray(payload)) {
+            return {
+              messages: payload,
+              total: payload.length,
+              offset: query.offset ?? 0,
+              limit: query.limit ?? 50,
+            };
+          }
+
+          return {
+            messages: payload.messages ?? [],
+            total:
+              typeof payload.total === "number" ? payload.total : (payload.messages?.length ?? 0),
+            offset: typeof payload.offset === "number" ? payload.offset : (query.offset ?? 0),
+            limit: typeof payload.limit === "number" ? payload.limit : (query.limit ?? 50),
+          };
+        }),
+
+      markOperatorRead: (messageIds: string[]) =>
+        gw.request("job.operatorMarkRead", { messageIds }),
+
+      getOrchestrationEventsSince: async (
+        cursor = 0,
+        limit = 100,
+        types?: OrchestrationEventType[],
+      ) => {
+        const res = await gw.request("orchestration.events.since", { cursor, limit, types });
+        if (!res.ok || !res.payload) {
+          return { events: [] as OrchestrationEvent[], nextCursor: cursor };
         }
-
+        const payload = res.payload as { events?: OrchestrationEvent[]; nextCursor?: number };
         return {
-          messages: payload.messages ?? [],
-          total: typeof payload.total === "number" ? payload.total : (payload.messages?.length ?? 0),
-          offset: typeof payload.offset === "number" ? payload.offset : (query.offset ?? 0),
-          limit: typeof payload.limit === "number" ? payload.limit : (query.limit ?? 50),
+          events: Array.isArray(payload.events) ? payload.events : [],
+          nextCursor: typeof payload.nextCursor === "number" ? payload.nextCursor : cursor,
         };
-      }),
+      },
 
-    markOperatorRead: (messageIds: string[]) => gw.request("job.operatorMarkRead", { messageIds }),
+      getSearchIndexerStatus: async () => {
+        const res = await gw.request("search.index.status");
+        if (!res.ok || !res.payload) {
+          return {
+            configured: false,
+            ok: false,
+            error: res.error?.message || "Failed to load search index status.",
+          } as SearchIndexerStatus;
+        }
+        return res.payload as SearchIndexerStatus;
+      },
 
-    getOrchestrationEventsSince: async (cursor = 0, limit = 100, types?: OrchestrationEventType[]) => {
-      const res = await gw.request("orchestration.events.since", { cursor, limit, types });
-      if (!res.ok || !res.payload) {
-        return { events: [] as OrchestrationEvent[], nextCursor: cursor };
-      }
-      const payload = res.payload as { events?: OrchestrationEvent[]; nextCursor?: number };
-      return {
-        events: Array.isArray(payload.events) ? payload.events : [],
-        nextCursor: typeof payload.nextCursor === "number" ? payload.nextCursor : cursor,
-      };
-    },
+      reindexSearchFull: async () => {
+        const res = await gw.request("search.index.reindexFull");
+        if (!res.ok || !res.payload) {
+          return {
+            ok: false,
+            error: res.error?.message || "Failed to run full search reindex.",
+          } as SearchIndexerReindexResult;
+        }
+        return res.payload as SearchIndexerReindexResult;
+      },
 
-    getSearchIndexerStatus: async () => {
-      const res = await gw.request("search.index.status");
-      if (!res.ok || !res.payload) {
-        return {
-          configured: false,
-          ok: false,
-          error: res.error?.message || "Failed to load search index status.",
-        } as SearchIndexerStatus;
-      }
-      return res.payload as SearchIndexerStatus;
-    },
+      searchQuery: async (params: SearchQueryParams): Promise<SearchQueryResult> => {
+        const res = await gw.request("search.query", params);
+        if (!res.ok || !res.payload) {
+          throw new Error(res.error?.message || "Search query failed.");
+        }
+        return res.payload as SearchQueryResult;
+      },
 
-    reindexSearchFull: async () => {
-      const res = await gw.request("search.index.reindexFull");
-      if (!res.ok || !res.payload) {
-        return {
-          ok: false,
-          error: res.error?.message || "Failed to run full search reindex.",
-        } as SearchIndexerReindexResult;
-      }
-      return res.payload as SearchIndexerReindexResult;
-    },
+      listSessionIndex: async (
+        params?: SessionIndexListParams,
+      ): Promise<SessionIndexListResult> => {
+        const res = await gw.request("session_index.list", params ?? {});
+        if (!res.ok || !res.payload) return { sessions: [], total: 0 };
+        return res.payload as SessionIndexListResult;
+      },
 
-    searchQuery: async (params: SearchQueryParams): Promise<SearchQueryResult> => {
-      const res = await gw.request("search.query", params);
-      if (!res.ok || !res.payload) {
-        throw new Error(res.error?.message || "Search query failed.");
-      }
-      return res.payload as SearchQueryResult;
-    },
+      getSessionIndexEntry: async (sessionKey: string): Promise<SessionIndexRow | null> => {
+        return loadSessionIndexEntry(gw, sessionKey);
+      },
 
-    listSessionIndex: async (params?: SessionIndexListParams): Promise<SessionIndexListResult> => {
-      const res = await gw.request("session_index.list", params ?? {});
-      if (!res.ok || !res.payload) return { sessions: [], total: 0 };
-      return res.payload as SessionIndexListResult;
-    },
+      searchSessionIndex: async (
+        query: string,
+        params?: Omit<SessionIndexListParams, "isPinned">,
+      ): Promise<SessionIndexRow[]> => {
+        const res = await gw.request("session_index.search", { query, ...params });
+        if (!res.ok || !res.payload) return [];
+        return (res.payload as { sessions: SessionIndexRow[] }).sessions;
+      },
 
-    getSessionIndexEntry: async (sessionKey: string): Promise<SessionIndexRow | null> => {
-      return loadSessionIndexEntry(gw, sessionKey);
-    },
+      setSessionIndexTitle: async (sessionKey: string, title: string | null): Promise<boolean> => {
+        const res = await gw.request("sessions.title.set", { sessionKey, title });
+        return res.ok === true;
+      },
 
-    searchSessionIndex: async (query: string, params?: Omit<SessionIndexListParams, "isPinned">): Promise<SessionIndexRow[]> => {
-      const res = await gw.request("session_index.search", { query, ...params });
-      if (!res.ok || !res.payload) return [];
-      return (res.payload as { sessions: SessionIndexRow[] }).sessions;
-    },
+      deleteSessionIndex: async (
+        sessionKey: string,
+        mode: "trash" | "permanent" = "trash",
+      ): Promise<boolean> => {
+        if (mode === "permanent") {
+          return (await permanentlyDeleteChat(gw, { sessionKey })) > 0;
+        }
+        await moveChatToTrash(gw, sessionKey);
+        return true;
+      },
 
-    setSessionIndexTitle: async (sessionKey: string, title: string | null): Promise<boolean> => {
-      const res = await gw.request("sessions.title.set", { sessionKey, title });
-      return res.ok === true;
-    },
+      getSessionIndexStats: async (): Promise<SessionIndexStats | null> => {
+        const res = await gw.request("session_index.stats");
+        if (!res.ok || !res.payload) return null;
+        return res.payload as SessionIndexStats;
+      },
 
-    deleteSessionIndex: async (
-      sessionKey: string,
-      mode: "trash" | "permanent" = "trash",
-    ): Promise<boolean> => {
-      if (mode === "permanent") {
-        return (await permanentlyDeleteChat(gw, { sessionKey })) > 0;
-      }
-      await moveChatToTrash(gw, sessionKey);
-      return true;
-    },
+      reindexSessions: async (): Promise<SessionIndexReindexResult> => {
+        // Step 1: fetch all sessions from the gateway
+        const listRes = await gw.request("sessions.list", {});
+        const sessions = (listRes.payload as { sessions?: unknown[] })?.sessions ?? [];
+        // Step 2: pass them to the session index for bulk upsert
+        const res = await gw.request("session_index.reindex", { sessions });
+        if (!res.ok || !res.payload) {
+          return { ok: false, error: res.error?.message ?? "Failed to reindex sessions" };
+        }
+        return res.payload as SessionIndexReindexResult;
+      },
 
-    getSessionIndexStats: async (): Promise<SessionIndexStats | null> => {
-      const res = await gw.request("session_index.stats");
-      if (!res.ok || !res.payload) return null;
-      return res.payload as SessionIndexStats;
-    },
+      // ----- Operator channel --------------------------------------------------
+      listOperatorRequests: async (
+        params: { status?: OperatorRequest["status"]; limit?: number } = {},
+      ): Promise<OperatorRequest[]> => {
+        const res = await gw.request("operator.listRequests", params);
+        if (!res.ok || !res.payload) return [];
+        return (res.payload as { requests?: OperatorRequest[] }).requests ?? [];
+      },
 
-    reindexSessions: async (): Promise<SessionIndexReindexResult> => {
-      // Step 1: fetch all sessions from the gateway
-      const listRes = await gw.request("sessions.list", {});
-      const sessions = (listRes.payload as { sessions?: unknown[] })?.sessions ?? [];
-      // Step 2: pass them to the session index for bulk upsert
-      const res = await gw.request("session_index.reindex", { sessions });
-      if (!res.ok || !res.payload) {
-        return { ok: false, error: res.error?.message ?? "Failed to reindex sessions" };
-      }
-      return res.payload as SessionIndexReindexResult;
-    },
+      getOperatorRequest: async (requestId: string): Promise<OperatorRequest | null> => {
+        const res = await gw.request("operator.getRequest", { requestId });
+        if (!res.ok || !res.payload) return null;
+        return (res.payload as { request?: OperatorRequest }).request ?? null;
+      },
 
-    // ----- Operator channel --------------------------------------------------
-    listOperatorRequests: async (params: { status?: OperatorRequest["status"]; limit?: number } = {}): Promise<OperatorRequest[]> => {
-      const res = await gw.request("operator.listRequests", params);
-      if (!res.ok || !res.payload) return [];
-      return ((res.payload as { requests?: OperatorRequest[] }).requests ?? []);
-    },
+      respondToOperatorRequest: async (params: {
+        requestId?: string;
+        token?: string;
+        answer: string;
+        via?: string;
+      }) => {
+        const res = await gw.request("operator.respondToRequest", { via: "in-app", ...params });
+        return res.ok;
+      },
 
-    getOperatorRequest: async (requestId: string): Promise<OperatorRequest | null> => {
-      const res = await gw.request("operator.getRequest", { requestId });
-      if (!res.ok || !res.payload) return null;
-      return (res.payload as { request?: OperatorRequest }).request ?? null;
-    },
+      cancelOperatorRequest: async (params: { requestId: string; reason?: string }) => {
+        const res = await gw.request("operator.cancelRequest", {
+          reason: "dismissed_by_operator",
+          ...params,
+        });
+        return res.ok;
+      },
 
-    respondToOperatorRequest: async (params: { requestId?: string; token?: string; answer: string; via?: string }) => {
-      const res = await gw.request("operator.respondToRequest", { via: "in-app", ...params });
-      return res.ok;
-    },
+      claimOperatorRequestAction: async (requestId: string): Promise<OperatorActionClaim> => {
+        const res = await gw.request("operator.claimAction", { requestId });
+        const payload = res.payload as { claim?: OperatorActionClaim; error?: string } | undefined;
+        if (!res.ok || !payload?.claim) {
+          throw new Error(payload?.error ?? res.error?.message ?? "Could not claim this action.");
+        }
+        return payload.claim;
+      },
 
-    cancelOperatorRequest: async (params: { requestId: string; reason?: string }) => {
-      const res = await gw.request("operator.cancelRequest", { reason: "dismissed_by_operator", ...params });
-      return res.ok;
-    },
+      finaliseOperatorRequestAction: async (
+        requestId: string,
+        claimToken: string,
+      ): Promise<void> => {
+        const res = await gw.request("operator.finaliseAction", { requestId, claimToken });
+        const payload = res.payload as { error?: string } | undefined;
+        if (!res.ok) {
+          throw new Error(payload?.error ?? res.error?.message ?? "Could not finish this action.");
+        }
+      },
 
-    claimOperatorRequestAction: async (requestId: string): Promise<OperatorActionClaim> => {
-      const res = await gw.request("operator.claimAction", { requestId });
-      const payload = res.payload as
-        | { claim?: OperatorActionClaim; error?: string }
-        | undefined;
-      if (!res.ok || !payload?.claim) {
-        throw new Error(payload?.error ?? res.error?.message ?? "Could not claim this action.");
-      }
-      return payload.claim;
-    },
-
-    finaliseOperatorRequestAction: async (
-      requestId: string,
-      claimToken: string,
-    ): Promise<void> => {
-      const res = await gw.request("operator.finaliseAction", { requestId, claimToken });
-      const payload = res.payload as { error?: string } | undefined;
-      if (!res.ok) {
-        throw new Error(payload?.error ?? res.error?.message ?? "Could not finish this action.");
-      }
-    },
-
-    releaseOperatorRequestAction: async (
-      requestId: string,
-      claimToken: string,
-    ): Promise<void> => {
-      const res = await gw.request("operator.releaseAction", { requestId, claimToken });
-      const payload = res.payload as { error?: string } | undefined;
-      if (!res.ok) {
-        throw new Error(payload?.error ?? res.error?.message ?? "Could not release this action.");
-      }
-    },
-  }), [gw]);
+      releaseOperatorRequestAction: async (
+        requestId: string,
+        claimToken: string,
+      ): Promise<void> => {
+        const res = await gw.request("operator.releaseAction", { requestId, claimToken });
+        const payload = res.payload as { error?: string } | undefined;
+        if (!res.ok) {
+          throw new Error(payload?.error ?? res.error?.message ?? "Could not release this action.");
+        }
+      },
+    }),
+    [gw],
+  );
 }
 
 /**
@@ -1864,7 +2118,14 @@ export type OperatorActionClaim = {
   leaseExpiresAt: string;
 };
 
-export function useOperatorRequests(options: { status?: OperatorRequest["status"]; limit?: number; poll?: boolean; pollIntervalMs?: number } = {}) {
+export function useOperatorRequests(
+  options: {
+    status?: OperatorRequest["status"];
+    limit?: number;
+    poll?: boolean;
+    pollIntervalMs?: number;
+  } = {},
+) {
   const api = useJobsApi();
   const { status: gwStatus } = useGatewayStatus();
   const [requests, setRequests] = useState<OperatorRequest[]>([]);
@@ -1874,8 +2135,12 @@ export function useOperatorRequests(options: { status?: OperatorRequest["status"
 
   const refresh = useCallback(() => {
     if (!connected) return;
-    api.listOperatorRequests({ status, limit })
-      .then((rs) => { setRequests(rs); setLoading(false); })
+    api
+      .listOperatorRequests({ status, limit })
+      .then((rs) => {
+        setRequests(rs);
+        setLoading(false);
+      })
       .catch(() => setLoading(false));
   }, [api, connected, status, limit]);
 
@@ -2001,16 +2266,33 @@ export function useJobList(params?: ListJobsParams) {
       previous.countsScope === countsScope ? previous.counts : undefined,
     [countsScope],
   );
-  const current = snapshot.key === queryKey
-    ? snapshot
-    : { key: queryKey, jobs: [], total: 0, counts: carriedCounts(snapshot), countsScope, loading: true };
+  const current =
+    snapshot.key === queryKey
+      ? snapshot
+      : {
+          key: queryKey,
+          jobs: [],
+          total: 0,
+          counts: carriedCounts(snapshot),
+          countsScope,
+          loading: true,
+        };
 
   const refresh = useCallback(async () => {
     if (!connected) return;
     const id = ++requestId.current;
-    setSnapshot((previous) => previous.key === queryKey
-      ? { ...previous, loading: true }
-      : { key: queryKey, jobs: [], total: 0, counts: carriedCounts(previous), countsScope, loading: true });
+    setSnapshot((previous) =>
+      previous.key === queryKey
+        ? { ...previous, loading: true }
+        : {
+            key: queryKey,
+            jobs: [],
+            total: 0,
+            counts: carriedCounts(previous),
+            countsScope,
+            loading: true,
+          },
+    );
     // listJobsPaged returns a ListJobsResult (no counts) which widens to
     // JobListPage since counts is optional; the view path fills it in.
     const req: Promise<JobListPage> = view
@@ -2029,11 +2311,32 @@ export function useJobList(params?: ListJobsParams) {
       });
     } catch {
       if (requestId.current !== id) return;
-      setSnapshot((previous) => previous.key === queryKey
-        ? { ...previous, loading: false }
-        : { key: queryKey, jobs: [], total: 0, counts: carriedCounts(previous), countsScope, loading: false });
+      setSnapshot((previous) =>
+        previous.key === queryKey
+          ? { ...previous, loading: false }
+          : {
+              key: queryKey,
+              jobs: [],
+              total: 0,
+              counts: carriedCounts(previous),
+              countsScope,
+              loading: false,
+            },
+      );
     }
-  }, [api, connected, view, search, statusFilter, offset, limit, projectId, queryKey, countsScope, carriedCounts]);
+  }, [
+    api,
+    connected,
+    view,
+    search,
+    statusFilter,
+    offset,
+    limit,
+    projectId,
+    queryKey,
+    countsScope,
+    carriedCounts,
+  ]);
 
   useEffect(() => {
     void refresh();
@@ -2045,11 +2348,19 @@ export function useJobList(params?: ListJobsParams) {
   }, [refresh]);
 
   useOrchestrationEvents(
-    useCallback((event: OrchestrationEvent) => {
-      if (event.type === "job.updated" || event.type === "job.deleted" || event.type === "tasks.updated" || event.type === "runs.updated") {
-        refresh();
-      }
-    }, [refresh]),
+    useCallback(
+      (event: OrchestrationEvent) => {
+        if (
+          event.type === "job.updated" ||
+          event.type === "job.deleted" ||
+          event.type === "tasks.updated" ||
+          event.type === "runs.updated"
+        ) {
+          refresh();
+        }
+      },
+      [refresh],
+    ),
   );
 
   // `counts` is populated only in view mode (one figure per filter tab), so
@@ -2105,19 +2416,22 @@ export function useJobDetail(jobId: string | null) {
   }, [jobId, refresh]);
 
   useOrchestrationEvents(
-    useCallback((event: OrchestrationEvent) => {
-      if (!jobId) return;
-      if (event.jobId !== jobId && event.entityId !== jobId) return;
-      if (
-        event.type === "job.updated" ||
-        event.type === "job.deleted" ||
-        event.type === "tasks.updated" ||
-        event.type === "runs.updated" ||
-        event.type === "mailbox.updated"
-      ) {
-        refresh();
-      }
-    }, [jobId, refresh]),
+    useCallback(
+      (event: OrchestrationEvent) => {
+        if (!jobId) return;
+        if (event.jobId !== jobId && event.entityId !== jobId) return;
+        if (
+          event.type === "job.updated" ||
+          event.type === "job.deleted" ||
+          event.type === "tasks.updated" ||
+          event.type === "runs.updated" ||
+          event.type === "mailbox.updated"
+        ) {
+          refresh();
+        }
+      },
+      [jobId, refresh],
+    ),
   );
 
   return { job, tasks, messages, runs, loading, refresh };
@@ -2131,7 +2445,10 @@ export function useJobActivities(jobId: string | null) {
 
   const refresh = useCallback(() => {
     if (!jobId || !connected) return;
-    api.getActivities(jobId).then(setActivities).catch(() => {});
+    api
+      .getActivities(jobId)
+      .then(setActivities)
+      .catch(() => {});
   }, [api, jobId, connected]);
 
   useEffect(() => {
@@ -2145,13 +2462,20 @@ export function useJobActivities(jobId: string | null) {
   }, [jobId, refresh]);
 
   useOrchestrationEvents(
-    useCallback((event: OrchestrationEvent) => {
-      if (!jobId) return;
-      if (event.jobId !== jobId && event.entityId !== jobId) return;
-      if (event.type === "activity.updated" || event.type === "tasks.updated" || event.type === "job.deleted") {
-        refresh();
-      }
-    }, [jobId, refresh]),
+    useCallback(
+      (event: OrchestrationEvent) => {
+        if (!jobId) return;
+        if (event.jobId !== jobId && event.entityId !== jobId) return;
+        if (
+          event.type === "activity.updated" ||
+          event.type === "tasks.updated" ||
+          event.type === "job.deleted"
+        ) {
+          refresh();
+        }
+      },
+      [jobId, refresh],
+    ),
   );
 
   return { activities, refresh };
@@ -2223,11 +2547,18 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
   }, [refresh, poll, pollIntervalMs]);
 
   useOrchestrationEvents(
-    useCallback((event: OrchestrationEvent) => {
-      if (event.type === "mailbox.updated" || event.type === "job.updated" || event.type === "job.deleted") {
-        refresh();
-      }
-    }, [refresh]),
+    useCallback(
+      (event: OrchestrationEvent) => {
+        if (
+          event.type === "mailbox.updated" ||
+          event.type === "job.updated" ||
+          event.type === "job.deleted"
+        ) {
+          refresh();
+        }
+      },
+      [refresh],
+    ),
   );
 
   const markRead = useCallback(
@@ -2240,9 +2571,7 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
   );
 
   const markAllRead = useCallback(async () => {
-    const ids = messages
-      .filter((msg) => !msg.readBy.includes("operator"))
-      .map((msg) => msg.id);
+    const ids = messages.filter((msg) => !msg.readBy.includes("operator")).map((msg) => msg.id);
     if (ids.length > 0) {
       await api.markOperatorRead(ids);
       refresh();
@@ -2253,7 +2582,9 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
   const scopedMessages = scopeReady ? messages : [];
   const scopedTotal = scopeReady ? total : 0;
   const unreadCount = includeRead
-    ? scopedMessages.filter((msg) => msg.toAgentId === "operator" && !msg.readBy.includes("operator")).length
+    ? scopedMessages.filter(
+        (msg) => msg.toAgentId === "operator" && !msg.readBy.includes("operator"),
+      ).length
     : scopedTotal;
 
   return {
@@ -2321,6 +2652,8 @@ export type UsageData = {
     toolCalls: number;
     errors: number;
   };
+  /** Epoch ms when this instance's metering changed (system calls became visible), or null. */
+  meteringChangedAt: number | null;
 };
 
 function toDateString(isoOrMs: string | undefined): string | undefined {
@@ -2416,11 +2749,7 @@ export function useUsageData(
  * resolves to an empty result rather than an error, so the surfaces that show
  * this alongside other data degrade to "nothing spent" instead of breaking.
  */
-export function useApiKeyUsage(params: {
-  startDate?: string;
-  endDate?: string;
-  days?: number;
-}): {
+export function useApiKeyUsage(params: { startDate?: string; endDate?: string; days?: number }): {
   data: ApiKeyUsageResult | null;
   loading: boolean;
   error: string | null;
@@ -2677,11 +3006,7 @@ export function useProviderUsage(): {
 } {
   const gw = useGateway();
   const store = useMemo(() => getProviderUsageStore(gw), [gw]);
-  const snapshot = useSyncExternalStore(
-    store.subscribe,
-    store.getSnapshot,
-    store.getSnapshot,
-  );
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const refetch = useCallback(() => {
     void store.refresh(true);
   }, [store]);
@@ -2932,11 +3257,27 @@ function mapSummaryPayload(payload: unknown): UsageData {
     byModel: p.byModel ?? [],
     byAgent: p.byAgent ?? [],
     messages: p.messages ?? { total: 0, user: 0, assistant: 0, toolCalls: 0, errors: 0 },
+    meteringChangedAt:
+      typeof p.meteringChangedAt === "number" && Number.isFinite(p.meteringChangedAt)
+        ? p.meteringChangedAt
+        : null,
   };
 }
 
 function zeroCostTotals(): UsageTotals {
-  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, totalCost: 0, inputCost: 0, outputCost: 0, cacheReadCost: 0, cacheWriteCost: 0, missingCostEntries: 0 };
+  return {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    totalCost: 0,
+    inputCost: 0,
+    outputCost: 0,
+    cacheReadCost: 0,
+    cacheWriteCost: 0,
+    missingCostEntries: 0,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -2974,7 +3315,8 @@ export function useHeaderStats(agentIds: string[]): {
       // we then reduced to one integer.
       const statsRes = await gw.request("job.stats", {});
       const runsActive =
-        statsRes.ok && typeof (statsRes.payload as { runsActive?: number } | undefined)?.runsActive === "number"
+        statsRes.ok &&
+        typeof (statsRes.payload as { runsActive?: number } | undefined)?.runsActive === "number"
           ? (statsRes.payload as { runsActive: number }).runsActive
           : 0;
       setStats((prev) => ({ ...prev, runsActive }));
@@ -3156,7 +3498,9 @@ export function useSearch(params: {
           if (seqRef.current === seq) {
             setLoading(false);
             const msg = err instanceof Error ? err.message : String(err);
-            setError(msg.includes("timed out") ? "Search service is not responding" : "Search failed");
+            setError(
+              msg.includes("timed out") ? "Search service is not responding" : "Search failed",
+            );
           }
         });
     }, debounceMs);

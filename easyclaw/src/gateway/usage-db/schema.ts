@@ -47,6 +47,29 @@ function ensureTurnColumns(db: DatabaseSync): void {
   }
 }
 
+/**
+ * Stamp the moment this instance started metering system model calls.
+ *
+ * Figures before and after are not measured the same way -- compaction and its
+ * like were invisible before it -- so the Usage chart marks the boundary rather
+ * than letting the step look like a spending spike. Written once, on the
+ * upgrade that introduces the new sources; never moved afterwards.
+ */
+function ensureMeteringStamp(db: DatabaseSync, now: number): void {
+  db.prepare("INSERT OR IGNORE INTO usage_meta (key, value) VALUES ('metering_changed_at', ?)").run(
+    String(now),
+  );
+}
+
+/** Epoch ms when system-call metering began here, or null on a store predating the stamp. */
+export function readMeteringChangedAt(db: DatabaseSync): number | null {
+  const row = db.prepare("SELECT value FROM usage_meta WHERE key = 'metering_changed_at'").get() as
+    | { value?: string }
+    | undefined;
+  const parsed = Number(row?.value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 function tableExists(db: DatabaseSync, name: string): boolean {
   const row = db
     .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`)
@@ -193,5 +216,6 @@ export function migrateUsageDb(db: DatabaseSync): void {
   `);
 
   ensureTurnColumns(db);
+  ensureMeteringStamp(db, Date.now());
   importLegacyApiKeyUsage(db);
 }

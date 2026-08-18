@@ -52,7 +52,7 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 | **Gateway** | `/admin/gateway` | Connection details, session key and language, live connection status, and Restart Gateway. Was the Settings > Gateway tab. |
 | **Branding** | `/admin/branding` | Instance identity (name, description, display logo, app icon) and colours: what everyone sees. The Advanced and Development toggles, Flush Caches, Restart Gateway and component versions are on **Gateway**, not here. |
 | **User** | `/admin/user` | The operator's own name, role and picture, plus the browser-local light/dark theme. Was a tab on Branding; the old `/admin/branding/user` redirects here. |
-| **Usage** | `/admin/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
+| **Usage** | `/admin/usage` | Token and cost usage, broken down by model and by agent, over rolling windows (Today, last 7 / 30 / 90 days, all time). Its **API calls** tab (`/admin/usage/calls`) lists the individual calls external apps made through the LLM endpoints. Use to answer "where is the spend going?". |
 | **Backups** | `/admin/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |
 
 **Models**

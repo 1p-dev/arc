@@ -25,7 +25,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Gateway (`/admin/gateway`) | the `ui-gateway` skill | the running gateway: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Gateway in the app, and component versions |
 | Branding (`/admin/branding`) | the `ui-site` skill | how the instance looks to everyone: name, logo, app icon and colours |
 | User (`/admin/user`) | the `ui-site` skill | the operator's own name, role and picture, and the browser-local theme |
-| Usage (`/admin/usage`) | -- (info) | token and cost usage across providers, agents and sessions |
+| Usage (`/admin/usage`) | -- (info) | two tabs: **Overview** (token and cost totals, an over-time chart, and breakdowns by model and by agent, over rolling Today / 7 / 30 / 90 day windows) and **API calls** (`/admin/usage/calls`, one row per call external apps made through the LLM endpoints) |
 | Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
 | Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
 | Agent Models (`/admin/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate |

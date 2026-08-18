@@ -20,6 +20,7 @@ import {
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
+import { reportSystemUsage } from "./usage-sink.js";
 
 /**
  * The cheapest reasoning this model will actually accept.
@@ -266,6 +267,19 @@ export async function runEasyCompactorCall(params: {
       tokens: measuredInputTokens, // secret-scan-ok -- token count
     });
   }
+  // Compaction bills a provider but writes no transcript message, so without
+  // this it spends invisibly: every usage figure the platform showed excluded
+  // it. Reported, never thrown from -- see usage-sink.ts.
+  reportSystemUsage({
+    purpose: "compaction",
+    model: params.model.id,
+    inputTokens: response.usage?.input ?? 0, // secret-scan-ok: token count
+    outputTokens,
+    cacheReadTokens: response.usage?.cacheRead ?? 0, // secret-scan-ok: token count
+    cacheWriteTokens: response.usage?.cacheWrite ?? 0, // secret-scan-ok: token count
+    costUsd: response.usage?.cost?.total ?? 0,
+  });
+
   return {
     text,
     inputTokens,

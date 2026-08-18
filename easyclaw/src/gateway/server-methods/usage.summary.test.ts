@@ -111,6 +111,22 @@ describe("usage.summary", () => {
     expect(result.byAgent.map((row) => row.agentId)).toEqual(["scout", "main"]);
   });
 
+  it("folds the platform's own model calls into the figures, named by purpose", async () => {
+    turn({ id: "m1", agent: "main", model: "anthropic/claude-opus-5" });
+    recordUsageEvent({
+      source: "system-call",
+      subjectId: "compaction",
+      model: "claude-haiku-4-5-20251001",
+      tokens: { input: 200, output: 50, cacheRead: 0, cacheWrite: 0, costUsd: 0.02 },
+    });
+
+    const result = await invoke({ days: 7 });
+
+    expect(result.totals.totalTokens).toBe(150 + 250);
+    expect(result.byAgent.map((row) => row.agentId).sort()).toEqual(["compaction", "main"]);
+    expect(typeof (result as { meteringChangedAt?: unknown }).meteringChangedAt).toBe("number");
+  });
+
   it("keeps proxy-key spend out of the session figures", async () => {
     turn({ id: "m1", agent: "main", model: "anthropic/claude-opus-5" });
     // An external app's call through the LLM endpoints creates no session and

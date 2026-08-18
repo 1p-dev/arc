@@ -66,7 +66,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/admin/skills` | Skills | Skill catalogue. Browse, search, enable / configure. To reference one skill, name it in `code` and link this catalogue. |
 | `/search` | Search | Cross-index search (jobs, agents, sessions, files). Chats hidden from the sidebar remain searchable; open one and use **Unhide** in its chat actions to return it to the sidebar. |
 | `/search?scope=<scope>` | Search scoped | Scopes: `all`, `jobs`, `agents`, `sessions`, `files`. Use `sessions` to narrow recovery of a chat hidden from the sidebar. Add `&pinned=1` on `sessions` to see only pinned chats. |
-| `/admin/usage` | Usage | Token / cost usage by provider, agent, session. Time-range filter. |
+| `/admin/usage` | Usage: Overview | Token and cost totals, over-time chart, breakdowns by model and by agent. Rolling windows: Today, last 7 / 30 / 90 days, all time. |
+| `/admin/usage/calls` | Usage: API calls | One row per call external apps made through the LLM endpoints: model, prompt size and excerpt, tokens, cost, duration, outcome. Filter by key, model or outcome. |
 | `/voice` | Voice | Standalone voice-chat page (dev-mode). |
 
 ## Workspaces
@@ -139,7 +140,7 @@ Everything the operator configures or supervises about their instance lives unde
 | `/admin/models` | Agent Models | The models agents use when no rule matches: the first answers, the rest are fallbacks. Sub-tabs `effort`, `routing` and `simulate` are their own routes. |
 | `/admin/gateway` | Gateway | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Gateway, and component versions. |
 | `/admin/resources` | Resources | Live machine health: memory, CPU, storage, pressure, browser and top processes. Where to look when something feels slow or full. |
-| `/admin/usage` | Usage | Token and cost usage across providers, agents and sessions: where the spend is going. |
+| `/admin/usage` | Usage | Where the spend is going: totals and breakdowns by model and agent on Overview, and the individual external API calls on its API calls tab. |
 | `/admin/branding` | Branding | The instance name, logo, app icon and colours: what everyone sees. |
 | `/admin/user` | User | The operator's own name, role and picture, plus the browser-local theme. |
 | `/admin/vault` | Vault | Encrypted keys, passwords and secure notes. Stored values are never displayed. |
