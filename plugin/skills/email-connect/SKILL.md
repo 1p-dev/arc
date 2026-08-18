@@ -241,6 +241,15 @@ To them you just say *"alerts will arrive in your inbox too"*.
 
 Repeat the whole flow with a different short label. Inboxes are independent.
 
+An inbox for a *different agent* needs one more step: a binding on that account.
+Without one, mail arriving there is answered by the default agent, and the
+conversations it starts are filed under the default Project rather than the
+agent's own -- so the operator sees an agent that looks like it has never been
+used. The binding carries both decisions: `agentId` and `projectId`.
+
+The operator's own single inbox on the main agent needs none of this. Load
+`config-bindings` when a second one is for someone else.
+
 ## Disconnecting
 
 ```

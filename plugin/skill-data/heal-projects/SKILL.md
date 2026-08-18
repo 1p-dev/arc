@@ -58,6 +58,28 @@ Use `memory_ids` for a Memory Space. `ensure` raises an existing link rather tha
 
 **Check the chat's project before you conclude anything.** A caller outside that project is refused with `workspace_in_another_project`, not `workspace_manage_access_required`, and the two are different faults with different fixes. Reading the first as the second sends you to repair access that was never the problem. `project_current` settles it in one call.
 
+## A channel agent with no chats
+
+"The bot replies fine, but I see no conversations for it" is a filing fault,
+not a missing chat. An inbound channel message carries no Project of its own,
+so the session takes the one named on the binding that routed it, and falls
+back to Default when the binding names none. An agent that lives in another
+Project therefore answers customers all day while its chats sit somewhere the
+operator never looks -- and the agent-scoped view of a Project the agent is not
+in shows nothing either, so the chats appear to not exist.
+
+Confirm before repairing: `project_sessions({ action: "inspect" })` on the
+session key reports where it actually sits. The chats are intact; they are
+filed elsewhere.
+
+Two separate repairs, and the first without the second only helps once:
+
+- **The existing chats** move with `project_sessions({ action: "set" })`.
+  Dry-run first; the result carries each previous project, so a wrong move is
+  reversible.
+- **The binding** needs `projectId`, or the next conversation strands the same
+  way. See `config-bindings`.
+
 ## Invariants
 
 - Default Project always exists. `main` is a required member of every project;

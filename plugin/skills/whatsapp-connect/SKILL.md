@@ -179,6 +179,21 @@ gateway({ action: "config.patch", raw: JSON.stringify({
 
 ---
 
+## Decide which agent answers, and where its chats file
+
+Linking the device only teaches Easy how to talk to WhatsApp. Without a binding,
+every inbound message goes to the **default agent**, so a number connected for
+one particular agent is answered by another.
+
+The binding also carries `projectId`, which decides the Project the resulting
+conversations are filed under. Inbound messages carry no Project of their own,
+so omitting it files them under Default -- usually not where the agent lives,
+and the operator then finds an agent that looks like it has never been used.
+Set both whenever the agent is not the default one in the default Project.
+
+Load `config-bindings` for the `match` shapes and the silent-failure modes;
+`telegram-connect` has the same write worked through end to end.
+
 ## Testing the connection
 
 After setup, guide the user through these tests:
