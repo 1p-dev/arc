@@ -517,7 +517,7 @@ describe("local media root guard", () => {
     ).rejects.toMatchObject({ code: "path-not-allowed" });
   });
 
-  // Issue #423: the same flat "Failed to optimize image" the gateway optimiser
+  // Issue #423: the same flat "Failed to optimize image" the gateway optimizer
   // threw. Every attempt in the grid is swallowed by design, so an undecodable
   // file surfaced with nothing naming the real fault.
   it("names the decode failure when no size or quality can be encoded", async () => {

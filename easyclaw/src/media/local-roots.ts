@@ -122,7 +122,7 @@ let ensuredDefaultRoots = false;
  *
  * On a k8s tenant `<stateDir>/workspace` and `<stateDir>/sandboxes` do not exist
  * until something happens to want them -- workspaces live under the config home,
- * and a sandbox root arrives with the first sandbox -- so the roots we authorise,
+ * and a sandbox root arrives with the first sandbox -- so the roots we authorize,
  * and now name in the tool description, pointed at directories that were not
  * there (#429).
  *

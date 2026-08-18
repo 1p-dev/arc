@@ -74,7 +74,7 @@ export function resolveMediaToolLocalRoots(
   if (options?.workspaceOnly) {
     return workspaceDir ? [workspaceDir] : [];
   }
-  // Make the roots we are about to authorise real, so the guidance built from
+  // Make the roots we are about to authorize real, so the guidance built from
   // them names directories that are on this instance (#429). Only the four this
   // module owns -- the caller's workspace dir belongs to the workspace
   // subsystem, and creating someone else's directory is not ours to do.
