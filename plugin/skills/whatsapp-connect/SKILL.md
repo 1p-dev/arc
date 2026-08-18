@@ -41,11 +41,13 @@ If you find the operator's number, confirm instead of asking cold: *"Shall I loc
 Then configure the channel:
 
 ```
-gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify({
-  enabled: true,
-  dmPolicy: "allowlist",
-  allowFrom: ["+<user's number>"],
-  groupPolicy: "disabled"
+gateway({ action: "config.patch", raw: JSON.stringify({
+  channels: { whatsapp: {
+    enabled: true,
+    dmPolicy: "allowlist",
+    allowFrom: ["+<user's number>"],
+    groupPolicy: "disabled"
+  } }
 }) })
 ```
 
@@ -149,11 +151,13 @@ Ask the user:
 4. Configure the group:
 
 ```
-gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify({
-  groupPolicy: "open",
-  groups: {
-    "120363XXXXXXXXXX@g.us": { requireMention: true }
-  }
+gateway({ action: "config.patch", raw: JSON.stringify({
+  channels: { whatsapp: {
+    groupPolicy: "open",
+    groups: {
+      "120363XXXXXXXXXX@g.us": { requireMention: true }
+    }
+  } }
 }) })
 ```
 
@@ -168,8 +172,8 @@ To add multiple groups, add an entry per JID to `groups`.
 ### If no:
 
 ```
-gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify({
-  groupPolicy: "disabled"
+gateway({ action: "config.patch", raw: JSON.stringify({
+  channels: { whatsapp: { groupPolicy: "disabled" } }
 }) })
 ```
 

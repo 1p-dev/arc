@@ -105,17 +105,24 @@ merge-patch, which replaces the array:
 ```
 gateway({
   action: "config.patch",
-  path: "bindings",
-  raw: JSON.stringify([
+  raw: JSON.stringify({ bindings: [
     ...existing,
     {
       agentId: "<agent-id>",
       projectId: "<project-id>",
       match: { channel: "telegram", accountId: "<account-id>" },
     },
-  ]),
+  ] }),
+  acknowledged_skills_loaded: true,
+  baseHash: "<from config.get>",
 })
 ```
+
+`config.patch` is a **root** merge-patch (RFC 7386): there is no `path`
+argument, so the value is nested under `bindings` in `raw`. Merge-patch replaces
+arrays wholesale, which is what you want here. `baseHash` from `config.get` makes
+it compare-and-set, so a concurrent write is rejected rather than silently
+overwritten.
 
 **Always set `projectId`.** It decides which Project the bot's conversations are
 filed under, and inbound messages carry no Project of their own -- omit it and

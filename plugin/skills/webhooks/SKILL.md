@@ -106,14 +106,16 @@ The receipt carries the item `ref` for config and, because `reveal` was requeste
 Patch config with the returned `ref`:
 
 ```
-gateway({ action: "config.patch", path: "hooks", raw: JSON.stringify({
-  enabled: true,
-  token: <ref from the generate receipt>,
-  path: "/hooks",
-  defaultSessionKey: "hook:ingress",
-  allowRequestSessionKey: false,
-  allowedSessionKeyPrefixes: ["hook:"],
-  allowedAgentIds: ["main"]
+gateway({ action: "config.patch", raw: JSON.stringify({
+  hooks: {
+    enabled: true,
+    token: <ref from the generate receipt>,
+    path: "/hooks",
+    defaultSessionKey: "hook:ingress",
+    allowRequestSessionKey: false,
+    allowedSessionKeyPrefixes: ["hook:"],
+    allowedAgentIds: ["main"]
+  }
 }) })
 ```
 
@@ -365,14 +367,16 @@ export default function transform(payload, headers) {
 ### Step 3: Add mapping to config
 
 ```
-gateway({ action: "config.patch", path: "hooks.mappings", raw: JSON.stringify([
-  {
-    match: { path: "github" },
-    action: "wake",
-    name: "GitHub",
-    transform: { module: "github.js" }
-  }
-]) })
+gateway({ action: "config.patch", raw: JSON.stringify({
+  hooks: { mappings: [
+    {
+      match: { path: "github" },
+      action: "wake",
+      name: "GitHub",
+      transform: { module: "github.js" }
+    }
+  ] }
+}) })
 ```
 
 No `transformsDir` patch is needed -- `<State dir>/hooks/transforms` is already the default, and

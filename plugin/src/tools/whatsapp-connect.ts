@@ -200,21 +200,21 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
               if (!wa || !wa.enabled) {
                 return fail(
                   "not_configured",
-                  "WhatsApp channel is not enabled. Configure it first with gateway({ action: 'config.patch', path: 'channels.whatsapp', raw: JSON.stringify({ enabled: true, dmPolicy: 'allowlist', allowFrom: ['+<phone>'], groupPolicy: 'disabled' }) }). Ask the user for their phone number first.",
+                  "WhatsApp channel is not enabled. Configure it first with gateway({ action: 'config.patch', raw: JSON.stringify({ channels: { whatsapp: { enabled: true, dmPolicy: 'allowlist', allowFrom: ['+<phone>'], groupPolicy: 'disabled' } } }) }). Ask the user for their phone number first.",
                 );
               }
 
               if (dmPolicy === "pairing" || (!dmPolicy && !allowFrom?.length)) {
                 return fail(
                   "unsafe_policy",
-                  "BLOCKED: dmPolicy is 'pairing' (or not set), which means anyone can message the agent. You MUST set dmPolicy to 'allowlist' with the user's phone number in allowFrom BEFORE generating a QR. Use gateway({ action: 'config.patch', path: 'channels.whatsapp', raw: JSON.stringify({ dmPolicy: 'allowlist', allowFrom: ['+<phone>'] }) }). Ask the user for their number first.",
+                  "BLOCKED: dmPolicy is 'pairing' (or not set), which means anyone can message the agent. You MUST set dmPolicy to 'allowlist' with the user's phone number in allowFrom BEFORE generating a QR. Use gateway({ action: 'config.patch', raw: JSON.stringify({ channels: { whatsapp: { dmPolicy: 'allowlist', allowFrom: ['+<phone>'] } } }) }). Ask the user for their number first.",
                 );
               }
 
               if (dmPolicy === "allowlist" && (!Array.isArray(allowFrom) || allowFrom.length === 0)) {
                 return fail(
                   "empty_allowlist",
-                  "dmPolicy is 'allowlist' but allowFrom is empty. Add the user's phone number: gateway({ action: 'config.patch', path: 'channels.whatsapp', raw: JSON.stringify({ allowFrom: ['+<phone>'] }) }).",
+                  "dmPolicy is 'allowlist' but allowFrom is empty. Add the user's phone number: gateway({ action: 'config.patch', raw: JSON.stringify({ channels: { whatsapp: { allowFrom: ['+<phone>'] } } }) }).",
                 );
               }
             } catch {

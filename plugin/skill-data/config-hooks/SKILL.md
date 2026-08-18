@@ -161,16 +161,22 @@ Each target is strict. Keep `agentFilter` narrow so approvals don't fan out to u
 
 ### Set up a webhook that wakes an agent
 
-`hooks` (the channel/event mappings list) is a top-level array under `hooks`; the merge-patch replaces the whole list, so read it first and write the full set back:
+`hooks` is an OBJECT (`enabled`, `path`, `token`, ...); the mappings are the
+array at **`hooks.mappings`**. So `updates` stays an object naming that key --
+passing the array directly fails validation, because `update_config` merges an
+object into the section. Writing `mappings` replaces the whole list, so read it
+first and write the full set back:
 
 ```
 site_admin({
   action: "update_config",
   section: "hooks",
-  updates: [
-    /* existing mappings... */,
-    { id: "stripe-cleared", match: { path: "/hooks/stripe", source: "stripe" }, action: "wake", wakeMode: "now", agentId: "main", channel: "telegram", to: "555000123", textTemplate: "Charge cleared: {amount}" }
-  ]
+  updates: {
+    mappings: [
+      /* existing mappings... */
+      { id: "stripe-cleared", match: { path: "/hooks/stripe", source: "stripe" }, action: "wake", wakeMode: "now", agentId: "main", channel: "telegram", to: "555000123", textTemplate: "Charge cleared: {amount}" }
+    ]
+  }
 })
 ```
 
