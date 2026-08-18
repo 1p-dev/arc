@@ -145,6 +145,13 @@ A reply from the **right agent** is the test -- ask them who answered, since a
 missing or channel-wide binding shows up as the wrong agent replying, not as an
 error anywhere.
 
+## The bot's public identity lives at BotFather
+
+The display name, About text and picture Telegram users see are Telegram's, not
+Easy's -- setting the agent's name or avatar here changes nothing on Telegram.
+Point the operator at BotFather to set them, and raise it at connect time: a new
+bot has no picture, and that is the first thing a customer sees.
+
 ## Telegram-side settings the operator must do
 
 Some behaviour is not ours to configure -- it lives in BotFather and in the
