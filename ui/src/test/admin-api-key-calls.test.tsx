@@ -120,6 +120,18 @@ describe("Admin > API call log", () => {
     expect(within(row as HTMLElement).getAllByText("—").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("separates the streamed marker from the model id in text, not just visually", async () => {
+    state.events = [event({ id: 7, streaming: true })];
+    state.total = 1;
+
+    renderPage();
+
+    const row = (await screen.findByText("summarise this invoice")).closest("tr") as HTMLElement;
+    // Margin separates these on screen but not in the accessibility tree or a
+    // copied selection, where they would read as "openai/gpt-5streamed".
+    expect(row.textContent).toContain("openai/gpt-5 streamed");
+  });
+
   it("marks an aborted call as aborted", async () => {
     state.events = [event({ id: 3, outcome: "aborted", costUsd: 0, totalTokens: 0 })];
     state.total = 1;
