@@ -68,7 +68,11 @@ type ExpiryPreset = "never" | "7d" | "30d" | "90d" | "custom";
 
 type GwClient = ReturnType<typeof useGateway>;
 
-async function gwCall<T = Record<string, unknown>>(gw: GwClient, method: string, params: Record<string, unknown> = {}): Promise<T> {
+async function gwCall<T = Record<string, unknown>>(
+  gw: GwClient,
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<T> {
   const res = await gw.request(method, params);
   if (res.ok) return (res.payload ?? {}) as T;
   const payload = (res.payload ?? {}) as { error?: string; message?: string };
@@ -98,7 +102,11 @@ function relTime(ms: number): string {
 }
 
 function formatDate(ms: number): string {
-  return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return new Date(ms).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 }
 
 /** Trailing window for the spend column. Long enough to be useful at a glance,
@@ -150,7 +158,8 @@ const API_KEYS_ASSIST_DEF = defineAssist({
     {
       id: "explain-api-keys",
       label: "Explain API keys",
-      prompt: "Explain how API keys work here: what one lets an app do, how expiry and revocation work, and what I should do if one leaks.",
+      prompt:
+        "Explain how API keys work here: what one lets an app do, how expiry and revocation work, and what I should do if one leaks.",
     },
   ],
 });
@@ -233,20 +242,25 @@ export default function ApiKeys() {
     );
   }, [keys]);
 
-  const refresh = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const ks = await gwCall<{ keys: ApiKeyRecord[] }>(gw, "apikeys.list");
-      setKeys(Array.isArray(ks.keys) ? ks.keys : []);
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [gw]);
+  const refresh = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const ks = await gwCall<{ keys: ApiKeyRecord[] }>(gw, "apikeys.list");
+        setKeys(Array.isArray(ks.keys) ? ks.keys : []);
+        setError(null);
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [gw],
+  );
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   // Live refresh: the gateway broadcasts apikeys.changed after create/revoke
   // (covers changes made from other sessions too).
@@ -258,7 +272,8 @@ export default function ApiKeys() {
   }, [gw, refresh, refetchUsage]);
 
   const copy = useCallback((text: string, label: string) => {
-    navigator.clipboard.writeText(text)
+    navigator.clipboard
+      .writeText(text)
       .then(() => toast.success(label))
       .catch(() => {
         window.prompt("Copy this:", text);
@@ -326,12 +341,12 @@ export default function ApiKeys() {
         <PageHeader
           icon={KeyRound}
           title="API keys"
-          titleAction={(
+          titleAction={
             <AssistExplainButton
               prompt="Explain API keys here: what one lets an external app do, how expiry and revocation work, and what I should do if one leaks."
               title="Ask Easy Support about API keys"
             />
-          )}
+          }
           description="The credentials external apps use to reach this instance. Each is shown in full exactly once, when you create it."
         />
 
@@ -352,7 +367,8 @@ export default function ApiKeys() {
             <div className="min-w-0 flex-1">
               <h2 className="text-base font-semibold">API keys</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Each key authenticates one external app. The full key is shown once, when you create it.
+                Each key authenticates one external app. The full key is shown once, when you create
+                it.
               </p>
             </div>
             <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -377,117 +393,120 @@ export default function ApiKeys() {
             </div>
           )}
 
-          {/* Hide the table entirely when there are no rows; when rows
-              exist, the wrapper scrolls horizontally on narrow screens. */}
-          <div className={`overflow-x-auto rounded-lg border border-border bg-card shadow-sm ${sortedKeys.length === 0 ? "hidden" : ""}`}>
-            <table className="w-full text-sm min-w-[980px]">
-              <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Name</th>
-                  <th className="px-3 py-2 font-medium">Key</th>
-                  <th className="px-3 py-2 font-medium">Access</th>
-                  <th className="px-3 py-2 font-medium">Created</th>
-                  <th className="px-3 py-2 font-medium">Expires</th>
-                  <th className="px-3 py-2 font-medium">Last used</th>
-                  <th className="px-3 py-2 font-medium text-right" title={REQUESTS_HINT}>
-                    Requests
-                  </th>
-                  <th className="px-3 py-2 font-medium text-right whitespace-nowrap">
-                    Spend ({SPEND_WINDOW_DAYS} days)
-                  </th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
-                {sortedKeys.map((k) => {
-                  const status = keyStatus(k);
-                  const spend = spendByKey.get(k.id);
-                  return (
-                    <tr key={k.id} className="border-t border-border">
-                      <td className="px-3 py-2 font-medium">{k.name}</td>
-                      <td className="px-3 py-2">
-                        <code className="font-mono text-xs text-muted-foreground">{k.keyPrefix}…</code>
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="flex flex-wrap gap-1">
-                          {k.scopes.map((s) => (
-                            <Badge key={s} variant="secondary" className="font-normal">{s}</Badge>
-                          ))}
+          {/* Flat rows with thin separators, two lines each: what the key is,
+              then how it is scoped and what it has done. The ten-column table
+              this replaced needed 980px and scrolled sideways on a laptop. */}
+          <div
+            className={`divide-y divide-border border-y border-border ${
+              sortedKeys.length === 0 ? "hidden" : ""
+            }`}
+          >
+            {sortedKeys.map((k) => {
+              const status = keyStatus(k);
+              const spend = spendByKey.get(k.id);
+              const canSpend = k.scopes.includes(MODEL_SCOPE);
+              return (
+                <div
+                  key={k.id}
+                  data-key-id={k.id}
+                  className={`flex items-start gap-4 py-2.5 ${
+                    status === "revoked" ? "opacity-60" : ""
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium text-foreground">{k.name}</span>
+                      {status !== "active" && <StatusPill status={status} />}
+                    </div>
+                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                      <code className="font-mono">{k.keyPrefix}…</code>
+                      {" · "}
+                      {k.scopes.join(", ")}
+                      {" · "}
+                      <span title={new Date(k.createdAt).toLocaleString()}>
+                        created {relTime(k.createdAt)}
+                      </span>
+                      {k.expiresAt !== null && (
+                        <span title={new Date(k.expiresAt).toLocaleString()}>
+                          {" · "}
+                          {status === "expired" ? "expired" : "expires"} {formatDate(k.expiresAt)}
+                        </span>
+                      )}
+                      {" · "}
+                      <span title={REQUESTS_HINT}>
+                        {k.useCount} request{k.useCount === 1 ? "" : "s"}
+                      </span>
+                      {k.lastUsedAt !== null && (
+                        <span title={new Date(k.lastUsedAt).toLocaleString()}>
+                          {" · "}last used {relTime(k.lastUsedAt)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 text-right">
+                    {spend && spend.calls > 0 ? (
+                      <>
+                        <div className="text-sm font-medium tabular-nums text-foreground">
+                          {formatCost(spend.costUsd)}
                         </div>
-                      </td>
-                      <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
-                        <span title={new Date(k.createdAt).toLocaleString()}>{relTime(k.createdAt)}</span>
-                      </td>
-                      <td className="px-3 py-2 text-xs whitespace-nowrap">
-                        {k.expiresAt === null ? (
-                          <span className="text-muted-foreground">Never</span>
-                        ) : status === "expired" ? (
-                          <span className="text-[hsl(var(--status-warn))]" title={new Date(k.expiresAt).toLocaleString()}>
-                            Expired {formatDate(k.expiresAt)}
-                          </span>
-                        ) : (
-                          <span title={new Date(k.expiresAt).toLocaleString()}>{formatDate(k.expiresAt)}</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
-                        {k.lastUsedAt !== null ? (
-                          <span title={new Date(k.lastUsedAt).toLocaleString()}>{relTime(k.lastUsedAt)}</span>
-                        ) : (
-                          "Never"
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums" title={REQUESTS_HINT}>
-                        {k.useCount}
-                      </td>
-                      <td className="px-3 py-2 text-right whitespace-nowrap">
-                        {spend && spend.calls > 0 ? (
-                          <>
-                            <div className="tabular-nums font-medium">{formatCost(spend.costUsd)}</div>
-                            <div className="text-[11px] text-muted-foreground tabular-nums">
-                              {formatTokens(spend.totalTokens)} tokens · {spend.calls} call
-                              {spend.calls === 1 ? "" : "s"}
-                            </div>
-                          </>
-                        ) : k.scopes.includes(MODEL_SCOPE) ? (
-                          // Could spend, has not yet.
-                          <span className="text-muted-foreground">—</span>
-                        ) : (
-                          // Cannot spend at all: a history reader can rack up
-                          // hundreds of thousands of requests and still cost
-                          // nothing, which reads as a bug without this.
-                          <span className="text-[11px] text-muted-foreground" title={NO_MODEL_ACCESS_HINT}>
-                            No model access
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <StatusPill status={status} />
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {status !== "revoked" && (
-                          <button
-                            type="button"
-                            onClick={() => setRevokeTarget(k)}
-                            className="text-destructive hover:text-destructive/80"
-                            title="Revoke key"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                          {formatTokens(spend.totalTokens)} tokens · {spend.calls} call
+                          {spend.calls === 1 ? "" : "s"}
+                        </div>
+                      </>
+                    ) : canSpend ? (
+                      // Could spend, has not yet.
+                      <>
+                        <div className="text-sm text-muted-foreground">—</div>
+                        <div className="mt-0.5 text-xs text-muted-foreground">
+                          nothing in {SPEND_WINDOW_DAYS} days
+                        </div>
+                      </>
+                    ) : (
+                      // Cannot spend at all: a history reader can rack up hundreds
+                      // of thousands of requests and still cost nothing, which
+                      // reads as a bug without this.
+                      <div className="text-xs text-muted-foreground" title={NO_MODEL_ACCESS_HINT}>
+                        No model access
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="w-6 shrink-0 pt-0.5 text-right">
+                    {status !== "revoked" && (
+                      <button
+                        type="button"
+                        onClick={() => setRevokeTarget(k)}
+                        className="text-muted-foreground hover:text-destructive"
+                        title={`Revoke ${k.name}`}
+                        aria-label={`Revoke ${k.name}`}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
 
         <p className="text-xs text-muted-foreground">
           The endpoints these keys open are on{" "}
-          <Link to="/admin/endpoints" className="underline underline-offset-2 hover:text-foreground">
+          <Link
+            to="/admin/endpoints"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
             LLM Endpoints
+          </Link>
+          . The spend figures here are {SPEND_WINDOW_DAYS}-day totals; to see the individual calls
+          behind them, open{" "}
+          <Link
+            to="/admin/usage/calls"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            Usage › API calls
           </Link>
           .
         </p>
@@ -512,13 +531,20 @@ export default function ApiKeys() {
                 autoComplete="off"
                 placeholder="e.g. My CLI tool"
               />
-              <span className="block text-xs text-muted-foreground">A label so you recognise the key later.</span>
+              <span className="block text-xs text-muted-foreground">
+                A label so you recognise the key later.
+              </span>
             </label>
 
             <label className="block space-y-1.5 text-sm">
               <span className="font-medium">Expires</span>
-              <Select value={expiryPreset} onValueChange={(value) => setExpiryPreset(value as ExpiryPreset)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Select
+                value={expiryPreset}
+                onValueChange={(value) => setExpiryPreset(value as ExpiryPreset)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="never">Never</SelectItem>
                   <SelectItem value="7d">7 days</SelectItem>
@@ -543,7 +569,9 @@ export default function ApiKeys() {
             <div className="space-y-1.5 text-sm">
               <span className="font-medium">Access</span>
               <div>
-                <Badge variant="secondary" className="font-normal">completions</Badge>
+                <Badge variant="secondary" className="font-normal">
+                  completions
+                </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
                 Keys can call the chat endpoints and list models. Nothing else.
@@ -564,13 +592,16 @@ export default function ApiKeys() {
       </Dialog>
 
       {/* Show-once: the full key, exactly once */}
-      <Dialog open={createdKey !== null} onOpenChange={(open) => { if (!open) setCreatedKey(null); }}>
+      <Dialog
+        open={createdKey !== null}
+        onOpenChange={(open) => {
+          if (!open) setCreatedKey(null);
+        }}
+      >
         <DialogContent className="sm:max-w-md" data-assist-surface="Admin › API keys › Key created">
           <DialogHeader>
             <DialogTitle>Key created{createdKey ? `: ${createdKey.name}` : ""}</DialogTitle>
-            <DialogDescription>
-              Copy it now — it will never be shown again.
-            </DialogDescription>
+            <DialogDescription>Copy it now — it will never be shown again.</DialogDescription>
           </DialogHeader>
 
           <div className="flex items-center gap-2">
@@ -585,7 +616,9 @@ export default function ApiKeys() {
               size="icon"
               className="shrink-0"
               title="Copy key"
-              onClick={() => { if (createdKey) copy(createdKey.token, "Key copied"); }}
+              onClick={() => {
+                if (createdKey) copy(createdKey.token, "Key copied");
+              }}
             >
               <Copy />
             </Button>
@@ -598,7 +631,12 @@ export default function ApiKeys() {
       </Dialog>
 
       {/* Revoke confirm */}
-      <AlertDialog open={revokeTarget !== null} onOpenChange={(open) => { if (!open && !revoking) setRevokeTarget(null); }}>
+      <AlertDialog
+        open={revokeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !revoking) setRevokeTarget(null);
+        }}
+      >
         <AlertDialogContent data-assist-surface="Admin › API keys › Revoke">
           <AlertDialogHeader>
             <AlertDialogTitle>Revoke {revokeTarget?.name}?</AlertDialogTitle>
@@ -634,5 +672,9 @@ function StatusPill({ status }: { status: KeyStatus }) {
         ? "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]"
         : "bg-muted text-muted-foreground";
   const label = status === "active" ? "Active" : status === "expired" ? "Expired" : "Revoked";
-  return <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${cls}`}>{label}</span>;
+  return (
+    <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${cls}`}>
+      {label}
+    </span>
+  );
 }

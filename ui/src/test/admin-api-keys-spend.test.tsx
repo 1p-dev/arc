@@ -102,7 +102,7 @@ async function renderPage() {
 }
 
 function keyRow() {
-  return screen.getByText("Partner app").closest("tr") as HTMLElement;
+  return screen.getByText("Partner app").closest("[data-key-id]") as HTMLElement;
 }
 
 beforeEach(() => {
@@ -118,8 +118,9 @@ describe("Admin > API keys spend column", () => {
     // Cents at two decimals, matching the Usage page's shared formatter.
     expect(row.getByText("$0.03")).toBeTruthy();
     expect(row.getByText(/3K tokens · 3 calls/)).toBeTruthy();
-    // Requests is the separate, larger figure.
-    expect(row.getByText("9")).toBeTruthy();
+    // Requests is the separate, larger figure, now inline on the row's second
+    // line rather than in a column of its own.
+    expect(row.getByText(/9 requests/)).toBeTruthy();
   });
 
   it("keeps a sub-cent spend visible instead of rounding it to nothing", async () => {
@@ -131,17 +132,17 @@ describe("Admin > API keys spend column", () => {
     expect(within(keyRow()).getByText("<$0.0001")).toBeTruthy();
   });
 
-  it("labels the bare counter Requests, not Uses", async () => {
+  it("labels the bare counter requests, not uses", async () => {
     await renderPage();
 
-    expect(screen.getByText("Requests")).toBeTruthy();
-    expect(screen.queryByText("Uses")).toBeNull();
+    expect(within(keyRow()).getByText(/9 requests/)).toBeTruthy();
+    expect(screen.queryByText(/uses/i)).toBeNull();
   });
 
   it("explains why requests and spend disagree, where the numbers are", async () => {
     await renderPage();
 
-    const hint = screen.getByText("Requests").getAttribute("title") ?? "";
+    const hint = within(keyRow()).getByText(/9 requests/).getAttribute("title") ?? "";
     expect(hint).toMatch(/model listings/i);
     expect(hint).toMatch(/failed/i);
   });
@@ -178,11 +179,11 @@ describe("Admin > API keys spend column", () => {
     );
     expect(await screen.findByText("History reader")).toBeTruthy();
 
-    const reader = within(screen.getByText("History reader").closest("tr") as HTMLElement);
+    const reader = within(screen.getByText("History reader").closest("[data-key-id]") as HTMLElement);
     expect(reader.getByText("No model access")).toBeTruthy();
     expect(reader.queryByText("—")).toBeNull();
 
-    const idle = within(screen.getByText("Idle app").closest("tr") as HTMLElement);
+    const idle = within(screen.getByText("Idle app").closest("[data-key-id]") as HTMLElement);
     expect(idle.getByText("—")).toBeTruthy();
     expect(idle.queryByText("No model access")).toBeNull();
   });
@@ -192,7 +193,7 @@ describe("Admin > API keys spend column", () => {
     state.usage = usage({ calls: 3, totalTokens: 2686, costUsd: 0.0349 }, "ak_1");
     await renderPage();
 
-    const other = within(screen.getByText("Other app").closest("tr") as HTMLElement);
+    const other = within(screen.getByText("Other app").closest("[data-key-id]") as HTMLElement);
     expect(other.getByText("—")).toBeTruthy();
     expect(other.queryByText("$0.0349")).toBeNull();
   });
