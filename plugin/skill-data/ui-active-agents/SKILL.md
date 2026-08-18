@@ -1,6 +1,6 @@
 ---
 name: ui-active-agents
-description: "The Active agents page (/manage/active-agents/by-project): genuinely live agent conversations grouped by project, with project and agent selectors, streaming latest-message previews, chat links, run timing, the turn-queue panel (concurrency budget, queued runs with positions, pause reasons, the operator's Pause/Resume control), and the Stop agent control. Load when the operator asks who is working now, why work is queued or paused, wants the live chat behind a running agent, or needs an exact project-scoped link."
+description: "The Active agents page (/manage/active-agents/by-project): genuinely live agent conversations grouped by project, with agent and sort selectors, streaming latest-message previews, chat links, run timing, the turn-queue panel (concurrency budget, queued runs with positions, pause reasons, the operator's Pause/Resume control), and the Stop agent control. Load when the operator asks who is working now, why work is queued or paused, wants the live chat behind a running agent, or needs an exact project-scoped link."
 parent: ui-manage
 metadata:
   openclaw:
@@ -30,7 +30,7 @@ Use a real project ID from the project tools. Do not substitute the project's di
 - **Open chat** preserves the exact conversation and goes to its normal chat page.
 - **Stop agent** interrupts the active run but keeps the chat and any partial reply. It does not delete, reset or archive the conversation.
 
-The project selector chooses one exact project or the grouped all-project view. The agent selector contains agents represented in the current active set. The sort selector changes between latest activity and longest running. Keep `scope=all`, `agent` and `sort` when building a link unless the operator asks to narrow it.
+Project scope comes from the project chosen in the global header, widened by the **All projects** switch; the page has no project selector of its own. A `/by-project/<projectId>` link still scopes to exactly that project whatever the header says, which is how you send an operator to one project's live work. The agent selector contains agents represented in the current active set, and sort changes between latest activity and longest running. Keep `scope=all`, `agent` and `sort` when building a link unless the operator asks to narrow it.
 
 ## The queue panel
 

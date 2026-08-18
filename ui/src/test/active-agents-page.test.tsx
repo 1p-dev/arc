@@ -194,13 +194,17 @@ describe("ActiveAgents", () => {
     const allProjects = screen.getByRole("switch", { name: "All projects" });
     const refresh = screen.getByRole("button", { name: "Refresh" });
     const pageHeading = screen.getByRole("heading", { name: "Active Agents" });
-    const projectFilter = screen.getByRole("combobox", { name: "Filter by project" });
+    const agentFilter = screen.getByRole("combobox", { name: "Filter by agent" });
 
     // The controls sit in the page header's right column, so the title comes
     // first in document order and both controls share the header block with it.
     expect(pageHeading.compareDocumentPosition(allProjects) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(pageHeading.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(refresh.compareDocumentPosition(projectFilter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(refresh.compareDocumentPosition(agentFilter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Scope belongs to the header project and the All projects switch. A
+    // third control here only gave the three a way to disagree.
+    expect(screen.queryByRole("combobox", { name: "Filter by project" })).not.toBeInTheDocument();
   });
 
   it("honours an exact project route independently of the selected header project", () => {
@@ -241,8 +245,8 @@ describe("ActiveAgents", () => {
     renderPage("/manage/active-agents/by-project/project-two");
 
     const pageHeading = screen.getByRole("heading", { name: "Active Agents" });
-    const projectFilter = screen.getByRole("combobox", { name: "Filter by project" });
-    expect(pageHeading.compareDocumentPosition(projectFilter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const agentFilter = screen.getByRole("combobox", { name: "Filter by agent" });
+    expect(pageHeading.compareDocumentPosition(agentFilter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
     expect(screen.getByText("Launch plan")).toBeInTheDocument();
     expect(screen.getByText("Market research")).toBeInTheDocument();

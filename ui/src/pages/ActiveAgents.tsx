@@ -33,7 +33,7 @@ const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
   summary:
     "A live view of agents currently replying or working. It starts with the project selected in the header; All projects groups the wider live list by owning project, and the project selector opens one exact project. Each card opens the chat and can stop its active run without deleting the conversation.",
   context:
-    "Use All projects or the project, agent and sort selectors to change the URL-backed live scope. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams. The queue panel above the list shows the turn concurrency budget, runs queued for a slot with their positions, why background work is paused (operator pause, critical disk), and a Pause/Resume control for background work — chat turns always keep running.",
+    "Scope follows the project chosen in the global header, widened by All projects; the agent and sort selectors beside the queue panel narrow it further, all URL-backed. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams. The queue panel, on the same row as those selectors, shows the turn concurrency budget, runs queued for a slot with their positions, why background work is paused (operator pause, critical disk), and a Pause/Resume control for background work — chat turns always keep running.",
   skills: ["ui-active-agents"],
   panel: {
     title: "Active Agents",
@@ -371,7 +371,7 @@ function TurnQueuePanel({
 
   return (
     <Card
-      className={`mb-7 p-4 ${queue.backgroundHeld ? "border-amber-500/40 bg-amber-500/5" : ""}`}
+      className={`h-full p-4 ${queue.backgroundHeld ? "border-amber-500/40 bg-amber-500/5" : ""}`}
       data-testid="turn-queue-panel"
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -453,7 +453,6 @@ export default function ActiveAgents() {
     projects,
     selectedProject,
     selectedProjectId,
-    loading: projectsLoading,
   } = useProject();
   const { allProjects, setAllProjects } = useAllProjectsScope();
   const agents = useAgentList();
@@ -490,20 +489,6 @@ export default function ActiveAgents() {
       }),
     [agentById, conversations],
   );
-  const projectOptions = useMemo(() => {
-    const options = new Map(projects.map((project) => [project.id, project.name]));
-    for (const conversation of conversations) {
-      if (!options.has(conversation.projectId)) {
-        options.set(
-          conversation.projectId,
-          conversation.projectId === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : "Global",
-        );
-      }
-    }
-    if (routeProjectId && !options.has(routeProjectId)) options.set(routeProjectId, "Global");
-    return [...options.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [conversations, projects, routeProjectId]);
-
   const filtered = useMemo(() => {
     const rows = conversations.filter((conversation) => {
       if (effectiveProjectId && conversation.projectId !== effectiveProjectId) return false;
@@ -539,17 +524,6 @@ export default function ActiveAgents() {
       next.set(key, value);
     }
     setSearchParams(next, { replace: true });
-  };
-
-  const selectProject = (value: string) => {
-    const next = setAllProjectsScope(searchParams, value === "all");
-    const suffix = next.toString() ? `?${next.toString()}` : "";
-    navigate(
-      value === "all"
-        ? `${ACTIVE_AGENTS_ROUTE}${suffix}`
-        : `${ACTIVE_AGENTS_ROUTE}/${encodeURIComponent(value)}${suffix}`,
-      { replace: true },
-    );
   };
 
   const handleAllProjectsChange = (checked: boolean) => {
@@ -618,75 +592,70 @@ export default function ActiveAgents() {
       }
     >
 
-      <Card className="mb-7 p-4">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-            Project
-            <Select
-              value={effectiveAllProjects ? "all" : effectiveProjectId ?? "all"}
-              onValueChange={selectProject}
-              disabled={projectsLoading}
-            >
-              <SelectTrigger aria-label="Filter by project">
-                <SelectValue placeholder="All projects" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All projects</SelectItem>
-                {projectOptions.map(([projectId, name]) => (
-                  <SelectItem key={projectId} value={projectId}>{name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
-          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-            Agent
-            <Select value={agentFilter} onValueChange={(value) => updateSearch("agent", value)}>
-              <SelectTrigger aria-label="Filter by agent">
-                <SelectValue placeholder="All agents" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All agents</SelectItem>
-                {activeAgentIds.map((agentId) => {
-                  const agent = agentById.get(agentId);
-                  return (
-                    <SelectItem key={agentId} value={agentId}>
-                      {agent?.identity?.name || agent?.name || agentId}
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-          </label>
-          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-            Sort
-            <Select value={sort} onValueChange={(value) => updateSearch("sort", value)}>
-              <SelectTrigger aria-label="Sort active conversations">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="updated">Latest activity</SelectItem>
-                <SelectItem value="oldest">Longest running</SelectItem>
-              </SelectContent>
-            </Select>
-          </label>
-        </div>
-      </Card>
-
       {error ? (
         <Card className="mb-5 border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
           {error}
         </Card>
       ) : null}
 
-      {queue ? (
-        <TurnQueuePanel
-          queue={queue}
-          resources={resources}
-          agentById={agentById}
-          pausing={pausingQueue}
-          onSetPaused={(paused) => void setQueuePaused(paused)}
-        />
-      ) : null}
+      {/* The queue and the filters share one row: both are things you read or
+          set before looking at the list, and stacked they pushed the list
+          itself below the fold. The filters take a narrow column of their own
+          and stack inside it, so they stay legible when the row is tight. */}
+      <div className="mb-7 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_15rem]">
+        <div className="min-w-0">
+          {queue ? (
+            <TurnQueuePanel
+              queue={queue}
+              resources={resources}
+              agentById={agentById}
+              pausing={pausingQueue}
+              onSetPaused={(paused) => void setQueuePaused(paused)}
+            />
+          ) : null}
+        </div>
+
+        {/* No project selector. Scope is the project chosen in the global
+            header, widened by the All projects switch above, the same as every
+            other project-aware page; a third way to set it on this one page
+            only invited the three disagreeing. A `/by-project/<id>` link still
+            scopes exactly, for the deep links that carry a project. */}
+        <Card className="p-4">
+          <div className="grid gap-3">
+            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+              Agent
+              <Select value={agentFilter} onValueChange={(value) => updateSearch("agent", value)}>
+                <SelectTrigger aria-label="Filter by agent">
+                  <SelectValue placeholder="All agents" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All agents</SelectItem>
+                  {activeAgentIds.map((agentId) => {
+                    const agent = agentById.get(agentId);
+                    return (
+                      <SelectItem key={agentId} value={agentId}>
+                        {agent?.identity?.name || agent?.name || agentId}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+              Sort
+              <Select value={sort} onValueChange={(value) => updateSearch("sort", value)}>
+                <SelectTrigger aria-label="Sort active conversations">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="updated">Latest activity</SelectItem>
+                  <SelectItem value="oldest">Longest running</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+          </div>
+        </Card>
+      </div>
 
       {loading && conversations.length === 0 ? (
         <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-muted-foreground">
