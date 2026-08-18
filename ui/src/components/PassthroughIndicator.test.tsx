@@ -106,6 +106,19 @@ describe("background services tab", () => {
     expect(layout).toMatch(/<TabsContent value=\{BACKGROUND_STATUS_TAB_VALUE\}/);
   });
 
+  // Both of these were wrong on the first attempt and the tab was invisible:
+  // the panel was sized for the provider tabs alone, so the extra one sat off
+  // the right edge, and selecting it bounced straight back to a provider.
+  it("is counted in the panel width, so it is not pushed off the edge", () => {
+    expect(layout).toContain("const stripTabCount = tabs.length + 1;");
+    expect(layout).toMatch(/stripTabCount \* STATUS_TAB_WIDTH_PX/);
+    expect(layout).not.toMatch(/\n\s+tabs\.length \* STATUS_TAB_WIDTH_PX/);
+  });
+
+  it("stays selected when chosen", () => {
+    expect(layout).toMatch(/selectedTab === BACKGROUND_STATUS_TAB_VALUE/);
+  });
+
   it("polls in the header, so the tab can show live state while closed", () => {
     // Inside the panel it would only run once that tab was open, and the
     // strip's own count would sit at "…" until then.

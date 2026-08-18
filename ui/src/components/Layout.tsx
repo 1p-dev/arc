@@ -1191,17 +1191,20 @@ function HeaderStatusIndicator() {
       ) as Record<string, ProviderAccountIssue>,
     [providerHealth?.issues],
   );
+  const stripTabCount = tabs.length + 1; // the providers, plus background services
   const tabStripWidth =
-    tabs.length * STATUS_TAB_WIDTH_PX +
-    Math.max(0, tabs.length - 1) * STATUS_TAB_GAP_PX;
+    stripTabCount * STATUS_TAB_WIDTH_PX +
+    Math.max(0, stripTabCount - 1) * STATUS_TAB_GAP_PX;
   const statusPanelWidth = Math.max(
     STATUS_PANEL_MIN_WIDTH_PX,
     tabStripWidth + STATUS_PANEL_HORIZONTAL_CHROME_PX,
   );
   const activeTab =
-    selectedTab && tabs.some((tab) => tab.value === selectedTab)
+    selectedTab
+    && (selectedTab === BACKGROUND_STATUS_TAB_VALUE
+      || tabs.some((tab) => tab.value === selectedTab))
       ? selectedTab
-      : (tabs[0]?.value ?? "");
+      : (tabs[0]?.value ?? BACKGROUND_STATUS_TAB_VALUE);
   const alertStates = useMemo<ProviderAlertStates>(
     () =>
       Object.fromEntries(
