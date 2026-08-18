@@ -54,7 +54,11 @@ export {
   type IsolatedAgentRuntimePrincipal,
   type RuntimePrincipalResolution,
 } from "../runtime-principals/provision.js";
-export { secureAgentRuntimePrincipalId } from "../runtime-principals/identity.js";
+export {
+  acpRuntimeCredentialScope,
+  acpRuntimePrincipalId,
+  secureAgentRuntimePrincipalId,
+} from "../runtime-principals/identity.js";
 export {
   applyAgentRuntimePrincipalEnv,
   buildAgentRuntimeBaseEnv,
