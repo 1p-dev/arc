@@ -465,9 +465,13 @@ export async function startGatewayServer(
       },
     };
   } catch (error) {
-    // Startup can fail after plugins, timers or listeners are live, and this
-    // path has no complete rollback handle. Retain ownership unless teardown
-    // has completed successfully; the gateway run loop will retry or exit.
+    // Startup can fail after plugins, timers or listeners are live. There is
+    // deliberately no rollback handle (crash-only policy, #416): degradable
+    // subsystem failures are caught inside startup and continue, so an error
+    // escaping here is severe by definition — the run loop terminates a
+    // supervised process for a clean relaunch, and only unsupervised installs
+    // stay alive with the partial state. Retain ownership; release would
+    // advertise a healthy gateway this process cannot provide.
     throw error;
   }
 }
@@ -1214,20 +1218,27 @@ async function startOwnedGatewayServer(
     channelManager;
 
   if (!minimalTestGateway) {
-    const machineDisplayName = await getMachineDisplayName();
-    const discovery = await startGatewayDiscovery({
-      machineDisplayName,
-      port,
-      gatewayTls: gatewayTls.enabled
-        ? { enabled: true, fingerprintSha256: gatewayTls.fingerprintSha256 }
-        : undefined,
-      wideAreaDiscoveryEnabled: cfgAtStart.discovery?.wideArea?.enabled === true,
-      wideAreaDiscoveryDomain: cfgAtStart.discovery?.wideArea?.domain,
-      tailscaleMode,
-      mdnsMode: cfgAtStart.discovery?.mdns?.mode,
-      logDiscovery,
-    });
-    bonjourStop = discovery.bonjourStop;
+    // Discovery is a connectivity convenience: a failure here degrades LAN
+    // discovery, it must not abort the boot (an escaped startup failure
+    // terminates a supervised instance, #416).
+    try {
+      const machineDisplayName = await getMachineDisplayName();
+      const discovery = await startGatewayDiscovery({
+        machineDisplayName,
+        port,
+        gatewayTls: gatewayTls.enabled
+          ? { enabled: true, fingerprintSha256: gatewayTls.fingerprintSha256 }
+          : undefined,
+        wideAreaDiscoveryEnabled: cfgAtStart.discovery?.wideArea?.enabled === true,
+        wideAreaDiscoveryDomain: cfgAtStart.discovery?.wideArea?.domain,
+        tailscaleMode,
+        mdnsMode: cfgAtStart.discovery?.mdns?.mode,
+        logDiscovery,
+      });
+      bonjourStop = discovery.bonjourStop;
+    } catch (err) {
+      logDiscovery.warn(`discovery startup failed; continuing without it: ${String(err)}`);
+    }
   }
 
   if (!minimalTestGateway) {
@@ -1943,15 +1954,22 @@ async function startOwnedGatewayServer(
           broadcast(GATEWAY_EVENT_UPDATE_AVAILABLE, payload, { dropIfSlow: true });
         },
       });
-  const tailscaleCleanup = minimalTestGateway
-    ? null
-    : await startGatewayTailscaleExposure({
+  // Tailscale exposure is a connectivity convenience like discovery: degrade
+  // with a warning rather than abort the boot (#416).
+  let tailscaleCleanup: (() => Promise<void>) | null = null;
+  if (!minimalTestGateway) {
+    try {
+      tailscaleCleanup = await startGatewayTailscaleExposure({
         tailscaleMode,
         resetOnExit: tailscaleConfig.resetOnExit,
         port,
         controlUiBasePath,
         logTailscale,
       });
+    } catch (err) {
+      logTailscale.warn(`tailscale exposure failed; continuing without it: ${String(err)}`);
+    }
+  }
 
   let browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> = null;
   if (!minimalTestGateway) {

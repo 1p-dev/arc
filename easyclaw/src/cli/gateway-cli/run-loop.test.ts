@@ -428,13 +428,16 @@ describe("runGatewayLoop", () => {
     });
   });
 
-  // #393/#394/#416: a restart whose new start dies on the gateway port still
-  // being bound is unhealable in place. Under a supervisor the loop must exit
-  // for a clean relaunch; anywhere else the stay-alive policy holds.
-  async function runRestartIntoPortConflict(captureSignal: (s: "SIGUSR1") => () => void) {
+  // #393/#394/#416 crash-only policy: any startup failure that escapes a
+  // non-first start means the boot could not produce a working gateway. Under
+  // a supervisor the loop terminates for a clean relaunch; anywhere else the
+  // stay-alive policy holds.
+  async function runRestartIntoStartupFailure(
+    captureSignal: (s: "SIGUSR1") => () => void,
+    startupError: Error,
+  ) {
     const closeFirst = vi.fn(async () => {});
     const { runtime, exited } = createRuntimeWithExitSignal();
-    const { GatewayLockError } = await import("../../infra/gateway-lock.js");
 
     let resolveFirst: (() => void) | null = null;
     const startedFirst = new Promise<void>((resolve) => {
@@ -447,9 +450,7 @@ describe("runGatewayLoop", () => {
         return { close: closeFirst };
       })
       .mockImplementationOnce(async () => {
-        throw new GatewayLockError(
-          "another gateway instance is already listening on ws://0.0.0.0:18789",
-        );
+        throw startupError;
       });
 
     const { runGatewayLoop } = await import("./run-loop.js");
@@ -465,17 +466,41 @@ describe("runGatewayLoop", () => {
     return { runtime, exited, start };
   }
 
-  it("exits for supervisor relaunch when a supervised restart dies on the bound port", async () => {
+  it("terminates a supervised process when a restart dies on the bound port", async () => {
     vi.clearAllMocks();
     process.env.OPENCLAW_SUPERVISED = "1";
     try {
       await withIsolatedSignals(async ({ captureSignal }) => {
-        const { exited, start } = await runRestartIntoPortConflict(captureSignal);
+        const { GatewayLockError } = await import("../../infra/gateway-lock.js");
+        const { exited, start } = await runRestartIntoStartupFailure(
+          captureSignal,
+          new GatewayLockError("another gateway instance is already listening on ws://0.0.0.0:18789"),
+        );
 
         await expect(exited).resolves.toBe(1);
         expect(start).toHaveBeenCalledTimes(2);
         expect(gatewayLog.error).toHaveBeenCalledWith(
-          expect.stringContaining("Exiting so the supervisor relaunches a clean process"),
+          expect.stringContaining("Terminating so the supervisor relaunches a clean process"),
+        );
+      });
+    } finally {
+      delete process.env.OPENCLAW_SUPERVISED;
+    }
+  });
+
+  it("terminates a supervised process on any other severe startup failure", async () => {
+    vi.clearAllMocks();
+    process.env.OPENCLAW_SUPERVISED = "1";
+    try {
+      await withIsolatedSignals(async ({ captureSignal }) => {
+        const { exited } = await runRestartIntoStartupFailure(
+          captureSignal,
+          new Error("runtime state creation failed"),
+        );
+
+        await expect(exited).resolves.toBe(1);
+        expect(gatewayLog.error).toHaveBeenCalledWith(
+          expect.stringContaining("SEVERE: gateway startup failed during in-process restart"),
         );
       });
     } finally {
@@ -490,7 +515,10 @@ describe("runGatewayLoop", () => {
     delete process.env.KUBERNETES_SERVICE_HOST;
     try {
       await withIsolatedSignals(async ({ captureSignal }) => {
-        const { runtime, start } = await runRestartIntoPortConflict(captureSignal);
+        const { runtime, start } = await runRestartIntoStartupFailure(
+          captureSignal,
+          new Error("runtime state creation failed"),
+        );
 
         await vi.waitFor(() => {
           expect(gatewayLog.error).toHaveBeenCalledWith(
@@ -541,54 +569,25 @@ describe("gateway discover routing helpers", () => {
   });
 });
 
-describe("shouldExitAfterFailedInProcessRestart", () => {
+describe("isSupervisedGatewayEnvironment", () => {
   async function subject() {
-    const { shouldExitAfterFailedInProcessRestart } = await import("./run-loop.js");
-    const { GatewayLockError } = await import("../../infra/gateway-lock.js");
-    return { shouldExitAfterFailedInProcessRestart, GatewayLockError };
+    const { isSupervisedGatewayEnvironment } = await import("./run-loop.js");
+    return isSupervisedGatewayEnvironment;
   }
 
-  it("exits on a port conflict inside Kubernetes", async () => {
-    const { shouldExitAfterFailedInProcessRestart, GatewayLockError } = await subject();
-    expect(
-      shouldExitAfterFailedInProcessRestart(new GatewayLockError("already listening"), {
-        KUBERNETES_SERVICE_HOST: "10.0.0.1",
-      }),
-    ).toBe(true);
+  it("detects Kubernetes via its injected service host", async () => {
+    const isSupervised = await subject();
+    expect(isSupervised({ KUBERNETES_SERVICE_HOST: "10.0.0.1" })).toBe(true);
   });
 
-  it("exits on a port conflict when supervision is declared explicitly", async () => {
-    const { shouldExitAfterFailedInProcessRestart, GatewayLockError } = await subject();
-    expect(
-      shouldExitAfterFailedInProcessRestart(new GatewayLockError("already listening"), {
-        OPENCLAW_SUPERVISED: "1",
-      }),
-    ).toBe(true);
+  it("detects the tenant wrapper's explicit declaration", async () => {
+    const isSupervised = await subject();
+    expect(isSupervised({ OPENCLAW_SUPERVISED: "1" })).toBe(true);
   });
 
-  it("recognises a lock error crossing bundle copies by name", async () => {
-    const { shouldExitAfterFailedInProcessRestart } = await subject();
-    const foreign = new Error("another gateway instance is already listening");
-    foreign.name = "GatewayLockError";
-    expect(
-      shouldExitAfterFailedInProcessRestart(foreign, { KUBERNETES_SERVICE_HOST: "10.0.0.1" }),
-    ).toBe(true);
-  });
-
-  it("stays alive on a port conflict without a supervisor (macOS/dev policy)", async () => {
-    const { shouldExitAfterFailedInProcessRestart, GatewayLockError } = await subject();
-    expect(shouldExitAfterFailedInProcessRestart(new GatewayLockError("already listening"), {})).toBe(
-      false,
-    );
-  });
-
-  it("stays alive for any other startup failure even under supervision", async () => {
-    const { shouldExitAfterFailedInProcessRestart } = await subject();
-    expect(
-      shouldExitAfterFailedInProcessRestart(new Error("config invalid"), {
-        KUBERNETES_SERVICE_HOST: "10.0.0.1",
-        OPENCLAW_SUPERVISED: "1",
-      }),
-    ).toBe(false);
+  it("treats everything else as unsupervised (macOS/dev stay-alive policy)", async () => {
+    const isSupervised = await subject();
+    expect(isSupervised({})).toBe(false);
+    expect(isSupervised({ OPENCLAW_SUPERVISED: "0" })).toBe(false);
   });
 });

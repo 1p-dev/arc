@@ -5,7 +5,7 @@ import {
   waitForActiveEmbeddedRuns,
 } from "../../agents/pi-embedded-runner/runs.js";
 import type { startGatewayServer } from "../../gateway/server.js";
-import { acquireGatewayLock, GatewayLockError } from "../../infra/gateway-lock.js";
+import { acquireGatewayLock } from "../../infra/gateway-lock.js";
 import { restartGatewayProcessWithFreshPid } from "../../infra/process-respawn.js";
 import { writeCleanShutdownSentinelSync } from "../../infra/resource-safe-mode.js";
 import {
@@ -29,26 +29,20 @@ const gatewayLog = createSubsystemLogger("gateway");
 type GatewayRunSignalAction = "stop" | "restart";
 
 /**
- * A non-first start that dies on the gateway port conflict proves this
- * process's own previous listener is still bound: close() tears listeners
- * down in its finally, and the bind retried past TIME_WAIT before throwing.
- * The process cannot heal in place, and staying alive leaves a half-dead
- * zombie serving with stopped runtimes (#393/#394). Under a supervisor
- * (Kubernetes, or an explicit OPENCLAW_SUPERVISED=1 from the wrapper)
- * exiting hands the relaunch to the supervisor for a clean full boot.
- * Anywhere else the stay-alive policy (#35862, macOS TCC) wins, and any
- * other startup failure keeps it too: a deterministic boot error must not
- * become a crash loop when the zombie still serves most of the platform.
+ * Crash-only policy for failed in-process restarts (#416, decided 2026-08-18).
+ * Degradable subsystem failures (channels, discovery, tailscale, plugins) are
+ * caught inside startup and log-and-continue, so an error that escapes
+ * startGatewayServer means the boot could not produce a working gateway:
+ * startup has no rollback handle, and a partially-started process serving
+ * traffic is the #393/#394 zombie. Under a supervisor (Kubernetes injects
+ * KUBERNETES_SERVICE_HOST; the tenant wrapper sets OPENCLAW_SUPERVISED=1)
+ * the process terminates with one SEVERE log line and lets the supervisor
+ * relaunch a clean cold boot — a failure that is deterministic on cold boot
+ * would already crash first starts today, so this creates no new crash
+ * class; restart-only failures heal on the relaunch. Unsupervised installs
+ * keep the stay-alive policy (#35862, macOS TCC).
  */
-export function shouldExitAfterFailedInProcessRestart(
-  err: unknown,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  const isPortConflict =
-    err instanceof GatewayLockError || (err instanceof Error && err.name === "GatewayLockError");
-  if (!isPortConflict) {
-    return false;
-  }
+export function isSupervisedGatewayEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.KUBERNETES_SERVICE_HOST) || env.OPENCLAW_SUPERVISED === "1";
 }
 
@@ -289,9 +283,11 @@ export async function runGatewayLoop(params: {
           throw err;
         }
         server = null;
-        if (shouldExitAfterFailedInProcessRestart(err)) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        const errStack = err instanceof Error && err.stack ? `\n${err.stack}` : "";
+        if (isSupervisedGatewayEnvironment()) {
           gatewayLog.error(
-            `gateway restart failed with the port still bound by this process's previous listener: ${String(err)}. Exiting so the supervisor relaunches a clean process.`,
+            `SEVERE: gateway startup failed during in-process restart: ${errMsg}. Terminating so the supervisor relaunches a clean process.${errStack}`,
           );
           await releaseLockIfHeld();
           exitProcess(1);
@@ -302,8 +298,6 @@ export async function runGatewayLoop(params: {
         // Without this, the process holds the lock but is not listening,
         // forcing manual cleanup. (#35862)
         await releaseLockIfHeld();
-        const errMsg = err instanceof Error ? err.message : String(err);
-        const errStack = err instanceof Error && err.stack ? `\n${err.stack}` : "";
         gatewayLog.error(
           `gateway startup failed: ${errMsg}. ` +
             `Process will stay alive; fix the issue and restart.${errStack}`,
