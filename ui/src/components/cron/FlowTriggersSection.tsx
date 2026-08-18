@@ -13,10 +13,6 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useFlows } from "@/hooks/useFlows";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
 
-interface FlowTriggersSectionProps {
-  allProjects?: boolean;
-}
-
 function flowKey(flow: { workspaceId: string; name: string }): string {
   return `${flow.workspaceId}::${flow.name}`;
 }
@@ -43,20 +39,30 @@ function formatRelative(ms: number | undefined | null): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-export default function FlowTriggersSection({ allProjects = false }: FlowTriggersSectionProps) {
+export default function FlowTriggersSection() {
+  const { ready } = useProject();
+  if (!ready) return null;
+  return <ResolvedFlowTriggersSection />;
+}
+
+function ResolvedFlowTriggersSection() {
   const { flows } = useFlows();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    allProjects: contextAllProjects,
+    scopeProjectId,
+  } = useProject();
+  const allProjects = projectsEnabled && contextAllProjects;
   const {
     membership: projectLinks,
     ready: projectLinksReady,
   } = useProjectLinksState("flow");
-  const selectedProjectScope = projectsEnabled && !allProjects;
   const scopedFlows = useMemo(() => {
-    if (!selectedProjectScope) return flows;
+    if (scopeProjectId === undefined) return flows;
     if (!projectLinksReady || projectLinks === null) return [];
     return flows.filter((flow) =>
-      isEntityInProject(projectLinks, flowKey(flow), selectedProjectId));
-  }, [flows, projectLinks, projectLinksReady, selectedProjectId, selectedProjectScope]);
+      isEntityInProject(projectLinks, flowKey(flow), scopeProjectId));
+  }, [flows, projectLinks, projectLinksReady, scopeProjectId]);
 
   // Flatten: one row per ACTIVE cron trigger per flow. Disabled / draft
   // subs live on the Flows page; this panel is a discovery aid, not the

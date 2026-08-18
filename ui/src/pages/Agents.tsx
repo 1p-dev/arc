@@ -40,8 +40,6 @@ import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { startAgentForgeSession } from "@/lib/agent-forge-session";
 import { toast } from "sonner";
 import { canChatWithAgent } from "@/lib/agent-detail-policy";
-import AllProjectsSwitch from "@/components/AllProjectsSwitch";
-import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { Button } from "@/components/ui/button";
 import { ALL_AGENTS_INSTRUCTIONS_ROUTE } from "./agents/agents-routes";
 
@@ -394,13 +392,33 @@ function AgentFilterTabs({
 
 export default function Agents() {
   useAssistDefinition(AGENTS_ASSIST_DEF, "page");
+  const { ready } = useProject();
+  if (!ready) {
+    return (
+      <PageShell>
+        <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading project scope...
+        </div>
+      </PageShell>
+    );
+  }
+  return <ResolvedAgents />;
+}
+
+function ResolvedAgents() {
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { resetChat } = useSession();
   const startAgentChat = useStartAgentChat();
   const { data, loading, error } = useAgentsMonitor();
-  const { enabled: projectsEnabled, selectedProject, selectedProjectId } = useProject();
-  const { allProjects, setAllProjects } = useAllProjectsScope();
+  const projectContext = useProject();
+  const {
+    enabled: projectsEnabled,
+    selectedProject,
+    allProjects,
+    scopeProjectId,
+  } = projectContext;
   const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("agent");
   const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
@@ -427,12 +445,10 @@ export default function Agents() {
   // then unused agents alphabetically. Mirrors the chat agent selector so the
   // operator sees the same "who I actually work with" ordering everywhere.
   const { usage } = useAgentUsage();
-  const projectScopeReady = !projectsEnabled
-    || allProjects
+  const projectScopeReady = scopeProjectId === undefined
     || (projectLinksReady && projectLinks !== null);
-  const projectScopeLoading = projectsEnabled && !allProjects && !projectLinksReady;
-  const projectScopeUnavailable = projectsEnabled
-    && !allProjects
+  const projectScopeLoading = scopeProjectId !== undefined && !projectLinksReady;
+  const projectScopeUnavailable = scopeProjectId !== undefined
     && projectLinksReady
     && projectLinks === null;
   const sorted = useMemo(
@@ -440,12 +456,11 @@ export default function Agents() {
       if (!projectScopeReady) return [];
       return rankAgentsByUsage(allAgents, usage, ["main", "general", "passthrough"])
         .filter((agent) => (
-          !projectsEnabled
-          || allProjects
-          || isEntityInProject(projectLinks, agent.id, selectedProjectId)
+          scopeProjectId === undefined
+          || isEntityInProject(projectLinks, agent.id, scopeProjectId)
         ));
     },
-    [allAgents, allProjects, projectLinks, projectScopeReady, projectsEnabled, selectedProjectId, usage],
+    [allAgents, projectLinks, projectScopeReady, scopeProjectId, usage],
   );
 
   // Count of untagged agents
@@ -505,7 +520,7 @@ export default function Agents() {
   );
 
   // Reset page when tab or query changes
-  useEffect(() => setPage(0), [activeTab, allProjects, query, selectedProjectId]);
+  useEffect(() => setPage(0), [activeTab, allProjects, query, scopeProjectId]);
 
   // If the active tag disappears or has no agents in the effective project
   // scope, remove the empty tab and return to All.
@@ -540,7 +555,7 @@ export default function Agents() {
       await startAgentForgeSession({
         gateway: gw,
         projectsEnabled,
-        projectId: selectedProjectId,
+        projectId: projectContext.selectedProjectId,
         resetChat,
         navigate,
       });
@@ -551,7 +566,7 @@ export default function Agents() {
           : "Could not start Agent Forge in this Project.",
       );
     }
-  }, [gw, navigate, projectsEnabled, resetChat, selectedProjectId]);
+  }, [gw, navigate, projectsEnabled, projectContext, resetChat]);
 
   // Lead with what an agent IS. The old copy described the page's controls,
   // which only helps someone who already knew why they wanted one.
@@ -615,9 +630,6 @@ export default function Agents() {
             data-assist-surface={`Agents › ${effectiveActiveTab}`}
             persistentActions={(
               <div className="flex items-center gap-2">
-                {projectsEnabled ? (
-                  <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
-                ) : null}
                 {/* All agents edits the instructions EVERY agent loads, so it
                     sits in the overflow rather than beside the filters: rare,
                     and far-reaching enough that it should not be a stray click. */}

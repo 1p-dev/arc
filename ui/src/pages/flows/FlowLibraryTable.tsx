@@ -182,20 +182,33 @@ function flowKey(f: FlowSummary): string {
 
 export interface FlowLibraryTableProps {
   onCountChange?: (count: number) => void;
-  allProjects?: boolean;
 }
 
-export default function FlowLibraryTable({
-  onCountChange,
-  allProjects = false,
-}: FlowLibraryTableProps) {
+export default function FlowLibraryTable(props: FlowLibraryTableProps) {
+  const { ready } = useProject();
+  if (!ready) {
+    return (
+      <div role="status" className="py-16 text-center text-sm text-muted-foreground">
+        Loading project scope...
+      </div>
+    );
+  }
+  return <ResolvedFlowLibraryTable {...props} />;
+}
+
+function ResolvedFlowLibraryTable({ onCountChange }: FlowLibraryTableProps) {
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { resetChat } = useSession();
   const [searchParams] = useSearchParams();
 
   const { flows, loading, error, refresh } = useFlows();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    allProjects: contextAllProjects,
+    scopeProjectId,
+  } = useProject();
+  const allProjects = projectsEnabled && contextAllProjects;
   const {
     membership: projectLinks,
     ready: projectLinksReady,
@@ -214,15 +227,15 @@ export default function FlowLibraryTable({
   const isDisabledFlow = (f: FlowSummary) =>
     f.triggers.length > 0 && !f.triggers.some((t) => t.state === "active");
 
-  const selectedProjectScope = projectsEnabled && !allProjects;
+  const selectedProjectScope = scopeProjectId !== undefined;
   const projectScopeAuthoritative = !selectedProjectScope
     || (projectLinksReady && projectLinks !== null);
   const projectFlows = useMemo(() => {
-    if (!selectedProjectScope) return flows;
+    if (scopeProjectId === undefined) return flows;
     if (!projectLinksReady || projectLinks === null) return [];
     return flows.filter((flow) =>
-      isEntityInProject(projectLinks, flowKey(flow), selectedProjectId));
-  }, [flows, projectLinks, projectLinksReady, selectedProjectId, selectedProjectScope]);
+      isEntityInProject(projectLinks, flowKey(flow), scopeProjectId));
+  }, [flows, projectLinks, projectLinksReady, scopeProjectId]);
 
   const searchFiltered = useMemo(() => {
     if (!query) return projectFlows;

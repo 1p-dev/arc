@@ -6,6 +6,10 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  projectsEnabled: true,
+  scopeReady: true,
+  allProjects: false,
+  flowHookCalls: 0,
   onCountChange: vi.fn(),
   refresh: vi.fn(),
   setTriggerState: vi.fn(),
@@ -15,7 +19,14 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ enabled: true, selectedProjectId: "project-a" }),
+  useProject: () => ({
+    enabled: state.projectsEnabled,
+    ready: state.scopeReady,
+    allProjects: state.allProjects,
+    scopeProjectId: state.scopeReady && state.projectsEnabled && !state.allProjects
+      ? "project-a"
+      : undefined,
+  }),
 }));
 
 vi.mock("@/contexts/SessionContext", () => ({
@@ -36,8 +47,10 @@ vi.mock("@/hooks/useProjectLinks", () => ({
 }));
 
 vi.mock("@/hooks/useFlows", () => ({
-  useFlows: () => ({
-    flows: [
+  useFlows: () => {
+    state.flowHookCalls += 1;
+    return {
+      flows: [
       {
         name: "Alpha flow",
         description: "In the selected project",
@@ -83,8 +96,9 @@ vi.mock("@/hooks/useFlows", () => ({
     ],
     loading: false,
     error: null,
-    refresh: state.refresh,
-  }),
+      refresh: state.refresh,
+    };
+  },
   setTriggerState: state.setTriggerState,
   testFireTrigger: vi.fn(),
   killAllTriggers: state.killAllTriggers,
@@ -112,6 +126,10 @@ function Wrapper({ children }: { children: ReactNode }) {
 }
 
 beforeEach(() => {
+  state.projectsEnabled = true;
+  state.scopeReady = true;
+  state.allProjects = false;
+  state.flowHookCalls = 0;
   state.onCountChange.mockReset();
   state.refresh.mockReset();
   state.setTriggerState.mockReset().mockResolvedValue({ ok: true });
@@ -131,7 +149,8 @@ describe("Flow library project scope", () => {
     expect(screen.queryByText("Beta flow")).not.toBeInTheDocument();
     await waitFor(() => expect(state.onCountChange).toHaveBeenLastCalledWith(1));
 
-    rerender(<FlowLibraryTable allProjects onCountChange={state.onCountChange} />);
+    state.allProjects = true;
+    rerender(<FlowLibraryTable onCountChange={state.onCountChange} />);
 
     expect(screen.getByText("Alpha flow")).toBeInTheDocument();
     expect(screen.getByText("Beta flow")).toBeInTheDocument();
@@ -162,7 +181,8 @@ describe("Flow library project scope", () => {
   });
 
   it("retains the global trigger kill in all-project scope", async () => {
-    render(<FlowLibraryTable allProjects />, { wrapper: Wrapper });
+    state.allProjects = true;
+    render(<FlowLibraryTable />, { wrapper: Wrapper });
 
     fireEvent.click(screen.getByRole("button", { name: "Disable all" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole(
@@ -172,6 +192,34 @@ describe("Flow library project scope", () => {
 
     await waitFor(() => expect(state.killAllTriggers).toHaveBeenCalledTimes(1));
     expect(state.setTriggerState).not.toHaveBeenCalled();
+  });
+
+  it("does not mount flow reads while project scope is unresolved", () => {
+    state.scopeReady = false;
+
+    render(<FlowLibraryTable />, { wrapper: Wrapper });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading project scope");
+    expect(state.flowHookCalls).toBe(0);
+    expect(screen.queryByText("Alpha flow")).not.toBeInTheDocument();
+  });
+
+  it("keeps Projects-disabled flow actions in the legacy global mode", async () => {
+    state.projectsEnabled = false;
+    state.allProjects = true;
+
+    render(<FlowLibraryTable />, { wrapper: Wrapper });
+
+    fireEvent.click(screen.getByRole("button", { name: "Disable all" }));
+    expect(within(screen.getByRole("alertdialog")).getByRole(
+      "heading",
+      { name: "Disable all triggers?" },
+    )).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole(
+      "button",
+      { name: "Disable all" },
+    ));
+    await waitFor(() => expect(state.killAllTriggers).toHaveBeenCalledTimes(1));
   });
 
   it("fails closed while selected-project membership is loading or unavailable", () => {

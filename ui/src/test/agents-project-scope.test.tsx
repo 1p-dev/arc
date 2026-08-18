@@ -9,6 +9,10 @@ let resizeCallbacks: ResizeObserverCallback[] = [];
 
 const state = vi.hoisted(() => ({
   projectsEnabled: true,
+  scopeReady: true,
+  allProjects: false,
+  query: "",
+  agentMonitorCalls: 0,
   membershipReady: true,
   membership: {
     alpha: ["project-a"],
@@ -19,8 +23,13 @@ const state = vi.hoisted(() => ({
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     enabled: state.projectsEnabled,
+    ready: state.scopeReady,
+    allProjects: state.allProjects,
+    scopeProjectId: state.scopeReady && state.projectsEnabled && !state.allProjects
+      ? "project-a"
+      : undefined,
     selectedProjectId: "project-a",
-    selectedProject: { id: "project-a", name: "Alpha Project" },
+    selectedProject: state.allProjects ? null : { id: "project-a", name: "Alpha Project" },
     setSelectedProjectId: vi.fn(),
   }),
 }));
@@ -37,28 +46,31 @@ vi.mock("@/hooks/useProjectLinks", async (importOriginal) => {
 });
 
 vi.mock("@/monitors/hooks", () => ({
-  useAgentsMonitor: () => ({
-    data: {
-      agents: [
-        {
-          id: "alpha",
-          name: "Alpha Agent",
-          isDefault: false,
-          sessions: { count: 0 },
-          tags: ["Writing"],
-        },
-        {
-          id: "beta",
-          name: "Beta Agent",
-          isDefault: false,
-          sessions: { count: 0 },
-          tags: ["Writing", "Research"],
-        },
-      ],
-    },
-    loading: false,
-    error: null,
-  }),
+  useAgentsMonitor: () => {
+    state.agentMonitorCalls += 1;
+    return {
+      data: {
+        agents: [
+          {
+            id: "alpha",
+            name: "Alpha Agent",
+            isDefault: false,
+            sessions: { count: 0 },
+            tags: ["Writing"],
+          },
+          {
+            id: "beta",
+            name: "Beta Agent",
+            isDefault: false,
+            sessions: { count: 0 },
+            tags: ["Writing", "Research"],
+          },
+        ],
+      },
+      loading: false,
+      error: null,
+    };
+  },
   useAllTags: () => ({
     tags: [
       { tag: "Writing", position: 0, agentCount: 2 },
@@ -97,7 +109,7 @@ vi.mock("@hello-pangea/dnd", () => ({
 }));
 
 vi.mock("@/contexts/HeaderSearchContext", () => ({
-  useHeaderSearch: () => ({ query: "" }),
+  useHeaderSearch: () => ({ query: state.query }),
 }));
 
 vi.mock("@/contexts/SessionContext", () => ({
@@ -149,8 +161,8 @@ function LocationProbe() {
   return <output data-testid="location">{location.pathname}{location.search}</output>;
 }
 
-function renderPage(initialEntry = "/agents") {
-  return render(
+function PageTree({ initialEntry }: { initialEntry: string }) {
+  return (
     <GatewayContext.Provider value={gateway as never}>
       <MemoryRouter initialEntries={[initialEntry]}>
         <LocationProbe />
@@ -161,12 +173,24 @@ function renderPage(initialEntry = "/agents") {
           <Route path="/agents/tag/:tag" element={<Agents />} />
         </Routes>
       </MemoryRouter>
-    </GatewayContext.Provider>,
+    </GatewayContext.Provider>
   );
+}
+
+function renderPage(initialEntry = "/agents") {
+  const result = render(<PageTree initialEntry={initialEntry} />);
+  return {
+    ...result,
+    rerenderPage: () => result.rerender(<PageTree initialEntry={initialEntry} />),
+  };
 }
 
 beforeEach(() => {
   state.projectsEnabled = true;
+  state.scopeReady = true;
+  state.allProjects = false;
+  state.query = "";
+  state.agentMonitorCalls = 0;
   state.membershipReady = true;
   state.membership = {
     alpha: ["project-a"],
@@ -192,18 +216,16 @@ afterEach(() => {
 });
 
 describe("Agents project scope", () => {
-  it("puts scoped tag tabs first and switches their cards and counts with scope=all", () => {
-    renderPage("/agents?view=cards");
+  it("crosses the context scope with tag and query filters without rewriting the route", () => {
+    const view = renderPage("/agents?view=cards");
 
     const navigation = screen.getByRole("navigation", { name: "Agent filters" });
     const heading = screen.getByRole("heading", { name: "Agents" });
-    const allProjects = screen.getByRole("switch", { name: "All projects" });
 
-    expect(navigation).toContainElement(allProjects);
     expect(
       navigation.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(allProjects).not.toBeChecked();
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
     expect(screen.getByText(/Showing agents in Alpha Project/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All 1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Writing 1" })).toBeInTheDocument();
@@ -211,21 +233,30 @@ describe("Agents project scope", () => {
     expect(screen.getByRole("img", { name: "Alpha Agent" })).toBeInTheDocument();
     expect(screen.queryByRole("img", { name: "Beta Agent" })).not.toBeInTheDocument();
 
-    fireEvent.click(allProjects);
+    state.allProjects = true;
+    view.rerenderPage();
 
-    expect(screen.getByTestId("location")).toHaveTextContent("/agents?view=cards&scope=all");
+    expect(screen.getByTestId("location")).toHaveTextContent("/agents?view=cards");
     expect(screen.getByRole("button", { name: "All 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Writing 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Research 1" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Alpha Agent" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Beta Agent" })).toBeInTheDocument();
 
+    state.query = "Beta";
+    view.rerenderPage();
+    expect(screen.queryByRole("img", { name: "Alpha Agent" })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Beta Agent" })).toBeInTheDocument();
+    state.query = "";
+    view.rerenderPage();
+
     fireEvent.click(screen.getByRole("button", { name: "Research 1" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/agents/tag/Research");
     expect(screen.queryByRole("img", { name: "Alpha Agent" })).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Beta Agent" })).toBeInTheDocument();
 
-    fireEvent.click(allProjects);
+    state.allProjects = false;
+    view.rerenderPage();
     expect(screen.getByTestId("location")).toHaveTextContent("/agents?view=cards");
     expect(screen.queryByRole("button", { name: /Research/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All 1" })).toHaveAttribute(
@@ -247,7 +278,8 @@ describe("Agents project scope", () => {
       if (this.getAttribute("data-agent-filter-measure") === "Research") return 80;
       return 0;
     });
-    renderPage("/agents?scope=all");
+    state.allProjects = true;
+    renderPage("/agents");
 
     const navigation = screen.getByRole("navigation", { name: "Agent filters" });
     const viewport = navigation.querySelector<HTMLElement>("[data-tab-header-tabs]")?.parentElement;
@@ -276,7 +308,6 @@ describe("Agents project scope", () => {
     const writingTab = screen.getByRole("button", { name: "Writing 2" });
     const newAgent = screen.getByRole("button", { name: "New agent" });
     const overflowIcon = moreFilters.querySelector("svg");
-    expect(screen.getByRole("switch", { name: "All projects" })).toBeVisible();
     // One control height at every width: a 44px button was taller than the
     // strip around it and stretched the whole row on phones. New agent has
     // moved up to the page header, where there is room for its label at any
@@ -302,7 +333,7 @@ describe("Agents project scope", () => {
 
     fireEvent.click(moreFilters);
     const totalMobileHeaderWidth = 320;
-    const mobilePersistentRailAndPadding = 188;
+    const mobilePersistentRailAndPadding = 120;
     viewportWidth = totalMobileHeaderWidth - mobilePersistentRailAndPadding;
     await act(async () => {
       for (const callback of resizeCallbacks) callback([], {} as ResizeObserver);
@@ -312,11 +343,21 @@ describe("Agents project scope", () => {
     expect(screen.queryByRole("button", { name: "Writing 2" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "More agent filters" })).toBeVisible();
     expect(screen.getByRole("button", { name: "New agent" })).toBeVisible();
-    expect(screen.getByRole("switch", { name: "All projects" })).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "More agent filters" }));
     expect(await screen.findByRole("button", { name: "Writing 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Research 1" })).toBeInTheDocument();
+  });
+
+  it("does not mount the cached agent list while project scope is unresolved", () => {
+    state.scopeReady = false;
+
+    renderPage();
+
+    expect(screen.getByText("Loading project scope...", { selector: "[role='status']" })).toBeInTheDocument();
+    expect(state.agentMonitorCalls).toBe(0);
+    expect(screen.queryByRole("img", { name: "Alpha Agent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Beta Agent" })).not.toBeInTheDocument();
   });
 
   it("does not expose global cards or counts before selected-project membership is authoritative", () => {
@@ -334,10 +375,11 @@ describe("Agents project scope", () => {
 
   it("uses the legacy global gallery and hides the switch when Projects is unavailable", () => {
     state.projectsEnabled = false;
+    state.allProjects = true;
     state.membershipReady = true;
     state.membership = null;
 
-    renderPage("/agents?scope=all");
+    renderPage("/agents");
 
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All 2" })).toBeInTheDocument();

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { VIEW_BY_SLUG, jobsViewRoute, type JobListView } from "@/lib/job-routes";
 import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
-import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
@@ -17,7 +16,6 @@ import { JobStateBadge } from "@/components/JobStateBadge";
 import { useProject } from "@/contexts/ProjectContext";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
-import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 
 /*
  * Jobs list — Figma `Desktop JOBS / All-jobs` frame.
@@ -235,13 +233,29 @@ function CompactJobCard({ job, agentMap, onOpen }: { job: JobSummary; agentMap: 
 /* ------------------------------------------------------------------ */
 
 export default function JobSelector() {
+  const { ready } = useProject();
+  if (!ready) {
+    return (
+      <PageShell>
+        <div role="status" className="py-16 text-center text-sm text-muted-foreground">
+          Loading project scope...
+        </div>
+      </PageShell>
+    );
+  }
+  return <ResolvedJobSelector />;
+}
+
+function ResolvedJobSelector() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { query: search } = useHeaderSearch();
   const { data: agentsData } = useAgentsMonitor();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const { allProjects, setAllProjects } = useAllProjectsScope();
-  const projectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
+  const {
+    enabled: projectsEnabled,
+    allProjects,
+    scopeProjectId: projectId,
+  } = useProject();
   const agentMap = useMemo(() => {
     const map = new Map<string, AgentEntry>();
     for (const agent of agentsData?.agents ?? []) map.set(agent.id, agent);
@@ -360,9 +374,6 @@ export default function JobSelector() {
         <span className="text-xs text-muted-foreground">
           {headlineTotal} job{headlineTotal !== 1 ? "s" : ""}
         </span>
-      ) : undefined}
-      persistentActions={projectsEnabled ? (
-        <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
       ) : undefined}
     >
       {visibleTabs.map((tab) => {

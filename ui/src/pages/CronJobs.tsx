@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
 import { useParams } from "react-router-dom";
-import { Plus, RefreshCw, Clock, SlidersHorizontal } from "lucide-react";
+import { Plus, RefreshCw, Clock, SlidersHorizontal, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
@@ -12,7 +12,6 @@ import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
-import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useAgentList } from "@/monitors/hooks";
 import { useCronJobs } from "@/hooks/useCronJobs";
@@ -26,7 +25,6 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
-import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
 import { reconcileProjectEntities, registerProjectEntityCreated, registerProjectEntityDeleted } from "@/monitors/projects";
 type View = "list" | "runs";
@@ -71,11 +69,30 @@ const CRON_ASSIST_DEF = defineAssist({
 
 export default function CronJobs() {
   useAssistDefinition(CRON_ASSIST_DEF, "page");
+  const { ready } = useProject();
+  if (!ready) {
+    return (
+      <PageShell>
+        <div role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading project scope...
+        </div>
+      </PageShell>
+    );
+  }
+  return <ResolvedCronJobs />;
+}
+
+function ResolvedCronJobs() {
   const agents = useAgentList();
   const gw = useGateway();
-  const { enabled: projectsEnabled, selectedProject, selectedProjectId } = useProject();
-  const { allProjects, setAllProjects } = useAllProjectsScope();
-  const effectiveProjectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
+  const projectContext = useProject();
+  const {
+    enabled: projectsEnabled,
+    selectedProject,
+    allProjects,
+    scopeProjectId: effectiveProjectId,
+  } = projectContext;
   const {
     jobs, total, hasMore, summary, loading, error, status,
     loadJobs, loadStatus, addJob, updateJob, removeJob, runJob, loadRuns,
@@ -88,10 +105,10 @@ export default function CronJobs() {
   }, [gw, jobs, projectsEnabled]);
 
   const scopedJobs = useMemo(
-    () => projectsEnabled && !allProjects
-      ? jobs.filter((job) => isEntityInProject(projectLinks, job.id, selectedProjectId))
+    () => effectiveProjectId !== undefined
+      ? jobs.filter((job) => isEntityInProject(projectLinks, job.id, effectiveProjectId))
       : jobs,
-    [allProjects, jobs, projectLinks, projectsEnabled, selectedProjectId],
+    [effectiveProjectId, jobs, projectLinks],
   );
 
   // Filters
@@ -212,7 +229,12 @@ export default function CronJobs() {
       } else {
         const created = await addJob(payload);
         if (projectsEnabled && created) {
-          await registerProjectEntityCreated(gw, "scheduled_task", created.id, [selectedProjectId]);
+          await registerProjectEntityCreated(
+            gw,
+            "scheduled_task",
+            created.id,
+            [projectContext.selectedProjectId],
+          );
         }
         toast.success(`Created "${payload.name}"`);
       }
@@ -300,7 +322,7 @@ export default function CronJobs() {
     : hasScopedJobs
       ? "Change the status filter or view the disabled jobs below."
       : projectsEnabled && !allProjects
-        ? "Create one for this project, or switch on All projects to check elsewhere."
+        ? "Create one for this project, or choose All projects from the project menu to check elsewhere."
         : "Schedule any agent to run on a recurring cron or interval.";
 
   return (
@@ -321,9 +343,6 @@ export default function CronJobs() {
           )}
           actions={
             <>
-              {projectsEnabled ? (
-                <AllProjectsSwitch checked={allProjects} onCheckedChange={setAllProjects} />
-              ) : null}
               {view === "list" ? (
                 <Button
                   type="button"
@@ -560,7 +579,7 @@ export default function CronJobs() {
           )}
 
           {/* Flow-embedded cron triggers (read-only here, managed on /manage/flows) */}
-          <FlowTriggersSection allProjects={allProjects} />
+          <FlowTriggersSection />
         </>
       ) : (
         <CronRunHistory

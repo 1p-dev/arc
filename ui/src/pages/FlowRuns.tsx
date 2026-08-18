@@ -10,14 +10,12 @@
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FlaskConical, Workflow } from "lucide-react";
-import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import FlowRunsTable from "@/pages/flows/FlowRunsTable";
 import FlowLibraryTable from "@/pages/flows/FlowLibraryTable";
 import FlowProvidersTable from "@/pages/flows/FlowProvidersTable";
@@ -51,7 +49,7 @@ const FLOWS_ASSIST_DEF = defineAssist({
   summary:
     "The Flows page: Flowdown automations -- a Library tab (what flows exist and are firing), a Runs tab " +
     "(live + historical executions), and shared Providers/Configs tabs. Library and Runs start with the " +
-    "selected project; their All projects switch broadens those views.",
+    "selected project; choosing All projects in the global project menu broadens those views.",
   context:
     "To act on flows -- start one, inspect a run, manage triggers (list/pause/resume/fire) -- the " +
     "`flow-router` skill routes to the flow tools and the deeper flowdown skills. For the consumer " +
@@ -67,10 +65,14 @@ export default function FlowRuns() {
   useAssistDefinition(FLOWS_ASSIST_DEF, "page");
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const { enabled: projectsEnabled, selectedProject, selectedProjectId } = useProject();
-  const { allProjects, setAllProjects } = useAllProjectsScope();
-  const effectiveProjectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
-  const scopeKey = effectiveProjectId ?? "__all-projects__";
+  const {
+    enabled: projectsEnabled,
+    selectedProject,
+    allProjects,
+    scopeProjectId: effectiveProjectId,
+    ready,
+  } = useProject();
+  const scopeKey = ready ? (effectiveProjectId ?? "__all-projects__") : "__pending__";
   // Library is the default landing tab. /manage/flows/runs is the
   // explicit Runs view; /manage/flows or /manage/flows/library both
   // land on Library.
@@ -135,21 +137,19 @@ export default function FlowRuns() {
             ? "Manage flow providers shared across all projects."
             : tab === "configs"
               ? "Manage flow configuration shared across all projects."
-              : allProjects
-                ? `${FLOWS_LEAD} Showing flows across all projects.`
-                : `${FLOWS_LEAD} Showing flows in ${selectedProject?.name ?? "the selected project"}.`}
+              : !ready
+                ? "Loading project scope..."
+                : !projectsEnabled
+                  ? `${FLOWS_LEAD} Showing flows on this instance.`
+                  : allProjects
+                    ? `${FLOWS_LEAD} Showing flows across all projects.`
+                    : `${FLOWS_LEAD} Showing flows in ${selectedProject?.name ?? "the selected project"}.`}
         />
       }
       stickyHeader={
         <ResponsiveTabHeader
           role="navigation"
           aria-label="Flow views"
-          persistentActions={projectsEnabled && projectScopedTab ? (
-            <AllProjectsSwitch
-              checked={allProjects}
-              onCheckedChange={setAllProjects}
-            />
-          ) : undefined}
         >
           {TAB_ORDER.map((value) => {
             const isActive = tab === value;
@@ -176,10 +176,15 @@ export default function FlowRuns() {
           </p>
         </div>
       </div>
-      {tab === "library" && (
-        <FlowLibraryTable allProjects={allProjects} onCountChange={setFlowCount} />
+      {projectScopedTab && !ready && (
+        <div role="status" className="py-16 text-center text-sm text-muted-foreground">
+          Loading project scope...
+        </div>
       )}
-      {tab === "runs" && (
+      {tab === "library" && ready && (
+        <FlowLibraryTable onCountChange={setFlowCount} />
+      )}
+      {tab === "runs" && ready && (
         <FlowRunsTable projectId={effectiveProjectId} onTotalChange={setRunTotal} />
       )}
       {tab === "providers" && <FlowProvidersTable onCountChange={setProviderCount} />}

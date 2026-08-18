@@ -6,6 +6,9 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  projectsEnabled: true,
+  scopeReady: true,
+  allProjects: false,
   libraryProps: null as Record<string, unknown> | null,
   runsProps: null as Record<string, unknown> | null,
   request: vi.fn(),
@@ -14,9 +17,14 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
-    enabled: true,
+    enabled: state.projectsEnabled,
+    ready: state.scopeReady,
+    allProjects: state.allProjects,
+    scopeProjectId: state.scopeReady && state.projectsEnabled && !state.allProjects
+      ? "project-a"
+      : undefined,
     selectedProjectId: "project-a",
-    selectedProject: { id: "project-a", name: "Alpha" },
+    selectedProject: state.allProjects ? null : { id: "project-a", name: "Alpha" },
   }),
 }));
 
@@ -104,6 +112,9 @@ function renderPage(initialEntry: string) {
 }
 
 beforeEach(() => {
+  state.projectsEnabled = true;
+  state.scopeReady = true;
+  state.allProjects = false;
   state.libraryProps = null;
   state.runsProps = null;
   state.request.mockReset().mockResolvedValue({ ok: true, payload: { runs: [], total: 0 } });
@@ -111,7 +122,8 @@ beforeEach(() => {
 });
 
 describe("Flows project scope", () => {
-  it("renders the standard header and keeps all-project scope through tab navigation", async () => {
+  it("renders the standard header and keeps context scope through tab navigation", async () => {
+    state.allProjects = true;
     renderPage("/manage/flows?flow=review&ws=workspace-a");
 
     const heading = screen.getByRole("heading", { name: "Flows" });
@@ -123,21 +135,12 @@ describe("Flows project scope", () => {
       heading.compareDocumentPosition(screen.getByText("Early access"))
       & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    const allProjects = screen.getByRole("switch", { name: "All projects" });
-    expect(submenu).toContainElement(allProjects);
-    expect(allProjects).not.toBeChecked();
-    expect(state.libraryProps).toMatchObject({ allProjects: false });
-
-    fireEvent.click(allProjects);
-    expect(allProjects).toBeChecked();
-    expect(screen.getByTestId("location")).toHaveTextContent(
-      "/manage/flows?flow=review&ws=workspace-a&scope=all",
-    );
-    expect(state.libraryProps).toMatchObject({ allProjects: true });
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing flows across all projects/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Runs" }));
     expect(screen.getByTestId("location")).toHaveTextContent(
-      "/manage/flows/runs?flow=review&ws=workspace-a&scope=all",
+      "/manage/flows/runs?flow=review&ws=workspace-a",
     );
     expect(state.runsProps).toMatchObject({ projectId: undefined });
   });
@@ -145,7 +148,7 @@ describe("Flows project scope", () => {
   it("passes the selected project to the runs tab by default", () => {
     renderPage("/manage/flows/runs");
 
-    expect(screen.getByRole("switch", { name: "All projects" })).not.toBeChecked();
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
     expect(state.runsProps).toMatchObject({ projectId: "project-a" });
   });
 
@@ -161,6 +164,27 @@ describe("Flows project scope", () => {
       screen.getByText("Manage flow configuration shared across all projects."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
+  });
+
+  it("does not mount project-scoped flow tables while scope is unresolved", () => {
+    state.scopeReady = false;
+
+    renderPage("/manage/flows/runs");
+
+    expect(screen.getByText("Loading project scope...", { selector: "[role='status']" })).toBeInTheDocument();
+    expect(state.runsProps).toBeNull();
+    expect(state.libraryProps).toBeNull();
+  });
+
+  it("keeps the Projects-disabled Library global without all-projects chrome", () => {
+    state.projectsEnabled = false;
+    state.allProjects = true;
+
+    renderPage("/manage/flows");
+
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing flows on this instance/)).toBeInTheDocument();
+    expect(screen.getByText("Flow library")).toBeInTheDocument();
   });
 
   it("passes projectId to the runs RPC and omits it for all projects", async () => {

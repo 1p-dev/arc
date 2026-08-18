@@ -6,7 +6,11 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  projectsEnabled: true,
+  scopeReady: true,
+  allProjects: false,
   listParams: [] as Array<Record<string, unknown>>,
+  listHookCalls: 0,
 }));
 
 vi.mock("@/contexts/HeaderSearchContext", () => ({
@@ -20,7 +24,12 @@ vi.mock("@/site-assist/AssistPrompt", () => ({
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
-    enabled: true,
+    enabled: state.projectsEnabled,
+    ready: state.scopeReady,
+    allProjects: state.allProjects,
+    scopeProjectId: state.scopeReady && state.projectsEnabled && !state.allProjects
+      ? "project-a"
+      : undefined,
     selectedProjectId: "project-a",
     setSelectedProjectId: vi.fn(),
   }),
@@ -28,6 +37,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
 
 vi.mock("@/gateway/jobsApi", () => ({
   useJobList: (params: Record<string, unknown>) => {
+    state.listHookCalls += 1;
     state.listParams.push(params);
     return {
       jobs: [],
@@ -84,26 +94,38 @@ function LocationProbe() {
 }
 
 /** The real route table for the list: the views are paths, not a query. */
-function renderAt(entry: string) {
-  return render(
+function PageTree({ entry }: { entry: string }) {
+  return (
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route path="/jobs" element={<JobSelector />} />
         <Route path="/jobs/view/:view" element={<JobSelector />} />
       </Routes>
       <LocationProbe />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 }
 
+function renderAt(entry: string) {
+  const result = render(<PageTree entry={entry} />);
+  return {
+    ...result,
+    rerenderPage: () => result.rerender(<PageTree entry={entry} />),
+  };
+}
+
 beforeEach(() => {
+  state.projectsEnabled = true;
+  state.scopeReady = true;
+  state.allProjects = false;
   state.listParams = [];
+  state.listHookCalls = 0;
 });
 
 describe("Jobs project scope", () => {
-  it("defaults to the selected project and keeps view state when All projects is enabled", async () => {
+  it("defaults to the selected project and keeps view state when context widens", async () => {
     // Entering on the legacy query form also proves the redirect works.
-    renderAt("/jobs?view=active");
+    const view = renderAt("/jobs?view=active");
 
     await waitFor(() => {
       expect(screen.getByTestId("location-path")).toHaveTextContent("/jobs/view/active");
@@ -111,34 +133,70 @@ describe("Jobs project scope", () => {
     expect(screen.getByTestId("location-search")).not.toHaveTextContent("view=");
     expect(screen.getByRole("heading", { name: "Jobs" })).toBeInTheDocument();
     expect(screen.getByText(/Background work that runs itself/)).toBeInTheDocument();
-    const allProjects = screen.getByRole("switch", { name: "All projects" });
     const submenu = screen.getByTestId("jobs-submenu");
     const heading = screen.getByRole("heading", { name: "Jobs" });
     expect(submenu.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(submenu).toContainElement(allProjects);
-    expect(allProjects).not.toBeChecked();
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
     expect(state.listParams.at(-1)).toEqual(expect.objectContaining({
       view: "active",
       projectId: "project-a",
     }));
 
-    fireEvent.click(allProjects);
+    state.allProjects = true;
+    view.rerenderPage();
 
     await waitFor(() => {
       expect(screen.getByTestId("location-path")).toHaveTextContent("/jobs/view/active");
-      expect(screen.getByTestId("location-search")).toHaveTextContent("scope=all");
+      expect(screen.getByTestId("location-search")).not.toHaveTextContent("scope=all");
       expect(state.listParams.at(-1)).not.toHaveProperty("projectId");
     });
-    expect(allProjects).toBeChecked();
 
     fireEvent.click(screen.getByRole("button", { name: "Failed 2" }));
 
     await waitFor(() => {
-      // The view is the path now; the scope stays a query and survives the move.
+      // The view stays URL-owned; project scope stays context-owned.
       expect(screen.getByTestId("location-path")).toHaveTextContent("/jobs/view/failed");
       const params = new URLSearchParams(screen.getByTestId("location-search").textContent ?? "");
-      expect(params.get("scope")).toBe("all");
+      expect(params.get("scope")).toBeNull();
       expect(params.get("view")).toBeNull();
     });
+  });
+
+  it.each([
+    ["all", "/jobs"],
+    ["active", "/jobs/view/active"],
+    ["needs_input", "/jobs/view/needs-input"],
+    ["paused", "/jobs/view/paused"],
+    ["completed", "/jobs/view/completed"],
+    ["failed", "/jobs/view/failed"],
+    ["cancelled", "/jobs/view/cancelled"],
+    ["archived", "/jobs/view/archived"],
+  ] as const)("keeps all-projects scope across the %s view", (expectedView, route) => {
+    state.allProjects = true;
+
+    renderAt(route);
+
+    expect(state.listParams.at(-1)).toEqual(expect.objectContaining({ view: expectedView }));
+    expect(state.listParams.at(-1)).not.toHaveProperty("projectId");
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
+  });
+
+  it("does not mount the jobs request while project scope is unresolved", () => {
+    state.scopeReady = false;
+
+    renderAt("/jobs");
+
+    expect(screen.getByText("Loading project scope...", { selector: "[role='status']" })).toBeInTheDocument();
+    expect(state.listHookCalls).toBe(0);
+  });
+
+  it("uses the legacy global Jobs view without all-projects chrome when Projects are unavailable", () => {
+    state.projectsEnabled = false;
+    state.allProjects = true;
+
+    renderAt("/jobs/view/active");
+
+    expect(state.listParams.at(-1)).not.toHaveProperty("projectId");
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ import { RecentJobsList } from "./RecentJobsList";
 import { MemorySleepFaults } from "./MemorySleepFaults";
 import { EngramCoordinatorAlert } from "./EngramCoordinatorAlert";
 import { useAutomationsFeed } from "@/hooks/useAutomationsFeed";
+import { useProject } from "@/contexts/ProjectContext";
 
 /**
  * DashboardHome composes the main operator dashboard.
@@ -25,7 +26,15 @@ import { useAutomationsFeed } from "@/hooks/useAutomationsFeed";
  * dead band on the right on wide monitors.
  */
 export function DashboardHome() {
-  const automations = useAutomationsFeed("overview");
+  const { enabled: projectsEnabled, ready, lastProjectId } = useProject();
+  // The Dashboard is a later all-projects migration surface. Until that phase,
+  // retain its existing concrete-project feed even when another page has put
+  // the global selector in All projects mode.
+  const automations = useAutomationsFeed("overview", {
+    ready,
+    projectId: projectsEnabled ? lastProjectId : undefined,
+    allProjects: false,
+  });
 
   return (
     <div className="w-full space-y-8 px-[var(--page-gutter)] pb-8">

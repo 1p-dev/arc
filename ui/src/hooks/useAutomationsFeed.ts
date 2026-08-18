@@ -10,7 +10,6 @@
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ContextType } from "react";
 import { GatewayContext } from "@/gateway/store";
-import { useProject } from "@/contexts/ProjectContext";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "@/gateway/orchestrationEvents";
 import type { JobSummary, JobView } from "@/gateway/jobsApi";
 import type { FlowRun, FlowRunStatus } from "@flowdown/types.js";
@@ -170,11 +169,19 @@ export interface AutomationsFeed {
   armedCronCount: number;
 }
 
-export function useAutomationsFeed(tab: AutomationTab, allProjects = false): AutomationsFeed {
+export interface AutomationsFeedScope {
+  /** False while the owning surface's project scope is unresolved. */
+  ready: boolean;
+  /** RPC scope. Undefined is deliberately instance-wide once ready. */
+  projectId: string | undefined;
+  /** Preserve the legacy all-projects seed on scheduled-task deep links. */
+  allProjects: boolean;
+}
+
+export function useAutomationsFeed(tab: AutomationTab, scope: AutomationsFeedScope): AutomationsFeed {
   const gw = useContext(GatewayContext);
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const projectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
-  const scopeKey = `${tab}\u0000${projectId ?? ""}`;
+  const { ready, projectId, allProjects } = scope;
+  const scopeKey = `${tab}\u0000${ready ? (projectId ?? "") : "__pending__"}`;
   const [jobs, setJobs] = useState<SourceState>(EMPTY_SOURCE);
   const [flows, setFlows] = useState<SourceState>(EMPTY_SOURCE);
   const [cronRuns, setCronRuns] = useState<SourceState>(EMPTY_SOURCE);
@@ -191,10 +198,10 @@ export function useAutomationsFeed(tab: AutomationTab, allProjects = false): Aut
 
   // Initial / reset load: page 0 of every enabled source + pinned running cron.
   const reset = useCallback(async () => {
-    if (gw.status !== "connected") return;
     const id = ++reqId.current;
     pagedRef.current = false;
     setLoading(true);
+    if (!ready || gw.status !== "connected") return;
     const [j, f, c, running] = await Promise.all([
       fetchJobs(gw, jobsViewsFor(tab), 0, projectId),
       fetchFlows(gw, tab, 0, projectId),
@@ -209,10 +216,10 @@ export function useAutomationsFeed(tab: AutomationTab, allProjects = false): Aut
     setArmedCronCount(running.armed);
     setLoadedScopeKey(scopeKey);
     setLoading(false);
-  }, [gw, projectId, scopeKey, tab]);
+  }, [gw, projectId, ready, scopeKey, tab]);
 
   const loadMore = useCallback(async () => {
-    if (loadingMore.current) return;
+    if (!ready || loadingMore.current) return;
     if (gw.status !== "connected") return;
     if (!jobs.hasMore && !flows.hasMore && !cronRuns.hasMore) return;
     loadingMore.current = true;
@@ -228,7 +235,7 @@ export function useAutomationsFeed(tab: AutomationTab, allProjects = false): Aut
     if (j) setJobs((prev) => ({ cards: [...prev.cards, ...j.cards], offset: j.offset, hasMore: j.hasMore }));
     if (f) setFlows((prev) => ({ cards: [...prev.cards, ...f.cards], offset: f.offset, hasMore: f.hasMore }));
     if (c) setCronRuns((prev) => ({ cards: [...prev.cards, ...c.cards], offset: c.offset, hasMore: c.hasMore }));
-  }, [gw, projectId, tab, jobs, flows, cronRuns]);
+  }, [cronRuns, flows, gw, jobs, projectId, ready, tab]);
 
   // Load on tab change / mount.
   useEffect(() => { void reset(); }, [reset]);
@@ -238,7 +245,7 @@ export function useAutomationsFeed(tab: AutomationTab, allProjects = false): Aut
   // without our own timer. Debounced to coalesce bursts; skipped while the
   // operator has paged down (so live churn never yanks them back to the top).
   useEffect(() => {
-    if (gw.status !== "connected") return;
+    if (!ready || gw.status !== "connected") return;
     const stream = getOrchestrationEventStream(gw);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = (ev: OrchestrationEvent) => {
@@ -255,7 +262,7 @@ export function useAutomationsFeed(tab: AutomationTab, allProjects = false): Aut
     // paged down so it never yanks them back to the top.
     const poll = setInterval(() => { if (!pagedRef.current) void reset(); }, 12000);
     return () => { clearTimeout(timer); clearInterval(poll); unsub(); offStatus(); };
-  }, [gw, reset]);
+  }, [gw, ready, reset]);
 
   const cards = useMemo(() => {
     const seen = new Set<string>();
@@ -276,10 +283,10 @@ export function useAutomationsFeed(tab: AutomationTab, allProjects = false): Aut
   loadMoreRef.current = loadMore;
   const stableLoadMore = useCallback(() => void loadMoreRef.current(), []);
 
-  const scopeReady = loadedScopeKey === scopeKey;
+  const scopeReady = ready && loadedScopeKey === scopeKey;
   return {
     cards: scopeReady ? cards : [],
-    loading: loading || !scopeReady,
+    loading: !ready || loading || !scopeReady,
     hasMore: scopeReady && (jobs.hasMore || flows.hasMore || cronRuns.hasMore),
     loadMore: stableLoadMore,
     armedCronCount: scopeReady ? armedCronCount : 0,

@@ -1,8 +1,7 @@
 import { useMemo } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Bot, Cpu, ExternalLink, FolderKanban, HardDrive, Hourglass, Loader2, MemoryStick, MessageSquareText, Pause, Play, RefreshCw, Square } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
-import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
@@ -13,15 +12,12 @@ import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProject } from "@/contexts/ProjectContext";
 import { type ActiveAgentConversation, type QueueResources, type TurnQueueInfo, useActiveAgentConversations } from "@/hooks/useActiveAgentConversations";
-import { setAllProjectsScope, useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { useAgentList } from "@/monitors/hooks";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME, type Project } from "@/monitors/projects";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-const ACTIVE_AGENTS_ROUTE = "/manage/active-agents/by-project";
-
 const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
   id: "active-agents",
   title: "Active Agents",
@@ -445,16 +441,29 @@ function TurnQueuePanel({
 
 export default function ActiveAgents() {
   useAssistDefinition(ACTIVE_AGENTS_ASSIST_DEF, "page");
-  const navigate = useNavigate();
-  const { projectId: routeProjectId } = useParams<{ projectId?: string }>();
+  const { ready } = useProject();
+  if (!ready) {
+    return (
+      <PageShell>
+        <div role="status" className="flex min-h-64 items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          Loading project scope...
+        </div>
+      </PageShell>
+    );
+  }
+  return <ResolvedActiveAgents />;
+}
+
+function ResolvedActiveAgents() {
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     enabled: projectsEnabled,
     projects,
     selectedProject,
-    selectedProjectId,
+    allProjects,
+    scopeProjectId,
   } = useProject();
-  const { allProjects, setAllProjects } = useAllProjectsScope();
   const agents = useAgentList();
   const {
     conversations,
@@ -470,10 +479,8 @@ export default function ActiveAgents() {
   } = useActiveAgentConversations();
   const agentFilter = searchParams.get("agent") || "all";
   const sort = searchParams.get("sort") === "oldest" ? "oldest" : "updated";
-  const effectiveAllProjects = !projectsEnabled || (routeProjectId === undefined && allProjects);
-  const effectiveProjectId = projectsEnabled
-    ? routeProjectId ?? (effectiveAllProjects ? null : selectedProjectId)
-    : null;
+  const effectiveAllProjects = !projectsEnabled || allProjects;
+  const effectiveProjectId = scopeProjectId ?? null;
 
   const projectById = useMemo(
     () => new Map(projects.map((project) => [project.id, project])),
@@ -526,16 +533,6 @@ export default function ActiveAgents() {
     setSearchParams(next, { replace: true });
   };
 
-  const handleAllProjectsChange = (checked: boolean) => {
-    if (!routeProjectId) {
-      setAllProjects(checked);
-      return;
-    }
-    const next = setAllProjectsScope(searchParams, checked);
-    const suffix = next.toString() ? `?${next.toString()}` : "";
-    navigate(`${ACTIVE_AGENTS_ROUTE}${suffix}`, { replace: true });
-  };
-
   const selectedProjectName = effectiveProjectId
     ? projectById.get(effectiveProjectId)?.name
       || (effectiveProjectId === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : "this project")
@@ -569,12 +566,6 @@ export default function ActiveAgents() {
           )}
           actions={
             <>
-              {projectsEnabled ? (
-                <AllProjectsSwitch
-                  checked={effectiveAllProjects}
-                  onCheckedChange={handleAllProjectsChange}
-                />
-              ) : null}
               <Button
                 type="button"
                 variant="outline"
@@ -616,8 +607,8 @@ export default function ActiveAgents() {
         </div>
 
         {/* No project selector. Scope is the project chosen in the global
-            header, widened by the All projects switch above, the same as every
-            other project-aware page; a third way to set it on this one page
+            header, including All projects, the same as every other
+            project-aware page; a third way to set it on this one page
             only invited the three disagreeing. A `/by-project/<id>` link still
             scopes exactly, for the deep links that carry a project. */}
         {/* No card: two labelled selects are not an object, and a panel round
@@ -668,7 +659,7 @@ export default function ActiveAgents() {
             icon={Bot}
             title="No agents are working right now"
             description={effectiveProjectId || agentFilter !== "all"
-              ? "Try another selector or switch on All projects."
+              ? "Try another selector or choose All projects from the project menu."
               : "Active conversations will appear here as soon as an agent starts replying."}
           />
         </Card>

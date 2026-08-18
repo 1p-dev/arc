@@ -6,6 +6,9 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  projectsEnabled: true,
+  scopeReady: true,
+  allProjects: false,
   selectedProjectId: "project-a",
   request: vi.fn(),
   subscribe: vi.fn(() => () => undefined),
@@ -13,7 +16,13 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
-    enabled: true,
+    enabled: state.projectsEnabled,
+    ready: state.scopeReady,
+    allProjects: state.allProjects,
+    scopeProjectId: state.scopeReady && state.projectsEnabled && !state.allProjects
+      ? state.selectedProjectId
+      : undefined,
+    lastProjectId: state.selectedProjectId,
     selectedProjectId: state.selectedProjectId,
   }),
 }));
@@ -48,8 +57,20 @@ vi.mock("@/components/ui/responsive-tab-header", () => ({
   ),
 }));
 
+vi.mock("@/components/dashboard/AgentRow", () => ({ AgentRow: () => null }));
+vi.mock("@/components/dashboard/DashboardStatusRow", () => ({ DashboardStatusRow: () => null }));
+vi.mock("@/components/dashboard/RecentChatsList", () => ({ RecentChatsList: () => null }));
+vi.mock("@/components/dashboard/RecentJobsList", () => ({ RecentJobsList: () => null }));
+vi.mock("@/components/dashboard/MemorySleepFaults", () => ({ MemorySleepFaults: () => null }));
+vi.mock("@/components/dashboard/EngramCoordinatorAlert", () => ({ EngramCoordinatorAlert: () => null }));
+
 import { GatewayContext } from "@/gateway/store";
-import { useAutomationsFeed } from "@/hooks/useAutomationsFeed";
+import {
+  useAutomationsFeed,
+  type AutomationsFeedScope,
+  type AutomationTab,
+} from "@/hooks/useAutomationsFeed";
+import { DashboardHome } from "@/components/dashboard/DashboardHome";
 import AutomationsHub from "@/pages/AutomationsHub";
 
 const gateway = {
@@ -60,6 +81,16 @@ const gateway = {
 
 function Wrapper({ children }: { children: ReactNode }) {
   return <GatewayContext.Provider value={gateway as never}>{children}</GatewayContext.Provider>;
+}
+
+function contextFeedScope(): AutomationsFeedScope {
+  return {
+    ready: state.scopeReady,
+    projectId: state.scopeReady && state.projectsEnabled && !state.allProjects
+      ? state.selectedProjectId
+      : undefined,
+    allProjects: state.projectsEnabled && state.allProjects,
+  };
 }
 
 function LocationProbe() {
@@ -73,6 +104,9 @@ function LocationProbe() {
 }
 
 beforeEach(() => {
+  state.projectsEnabled = true;
+  state.scopeReady = true;
+  state.allProjects = false;
   state.selectedProjectId = "project-a";
   state.request.mockReset().mockImplementation(async (method: string) => {
     if (method === "job.list") return { ok: true, payload: { jobs: [], total: 0 } };
@@ -87,7 +121,10 @@ beforeEach(() => {
 
 describe("Automations project scope", () => {
   it("passes the selected project to every automation source and reloads on selection", async () => {
-    const { rerender, result } = renderHook(() => useAutomationsFeed("overview"), { wrapper: Wrapper });
+    const { rerender, result } = renderHook(
+      () => useAutomationsFeed("overview", contextFeedScope()),
+      { wrapper: Wrapper },
+    );
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     for (const method of ["job.list", "flow.runs.list", "cron.runs", "cron.list"]) {
@@ -106,16 +143,50 @@ describe("Automations project scope", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
   });
 
+  it("keeps the not-yet-migrated Dashboard feed on the last concrete project", async () => {
+    state.allProjects = true;
+    render(
+      <Wrapper>
+        <DashboardHome />
+      </Wrapper>,
+    );
+
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith(
+      "flow.runs.list",
+      expect.objectContaining({ projectId: "project-a" }),
+    ));
+    for (const method of ["job.list", "flow.runs.list", "cron.runs", "cron.list"]) {
+      expect(state.request).toHaveBeenCalledWith(
+        method,
+        expect.objectContaining({ projectId: "project-a" }),
+      );
+    }
+  });
+
+  it("keeps the Dashboard feed global when Projects are unavailable", async () => {
+    state.projectsEnabled = false;
+    state.allProjects = true;
+    render(
+      <Wrapper>
+        <DashboardHome />
+      </Wrapper>,
+    );
+
+    await waitFor(() => expect(state.request).toHaveBeenCalled());
+    for (const [, params] of state.request.mock.calls) {
+      expect(params).not.toHaveProperty("projectId");
+    }
+  });
+
   it("omits projectId for the explicit All projects scope", async () => {
-    let allProjects = false;
     const { rerender, result } = renderHook(
-      () => useAutomationsFeed("overview", allProjects),
+      () => useAutomationsFeed("overview", contextFeedScope()),
       { wrapper: Wrapper },
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     state.request.mockClear();
-    allProjects = true;
+    state.allProjects = true;
     rerender();
 
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -163,9 +234,9 @@ describe("Automations project scope", () => {
       throw new Error(`Unexpected method: ${method}`);
     });
 
-    let allProjects = true;
+    state.allProjects = true;
     const { rerender, result } = renderHook(
-      () => useAutomationsFeed("overview", allProjects),
+      () => useAutomationsFeed("overview", contextFeedScope()),
       { wrapper: Wrapper },
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -175,7 +246,17 @@ describe("Automations project scope", () => {
     expect(result.current.cards.find((card) => card.id === "cron-run:finished/report:2000")?.href)
       .toBe("/cron/finished%2Freport/2000?scope=all");
 
-    allProjects = false;
+    state.allProjects = false;
+    rerender();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.cards.find((card) => card.id === "cron:running/report")?.href)
+      .toBe("/cron/running%2Freport");
+    expect(result.current.cards.find((card) => card.id === "cron-run:finished/report:2000")?.href)
+      .toBe("/cron/finished%2Freport/2000");
+
+    state.projectsEnabled = false;
+    state.allProjects = true;
     rerender();
     await waitFor(() => expect(result.current.loading).toBe(false));
 
@@ -185,11 +266,53 @@ describe("Automations project scope", () => {
       .toBe("/cron/finished%2Freport/2000");
   });
 
-  it("renders the Active page header and preserves scope while changing tabs", async () => {
+  it.each([
+    "overview",
+    "active",
+    "completed",
+    "failed",
+  ] satisfies AutomationTab[])("keeps the %s tab global in All projects mode", async (tab) => {
+    state.allProjects = true;
+    const { result } = renderHook(
+      () => useAutomationsFeed(tab, contextFeedScope()),
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(state.request).toHaveBeenCalled();
+    for (const [, params] of state.request.mock.calls) {
+      expect(params).not.toHaveProperty("projectId");
+    }
+  });
+
+  it("does not request or paint retained cards while project scope is unresolved", async () => {
+    state.scopeReady = false;
+    const { result } = renderHook(
+      () => useAutomationsFeed("overview", contextFeedScope()),
+      { wrapper: Wrapper },
+    );
+    render(
+      <MemoryRouter initialEntries={["/automations"]}>
+        <Wrapper>
+          <Routes>
+            <Route path="/automations" element={<AutomationsHub />} />
+          </Routes>
+        </Wrapper>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.cards).toEqual([]);
+    expect(state.request).not.toHaveBeenCalled();
+    expect(screen.getByText("Loading project scope...", { selector: "[role='status']" })).toBeInTheDocument();
+  });
+
+  it("renders the Active page header without a local switch and preserves query state across tabs", async () => {
+    state.allProjects = true;
     // Real routes: the views are paths now, so mounting the page bare would
     // leave useParams empty and quietly assert nothing about the tab.
     render(
-      <MemoryRouter initialEntries={["/automations/failed?scope=all"]}>
+      <MemoryRouter initialEntries={["/automations/failed?scope=all&keep=recent"]}>
         <Wrapper>
           <Routes>
             <Route path="/automations" element={<AutomationsHub />} />
@@ -200,15 +323,20 @@ describe("Automations project scope", () => {
       </MemoryRouter>,
     );
 
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith(
+      "flow.runs.list",
+      expect.not.objectContaining({ projectId: expect.anything() }),
+    ));
+    for (const [, params] of state.request.mock.calls) {
+      expect(params).not.toHaveProperty("projectId");
+    }
     const heading = screen.getByRole("heading", { name: "Active" });
     const submenu = screen.getByRole("navigation", { name: "Automation views" });
     expect(
       submenu.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(screen.getByText(/Everything running by itself right now/)).toBeInTheDocument();
-    const allProjects = screen.getByRole("switch", { name: "All projects" });
-    expect(submenu).toContainElement(allProjects);
-    expect(allProjects).toBeChecked();
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
 
@@ -218,16 +346,27 @@ describe("Automations project scope", () => {
       const params = new URLSearchParams(screen.getByTestId("location-search").textContent ?? "");
       expect(params.get("tab")).toBeNull();
       expect(params.get("scope")).toBe("all");
+      expect(params.get("keep")).toBe("recent");
     });
+  });
 
-    state.request.mockClear();
-    fireEvent.click(allProjects);
+  it("keeps Projects-disabled installations on the legacy global feed without all-mode chrome", async () => {
+    state.projectsEnabled = false;
+    state.allProjects = true;
+    render(
+      <MemoryRouter initialEntries={["/automations"]}>
+        <Wrapper>
+          <Routes>
+            <Route path="/automations" element={<AutomationsHub />} />
+          </Routes>
+        </Wrapper>
+      </MemoryRouter>,
+    );
 
-    await waitFor(() => expect(state.request).toHaveBeenCalledWith(
-      "flow.runs.list",
-      expect.objectContaining({ projectId: "project-a" }),
-    ));
-    const params = new URLSearchParams(screen.getByTestId("location-search").textContent ?? "");
-    expect(params.get("scope")).toBeNull();
+    await waitFor(() => expect(state.request).toHaveBeenCalled());
+    for (const [, params] of state.request.mock.calls) {
+      expect(params).not.toHaveProperty("projectId");
+    }
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
   });
 });

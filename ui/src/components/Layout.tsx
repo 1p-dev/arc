@@ -56,10 +56,8 @@ import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import MobileSidebarDrawer from "./mobile/MobileSidebarDrawer";
 import { HeaderMenuScrim } from "./HeaderMenuScrim";
 import { ProjectSelector } from "./ProjectSelector";
-import { AllProjectsSwitch } from "./AllProjectsSwitch";
 import { ChatAgentFilter } from "./search/ChatAgentFilter";
 import { useProject } from "@/contexts/ProjectContext";
-import { SEARCH_ALL_PROJECTS_SCOPE_PARAM, useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
 import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
@@ -1759,9 +1757,12 @@ export default function Layout() {
   }, [location.key]);
 
   const agents = useAgentList();
-  const { enabled: projectsEnabled } = useProject();
-  const { allProjects: searchAllProjects, setAllProjects: setSearchAllProjects } =
-    useAllProjectsScope(SEARCH_ALL_PROJECTS_SCOPE_PARAM);
+  const {
+    enabled: projectsEnabled,
+    ready: projectScopeReady,
+    allProjects,
+  } = useProject();
+  const searchAllProjects = !projectsEnabled || allProjects;
   useJobHealthCheck();
   const jobsApi = useJobsApi();
   const agentIds = useMemo(() => agents.map((a) => a.id), [agents]);
@@ -2430,7 +2431,7 @@ export default function Layout() {
                 );
               })}
             </div>
-            {searchScope === "sessions" && (
+            {projectScopeReady && searchScope === "sessions" && (
               <ChatAgentFilter
                 value={new URLSearchParams(location.search).get("agent") ?? ""}
                 allProjects={searchAllProjects}
@@ -2440,14 +2441,6 @@ export default function Layout() {
                   navigate(`/search?${next.toString()}`, { replace: true });
                 }}
               />
-            )}
-            {projectsEnabled && (
-              <div className="ml-3 shrink-0">
-                <AllProjectsSwitch
-                  checked={searchAllProjects}
-                  onCheckedChange={setSearchAllProjects}
-                />
-              </div>
             )}
           </div>
         )}

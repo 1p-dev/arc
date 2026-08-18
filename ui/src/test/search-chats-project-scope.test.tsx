@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +16,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   projectsEnabled: true,
+  scopeReady: true,
+  allProjects: false,
   selectedProjectId: "project-a",
   searchCalls: [] as Array<Record<string, unknown>>,
   infiniteCalls: [] as Array<Record<string, unknown>>,
@@ -24,6 +26,11 @@ const state = vi.hoisted(() => ({
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     enabled: state.projectsEnabled,
+    ready: state.scopeReady,
+    allProjects: state.allProjects,
+    scopeProjectId: state.scopeReady && state.projectsEnabled && !state.allProjects
+      ? state.selectedProjectId
+      : undefined,
     selectedProjectId: state.selectedProjectId,
     selectedProject: { id: state.selectedProjectId, name: "Alpha" },
     setSelectedProjectId: vi.fn(),
@@ -98,6 +105,8 @@ function lastSearchFilter(): string {
 
 beforeEach(() => {
   state.projectsEnabled = true;
+  state.scopeReady = true;
+  state.allProjects = false;
   state.selectedProjectId = "project-a";
   state.searchCalls = [];
   state.infiniteCalls = [];
@@ -142,10 +151,12 @@ describe("Chats-mode search scope", () => {
 
   it("leaves the browse list instance-wide when Projects are off", () => {
     state.projectsEnabled = false;
+    state.allProjects = true;
     renderSearch("?scope=sessions");
 
     const opts = state.infiniteCalls.at(-1);
     expect(opts?.projectId).toBeUndefined();
+    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
   });
 
   it("keeps the default agent out of the non-chat scopes too", () => {
@@ -156,16 +167,42 @@ describe("Chats-mode search scope", () => {
 });
 
 describe("All projects scope on search", () => {
-  it("drops the Project from every source when the switch is on", () => {
-    renderSearch("?scope=sessions&q=refund&projects=all");
+  it("drops the Project from every source when the global context is All projects", () => {
+    state.allProjects = true;
+    renderSearch("?scope=sessions&q=refund");
 
     expect(state.searchCalls.at(-1)?.projectId).toBeUndefined();
     expect(state.infiniteCalls.at(-1)?.projectId).toBeUndefined();
   });
 
-  it("does not confuse the type strip's own scope=all with an All-projects scope", () => {
+  it("keeps query, agent, unread, and pinned filters crossed with All projects", () => {
+    state.allProjects = true;
+    renderSearch("?scope=sessions&q=refund&agent=support&unread=1&pinned=1");
+
+    expect(state.searchCalls.at(-1)?.query).toBe("refund");
+    expect(lastSearchFilter()).toContain('agent_id = "support"');
+    expect(state.searchCalls.at(-1)?.projectId).toBeUndefined();
+    expect(state.infiniteCalls.at(-1)).toEqual(expect.objectContaining({
+      agentId: "support",
+      isPinned: true,
+      unread: true,
+      projectId: undefined,
+    }));
+  });
+
+  it("does not confuse the type strip's own scope=all with project scope", () => {
     renderSearch("?scope=all&q=refund");
 
     expect(state.searchCalls.at(-1)?.projectId).toBe("project-a");
+  });
+
+  it("does not request or paint cached rows while project scope is unresolved", () => {
+    state.scopeReady = false;
+    renderSearch("?scope=sessions&q=refund");
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading project scope");
+    expect(state.searchCalls).toEqual([]);
+    expect(state.infiniteCalls).toEqual([]);
+    expect(screen.queryByText("Support")).not.toBeInTheDocument();
   });
 });

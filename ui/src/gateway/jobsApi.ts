@@ -3466,6 +3466,9 @@ export function useSearch(params: {
   const [results, setResults] = useState<SearchQueryResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const projectScopeKey = projectId === undefined ? "all-projects" : `project:${projectId}`;
+  const [resultsScopeKey, setResultsScopeKey] = useState(projectScopeKey);
+  const [errorScopeKey, setErrorScopeKey] = useState(projectScopeKey);
   const seqRef = useRef(0);
 
   // Stabilise sort array -- compare by value, not reference
@@ -3475,15 +3478,19 @@ export function useSearch(params: {
     const trimmed = query.trim();
     if (!trimmed) {
       setResults(null);
+      setResultsScopeKey(projectScopeKey);
       setLoading(false);
       setError(null);
+      setErrorScopeKey(projectScopeKey);
       return;
     }
 
     const sortArr = sortKey ? sortKey.split(",") : undefined;
+    const requestScopeKey = projectScopeKey;
 
     setLoading(true);
     setError(null);
+    setErrorScopeKey(requestScopeKey);
     const seq = ++seqRef.current;
     const timer = setTimeout(() => {
       api
@@ -3491,6 +3498,7 @@ export function useSearch(params: {
         .then((r) => {
           if (seqRef.current === seq) {
             setResults(r);
+            setResultsScopeKey(requestScopeKey);
             setLoading(false);
           }
         })
@@ -3501,12 +3509,27 @@ export function useSearch(params: {
             setError(
               msg.includes("timed out") ? "Search service is not responding" : "Search failed",
             );
+            setErrorScopeKey(requestScopeKey);
           }
         });
     }, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [api, query, type, filter, sortKey, limit, debounceMs, projectId]);
+  }, [api, query, type, filter, sortKey, limit, debounceMs, projectId, projectScopeKey]);
 
-  return { results, loading, error };
+  // Scope changes are synchronous render-time boundaries. Effects run after
+  // paint, so clearing in the effect would expose the prior project's hits for
+  // one render (and throughout the debounce) under the newly-selected scope.
+  const resultsAreCurrent = resultsScopeKey === projectScopeKey;
+  const errorIsCurrent = errorScopeKey === projectScopeKey;
+  const currentError = errorIsCurrent ? error : null;
+  const waitingForCurrentScope = query.trim().length > 0
+    && !resultsAreCurrent
+    && currentError === null;
+
+  return {
+    results: resultsAreCurrent ? results : null,
+    loading: loading || waitingForCurrentScope,
+    error: currentError,
+  };
 }

@@ -5,12 +5,23 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  projectsEnabled: true,
+  scopeReady: true,
+  allProjects: false,
+  flowHookCalls: 0,
   membership: { "workspace-a::Alpha flow": ["project-a"] } as Record<string, string[]> | null,
   membershipReady: true,
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ enabled: true, selectedProjectId: "project-a" }),
+  useProject: () => ({
+    enabled: state.projectsEnabled,
+    ready: state.scopeReady,
+    allProjects: state.allProjects,
+    scopeProjectId: state.scopeReady && state.projectsEnabled && !state.allProjects
+      ? "project-a"
+      : undefined,
+  }),
 }));
 
 vi.mock("@/hooks/useProjectLinks", () => ({
@@ -26,8 +37,10 @@ vi.mock("@/hooks/useProjectLinks", () => ({
 }));
 
 vi.mock("@/hooks/useFlows", () => ({
-  useFlows: () => ({
-    flows: [
+  useFlows: () => {
+    state.flowHookCalls += 1;
+    return {
+      flows: [
       {
         name: "Alpha flow",
         description: "Selected project",
@@ -54,13 +67,18 @@ vi.mock("@/hooks/useFlows", () => ({
           fireCount: 3,
         }],
       },
-    ],
-  }),
+      ],
+    };
+  },
 }));
 
 import FlowTriggersSection from "@/components/cron/FlowTriggersSection";
 
 beforeEach(() => {
+  state.projectsEnabled = true;
+  state.scopeReady = true;
+  state.allProjects = false;
+  state.flowHookCalls = 0;
   state.membership = { "workspace-a::Alpha flow": ["project-a"] };
   state.membershipReady = true;
 });
@@ -76,11 +94,8 @@ describe("scheduled flow-trigger project scope", () => {
     expect(screen.getByText("Alpha flow")).toBeInTheDocument();
     expect(screen.queryByText("Beta flow")).not.toBeInTheDocument();
 
-    rerender(
-      <MemoryRouter>
-        <FlowTriggersSection allProjects />
-      </MemoryRouter>,
-    );
+    state.allProjects = true;
+    rerender(<MemoryRouter><FlowTriggersSection /></MemoryRouter>);
 
     expect(screen.getByText("Beta flow")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open library/ })).toHaveAttribute(
@@ -115,13 +130,36 @@ describe("scheduled flow-trigger project scope", () => {
     expect(screen.queryByText("Alpha flow")).not.toBeInTheDocument();
     expect(screen.queryByText("Beta flow")).not.toBeInTheDocument();
 
-    rerender(
-      <MemoryRouter>
-        <FlowTriggersSection allProjects />
-      </MemoryRouter>,
-    );
+    state.allProjects = true;
+    rerender(<MemoryRouter><FlowTriggersSection /></MemoryRouter>);
 
     expect(screen.getByText("Alpha flow")).toBeInTheDocument();
     expect(screen.getByText("Beta flow")).toBeInTheDocument();
+  });
+
+  it("does not mount flow reads while project scope is unresolved", () => {
+    state.scopeReady = false;
+
+    render(<MemoryRouter><FlowTriggersSection /></MemoryRouter>);
+
+    expect(state.flowHookCalls).toBe(0);
+    expect(screen.queryByText("Alpha flow")).not.toBeInTheDocument();
+    expect(screen.queryByText("Beta flow")).not.toBeInTheDocument();
+  });
+
+  it("keeps Projects-disabled links in the legacy global mode without scope chrome", () => {
+    state.projectsEnabled = false;
+    state.allProjects = true;
+
+    render(<MemoryRouter><FlowTriggersSection /></MemoryRouter>);
+
+    expect(screen.getByText("Alpha flow")).toBeInTheDocument();
+    expect(screen.getByText("Beta flow")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open library/ })).toHaveAttribute(
+      "href",
+      "/manage/flows/library",
+    );
+    expect(screen.getByRole("link", { name: /^Beta flow/ }).getAttribute("href"))
+      .not.toContain("scope=all");
   });
 });
