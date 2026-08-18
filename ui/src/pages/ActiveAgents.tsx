@@ -620,41 +620,41 @@ export default function ActiveAgents() {
             other project-aware page; a third way to set it on this one page
             only invited the three disagreeing. A `/by-project/<id>` link still
             scopes exactly, for the deep links that carry a project. */}
-        <Card className="p-4">
-          <div className="grid gap-3">
-            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-              Agent
-              <Select value={agentFilter} onValueChange={(value) => updateSearch("agent", value)}>
-                <SelectTrigger aria-label="Filter by agent">
-                  <SelectValue placeholder="All agents" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All agents</SelectItem>
-                  {activeAgentIds.map((agentId) => {
-                    const agent = agentById.get(agentId);
-                    return (
-                      <SelectItem key={agentId} value={agentId}>
-                        {agent?.identity?.name || agent?.name || agentId}
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-              Sort
-              <Select value={sort} onValueChange={(value) => updateSearch("sort", value)}>
-                <SelectTrigger aria-label="Sort active conversations">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="updated">Latest activity</SelectItem>
-                  <SelectItem value="oldest">Longest running</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-          </div>
-        </Card>
+        {/* No card: two labelled selects are not an object, and a panel round
+            them read as a second thing to look at beside the queue. */}
+        <div className="grid gap-3">
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+            Agent
+            <Select value={agentFilter} onValueChange={(value) => updateSearch("agent", value)}>
+              <SelectTrigger aria-label="Filter by agent">
+                <SelectValue placeholder="All agents" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All agents</SelectItem>
+                {activeAgentIds.map((agentId) => {
+                  const agent = agentById.get(agentId);
+                  return (
+                    <SelectItem key={agentId} value={agentId}>
+                      {agent?.identity?.name || agent?.name || agentId}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+            Sort
+            <Select value={sort} onValueChange={(value) => updateSearch("sort", value)}>
+              <SelectTrigger aria-label="Sort active conversations">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="updated">Latest activity</SelectItem>
+                <SelectItem value="oldest">Longest running</SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
+        </div>
       </div>
 
       {loading && conversations.length === 0 ? (
