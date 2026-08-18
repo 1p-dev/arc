@@ -116,4 +116,48 @@ describe("useSearch project scope snapshots", () => {
       expect(result.current.loading).toBe(false);
     });
   });
+
+  it("hides cached hits synchronously when only the scope tab (type) changes", async () => {
+    // Regression for a flash of the previous tab's zero/non-zero result
+    // state when clicking between scope tabs (Chats/Jobs/Agents/Files) on
+    // an unchanged query and project -- only `type` changes here.
+    const filesReq = deferred<ReturnType<typeof response>>();
+    const chatsReq = deferred<ReturnType<typeof response>>();
+    state.request
+      .mockImplementationOnce(() => filesReq.promise)
+      .mockImplementationOnce(() => chatsReq.promise);
+
+    const { result, rerender } = renderHook(
+      ({ type }: { type?: string }) => useSearch({ query: "goop", type, debounceMs: 0 }),
+      { initialProps: { type: "workspace_file" as string | undefined } },
+    );
+
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(1));
+    filesReq.resolve(response("files-hit", 0));
+    await waitFor(() => {
+      expect(result.current.results?.hits.map((hit) => hit.id)).toEqual(["files-hit"]);
+      expect(result.current.loading).toBe(false);
+    });
+
+    // Click the Chats tab: type changes, query and project do not.
+    rerender({ type: "session" });
+
+    // The Files tab's hit must not leak into this render under the Chats
+    // scope -- it should read as "loading", not as "zero (or stale) Chats
+    // results", for the very first render after the tab switch.
+    expect(result.current.results).toBeNull();
+    expect(result.current.loading).toBe(true);
+
+    await waitFor(() => expect(state.request).toHaveBeenCalledTimes(2));
+    expect(state.request.mock.calls[1]).toEqual([
+      "search.query",
+      expect.objectContaining({ q: "goop", type: "session" }),
+    ]);
+
+    chatsReq.resolve(response("chats-hit", 4));
+    await waitFor(() => {
+      expect(result.current.results?.hits.map((hit) => hit.id)).toEqual(["chats-hit"]);
+      expect(result.current.loading).toBe(false);
+    });
+  });
 });

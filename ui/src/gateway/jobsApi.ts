@@ -3466,27 +3466,35 @@ export function useSearch(params: {
   const [results, setResults] = useState<SearchQueryResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const projectScopeKey = projectId === undefined ? "all-projects" : `project:${projectId}`;
-  const [resultsScopeKey, setResultsScopeKey] = useState(projectScopeKey);
-  const [errorScopeKey, setErrorScopeKey] = useState(projectScopeKey);
-  const seqRef = useRef(0);
 
   // Stabilise sort array -- compare by value, not reference
   const sortKey = sort ? sort.join(",") : "";
+  const projectScopeKey = projectId === undefined ? "all-projects" : `project:${projectId}`;
+  // Everything that reshapes the request except the query text itself: a
+  // scope tab (type), a chat filter, a sort order, or the project. A scope
+  // tab click is a synchronous render-time boundary exactly like a project
+  // switch, so it gets the same guard -- otherwise the previous scope's hits
+  // get re-filtered under the new scope's rendering for one render (and
+  // throughout the debounce) before the real request lands. Query text is
+  // deliberately excluded so typing keeps showing the last results while the
+  // debounce/round-trip runs, instead of flashing empty on every keystroke.
+  const requestScopeKey = `${projectScopeKey}|${type ?? ""}|${filter ?? ""}|${sortKey}|${limit}`;
+  const [resultsScopeKey, setResultsScopeKey] = useState(requestScopeKey);
+  const [errorScopeKey, setErrorScopeKey] = useState(requestScopeKey);
+  const seqRef = useRef(0);
 
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
       setResults(null);
-      setResultsScopeKey(projectScopeKey);
+      setResultsScopeKey(requestScopeKey);
       setLoading(false);
       setError(null);
-      setErrorScopeKey(projectScopeKey);
+      setErrorScopeKey(requestScopeKey);
       return;
     }
 
     const sortArr = sortKey ? sortKey.split(",") : undefined;
-    const requestScopeKey = projectScopeKey;
 
     setLoading(true);
     setError(null);
@@ -3515,13 +3523,13 @@ export function useSearch(params: {
     }, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [api, query, type, filter, sortKey, limit, debounceMs, projectId, projectScopeKey]);
+  }, [api, query, type, filter, sortKey, limit, debounceMs, projectId, requestScopeKey]);
 
   // Scope changes are synchronous render-time boundaries. Effects run after
-  // paint, so clearing in the effect would expose the prior project's hits for
+  // paint, so clearing in the effect would expose the prior scope's hits for
   // one render (and throughout the debounce) under the newly-selected scope.
-  const resultsAreCurrent = resultsScopeKey === projectScopeKey;
-  const errorIsCurrent = errorScopeKey === projectScopeKey;
+  const resultsAreCurrent = resultsScopeKey === requestScopeKey;
+  const errorIsCurrent = errorScopeKey === requestScopeKey;
   const currentError = errorIsCurrent ? error : null;
   const waitingForCurrentScope = query.trim().length > 0
     && !resultsAreCurrent
