@@ -30,6 +30,7 @@ import { sanitizeAssistantText } from "@/lib/sanitize-text";
 import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
+import { useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { chatRoute, type EntryNavigationLocator } from "@/components/assistant-ui/entry-navigation";
 
 const AGENT_COLOURS = [
@@ -605,6 +606,11 @@ function ResolvedSearchPage() {
     .filter(Boolean)
     .join(" ");
 
+  // Skeletons only earn their keep on a slow response -- a fast one should
+  // never blink through a loading state on its way to real content.
+  const showChatSkeleton = useDelayedTrue(chatResultsLoading);
+  const showSearchSkeleton = useDelayedTrue(searchLoading);
+
   // Two ways a zero-result chat search is narrower than the operator meant:
   // scoped to one project, or (via a deep link) to one agent. Offer a way
   // out of each rather than just saying "try adjusting the filters".
@@ -676,7 +682,7 @@ function ResolvedSearchPage() {
           </div>
 
           {/* Skeleton loading state */}
-          {chatResultsLoading && filteredChatSerp.length === 0 && (
+          {showChatSkeleton && filteredChatSerp.length === 0 && (
             <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="px-5 py-4 space-y-2.5">
@@ -923,7 +929,7 @@ function ResolvedSearchPage() {
           )}
 
           {/* Skeleton loading state */}
-          {searchLoading && agentHits.length === 0 && otherHits.length === 0 && (
+          {showSearchSkeleton && agentHits.length === 0 && otherHits.length === 0 && (
             <div className="divide-y divide-border">
               {Array.from({ length: 5 }).map((_, i) => (
                 <div key={i} className="py-4 space-y-2">
