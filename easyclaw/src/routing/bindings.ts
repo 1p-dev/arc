@@ -3,6 +3,7 @@ import { normalizeChatChannelId } from "../channels/registry.js";
 import { listRouteBindings } from "../config/bindings.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { AgentRouteBinding } from "../config/types.agents.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { normalizeAccountId, normalizeAgentId } from "./session-key.js";
 
 function normalizeBindingChannelId(raw?: string | null): string | null {
@@ -111,4 +112,47 @@ export function resolvePreferredAccountId(params: {
     return params.boundAccounts[0];
   }
   return params.defaultAccountId;
+}
+
+/**
+ * Project a session created by an inbound channel message should be filed
+ * under: the matching route binding's `projectId`, else the default Project.
+ *
+ * Bindings are the only object in the chain that is both per-channel-account
+ * and per-agent, so they are where the choice belongs -- an agent can be a
+ * member of many Projects (main is in 209 here), and two accounts pointing at
+ * one agent may legitimately file into different ones.
+ *
+ * The field is optional, so every binding written before it existed still
+ * validates and simply lands on the default Project, which is exactly where an
+ * unstamped session already resolved to. Narrowest match wins: a binding naming
+ * this account beats one matching the whole channel.
+ */
+export function resolveInboundSessionProjectId(params: {
+  cfg: OpenClawConfig;
+  agentId: string;
+  channel?: string | null;
+  accountId?: string | null;
+}): string {
+  const agentId = (params.agentId ?? "").trim().toLowerCase();
+  const channel = (params.channel ?? "").trim().toLowerCase();
+  if (!agentId || !channel) return DEFAULT_PROJECT_ID;
+  const accountId = (params.accountId ?? "").trim().toLowerCase();
+
+  let channelWide: string | undefined;
+  for (const binding of listBindings(params.cfg)) {
+    if ((binding as { type?: string }).type === "acp") continue;
+    const projectId = ((binding as { projectId?: string }).projectId ?? "").trim();
+    if (!projectId) continue;
+    if ((binding.agentId ?? "").trim().toLowerCase() !== agentId) continue;
+    const match = binding.match ?? {};
+    if ((match.channel ?? "").trim().toLowerCase() !== channel) continue;
+    const bindingAccount = (match.accountId ?? "").trim().toLowerCase();
+    if (bindingAccount) {
+      if (bindingAccount === accountId) return projectId;
+      continue;
+    }
+    channelWide ??= projectId;
+  }
+  return channelWide ?? DEFAULT_PROJECT_ID;
 }

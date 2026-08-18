@@ -23,6 +23,7 @@ Both shapes are `.strict()`.
 {
   "type": "route",          // optional; omit to default to "route"
   "agentId": "main",        // REQUIRED; must exist in agents.list[]
+  "projectId": "...",       // optional; Project that sessions from this route are filed under
   "comment": "...",         // optional
   "match": {
     "channel": "telegram",  // REQUIRED; the channel/provider key
@@ -71,6 +72,23 @@ Both shapes are `.strict()`.
    - Group: `oc_<group>:topic:<root>` optionally with `:sender:ou_<sender>`.
 
 These checks happen at config load. A bad id fails the gateway start.
+
+## `projectId` decides where the conversations end up
+
+An inbound channel message carries no Project of its own. Without `projectId`
+on the binding, the session it creates falls back to the default Project --
+rarely where a customer-facing agent belongs, so its chats appear under neither
+the agent's Project nor anywhere the operator looks.
+
+Set it whenever you write a route for an agent that is not in the default
+Project. It is stamped once, on the session's first inbound message, and only
+when that session has no Project yet, so an operator who later moves a chat
+keeps that decision. Being per-binding, two accounts routed to one agent can
+file into different Projects.
+
+Omitting it stays valid: the field is optional precisely so every binding
+written before it existed keeps loading, and a bindings block that fails
+validation can stop the gateway starting.
 
 ## The unspoken rule: `agentId` must exist
 

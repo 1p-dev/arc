@@ -1452,6 +1452,21 @@ export function deleteSessionProjectIds(sessionKeyValues: string[]): number {
   return changed;
 }
 
+/**
+ * Has this session been explicitly filed, as opposed to falling back to the
+ * default Project? `getSessionProjectId` cannot answer this -- it returns the
+ * default for both cases -- and the difference matters when deciding whether an
+ * automatic stamp would overwrite somebody's deliberate choice.
+ */
+export function hasSessionProjectAssignment(sessionKeyValue: string): boolean {
+  const sessionKey = sessionKeyValue.trim();
+  if (!sessionKey) return false;
+  const row = getEasyDb()
+    .prepare("SELECT 1 AS present FROM session_projects WHERE session_key = ?")
+    .get(sessionKey) as { present: number } | undefined;
+  return row !== undefined;
+}
+
 export function getSessionProjectId(sessionKeyValue: string): string {
   const sessionKey = sessionKeyValue.trim();
   if (!sessionKey) return DEFAULT_PROJECT_ID;

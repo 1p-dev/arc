@@ -57,6 +57,13 @@ export type ResolvedAgentRoute = {
     | "binding.channel"
     | "default";
   /**
+   * Project a session created by this route is filed under, from the matched
+   * binding. Absent when no binding matched or the binding does not name one;
+   * callers then fall back to the default Project, which is what an unstamped
+   * session already resolved to.
+   */
+  projectId?: string;
+  /**
    * G1 patch: set to true when a binding matched scope but its target agent does
    * not exist in the config. Inbound handlers should drop the message rather
    * than fall through to the default agent. Never cached (routes with this flag
@@ -694,6 +701,7 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
     agentId: string,
     matchedBy: ResolvedAgentRoute["matchedBy"],
     preValidated: boolean = false,
+    projectId?: string,
   ) => {
     // If preValidated=true, skip re-validation and use the agent ID as-is
     // Otherwise, fall back to default if agent doesn't exist
@@ -718,6 +726,7 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
       mainSessionKey,
       lastRoutePolicy: deriveLastRoutePolicy({ sessionKey, mainSessionKey }),
       matchedBy,
+      ...(projectId ? { projectId } : {}),
     };
     if (routeCache && routeCacheKey) {
       routeCache.set(routeCacheKey, route);
@@ -853,7 +862,11 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
       if (shouldLogDebug) {
         logDebug(`[routing] match: matchedBy=${tier.matchedBy} agentId=${validatedAgentId}`);
       }
-      return choose(validatedAgentId, tier.matchedBy, true);
+      const bindingProjectId =
+        typeof (candidate.binding as { projectId?: unknown }).projectId === "string"
+          ? ((candidate.binding as { projectId?: string }).projectId ?? "").trim() || undefined
+          : undefined;
+      return choose(validatedAgentId, tier.matchedBy, true, bindingProjectId);
     }
   }
 

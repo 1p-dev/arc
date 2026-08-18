@@ -279,3 +279,17 @@ describe("sidebar chat pages", () => {
     expect(loaded).toBe(1_000);
   });
 });
+
+describe("hasSessionProjectAssignment", () => {
+  // getSessionProjectId returns the default for both "unset" and "explicitly
+  // Default", so the automatic inbound stamp needs a way to tell them apart --
+  // otherwise it would overwrite a chat somebody had deliberately moved.
+  it("distinguishes an unfiled session from one filed at the default", async () => {
+    const { hasSessionProjectAssignment, setSessionProjectId } = await import("../projects/store.js");
+    chat("agent:bot:main", 5, { agentId: "bot" });
+    expect(hasSessionProjectAssignment("agent:bot:main")).toBe(false);
+    setSessionProjectId("agent:bot:main", DEFAULT_PROJECT_ID);
+    expect(hasSessionProjectAssignment("agent:bot:main")).toBe(true);
+    expect(hasSessionProjectAssignment("")).toBe(false);
+  });
+});

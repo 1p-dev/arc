@@ -38,6 +38,9 @@ import {
   normalizeAgentId,
   parseAgentSessionKey,
 } from "../../routing/session-key.js";
+import { resolveInboundSessionProjectId } from "../../routing/bindings.js";
+import { hasSessionProjectAssignment, setSessionProjectId } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
@@ -1336,10 +1339,28 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     if (resolvedSessionKey && inputProvenance?.kind === "external_user") {
       try {
+        const externalAgentId = resolveAgentIdFromSessionKey(resolvedSessionKey);
         recordExternalUserActivity({
           sessionKey: resolvedSessionKey,
-          agentId: resolveAgentIdFromSessionKey(resolvedSessionKey),
+          agentId: externalAgentId,
         });
+        // File the session under the Project its binding names. Inbound channel
+        // messages carry no Project of their own, so without this they resolve
+        // to the default one -- which is not somewhere a customer-facing agent
+        // usually belongs, leaving its conversations listed nowhere the operator
+        // looks. Stamp only when unset: an operator or agent who has since moved
+        // the chat keeps that decision.
+        if (!hasSessionProjectAssignment(resolvedSessionKey)) {
+          const projectId = resolveInboundSessionProjectId({
+            cfg,
+            agentId: externalAgentId,
+            channel: resolvedChannel,
+            accountId: resolvedAccountId,
+          });
+          if (projectId !== DEFAULT_PROJECT_ID) {
+            setSessionProjectId(resolvedSessionKey, projectId);
+          }
+        }
       } catch (error) {
         context.logGateway.warn(
           `external-user activity index failed: ${error instanceof Error ? error.message : String(error)}`,

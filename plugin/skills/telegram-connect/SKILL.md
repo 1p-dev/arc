@@ -101,9 +101,21 @@ Without this the bot answers as the default agent. The binding must match on
 ```
 site_admin({ action: "update_config", section: "bindings", updates: [
   ...existing,
-  { agentId: "<agent-id>", match: { channel: "telegram", accountId: "<account-id>" } },
+  {
+    agentId: "<agent-id>",
+    projectId: "<project-id>",
+    match: { channel: "telegram", accountId: "<account-id>" },
+  },
 ] })
 ```
+
+**Always set `projectId`.** It decides which Project the bot's conversations are
+filed under, and inbound messages carry no Project of their own -- omit it and
+they land in the default Project, which is usually not where the agent lives, so
+its chats end up listed nowhere the operator thinks to look. Use the agent's own
+Project unless the operator says otherwise (`project_current({})`, or
+`project_membership` for an agent in several). It is per-binding, so two accounts
+pointing at one agent can file separately.
 
 Read the current `bindings` first and re-send the full array with yours
 appended -- other routes live there. `agentId` is not validated against the

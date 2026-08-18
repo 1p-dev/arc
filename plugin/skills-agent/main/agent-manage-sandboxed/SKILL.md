@@ -44,6 +44,11 @@ Route through `comms-router` and follow the channel's own skill --
 `channel-voice`. Each owns its own connect and disconnect procedure, including
 the parts that bite.
 
+**The binding also names the Project.** Set `projectId` on it when you connect:
+inbound messages bring no Project with them, so without it the conversations
+file under the default Project rather than the agent's, and the operator finds
+an agent that looks like it has never been used.
+
 Two rules specific to a jailed agent:
 
 - **The binding is the handover gate.** It is the moment strangers can reach
