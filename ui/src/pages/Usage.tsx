@@ -154,6 +154,90 @@ function periodSubtitle(period: Period): string {
   return `${fmt(start)} — ${fmt(now)}`;
 }
 
+type UsageChartRow = {
+  date: string;
+  value: number;
+  cost: number;
+  tokens: number;
+  messages: number;
+  toolCalls: number;
+  share: number;
+};
+
+/**
+ * The hover readout for the daily chart.
+ *
+ * The charted measure leads, because that is what the reader is pointing at,
+ * and the other two follow as context: a cost spike is only explicable next to
+ * the tokens and messages that produced it, and switching tab to find out lost
+ * the day you were looking at. The share and the comparison to the period
+ * average turn a bare number into an answer about whether this day was unusual.
+ */
+function UsageChartTooltip({
+  active,
+  payload,
+  label,
+  measure,
+  average,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload: UsageChartRow }>;
+  label?: string;
+  measure: ChartTab;
+  average: number;
+}) {
+  const row = active ? payload?.[0]?.payload : undefined;
+  if (!row) return null;
+
+  const headline =
+    measure === "Cost"
+      ? formatCost(row.value)
+      : measure === "Tokens"
+        ? formatTokens(row.value)
+        : row.value.toLocaleString();
+
+  // Against the average, not against the biggest day: "twice the usual" is a
+  // judgement an operator can act on; "62% of the peak" is arithmetic.
+  const ratio = average > 0 ? row.value / average : 0;
+  const comparison =
+    average <= 0 || row.value === 0
+      ? null
+      : Math.abs(ratio - 1) < 0.1
+        ? "about average for this period"
+        : ratio > 1
+          ? `${(ratio).toFixed(ratio >= 10 ? 0 : 1)}× the daily average`
+          : `${Math.round((1 - ratio) * 100)}% below the daily average`;
+
+  const context: Array<[string, string]> =
+    measure === "Cost"
+      ? [["Tokens", formatTokens(row.tokens)], ["Messages", row.messages.toLocaleString()]]
+      : measure === "Tokens"
+        ? [["Cost", formatCost(row.cost)], ["Messages", row.messages.toLocaleString()]]
+        : [["Cost", formatCost(row.cost)], ["Tokens", formatTokens(row.tokens)]];
+  if (row.toolCalls > 0) context.push(["Tool calls", row.toolCalls.toLocaleString()]);
+
+  return (
+    <div className="min-w-44 rounded-lg border border-border bg-card px-3 py-2 shadow-md">
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className="mt-0.5 text-base font-semibold tabular-nums text-foreground">{headline}</div>
+      <div className="text-[11px] text-muted-foreground">
+        {measure.toLowerCase()} · {Math.round(row.share * 100)}% of the period
+      </div>
+      {comparison ? (
+        <div className="mt-1 text-[11px] text-muted-foreground">{comparison}</div>
+      ) : null}
+      <dl className="mt-2 space-y-0.5 border-t border-border pt-1.5">
+        {context.map(([term, value]) => (
+          <div key={term} className="flex items-baseline justify-between gap-4">
+            <dt className="text-[11px] text-muted-foreground">{term}</dt>
+            <dd className="text-[11px] tabular-nums text-foreground">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 function formatDate(isoDate: string): string {
   const [year, month, day] = isoDate.split("-").map(Number);
   return new Date(year, month - 1, day).toLocaleDateString("en-US", {
@@ -266,13 +350,32 @@ export default function Usage() {
     return { label: formatDate(isoDay), date: changed };
   }, [data]);
 
+  // Every day carries all three measures, not just the charted one: hovering a
+  // cost spike should answer "how many tokens was that" without switching tab.
   const chartData = useMemo(() => {
     if (!data) return [];
-    return data.daily.map((d) => ({
+    const rows = data.daily.map((d) => ({
       date: formatDate(d.date),
       value: chartTab === "Cost" ? d.cost : chartTab === "Tokens" ? d.tokens : d.messages,
+      cost: d.cost,
+      tokens: d.tokens,
+      messages: d.messages,
+      toolCalls: d.toolCalls,
+    }));
+    const total = rows.reduce((sum, row) => sum + row.value, 0);
+    return rows.map((row) => ({
+      ...row,
+      share: total > 0 ? row.value / total : 0,
     }));
   }, [data, chartTab]);
+
+  /** The period's daily mean, drawn on the chart so "a big day" is a comparison
+   *  rather than an impression. Days with no activity still count: excluding
+   *  them would flatter every average on a quiet week. */
+  const chartAverage = useMemo(() => {
+    if (chartData.length === 0) return 0;
+    return chartData.reduce((sum, row) => sum + row.value, 0) / chartData.length;
+  }, [chartData]);
 
   const totals = data?.totals;
   const hasCost = (totals?.totalCost ?? 0) > 0;
@@ -520,19 +623,34 @@ export default function Usage() {
                     allowDecimals={chartTab === "Cost"}
                     tickFormatter={chartTab === "Cost" ? (v) => `$${v.toFixed(2)}` : undefined}
                   />
+                  {/* cursor={false}: recharts' default is a grey block dropped
+                      over the hovered band, which covers the bar the reader is
+                      trying to read. On a bar chart the mark is the hit target,
+                      so the bar itself answers the hover instead. */}
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: "hsl(var(--card))",
-                      border: "1px solid hsl(var(--border))",
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                    }}
-                    formatter={(value: number) => [
-                      chartTab === "Cost" ? formatCost(value) : value.toLocaleString(),
-                      chartTab,
-                    ]}
+                    cursor={false}
+                    content={<UsageChartTooltip measure={chartTab} average={chartAverage} />}
                   />
-                  <Bar dataKey="value" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+                  <Bar
+                    dataKey="value"
+                    fill="hsl(var(--primary))"
+                    radius={[4, 4, 0, 0]}
+                    activeBar={{ fill: "hsl(var(--primary) / 0.82)", stroke: "hsl(var(--primary))", strokeWidth: 1 }}
+                  />
+                  {chartAverage > 0 && chartData.length > 1 && (
+                    <ReferenceLine
+                      y={chartAverage}
+                      stroke="hsl(var(--muted-foreground))"
+                      strokeDasharray="3 3"
+                      strokeWidth={1}
+                      label={{
+                        value: `avg ${chartTab === "Cost" ? formatCost(chartAverage) : Math.round(chartAverage).toLocaleString()}`,
+                        position: "right",
+                        fill: "hsl(var(--muted-foreground))",
+                        fontSize: 10,
+                      }}
+                    />
+                  )}
                   {meteringMarker && (
                     <ReferenceLine
                       x={meteringMarker.label}
