@@ -20,23 +20,24 @@ a malformed channels block can stop the gateway starting.
 
 ## 1. The operator makes the bot
 
-Send them to [@BotFather](https://t.me/BotFather) and have them **follow its
-prompts** -- don't dictate keystrokes. Current BotFather opens a panel from an
-**Open** button in the chat: *My bots*, a *Create a New Bot* entry, and a short
-form (bot name, optional About, a username ending in `bot`). Picking an existing
-bot shows its token with **Copy** and **Revoke**, plus its settings. The old
-chat commands (`/newbot`, `/token`, `/revoke`) still work if they prefer typing,
-and older clients only offer those.
+Send them to [@BotFather](https://t.me/BotFather) and **tell them to press
+Open** -- the button beside the message box, next to the paperclip. That is the
+setup app, and it is much easier than typing commands: it opens a panel listing
+*My bots* with a **Create a New Bot** entry, and creating one is a single form
+(bot name, optional About, a username ending in `bot`) with a **Create Bot**
+button. Picking a bot afterwards shows its token with **Copy** and **Revoke**
+beside it, plus its settings.
 
-**Ignore the bot's own "Mini Apps" setting.** It is the most inviting wrong
-turn in that menu, and BotFather answers it by asking for a URL -- an operator
-who wanders in gets stuck on *"Send me the Mini App URL"* with nothing to give.
-A Mini App is a web page you build and host that opens inside Telegram; it
-grants the bot no new powers and Easy does not need one. If they are already
-stuck at that prompt, `/empty` backs out.
+Point them at Open first, then let the app's prompts lead -- don't dictate
+keystrokes. The old chat commands (`/newbot`, `/token`, `/revoke`) still work
+for anyone who prefers typing, and older clients only offer those. If their
+screen does not match, **web search the current BotFather steps** rather than
+guessing a path.
 
-Tell them what to achieve, let the app lead, and if their screen does not match,
-**web search the current BotFather steps** rather than guessing a path.
+One dead end worth naming: a bot's own **Mini Apps** setting is not part of
+this. BotFather answers it by asking for a URL, so an operator who wanders in
+gets stuck on *"Send me the Mini App URL"* with nothing to give. `/empty` backs
+out.
 
 **Never accept a token pasted into chat.** If one appears anyway, say so
 plainly, have them hit **Revoke** on that bot's panel, and take the replacement
