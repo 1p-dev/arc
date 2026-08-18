@@ -4,6 +4,16 @@ vi.hoisted(() => {
   vi.resetModules();
 });
 
+vi.mock("../sessions/root-session-key.js", () => ({
+  resolveRootSessionKey: (sessionKey?: string | null) => {
+    const raw = sessionKey?.trim();
+    if (!raw) {
+      return undefined;
+    }
+    return raw.includes(":subagent:") ? raw.split(":subagent:")[0] : raw;
+  },
+}));
+
 import "./server-context.chrome-test-harness.js";
 import { withAgentBrowserExecution } from "./agent-activity.js";
 import * as pwAiModule from "./pw-ai-module.js";
@@ -23,6 +33,7 @@ type FakePage = { targetId: string; title: string; url: string; type: "page" };
 
 const CHAT_A = "agent:main:chat-a";
 const CHAT_B = "agent:main:chat-b";
+const CHAT_A_HELPER = "agent:main:chat-a:subagent:11111111-1111-1111-1111-111111111111";
 
 function page(targetId: string, url: string): FakePage {
   return { targetId, title: targetId, url, type: "page" };
@@ -123,6 +134,67 @@ describe("browser tab ownership across chats", () => {
 
     expect(closed).not.toContain("TAB_HUMAN");
     expect(closed).toContain(own.targetId);
+  });
+
+  it("lets a sub-agent work in the tab its own chat opened", async () => {
+    mockPlaywrightPages([page("TAB_A", "https://a.example"), page("TAB_B", "https://b.example")]);
+    const { remote } = createRemoteRouteHarness();
+
+    await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"));
+
+    const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () =>
+      remote.ensureTabAvailable("TAB_A"),
+    );
+    expect(helper.targetId).toBe("TAB_A");
+  });
+
+  it("still refuses a sub-agent reaching into a different chat's tab", async () => {
+    mockPlaywrightPages([page("TAB_A", "https://a.example"), page("TAB_B", "https://b.example")]);
+    const { remote } = createRemoteRouteHarness();
+
+    await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("TAB_B"));
+
+    await expect(
+      withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_B")),
+    ).rejects.toThrow(/belongs to another chat/i);
+  });
+
+  it("falls back to its own chat's tab before opening a new one", async () => {
+    const { createPageViaPlaywright } = mockPlaywrightPages([
+      page("TAB_A", "https://a.example"),
+      page("TAB_B", "https://b.example"),
+    ]);
+    const { remote } = createRemoteRouteHarness();
+
+    await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"));
+    await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("TAB_B"));
+
+    const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () =>
+      remote.ensureTabAvailable(),
+    );
+    expect(helper.targetId).toBe("TAB_A");
+    expect(createPageViaPlaywright).not.toHaveBeenCalled();
+  });
+
+  it("leaves its chat's page open when a sub-agent finishes", async () => {
+    mockPlaywrightPages([page("TAB_A", "https://a.example")]);
+    const { remote } = createRemoteRouteHarness();
+
+    await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"));
+    const helperTab = await withAgentBrowserExecution(CHAT_A_HELPER, () =>
+      remote.ensureTabAvailable(),
+    );
+    expect(helperTab.targetId).toBe("TAB_A");
+
+    const closed: string[] = [];
+    await closeTrackedBrowserTabsForSessions({
+      sessionKeys: [CHAT_A_HELPER],
+      closeTab: async (tab) => {
+        closed.push(tab.targetId);
+      },
+    });
+    // The helper borrowed its chat's tab, so ending the helper closes nothing.
+    expect(closed).toEqual([]);
   });
 
   it("keeps the profile-wide sticky tab for callers with no chat behind them", async () => {

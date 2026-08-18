@@ -1,3 +1,4 @@
+import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { browserCloseTab } from "./client.js";
 
 export type TrackedSessionBrowserTab = {
@@ -160,8 +161,13 @@ export function findSessionKeyForTrackedTarget(params: {
 /**
  * The other chat that owns this target, when one does.
  *
- * Session keys are normalized on the way in, so the comparison has to happen
- * here rather than at the call site.
+ * Compared per chat rather than per session, so a chat and the sub-agents it
+ * spawned share their tabs: a helper asked to carry on with the page its parent
+ * opened is the same piece of work, not a stranger reaching across. Tabs stay
+ * tracked under the session that actually holds them, so cleanup is unaffected.
+ *
+ * Session keys are normalized on the way in, so the comparison belongs here
+ * rather than at the call site.
  */
 export function findOtherSessionOwningTarget(params: {
   targetId?: string;
@@ -179,7 +185,13 @@ export function findOtherSessionOwningTarget(params: {
   if (!sessionKeyRaw) {
     return owner;
   }
-  return owner === normalizeSessionKey(sessionKeyRaw) ? undefined : owner;
+  const asking = normalizeSessionKey(sessionKeyRaw);
+  if (owner === asking) {
+    return undefined;
+  }
+  const ownerRoot = normalizeSessionKey(resolveRootSessionKey(owner) ?? owner);
+  const askingRoot = normalizeSessionKey(resolveRootSessionKey(asking) ?? asking);
+  return ownerRoot === askingRoot ? undefined : owner;
 }
 
 /** Targets this session owns on the profile, most recently tracked first. */
