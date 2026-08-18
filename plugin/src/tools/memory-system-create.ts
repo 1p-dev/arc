@@ -156,6 +156,23 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           description:
             "Optional sleep settings. Shape: `{ sleep: { threshold_files: 15, threshold_minutes: 2880, enabled: true } }`. Thresholds default to 15 files, 48 hours and enabled. Structure and zone policy are platform-managed during bootstrap.",
         },
+        seed_files: {
+          type: "array",
+          maxItems: 10,
+          description:
+            "Optional initial content, written into memory/inbox/ at CREATE time only (ignored on a refresh; Engram files it during the first sleep). This is the supported way to seed a Memory Space you are creating for ANOTHER agent -- e.g. a sandboxed agent's primary, which after creation only its owner can write (save_memory as the creator is correctly denied).",
+          items: {
+            type: "object",
+            required: ["name", "content"],
+            properties: {
+              name: {
+                type: "string",
+                description: "File name inside memory/inbox/ (basename only, no path separators; '.md' is appended when there is no extension).",
+              },
+              content: { type: "string", description: "File body (max 64KB)." },
+            },
+          },
+        },
         owner_agent: {
           type: "string",
           description:
@@ -596,6 +613,41 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           } else {
             await writeIfMissing(path.join("system", "access.json"), JSON.stringify(access, null, 2) + "\n");
           }
+
+          // Seed content -- create-time only, into the ordinary intake zone.
+          // This is the one supported way to hand initial material to a Space
+          // whose access contract the creator will not pass afterwards (an
+          // agent primary follows its canonical owner; a jailed owner's
+          // creator is denied by design). Bounded and basename-only: the
+          // caller never chooses structure, Engram does.
+          if (Array.isArray(params.seed_files) && params.seed_files.length > 0) {
+            if (params.seed_files.length > 10) {
+              return err("too_many_seed_files", "seed_files is capped at 10 entries.");
+            }
+            await fs.mkdir(path.join(systemRoot, "memory", "inbox"), { recursive: true });
+            for (const [index, entry] of (params.seed_files as unknown[]).entries()) {
+              const name = typeof (entry as any)?.name === "string" ? (entry as any).name.trim() : "";
+              const content = typeof (entry as any)?.content === "string" ? (entry as any).content : "";
+              if (!name || name !== path.basename(name) || name.startsWith(".") || /[\\/\0]/.test(name)) {
+                return err("invalid_seed_file", `seed_files[${index}].name must be a plain file name (no paths, no dot-prefix).`);
+              }
+              if (!content.trim()) {
+                return err("invalid_seed_file", `seed_files[${index}].content is empty.`);
+              }
+              if (content.length > 64 * 1024) {
+                return err("invalid_seed_file", `seed_files[${index}].content exceeds the 64KB seed limit.`);
+              }
+              const fileName = /\.[A-Za-z0-9]+$/.test(name) ? name : `${name}.md`;
+              await writeIfMissing(
+                path.join("memory", "inbox", fileName),
+                content.endsWith("\n") ? content : content + "\n",
+              );
+            }
+          }
+        } else if (Array.isArray(params.seed_files) && params.seed_files.length > 0) {
+          // A healthy registered refresh performs no filesystem writes; say so
+          // rather than silently dropping the caller's content.
+          skipped.push(`seed_files (${params.seed_files.length}) -- refresh never writes; save through the Space's owner instead`);
         }
 
         // Register in SQLite. fold_project stays ABSENT unless the operator
