@@ -100,7 +100,67 @@ async function resolveOneDriveRemoteParams(input: { accessToken: string }): Prom
   return { drive_id: body.id, drive_type: driveType };
 }
 
-const PROVIDERS: Record<OAuthProvider, ProviderDescriptor> = {
+// Dropbox hands a Business team member two namespaces: their own member folder
+// (home) and the team space (root) that actually holds the team folders. The
+// API defaults every path to the member namespace, so an account whose content
+// lives in team folders reads as an empty Dropbox until the remote is pinned to
+// the team root (#296).
+const DROPBOX_ACCOUNT_URL = "https://api.dropboxapi.com/2/users/get_current_account";
+
+/**
+ * The rclone parameters a Dropbox account needs, from its `root_info`.
+ *
+ * Dropbox's own test for "this member is on a team space" is that the root and
+ * home namespaces differ, so that is the only case that pins a namespace; a
+ * personal account gets nothing and keeps rclone's default behaviour.
+ */
+export function dropboxTeamNamespaceParams(rootInfo: unknown): Record<string, unknown> {
+  if (!rootInfo || typeof rootInfo !== "object") return {};
+  const { root_namespace_id: root, home_namespace_id: home } = rootInfo as {
+    root_namespace_id?: unknown;
+    home_namespace_id?: unknown;
+  };
+  if (typeof root !== "string" || root.length === 0) return {};
+  if (typeof home !== "string" || home.length === 0) return {};
+  if (root === home) return {};
+  return { root_namespace: root };
+}
+
+/**
+ * Unlike OneDrive's resolver this never throws. A Dropbox remote is perfectly
+ * usable without a namespace, so failing the whole OAuth callback for every
+ * Dropbox user would trade a Business bug for a total outage. A refusal here
+ * (`missing_scope/account_info.read` means the Dropbox app lacks that
+ * permission) is logged so the next report of an empty team root arrives with
+ * the reason attached.
+ */
+async function resolveDropboxRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
+  try {
+    const response = await fetch(DROPBOX_ACCOUNT_URL, {
+      method: "POST",
+      headers: { authorization: `Bearer ${input.accessToken}` },
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      root_info?: unknown;
+      error_summary?: unknown;
+    };
+    if (!response.ok) {
+      const summary =
+        typeof body.error_summary === "string" && body.error_summary.length > 0
+          ? body.error_summary
+          : `http_${response.status}`;
+      throw new Error(summary);
+    }
+    return dropboxTeamNamespaceParams(body.root_info);
+  } catch (error) {
+    console.warn(
+      `[workspace-sync] dropbox team namespace unresolved, falling back to the member namespace: ${String(error)}`,
+    );
+    return {};
+  }
+}
+
+export const PROVIDERS: Record<OAuthProvider, ProviderDescriptor> = {
   gdrive: {
     displayName: "Google Drive",
     envPrefix: "GDRIVE",
@@ -137,6 +197,7 @@ const PROVIDERS: Record<OAuthProvider, ProviderDescriptor> = {
       return params;
     },
     tokenParams: standardTokenParams,
+    remoteParams: resolveDropboxRemoteParams,
   },
   onedrive: {
     displayName: "OneDrive",
@@ -809,10 +870,15 @@ export function workspaceRemoteGetForProject(remoteId: string, projectId?: strin
   return remote;
 }
 
+/** The rclone config section for a remote: its token and its backend options. */
+async function rcloneRemoteConfig(remoteName: string): Promise<Record<string, unknown> | undefined> {
+  const dump = await rcloneRc<Record<string, Record<string, unknown>>>("config/dump", {});
+  return dump?.[remoteName];
+}
+
 /** Token JSON as stored on the rclone remote (access + refresh + expiry). */
 async function rcloneRemoteTokenJson(remoteName: string): Promise<string> {
-  const dump = await rcloneRc<Record<string, Record<string, unknown>>>("config/dump", {});
-  const conf = dump?.[remoteName];
+  const conf = await rcloneRemoteConfig(remoteName);
   const token = conf && typeof conf.token === "string" ? conf.token : undefined;
   if (!token) throw new Error("remote_token_unavailable");
   return token;
@@ -1568,15 +1634,62 @@ export async function workspaceRemoteSize(params: {
   return size;
 }
 
-export async function workspaceRemoteListDir(params: {
-  remoteId: string;
-  path?: string;
-  projectId?: string;
-}): Promise<Array<{ name: string; path: string }>> {
-  const remote = getRemoteOrThrow(params.remoteId);
-  requireWorkspaceRemoteProjectAccess(remote, params.projectId);
-  const { path } = params;
-  const remotePath = path ? path.replace(/^\/+|\/+$/g, "") : "";
+/**
+ * Pin an already-connected Dropbox remote to its team namespace.
+ *
+ * Remotes created before #296 carry no `root_namespace`, so rclone binds the
+ * member namespace and a team-space account browses an empty root forever.
+ * Rather than making every affected customer reconnect, re-create the remote
+ * under its own name with the namespace attached -- the same call connect
+ * makes, so there stays exactly one path that writes an rclone remote.
+ *
+ * Returns true only when the remote actually changed and the caller should
+ * list again. Every failure is a false: an unrepaired remote lists what it
+ * listed before, which is the behaviour we already had.
+ */
+export async function healDropboxTeamNamespace(remote: {
+  provider: string;
+  remoteName: string;
+}): Promise<boolean> {
+  if (remote.provider !== "dropbox") return false;
+
+  const config = await rcloneRemoteConfig(remote.remoteName).catch(() => undefined);
+  if (!config) return false;
+  // Already pinned: an empty root is then the honest answer, not a defect.
+  if (typeof config.root_namespace === "string" && config.root_namespace.length > 0) return false;
+  const tokenJson = typeof config.token === "string" ? config.token : undefined;
+  if (!tokenJson) return false;
+
+  try {
+    const accessToken = await freshAccessToken("dropbox", tokenJson);
+    const extraParams = await resolveDropboxRemoteParams({ accessToken });
+    if (typeof extraParams.root_namespace !== "string") return false;
+
+    const { clientId, clientSecret } = providerEnv("dropbox");
+    await createRcloneRemote({
+      remoteName: remote.remoteName,
+      provider: "dropbox",
+      tokenJson,
+      clientId,
+      clientSecret,
+      extraParams,
+    });
+    console.info(
+      `[workspace-sync] repaired dropbox remote ${remote.remoteName} onto its team namespace`,
+    );
+    return true;
+  } catch (error) {
+    console.warn(
+      `[workspace-sync] dropbox namespace repair failed for ${remote.remoteName}: ${String(error)}`,
+    );
+    return false;
+  }
+}
+
+async function listRemoteDirEntries(
+  remote: WorkspaceRemote,
+  remotePath: string,
+): Promise<Array<Record<string, unknown>>> {
   const resolved = await resolveGoogleWorkspaceDriveFs(remote, remotePath);
   let entries: Array<Record<string, unknown>>;
   if (resolved.memoryOnlyConfig) {
@@ -1609,6 +1722,27 @@ export async function workspaceRemoteListDir(params: {
     );
     entries = result.list ?? [];
   }
+  return entries;
+}
+
+export async function workspaceRemoteListDir(params: {
+  remoteId: string;
+  path?: string;
+  projectId?: string;
+}): Promise<Array<{ name: string; path: string }>> {
+  const remote = getRemoteOrThrow(params.remoteId);
+  requireWorkspaceRemoteProjectAccess(remote, params.projectId);
+  const { path } = params;
+  const remotePath = path ? path.replace(/^\/+|\/+$/g, "") : "";
+  let entries = await listRemoteDirEntries(remote, remotePath);
+
+  // An empty root is the exact symptom of a Dropbox remote stuck on the member
+  // namespace, and the only moment worth spending a namespace lookup on: a
+  // sub-path cannot be reached at all while the root lists nothing (#296).
+  if (entries.length === 0 && remotePath === "" && (await healDropboxTeamNamespace(remote))) {
+    entries = await listRemoteDirEntries(remote, remotePath);
+  }
+
   return entries
     .filter((item) => item.IsDir)
     .map((item) => ({
