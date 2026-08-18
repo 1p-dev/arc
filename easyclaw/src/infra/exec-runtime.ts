@@ -3,15 +3,16 @@ import path from "node:path";
 import {
   ensureAgentRuntimePrincipal,
   type CanonicalCliCredential,
+  type HarnessConfigTarget,
   type RuntimePrincipalResolution,
 } from "../runtime-principals/provision.js";
 import { applyAgentRuntimePrincipalEnv } from "./agent-runtime-env.js";
-import { grantPrincipalReadAccess } from "./principal-read-grant.js";
 import {
   REMOTE_ENV_PREAMBLE,
   writeIsolatedEnvFile,
   type IsolatedEnvFile,
 } from "./exec-runtime-env-file.js";
+import { grantPrincipalReadAccess } from "./principal-read-grant.js";
 
 export type ExecRuntimeShell = {
   command: string;
@@ -33,6 +34,8 @@ type PrepareAgentExecRuntimeParams = {
   canonicalCliCredential?: CanonicalCliCredential;
   canonicalCliCredentialSource?: string;
   canonicalCliCredentialScope?: string;
+  harnessConfig?: HarnessConfigTarget;
+  harnessConfigSource?: string;
   augmentEnvironment?: (input: {
     env: Record<string, string>;
     runtimeIdentity: string;
@@ -53,6 +56,8 @@ type PrepareAgentExecRuntimeParams = {
     canonicalCliCredential?: CanonicalCliCredential;
     canonicalCliCredentialSource?: string;
     canonicalCliCredentialScope?: string;
+    harnessConfig?: HarnessConfigTarget;
+    harnessConfigSource?: string;
   }) => Promise<RuntimePrincipalResolution>;
   /** Test seam for the out-of-workspace workdir grant. */
   grantWorkdirAccess?: (params: {
@@ -228,6 +233,8 @@ export async function prepareAgentExecRuntime(
       legacyCredentialAccess: params.legacyCredentialAccess,
       canonicalCliCredential: params.canonicalCliCredential, // secret-scan-ok
       canonicalCliCredentialSource: params.canonicalCliCredentialSource, // secret-scan-ok
+      harnessConfig: params.harnessConfig,
+      harnessConfigSource: params.harnessConfigSource, // secret-scan-ok: staged path, not material
       canonicalCliCredentialScope: params.canonicalCliCredentialScope, // secret-scan-ok
     });
   } catch {

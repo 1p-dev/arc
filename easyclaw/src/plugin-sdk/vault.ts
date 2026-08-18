@@ -59,6 +59,7 @@ export {
   acpRuntimePrincipalId,
   secureAgentRuntimePrincipalId,
 } from "../runtime-principals/identity.js";
+export { stageKimiHarnessConfig, type StagedHarnessConfig } from "../agents/kimi-harness-config.js";
 export {
   applyAgentRuntimePrincipalEnv,
   buildAgentRuntimeBaseEnv,
