@@ -63,7 +63,7 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 | **Agent Models** | `/admin/models` | The Model Router. Four sub-tabs, each its own route: Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`). |
 | **Image Models** | `/admin/images` | The model used for image generation, separate from the Agent Models chain. |
 | **Voice** | `/admin/voice` | ElevenLabs health, default voice assignments per agent, voice config. |
-| **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible endpoint and operator-managed keys for external apps. |
+| **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible endpoint for external apps. The keys they authenticate with are on **API keys**, under Security. |
 
 **Connections**
 
@@ -77,6 +77,7 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
+| **API keys** | `/admin/api-keys` | The keys external apps use to reach this instance's LLM endpoints. Create with an optional expiry, revoke, and see last use; the full key is shown once, at creation. |
 | **Vault** | `/admin/vault` | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Shows safe metadata, created/updated dates, access, status and deletion controls, never stored values. |
 | **Devices** | `/admin/devices` | Paired devices — pair a new one or revoke access. |
 

@@ -102,7 +102,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/admin/alerts` | Alerts | Alert rules. Each tab is a route: `/admin/alerts/channels` and `/admin/alerts/history` (`/admin/alerts` is Routing). |
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints. |
-| `/admin/endpoints` | LLM Endpoints | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a copy button and quickstart snippet, plus the tenant API-key table — create keys with optional expiry (the full key is shown once at creation) and revoke them. |
+| `/admin/endpoints` | LLM Endpoints | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a copy button and quickstart snippet. The keys apps authenticate with are on `/admin/api-keys`. |
 | `/admin/channels` | Messaging (labelled **Communications** in the sidebar) | Every registered messaging and email connection, including installed extension channels. Connect, disconnect, test and inspect live status. |
 | `/admin/vault` | Vault | Redirects to the canonical Items tab at `/admin/vault/items`, or to Requests when a `?request=<id>` notification deep-link is present. |
 | `/admin/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |

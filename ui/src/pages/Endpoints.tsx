@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
@@ -35,23 +36,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ChevronDown, Copy, FlaskConical, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, FlaskConical, Info, Loader2, PlugZap, RefreshCw } from "lucide-react";
 
 // ---------------------------------------------------------------------------
-// Types (gateway apikeys.* / endpoints.list payloads)
+// Types (gateway endpoints.list payload)
 // ---------------------------------------------------------------------------
-
-type ApiKeyRecord = {
-  id: string;
-  name: string;
-  keyPrefix: string;
-  scopes: string[];
-  createdAt: number;
-  expiresAt: number | null;
-  revokedAt: number | null;
-  lastUsedAt: number | null;
-  useCount: number;
-};
 
 type EndpointDescriptor = {
   id: "openai";
@@ -64,9 +53,6 @@ type EndpointDescriptor = {
   modelCount: number;
 };
 
-type KeyStatus = "active" | "revoked" | "expired";
-
-type ExpiryPreset = "never" | "7d" | "30d" | "90d" | "custom";
 
 // ---------------------------------------------------------------------------
 // Gateway helper (same shape as Webhooks.tsx)
@@ -85,28 +71,6 @@ async function gwCall<T = Record<string, unknown>>(gw: GwClient, method: string,
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function keyStatus(k: ApiKeyRecord): KeyStatus {
-  if (k.revokedAt) return "revoked";
-  if (k.expiresAt !== null && k.expiresAt <= Date.now()) return "expired";
-  return "active";
-}
-
-function relTime(ms: number): string {
-  const diff = Date.now() - ms;
-  if (diff < 60_000) return "just now";
-  const m = Math.floor(diff / 60_000);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  if (d < 30) return `${d}d ago`;
-  return new Date(ms).toLocaleDateString();
-}
-
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-}
 
 /**
  * Base URL to paste into SDKs and agent CLIs. OpenAI clients expect the /v1
@@ -164,14 +128,14 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
   },
   summary:
     "The LLM Endpoints page: OpenAI-compatible HTTP endpoints that give external apps direct access to every model " +
-    "connected to this instance, plus the access keys those apps authenticate with. These are raw model streams, " +
+    "connected to this instance. These are raw model streams, " +
     "not Easy agents or their sandboxed sessions. The endpoint card shows its base URL for SDKs and agents, the raw " +
     "endpoint paths, model count and a copy-paste quickstart; the table below manages the keys (create, expiry, revoke).",
   skills: ["ui-endpoints"],
   panel: {
     autoOpen: true,
     title: "LLM Endpoints",
-    placeholder: "Ask about endpoints and API keys…",
+    placeholder: "Ask about endpoints…",
   },
   prompts: [
     {
@@ -188,45 +152,6 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
   ],
 });
 
-const ENDPOINT_KEY_CREATE_ASSIST_DEF = defineAssist({
-  id: "endpoints-create-key",
-  title: "Create endpoint key",
-  coverage: {
-    level: "info",
-    notes: "Creating the key is an operator-only security action in this dialog.",
-  },
-  summary:
-    "This dialog creates an access key for an external app. Give it a recognisable name and the shortest useful " +
-    "expiry. The full key is shown once after creation.",
-  skills: ["ui-endpoints"],
-});
-
-const ENDPOINT_KEY_CREATED_ASSIST_DEF = defineAssist({
-  id: "endpoints-key-created",
-  title: "Endpoint key created",
-  coverage: {
-    level: "info",
-    notes: "Only the operator can copy and store the one-time key shown in this dialog.",
-  },
-  summary:
-    "The new endpoint key is visible exactly once. Copy it into the external app's secure credential store before " +
-    "closing this dialog; Easy keeps only the safe prefix and cannot show the full key again.",
-  skills: ["ui-endpoints"],
-});
-
-const ENDPOINT_KEY_REVOKE_ASSIST_DEF = defineAssist({
-  id: "endpoints-revoke-key",
-  title: "Revoke endpoint key",
-  coverage: {
-    level: "info",
-    notes: "Revocation is an operator-only security action in this confirmation dialog.",
-  },
-  summary:
-    "Revoking this endpoint key immediately stops external apps that use it. The action cannot be undone; create " +
-    "a replacement key if access is needed again.",
-  skills: ["ui-endpoints"],
-});
-
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
@@ -236,35 +161,16 @@ export default function Endpoints() {
   const gw = useGateway();
 
   const [endpoints, setEndpoints] = useState<EndpointDescriptor[] | null>(null);
-  const [keys, setKeys] = useState<ApiKeyRecord[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const [createOpen, setCreateOpen] = useState(false);
-  const [keyName, setKeyName] = useState("");
-  const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
-  const [customExpiry, setCustomExpiry] = useState("");
-  const [creating, setCreating] = useState(false);
-  // The plaintext key is returned exactly once by the gateway. It lives in
-  // state only while the show-once dialog is open and is cleared on close.
-  const [createdKey, setCreatedKey] = useState<{ name: string; token: string } | null>(null);
-  const [revokeTarget, setRevokeTarget] = useState<ApiKeyRecord | null>(null);
-  const [revoking, setRevoking] = useState(false);
-  useAssistDefinition(createOpen ? ENDPOINT_KEY_CREATE_ASSIST_DEF : null, "modal");
-  useAssistDefinition(createdKey ? ENDPOINT_KEY_CREATED_ASSIST_DEF : null, "modal");
-  useAssistDefinition(revokeTarget ? ENDPOINT_KEY_REVOKE_ASSIST_DEF : null, "modal");
 
   const origin = gw.httpBaseUrl || "";
 
   const refresh = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [eps, ks] = await Promise.all([
-        gwCall<{ endpoints: EndpointDescriptor[] }>(gw, "endpoints.list"),
-        gwCall<{ keys: ApiKeyRecord[] }>(gw, "apikeys.list"),
-      ]);
+      const eps = await gwCall<{ endpoints: EndpointDescriptor[] }>(gw, "endpoints.list");
       setEndpoints(Array.isArray(eps.endpoints) ? eps.endpoints : []);
-      setKeys(Array.isArray(ks.keys) ? ks.keys : []);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -274,12 +180,6 @@ export default function Endpoints() {
   }, [gw]);
 
   useEffect(() => { void refresh(); }, [refresh]);
-
-  // Live refresh: the gateway broadcasts apikeys.changed after create/revoke
-  // (covers changes made from other sessions too).
-  useEffect(() => {
-    return gw.on("apikeys.changed", () => { void refresh(true); });
-  }, [gw, refresh]);
 
   const copy = useCallback((text: string, label: string) => {
     navigator.clipboard.writeText(text)
@@ -291,80 +191,21 @@ export default function Endpoints() {
       });
   }, []);
 
-  const computeExpiresAt = useCallback((): number | null => {
-    if (expiryPreset === "never") return null;
-    if (expiryPreset === "custom") {
-      const ms = customExpiry ? new Date(customExpiry).getTime() : NaN;
-      if (!Number.isFinite(ms)) throw new Error("Pick an expiry date and time.");
-      if (ms <= Date.now()) throw new Error("Expiry must be in the future.");
-      return ms;
-    }
-    const days = { "7d": 7, "30d": 30, "90d": 90 }[expiryPreset];
-    return Date.now() + days * 86_400_000;
-  }, [expiryPreset, customExpiry]);
-
-  const createKey = useCallback(async () => {
-    const name = keyName.trim();
-    if (!name || creating) return;
-    setCreating(true);
-    try {
-      const expiresAt = computeExpiresAt();
-      const res = await gwCall<{ record: ApiKeyRecord; token: string }>(gw, "apikeys.create", {
-        name,
-        scopes: ["completions"],
-        expiresAt,
-      });
-      setCreateOpen(false);
-      setKeyName("");
-      setExpiryPreset("never");
-      setCustomExpiry("");
-      setCreatedKey({ name: res.record.name, token: res.token });
-      void refresh(true);
-    } catch (e) {
-      toast.error(`Couldn't create the key: ${(e as Error).message}`);
-    } finally {
-      setCreating(false);
-    }
-  }, [gw, keyName, creating, computeExpiresAt, refresh]);
-
-  const revokeKey = useCallback(async () => {
-    if (!revokeTarget || revoking) return;
-    setRevoking(true);
-    try {
-      await gwCall(gw, "apikeys.revoke", { id: revokeTarget.id });
-      toast.success(`Key "${revokeTarget.name}" revoked`);
-      setRevokeTarget(null);
-      void refresh(true);
-    } catch (e) {
-      toast.error(`Couldn't revoke the key: ${(e as Error).message}`);
-    } finally {
-      setRevoking(false);
-    }
-  }, [gw, revokeTarget, revoking, refresh]);
-
-  // Active keys first, then expired, then revoked; newest first within each.
-  const sortedKeys = useMemo(() => {
-    const order: Record<KeyStatus, number> = { active: 0, expired: 1, revoked: 2 };
-    return [...(keys ?? [])].sort(
-      (a, b) => order[keyStatus(a)] - order[keyStatus(b)] || b.createdAt - a.createdAt,
-    );
-  }, [keys]);
-
   const missingMethod = error !== null && /unknown method/i.test(error);
 
   return (
     <PageShell padding="p-0">
       <div className="flex flex-col gap-6 px-[var(--page-gutter)] py-4 md:py-6" data-assist-surface="LLM Endpoints">
         <PageHeader
-          icon={KeyRound}
+          icon={PlugZap}
           title="LLM Endpoints"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain LLM endpoints: what the OpenAI-compatible endpoint is for, what an API key here can do, and how to use it from another app."
+              prompt="Explain LLM endpoints: what the OpenAI-compatible endpoint is for, and how to connect an external app to it."
               title="Ask Easy Support about LLM endpoints"
             />
           )}
-          description="OpenAI-compatible endpoints and access keys for external apps. They provide raw model streams from your registered providers, not Easy agents or their sandboxed sessions."
+          description="OpenAI-compatible endpoints for external apps. They provide raw model streams from your registered providers, not Easy agents or their sandboxed sessions."
           actions={
             <Button
               variant="outline"
@@ -410,8 +251,24 @@ export default function Endpoints() {
 
         {!missingMethod && (
           <>
+            {/* The keys moved to Security. An operator who came here for them
+                needs a way on, not a page that simply no longer mentions them. */}
+            <div className="flex items-start gap-2.5 rounded-lg border border-brand-icon/25 bg-brand-icon/5 px-3 py-2.5 text-xs text-muted-foreground">
+              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-brand-icon" />
+              <span>
+                The keys apps authenticate with live on{" "}
+                <Link
+                  to="/admin/api-keys"
+                  className="font-medium text-foreground underline underline-offset-2 hover:text-brand-icon"
+                >
+                  API keys
+                </Link>
+                , under Security. Create one there before connecting an app.
+              </span>
+            </div>
+
             {/* Endpoint cards -- genuinely heterogeneous per-protocol panels,
-                so cards are warranted here (the keys below stay a flat table). */}
+                so cards are warranted here. */}
             <section className="space-y-2">
               <h2 className="text-base font-semibold">LLM Endpoints</h2>
               {endpoints === null && loading ? (
@@ -429,246 +286,10 @@ export default function Endpoints() {
               )}
             </section>
 
-            <section className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-base font-semibold">API keys</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Keys authenticate external apps to the endpoints above. The full key is shown once, at creation.
-                  </p>
-                </div>
-                <Button size="sm" onClick={() => setCreateOpen(true)}>
-                  <Plus className="mr-1" />
-                  New API key
-                </Button>
-              </div>
-
-              {keys !== null && sortedKeys.length === 0 && !loading && (
-                <div className="rounded-lg border border-border bg-card shadow-sm">
-                  <EmptyState
-                    icon={KeyRound}
-                    title="No API keys yet"
-                    description="Create a key to call Easy models from an external app or script through the endpoints above."
-                  />
-                </div>
-              )}
-
-              {keys === null && loading && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
-                  <Loader2 className="animate-spin" size={16} /> Loading keys…
-                </div>
-              )}
-
-              {/* Hide the table entirely when there are no rows; when rows
-                  exist, the wrapper scrolls horizontally on narrow screens. */}
-              <div className={`overflow-x-auto rounded-lg border border-border bg-card shadow-sm ${sortedKeys.length === 0 ? "hidden" : ""}`}>
-                <table className="w-full text-sm min-w-[820px]">
-                  <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Name</th>
-                      <th className="px-3 py-2 font-medium">Key</th>
-                      <th className="px-3 py-2 font-medium">Access</th>
-                      <th className="px-3 py-2 font-medium">Created</th>
-                      <th className="px-3 py-2 font-medium">Expires</th>
-                      <th className="px-3 py-2 font-medium">Last used</th>
-                      <th className="px-3 py-2 font-medium text-right">Uses</th>
-                      <th className="px-3 py-2 font-medium">Status</th>
-                      <th className="px-3 py-2 font-medium" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortedKeys.map((k) => {
-                      const status = keyStatus(k);
-                      return (
-                        <tr key={k.id} className="border-t border-border">
-                          <td className="px-3 py-2 font-medium">{k.name}</td>
-                          <td className="px-3 py-2">
-                            <code className="font-mono text-xs text-muted-foreground">{k.keyPrefix}…</code>
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="flex flex-wrap gap-1">
-                              {k.scopes.map((s) => (
-                                <Badge key={s} variant="secondary" className="font-normal">{s}</Badge>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
-                            <span title={new Date(k.createdAt).toLocaleString()}>{relTime(k.createdAt)}</span>
-                          </td>
-                          <td className="px-3 py-2 text-xs whitespace-nowrap">
-                            {k.expiresAt === null ? (
-                              <span className="text-muted-foreground">Never</span>
-                            ) : status === "expired" ? (
-                              <span className="text-[hsl(var(--status-warn))]" title={new Date(k.expiresAt).toLocaleString()}>
-                                Expired {formatDate(k.expiresAt)}
-                              </span>
-                            ) : (
-                              <span title={new Date(k.expiresAt).toLocaleString()}>{formatDate(k.expiresAt)}</span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
-                            {k.lastUsedAt !== null ? (
-                              <span title={new Date(k.lastUsedAt).toLocaleString()}>{relTime(k.lastUsedAt)}</span>
-                            ) : (
-                              "Never"
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">{k.useCount}</td>
-                          <td className="px-3 py-2">
-                            <StatusPill status={status} />
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            {status !== "revoked" && (
-                              <button
-                                type="button"
-                                onClick={() => setRevokeTarget(k)}
-                                className="text-destructive hover:text-destructive/80"
-                                title="Revoke key"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </section>
           </>
         )}
       </div>
 
-      {/* Create key */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-md" data-assist-surface="LLM Endpoints > Create API key">
-          <DialogHeader>
-            <DialogTitle>New API key</DialogTitle>
-            <DialogDescription>
-              Create a key an external app can use to call Easy models through the endpoints on this page.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-medium">Name</span>
-              <Input
-                value={keyName}
-                onChange={(event) => setKeyName(event.target.value)}
-                autoComplete="off"
-                placeholder="e.g. My CLI tool"
-              />
-              <span className="block text-xs text-muted-foreground">A label so you recognise the key later.</span>
-            </label>
-
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-medium">Expires</span>
-              <Select value={expiryPreset} onValueChange={(value) => setExpiryPreset(value as ExpiryPreset)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="never">Never</SelectItem>
-                  <SelectItem value="7d">7 days</SelectItem>
-                  <SelectItem value="30d">30 days</SelectItem>
-                  <SelectItem value="90d">90 days</SelectItem>
-                  <SelectItem value="custom">Custom…</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-
-            {expiryPreset === "custom" && (
-              <label className="block space-y-1.5 text-sm">
-                <span className="font-medium">Expiry date and time</span>
-                <Input
-                  type="datetime-local"
-                  value={customExpiry}
-                  onChange={(event) => setCustomExpiry(event.target.value)}
-                />
-              </label>
-            )}
-
-            <div className="space-y-1.5 text-sm">
-              <span className="font-medium">Access</span>
-              <div>
-                <Badge variant="secondary" className="font-normal">completions</Badge>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Keys can call the chat endpoints and list models. Nothing else.
-              </p>
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>
-              Cancel
-            </Button>
-            <Button onClick={() => void createKey()} disabled={creating || !keyName.trim()}>
-              {creating && <Loader2 className="animate-spin" />}
-              Create key
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Show-once: the full key, exactly once */}
-      <Dialog open={createdKey !== null} onOpenChange={(open) => { if (!open) setCreatedKey(null); }}>
-        <DialogContent className="sm:max-w-md" data-assist-surface="LLM Endpoints > API key created">
-          <DialogHeader>
-            <DialogTitle>Key created{createdKey ? `: ${createdKey.name}` : ""}</DialogTitle>
-            <DialogDescription>
-              Copy it now — it will never be shown again.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex items-center gap-2">
-            <Input
-              readOnly
-              value={createdKey?.token ?? ""}
-              className="font-mono text-xs"
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            <Button
-              variant="outline"
-              size="icon"
-              className="shrink-0"
-              title="Copy key"
-              onClick={() => { if (createdKey) copy(createdKey.token, "Key copied"); }}
-            >
-              <Copy />
-            </Button>
-          </div>
-
-          <DialogFooter>
-            <Button onClick={() => setCreatedKey(null)}>Done</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Revoke confirm */}
-      <AlertDialog open={revokeTarget !== null} onOpenChange={(open) => { if (!open && !revoking) setRevokeTarget(null); }}>
-        <AlertDialogContent data-assist-surface="LLM Endpoints > Revoke API key">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Revoke {revokeTarget?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Apps using this key will stop working immediately. This cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={revoking}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={revoking}
-              onClick={(event) => {
-                event.preventDefault();
-                void revokeKey();
-              }}
-            >
-              {revoking && <Loader2 className="animate-spin" />}
-              Revoke key
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </PageShell>
   );
 }
@@ -813,13 +434,3 @@ function SnippetBlock({
   );
 }
 
-function StatusPill({ status }: { status: KeyStatus }) {
-  const cls =
-    status === "active"
-      ? "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]"
-      : status === "expired"
-        ? "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]"
-        : "bg-muted text-muted-foreground";
-  const label = status === "active" ? "Active" : status === "expired" ? "Expired" : "Revoked";
-  return <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${cls}`}>{label}</span>;
-}

@@ -132,7 +132,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-agent-models", to: "/admin/models", label: "Agent Models", description: "Model routing for agents: default chain, effort defaults, rules and simulate", icon: Bot },
       { key: "admin-image-models", to: "/admin/images", label: "Image Models", description: "The model used for image generation, separate from the agent chain", icon: ImageIcon },
       { key: "admin-voice", to: "/admin/voice", label: "Voice", description: "Voice health and per-agent voice defaults", icon: Mic },
-      { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "OpenAI-compatible endpoint and operator-managed API keys for external apps", icon: KeyRound },
+      { key: "admin-endpoints", to: "/admin/endpoints", label: "LLM Endpoints", description: "OpenAI-compatible endpoint giving external apps raw access to your models", icon: PlugZap },
     ],
   },
   {
@@ -151,6 +151,7 @@ export const ADMIN_NAV: NavNode[] = [
     icon: ShieldCheck,
     children: [
       { key: "admin-vault", to: "/admin/vault", label: "Vault", description: "Encrypted API keys, private keys, passwords, bundles and secure notes", icon: FileKey2 },
+      { key: "admin-api-keys", to: "/admin/api-keys", label: "API keys", description: "The keys external apps use to reach this instance through its LLM endpoints", icon: KeyRound },
       { key: "admin-devices", to: "/admin/devices", label: "Devices", description: "Paired devices: pair a new one or revoke access", icon: MonitorSmartphone },
     ],
   },

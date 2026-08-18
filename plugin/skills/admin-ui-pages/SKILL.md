@@ -45,7 +45,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/models/simulate` | Agent Models: Simulate | Try a request without sending it and see which rule catches it and which model would answer. |
 | `/admin/images` | Image Models | The model used for image generation, separate from the agent chain. |
 | `/admin/voice` | Voice | Voice health and the default voice assignments. A specific agent's voice lives on that agent's page. |
-| `/admin/endpoints` | LLM Endpoints | The OpenAI-compatible endpoint and operator-managed API keys for external apps. |
+| `/admin/endpoints` | LLM Endpoints | The OpenAI-compatible endpoint external apps call for raw model access. The keys they authenticate with are on **API keys**, under Security. |
 
 ## Connections
 
@@ -61,6 +61,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
 | `/admin/vault` | Vault | Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. |
+| `/admin/api-keys` | API keys | The keys external apps use to reach this instance through its LLM endpoints: create with an optional expiry, revoke, and see when each was last used. The full key is shown once, at creation. Was a section on LLM Endpoints. |
 | `/admin/vault/items` | Vault: Items | The searchable inventory of secure items. |
 | `/admin/vault/requests` | Vault: Requests | Sharing changes waiting for an operator to approve or refuse. |
 | `/admin/vault/activity` | Vault: Activity | Who and what reached into the vault, and when. |
