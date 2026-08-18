@@ -28,7 +28,6 @@ import { sanitizeAssistantText } from "@/lib/sanitize-text";
 import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
-import { SEARCH_ALL_PROJECTS_SCOPE_PARAM, useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { chatRoute, type EntryNavigationLocator } from "@/components/assistant-ui/entry-navigation";
 
 const AGENT_COLOURS = [
@@ -452,14 +451,30 @@ const SEARCH_ASSIST_DEF = defineAssist({
 
 export default function SearchPage() {
   useAssistDefinition(SEARCH_ASSIST_DEF, "page");
+  const { ready } = useProject();
+  if (!ready) {
+    return (
+      <PageShell>
+        <div role="status" className="py-16 text-center text-sm text-muted-foreground">
+          Loading project scope...
+        </div>
+      </PageShell>
+    );
+  }
+  return <ResolvedSearchPage />;
+}
+
+function ResolvedSearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { continueSession } = useSession();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const { allProjects } = useAllProjectsScope(SEARCH_ALL_PROJECTS_SCOPE_PARAM);
+  const {
+    enabled: projectsEnabled,
+    allProjects,
+    scopeProjectId: scopedProjectId,
+  } = useProject();
   // One answer for every source on this page: the selected Project, unless the
-  // operator has switched the sub-header to All projects or Projects are off.
-  const scopedProjectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
+  // global project menu is on All projects or Projects are off.
   const queryRaw = searchParams.get("q") ?? "";
   const q = queryRaw.trim();
   const scope = (searchParams.get("scope") || "all") as Scope;
@@ -488,7 +503,7 @@ export default function SearchPage() {
   // below them, so the page does not answer two different questions at once.
   const roster = useAgentList();
   const scopedAgents = useProjectScopedAgents(roster);
-  const agents = allProjects ? roster : scopedAgents;
+  const agents = !projectsEnabled || allProjects ? roster : scopedAgents;
   const { jobs } = useJobList({ limit: 50, projectId: scopedProjectId });
   const { messages } = useOperatorInbox({ limit: 20, includeRead: true, onlyInputNeeded: false, toOperatorOnly: false, poll: false });
 
