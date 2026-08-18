@@ -206,7 +206,9 @@ Mappings let you create named endpoints that transform arbitrary payloads into `
   hooks: {
     enabled: true,
     token: { source: "vault", provider: "easy", id: "<item-id>" },
-    transformsDir: "~/.openclaw/hooks/transforms",
+    // transformsDir defaults to `<State dir>/hooks/transforms`; only set it to a
+    // path RELATIVE to that root -- an absolute path or a `~` is rejected or
+    // taken literally, it is never expanded.
     mappings: [
       {
         match: { path: "github" },        // matches POST /webhooks/github
@@ -253,7 +255,7 @@ transform: { module: "github.js" }  // resolved relative to hooks.transformsDir
 The module exports a function that receives the raw payload and returns a hook action:
 
 ```javascript
-// ~/.openclaw/hooks/transforms/github.js
+// <State dir>/hooks/transforms/github.js
 export default function transform(payload, headers) {
   const event = headers['x-github-event'];
   
@@ -314,10 +316,10 @@ export default function transform(payload, headers) {
 ### Step 2: Create transform (recommended for GitHub)
 
 ```bash
-mkdir -p ~/.openclaw/hooks/transforms
+mkdir -p "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/hooks/transforms"
 ```
 
-Write `~/.openclaw/hooks/transforms/github.js`:
+Write `<State dir>/hooks/transforms/github.js` (the State directory is in your system prompt):
 
 ```javascript
 export default function transform(payload, headers) {
@@ -373,11 +375,9 @@ gateway({ action: "config.patch", path: "hooks.mappings", raw: JSON.stringify([
 ]) })
 ```
 
-And set the transforms directory:
-
-```
-gateway({ action: "config.patch", path: "hooks.transformsDir", raw: JSON.stringify("~/.openclaw/hooks/transforms") })
-```
+No `transformsDir` patch is needed -- `<State dir>/hooks/transforms` is already the default, and
+`transform.module` is resolved relative to it. Only set `hooks.transformsDir` to put the modules in a
+SUBDIRECTORY of that root, and give it as a relative path.
 
 ### Step 4: Configure the GitHub repo
 
@@ -454,7 +454,9 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
     allowRequestSessionKey: false,           // Allow callers to set sessionKey (default: false)
     allowedSessionKeyPrefixes: ["hook:"],    // Restrict sessionKey values
     allowedAgentIds: ["main"],               // Restrict agentId routing (* = allow all, [] = deny all)
-    transformsDir: "~/.openclaw/hooks/transforms", // Directory for JS/TS transform modules
+    // transformsDir: "github",              // Optional SUBDIR for JS/TS transform modules,
+                                             // relative to `<State dir>/hooks/transforms`, which is
+                                             // the default root. Never absolute, never `~`.
     presets: [],                             // Built-in mappings: ["gmail"]
     mappings: [],                            // Custom mapping array (see Mappings section)
 

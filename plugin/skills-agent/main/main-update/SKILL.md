@@ -104,7 +104,7 @@ Both paths differ per deploy (Docker vs bare-metal vs k8s), so **do not hardcode
 - **Shipped updates folder** -- the directive's `Shipped updates folder` line tells you where the shipped release notes live (e.g. `/app/team-orchestration/version-updates/` in Docker, `/home/<user>/.openclaw/extensions/team-orchestration/version-updates/` on bare-metal). Contains year subfolders (`2026/`, `2027/`, ...) with one file per version (`0.1.8.md`, `0.1.9.md`, ...).
 - **Update state file** -- the directive's `Update state file` line tells you the absolute path to `update-db.json`. Shape: `{ "lastVersion": "0.1.7", "updatedAt": "..." }`. If the file is missing on a disabled host (manual-run scenario), treat `lastVersion` as `"0.0.0"` -- everything is new.
 
-If you were invoked **without** a directive (manual run on a disabled host, or the user just asked you to check for updates), the shipped folder is at `<plugin dir>/version-updates/`. Typical plugin dirs: `/app/team-orchestration/` (Docker) or `~/.openclaw/extensions/team-orchestration/` (bare-metal). Try the latter first when you're on a bare-metal systemd install -- if that path does not exist, try the Docker one.
+If you were invoked **without** a directive (manual run on a disabled host, or the user just asked you to check for updates), the shipped folder is at `<plugin dir>/version-updates/`. Typical plugin dirs: `/app/team-orchestration/` (Docker) or `<State dir>/extensions/team-orchestration/` (bare-metal, where the State dir defaults to `~/.openclaw`). Try the latter first when you're on a bare-metal systemd install -- if that path does not exist, try the Docker one.
 
 The plugin version is shown in the system prompt's update directive (`from X to Y`). You do not need to fetch it separately.
 

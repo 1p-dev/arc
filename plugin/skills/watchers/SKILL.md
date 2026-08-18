@@ -34,16 +34,17 @@ For "tell me the moment this file changes", use a one-shot `inotifywait` (on the
 
 ```bash
 # self-test first (see above), then:
+STATE_DIR="${OPENCLAW_STATE_DIR:-$HOME/.openclaw}"   # the State dir from your system prompt
 nohup sh -c '
   inotifywait -e close_write,delete,modify,moved_to "<path>" &&
   openclaw message send --channel telegram -t <chat_id> -m "<path> changed"
-' >> ~/.openclaw/watch-<name>.log 2>&1 &
-echo "$!" > ~/.openclaw/watch-<name>.pid   # recoverable PID, not a discarded $!
+' >> "$STATE_DIR/watch-<name>.log" 2>&1 &
+echo "$!" > "$STATE_DIR/watch-<name>.pid"   # recoverable PID, not a discarded $!
 ```
 
 - **Events that matter:** `close_write` (file written and closed -- the usual "it changed"), `delete`, `modify`, `moved_to` (atomic-rename saves, which many editors do, land as `moved_to`, not `modify`). Watch a directory for new files with `moved_to,create`.
-- **It does not survive a restart.** A `nohup` process lives in ephemeral space -- only `~/.openclaw` and `/data/state` persist across an image roll; home, `/tmp`, and running processes do not. So this shape is for "watch until the next event or the next restart, whichever comes first". If it must survive restarts, use Shape 2.
-- **Log and PID to `~/.openclaw`,** not `/tmp` -- so you can find and kill the watcher later (`kill "$(cat ~/.openclaw/watch-<name>.pid)"`) instead of orphaning it and spawning a second, double-firing copy on the next run.
+- **It does not survive a restart.** A `nohup` process lives in ephemeral space -- only the State directory and `~/.openclaw` persist across an image roll; the rest of home, `/tmp`, and running processes do not. So this shape is for "watch until the next event or the next restart, whichever comes first". If it must survive restarts, use Shape 2.
+- **Log and PID to the State directory,** not `/tmp` -- so you can find and kill the watcher later (`kill "$(cat "$STATE_DIR/watch-<name>.pid")"`) instead of orphaning it and spawning a second, double-firing copy on the next run. Resolve the State dir from your system prompt rather than hardcoding `~/.openclaw`: it is a separate mount on k8s tenants, and a sandboxed agent's home is not the gateway's home.
 
 ## Shape 2 -- durable poll watcher (survives restarts)
 

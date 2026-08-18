@@ -53,7 +53,7 @@ Only **then** investigate the platform. Do not skip ahead to config.
 
 1. **Is the gateway reachable?** A WebSocket disconnect shows as "reconnecting..." or a greyed-out chat.
 2. **Has the gateway been restarted recently?** A restart drops open sessions; the UI should reconnect automatically but sometimes needs a page reload. A restart that interrupted a reply mid-response also leaves an in-line "gateway restarted" notice in that chat on its next turn -- to confirm or inspect abandoned runs, load the `active-runs` skill and use `oc_active_runs`.
-3. **Check the service registry** (`~/.openclaw/services.json`) and ask the operator whether anything else on the box was changed.
+3. **Check the service registry** (`services.json` at the root of the State directory) and ask the operator whether anything else on the box was changed.
 4. **Network / VPN / firewall** on the operator's side -- a surprising amount of "it broke" is local network.
 
 ### External services blocking cloud-hosting IP addresses

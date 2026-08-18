@@ -77,7 +77,7 @@ The artifact holds nothing in memory between invocations. Per-run state lives in
 
 Same shape via SDK / CLI / RPC. CLI binary is `flowdown`; resolve via `FLOWDOWN_CLI_PATH`, otherwise `PATH`. Default-host paths:
 
-- `~/.openclaw/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs`
+- `<State dir>/extensions/team-orchestration/flowdown/runtime/cli/flowdown.mjs`
 - `/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs`
 
 CLI writes JSON to stdout on success; diagnostics + errors to stderr.

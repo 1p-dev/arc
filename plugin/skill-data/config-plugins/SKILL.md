@@ -51,7 +51,7 @@ disable-model-invocation: true
 
 Setting `plugins.entries.<id>.enabled: true` only works if:
 
-1. The plugin is discoverable (built-in, under one of `plugins.load.paths`, or installed under `~/.openclaw/extensions/<id>`).
+1. The plugin is discoverable (built-in, under one of `plugins.load.paths`, or installed under `<State dir>/extensions/<id>`).
 2. The plugin is not in `plugins.deny[]`.
 3. If `plugins.allow[]` is set, the plugin id is in it.
 
@@ -93,7 +93,7 @@ Keep `allowModelOverride: false` unless the plugin is trusted to steer model sel
 plugins.installs.<id>.source           -- "npm" | "archive" | "path"
 plugins.installs.<id>.spec             -- npm spec (if source=npm)
 plugins.installs.<id>.sourcePath       -- archive/path
-plugins.installs.<id>.installPath      -- usually ~/.openclaw/extensions/<id>
+plugins.installs.<id>.installPath      -- usually <State dir>/extensions/<id>
 plugins.installs.<id>.version
 plugins.installs.<id>.resolvedName
 plugins.installs.<id>.resolvedVersion

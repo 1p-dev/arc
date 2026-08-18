@@ -112,7 +112,8 @@ the tool's contract and gets the same discipline as the definition:
   process -- the tool must survive a host restart or its verification is
   meaningless.
 - **Register it** per the `nano-services` skill: record the service in
-  `~/.openclaw/services.json` (and update it on every change/removal).
+  `services.json` at the root of the State directory shown in your
+  system prompt (and update it on every change/removal).
   That registry is how the system knows the service exists, so health
   checks and "why is the bot's tool failing" investigations find it
   instead of discovering a mystery process.

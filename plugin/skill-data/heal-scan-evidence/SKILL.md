@@ -194,11 +194,11 @@ The WS endpoint — call it via a WS RPC client (e.g. `ws-rpc.cjs`) to reach the
 
 Scheduled tasks ("crons") have their own state tree separate from regular sessions and add two questions to the usual triage: did the schedule fire? and once it fired, did it run as the right agent with the skills/tools it needed? The config / authoring rules live in the **`cron-scheduling`** skill — load that one for delivery modes, session targets, payload shapes, validation rules. This section is the read-only debug surface only.
 
-**Schedule store — `~/.openclaw/cron/jobs.json`:**
+**Schedule store — `<State dir>/cron/jobs.json`:**
 
 The canonical list of scheduled jobs. Each entry carries the `jobId`, `name`, `schedule` (`at` / `every` / `cron` + tz), `agentId` (which agent the job is bound to — may be absent, in which case the gateway falls back to the default agent), `sessionTarget` (`main` / `isolated` / `current` / `session:<custom>`), `payload` (`systemEvent` for main, `agentTurn` for isolated/custom), `delivery` (`announce` / `webhook` / `none`), and `enabled`. Edit only with the gateway stopped — the gateway loads it into memory and writes it back on changes.
 
-**Per-job run log — `~/.openclaw/cron/runs/<jobId>.jsonl`:**
+**Per-job run log — `<State dir>/cron/runs/<jobId>.jsonl`:**
 
 Append-only JSONL of completed runs. Each line has `ts`, `runAtMs`, `durationMs`, `status` (`ok` / `error` / `skipped`), `summary`, `error`, `deliveryStatus`, `deliveryError`, **`sessionId`**, **`sessionKey`**, telemetry (`tokens`, `model`, `provider`), and `nextRunAtMs`. Capped at ~2 MB / 2000 lines by default (pruned in place). The `sessionId` + `sessionKey` fields are the bridge into groups 3 + 4: they tell you exactly which transcript the cron run wrote, and you can read it with `debug_session_read(sessionKey: "...")` or by following the JSONL on disk.
 
@@ -265,7 +265,7 @@ Confirm it with **`oc_subagent_runs`** (read-only): `oc_subagent_runs(requesterS
 
 **Config knobs worth knowing about during debug:**
 
-- `cron.store` — overrides the `~/.openclaw/cron/jobs.json` path. If `jobs.json` is empty where you expect crons, check `openclaw.json` for an override.
+- `cron.store` — overrides the `<State dir>/cron/jobs.json` path. If `jobs.json` is empty where you expect crons, check `openclaw.json` for an override.
 - `cron.runLog.maxBytes` / `cron.runLog.keepLines` — controls run-log retention. If the runs JSONL is unexpectedly short, history was pruned, not lost to a fault.
 - `cron.sessionRetention` — how long completed cron sessions stick around before the session reaper clears them. A "missing" cron session JSONL may have been reaped.
 

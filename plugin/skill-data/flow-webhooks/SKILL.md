@@ -284,7 +284,7 @@ Both share `/webhooks/{name}`, the HTTP route, the capability gate, and the smok
 
 ## Known limits
 
-- **Body size up to the configured `maxBytes`.** Small payloads (under 32KB serialised) are passed to the artifact inline via `EASY_FLOW_INPUT_JSON`; anything larger is written to a temp file under `~/.openclaw/flowdown-app-data/<workspace>/<flow>/spawn-inputs/<runId>.input.<ts>.json` with `0o600` perms, and the artifact reads it via `EASY_FLOW_INPUT_PATH` (the SDK handles both forms transparently). 400KB payloads verified end-to-end; the practical ceiling is the configured `maxBytes` (default 1MB) and the reverse proxy in front of the gateway.
+- **Body size up to the configured `maxBytes`.** Small payloads (under 32KB serialised) are passed to the artifact inline via `EASY_FLOW_INPUT_JSON`; anything larger is written to a temp file under `<State dir>/flowdown-app-data/<workspace>/<flow>/spawn-inputs/<runId>.input.<ts>.json` with `0o600` perms, and the artifact reads it via `EASY_FLOW_INPUT_PATH` (the SDK handles both forms transparently). 400KB payloads verified end-to-end; the practical ceiling is the configured `maxBytes` (default 1MB) and the reverse proxy in front of the gateway.
 
 - **Traefik may reject before us.** Bodies >2MB sometimes get rejected by the reverse proxy with `502 Bad Gateway` before reaching the gateway. The configured `maxBytes` is the gateway's view; infrastructure between the caller and us may impose its own.
 

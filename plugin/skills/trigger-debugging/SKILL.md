@@ -136,7 +136,7 @@ If a chat is unexpectedly muzzled, look for an active row. The
 operator can wait for TTL expiry, or
 `DELETE FROM flow_conversation_locks WHERE conversationId = '...'`
 clears it immediately. Stale gateway bindings also need clearing
-from `~/.openclaw/<channel>/thread-bindings-*.json` if the agent
+from `<State dir>/<channel>/thread-bindings-*.json` if the agent
 remains routed to the plugin after the DB row is gone.
 
 The claim log: `[flow-conversation-lock] inbound_claim swallowing
