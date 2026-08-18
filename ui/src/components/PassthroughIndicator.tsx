@@ -1,5 +1,5 @@
-import { Brain, ChevronDown, Plug } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Brain, Plug } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
@@ -13,7 +13,7 @@ const CLIENT_USAGE_POLL_ACTIVE_MS = 4_000;
 const CLIENT_USAGE_POLL_IDLE_MS = 30_000;
 
 /** Live passthrough usage, kept fast while requests are in flight and slow while idle. */
-function useGatewayClients(): GatewayClientUsage[] | null {
+export function useGatewayClients(): GatewayClientUsage[] | null {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const [clients, setClients] = useState<GatewayClientUsage[] | null>(null);
@@ -144,6 +144,28 @@ function GatewayClientsPanel({
   );
 }
 
+/** The label for the Background services tab: the same glyph and live summary
+ *  the collapsible row used to carry, now sitting in the tab strip beside the
+ *  providers. Kept here so the summary wording has one definition. */
+export function PassthroughTabLabel({ clients }: { clients: GatewayClientUsage[] | null }) {
+  const summary = useMemo(() => summariseGatewayClients(clients), [clients]);
+  const active = summary.activeClients > 0;
+  return (
+    <span className="flex flex-col items-center gap-0.5">
+      <span
+        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-neutral-900 ${
+          active ? "motion-safe:animate-pulse ring-2 ring-primary/40" : ""
+        }`}
+      >
+        <Plug className="h-3 w-3 text-white" strokeWidth={2.5} aria-hidden />
+      </span>
+      <span className={`text-[10px] tabular-nums ${active ? "text-primary" : "text-muted-foreground"}`}>
+        {clients === null ? "…" : active ? `${summary.activeClients}` : "idle"}
+      </span>
+    </span>
+  );
+}
+
 export function PassthroughIndicatorView({
   clients,
   onOpenFold,
@@ -151,8 +173,6 @@ export function PassthroughIndicatorView({
   clients: GatewayClientUsage[] | null;
   onOpenFold?: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const panelId = useId();
   const summary = useMemo(() => summariseGatewayClients(clients), [clients]);
   const active = summary.activeClients > 0;
   const summaryLabel =
@@ -165,16 +185,10 @@ export function PassthroughIndicatorView({
           : "Idle";
 
   return (
-    <section className="border-t border-border" aria-label="Background service usage">
-      <button
-        type="button"
-        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onClick={() => setExpanded((current) => !current)}
-      >
+    <section aria-label="Background service usage">
+      <div className="flex items-center gap-2.5 border-b border-border px-3 py-2.5">
         <span
-          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-neutral-900 transition-shadow ${
+          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-neutral-900 ${
             active ? "motion-safe:animate-pulse ring-2 ring-primary/40" : ""
           }`}
         >
@@ -191,18 +205,8 @@ export function PassthroughIndicatorView({
         >
           {summaryLabel}
         </span>
-        <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${
-            expanded ? "rotate-180" : ""
-          }`}
-          aria-hidden
-        />
-      </button>
-      {expanded ? (
-        <div id={panelId} className="border-t border-border/70 bg-muted/10">
-          <GatewayClientsPanel clients={clients} onOpenFold={onOpenFold} />
-        </div>
-      ) : null}
+      </div>
+      <GatewayClientsPanel clients={clients} onOpenFold={onOpenFold} />
     </section>
   );
 }

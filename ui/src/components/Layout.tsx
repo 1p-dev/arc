@@ -42,7 +42,11 @@ import { searchAdminPages } from "@/lib/admin-search";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { ADMIN_SIDEBAR_RAIL_WIDTH, useAdminSidebar } from "@/contexts/AdminSidebarContext";
 import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
-import { PassthroughIndicator } from "./PassthroughIndicator";
+import {
+  PassthroughIndicatorView,
+  PassthroughTabLabel,
+  useGatewayClients,
+} from "./PassthroughIndicator";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
@@ -705,6 +709,10 @@ export type HeaderStatusTab = {
   chip: HeaderChip;
 };
 
+/** The background-services tab. Not a provider, so it is not built from a chip
+ *  and carries no mute control: there is nothing about it to alert on. */
+export const BACKGROUND_STATUS_TAB_VALUE = "background";
+
 const STATUS_TAB_WIDTH_PX = 72;
 const STATUS_TAB_GAP_PX = 6;
 const STATUS_PANEL_MIN_WIDTH_PX = 320;
@@ -1173,6 +1181,9 @@ function HeaderStatusIndicator() {
     ],
   );
   const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
+  // Polled here rather than inside the panel: the tab strip shows the live
+  // count, so the figure has to exist whether or not that tab is the open one.
+  const backgroundClients = useGatewayClients();
   const healthIssues = useMemo(
     () =>
       Object.fromEntries(
@@ -1465,6 +1476,33 @@ function HeaderStatusIndicator() {
                       </div>
                     );
                   })}
+                  <div
+                    role="presentation"
+                    className="flex shrink-0 flex-col items-center gap-0.5"
+                  >
+                    {/* No mute control, so an empty row keeps this tab's glyph
+                        on the same line as the providers' rather than riding
+                        up where their mute buttons sit. */}
+                    <div className="h-7" aria-hidden />
+                    <TabsTrigger
+                      value={BACKGROUND_STATUS_TAB_VALUE}
+                      data-status-tab-value={BACKGROUND_STATUS_TAB_VALUE}
+                      aria-label="Background services"
+                      title="Background services"
+                      className={providerStatusTabClassName(false)}
+                    >
+                      <PassthroughTabLabel clients={backgroundClients} />
+                    </TabsTrigger>
+                    <div className="flex h-3.5 items-center justify-center" aria-hidden>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-opacity ${
+                          activeTab === BACKGROUND_STATUS_TAB_VALUE
+                            ? "text-primary opacity-100"
+                            : "opacity-0"
+                        }`}
+                      />
+                    </div>
+                  </div>
                 </TabsList>
                 {(tabScroll.canScrollLeft || tabScroll.canScrollRight) && (
                   <button
@@ -1548,12 +1586,15 @@ function HeaderStatusIndicator() {
                   />
                 </TabsContent>
               ))}
-              <PassthroughIndicator
-                onOpenFold={() => {
-                  setOpen(false);
-                  navigate("/admin/fold");
-                }}
-              />
+              <TabsContent value={BACKGROUND_STATUS_TAB_VALUE} className="mt-0">
+                <PassthroughIndicatorView
+                  clients={backgroundClients}
+                  onOpenFold={() => {
+                    setOpen(false);
+                    navigate("/admin/fold");
+                  }}
+                />
+              </TabsContent>
             </div>
             <div className="shrink-0 border-t border-border">
               <button

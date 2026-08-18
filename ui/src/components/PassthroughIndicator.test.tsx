@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import { PassthroughIndicatorView } from "./PassthroughIndicator";
@@ -60,7 +61,7 @@ describe("passthrough indicator", () => {
     ).toEqual({ activeClients: 1, callsPerMinute: 2, dayTokens: 2_000 });
   });
 
-  it("renders after a horizontal divider and expands the original usage detail", () => {
+  it("shows the usage detail directly, as a tab body rather than a collapsible row", () => {
     const onOpenFold = vi.fn();
     render(
       <PassthroughIndicatorView
@@ -76,19 +77,39 @@ describe("passthrough indicator", () => {
       />,
     );
 
-    const region = screen.getByRole("region", { name: "Background service usage" });
-    expect(region).toHaveClass("border-t");
-    const trigger = screen.getByRole("button", { name: /Background services/i });
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    // The panel is a tab body now, so the tab strip is its header: it no
+    // longer collapses behind a trigger of its own, and its detail is on
+    // screen as soon as the tab is.
+    screen.getByRole("region", { name: "Background service usage" });
+    expect(screen.queryByRole("button", { name: /^Background services$/i })).toBeNull();
     expect(screen.getByText("1 active · 2/min")).toBeInTheDocument();
 
-    fireEvent.click(trigger);
-
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Memory indexing")).toBeInTheDocument();
     expect(screen.getByText("Last hour")).toBeInTheDocument();
     expect(screen.getByText("Last 24 hours")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "View Fold" }));
     expect(onOpenFold).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * Background services used to sit below every provider panel, always on
+ * screen and collapsed. It is a tab beside the providers now, so the strip
+ * shows its live state and the panel opens only when chosen.
+ */
+describe("background services tab", () => {
+  const layout = readFileSync("src/components/Layout.tsx", "utf8");
+
+  it("is a tab in the provider strip, not a row under the panels", () => {
+    expect(layout).toContain("BACKGROUND_STATUS_TAB_VALUE");
+    expect(layout).toMatch(/<TabsTrigger\s+value=\{BACKGROUND_STATUS_TAB_VALUE\}/);
+    expect(layout).toMatch(/<TabsContent value=\{BACKGROUND_STATUS_TAB_VALUE\}/);
+  });
+
+  it("polls in the header, so the tab can show live state while closed", () => {
+    // Inside the panel it would only run once that tab was open, and the
+    // strip's own count would sit at "…" until then.
+    expect(layout).toContain("const backgroundClients = useGatewayClients();");
+    expect(layout).toContain("<PassthroughTabLabel clients={backgroundClients} />");
   });
 });
