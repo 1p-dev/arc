@@ -111,7 +111,12 @@ export const execSchema = Type.Object({
       "Shell command to execute. To use an approved secret, wrap the command with easy-vault and pass immutable placeholders such as vault:{item-id}; the gateway handles permission and replacement.",
   }),
   workdir: Type.Optional(Type.String({ description: "Working directory (defaults to cwd)" })),
-  env: Type.Optional(Type.Record(Type.String(), Type.String())),
+  env: Type.Optional(
+    Type.Record(Type.String(), Type.String(), {
+      description:
+        "Extra environment variables for the command. Values are passed through literally, so a Vault reference here is rejected rather than resolved; route secrets through the command with easy-vault instead.",
+    }),
+  ),
   vaultBinding: Type.Optional(
     Type.String({
       description:

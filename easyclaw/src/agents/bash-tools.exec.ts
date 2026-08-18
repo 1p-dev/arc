@@ -41,6 +41,7 @@ import {
 import { secureAgentRuntimePrincipalId } from "../runtime-principals/identity.js";
 import {
   findVaultCommandRefs,
+  findVaultReferenceOccurrences,
   prepareAgentExecVaultConnection,
   prepareAgentExecVaultImport,
   prepareAgentExecVaultReferenceUse,
@@ -285,6 +286,37 @@ async function validateScriptFileForShellBleed(params: {
   }
 }
 
+/**
+ * Refuse a Vault reference handed to a child through the `env` parameter (#422).
+ *
+ * References are resolved from a command's ARGV, by easy-vault, and only for the
+ * item ids the gateway authorised into `EASY_VAULT_REF_CAPABILITIES`. Nothing
+ * looks at `env`, so a placeholder put there reaches the child verbatim: the
+ * command then runs with a credential-shaped string that is not a credential,
+ * and fails somewhere far from the cause -- or worse, proceeds unauthenticated
+ * as though that were intended. There is no indirect route either, because
+ * easy-vault rejects any reference the gateway did not prepare a capability for.
+ *
+ * Fail at the boundary instead, naming the form that does work.
+ */
+function assertNoVaultReferencesInEnv(env: Record<string, string> | undefined): void {
+  if (!env) {
+    return;
+  }
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value !== "string") {
+      continue;
+    }
+    const [itemId] = findVaultReferenceOccurrences(value);
+    if (!itemId) {
+      continue;
+    }
+    throw new Error(
+      `exec denied: the env parameter does not resolve Vault references, so '${key}' would reach the command as literal text. Pass it through the command instead: easy-vault env ${key}=vault:{${itemId}} -- <command>.`,
+    );
+  }
+}
+
 export function createExecTool(
   defaults?: ExecToolDefaults,
   dependencies: ExecToolDependencies = {},
@@ -372,6 +404,7 @@ export function createExecTool(
       if (!params.command) {
         throw new Error("Provide a command to start.");
       }
+      assertNoVaultReferencesInEnv(params.env);
       const requestedHost = resolveRequestedExecOption({
         name: "host",
         value: params.host,

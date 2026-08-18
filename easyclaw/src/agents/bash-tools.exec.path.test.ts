@@ -196,6 +196,46 @@ describe("exec host env validation", () => {
     ).rejects.toThrow(/Security Violation: Environment variable 'LD_DEBUG' is forbidden/);
   });
 
+  // #422: nothing resolves a Vault reference in `env`, so before this guard the
+  // placeholder reached the command as literal text with no error and exit 0.
+  it("refuses a Vault reference passed through the env parameter", async () => {
+    const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
+
+    await expect(
+      tool.execute("call-env-vault-ref", {
+        command: "printf '%s' \"$SMOKE\"",
+        env: { SMOKE: "vault:{11111111-2222-3333-4444-555555555555}" },
+      }),
+    ).rejects.toThrow(
+      /exec denied: the env parameter does not resolve Vault references, so 'SMOKE'[\s\S]*easy-vault env SMOKE=vault:\{11111111-2222-3333-4444-555555555555\} -- <command>/,
+    );
+  });
+
+  it("refuses a bare Vault reference passed through the env parameter", async () => {
+    const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
+
+    await expect(
+      tool.execute("call-env-bare-vault-ref", {
+        command: "echo ok",
+        env: { TOKEN: "Bearer vault:11111111-2222-3333-4444-555555555555" },
+      }),
+    ).rejects.toThrow(/exec denied: the env parameter does not resolve Vault references/);
+  });
+
+  it("leaves an ordinary env value that merely mentions vault alone", async () => {
+    if (isWin) {
+      return;
+    }
+    const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
+
+    const result = await tool.execute("call-env-plain", {
+      command: "printf '%s' \"$VAULT_HINT\"",
+      env: { VAULT_HINT: "vault-native" },
+    });
+    const output = normalizeText(result.content.find((c) => c.type === "text")?.text);
+    expect(output).toContain("vault-native");
+  });
+
   it("strips dangerous inherited env vars from host execution", async () => {
     if (isWin) {
       return;
