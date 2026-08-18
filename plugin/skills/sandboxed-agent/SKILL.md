@@ -266,6 +266,21 @@ for the full content. Internal-audience systems are never exposed to a
 jail through the `*` fallback — grant the agent a named `r: true` entry
 when it should read one.
 
+**Project membership grants a jailed agent nothing.** Trusted agents inherit
+every Memory Space connected to their Project; the access resolver clamps
+sandboxed callers out of project and global scope entirely, leaving them their
+own primary, named grants and public-audience spaces. So a jail's reading list
+is only ever what you named explicitly — and after creation, confirm it with
+`context_connections({ action: "preview", project, agentId })`: anything
+internal in the `automatic` list is a platform regression to report, not a
+membership to unpick.
+
+**Seed the agent's own Memory at create time.** Its primary follows its
+canonical owner, so once the Space exists neither you (`write_access_denied`)
+nor the jailed agent (no workspace write tools on the floor) can put the first
+file in it. Pass `seed_files` to `memory_system_create` instead — create-time
+only, customer-safe content, into `memory/inbox/` for Engram to file.
+
 ## 5. Tools (credential boundary)
 
 Anything the agent needs to do beyond its jail floor is a **custom tool
@@ -376,7 +391,12 @@ in `create-agent` Step 5.7):
    verified. Catches the known provisioning failure modes (missing
    identity file, CLI recreate wiping metadata). The `sudo` is required:
    unprivileged, the check cannot read agent homes and reports a healthy
-   agent as "home dir missing".
+   agent as "home dir missing". **Judge it by `type`, not by `count`**: the
+   check is tenant-wide even with an agent id, so filter to `type: "agent"` +
+   your `resource`. A standing `gateway`/`global` finding (e.g. gateway home
+   mode 710) is the operator's host item, cleared by unscoped `sandbox-agent
+   repair` — it never blocks this agent's handover and never means a create or
+   deprovision failed.
 2. **Toolset** -- `agents_list({ agentId, tools: true })`: the resolved tools are
    exactly the jail floor + your `sandbox_` tools, nothing broader.
    `tool_reachable` per dynamic tool.
