@@ -25,6 +25,7 @@ import {
   updateTaskFields,
 } from "../../plugin/src/registry.js";
 import { findMissingDeclaredOutputs } from "../../plugin/src/tools/task-complete.js";
+import { TaskCompleteInput } from "../../plugin/src/tool-schemas.js";
 import type { Job, Task } from "../../plugin/src/types.js";
 
 const JOB = "job-atomic-test";
@@ -191,6 +192,80 @@ describe("task_complete output validation (flaw 2.3)", () => {
     // A trailing markdown ")" must be stripped from the captured path.
     const md = "ref [x](workspace://WS1/missing/file.md)";
     expect(await findMissingDeclaredOutputs(localJob(wsDir), md)).toEqual(["missing/file.md"]);
+  });
+
+  // Issue #431. A task that tidies after itself and then reports what it removed
+  // was refused: at the moment of the check a deliberately deleted file and a
+  // phantom-path write are both simply absent. The worker settles it by naming
+  // the paths it deleted, so "I removed X" is a different claim from "I produced
+  // X" -- and the phantom-path gate is untouched for everything it does not name.
+  it("accepts a declared output the task deliberately deleted, once the deletion is named", async () => {
+    const wsDir = nodePath.join(tmpDir, "ws");
+    nodeFs.mkdirSync(wsDir, { recursive: true });
+
+    const result = "Cleanup done. Removed workspace://WS1/jobs/2026/Jun/demo/scratch/probe.txt";
+
+    // Unnamed, the same result is still refused -- the gate is intact.
+    expect(await findMissingDeclaredOutputs(localJob(wsDir), result)).toEqual([
+      "jobs/2026/Jun/demo/scratch/probe.txt",
+    ]);
+
+    expect(
+      await findMissingDeclaredOutputs(localJob(wsDir), result, [
+        "jobs/2026/Jun/demo/scratch/probe.txt",
+      ]),
+    ).toEqual([]);
+  });
+
+  it("accepts a deletion named as a full workspace:// link, or with a leading slash or dot", async () => {
+    const wsDir = nodePath.join(tmpDir, "ws");
+    nodeFs.mkdirSync(wsDir, { recursive: true });
+
+    const result = "Removed workspace://WS1/jobs/2026/Jun/demo/scratch/probe.txt";
+    for (const claimed of [
+      "workspace://WS1/jobs/2026/Jun/demo/scratch/probe.txt",
+      "/jobs/2026/Jun/demo/scratch/probe.txt",
+      "./jobs/2026/Jun/demo/scratch/probe.txt",
+      "  jobs/2026/Jun/demo/scratch/probe.txt  ",
+    ]) {
+      expect(await findMissingDeclaredOutputs(localJob(wsDir), result, [claimed])).toEqual([]);
+    }
+  });
+
+  it("blocks the outputs the worker did not name, even when it named another", async () => {
+    const wsDir = nodePath.join(tmpDir, "ws");
+    nodeFs.mkdirSync(wsDir, { recursive: true });
+
+    const result = [
+      "Removed workspace://WS1/jobs/2026/Jun/demo/scratch/probe.txt",
+      "Findings at workspace://WS1/jobs/2026/Jun/demo/findings/01.md",
+    ].join("\n");
+
+    expect(
+      await findMissingDeclaredOutputs(localJob(wsDir), result, [
+        "jobs/2026/Jun/demo/scratch/probe.txt",
+      ]),
+    ).toEqual(["jobs/2026/Jun/demo/findings/01.md"]);
+  });
+
+  it("ignores a named deletion that is not a declared output at all", async () => {
+    const wsDir = nodePath.join(tmpDir, "ws");
+    nodeFs.mkdirSync(nodePath.join(wsDir, "jobs/2026/Jun/demo"), { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(wsDir, "jobs/2026/Jun/demo/plan.md"), "x");
+
+    const result = "Plan at workspace://WS1/jobs/2026/Jun/demo/plan.md";
+    expect(
+      await findMissingDeclaredOutputs(localJob(wsDir), result, ["something/else.md"]),
+    ).toEqual([]);
+  });
+
+  // The helper can honour a deletion claim only if a worker can actually make
+  // one. Drop `deletedOutputs` from the tool schema and every test above stays
+  // green while no worker can ever reach that path, and #431 is back.
+  it("exposes deletedOutputs on the task_complete schema so a worker can name one", () => {
+    const props = TaskCompleteInput.properties as Record<string, { type?: string; items?: { type?: string } }>;
+    expect(props.deletedOutputs?.type).toBe("array");
+    expect(props.deletedOutputs?.items?.type).toBe("string");
   });
 
   it("no-ops for a non-local or missing workspace", async () => {

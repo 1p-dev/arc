@@ -18,6 +18,23 @@ import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledge
 const log = getTaggedLogger("task-complete");
 
 /**
+ * A worker names a deleted output with whatever it has to hand: the bare
+ * workspace-relative path, the whole `workspace://` link it reported a moment
+ * earlier, or either carrying stray punctuation from the prose around it.
+ * Reduce all of those to the same shape the declared-output scan produces.
+ * Returns "" for a link into another workspace, which this gate never checks.
+ */
+function normaliseDeclaredPath(raw: string, workspaceId: string): string {
+  let rel = raw.trim();
+  const link = /^workspace:\/\/([^/\s]+)\/(.+)$/.exec(rel);
+  if (link) {
+    if (link[1] !== workspaceId) return "";
+    rel = link[2];
+  }
+  return rel.replace(/^\.\//, "").replace(/^\/+/, "").replace(/[.,;]+$/, "");
+}
+
+/**
  * Check that the `workspace://` links a worker declares in its result actually
  * resolve to real files. A worker that bypassed the workspace tools and raw-wrote
  * to a path built from the workspaceId lands in a phantom `workspaces/<uuid>/...`
@@ -26,12 +43,30 @@ const log = getTaggedLogger("task-complete");
  * 005b8509). We only validate links into THIS job's own workspace (the worker's
  * own claim of where it wrote), and only block on a genuine ENOENT, so a compliant
  * worker -- whose `workspace_write_file` returns a canonical link that always
- * resolves -- is never falsely rejected. Returns the list of declared-but-missing
- * workspace-relative paths.
+ * resolves -- is never falsely rejected.
+ *
+ * A worker that deliberately removed one of its own files before completing --
+ * a cleanup step, a scratch file that has done its job -- names those paths in
+ * `deletedOutputs` and they are dropped from the missing list. At the moment of
+ * the check a tidy-up and a phantom write look identical: both are simply
+ * absent (#431). Nothing on disk can tell them apart, so the worker's own claim
+ * settles it, and everything it does not name stays blocked.
+ *
+ * Returns the list of declared-but-missing workspace-relative paths.
  */
-export async function findMissingDeclaredOutputs(job: Job | null, result: string): Promise<string[]> {
+export async function findMissingDeclaredOutputs(
+  job: Job | null,
+  result: string,
+  deletedOutputs?: string[],
+): Promise<string[]> {
   const ws = job?.workspaces?.[0];
   if (!ws || ws.provider !== "local" || !ws.uri || !ws.workspaceId) return [];
+  const workspaceId = ws.workspaceId;
+  const acknowledged = new Set(
+    (deletedOutputs ?? [])
+      .map((raw) => normaliseDeclaredPath(raw, workspaceId))
+      .filter((rel) => rel.length > 0),
+  );
   const missing: string[] = [];
   const seen = new Set<string>();
   // Stop at prose and serialization delimiters. In particular, a
@@ -41,10 +76,11 @@ export async function findMissingDeclaredOutputs(job: Job | null, result: string
   let m: RegExpExecArray | null;
   while ((m = re.exec(result)) !== null) {
     const wsId = m[1];
-    if (wsId !== ws.workspaceId) continue; // only the job's own workspace
+    if (wsId !== workspaceId) continue; // only the job's own workspace
     const rel = m[2].replace(/[.,;]+$/, "");
     if (!rel || seen.has(rel)) continue;
     seen.add(rel);
+    if (acknowledged.has(rel)) continue; // deliberately deleted, not a phantom write
     try {
       await fs.stat(nodePath.join(ws.uri, rel));
     } catch (e) {
@@ -64,11 +100,16 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
       "Mark a claimed task as done. Returns the updated task and a list of tasks that are now unblocked.",
     parameters: TaskCompleteInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, jobId, result } = params as {
+      const { taskId, jobId, result, deletedOutputs } = params as {
         taskId: string;
         jobId: string;
         result: string;
+        deletedOutputs?: unknown;
       };
+      // A model can send this as anything; only strings are a usable claim.
+      const acknowledgedDeletions = Array.isArray(deletedOutputs)
+        ? deletedOutputs.filter((path): path is string => typeof path === "string")
+        : [];
 
       const tasks = await listTasks(jobId);
       const task = tasks.find((t) => t.id === taskId);
@@ -106,14 +147,15 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
       }
 
       // Output validation (job 005b8509). If the result claims workspace files
-      // that do not actually resolve, the worker most likely wrote them with a
-      // raw tool to a phantom path instead of via workspace_write_file. Reject
-      // the completion so the worker re-writes them properly -- turning a silent
-      // data-loss into a loud, recoverable failure -- rather than marking the
-      // task done with no real deliverable.
+      // that do not actually resolve, they were either written with a raw tool
+      // to a phantom path instead of via workspace_write_file, or deleted on
+      // purpose and named in deletedOutputs (#431). Anything left unaccounted
+      // for blocks the completion, so the worker re-writes it properly --
+      // turning a silent data-loss into a loud, recoverable failure -- rather
+      // than marking the task done with no real deliverable.
       {
         const job = await getJob(jobId);
-        const missing = await findMissingDeclaredOutputs(job, result);
+        const missing = await findMissingDeclaredOutputs(job, result, acknowledgedDeletions);
         if (missing.length > 0) {
           log.warn(
             { evt: "task-complete-output-missing", job: jobId, task: taskId, session: ctxSessionKey, missing: missing.join(",") },
@@ -126,8 +168,9 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
                 error: "output_not_found",
                 message:
                   `Cannot complete: your result references ${missing.length} workspace file(s) that do not exist at the resolved workspace path: ${missing.join(", ")}. ` +
-                  `This usually means a file was written with a raw read/write/exec tool to a path built from the workspaceId (a phantom "workspaces/<uuid>/..." directory) instead of via the workspace tools. ` +
-                  `Re-write each file with workspace_write_file({ workspaceId, basePath, path }) using the workspaceId + basePath from your spawn brief's WORKSPACE CONTRACT, then call task_complete again.`,
+                  `Either the file never reached the workspace -- most often a raw read/write/exec tool writing to a path built from the workspaceId, a phantom "workspaces/<uuid>/..." directory, instead of the workspace tools -- or you deleted it yourself before completing. ` +
+                  `If it should be there, re-write each file with workspace_write_file({ workspaceId, basePath, path }) using the workspaceId + basePath from your spawn brief's WORKSPACE CONTRACT, then call task_complete again. ` +
+                  `If you removed it on purpose, leave your result as it is and call task_complete again with deletedOutputs: [${missing.map((p) => JSON.stringify(p)).join(", ")}].`,
                 missing,
               }),
             }],
@@ -148,7 +191,14 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
       // Worker is done -- stop suppressing its coordinator's run-end announce.
       clearWorkerInFlight(ctxSessionKey);
       log.info(
-        { evt: "task-completed", job: jobId, task: taskId, session: ctxSessionKey, agent: task.assignedTo ?? "unknown" },
+        {
+          evt: "task-completed",
+          job: jobId,
+          task: taskId,
+          session: ctxSessionKey,
+          agent: task.assignedTo ?? "unknown",
+          ...(acknowledgedDeletions.length > 0 ? { deletedOutputs: acknowledgedDeletions.join(",") } : {}),
+        },
         task.title,
       );
 
