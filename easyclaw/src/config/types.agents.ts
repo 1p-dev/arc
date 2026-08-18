@@ -40,6 +40,12 @@ export type AgentRouteBinding = {
   type?: "route";
   agentId: string;
   comment?: string;
+  /**
+   * Project that sessions created by this route are filed under. Optional so
+   * bindings written before the field existed stay valid; absent behaves as the
+   * default Project, which is where an unstamped session already resolved to.
+   */
+  projectId?: string;
   match: AgentBindingMatch;
 };
 

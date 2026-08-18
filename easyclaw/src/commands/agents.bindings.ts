@@ -4,6 +4,7 @@ import type { ChannelId } from "../channels/plugins/types.js";
 import { isRouteBinding, listRouteBindings } from "../config/bindings.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { AgentRouteBinding } from "../config/types.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAgentId } from "../routing/session-key.js";
 import type { ChannelChoice } from "./onboard-types.js";
 
@@ -266,6 +267,13 @@ export function buildChannelBindings(params: {
   selection: ChannelChoice[];
   config: OpenClawConfig;
   accountIds?: Partial<Record<ChannelChoice, string>>;
+  /**
+   * Project that conversations arriving on these routes are filed under.
+   * Written explicitly (defaulting to the default Project) rather than left
+   * absent, so the field is visible in the config an operator reads back and
+   * can be changed without first knowing it exists.
+   */
+  projectId?: string;
 }): AgentRouteBinding[] {
   const bindings: AgentRouteBinding[] = [];
   const agentId = normalizeAgentId(params.agentId);
@@ -280,7 +288,12 @@ export function buildChannelBindings(params: {
     if (accountId) {
       match.accountId = accountId;
     }
-    bindings.push({ type: "route", agentId, match });
+    bindings.push({
+      type: "route",
+      agentId,
+      projectId: (params.projectId ?? "").trim() || DEFAULT_PROJECT_ID,
+      match,
+    });
   }
   return bindings;
 }
@@ -289,6 +302,8 @@ export function parseBindingSpecs(params: {
   agentId: string;
   specs?: string[];
   config: OpenClawConfig;
+  /** See buildChannelBindings. Defaults to the default Project. */
+  projectId?: string;
 }): { bindings: AgentRouteBinding[]; errors: string[] } {
   const bindings: AgentRouteBinding[] = [];
   const errors: string[] = [];
@@ -320,7 +335,12 @@ export function parseBindingSpecs(params: {
     if (accountId) {
       match.accountId = accountId;
     }
-    bindings.push({ type: "route", agentId, match });
+    bindings.push({
+      type: "route",
+      agentId,
+      projectId: (params.projectId ?? "").trim() || DEFAULT_PROJECT_ID,
+      match,
+    });
   }
   return { bindings, errors };
 }
