@@ -115,6 +115,7 @@ const App = () => (
     <TooltipProvider>
       <GatewayProvider>
         <SiteSettingsProvider>
+        <BrowserRouter future={{ v7_relativeSplatPath: true }}>
         <ProjectProvider>
         <PageSubtitleProvider>
         <SiteAssistProvider>
@@ -132,10 +133,8 @@ const App = () => (
               {/* Keep route updates urgent: v7_startTransition retains the old
                   page while a lazy route loads, making menu clicks feel stuck. */}
               <TrashActionProvider>
-              <BrowserRouter future={{ v7_relativeSplatPath: true }}>
-                {/* SiteAssistProvider is mounted above the router (several of
-                    the wrappers between them consume assist context), so this
-                    reports the route down to it. */}
+                {/* Report route changes into the assist registry that lives
+                    outside the route tree. */}
                 <SiteAssistRouteSync />
                 {/* Pages, tabs, modals, and setup gates can register assist
                     definitions while mounted; the button + panel render as
@@ -286,7 +285,6 @@ const App = () => (
                 <DeferredSiteAssistPanel />
                 <ChatDebugPanel />
                 <StickyLayer />
-              </BrowserRouter>
               </TrashActionProvider>
               </UpdateGate>
               </BootstrapGate>
@@ -300,6 +298,7 @@ const App = () => (
         </SiteAssistProvider>
         </PageSubtitleProvider>
         </ProjectProvider>
+        </BrowserRouter>
         </SiteSettingsProvider>
       </GatewayProvider>
     </TooltipProvider>

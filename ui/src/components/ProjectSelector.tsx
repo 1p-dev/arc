@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
+  Globe2,
   Pencil,
   Pin,
   Plus,
@@ -30,6 +31,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
 import { orderProjectsByPinned } from "@/lib/project-ordering";
+import { ALL_PROJECTS_SCOPE_SENTINEL } from "@/lib/project-scope";
 import {
   PROJECT_DASHBOARD_ROUTE,
   PROJECT_ROUTE,
@@ -53,12 +55,15 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
     enabled,
     projects,
     loading,
+    ready,
+    allProjects,
+    lastProjectId,
     selectedProject,
-    selectedProjectId,
     pinnedProjectIds,
     canPinProjects,
     setProjectPinned,
     setSelectedProjectId,
+    setAllProjects,
   } = useProject();
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -81,7 +86,7 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
       pinnedProjectIds,
       recentProjectUsage,
     )) {
-      if (project.id === selectedProjectId) continue;
+      if (!allProjects && project.id === lastProjectId) continue;
       const matchesQuery =
         !needle ||
         project.name.toLocaleLowerCase().includes(needle) ||
@@ -94,7 +99,8 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
     projects,
     query,
     recentProjectUsage,
-    selectedProjectId,
+    allProjects,
+    lastProjectId,
   ]);
   const visibleProjects = filteredProjects.slice(0, visibleCount);
   const canLoadMore = visibleCount < filteredProjects.length;
@@ -111,12 +117,20 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
     open && contentReady && canLoadMore,
   );
 
-  if (!enabled || loading || !selectedProject) return null;
+  if (
+    !enabled ||
+    loading ||
+    !ready ||
+    (!allProjects && !selectedProject)
+  ) {
+    return null;
+  }
 
-  const triggerProject = selectedProject;
+  const triggerName = allProjects ? "All projects" : selectedProject!.name;
   const headerAvatarUsesIconBox =
-    triggerProject.avatar?.kind !== "image" &&
-    triggerProject.avatar?.kind !== "initials";
+    allProjects ||
+    (selectedProject!.avatar?.kind !== "image" &&
+      selectedProject!.avatar?.kind !== "initials");
 
   const close = () => {
     setOpen(false);
@@ -213,6 +227,21 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
             }}
           >
             <CommandEmpty>No projects found.</CommandEmpty>
+            <CommandItem
+              value={ALL_PROJECTS_SCOPE_SENTINEL}
+              onPointerLeave={() => setHighlightedProjectId("")}
+              onSelect={() => {
+                setAllProjects(true);
+                close();
+              }}
+              className="min-h-11 min-w-0 w-full cursor-pointer gap-2 rounded-none border-b border-dashed border-border/40 px-3 py-0"
+            >
+              <Globe2
+                className="h-4 w-4 shrink-0 text-brand-icon"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 flex-1 truncate">All projects</span>
+            </CommandItem>
             {visibleProjects.map((project, index) => {
               const pinned = pinnedProjectIds.has(project.id);
               const previousPinned =
@@ -372,13 +401,29 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
             headerAvatarUsesIconBox && PROJECT_HEADER_DARK_CLASS,
           )}
           title="Dashboard"
-          aria-label={`Open ${triggerProject.name} dashboard`}
+          aria-label={`Open ${triggerName} dashboard`}
           onClick={() => {
             close();
             navigate(PROJECT_DASHBOARD_ROUTE);
           }}
         >
-          <ProjectAvatar project={triggerProject} size="header" tone="inherit" />
+          {allProjects ? (
+            <span
+              aria-hidden="true"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+            >
+              <Globe2
+                className="h-[18px] w-[18px] shrink-0"
+                aria-hidden="true"
+              />
+            </span>
+          ) : (
+            <ProjectAvatar
+              project={selectedProject!}
+              size="header"
+              tone="inherit"
+            />
+          )}
         </button>
       ) : null}
       <PopoverAnchor asChild>
@@ -395,12 +440,16 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
                 showDashboardButton ? "h-10" : "h-11",
                 PROJECT_HEADER_DARK_CLASS,
               )}
-              title={triggerProject.name.length > 40 ? triggerProject.name : undefined}
-              aria-label={`Choose project. Current project: ${triggerProject.name}`}
+              title={triggerName.length > 40 ? triggerName : undefined}
+              aria-label={
+                allProjects
+                  ? "Choose project. Current scope: All projects"
+                  : `Choose project. Current project: ${triggerName}`
+              }
               aria-expanded={open}
             >
               <span className="min-w-0 truncate text-left text-sm font-medium">
-                {triggerProject.name}
+                {triggerName}
               </span>
               <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
             </button>

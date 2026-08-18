@@ -8,9 +8,13 @@ const state = vi.hoisted(() => ({
   value: {
     enabled: true,
     projects: [],
+    ready: false,
+    allProjects: false,
+    lastProjectId: "project-1",
     selectedProject: null,
     selectedProjectId: "project-1",
     setSelectedProjectId: vi.fn(),
+    setAllProjects: vi.fn(),
     pinnedProjectIds: new Set<string>(),
     canPinProjects: true,
     setProjectPinned: vi.fn(),
@@ -82,9 +86,13 @@ beforeEach(() => {
   state.value = {
     enabled: true,
     projects: [project],
+    ready: true,
+    allProjects: false,
+    lastProjectId: project.id,
     selectedProject: project,
     selectedProjectId: project.id,
     setSelectedProjectId: vi.fn(),
+    setAllProjects: vi.fn(),
     pinnedProjectIds: new Set<string>(),
     canPinProjects: true,
     setProjectPinned: vi.fn(async (projectId: string, pinned: boolean) => {
@@ -123,6 +131,12 @@ function getPickerTrigger(projectName: string) {
   });
 }
 
+function getAllProjectsTrigger() {
+  return screen.getByRole("button", {
+    name: "Choose project. Current scope: All projects",
+  });
+}
+
 function getDashboardButton(projectName: string) {
   return screen.getByRole("button", {
     name: `Open ${projectName} dashboard`,
@@ -147,6 +161,66 @@ describe("ProjectSelector", () => {
     renderSelector();
 
     expect(screen.queryByTestId("project-selector-shell")).not.toBeInTheDocument();
+  });
+
+  it("offers All projects as a named option without changing the current route", async () => {
+    renderSelector(true, "/chat/agent/main/session-1");
+
+    fireEvent.click(getPickerTrigger("Client Launch"));
+    const allProjectsOption = await screen.findByRole("option", {
+      name: "All projects",
+    });
+    expect(allProjectsOption.querySelector("svg")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    fireEvent.click(allProjectsOption);
+
+    expect(state.value.setAllProjects).toHaveBeenCalledWith(true);
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/chat/agent/main/session-1",
+    );
+  });
+
+  it("selects All projects from the keyboard", async () => {
+    renderSelector();
+
+    fireEvent.click(getPickerTrigger("Client Launch"));
+    const allProjectsOption = await screen.findByRole("option", {
+      name: "All projects",
+    });
+    const command = allProjectsOption.closest("[cmdk-root]");
+    expect(command).not.toBeNull();
+
+    fireEvent.keyDown(command!, { key: "ArrowDown" });
+    expect(allProjectsOption).toHaveAttribute("data-selected", "true");
+    fireEvent.keyDown(command!, { key: "Enter" });
+
+    expect(state.value.setAllProjects).toHaveBeenCalledWith(true);
+  });
+
+  it("keeps the selector visible in all-projects mode and restores a concrete project", async () => {
+    state.value = {
+      ...state.value,
+      ready: true,
+      allProjects: true,
+      selectedProject: null,
+      lastProjectId: project.id,
+    };
+    renderSelector();
+
+    const trigger = getAllProjectsTrigger();
+    expect(trigger).toHaveTextContent("All projects");
+    expect(getDashboardButton("All projects").querySelector("svg"))
+      .toHaveAttribute("aria-hidden", "true");
+
+    fireEvent.click(trigger);
+    expect(
+      await screen.findByRole("option", { name: "All projects" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "Client Launch" }));
+
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(project.id);
   });
 
   it("dims only below the header and dismisses the picker as an outside press", async () => {
@@ -601,8 +675,11 @@ describe("ProjectSelector", () => {
     expect(
       screen.queryByRole("option", { name: "Client Launch" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "All projects" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("listbox")).toHaveClass("w-full");
-    expect(screen.getByText("No projects found.")).toBeInTheDocument();
+    expect(screen.queryByText("No projects found.")).not.toBeInTheDocument();
     fireEvent.mouseEnter(createButton.parentElement!);
     expect(
       screen.queryByPlaceholderText("Search projects..."),
@@ -624,13 +701,13 @@ describe("ProjectSelector", () => {
     const firstRender = renderSelector();
 
     fireEvent.click(getPickerTrigger("Project 01"));
-    expect((await screen.findAllByRole("option"))[0]).toHaveTextContent(
+    expect((await screen.findAllByRole("option"))[1]).toHaveTextContent(
       "Project 02",
     );
     fireEvent.click(screen.getByRole("button", { name: "Pin Project 20" }));
 
     await waitFor(() =>
-      expect(screen.getAllByRole("option")[0]).toHaveTextContent("Project 20"),
+      expect(screen.getAllByRole("option")[1]).toHaveTextContent("Project 20"),
     );
     const unpinButton = screen.getByRole("button", {
       name: "Unpin Project 20",
@@ -652,7 +729,7 @@ describe("ProjectSelector", () => {
     firstRender.unmount();
     renderSelector();
     fireEvent.click(getPickerTrigger("Project 01"));
-    expect((await screen.findAllByRole("option"))[0]).toHaveTextContent(
+    expect((await screen.findAllByRole("option"))[1]).toHaveTextContent(
       "Project 20",
     );
   });
@@ -678,6 +755,7 @@ describe("ProjectSelector", () => {
       projects,
       selectedProject: projects[2],
       selectedProjectId: projects[2].id,
+      lastProjectId: projects[2].id,
       pinnedProjectIds: new Set(["project-beta"]),
     };
     renderSelector();
@@ -685,7 +763,7 @@ describe("ProjectSelector", () => {
     fireEvent.click(getPickerTrigger("Gamma"));
     expect(
       (await screen.findAllByRole("option")).map((option) => option.textContent),
-    ).toEqual(["Beta", "Alpha", "Unused"]);
+    ).toEqual(["All projects", "Beta", "Alpha", "Unused"]);
     expect(localStorage.getItem("aa:pinnedProjectIds")).toBe('["project-alpha"]');
   });
 

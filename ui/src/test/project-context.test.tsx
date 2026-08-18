@@ -1,24 +1,40 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  gateway: { status: "connected", request: vi.fn() },
-  features: { methods: ["project.list", "project.pin.set"], events: [] } as { methods: string[]; events: string[] } | null,
-  snapshot: { data: null, loading: false, error: null } as {
-    data: {
-      projects: Array<{ id: string; name: string; description: null; createdAt: string; updatedAt: string; counts: { agent: number; workspace: number; memory: number; job: number; flow: number; scheduled_task: number; contact_list: number } }>;
-      pinnedProjectIds: string[];
-    } | null;
-    loading: boolean;
-    error: string | null;
-  },
-  start: vi.fn(),
-  stop: vi.fn(),
-  setPinnedProject: vi.fn(),
-}));
+const state = vi.hoisted(() => {
+  const statusHandlers = new Set<(status: string) => void>();
+  const projectChangeHandlers = new Set<() => void>();
+  return {
+    gateway: {
+      status: "connected",
+      request: vi.fn(),
+      onStatus: vi.fn((handler: (status: string) => void) => {
+        statusHandlers.add(handler);
+        return () => statusHandlers.delete(handler);
+      }),
+    },
+    statusHandlers,
+    projectChangeHandlers,
+    autoPublishOnStart: true,
+    features: { methods: ["project.list", "project.pin.set"], events: [] } as { methods: string[]; events: string[] } | null,
+    snapshot: { data: null, loading: false, error: null } as {
+      data: {
+        projects: Array<{ id: string; name: string; description: null; createdAt: string; updatedAt: string; counts: { agent: number; workspace: number; memory: number; job: number; flow: number; scheduled_task: number; contact_list: number } }>;
+        pinnedProjectIds: string[];
+      } | null;
+      loading: boolean;
+      error: string | null;
+    },
+    start: vi.fn(),
+    stop: vi.fn(),
+    setPinnedProject: vi.fn(),
+  };
+});
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => state.gateway,
@@ -30,11 +46,20 @@ vi.mock("@/monitors/instances", () => ({
   projectsMonitor: {
     start: state.start,
     stop: state.stop,
+    on: (_event: string, handler: () => void) => {
+      state.projectChangeHandlers.add(handler);
+      return () => state.projectChangeHandlers.delete(handler);
+    },
     setPinnedProject: state.setPinnedProject,
   },
 }));
 
 import { ProjectProvider, useProject } from "@/contexts/ProjectContext";
+import {
+  ALL_PROJECTS_SCOPE_SENTINEL,
+  PROJECT_SCOPE_STORAGE_KEY,
+  SELECTED_PROJECT_STORAGE_KEY,
+} from "@/lib/project-scope";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "@/monitors/projects";
 
 const SECOND_ID = "11111111-1111-1111-1111-111111111111";
@@ -57,20 +82,35 @@ const PROJECTS = [
   },
 ];
 
+let initialEntry = "/";
+
 function wrapper({ children }: { children: ReactNode }) {
-  return <ProjectProvider>{children}</ProjectProvider>;
+  return (
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <ProjectProvider>{children}</ProjectProvider>
+    </MemoryRouter>
+  );
 }
 
 beforeEach(() => {
   localStorage.clear();
+  initialEntry = "/";
   state.features = { methods: ["project.list", "project.pin.set"], events: [] };
+  state.gateway.status = "connected";
+  state.statusHandlers.clear();
+  state.projectChangeHandlers.clear();
+  state.autoPublishOnStart = true;
   state.snapshot = {
     data: { projects: PROJECTS, pinnedProjectIds: [SECOND_ID] },
     loading: false,
     error: null,
   };
-  state.start.mockClear();
-  state.stop.mockClear();
+  state.start.mockReset();
+  state.start.mockImplementation(() => {
+    if (!state.autoPublishOnStart || state.snapshot.data === null) return;
+    for (const handler of state.projectChangeHandlers) handler();
+  });
+  state.stop.mockReset();
   state.setPinnedProject.mockClear();
   state.gateway.request.mockReset();
   state.gateway.request.mockResolvedValue({ ok: true, payload: { ok: true } });
@@ -83,6 +123,9 @@ describe("ProjectProvider", () => {
     state.features = { methods: ["health"], events: [] };
     const { result, unmount } = renderHook(() => useProject(), { wrapper });
     expect(result.current.enabled).toBe(false);
+    expect(result.current.ready).toBe(true);
+    expect(result.current.scopeProjectId).toBeUndefined();
+    expect(result.current.requireProjectId()).toBeNull();
     expect(result.current.projects).toEqual([]);
     expect(result.current.selectedProjectId).toBe(DEFAULT_PROJECT_ID);
     expect(state.start).not.toHaveBeenCalled();
@@ -93,6 +136,14 @@ describe("ProjectProvider", () => {
   it("starts and stops the monitor when project.list is advertised", () => {
     const { result, unmount } = renderHook(() => useProject(), { wrapper });
     expect(result.current.enabled).toBe(true);
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: DEFAULT_PROJECT_ID,
+    });
+    expect(result.current.ready).toBe(true);
+    expect(result.current.allProjects).toBe(false);
+    expect(result.current.scopeProjectId).toBe(DEFAULT_PROJECT_ID);
+    expect(result.current.requireProjectId()).toBe(DEFAULT_PROJECT_ID);
     expect(result.current.projects).toEqual(PROJECTS);
     expect(result.current.selectedProject?.name).toBe(DEFAULT_PROJECT_NAME);
     expect(result.current.pinnedProjectIds).toEqual(new Set([SECOND_ID]));
@@ -103,31 +154,303 @@ describe("ProjectProvider", () => {
   });
 
   it("restores a valid stored project and persists user selection", () => {
-    localStorage.setItem("aa:selectedProjectId", SECOND_ID);
+    localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     const { result } = renderHook(() => useProject(), { wrapper });
     expect(result.current.selectedProject?.name).toBe("Second");
 
     act(() => result.current.setSelectedProjectId(DEFAULT_PROJECT_ID));
     expect(result.current.selectedProjectId).toBe(DEFAULT_PROJECT_ID);
-    expect(localStorage.getItem("aa:selectedProjectId")).toBe(DEFAULT_PROJECT_ID);
+    expect(localStorage.getItem(SELECTED_PROJECT_STORAGE_KEY)).toBe(
+      DEFAULT_PROJECT_ID,
+    );
+    expect(localStorage.getItem(PROJECT_SCOPE_STORAGE_KEY)).toBe(
+      DEFAULT_PROJECT_ID,
+    );
     expect(
       JSON.parse(localStorage.getItem("aa:recentProjectUsage") ?? "{}"),
     ).toMatchObject({ [DEFAULT_PROJECT_ID]: expect.any(Number) });
   });
 
   it("resets a stale stored selection after projects load", async () => {
-    localStorage.setItem("aa:selectedProjectId", "deleted-project");
+    localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, "deleted-project");
+    localStorage.setItem(PROJECT_SCOPE_STORAGE_KEY, "deleted-project");
     const { result } = renderHook(() => useProject(), { wrapper });
     await waitFor(() => expect(result.current.selectedProjectId).toBe(DEFAULT_PROJECT_ID));
-    expect(localStorage.getItem("aa:selectedProjectId")).toBe(DEFAULT_PROJECT_ID);
+    expect(localStorage.getItem(SELECTED_PROJECT_STORAGE_KEY)).toBe(
+      DEFAULT_PROJECT_ID,
+    );
+    expect(localStorage.getItem(PROJECT_SCOPE_STORAGE_KEY)).toBe(
+      DEFAULT_PROJECT_ID,
+    );
   });
 
-  it("waits for the first loaded snapshot before validating stored selection", () => {
-    localStorage.setItem("aa:selectedProjectId", SECOND_ID);
+  it("keeps scope unresolved and consumers unfetchable until features and projects resolve", () => {
+    localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     state.snapshot = { data: null, loading: true, error: null };
-    const { result } = renderHook(() => useProject(), { wrapper });
+    const fetchForScope = vi.fn();
+    const { result } = renderHook(() => {
+      const project = useProject();
+      if (project.ready) fetchForScope(project.scopeProjectId);
+      return project;
+    }, { wrapper });
+    expect(result.current.scope).toEqual({ kind: "unresolved" });
+    expect(result.current.ready).toBe(false);
+    expect(result.current.allProjects).toBe(false);
+    expect(result.current.scopeProjectId).toBeUndefined();
+    expect(result.current.requireProjectId()).toBeNull();
     expect(result.current.selectedProjectId).toBe(SECOND_ID);
     expect(result.current.loading).toBe(true);
+    expect(fetchForScope).not.toHaveBeenCalled();
+  });
+
+  it("keeps scope unresolved until gateway capabilities resolve", () => {
+    state.features = null;
+    const { result } = renderHook(() => useProject(), { wrapper });
+    expect(result.current.scope).toEqual({ kind: "unresolved" });
+    expect(result.current.ready).toBe(false);
+    expect(result.current.loading).toBe(true);
+  });
+
+  it("hides stale project data until project.list completes for the reconnected gateway", () => {
+    const consumeScope = vi.fn();
+    const { result, rerender } = renderHook(() => {
+      const project = useProject();
+      if (project.ready) {
+        consumeScope(project.scopeProjectId, project.projects);
+      }
+      return project;
+    }, { wrapper });
+    expect(result.current.ready).toBe(true);
+    consumeScope.mockClear();
+
+    act(() => {
+      state.gateway.status = "disconnected";
+      state.features = null;
+      for (const handler of state.statusHandlers) handler("disconnected");
+    });
+    rerender();
+    expect(result.current.scope).toEqual({ kind: "unresolved" });
+    expect(result.current.projects).toEqual([]);
+    expect(consumeScope).not.toHaveBeenCalled();
+
+    state.autoPublishOnStart = false;
+    act(() => {
+      state.gateway.status = "connected";
+      state.features = {
+        methods: ["project.list", "project.pin.set"],
+        events: [],
+      };
+      for (const handler of state.statusHandlers) handler("connected");
+    });
+    rerender();
+    expect(result.current.scope).toEqual({ kind: "unresolved" });
+    expect(result.current.ready).toBe(false);
+    expect(result.current.projects).toEqual([]);
+    expect(result.current.pinnedProjectIds).toEqual(new Set());
+    expect(consumeScope).not.toHaveBeenCalled();
+
+    act(() => {
+      state.snapshot = {
+        data: { projects: [...PROJECTS], pinnedProjectIds: [SECOND_ID] },
+        loading: false,
+        error: null,
+      };
+      for (const handler of state.projectChangeHandlers) handler();
+    });
+    expect(result.current.ready).toBe(true);
+    expect(result.current.projects).toEqual(PROJECTS);
+    expect(consumeScope).toHaveBeenCalledWith(
+      DEFAULT_PROJECT_ID,
+      PROJECTS,
+    );
+  });
+
+  it("restores the explicit all-projects sentinel on reload", () => {
+    localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
+    localStorage.setItem(
+      PROJECT_SCOPE_STORAGE_KEY,
+      ALL_PROJECTS_SCOPE_SENTINEL,
+    );
+
+    const { result } = renderHook(() => useProject(), { wrapper });
+
+    expect(result.current.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.ready).toBe(true);
+    expect(result.current.allProjects).toBe(true);
+    expect(result.current.scopeProjectId).toBeUndefined();
+    expect(result.current.requireProjectId()).toBeNull();
+    expect(result.current.lastProjectId).toBe(SECOND_ID);
+    expect(result.current.selectedProject).toBeNull();
+  });
+
+  it("repairs a stale restore target without evicting all-projects mode", async () => {
+    localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, "deleted-project");
+    localStorage.setItem(
+      PROJECT_SCOPE_STORAGE_KEY,
+      ALL_PROJECTS_SCOPE_SENTINEL,
+    );
+
+    const { result } = renderHook(() => useProject(), { wrapper });
+
+    expect(result.current.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.lastProjectId).toBe(DEFAULT_PROJECT_ID);
+    await waitFor(() =>
+      expect(localStorage.getItem(SELECTED_PROJECT_STORAGE_KEY)).toBe(
+        DEFAULT_PROJECT_ID,
+      ),
+    );
+    expect(localStorage.getItem(PROJECT_SCOPE_STORAGE_KEY)).toBe(
+      ALL_PROJECTS_SCOPE_SENTINEL,
+    );
+  });
+
+  it("seeds legacy scope=all on a hard load, except for Search's type scope", () => {
+    initialEntry = "/jobs/view/active?scope=all";
+    const allResult = renderHook(() => useProject(), { wrapper });
+    expect(allResult.result.current.scope).toEqual({ kind: "allProjects" });
+    allResult.unmount();
+
+    localStorage.clear();
+    initialEntry = "/search?scope=all&q=refund";
+    const searchResult = renderHook(() => useProject(), { wrapper });
+    expect(searchResult.result.current.scope).toEqual({
+      kind: "project",
+      projectId: DEFAULT_PROJECT_ID,
+    });
+  });
+
+  it("seeds Search from projects=all", () => {
+    initialEntry = "/search?scope=sessions&projects=all";
+    const { result } = renderHook(() => useProject(), { wrapper });
+    expect(result.current.scope).toEqual({ kind: "allProjects" });
+  });
+
+  it("seeds a decoded by-project route before consumers render", () => {
+    initialEntry = `/manage/active-agents/by-project/${encodeURIComponent(SECOND_ID)}?scope=all`;
+    const { result } = renderHook(() => useProject(), { wrapper });
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: SECOND_ID,
+    });
+    expect(result.current.scopeProjectId).toBe(SECOND_ID);
+    expect(result.current.lastProjectId).toBe(SECOND_ID);
+  });
+
+  it("clears a consumed legacy seed so same-owner counter navigation seeds again", () => {
+    initialEntry = "/jobs/view/active?scope=all";
+    const { result } = renderHook(() => ({
+      project: useProject(),
+      location: useLocation(),
+      navigate: useNavigate(),
+    }), { wrapper });
+    expect(result.current.project.allProjects).toBe(true);
+
+    act(() => result.current.project.setSelectedProjectId(SECOND_ID));
+    expect(result.current.project.scopeProjectId).toBe(SECOND_ID);
+    expect(result.current.location.search).toBe("");
+
+    act(() => result.current.navigate("/jobs/view/failed?view=mine"));
+    expect(result.current.project.scopeProjectId).toBe(SECOND_ID);
+
+    act(() => result.current.navigate("/jobs/view/active?scope=all&view=mine"));
+    expect(result.current.project.allProjects).toBe(true);
+  });
+
+  it("does not re-seed a consumed by-project intent for filter changes, but re-arms after leaving", () => {
+    initialEntry = `/manage/active-agents/by-project/${DEFAULT_PROJECT_ID}?tab=active`;
+    const { result } = renderHook(() => ({
+      project: useProject(),
+      navigate: useNavigate(),
+    }), { wrapper });
+    expect(result.current.project.scopeProjectId).toBe(DEFAULT_PROJECT_ID);
+
+    act(() => result.current.project.setSelectedProjectId(SECOND_ID));
+    act(() =>
+      result.current.navigate(
+        `/manage/active-agents/by-project/${DEFAULT_PROJECT_ID}?tab=inactive`,
+      ),
+    );
+    expect(result.current.project.scopeProjectId).toBe(SECOND_ID);
+
+    act(() => result.current.navigate("/dashboard"));
+    act(() =>
+      result.current.navigate(
+        `/manage/active-agents/by-project/${DEFAULT_PROJECT_ID}?tab=active`,
+      ),
+    );
+    expect(result.current.project.scopeProjectId).toBe(DEFAULT_PROJECT_ID);
+  });
+
+  it("clears Search's project seed without disturbing its result-type filter", () => {
+    initialEntry = "/search?scope=sessions&projects=all&q=refund";
+    const { result } = renderHook(() => ({
+      project: useProject(),
+      location: useLocation(),
+    }), { wrapper });
+
+    act(() => result.current.project.setAllProjects(false));
+
+    expect(result.current.project.scopeProjectId).toBe(DEFAULT_PROJECT_ID);
+    expect(result.current.location.search).toBe("?scope=sessions&q=refund");
+  });
+
+  it("seeds a different encoded counter path during SPA navigation", () => {
+    initialEntry = "/jobs/view/active?scope=all";
+    const { result } = renderHook(() => ({
+      project: useProject(),
+      navigate: useNavigate(),
+    }), { wrapper });
+
+    act(() => result.current.project.setSelectedProjectId(SECOND_ID));
+    expect(result.current.project.scopeProjectId).toBe(SECOND_ID);
+
+    act(() => result.current.navigate("/cron?scope=all"));
+    expect(result.current.project.allProjects).toBe(true);
+  });
+
+  it("mounts ProjectProvider inside the application router", () => {
+    const app = readFileSync("src/App.tsx", "utf8");
+    expect(app.indexOf("<BrowserRouter")).toBeLessThan(
+      app.indexOf("<ProjectProvider>"),
+    );
+    expect(app.indexOf("</ProjectProvider>")).toBeLessThan(
+      app.indexOf("</BrowserRouter>"),
+    );
+  });
+
+  it("restores lastProjectId when leaving all-projects mode", () => {
+    localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
+    localStorage.setItem(
+      PROJECT_SCOPE_STORAGE_KEY,
+      ALL_PROJECTS_SCOPE_SENTINEL,
+    );
+    const { result } = renderHook(() => useProject(), { wrapper });
+
+    act(() => result.current.setAllProjects(false));
+
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: SECOND_ID,
+    });
+    expect(result.current.selectedProjectId).toBe(SECOND_ID);
+    expect(localStorage.getItem(PROJECT_SCOPE_STORAGE_KEY)).toBe(SECOND_ID);
+  });
+
+  it("warns once in development when selectedProjectId is read in all-projects mode", () => {
+    localStorage.setItem(
+      PROJECT_SCOPE_STORAGE_KEY,
+      ALL_PROJECTS_SCOPE_SENTINEL,
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result } = renderHook(() => useProject(), { wrapper });
+
+    expect(result.current.selectedProjectId).toBe(DEFAULT_PROJECT_ID);
+    expect(result.current.selectedProjectId).toBe(DEFAULT_PROJECT_ID);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Use scopeProjectId for reads"),
+    );
+    warn.mockRestore();
   });
 
   it("optimistically persists project pins through the gateway", async () => {
