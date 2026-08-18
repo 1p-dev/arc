@@ -7,6 +7,8 @@ import { format, isToday, isYesterday, isThisWeek } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import PageShell from "@/components/PageShell";
+import EmptyState from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -471,6 +473,8 @@ function ResolvedSearchPage() {
   const {
     enabled: projectsEnabled,
     allProjects,
+    setAllProjects,
+    selectedProject,
     scopeProjectId: scopedProjectId,
   } = useProject();
   // One answer for every source on this page: the selected Project, unless the
@@ -601,6 +605,13 @@ function ResolvedSearchPage() {
     .filter(Boolean)
     .join(" ");
 
+  // Two ways a zero-result chat search is narrower than the operator meant:
+  // scoped to one project, or (via a deep link) to one agent. Offer a way
+  // out of each rather than just saying "try adjusting the filters".
+  const canWidenToAllProjects = projectsEnabled && !allProjects;
+  const filteredAgentName = agentFilter ? (agents.find((a) => a.id === agentFilter)?.name ?? agentFilter) : "";
+  const canWidenToAllAgents = isChatScope && Boolean(agentFilter);
+
   // Split search hits by type (non-chat scopes)
   const agentHits = useMemo(() =>
     searchResults?.hits.filter((h) => h.type === "agent") ?? [],
@@ -693,10 +704,46 @@ function ResolvedSearchPage() {
 
           {/* No results */}
           {!chatResultsLoading && !searchError && searchResults && filteredChatSerp.length === 0 && (
-            <div className="text-center py-12">
-              <Search className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
-              <p className="text-sm text-muted-foreground">No {filteredChatLabel} found for &ldquo;{queryRaw}&rdquo;</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">Try a different search term or adjust the filters.</p>
+            <div>
+              <EmptyState
+                icon={Search}
+                title={`No ${filteredChatLabel} found for “${queryRaw}”`}
+                description={
+                  canWidenToAllProjects || canWidenToAllAgents ? (
+                    <>
+                      Try a different search term.
+                      {canWidenToAllProjects && (
+                        <> Only the &ldquo;{selectedProject?.name ?? "current"}&rdquo; project is searched right now.</>
+                      )}
+                      {canWidenToAllAgents && <> Only {filteredAgentName}&rsquo;s chats are shown right now.</>}
+                    </>
+                  ) : (
+                    "Try a different search term or adjust the filters."
+                  )
+                }
+              />
+              {(canWidenToAllProjects || canWidenToAllAgents) && (
+                <div className="-mt-8 flex flex-wrap justify-center gap-2 pb-10">
+                  {canWidenToAllProjects && (
+                    <Button size="sm" variant="outline" onClick={() => setAllProjects(true)}>
+                      Search all projects
+                    </Button>
+                  )}
+                  {canWidenToAllAgents && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const next = new URLSearchParams(searchParams);
+                        next.delete("agent");
+                        setSearchParams(next);
+                      }}
+                    >
+                      Show all agents
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
