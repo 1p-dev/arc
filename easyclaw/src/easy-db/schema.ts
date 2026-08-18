@@ -1271,6 +1271,26 @@ export function migrateEasyDb(db: DatabaseSync): void {
       last_used_at INTEGER,
       use_count    INTEGER NOT NULL DEFAULT 0 CHECK (use_count >= 0)
     );
+
+    -- Per-key spend through the raw protocol proxy, accumulated per UTC day and
+    -- qualified model id. api_keys.use_count counts authenticated attempts at
+    -- auth time; this counts calls that completed and actually billed, so the
+    -- two legitimately differ. Rows outlive the key so revoking one does not
+    -- erase its spend history.
+    CREATE TABLE IF NOT EXISTS api_key_usage (
+      api_key_id         TEXT NOT NULL,
+      day                TEXT NOT NULL,
+      model              TEXT NOT NULL,
+      calls              INTEGER NOT NULL DEFAULT 0 CHECK (calls >= 0),
+      input_tokens       INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+      output_tokens      INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+      cache_read_tokens  INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+      cache_write_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_write_tokens >= 0),
+      cost_usd           REAL NOT NULL DEFAULT 0 CHECK (cost_usd >= 0),
+      PRIMARY KEY (api_key_id, day, model)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_api_key_usage_day ON api_key_usage(day);
   `);
 
   ensureProjectAvatarColumns(db);

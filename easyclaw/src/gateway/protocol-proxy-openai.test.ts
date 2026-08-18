@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import { IncomingMessage, type ServerResponse } from "node:http";
 import { Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Writable } from "node:stream";
 import type {
   AssistantMessage,
@@ -8,7 +11,9 @@ import type {
   Context,
   Model,
 } from "@earendil-works/pi-ai";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { migrateEasyDb } from "../easy-db/schema.js";
 
 const inference = vi.hoisted(() => ({
   list: vi.fn(),
@@ -142,22 +147,26 @@ function makeRes(): FakeServerResponse {
   return res;
 }
 
-async function runChat(body: unknown, maxBodyBytes?: number) {
+async function runChat(
+  body: unknown,
+  maxBodyBytes?: number,
+  apiKey?: { id: string; name: string },
+) {
   const { handleProtocolProxyChatRequest } = await import("./protocol-proxy-openai.js");
   const req = makeReq(body);
   const res = makeRes();
-  await handleProtocolProxyChatRequest(req, res, { maxBodyBytes });
+  await handleProtocolProxyChatRequest(req, res, { maxBodyBytes, apiKey });
   if (res.writableEnded) {
     await res.settled;
   }
   return { req, res };
 }
 
-async function runResponses(body: unknown) {
+async function runResponses(body: unknown, apiKey?: { id: string; name: string }) {
   const { handleProtocolProxyResponsesRequest } = await import("./protocol-proxy-openai.js");
   const req = makeReq(body);
   const res = makeRes();
-  await handleProtocolProxyResponsesRequest(req, res, {});
+  await handleProtocolProxyResponsesRequest(req, res, { apiKey });
   if (res.writableEnded) {
     await res.settled;
   }
@@ -716,5 +725,164 @@ describe("raw OpenAI protocol translation", () => {
         },
       ],
     });
+  });
+});
+
+// #427: proxy calls billed a provider and appeared in no usage surface. Both
+// stores have to see every completed call, and neither may see a failed one.
+describe("raw proxy spend attribution", () => {
+  const key = { id: "ak_test", name: "Partner app" };
+  let directory = "";
+
+  function priced(message = assistant()): AssistantMessage {
+    return { ...message, usage: { ...message.usage, cost: { ...message.usage.cost, total: 0.25 } } };
+  }
+
+  async function ledgerRows() {
+    const { listApiKeyUsage } = await import("./api-key-usage-store.js");
+    return listApiKeyUsage({ startMs: Date.now() - 86_400_000, endMs: Date.now() + 86_400_000 });
+  }
+
+  async function ringStats() {
+    const { getClientUsageStats } = await import("./client-usage-store.js");
+    return getClientUsageStats().clients;
+  }
+
+  beforeEach(async () => {
+    directory = mkdtempSync(join(tmpdir(), "easy-db-proxy-usage-"));
+    setEasyDbPathForTests(join(directory, "easy.db"));
+    migrateEasyDb(getEasyDb());
+    const { resetClientUsageForTest } = await import("./client-usage-store.js");
+    resetClientUsageForTest();
+  });
+
+  afterEach(async () => {
+    const { resetClientUsageForTest } = await import("./client-usage-store.js");
+    resetClientUsageForTest();
+    closeEasyDb();
+    setEasyDbPathForTests(null);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("records a completed chat call against the key that paid for it", async () => {
+    inference.run.mockReturnValue(eventStream({ result: priced() }));
+
+    const { res } = await runChat(
+      { model: resolved.id, messages: [{ role: "user", content: "bill me" }] },
+      undefined,
+      key,
+    );
+
+    expect(res.statusCode).toBe(200);
+    // The ledger keeps the raw split the provider reported.
+    expect(await ledgerRows()).toEqual([
+      expect.objectContaining({
+        apiKeyId: key.id,
+        model: resolved.id,
+        calls: 1,
+        inputTokens: 4,
+        outputTokens: 3,
+        cacheReadTokens: 1,
+        cacheWriteTokens: 2,
+        costUsd: 0.25,
+      }),
+    ]);
+    // The live ring mirrors the prompt-token rollup the caller was shown.
+    expect(await ringStats()).toEqual([
+      expect.objectContaining({
+        tag: key.name,
+        kind: "api-key",
+        day: expect.objectContaining({ calls: 1, inputTokens: 7, outputTokens: 3 }),
+      }),
+    ]);
+  });
+
+  it("records a streamed chat call exactly once", async () => {
+    const final = priced();
+    inference.run.mockReturnValue(
+      eventStream({
+        result: final,
+        events: [
+          { type: "text_delta", contentIndex: 0, delta: "raw answer", partial: final },
+          { type: "done", reason: "stop", message: final },
+        ],
+      }),
+    );
+
+    await runChat(
+      { model: resolved.id, stream: true, messages: [{ role: "user", content: "stream" }] },
+      undefined,
+      key,
+    );
+
+    expect(await ledgerRows()).toMatchObject([{ calls: 1, outputTokens: 3, costUsd: 0.25 }]);
+    expect(await ringStats()).toMatchObject([{ day: { calls: 1 } }]);
+  });
+
+  it("records a non-streaming Responses call", async () => {
+    inference.run.mockReturnValue(eventStream({ result: priced() }));
+
+    await runResponses({ model: resolved.id, input: "bill me" }, key);
+
+    expect(await ledgerRows()).toMatchObject([{ calls: 1, inputTokens: 4, costUsd: 0.25 }]);
+  });
+
+  it("records a streamed Responses call exactly once", async () => {
+    const final = priced();
+    inference.run.mockReturnValue(
+      eventStream({
+        events: [
+          { type: "text_delta", contentIndex: 0, delta: "raw answer", partial: final },
+          { type: "done", reason: "stop", message: final },
+        ],
+      }),
+    );
+
+    await runResponses({ model: resolved.id, stream: true, input: "stream" }, key);
+
+    expect(await ledgerRows()).toMatchObject([{ calls: 1, costUsd: 0.25 }]);
+  });
+
+  it("accumulates repeat calls into one row per key, day and model", async () => {
+    inference.run.mockReturnValue(eventStream({ result: priced() }));
+    const body = { model: resolved.id, messages: [{ role: "user", content: "again" }] };
+
+    await runChat(body, undefined, key);
+    await runChat(body, undefined, key);
+
+    expect(await ledgerRows()).toMatchObject([{ calls: 2, inputTokens: 8, costUsd: 0.5 }]);
+  });
+
+  it("bills nothing when the provider fails", async () => {
+    inference.run.mockReturnValue(eventStream({ error: new Error("upstream down") }));
+
+    const { res } = await runChat(
+      { model: resolved.id, messages: [{ role: "user", content: "fails" }] },
+      undefined,
+      key,
+    );
+
+    expect(res.statusCode).toBe(502);
+    expect(await ledgerRows()).toEqual([]);
+    expect(await ringStats()).toEqual([]);
+  });
+
+  it("serves the call even when the ledger write throws", async () => {
+    inference.run.mockReturnValue(eventStream({ result: priced() }));
+    // A metering fault must degrade the numbers, never the request.
+    closeEasyDb();
+    setEasyDbPathForTests(join(directory, "missing", "easy.db"));
+
+    const { res } = await runChat(
+      { model: resolved.id, messages: [{ role: "user", content: "still works" }] },
+      undefined,
+      key,
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.bodyText())).toMatchObject({
+      choices: [{ message: { content: "raw answer" } }],
+    });
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("usage accounting failed"));
   });
 });

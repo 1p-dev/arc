@@ -19,6 +19,8 @@ import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
 import { DEFAULT_INPUT_IMAGE_MAX_BYTES, DEFAULT_INPUT_IMAGE_MIMES } from "../media/input-files.js";
+import { recordApiKeyUsage } from "./api-key-usage-store.js";
+import { recordClientUsage } from "./client-usage-store.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import {
@@ -42,6 +44,8 @@ type JsonObject = Record<string, unknown>;
 type RawOpenAiOptions = {
   cfg?: OpenClawConfig;
   maxBodyBytes?: number;
+  /** The scoped key that authorised the call, for usage attribution (#427). */
+  apiKey?: { id: string; name: string };
 };
 
 type ParsedRequest = {
@@ -786,6 +790,53 @@ function responsesUsage(usage: Usage): {
   };
 }
 
+/**
+ * Record one completed call against the key that paid for it: the live ring the
+ * operator's Background services panel reads, and the durable per-key ledger.
+ * Only completed calls land here -- a failed or aborted call bills nothing.
+ *
+ * Accounting is best-effort by design. This endpoint's job is inference, so a
+ * metering fault degrades the numbers and never the request.
+ */
+function recordProxyCompletion(params: {
+  apiKey: RawOpenAiOptions["apiKey"];
+  resolved: ProtocolProxyModel;
+  usage: Usage;
+}): void {
+  const key = params.apiKey;
+  if (!key) {
+    return;
+  }
+  const { usage } = params;
+  // The ring mirrors what the caller was told it spent, so it uses the same
+  // prompt-token rollup as the response body; the ledger keeps the raw split.
+  const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+  try {
+    recordClientUsage({
+      clientTag: key.name,
+      kind: "api-key",
+      input: promptTokens,
+      output: usage.output,
+    });
+    recordApiKeyUsage({
+      apiKeyId: key.id,
+      model: params.resolved.id,
+      tokens: {
+        input: usage.input,
+        output: usage.output,
+        cacheRead: usage.cacheRead,
+        cacheWrite: usage.cacheWrite,
+        costUsd: usage.cost?.total ?? 0,
+      },
+    });
+    log.info(
+      `raw proxy call model=${params.resolved.id} key=${key.id} in=${promptTokens} out=${usage.output}`,
+    );
+  } catch (error) {
+    log.warn(`raw proxy usage accounting failed for key ${key.id}: ${String(error)}`);
+  }
+}
+
 function finishReason(message: AssistantMessage): "stop" | "length" | "tool_calls" {
   if (message.stopReason === "length") {
     return "length";
@@ -945,6 +996,7 @@ export async function handleProtocolProxyChatRequest(
       if (message.stopReason === "error" || message.stopReason === "aborted") {
         throw new Error(message.errorMessage || "provider failed");
       }
+      recordProxyCompletion({ apiKey: opts.apiKey, resolved, usage: message.usage });
       const { text, toolCalls } = textAndToolCalls(message);
       sendJson(res, 200, {
         id: `chatcmpl_${randomUUID()}`,
@@ -1020,6 +1072,7 @@ export async function handleProtocolProxyChatRequest(
           },
         ]);
       } else if (event.type === "done") {
+        recordProxyCompletion({ apiKey: opts.apiKey, resolved, usage: event.message.usage });
         writeChunk([{ index: 0, delta: {}, finish_reason: finishReason(event.message) }]);
         writeChunk([], openAiUsage(event.message.usage));
       } else if (event.type === "error") {
@@ -1135,6 +1188,7 @@ export async function handleProtocolProxyResponsesRequest(
       if (message.stopReason === "error" || message.stopReason === "aborted") {
         throw new Error(message.errorMessage || "provider failed");
       }
+      recordProxyCompletion({ apiKey: opts.apiKey, resolved, usage: message.usage });
       const id = `resp_${randomUUID()}`;
       sendJson(
         res,
@@ -1249,6 +1303,7 @@ export async function handleProtocolProxyResponsesRequest(
     if (!finalMessage) {
       throw new Error("provider stream ended without a result");
     }
+    recordProxyCompletion({ apiKey: opts.apiKey, resolved, usage: finalMessage.usage });
     if (textStarted || outputByIndex.length === 0) {
       if (textOutputIndex === undefined) {
         textOutputIndex = nextOutputIndex++;

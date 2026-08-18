@@ -32,6 +32,8 @@ import type {
   SessionsUsageAggregates,
   SessionsUsageResult,
 } from "../../shared/usage-types.js";
+import { listApiKeyUsage, type ApiKeyUsageRow } from "../api-key-usage-store.js";
+import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
 import {
   ErrorCodes,
@@ -350,6 +352,106 @@ export const __test = {
 
 export type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult };
 
+type ApiKeyUsageTotals = {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  costUsd: number;
+};
+
+function emptyApiKeyUsageTotals(): ApiKeyUsageTotals {
+  return {
+    calls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    totalTokens: 0,
+    costUsd: 0,
+  };
+}
+
+function addApiKeyUsage(totals: ApiKeyUsageTotals, row: ApiKeyUsageRow): void {
+  totals.calls += row.calls;
+  totals.inputTokens += row.inputTokens;
+  totals.outputTokens += row.outputTokens;
+  totals.cacheReadTokens += row.cacheReadTokens;
+  totals.cacheWriteTokens += row.cacheWriteTokens;
+  totals.totalTokens +=
+    row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens;
+  totals.costUsd += row.costUsd;
+}
+
+function accumulate<T extends string>(
+  into: Map<T, ApiKeyUsageTotals>,
+  bucket: T,
+  row: ApiKeyUsageRow,
+): void {
+  let totals = into.get(bucket);
+  if (!totals) {
+    totals = emptyApiKeyUsageTotals();
+    into.set(bucket, totals);
+  }
+  addApiKeyUsage(totals, row);
+}
+
+/**
+ * Roll the per-key/day/model ledger up for the usage surfaces. Spend from a key
+ * that has since been deleted is kept under its id, so a total never silently
+ * shrinks when a key is tidied away.
+ */
+function summariseApiKeyUsage(range: DateRange) {
+  const rows = listApiKeyUsage(range);
+  const byKey = new Map<
+    string,
+    {
+      totals: ApiKeyUsageTotals;
+      byModel: Map<string, ApiKeyUsageTotals>;
+      byDay: Map<string, ApiKeyUsageTotals>;
+    }
+  >();
+  for (const row of rows) {
+    let entry = byKey.get(row.apiKeyId);
+    if (!entry) {
+      entry = { totals: emptyApiKeyUsageTotals(), byModel: new Map(), byDay: new Map() };
+      byKey.set(row.apiKeyId, entry);
+    }
+    addApiKeyUsage(entry.totals, row);
+    accumulate(entry.byModel, row.model, row);
+    accumulate(entry.byDay, row.day, row);
+  }
+
+  const records = new Map(listApiKeys().map((record) => [record.id, record]));
+  const ids = new Set([...records.keys(), ...byKey.keys()]);
+  const keys = [...ids].map((id) => {
+    const record = records.get(id);
+    const entry = byKey.get(id);
+    return {
+      id,
+      name: record?.name ?? "(deleted key)",
+      keyPrefix: record?.keyPrefix ?? null,
+      scopes: record?.scopes ?? [],
+      createdAt: record?.createdAt ?? null,
+      lastUsedAt: record?.lastUsedAt ?? null,
+      revokedAt: record?.revokedAt ?? null,
+      /** Authenticated attempts, which include calls that never completed. */
+      useCount: record?.useCount ?? 0,
+      totals: entry?.totals ?? emptyApiKeyUsageTotals(),
+      byModel: [...(entry?.byModel ?? [])]
+        .map(([model, totals]) => ({ model, ...totals }))
+        .sort((a, b) => b.totalTokens - a.totalTokens),
+      byDay: [...(entry?.byDay ?? [])]
+        .map(([day, totals]) => ({ day, ...totals }))
+        .sort((a, b) => a.day.localeCompare(b.day)),
+    };
+  });
+  keys.sort((a, b) => b.totals.costUsd - a.totals.costUsd || b.totals.calls - a.totals.calls);
+  return { startMs: range.startMs, endMs: range.endMs, updatedAt: Date.now(), keys };
+}
+
 export const usageHandlers: GatewayRequestHandlers = {
   "usage.status": async ({ respond, params, context }) => {
     // [G1 patch] Skip on first boot. loadProviderUsageSummary() triggers
@@ -382,6 +484,19 @@ export const usageHandlers: GatewayRequestHandlers = {
     // Per-client call/token counters for external callers of the OpenAI-compat
     // HTTP endpoint (Fold's memory indexer, etc). Pure in-memory read.
     respond(true, getClientUsageStats(), undefined);
+  },
+  "usage.apiKeys": async ({ respond, params }) => {
+    // Per-key spend through the raw protocol proxy, from the durable ledger.
+    // Keys with no spend in range still appear, so an operator can see that a
+    // key exists and has cost nothing rather than wondering if it is missing.
+    const { startMs, endMs } = parseDateRange({
+      startDate: params?.startDate,
+      endDate: params?.endDate,
+      days: params?.days,
+      mode: params?.mode,
+      utcOffset: params?.utcOffset,
+    });
+    respond(true, summariseApiKeyUsage({ startMs, endMs }), undefined);
   },
   "usage.cost": async ({ respond, params }) => {
     const config = loadConfig();
