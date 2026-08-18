@@ -19,6 +19,13 @@ import {
   type CpuPressureState,
 } from "./resource-cpu.js";
 import {
+  applyCpuTestOverride,
+  getCpuTestOverrideStatus,
+  loadCpuTestOverrideSync,
+  resetCpuTestOverrideForTests,
+  type CpuTestOverrideStatus,
+} from "./resource-cpu-test-override.js";
+import {
   DISK_TEST_OVERRIDE_MOUNT_PATH,
   completeDiskTestOverrideRecovery,
   getDiskTestOverrideMount,
@@ -193,6 +200,8 @@ export interface ResourceSnapshot {
   diskSafeguard?: DiskSafeguardStatus;
   /** Active Development Testing injection, if any. */
   diskTestOverride?: DiskTestOverrideStatus;
+  /** Active CPU Development Testing injection (#432), if any. */
+  cpuTestOverride?: CpuTestOverrideStatus;
 }
 
 export interface ResolvedResourcesConfig {
@@ -552,6 +561,7 @@ export function resetResourceMonitorForTests(): void {
   sharedState.requestDiskRefresh = null;
   sharedState.alertingEnabled = true;
   resetDiskTestOverrideForTests();
+  resetCpuTestOverrideForTests();
 }
 
 /** Test hook: force a snapshot so prompt/tool surfaces can be exercised. */
@@ -619,6 +629,10 @@ export function startResourceMonitor(opts: {
   let lastNpxPruneMs = 0;
   if (!process.env.VITEST || opts.diskTestOverrideStateDir) {
     loadDiskTestOverrideSync(opts.diskTestOverrideStateDir);
+    // Same gate: a persisted CPU injection must be in effect before the first
+    // sample, or the tracker spends a tick on real data the operator asked to
+    // simulate away from.
+    loadCpuTestOverrideSync(opts.diskTestOverrideStateDir);
   }
   sharedState.diskSafeguard = diskSafeguardTracker.current;
   sharedState.alertingEnabled = resolved.alerts.enabled;
@@ -1050,6 +1064,11 @@ export function startResourceMonitor(opts: {
         }
         lastCpu = { atMs, usageUsec: cpuRaw.usageUsec, throttledUsec: cpuRaw.throttledUsec };
       }
+      // Development Testing injection (#432) joins the real reading with
+      // max(), so a simulation can only make throttling look worse. Applied
+      // here, above the tracker, so the state machine, the snapshot, the
+      // history row and the status tool all agree on one number.
+      throttledPercent = applyCpuTestOverride(throttledPercent);
 
       const update = tracker.update({
         atMs,
@@ -1113,6 +1132,10 @@ export function startResourceMonitor(opts: {
         ...(() => {
           const diskTestOverride = getDiskTestOverrideStatus();
           return diskTestOverride.active || diskTestOverride.clearing ? { diskTestOverride } : {};
+        })(),
+        ...(() => {
+          const cpuTestOverride = getCpuTestOverrideStatus();
+          return cpuTestOverride.active ? { cpuTestOverride } : {};
         })(),
       };
       sharedState.lastSnapshot = snapshot;

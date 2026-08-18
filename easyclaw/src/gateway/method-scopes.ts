@@ -338,6 +338,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "system.resources.safeMode.clear",
     "system.resources.diskTestOverride.set",
     "system.resources.diskTestOverride.clear",
+    "system.resources.cpuTestOverride.set",
+    "system.resources.cpuTestOverride.clear",
     "engram.coordinator.settings.update",
     "engram.coordinator.cooldown.clear",
     "engram.coordinator.reenable",

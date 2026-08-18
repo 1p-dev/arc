@@ -117,6 +117,8 @@ const BASE_METHODS = [
   "system.resources.safeMode.clear",
   "system.resources.diskTestOverride.set",
   "system.resources.diskTestOverride.clear",
+  "system.resources.cpuTestOverride.set",
+  "system.resources.cpuTestOverride.clear",
   "engram.coordinator.status",
   "engram.coordinator.settings.update",
   "engram.coordinator.cooldown.clear",

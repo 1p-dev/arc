@@ -3,6 +3,11 @@ import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { deliverSystemSessionInput } from "../../agents/session-input/system-delivery.js";
 import { loadConfig } from "../../config/config.js";
 import {
+  clearCpuTestOverride,
+  getCpuTestOverrideStatus,
+  setCpuTestOverride,
+} from "../../infra/resource-cpu-test-override.js";
+import {
   DISK_TEST_OVERRIDE_MOUNT_PATH,
   clearDiskTestOverride,
   getDiskTestOverrideStatus,
@@ -180,6 +185,52 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
       {
         diskTestOverride: getDiskTestOverrideStatus(),
         diskSafeguard: getDiskSafeguardStatus(),
+        snapshot: getResourceMonitorSnapshot(),
+      },
+      undefined,
+    );
+  },
+  // CPU throttling injection (#432). Same ADMIN scope and Development-mode
+  // gating as the disk pair. The injected value joins the real reading with
+  // max(), so a simulation cannot hide genuine throttling. Escalation is not
+  // instant by design: the tracker needs its sustain window (45s of coverage,
+  // 60s trailing mean) before the state moves, exactly as it would in a real
+  // storm -- poll system.resources.status rather than expecting one response
+  // to show the new posture.
+  "system.resources.cpuTestOverride.set": async ({ params, respond }) => {
+    const throttledPercent = params.throttledPercent;
+    if (
+      typeof throttledPercent !== "number" ||
+      !Number.isFinite(throttledPercent) ||
+      throttledPercent < 0 ||
+      throttledPercent > 100
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "invalid throttledPercent: expected a finite number from 0 to 100",
+        ),
+      );
+      return;
+    }
+    await setCpuTestOverride(throttledPercent);
+    respond(
+      true,
+      {
+        cpuTestOverride: getCpuTestOverrideStatus(),
+        snapshot: getResourceMonitorSnapshot(),
+      },
+      undefined,
+    );
+  },
+  "system.resources.cpuTestOverride.clear": async ({ respond }) => {
+    await clearCpuTestOverride();
+    respond(
+      true,
+      {
+        cpuTestOverride: getCpuTestOverrideStatus(),
         snapshot: getResourceMonitorSnapshot(),
       },
       undefined,
