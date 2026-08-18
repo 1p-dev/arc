@@ -21,12 +21,19 @@ a malformed channels block can stop the gateway starting.
 ## 1. The operator makes the bot
 
 Send them to [@BotFather](https://t.me/BotFather) and have them **follow its
-prompts** -- don't dictate keystrokes. Modern BotFather is a mini-app: an
-**Open** button in the chat brings up a panel with *My bots*, a *Create a New
-Bot* entry, and a short form (bot name, optional About, a username ending in
-`bot`). Picking an existing bot shows its token with **Copy** and **Revoke**,
-plus its settings. The old chat commands (`/newbot`, `/token`, `/revoke`) still
-work if they prefer typing, and older clients only offer those.
+prompts** -- don't dictate keystrokes. Current BotFather opens a panel from an
+**Open** button in the chat: *My bots*, a *Create a New Bot* entry, and a short
+form (bot name, optional About, a username ending in `bot`). Picking an existing
+bot shows its token with **Copy** and **Revoke**, plus its settings. The old
+chat commands (`/newbot`, `/token`, `/revoke`) still work if they prefer typing,
+and older clients only offer those.
+
+**Ignore the bot's own "Mini Apps" setting.** It is the most inviting wrong
+turn in that menu, and BotFather answers it by asking for a URL -- an operator
+who wanders in gets stuck on *"Send me the Mini App URL"* with nothing to give.
+A Mini App is a web page you build and host that opens inside Telegram; it
+grants the bot no new powers and Easy does not need one. If they are already
+stuck at that prompt, `/empty` backs out.
 
 Tell them what to achieve, let the app lead, and if their screen does not match,
 **web search the current BotFather steps** rather than guessing a path.
