@@ -559,9 +559,19 @@ export const agentHandlers: GatewayRequestHandlers = {
     let resolvedGroupChannel: string | undefined = normalizedSpawned.groupChannel;
     let resolvedGroupSpace: string | undefined = normalizedSpawned.groupSpace;
     let spawnedByValue: string | undefined;
+    // A turn carrying an accepted internal system entry is platform-generated
+    // (timer callback, exec event, voice prime, gateway restart notice), never a
+    // human typing. The synthetic client those dispatch on is role "operator"
+    // with the write scope, so it matches operatorWriteClient and would default
+    // to external_user -- which skips the session's owner-authority inheritance
+    // below and records false operator engagement (#421). allowInternalSystemEntry
+    // is a server-granted internal permission absent from the wire protocol, so a
+    // remote client cannot claim it. Genuine external ingress is unaffected:
+    // inbound channel and webchat messages are user deliveries with no system entry.
+    const internalSystemEntryTurn = inputSystemEntry !== undefined && allowInternalSystemEntry;
     const inputProvenance =
       normalizeInputProvenance(request.inputProvenance) ??
-      (chatUiClient || operatorWriteClient
+      ((chatUiClient || operatorWriteClient) && !internalSystemEntryTurn
         ? { kind: "external_user" as const, sourceChannel: "webchat" }
         : undefined);
     const teamChat = normalizeTeamChatRunContext(request.teamChat);

@@ -2019,6 +2019,88 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("keeps owner authority for an internal system-entry callback on the synthetic gateway client (#421)", async () => {
+    // A timer callback (cron sessionInput) dispatches on the real synthetic
+    // plugin client: role "operator", operator.write scope, backend gateway
+    // client info, with the server-granted internal system-entry permission.
+    // That client shape matches the operator-write provenance default, so
+    // without the system-entry carve-out the run is mislabelled external_user:
+    // owner inheritance is skipped and the callback counts as user engagement.
+    mockMainSessionEntry({ sessionId: "existing-session-id", ownerAuthority: true });
+    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.recordExternalUserActivity.mockClear();
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+
+    await invokeAgent(
+      {
+        message: "Timer fired: re-check the deploy.",
+        sessionKey: "agent:main:main",
+        inputSystemEntry: {
+          type: "timer-callback",
+          text: "Timer fired: re-check the deploy.",
+          idempotencyKey: "timer-callback:attempt-1",
+        },
+        idempotencyKey: "timer-callback-owner-inherit",
+      },
+      {
+        client: {
+          connect: {
+            role: "operator",
+            scopes: ["operator.write"],
+            client: { id: "gateway-client", mode: "backend" },
+          },
+          internal: { allowInternalSystemEntry: true },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({
+        senderIsOwner: true,
+      }),
+    );
+    expect(mocks.recordExternalUserActivity).not.toHaveBeenCalled();
+  });
+
+  it("does not let an internal system-entry callback create owner authority in a non-owner session", async () => {
+    // The security boundary of the carve-out above: dropping the external_user
+    // tag must not by itself confer owner. Inheritance still requires the
+    // session to have been driven by an admin-scoped client at some point.
+    primeMainAgentRun();
+
+    await invokeAgent(
+      {
+        message: "Timer fired in a session the owner never drove.",
+        sessionKey: "agent:main:main",
+        inputSystemEntry: {
+          type: "timer-callback",
+          text: "Timer fired in a session the owner never drove.",
+          idempotencyKey: "timer-callback:non-owner",
+        },
+        idempotencyKey: "timer-callback-no-owner-grant",
+      },
+      {
+        client: {
+          connect: {
+            role: "operator",
+            scopes: ["operator.write"],
+            client: { id: "gateway-client", mode: "backend" },
+          },
+          internal: { allowInternalSystemEntry: true },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ senderIsOwner: false }),
+    );
+  });
+
   it("does not grant owner authority to an external user reaching an owner session", async () => {
     mockMainSessionEntry({ sessionId: "existing-session-id", ownerAuthority: true });
     mocks.updateSessionStore.mockResolvedValue(undefined);
