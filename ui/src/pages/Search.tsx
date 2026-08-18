@@ -608,8 +608,8 @@ function ResolvedSearchPage() {
 
   // Skeletons only earn their keep on a slow response -- a fast one should
   // never blink through a loading state on its way to real content.
-  const showChatSkeleton = useDelayedTrue(chatResultsLoading);
-  const showSearchSkeleton = useDelayedTrue(searchLoading);
+  const showChatSkeleton = useDelayedTrue(chatResultsLoading, 400);
+  const showSearchSkeleton = useDelayedTrue(searchLoading, 400);
 
   // Two ways a zero-result chat search is narrower than the operator meant:
   // scoped to one project, or (via a deep link) to one agent. Offer a way
