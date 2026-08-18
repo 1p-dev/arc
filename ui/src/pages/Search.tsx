@@ -861,20 +861,16 @@ export default function SearchPage() {
 
           {/* Skeleton loading state */}
           {searchLoading && agentHits.length === 0 && otherHits.length === 0 && (
-            <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+            <div className="divide-y divide-border">
               {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="flex items-start gap-3 px-4 py-3">
-                  <Skeleton className="w-7 h-7 rounded-lg shrink-0" />
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Skeleton className="h-4 w-2/3" />
-                      <Skeleton className="h-4 w-12 rounded-full ml-auto" />
-                    </div>
+                <div key={i} className="py-4 space-y-2">
+                  <div className="flex items-center gap-2 pl-5">
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-4 w-12 rounded-full ml-auto" />
+                  </div>
+                  <div className="pl-5 space-y-2">
+                    <Skeleton className="h-3 w-1/3" />
                     <Skeleton className="h-3 w-full" />
-                    <Skeleton className="h-3 w-1/2" />
-                    <div className="flex items-center gap-2">
-                      <Skeleton className="h-2.5 w-16" />
-                    </div>
                   </div>
                 </div>
               ))}
@@ -914,7 +910,7 @@ export default function SearchPage() {
                   <span className="text-[11px] text-muted-foreground/50 ml-auto">{searchResults.processingTimeMs}ms</span>
                 )}
               </div>
-              <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+              <div className="divide-y divide-border">
                 {otherHits.map((hit) => {
                   const meta = HIT_TYPE_META[hit.type] ?? HIT_TYPE_META.job;
                   const Icon = meta.icon;
@@ -925,53 +921,50 @@ export default function SearchPage() {
                   const isMessage = hit.type === "session_message";
                   const turnNo = displayTurnNo(hit);
                   const canNavigate = hitRoute(hit) !== null;
+                  const hasMeta = Boolean((isMessage && hit.message_role) || turnNo !== null || agentName || ts);
 
                   return (
                     <button
                       key={hit.id}
                       onClick={() => handleHitClick(hit)}
                       disabled={!canNavigate}
-                      className="w-full flex items-start gap-3 px-4 py-3 text-left enabled:hover:bg-accent transition-colors disabled:cursor-default"
+                      className="w-full py-4 text-left transition-opacity enabled:hover:opacity-80 disabled:cursor-default"
                     >
-                      <div className={`w-7 h-7 rounded-lg ${meta.badgeBg} flex items-center justify-center shrink-0 mt-0.5`}>
-                        <Icon className={`w-3.5 h-3.5 ${meta.color}`} />
+                      {/* Title first, meta below: same reasoning as the chat
+                          SERP above -- readers scan for the title, not who/when. */}
+                      <div className="flex items-start gap-1.5">
+                        <Icon className={`mt-1 h-3.5 w-3.5 shrink-0 ${meta.color}`} />
+                        <div
+                          className="min-w-0 flex-1 text-sm font-medium text-card-foreground line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+                          dangerouslySetInnerHTML={{ __html: title }}
+                        />
+                        <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 ${meta.badgeBg} ${meta.color}`}>
+                          {meta.label}
+                        </span>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <div
-                            className="text-sm font-medium text-card-foreground truncate flex-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
-                            dangerouslySetInnerHTML={{ __html: title }}
-                          />
-                          <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${meta.badgeBg} ${meta.color} shrink-0`}>
-                            {meta.label}
-                          </span>
-                        </div>
-                        {body && (
-                          <div
-                            className="text-xs text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
-                            dangerouslySetInnerHTML={{ __html: body }}
-                          />
-                        )}
-                        <div className="flex items-center gap-2 mt-1">
+                      {hasMeta && (
+                        <div className="mt-0.5 flex items-center gap-2 pl-5 text-[11px] text-muted-foreground/60">
                           {isMessage && hit.message_role && (
-                            <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">
+                            <span className="px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">
                               {hit.message_role}
                             </span>
                           )}
-                          {turnNo !== null && (
-                            <span className="text-[11px] text-muted-foreground/60">Turn {turnNo}</span>
-                          )}
-                          {agentName && (
-                            <span className="text-[11px] text-muted-foreground/60">{agentName}</span>
-                          )}
+                          {turnNo !== null && <span>Turn {turnNo}</span>}
+                          {agentName && <span>{agentName}</span>}
                           {ts && (
-                            <span className="text-[11px] text-muted-foreground/60 flex items-center gap-1">
+                            <span className="flex items-center gap-1">
                               <Clock className="w-2.5 h-2.5" />
                               {timeAgo(ts)}
                             </span>
                           )}
                         </div>
-                      </div>
+                      )}
+                      {body && (
+                        <div
+                          className="mt-1 pl-5 text-xs text-muted-foreground line-clamp-2 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+                          dangerouslySetInnerHTML={{ __html: body }}
+                        />
+                      )}
                     </button>
                   );
                 })}
