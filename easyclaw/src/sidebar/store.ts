@@ -37,6 +37,8 @@ export type SidebarChatListOptions = {
   /** Null selects chats with no valid folder assignment. */
   folderId: string | null;
   agentId?: string;
+  /** Cross-Project listing: skip the Project filter entirely ("All projects"). */
+  allProjects?: boolean;
   unreadOnly?: boolean;
   limit?: number;
   cursor?: SidebarChatCursor;
@@ -133,26 +135,25 @@ function commonQueryParts(
   ];
   const values: SQLInputValue[] = [CHAT_TRASH_TYPE];
 
-  // Scoping to ONE agent drops the Project filter: an agent's chats are its
-  // own wherever they were filed. A session is stamped with the Project it was
-  // created in, and an inbound channel message has no Project to offer, so it
-  // lands in Default -- while a forged customer-facing agent typically belongs
-  // to one non-Default Project and never to Default. Filtering by both then
-  // hides the conversation from every view: not listed under the agent's
-  // Project (wrong stamp) and not under Default (the agent is not a member).
-  // Agent scope is already the narrower question, so the Project filter adds
-  // nothing here and can only subtract. Folders stay Project-scoped: their
-  // prefs are keyed by Project, so a chat filed elsewhere simply has no
-  // assignment here and appears unfoldered.
-  if (options.agentId !== undefined) {
-    conditions.push("chat.agentId = ?");
-    values.push(requiredText(options.agentId, "sidebar_agent_id_required"));
-  } else {
+  // Project and agent are INDEPENDENT axes, and each filters only when it is
+  // narrowed. "All projects" plus one agent gives that agent everywhere; one
+  // project plus "all agents" gives everything filed there whatever the agent
+  // (its membership in that Project is irrelevant -- the chat's own link is
+  // what counts); both narrowed intersects; both wide is everything.
+  //
+  // Folders stay Project-scoped either way: their prefs are keyed by Project,
+  // so across projects a chat simply has no assignment here and is unfoldered.
+  if (!options.allProjects) {
     conditions.push("COALESCE(project.project_id, ?) = ?");
     values.push(
       DEFAULT_PROJECT_ID,
       requiredText(options.projectId, "sidebar_project_id_required"),
     );
+  }
+
+  if (options.agentId !== undefined) {
+    conditions.push("chat.agentId = ?");
+    values.push(requiredText(options.agentId, "sidebar_agent_id_required"));
   }
 
   const excludedAgents = cleanTextList(options.excludeAgentIds);

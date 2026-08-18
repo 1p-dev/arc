@@ -73,6 +73,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
           projectId,
           folderId,
           agentId: requiredText(params.agentId) ?? undefined,
+          allProjects: params.allProjects === true,
           unreadOnly: params.unreadOnly === true,
           limit,
           cursor: cursor ?? undefined,

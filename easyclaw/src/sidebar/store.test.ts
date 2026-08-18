@@ -51,12 +51,12 @@ afterEach(() => {
   setEasyDbPathForTests(null);
 });
 
-describe("agent-scoped listing ignores the Project filter", () => {
-  // A channel-originated chat is stamped with the Project it was created in,
-  // and an inbound Telegram/WhatsApp/email message has none to offer, so it
-  // lands in Default. A forged customer-facing agent usually belongs to one
-  // non-Default Project and never to Default, so filtering by agent AND
-  // Project hid the conversation from every view at once.
+describe("Project and agent are independent scopes", () => {
+  // Each axis filters only when narrowed:
+  //   one project + all agents -> everything filed there, whatever the agent
+  //   all projects + one agent -> that agent everywhere
+  //   both narrowed            -> the intersection
+  //   both wide                -> everything
   const OTHER_PROJECT = "cdb9f4d5-13ee-4c6d-8cd1-33676e4bf37f";
 
   function stampProject(sessionKey: string, projectId: string) {
@@ -74,40 +74,54 @@ describe("agent-scoped listing ignores the Project filter", () => {
       .run(sessionKey, projectId, now);
   }
 
-  it("returns an agent's chats from every Project, including ones it is not a member of", () => {
-    chat("agent:bot:main", 5, { agentId: "bot" });          // unstamped -> Default
-    chat("agent:bot:aa:in-other", 4, { agentId: "bot" });
-    stampProject("agent:bot:aa:in-other", OTHER_PROJECT);
-    chat("agent:other:aa:noise", 3, { agentId: "other" });
-    stampProject("agent:other:aa:noise", OTHER_PROJECT);
+  function seed() {
+    chat("agent:bot:main", 8, { agentId: "bot" });              // unstamped -> Default
+    chat("agent:bot:aa:other", 7, { agentId: "bot" });
+    stampProject("agent:bot:aa:other", OTHER_PROJECT);
+    chat("agent:other:aa:default", 6, { agentId: "other" });    // unstamped -> Default
+    chat("agent:other:aa:other", 5, { agentId: "other" });
+    stampProject("agent:other:aa:other", OTHER_PROJECT);
+  }
 
-    // Scoped to the agent from the Project it actually belongs to: both of its
-    // chats come back, and nobody else's do.
-    expect(
-      listSidebarChats({ projectId: OTHER_PROJECT, folderId: null, agentId: "bot" })
-        .sessions.map((row) => row.sessionKey),
-    ).toEqual(["agent:bot:main", "agent:bot:aa:in-other"]);
+  const keys = (result: { sessions: Array<{ sessionKey: string }> }) =>
+    result.sessions.map((row) => row.sessionKey);
 
-    // Same answer from Default -- agent scope is the question, not the Project.
-    expect(
-      listSidebarChats({ projectId: DEFAULT_PROJECT_ID, folderId: null, agentId: "bot" })
-        .sessions.map((row) => row.sessionKey),
-    ).toEqual(["agent:bot:main", "agent:bot:aa:in-other"]);
+  it("one Project + all agents returns everything filed there, whatever the agent", () => {
+    seed();
+    // `bot` is not a member of Default in this scenario -- irrelevant, the
+    // chat's own Project link is what decides.
+    expect(keys(listSidebarChats({ projectId: DEFAULT_PROJECT_ID, folderId: null })))
+      .toEqual(["agent:bot:main", "agent:other:aa:default"]);
+    expect(keys(listSidebarChats({ projectId: OTHER_PROJECT, folderId: null })))
+      .toEqual(["agent:bot:aa:other", "agent:other:aa:other"]);
   });
 
-  it("still scopes by Project when no agent is named", () => {
-    chat("agent:bot:main", 5, { agentId: "bot" });           // Default
-    chat("agent:bot:aa:elsewhere", 4, { agentId: "bot" });
-    stampProject("agent:bot:aa:elsewhere", OTHER_PROJECT);
+  it("all Projects + one agent returns that agent everywhere", () => {
+    seed();
+    expect(
+      keys(listSidebarChats({
+        projectId: DEFAULT_PROJECT_ID, folderId: null, agentId: "bot", allProjects: true,
+      })),
+    ).toEqual(["agent:bot:main", "agent:bot:aa:other"]);
+  });
 
+  it("both narrowed intersects", () => {
+    seed();
     expect(
-      listSidebarChats({ projectId: DEFAULT_PROJECT_ID, folderId: null })
-        .sessions.map((row) => row.sessionKey),
-    ).toEqual(["agent:bot:main"]);
+      keys(listSidebarChats({ projectId: OTHER_PROJECT, folderId: null, agentId: "bot" })),
+    ).toEqual(["agent:bot:aa:other"]);
+  });
+
+  it("all Projects + all agents returns everything", () => {
+    seed();
     expect(
-      listSidebarChats({ projectId: OTHER_PROJECT, folderId: null })
-        .sessions.map((row) => row.sessionKey),
-    ).toEqual(["agent:bot:aa:elsewhere"]);
+      keys(listSidebarChats({ projectId: DEFAULT_PROJECT_ID, folderId: null, allProjects: true })),
+    ).toEqual([
+      "agent:bot:main",
+      "agent:bot:aa:other",
+      "agent:other:aa:default",
+      "agent:other:aa:other",
+    ]);
   });
 });
 
