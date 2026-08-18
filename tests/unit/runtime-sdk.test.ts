@@ -23,7 +23,16 @@ import { FlowdownRuntime } from "../../flowdown/runtime/js/flowdown-runtime.mjs"
 const ORIGINAL_ENV = { ...process.env };
 
 afterEach(() => {
-  process.env = { ...ORIGINAL_ENV };
+  // Restore IN PLACE. Assigning a fresh object to process.env replaces Node's
+  // magic env proxy with a plain object for the REST OF THE SHARED FORK: later
+  // files' env writes then never reach getenv(), so os.homedir() and every
+  // native env reader ignore their planted HOME. That poisoned whole-lane runs
+  // (easy-models-auth-state read the dev box's real auth store and flaked by
+  // execution-order lottery).
+  for (const key of Object.keys(process.env)) {
+    if (!(key in ORIGINAL_ENV)) delete process.env[key];
+  }
+  Object.assign(process.env, ORIGINAL_ENV);
 });
 
 function makeTransport() {
