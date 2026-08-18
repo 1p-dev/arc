@@ -183,17 +183,31 @@ anything else. Every later decision refers back to that file.
 
 ## 2. Create
 
-Forge it from a **`sandbox`-tagged pack** in the catalogue (or synthesise one —
-see below). The `sandbox` tag is **authoritative**: the forge guard refuses to
-forge a worker pack as a sandboxed agent, and refuses to un-sandbox a sandbox
-pack — the two tracks can't cross. Prefer `agent_forge` (or the Forge UI's
-Customer-facing path) over the low-level `agent_create`; both resolve through the
-same pipeline and honour the tag + owner defaults. See the `create-agent` skill
-for the general flow.
+**Choose the source first: `roleBody` or a pack.** A pack's core skill is
+force-loaded into the base prompt permanently and opens with its own identity
+("You are ..."), which sits after ROLE.md and outweighs it — a pack is a
+persona, not scaffolding. So:
 
-If no catalogue pack fits the niche, **synthesise a sandbox pack** (tagged
-`sandbox: true`) with `synthesise-peks`, then forge from it. A worker pack can't
-be retrofitted into a jail — its skills assume tools the floor doesn't have.
+- **Bespoke, simple, or test agent** → `agent_forge` with `sandbox: true` and a
+  hand-written `roleBody`, **no pack**. ROLE.md then rules the prompt.
+- **The template genuinely IS the job** → forge from a **`sandbox`-tagged pack**
+  in the catalogue. The `sandbox` tag is **authoritative**: the forge guard
+  refuses to forge a worker pack as a sandboxed agent, and refuses to
+  un-sandbox a sandbox pack — the two tracks can't cross.
+- **Never grab the nearest pack as a starting point** (2026-08-18: a diagnostic
+  test agent forged from the customer-support pack kept answering as "The
+  Customer Service Agent" no matter what ROLE.md said). Repurposing a
+  pack-forged agent means removing the pack skill from its force-loaded set in
+  prompt-config, not editing ROLE.md harder.
+
+Prefer `agent_forge` (or the Forge UI's Customer-facing path) over the
+low-level `agent_create`; both resolve through the same pipeline and honour the
+tag + owner defaults. See the `create-agent` skill for the general flow.
+
+If the role is substantial and no catalogue pack fits the niche, **synthesise a
+sandbox pack** (tagged `sandbox: true`) with `synthesise-peks`, then forge from
+it. A worker pack can't be retrofitted into a jail — its skills assume tools
+the floor doesn't have.
 
 However it's created, this is what a sandboxed agent gets:
 
