@@ -17,6 +17,11 @@ import {
   type ResourceDiskAlertEvent,
   type ResourceMonitor,
 } from "./resource-monitor.js";
+import {
+  acquireTurnSlot,
+  getTurnBudgetSnapshot,
+  resetTurnBudgetForTests,
+} from "../process/turn-budget.js";
 import { setResourceDbPathForTests } from "./resource-store.js";
 
 // Integration tests for the disk leg of the monitor tick (#138 Phase 5):
@@ -492,5 +497,58 @@ describe("resource monitor disk sampling", () => {
         (mount) => mount.label === "development test override",
       ),
     ).toBe(false);
+  });
+});
+
+// #223: the monitor is what wires disk pressure to the turn queue. The
+// scheduler's own tests cover holds in isolation; this covers the wiring,
+// which is the half that can silently stop calling and leave a full disk
+// happily dispatching background fan-out.
+describe("resource monitor disk -> turn queue holds (#223)", () => {
+  afterEach(() => {
+    resetTurnBudgetForTests();
+  });
+
+  it("holds background dispatch while disk is critical and releases when it recovers", async () => {
+    let fraction = 0.99;
+    running = startResourceMonitor({
+      cfg: {} as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs: async () => ({
+        totalBytes: 100 * GIB,
+        freeBytes: Math.round((1 - fraction) * 100 * GIB),
+      }),
+      diskSelfHelp: async ({ nowMs }) => ({
+        ranAtMs: nowMs,
+        historyPruned: 0,
+        cronLogsPruned: 0,
+        sessionsWalCheckpointed: false,
+        npxTreesPruned: 0,
+        npxBytesReclaimed: 0,
+        bytesReclaimed: 0,
+        errors: [],
+      }),
+      diskAttribution: noAttribution,
+    });
+
+    await vi.waitFor(() => {
+      const snapshot = getTurnBudgetSnapshot();
+      expect(snapshot.backgroundHeld).toBe(true);
+      expect(snapshot.holds.some((hold) => hold.key === "disk-critical")).toBe(true);
+    });
+
+    // Interactive work is never held by a disk hold: a full disk must not
+    // take the operator's chat down with the fan-out.
+    const interactive = await acquireTurnSlot({ class: "interactive" });
+    interactive();
+
+    fraction = 0.5;
+    await requestResourceDiskRefresh();
+    await vi.waitFor(() => {
+      const snapshot = getTurnBudgetSnapshot();
+      expect(snapshot.holds.some((hold) => hold.key === "disk-critical")).toBe(false);
+    });
   });
 });

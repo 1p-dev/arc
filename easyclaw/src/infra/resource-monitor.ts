@@ -954,6 +954,27 @@ export function startResourceMonitor(opts: {
         }
       }
 
+      // Disk factors into the turn queue (#223): critical disk pauses
+      // background turn dispatch while interactive keeps running. This sits in
+      // the disk leg, not the memory leg, because the disk tracker is updated
+      // here -- reading it from the memory tick applies the hold up to a full
+      // sample interval late and, worse, leaves an explicit post-cleanup
+      // refresh unable to clear it. The <1%-free safeguard latch keeps its own
+      // hold key so either can clear independently, and same-value calls are
+      // deduped inside the setter.
+      setTurnBackgroundHold(
+        "disk-critical",
+        diskTracker.current === "critical"
+          ? "disk critical: free space is nearly exhausted"
+          : null,
+      );
+      setTurnBackgroundHold(
+        "disk-safeguard",
+        sharedState.diskSafeguard.active
+          ? "disk safeguard: agent work is blocked until space is freed"
+          : null,
+      );
+
       if (sharedState.diskSafeguard.active || diskTracker.current === "critical") {
         rescheduleForUrgentDisk?.();
       }
@@ -1111,23 +1132,6 @@ export function startResourceMonitor(opts: {
         // series and events above stay memory-only (#185 honesty).
         stateLevel: pressureStateLevel(joinPressureStates(update.state, cpuUpdate.state)),
       });
-
-      // Disk factors into the turn queue (#223): critical disk pauses
-      // background turn dispatch while interactive keeps running. The
-      // <1%-free safeguard latch keeps its own hold key so either can clear
-      // independently. Same-value calls are deduped inside the setter.
-      setTurnBackgroundHold(
-        "disk-critical",
-        diskTracker.current === "critical"
-          ? "disk critical: free space is nearly exhausted"
-          : null,
-      );
-      setTurnBackgroundHold(
-        "disk-safeguard",
-        sharedState.diskSafeguard.active
-          ? "disk safeguard: agent work is blocked until space is freed"
-          : null,
-      );
 
       if (cpuUpdate.changed) {
         recordResourceEvent("cpu-pressure", {
