@@ -177,11 +177,19 @@ describe("easy-vault packaging contract", () => {
   it("forwards container shutdown signals directly to the gateway", () => {
     const start = read("deploy/start.sh");
 
-    expect(start).toContain(
-      'su -s /bin/sh node -c "exec env OPENCLAW_NO_RESPAWN=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &',
+    // The contract is that `su` runs the gateway via `exec`, so util-linux su
+    // forwards TERM to the gateway itself instead of an intermediary shell that
+    // would swallow it. Match the env assignments as a group rather than a fixed
+    // literal: pinning the exact list meant adding one variable (OPENCLAW_SUPERVISED,
+    // #416) failed this test while the contract it guards was untouched.
+    const ENV_ASSIGNMENTS = String.raw`(?:[A-Z_][A-Z0-9_]*=\S+ )*`;
+    const GATEWAY_CMD = String.raw`node /app/openclaw\.mjs gateway --bind lan --port 18789`;
+    expect(start).toMatch(
+      new RegExp(String.raw`su -s /bin/sh node -c "exec env ${ENV_ASSIGNMENTS}${GATEWAY_CMD}" &`, "u"),
     );
-    expect(start).not.toContain(
-      'su -s /bin/sh node -c "OPENCLAW_NO_RESPAWN=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &',
+    // ...and never the bare form, which leaves the shell in the signal path.
+    expect(start).not.toMatch(
+      new RegExp(String.raw`su -s /bin/sh node -c "${ENV_ASSIGNMENTS}${GATEWAY_CMD}" &`, "u"),
     );
     expect(start).toMatch(
       /kill "\$OPENCLAW_PID"[^\n]*\n[\s\S]*?wait "\$OPENCLAW_PID"/,
