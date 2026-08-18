@@ -164,16 +164,21 @@ describe("ProjectSelector", () => {
   });
 
   it("offers All projects as a named option without changing the current route", async () => {
+    state.value = {
+      ...state.value,
+      projects: [project, { ...project, id: "project-2", name: "Operations" }],
+    };
     renderSelector(true, "/chat/agent/main/session-1");
 
     fireEvent.click(getPickerTrigger("Client Launch"));
     const allProjectsOption = await screen.findByRole("option", {
       name: "All projects",
     });
-    expect(allProjectsOption.querySelector("svg")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
+    expect(screen.getAllByRole("option")[0]).toBe(allProjectsOption);
+    const globe = allProjectsOption.querySelector("svg");
+    expect(globe).toHaveAttribute("aria-hidden", "true");
+    expect(globe).toHaveClass("text-destructive");
+    expect(globe).not.toHaveClass("text-brand-icon");
     fireEvent.click(allProjectsOption);
 
     expect(state.value.setAllProjects).toHaveBeenCalledWith(true);
@@ -211,8 +216,26 @@ describe("ProjectSelector", () => {
 
     const trigger = getAllProjectsTrigger();
     expect(trigger).toHaveTextContent("All projects");
-    expect(getDashboardButton("All projects").querySelector("svg"))
-      .toHaveAttribute("aria-hidden", "true");
+    expect(trigger).toHaveClass(
+      "bg-destructive",
+      "text-destructive-foreground",
+      "focus-visible:ring-ring",
+    );
+    expect(trigger).not.toHaveClass("bg-[hsl(var(--brand-950)/0.9)]");
+    const dashboardButton = getDashboardButton("All projects");
+    expect(dashboardButton).toHaveClass(
+      "bg-destructive",
+      "text-destructive-foreground",
+      "focus-visible:ring-ring",
+    );
+    expect(dashboardButton.querySelector("svg")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(trigger.querySelector(".lucide-chevron-down")).toHaveAttribute(
+      "stroke",
+      "currentColor",
+    );
 
     fireEvent.click(trigger);
     expect(

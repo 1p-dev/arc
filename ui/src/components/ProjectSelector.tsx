@@ -43,6 +43,8 @@ const PROJECT_PAGE_SIZE = 20;
 const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
 const PROJECT_HEADER_DARK_CLASS =
   "bg-[hsl(var(--brand-950)/0.9)] text-[hsl(var(--base-white))] shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
+const ALL_PROJECTS_HEADER_CLASS =
+  "bg-destructive text-destructive-foreground shadow-sm ring-1 ring-destructive/30";
 
 interface ProjectSelectorProps {
   showDashboardButton?: boolean;
@@ -237,7 +239,7 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
               className="min-h-11 min-w-0 w-full cursor-pointer gap-2 rounded-none border-b border-dashed border-border/40 px-3 py-0"
             >
               <Globe2
-                className="h-4 w-4 shrink-0 text-brand-icon"
+                className="h-4 w-4 shrink-0 text-destructive"
                 aria-hidden="true"
               />
               <span className="min-w-0 flex-1 truncate">All projects</span>
@@ -398,7 +400,10 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
           data-testid="project-dashboard-button"
           className={cn(
             "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            headerAvatarUsesIconBox && PROJECT_HEADER_DARK_CLASS,
+            headerAvatarUsesIconBox &&
+              (allProjects
+                ? ALL_PROJECTS_HEADER_CLASS
+                : PROJECT_HEADER_DARK_CLASS),
           )}
           title="Dashboard"
           aria-label={`Open ${triggerName} dashboard`}
@@ -438,7 +443,9 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
               className={cn(
                 "group inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded-xl pl-3 pr-2 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-full",
                 showDashboardButton ? "h-10" : "h-11",
-                PROJECT_HEADER_DARK_CLASS,
+                allProjects
+                  ? ALL_PROJECTS_HEADER_CLASS
+                  : PROJECT_HEADER_DARK_CLASS,
               )}
               title={triggerName.length > 40 ? triggerName : undefined}
               aria-label={
