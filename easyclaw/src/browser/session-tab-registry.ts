@@ -6,6 +6,13 @@ export type TrackedSessionBrowserTab = {
   baseUrl?: string;
   profile?: string;
   trackedAt: number;
+  /**
+   * How the session came by the tab. "opened" means it created it and is
+   * responsible for closing it at the end of the session; "adopted" means it
+   * only started using a tab that already existed, which is enough to own it
+   * for routing but not a reason to close somebody else's page.
+   */
+  origin?: "opened" | "adopted";
 };
 
 const trackedTabsBySession = new Map<string, Map<string, TrackedSessionBrowserTab>>();
@@ -53,6 +60,7 @@ export function trackSessionBrowserTab(params: {
   targetId?: string;
   baseUrl?: string;
   profile?: string;
+  origin?: "opened" | "adopted";
 }): void {
   const sessionKeyRaw = params.sessionKey?.trim();
   const targetIdRaw = params.targetId?.trim();
@@ -63,20 +71,31 @@ export function trackSessionBrowserTab(params: {
   const targetId = normalizeTargetId(targetIdRaw);
   const baseUrl = normalizeBaseUrl(params.baseUrl);
   const profile = normalizeProfile(params.profile);
+  const origin = params.origin ?? "opened";
+  let trackedForSession = trackedTabsBySession.get(sessionKey);
+  if (!trackedForSession) {
+    trackedForSession = new Map();
+    trackedTabsBySession.set(sessionKey, trackedForSession);
+  }
   const tracked: TrackedSessionBrowserTab = {
     sessionKey,
     targetId,
     baseUrl,
     profile,
     trackedAt: Date.now(),
+    origin,
   };
-  const trackedId = toTrackedTabId(tracked);
-  let trackedForSession = trackedTabsBySession.get(sessionKey);
-  if (!trackedForSession) {
-    trackedForSession = new Map();
-    trackedTabsBySession.set(sessionKey, trackedForSession);
+  if (origin === "adopted") {
+    // Using a tab this session already opened must not downgrade it to one we
+    // will leave behind, and re-using an adopted tab must not duplicate it.
+    const alreadyHeld = [...trackedForSession.values()].some(
+      (entry) => entry.targetId === targetId && (!entry.profile || !profile || entry.profile === profile),
+    );
+    if (alreadyHeld) {
+      return;
+    }
   }
-  trackedForSession.set(trackedId, tracked);
+  trackedForSession.set(toTrackedTabId(tracked), tracked);
 }
 
 export function untrackSessionBrowserTab(params: {
@@ -229,7 +248,11 @@ export async function closeTrackedBrowserTabsForSessions(params: {
   closeTab?: (tab: { targetId: string; baseUrl?: string; profile?: string }) => Promise<void>;
   onWarn?: (message: string) => void;
 }): Promise<number> {
-  const tabs = takeTrackedTabsForSessionKeys(params.sessionKeys);
+  // Draining forgets ownership for the whole session; only tabs this session
+  // actually opened get closed with it.
+  const tabs = takeTrackedTabsForSessionKeys(params.sessionKeys).filter(
+    (tab) => (tab.origin ?? "opened") === "opened",
+  );
   if (tabs.length === 0) {
     return 0;
   }

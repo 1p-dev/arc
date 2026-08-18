@@ -46,8 +46,12 @@ export function createProfileSelectionOps({
   const cdpHttpBase = normalizeCdpHttpBaseForJsonEndpoints(profile.cdpUrl);
   const capabilities = getBrowserProfileCapabilities(profile);
 
-  const claimForSession = (targetId: string, sessionKey: string): void => {
-    trackSessionBrowserTab({ sessionKey, targetId, profile: profile.name });
+  const claimForSession = (
+    targetId: string,
+    sessionKey: string,
+    origin: "opened" | "adopted",
+  ): void => {
+    trackSessionBrowserTab({ sessionKey, targetId, profile: profile.name, origin });
   };
 
   const rememberSelection = (
@@ -151,7 +155,7 @@ export function createProfileSelectionOps({
         throw new BrowserTargetOwnedByAnotherSessionError();
       }
       if (sessionKey) {
-        claimForSession(requested.targetId, sessionKey);
+        claimForSession(requested.targetId, sessionKey, "adopted");
       }
       rememberSelection(profileState, requested.targetId, sessionKey);
       return requested;
@@ -160,7 +164,7 @@ export function createProfileSelectionOps({
     const chosen = pickDefault();
     if (chosen) {
       if (sessionKey) {
-        claimForSession(chosen.targetId, sessionKey);
+        claimForSession(chosen.targetId, sessionKey, "adopted");
       }
       rememberSelection(profileState, chosen.targetId, sessionKey);
       return chosen;
@@ -171,7 +175,7 @@ export function createProfileSelectionOps({
       throw new BrowserTabNotFoundError();
     }
     const opened = await openTab("about:blank");
-    claimForSession(opened.targetId, sessionKey);
+    claimForSession(opened.targetId, sessionKey, "opened");
     rememberSelection(profileState, opened.targetId, sessionKey);
     return opened;
   };

@@ -8,7 +8,10 @@ import "./server-context.chrome-test-harness.js";
 import { withAgentBrowserExecution } from "./agent-activity.js";
 import * as pwAiModule from "./pw-ai-module.js";
 import { createRemoteRouteHarness, originalFetch } from "./server-context.remote-tab-ops.harness.js";
-import { __resetTrackedSessionBrowserTabsForTests } from "./session-tab-registry.js";
+import {
+  __resetTrackedSessionBrowserTabsForTests,
+  closeTrackedBrowserTabsForSessions,
+} from "./session-tab-registry.js";
 
 /**
  * Issue #365: one browser profile is shared by every chat on the instance, so a
@@ -99,6 +102,27 @@ describe("browser tab ownership across chats", () => {
       remote.ensureTabAvailable("TAB_HUMAN"),
     );
     expect(a.targetId).toBe("TAB_HUMAN");
+  });
+
+  it("closes only the tabs a chat opened when its session ends", async () => {
+    mockPlaywrightPages([page("TAB_HUMAN", "https://human.example")]);
+    const { remote } = createRemoteRouteHarness();
+
+    // Chat A reads a tab a person left open, then gets one of its own.
+    await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_HUMAN"));
+    const own = await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable());
+    expect(own.targetId).not.toBe("TAB_HUMAN");
+
+    const closed: string[] = [];
+    await closeTrackedBrowserTabsForSessions({
+      sessionKeys: [CHAT_A, CHAT_B],
+      closeTab: async (tab) => {
+        closed.push(tab.targetId);
+      },
+    });
+
+    expect(closed).not.toContain("TAB_HUMAN");
+    expect(closed).toContain(own.targetId);
   });
 
   it("keeps the profile-wide sticky tab for callers with no chat behind them", async () => {
