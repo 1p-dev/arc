@@ -30,6 +30,18 @@ export type TurnQueueInfo = {
   waiting: TurnQueueWaiter[];
 };
 
+export type QueueResources = {
+  state: "ok" | "elevated" | "high" | "critical";
+  cpu: {
+    percent: number | null;
+    throttledPercent: number | null;
+    cpuLimit: number | null;
+    state: "ok" | "elevated" | "high" | null;
+  };
+  memory: { usedBytes: number; limitBytes: number | null; fraction: number | null };
+  disk: { state: "ok" | "elevated" | "high" | "critical"; fraction: number | null } | null;
+};
+
 export type ActiveAgentRun = {
   sessionKey: string;
   sessionId: string;
@@ -122,6 +134,7 @@ function latestConversationLine(lines: ActiveConversationLine[]): ActiveConversa
 export function useActiveAgentConversations(): {
   conversations: ActiveAgentConversation[];
   queue: TurnQueueInfo | null;
+  resources: QueueResources | null;
   loading: boolean;
   error: string | null;
   stoppingSessionKey: string | null;
@@ -134,6 +147,7 @@ export function useActiveAgentConversations(): {
   const { status } = useGatewayStatus();
   const [runs, setRuns] = useState<ActiveAgentRun[]>([]);
   const [queue, setQueue] = useState<TurnQueueInfo | null>(null);
+  const [resources, setResources] = useState<QueueResources | null>(null);
   const [pausingQueue, setPausingQueue] = useState(false);
   const [rowsByKey, setRowsByKey] = useState<Record<string, SessionIndexRow>>({});
   const [previewsByKey, setPreviewsByKey] = useState<Record<string, ActiveConversationLine[]>>({});
@@ -164,9 +178,15 @@ export function useActiveAgentConversations(): {
       if (!response.ok || !response.payload) {
         throw new Error(response.error?.message ?? "Active conversations are unavailable.");
       }
-      const payload = response.payload as { runs?: ActiveAgentRun[]; queue?: TurnQueueInfo };
+      const payload = response.payload as {
+        runs?: ActiveAgentRun[];
+        queue?: TurnQueueInfo;
+        resources?: QueueResources | null;
+      };
       const nextRuns = Array.isArray(payload.runs) ? payload.runs : [];
       const nextQueue = payload.queue && typeof payload.queue === "object" ? payload.queue : null;
+      const nextResources =
+        payload.resources && typeof payload.resources === "object" ? payload.resources : null;
       const sessionKeys = [...new Set(nextRuns.map((run) => run.sessionKey).filter(Boolean))];
       const [rowsResult, previewsResult] = await Promise.allSettled([
         fetchSessionRows(gateway, sessionKeys),
@@ -175,6 +195,7 @@ export function useActiveAgentConversations(): {
       if (sequence !== requestSequence.current) return;
       setRuns(nextRuns);
       setQueue(nextQueue);
+      setResources(nextResources);
       setRowsByKey(rowsResult.status === "fulfilled" ? rowsResult.value : {});
       setPreviewsByKey(previewsResult.status === "fulfilled" ? previewsResult.value : {});
       setLiveByKey((current) => {
@@ -327,6 +348,7 @@ export function useActiveAgentConversations(): {
   return {
     conversations,
     queue,
+    resources,
     loading,
     error,
     stoppingSessionKey,

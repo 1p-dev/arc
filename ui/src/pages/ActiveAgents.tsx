@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Bot, ExternalLink, FolderKanban, Hourglass, Loader2, MessageSquareText, Pause, Play, RefreshCw, Square } from "lucide-react";
+import { Bot, Cpu, ExternalLink, FolderKanban, HardDrive, Hourglass, Loader2, MemoryStick, MessageSquareText, Pause, Play, RefreshCw, Square } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProject } from "@/contexts/ProjectContext";
-import { type ActiveAgentConversation, type TurnQueueInfo, useActiveAgentConversations } from "@/hooks/useActiveAgentConversations";
+import { type ActiveAgentConversation, type QueueResources, type TurnQueueInfo, useActiveAgentConversations } from "@/hooks/useActiveAgentConversations";
 import { setAllProjectsScope, useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { relativeTime } from "@/lib/relativeTime";
@@ -236,13 +236,118 @@ function laneLabel(waiter: { lane?: string; class: "interactive" | "background" 
   }
 }
 
+
+/** Pressure states share one colour language across CPU, memory and disk. */
+function pressureTone(state: string | null | undefined): string {
+  switch (state) {
+    case "critical":
+      return "text-destructive";
+    case "high":
+      return "text-amber-600";
+    case "elevated":
+      return "text-amber-500";
+    default:
+      return "text-foreground";
+  }
+}
+
+function gib(bytes: number | null | undefined): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes)) return "?";
+  const value = bytes / 1024 ** 3;
+  return value >= 10 ? `${Math.round(value)}` : value.toFixed(1);
+}
+
+function ResourceStat({
+  icon: Icon,
+  label,
+  value,
+  detail,
+  tone,
+}: {
+  icon: typeof Cpu;
+  label: string;
+  value: string;
+  detail?: string;
+  tone?: string;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0">
+        <span className="block text-[0.7rem] uppercase tracking-wide text-muted-foreground">{label}</span>
+        <span className={`block truncate text-sm font-medium tabular-nums ${tone ?? "text-foreground"}`}>
+          {value}
+          {detail ? <span className="ml-1 text-xs font-normal text-muted-foreground">{detail}</span> : null}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The envelope the queue is defending. An operator deciding whether to pause
+ * or simply wait needs to see WHY concurrency is capped, so CPU, memory and
+ * disk sit beside the slot counts rather than a page away.
+ */
+function ResourceStrip({ resources, queue }: { resources: QueueResources; queue: TurnQueueInfo }) {
+  const cpuThrottled = resources.cpu.throttledPercent;
+  const cpuValue = typeof resources.cpu.percent === "number" ? `${Math.round(resources.cpu.percent)}%` : "unknown";
+  const cpuDetail = typeof cpuThrottled === "number" && cpuThrottled >= 1
+    ? `throttled ${Math.round(cpuThrottled)}%`
+    : resources.cpu.cpuLimit
+      ? `of ${resources.cpu.cpuLimit} ${resources.cpu.cpuLimit === 1 ? "core" : "cores"}`
+      : "no cpu limit";
+  const memoryValue = typeof resources.memory.fraction === "number"
+    ? `${Math.round(resources.memory.fraction * 100)}%`
+    : `${gib(resources.memory.usedBytes)} GiB`;
+  const memoryDetail = resources.memory.limitBytes
+    ? `${gib(resources.memory.usedBytes)} of ${gib(resources.memory.limitBytes)} GiB`
+    : "no memory limit";
+
+  return (
+    <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border/60 pt-3 sm:grid-cols-4">
+      <ResourceStat
+        icon={Hourglass}
+        label="Turn slots"
+        value={queue.budget === null ? `${queue.executing.total} running` : `${queue.executing.total}/${queue.budget}`}
+        detail={queue.waiting.length > 0 ? `${queue.waiting.length} queued` : undefined}
+      />
+      <ResourceStat
+        icon={Cpu}
+        label="CPU"
+        value={cpuValue}
+        detail={cpuDetail}
+        tone={pressureTone(resources.cpu.state)}
+      />
+      <ResourceStat
+        icon={MemoryStick}
+        label="Memory"
+        value={memoryValue}
+        detail={memoryDetail}
+        tone={pressureTone(resources.state)}
+      />
+      {resources.disk ? (
+        <ResourceStat
+          icon={HardDrive}
+          label="Disk"
+          value={typeof resources.disk.fraction === "number" ? `${Math.round(resources.disk.fraction * 100)}%` : "unknown"}
+          detail="used"
+          tone={pressureTone(resources.disk.state)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function TurnQueuePanel({
   queue,
+  resources,
   agentById,
   pausing,
   onSetPaused,
 }: {
   queue: TurnQueueInfo;
+  resources: QueueResources | null;
   agentById: Map<string, ReturnType<typeof useAgentList>[number]>;
   pausing: boolean;
   onSetPaused: (paused: boolean) => void;
@@ -250,8 +355,9 @@ function TurnQueuePanel({
   const operatorPaused = queue.holds.some((hold) => hold.key === "operator");
   const systemHolds = queue.holds.filter((hold) => hold.key !== "operator");
   const idle = !queue.backgroundHeld && queue.waiting.length === 0;
-  // Nothing worth a panel: no budget on this box, nothing held, nothing queued.
-  if (queue.budget === null && idle) return null;
+  // Nothing worth a panel: no budget on this box, nothing held or queued, and
+  // no resource reading to show.
+  if (queue.budget === null && idle && !resources) return null;
   const statusLine = queue.backgroundHeld
     ? operatorPaused && systemHolds.length === 0
       ? "Background work is paused by the operator. Chat turns still run."
@@ -301,6 +407,7 @@ function TurnQueuePanel({
           Also held by the system: {systemHolds.map((hold) => hold.reason).join("; ")}. Resuming lifts only the operator pause.
         </p>
       ) : null}
+      {resources ? <ResourceStrip resources={resources} queue={queue} /> : null}
       {queue.waiting.length > 0 ? (
         <ul className="mt-3 divide-y divide-border/60 border-t border-border/60">
           {queue.waiting.map((waiter) => {
@@ -353,6 +460,7 @@ export default function ActiveAgents() {
   const {
     conversations,
     queue,
+    resources,
     loading,
     error,
     stoppingSessionKey,
@@ -573,6 +681,7 @@ export default function ActiveAgents() {
       {queue ? (
         <TurnQueuePanel
           queue={queue}
+          resources={resources}
           agentById={agentById}
           pausing={pausingQueue}
           onSetPaused={(paused) => void setQueuePaused(paused)}

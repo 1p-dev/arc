@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   conversations: [] as Array<Record<string, unknown>>,
   queue: null as Record<string, unknown> | null,
+  resources: null as Record<string, unknown> | null,
   projectsEnabled: true,
   stopConversation: vi.fn(),
   refresh: vi.fn(async () => undefined),
@@ -17,6 +18,7 @@ vi.mock("@/hooks/useActiveAgentConversations", () => ({
   useActiveAgentConversations: () => ({
     conversations: state.conversations,
     queue: state.queue,
+    resources: state.resources,
     loading: false,
     error: null,
     stoppingSessionKey: null,
@@ -139,6 +141,7 @@ function renderPage(path = "/manage/active-agents/by-project") {
 beforeEach(() => {
   state.projectsEnabled = true;
   state.queue = null;
+  state.resources = null;
   state.stopConversation.mockReset();
   state.refresh.mockClear();
   state.setQueuePaused.mockClear();
@@ -306,5 +309,53 @@ describe("ActiveAgents", () => {
     const resumeButton = screen.getByRole("button", { name: /Resume background work/ });
     fireEvent.click(resumeButton);
     expect(state.setQueuePaused).toHaveBeenCalledWith(false);
+  });
+
+  it("shows CPU, memory, disk and slot stats beside the queue", () => {
+    state.queue = {
+      budget: 8,
+      reservedInteractive: 2,
+      executing: { total: 5, interactive: 2, background: 3 },
+      backgroundHeld: false,
+      holds: [],
+      waiting: [],
+    };
+    state.resources = {
+      state: "ok",
+      cpu: { percent: 94, throttledPercent: 72, cpuLimit: 1, state: "high" },
+      memory: { usedBytes: 2 * 1024 ** 3, limitBytes: 8 * 1024 ** 3, fraction: 0.25 },
+      disk: { state: "elevated", fraction: 0.78 },
+    };
+    renderPage("/manage/active-agents/by-project?scope=all");
+
+    expect(screen.getByText("5/8")).toBeInTheDocument();
+    expect(screen.getByText("94%")).toBeInTheDocument();
+    expect(screen.getByText("throttled 72%")).toBeInTheDocument();
+    expect(screen.getByText("25%")).toBeInTheDocument();
+    expect(screen.getByText("2.0 of 8.0 GiB")).toBeInTheDocument();
+    expect(screen.getByText("78%")).toBeInTheDocument();
+  });
+
+  it("shows the panel for live stats even with no budget and an empty queue", () => {
+    state.queue = {
+      budget: null,
+      reservedInteractive: 0,
+      executing: { total: 3, interactive: 3, background: 0 },
+      backgroundHeld: false,
+      holds: [],
+      waiting: [],
+    };
+    state.resources = {
+      state: "ok",
+      cpu: { percent: 12, throttledPercent: 0, cpuLimit: null, state: "ok" },
+      memory: { usedBytes: 1024 ** 3, limitBytes: null, fraction: null },
+      disk: null,
+    };
+    renderPage("/manage/active-agents/by-project?scope=all");
+
+    expect(screen.getByTestId("turn-queue-panel")).toBeInTheDocument();
+    expect(screen.getByText("3 running")).toBeInTheDocument();
+    expect(screen.getByText("no cpu limit")).toBeInTheDocument();
+    expect(screen.getByText("no memory limit")).toBeInTheDocument();
   });
 });

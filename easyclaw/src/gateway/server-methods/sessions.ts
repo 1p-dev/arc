@@ -48,6 +48,10 @@ import { announceSessionSettingsChange } from "../../sessions/settings-change.js
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { listActiveSessionRuns } from "../active-session-runs.js";
+import {
+  getResourceMonitorSnapshot,
+  isResourceSnapshotStale,
+} from "../../infra/resource-monitor.js";
 import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { dropIndexBestEffort, prioritizeSessionLocator } from "../chat-history-index.js";
@@ -930,10 +934,17 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // (with positions and the hold reason) beside the running cards, so a
     // budget- or disk-held run reads as "queued", never as a silent hang.
     const turnQueue = getTurnBudgetSnapshot();
+    // The envelope the queue is defending, alongside the queue itself: an
+    // operator deciding whether to pause or wait needs to see WHY work is
+    // capped, not just that it is. Stale or absent monitor data degrades to
+    // null (unknown), never to a healthy-looking zero.
+    const nowMs = Date.now();
+    const resources = getResourceMonitorSnapshot();
+    const resourcesFresh = resources && !isResourceSnapshotStale(resources, nowMs);
     respond(
       true,
       {
-        ts: Date.now(),
+        ts: nowMs,
         runs: listActiveSessionRuns(context.chatAbortControllers),
         queue: {
           budget: turnQueue.budget,
@@ -943,6 +954,25 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           holds: turnQueue.holds,
           waiting: turnQueue.waiting,
         },
+        resources: resourcesFresh
+          ? {
+              state: resources.state,
+              cpu: {
+                percent: resources.cpu.percent,
+                throttledPercent: resources.cpu.throttledPercent,
+                cpuLimit: resources.cpu.cpuLimit,
+                state: resources.cpu.state ?? null,
+              },
+              memory: {
+                usedBytes: resources.memory.workingSetBytes,
+                limitBytes: resources.memory.limitBytes,
+                fraction: resources.memory.fraction,
+              },
+              disk: resources.disk
+                ? { state: resources.disk.state, fraction: resources.disk.fraction }
+                : null,
+            }
+          : null,
       },
       undefined,
     );
