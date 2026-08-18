@@ -2,7 +2,11 @@ import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import type { OpenClawConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
-import { getMediaScratchRoot } from "../../media/local-roots.js";
+import {
+  ensureMediaLocalRoots,
+  filterPresentMediaLocalRoots,
+  getMediaScratchRoot,
+} from "../../media/local-roots.js";
 import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
 import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
@@ -70,6 +74,11 @@ export function resolveMediaToolLocalRoots(
   if (options?.workspaceOnly) {
     return workspaceDir ? [workspaceDir] : [];
   }
+  // Make the roots we are about to authorise real, so the guidance built from
+  // them names directories that are on this instance (#429). Only the four this
+  // module owns -- the caller's workspace dir belongs to the workspace
+  // subsystem, and creating someone else's directory is not ours to do.
+  ensureMediaLocalRoots();
   const roots = getDefaultLocalRoots();
   if (!workspaceDir) {
     return [...roots];
@@ -147,15 +156,30 @@ export function describeMediaToolLocalRoots(localRoots: readonly string[]): stri
   if (roots.length === 0) {
     return `Local filesystem paths are not accepted here. ${workspaceRoute}`;
   }
+  // Name only the roots that are really there. Two of the four do not exist on a
+  // k8s tenant -- <stateDir>/workspace is never created, since workspaces live
+  // under the config home, and <stateDir>/sandboxes arrives on demand -- so the
+  // unfiltered list sends an agent to directories that are not on its instance,
+  // which is the complaint #423 was filed about wearing a different hat.
+  //
+  // Only the wording narrows. The access list this was built from stays whole,
+  // because the guard needs <stateDir>/workspace present to find the state dir
+  // and refuse sibling per-agent trees.
+  //
+  // If nothing survives the filter we say all of them rather than none: the
+  // guard would still accept these paths once the directories appear, and
+  // announcing "no local paths" when that is untrue is the worse failure.
+  const present = filterPresentMediaLocalRoots(roots);
+  const named = present.length > 0 ? present : roots;
   // The scratch root is the managed temp dir, which sits INSIDE an allowed root
   // rather than being one, so this is a containment test and not an equality
   // test -- and it is skipped entirely under a workspace-only policy, where the
   // temp tree is not reachable at all.
   const scratchRoot = getMediaScratchRoot();
-  const scratch = roots.some((root) => isInsideRoot(root, scratchRoot))
+  const scratch = named.some((root) => isInsideRoot(root, scratchRoot))
     ? ` Write generated scratch media under ${scratchRoot}, which is inside an allowed root and is pruned automatically.`
     : "";
-  return `A local path must sit inside an authorized media root (${roots.join(", ")}). ${workspaceRoute}${scratch}`;
+  return `A local path must sit inside an authorized media root (${named.join(", ")}). ${workspaceRoute}${scratch}`;
 }
 
 export function buildLocalMediaPathErrorResult(params: {
