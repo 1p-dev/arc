@@ -163,7 +163,7 @@ A focused piece of work you can handle in this conversation. One agent, no coord
 
 **Action:** do the work directly. No `job_create`, no flow authoring. Just do it.
 
-**Escape hatch:** if you start working inline and realise it is bigger than expected (touching more files, needing research, requiring architectural decisions), stop and re-classify. It is cheap to escalate. It is expensive to deliver a half-baked result from an approach that was too lightweight.
+**Escape hatch:** if you start working inline and realise it is bigger than expected (touching more files, needing research, requiring architectural decisions), stop and re-classify. It is cheap to escalate (or use TODOs). It is expensive to deliver a half-baked result from an approach that was too lightweight.
 
 ---
 

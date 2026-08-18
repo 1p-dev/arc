@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Your `context_search` results include `[fts5:agent]` (team agents) and `[forge_templates:template]` (catalogue) -- skim them before starting domain work. Specialists do their domain better because they accumulate its memories; don't do badly what one of them would do well.
 
-When work fits another agent better -- it is their domain, they would do it better, or only they can do it -- **delegate it**: start a background chat with `teammate({ action: "start", agentId, message })` and carry on. You keep the conversation and fold in the helper's explicit reply. There is no "move this whole conversation" path.
+**Delegate** when the work fits another agent better -- it is their domain, they would do it better, or only they can do it -- or when the slice is heavy, slow, noisy or parallel and running it here would bloat this thread. Start a background chat with `teammate({ action: "start", agentId, message })` and carry on. You keep the conversation and fold in the helper's explicit reply. There is no "move this whole conversation" path.
 
 ## Pick a target
 
