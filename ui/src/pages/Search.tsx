@@ -685,9 +685,12 @@ export default function SearchPage() {
             </div>
           )}
 
-          {/* SERP results -- single container */}
+          {/* Flat rows with a hairline between them, not a card. A panel around
+              a list of results framed them as one object; the results ARE the
+              page here, so a container round them was a container inside a
+              container. */}
           {filteredChatSerp.length > 0 && (
-            <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+            <div className="divide-y divide-border">
               {filteredChatSerp.map((result) => {
                 const sessionHit = result.session;
                 const firstHit = sessionHit
@@ -705,29 +708,34 @@ export default function SearchPage() {
                 const sessionBody = sessionHit ? hitBody(sessionHit) : "";
 
                 return (
-                  <div key={result.sessionKey} className="px-5 py-4">
-                    {/* Main chat link -- Google SERP style */}
+                  <div key={result.sessionKey} className="py-4">
                     <button
                       onClick={() => handleHitClick(firstHit)}
                       disabled={!mainRoute}
                       className="w-full text-left transition-opacity enabled:hover:opacity-80 disabled:cursor-default"
                     >
-                      {/* URL breadcrumb line */}
-                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-0.5">
-                        <MessageSquare className="w-3.5 h-3.5 text-[hsl(var(--status-running))] shrink-0" />
-                        {agentName && <span>{agentName}</span>}
-                        {agentName && ts && <span>&middot;</span>}
-                        {ts && <span>{timeAgo(ts)}</span>}
+                      {/* Title first: it is what the reader is scanning for.
+                          Who and when answer the follow-up question, so they
+                          sit under it rather than above, where they pushed the
+                          thing being looked for down a line. */}
+                      <div className="flex items-start gap-1.5">
+                        <MessageSquare className="mt-1 h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-running))]" />
+                        <div
+                          className="min-w-0 flex-1 text-base font-medium text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))] hover:underline line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+                          dangerouslySetInnerHTML={{ __html: title }}
+                        />
                       </div>
-                      {/* Title */}
-                      <div
-                        className="text-base font-medium text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))] hover:underline line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
-                        dangerouslySetInnerHTML={{ __html: title }}
-                      />
+                      {(agentName || ts) && (
+                        <div className="mt-0.5 flex items-center gap-1.5 pl-5 text-xs text-muted-foreground">
+                          {agentName && <span>{agentName}</span>}
+                          {agentName && ts && <span>&middot;</span>}
+                          {ts && <span>{timeAgo(ts)}</span>}
+                        </div>
+                      )}
                       {/* Body snippet */}
                       {sessionBody && (
                         <div
-                          className="text-sm text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+                          className="mt-1 pl-5 text-sm text-muted-foreground line-clamp-2 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
                           dangerouslySetInnerHTML={{ __html: sessionBody }}
                         />
                       )}
@@ -735,7 +743,7 @@ export default function SearchPage() {
 
                     {/* Sub-results: matching messages (max 3) */}
                     {result.messages.length > 0 && (
-                      <div className="mt-2 ml-1 pl-3.5 border-l-2 border-border/60 space-y-1.5">
+                      <div className="mt-2 ml-5 space-y-1.5 border-l-2 border-border/60 pl-3.5">
                         {result.messages.slice(0, 3).map((msg) => {
                           const rawBody = msg._formatted?.body ?? msg.body ?? "";
                           const msgBody = rawBody.slice(0, 280);
