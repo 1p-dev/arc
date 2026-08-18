@@ -217,15 +217,19 @@ describe("ProjectSelector", () => {
     const trigger = getAllProjectsTrigger();
     expect(trigger).toHaveTextContent("All projects");
     expect(trigger).toHaveClass(
-      "bg-destructive",
-      "text-destructive-foreground",
+      "bg-red-600",
+      "text-white",
+      "hover:bg-red-700",
+      "hover:opacity-100",
       "focus-visible:ring-ring",
     );
     expect(trigger).not.toHaveClass("bg-[hsl(var(--brand-950)/0.9)]");
     const dashboardButton = getDashboardButton("All projects");
     expect(dashboardButton).toHaveClass(
-      "bg-destructive",
-      "text-destructive-foreground",
+      "bg-red-600",
+      "text-white",
+      "hover:bg-red-700",
+      "hover:opacity-100",
       "focus-visible:ring-ring",
     );
     expect(dashboardButton.querySelector("svg")).toHaveAttribute(
