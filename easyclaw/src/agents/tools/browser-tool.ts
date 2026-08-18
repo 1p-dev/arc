@@ -522,7 +522,9 @@ export function createBrowserTool(opts?: {
     description: [
       "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots and actions.",
       "Omit profile to use this Project's default browser profile, falling back to `easy`.",
-      "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser and tabs.",
+      "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser window, though not each other's tabs.",
+      "Tabs belong to the chat that opened them: addressing another chat's tab is refused, and omitting targetId gives you one of your own tabs (a new one when you have none). Tabs a person opened, or tabs left by an earlier gateway run, belong to nobody and stay usable by anyone.",
+      "When several Projects run browser work at the same time and the operator wants their windows kept apart as well as their tabs, give each Project its own profile with create_profile + link_profile + set_default_profile. Say first that each extra profile is a separate Chromium and costs roughly 200 MB of memory while it runs, so this suits a few busy Projects rather than every Project.",
       "Use sessions to inspect cached host browser sessions without starting or attaching one. Release one with stop and its profile.",
       "Sandboxed agents may use `easy` and profiles linked to this Project without broad host-browser access.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",

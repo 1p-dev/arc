@@ -1,13 +1,26 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { getAgentBrowserSessionKey } from "./agent-activity.js";
 import { fetchOk, normalizeCdpHttpBaseForJsonEndpoints } from "./cdp.helpers.js";
 import { appendCdpPath } from "./cdp.js";
 import { closeChromeMcpTab, focusChromeMcpTab } from "./chrome-mcp.js";
 import type { ResolvedBrowserProfile } from "./config.js";
-import { BrowserTabNotFoundError, BrowserTargetAmbiguousError } from "./errors.js";
+import {
+  BrowserTabNotFoundError,
+  BrowserTargetAmbiguousError,
+  BrowserTargetOwnedByAnotherSessionError,
+} from "./errors.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
 import type { PwAiModule } from "./pw-ai-module.js";
 import { getPwAiModule } from "./pw-ai-module.js";
 import type { BrowserTab, ProfileRuntimeState } from "./server-context.types.js";
+import {
+  findOtherSessionOwningTarget,
+  listTrackedTargetIdsForSession,
+  trackSessionBrowserTab,
+} from "./session-tab-registry.js";
 import { resolveTargetIdFromTabs } from "./target-id.js";
+
+const log = createSubsystemLogger("browser").child("selection");
 
 type SelectionDeps = {
   profile: ResolvedBrowserProfile;
@@ -33,9 +46,32 @@ export function createProfileSelectionOps({
   const cdpHttpBase = normalizeCdpHttpBaseForJsonEndpoints(profile.cdpUrl);
   const capabilities = getBrowserProfileCapabilities(profile);
 
+  const claimForSession = (targetId: string, sessionKey: string): void => {
+    trackSessionBrowserTab({ sessionKey, targetId, profile: profile.name });
+  };
+
+  const rememberSelection = (
+    profileState: ProfileRuntimeState,
+    targetId: string,
+    sessionKey?: string,
+  ): void => {
+    profileState.lastTargetId = targetId;
+    if (!sessionKey) {
+      return;
+    }
+    if (!profileState.lastTargetIdBySession) {
+      profileState.lastTargetIdBySession = new Map();
+    }
+    profileState.lastTargetIdBySession.set(sessionKey, targetId);
+  };
+
   const ensureTabAvailable = async (targetId?: string): Promise<BrowserTab> => {
     await ensureBrowserAvailable();
     const profileState = getProfileState();
+    // Every chat on the instance shares this profile's browser, so the calling
+    // chat is what separates its tabs from everyone else's. Unattributed callers
+    // (the UI, a human login handover, internal work) keep the old behaviour.
+    const sessionKey = getAgentBrowserSessionKey();
     const tabs1 = await listTabs();
     if (tabs1.length === 0) {
       await openTab("about:blank");
@@ -55,27 +91,89 @@ export function createProfileSelectionOps({
       return candidates.find((t) => t.targetId === resolved.targetId) ?? null;
     };
 
+    const otherOwnerOf = (candidate: BrowserTab): string | undefined =>
+      sessionKey
+        ? findOtherSessionOwningTarget({
+            targetId: candidate.targetId,
+            sessionKey,
+            profile: profile.name,
+          })
+        : undefined;
+    const ownedByAnotherSession = (candidate: BrowserTab): boolean =>
+      Boolean(otherOwnerOf(candidate));
+
     const pickDefault = () => {
-      const last = profileState.lastTargetId?.trim() || "";
-      const lastResolved = last ? resolveById(last) : null;
-      if (lastResolved && lastResolved !== "AMBIGUOUS") {
-        return lastResolved;
+      // Unattributed callers keep the profile-wide sticky tab.
+      if (!sessionKey) {
+        const last = profileState.lastTargetId?.trim() || "";
+        const lastResolved = last ? resolveById(last) : null;
+        if (lastResolved && lastResolved !== "AMBIGUOUS") {
+          return lastResolved;
+        }
+        // Prefer a real page tab first (avoid service workers/background targets).
+        const page = candidates.find((t) => (t.type ?? "page") === "page");
+        return page ?? candidates.at(0) ?? null;
       }
-      // Prefer a real page tab first (avoid service workers/background targets).
-      const page = candidates.find((t) => (t.type ?? "page") === "page");
-      return page ?? candidates.at(0) ?? null;
+
+      const sticky = profileState.lastTargetIdBySession?.get(sessionKey)?.trim() || "";
+      const stickyResolved = sticky ? resolveById(sticky) : null;
+      if (stickyResolved && stickyResolved !== "AMBIGUOUS" && !ownedByAnotherSession(stickyResolved)) {
+        return stickyResolved;
+      }
+
+      for (const owned of listTrackedTargetIdsForSession({ sessionKey, profile: profile.name })) {
+        const resolved = resolveById(owned);
+        if (resolved && resolved !== "AMBIGUOUS") {
+          return resolved;
+        }
+      }
+
+      // Nothing of this chat's own is left, so take a tab nobody has claimed
+      // rather than whichever tab another chat touched last.
+      const unowned = candidates.filter((candidate) => !ownedByAnotherSession(candidate));
+      return unowned.find((t) => (t.type ?? "page") === "page") ?? unowned.at(0) ?? null;
     };
 
-    const chosen = targetId ? resolveById(targetId) : pickDefault();
-
-    if (chosen === "AMBIGUOUS") {
-      throw new BrowserTargetAmbiguousError();
+    if (targetId) {
+      const requested = resolveById(targetId);
+      if (requested === "AMBIGUOUS") {
+        throw new BrowserTargetAmbiguousError();
+      }
+      if (!requested) {
+        throw new BrowserTabNotFoundError();
+      }
+      const otherOwner = otherOwnerOf(requested);
+      if (otherOwner) {
+        // Diagnosing this class of report needs the pairing, not just a refusal.
+        log.warn(
+          `refused target ${requested.targetId} on profile ${profile.name} for ${sessionKey}: owned by ${otherOwner}`,
+        );
+        throw new BrowserTargetOwnedByAnotherSessionError();
+      }
+      if (sessionKey) {
+        claimForSession(requested.targetId, sessionKey);
+      }
+      rememberSelection(profileState, requested.targetId, sessionKey);
+      return requested;
     }
-    if (!chosen) {
+
+    const chosen = pickDefault();
+    if (chosen) {
+      if (sessionKey) {
+        claimForSession(chosen.targetId, sessionKey);
+      }
+      rememberSelection(profileState, chosen.targetId, sessionKey);
+      return chosen;
+    }
+
+    // Every existing tab belongs to another chat: this one gets its own.
+    if (!sessionKey) {
       throw new BrowserTabNotFoundError();
     }
-    profileState.lastTargetId = chosen.targetId;
-    return chosen;
+    const opened = await openTab("about:blank");
+    claimForSession(opened.targetId, sessionKey);
+    rememberSelection(profileState, opened.targetId, sessionKey);
+    return opened;
   };
 
   const resolveTargetIdOrThrow = async (targetId: string): Promise<string> => {

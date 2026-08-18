@@ -106,6 +106,91 @@ export function untrackSessionBrowserTab(params: {
   }
 }
 
+function profileMatches(tracked: TrackedSessionBrowserTab, profile?: string): boolean {
+  // A tracked tab recorded without a profile predates knowing which one it was
+  // on, so it matches anything rather than silently owning nothing.
+  const wanted = normalizeProfile(profile);
+  return !tracked.profile || !wanted || tracked.profile === wanted;
+}
+
+/**
+ * Which session owns this browser target, if any.
+ *
+ * Untracked targets return undefined and stay usable by anyone: tabs a person
+ * opened, tabs from before a gateway restart and tabs created outside the agent
+ * tool have no owner, and refusing those would break more than it protects.
+ */
+export function findSessionKeyForTrackedTarget(params: {
+  targetId?: string;
+  profile?: string;
+}): string | undefined {
+  const targetId = normalizeTargetId(params.targetId ?? "");
+  if (!targetId) {
+    return undefined;
+  }
+  for (const [sessionKey, trackedForSession] of trackedTabsBySession) {
+    for (const tracked of trackedForSession.values()) {
+      if (tracked.targetId === targetId && profileMatches(tracked, params.profile)) {
+        return sessionKey;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The other chat that owns this target, when one does.
+ *
+ * Session keys are normalized on the way in, so the comparison has to happen
+ * here rather than at the call site.
+ */
+export function findOtherSessionOwningTarget(params: {
+  targetId?: string;
+  sessionKey?: string;
+  profile?: string;
+}): string | undefined {
+  const owner = findSessionKeyForTrackedTarget({
+    targetId: params.targetId,
+    profile: params.profile,
+  });
+  if (!owner) {
+    return undefined;
+  }
+  const sessionKeyRaw = params.sessionKey?.trim();
+  if (!sessionKeyRaw) {
+    return owner;
+  }
+  return owner === normalizeSessionKey(sessionKeyRaw) ? undefined : owner;
+}
+
+/** Targets this session owns on the profile, most recently tracked first. */
+export function listTrackedTargetIdsForSession(params: {
+  sessionKey?: string;
+  profile?: string;
+}): string[] {
+  const sessionKeyRaw = params.sessionKey?.trim();
+  if (!sessionKeyRaw) {
+    return [];
+  }
+  const trackedForSession = trackedTabsBySession.get(normalizeSessionKey(sessionKeyRaw));
+  if (!trackedForSession) {
+    return [];
+  }
+  const matching = [...trackedForSession.values()]
+    .filter((tracked) => profileMatches(tracked, params.profile))
+    .sort((a, b) => b.trackedAt - a.trackedAt);
+  const seen = new Set<string>();
+  const targetIds: string[] = [];
+  for (const tracked of matching) {
+    if (seen.has(tracked.targetId)) {
+      continue;
+    }
+    seen.add(tracked.targetId);
+    targetIds.push(tracked.targetId);
+  }
+  return targetIds;
+}
+
 function takeTrackedTabsForSessionKeys(
   sessionKeys: Array<string | undefined>,
 ): TrackedSessionBrowserTab[] {

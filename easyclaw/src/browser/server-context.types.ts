@@ -14,6 +14,12 @@ export type ProfileRuntimeState = {
   running: RunningChrome | null;
   /** Sticky tab selection when callers omit targetId (keeps snapshot+act consistent). */
   lastTargetId?: string | null;
+  /**
+   * Sticky selection per agent chat. One profile is shared by every chat on the
+   * instance, so a single lastTargetId hands one chat the tab another chat just
+   * touched; this keeps each chat's stickiness to its own tabs.
+   */
+  lastTargetIdBySession?: Map<string, string>;
   reconcile?: {
     previousProfile: ResolvedBrowserProfile;
     reason: string;

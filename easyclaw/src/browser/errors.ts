@@ -35,6 +35,15 @@ export class BrowserTabNotFoundError extends BrowserError {
   }
 }
 
+export class BrowserTargetOwnedByAnotherSessionError extends BrowserError {
+  constructor(
+    message = "that tab belongs to another chat. Open your own tab, or omit targetId to use this chat's own tab.",
+    options?: ErrorOptions,
+  ) {
+    super(message, 409, options);
+  }
+}
+
 export class BrowserProfileNotFoundError extends BrowserError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, 404, options);

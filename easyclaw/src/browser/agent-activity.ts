@@ -133,6 +133,19 @@ export function isAgentBrowserExecution(): boolean {
   return agentBrowserCallContext.getStore() !== undefined;
 }
 
+/**
+ * Session key of the agent chat whose browser call is running, when one is.
+ *
+ * Tab ownership is decided from this: a browser profile is shared by every chat
+ * on the instance, so "which chat is asking" is the only thing that separates
+ * one chat's tabs from another's. Absent (internal callers, the UI, a human
+ * login handover) means unattributed, and the caller keeps the pre-ownership
+ * behaviour rather than being refused.
+ */
+export function getAgentBrowserSessionKey(): string | undefined {
+  return agentBrowserCallContext.getStore()?.agentSessionKey;
+}
+
 export function getBrowserAgentActivity(profile: string): BrowserAgentActivity {
   const current = activityByProfile.get(normalizeProfile(profile));
   return current ? { ...current } : { connectionCount: 0, activeCalls: 0 };
