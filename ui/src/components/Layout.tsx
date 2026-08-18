@@ -1,4 +1,4 @@
-import { Search, ArrowLeft, SlidersHorizontal, Check, X, Bot, ChevronLeft, ChevronRight, ChevronDown, Activity, ExternalLink, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Check, X, ChevronLeft, ChevronRight, ChevronDown, Activity, ExternalLink, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
 import { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList } from "@/monitors/hooks";
@@ -56,6 +56,10 @@ import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import MobileSidebarDrawer from "./mobile/MobileSidebarDrawer";
 import { HeaderMenuScrim } from "./HeaderMenuScrim";
 import { ProjectSelector } from "./ProjectSelector";
+import { AllProjectsSwitch } from "./AllProjectsSwitch";
+import { ChatAgentFilter } from "./search/ChatAgentFilter";
+import { useProject } from "@/contexts/ProjectContext";
+import { SEARCH_ALL_PROJECTS_SCOPE_PARAM, useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
 import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
@@ -1755,6 +1759,9 @@ export default function Layout() {
   }, [location.key]);
 
   const agents = useAgentList();
+  const { enabled: projectsEnabled } = useProject();
+  const { allProjects: searchAllProjects, setAllProjects: setSearchAllProjects } =
+    useAllProjectsScope(SEARCH_ALL_PROJECTS_SCOPE_PARAM);
   useJobHealthCheck();
   const jobsApi = useJobsApi();
   const agentIds = useMemo(() => agents.map((a) => a.id), [agents]);
@@ -2393,7 +2400,7 @@ export default function Layout() {
           {!isMobile && !offlineReadingMode && !isAdminSurface ? <Sidebar /> : null}
           <div className="flex-1 flex flex-col min-w-0 relative">
         {isOnSearch && (
-          <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2 overflow-x-auto scrollbar-none">
+          <div className="shrink-0 border-b border-border bg-card z-20 flex items-center justify-center px-6 py-2 overflow-x-auto scrollbar-none">
             <div className="flex gap-1.5 shrink-0">
               {(
                 [
@@ -2423,23 +2430,23 @@ export default function Layout() {
                 );
               })}
             </div>
-            {searchScope === "sessions" && agents.length > 0 && (
-              <div className="ml-3 flex items-center gap-1.5 rounded-full bg-foreground px-1 py-0.5">
-                <Bot className="w-3 h-3 text-background ml-1.5" />
-                <select
-                  value={new URLSearchParams(location.search).get("agent") ?? ""}
-                  onChange={(e) => {
-                    const next = new URLSearchParams(location.search);
-                    next.set("agent", e.target.value);
-                    navigate(`/search?${next.toString()}`, { replace: true });
-                  }}
-                  className="px-1 py-0.5 text-xs font-medium rounded-full bg-transparent text-background border-none outline-none cursor-pointer"
-                >
-                  <option value="">All agents</option>
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>{a.name || a.id}</option>
-                  ))}
-                </select>
+            {searchScope === "sessions" && (
+              <ChatAgentFilter
+                value={new URLSearchParams(location.search).get("agent") ?? ""}
+                allProjects={searchAllProjects}
+                onChange={(agentId) => {
+                  const next = new URLSearchParams(location.search);
+                  next.set("agent", agentId);
+                  navigate(`/search?${next.toString()}`, { replace: true });
+                }}
+              />
+            )}
+            {projectsEnabled && (
+              <div className="ml-3 shrink-0">
+                <AllProjectsSwitch
+                  checked={searchAllProjects}
+                  onCheckedChange={setSearchAllProjects}
+                />
               </div>
             )}
           </div>

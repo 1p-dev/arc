@@ -1469,6 +1469,8 @@ export interface InfiniteSessionsOpts {
   agentId?: string;
   isPinned?: boolean;
   unread?: boolean;
+  /** Absent lists every Project, which is what an All-projects scope wants. */
+  projectId?: string;
 }
 
 export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
@@ -1480,7 +1482,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
   loadMore: () => void;
   refetch: () => void;
 } {
-  const { agentId, isPinned, unread } = opts;
+  const { agentId, isPinned, unread, projectId } = opts;
   const gw = useContext(GatewayContext);
   const [sessions, setSessions] = useState<TaggedSessionRow[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -1488,7 +1490,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const fetchRef = useRef(0);
-  const scopeKey = `${agentId ?? ""}:${isPinned ?? ""}:${unread ?? ""}`;
+  const scopeKey = `${agentId ?? ""}:${isPinned ?? ""}:${unread ?? ""}:${projectId ?? ""}`;
   const [seededScope, setSeededScope] = useState(scopeKey);
   if (seededScope !== scopeKey) {
     setSeededScope(scopeKey);
@@ -1513,6 +1515,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
 
     gw.request("session_index.list", {
       ...(agentId ? { agentId } : {}),
+      ...(projectId ? { projectId } : {}),
       ...(isPinned != null ? { isPinned } : {}),
       ...(unread != null ? { unread } : {}),
       limit: INFINITE_PAGE_SIZE,
@@ -1546,7 +1549,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
         setLoadingMore(false);
       },
     );
-  }, [gw, agentId, isPinned, unread]);
+  }, [gw, agentId, projectId, isPinned, unread]);
 
   // Initial fetch
   useEffect(() => {

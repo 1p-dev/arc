@@ -27,6 +27,8 @@ import {
 import { sanitizeAssistantText } from "@/lib/sanitize-text";
 import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
 import { useProject } from "@/contexts/ProjectContext";
+import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
+import { SEARCH_ALL_PROJECTS_SCOPE_PARAM, useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { chatRoute, type EntryNavigationLocator } from "@/components/assistant-ui/entry-navigation";
 
 const AGENT_COLOURS = [
@@ -454,11 +456,14 @@ export default function SearchPage() {
   const navigate = useNavigate();
   const { continueSession } = useSession();
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const { allProjects } = useAllProjectsScope(SEARCH_ALL_PROJECTS_SCOPE_PARAM);
+  // One answer for every source on this page: the selected Project, unless the
+  // operator has switched the sub-header to All projects or Projects are off.
+  const scopedProjectId = projectsEnabled && !allProjects ? selectedProjectId : undefined;
   const queryRaw = searchParams.get("q") ?? "";
   const q = queryRaw.trim();
   const scope = (searchParams.get("scope") || "all") as Scope;
   const agentFilter = searchParams.get("agent") ?? "";
-  const hasAgentParam = searchParams.has("agent");
   const isSearching = q.length > 0;
 
   // Date range state (kept in component state, not URL, to avoid URL clutter)
@@ -479,14 +484,20 @@ export default function SearchPage() {
   }, [continueSession, navigate]);
 
   // Recent data for placeholder state
-  const agents = useAgentList();
-  const { jobs } = useJobList({ limit: 50, projectId: projectsEnabled ? selectedProjectId : undefined });
+  // The placeholder's agent list and count follow the same scope as the results
+  // below them, so the page does not answer two different questions at once.
+  const roster = useAgentList();
+  const scopedAgents = useProjectScopedAgents(roster);
+  const agents = allProjects ? roster : scopedAgents;
+  const { jobs } = useJobList({ limit: 50, projectId: scopedProjectId });
   const { messages } = useOperatorInbox({ limit: 20, includeRead: true, onlyInputNeeded: false, toOperatorOnly: false, poll: false });
 
-  // Default agent to the default (main) agent when no ?agent= param.
-  // If the user explicitly selected "All agents" (param present but empty), don't override.
-  const defaultAgent = agents.find((a) => a.isDefault);
-  const effectiveAgentFilter = agentFilter || (!hasAgentParam && isChatScope ? defaultAgent?.id ?? "" : "");
+  // No implicit agent. Chats mode used to fall back to the default agent when
+  // the URL named none, so an operator looking at a box that said "All agents"
+  // was in fact reading main's chats only, and a customer-facing bot's
+  // conversations were missing with nothing on screen to explain it (#436).
+  // The Project does the scoping; the agent narrows it only when asked.
+  const effectiveAgentFilter = isChatScope ? agentFilter : "";
 
   // Chat filters are URL-driven so sidebar/deep links can open the same view.
   const pinnedOnly = searchParams.get("pinned") === "1";
@@ -506,10 +517,14 @@ export default function SearchPage() {
   }, [setChatFilter]);
 
   // Infinite sessions for chat scope placeholder
+  // The browse list answers the same question as the search below it. It used
+  // to send no Project at all, which only looked right while an implicit main
+  // filter was hiding the rest of the instance.
   const infiniteSessions = useInfiniteSessions({
     agentId: effectiveAgentFilter || undefined,
     isPinned: pinnedOnly ? true : undefined,
     unread: unreadOnly ? true : undefined,
+    projectId: scopedProjectId,
   });
 
   // For chat scope, fetch sessions plus entry-anchored messages and reports.
@@ -540,7 +555,7 @@ export default function SearchPage() {
     filter: meiliFilter,
     sort: searchSort,
     limit: chatSerpMode ? 80 : 40,
-    projectId: projectsEnabled ? selectedProjectId : undefined,
+    projectId: scopedProjectId,
   });
 
   // SERP grouping for chat scope
@@ -588,7 +603,7 @@ export default function SearchPage() {
   const showSessions = scope === "all";
 
   // Recent sessions via gateway RPC (with titles)
-  const { sessions: allSessions, loading: sessionsLoading } = useRecentSessions(agents, agents[0]?.id ?? "", true);
+  const { sessions: allSessions, loading: sessionsLoading } = useRecentSessions(agents, agents[0]?.id ?? "", true, scopedProjectId);
 
   // Placeholder slices
   const recentAgents = useMemo(() => showAgents ? agents.slice(0, 4) : [], [agents, showAgents]);
@@ -967,13 +982,6 @@ export default function SearchPage() {
   if (isChatScope) {
     return (
       <ChatHistoryList
-        agents={agents}
-        selectedAgentId={effectiveAgentFilter}
-        onAgentChange={(id) => {
-          const next = new URLSearchParams(searchParams);
-          next.set("agent", id);
-          setSearchParams(next, { replace: true });
-        }}
         pinnedOnly={pinnedOnly}
         onPinnedChange={setPinnedOnly}
         unreadOnly={unreadOnly}
@@ -1243,9 +1251,6 @@ function buildFlatList(sessions: TaggedSessionRow[]): FlatItem[] {
 // ---------------------------------------------------------------------------
 
 function ChatHistoryList({
-  agents,
-  selectedAgentId,
-  onAgentChange,
   pinnedOnly,
   onPinnedChange,
   unreadOnly,
@@ -1253,9 +1258,6 @@ function ChatHistoryList({
   infiniteSessions,
   onOpenSession,
 }: {
-  agents: { id: string; name?: string; isDefault: boolean }[];
-  selectedAgentId: string;
-  onAgentChange: (id: string) => void;
   pinnedOnly: boolean;
   onPinnedChange: (v: boolean) => void;
   unreadOnly: boolean;
