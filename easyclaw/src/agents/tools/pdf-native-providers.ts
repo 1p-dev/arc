@@ -5,11 +5,18 @@
 
 import { isRecord } from "../../utils.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
+import {
+  ANTHROPIC_OAUTH_PREAMBLE,
+  buildAnthropicMessagesHeaders,
+  isAnthropicOAuthApiKey,
+} from "../anthropic-oauth.js";
 
 type PdfInput = {
   base64: string;
   filename?: string;
 };
+
+const ANTHROPIC_PDF_BETA = "pdfs-2024-09-25";
 
 // ---------------------------------------------------------------------------
 // Anthropic – native PDF via Messages API
@@ -62,16 +69,16 @@ export async function anthropicAnalyzePdf(params: {
   const baseUrl = (params.baseUrl ?? "https://api.anthropic.com").replace(/\/+$/, "");
   const res = await fetch(`${baseUrl}/v1/messages`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-      "anthropic-beta": "pdfs-2024-09-25",
-    },
+    headers: buildAnthropicMessagesHeaders({ apiKey, betas: [ANTHROPIC_PDF_BETA] }),
     body: JSON.stringify({
       model: params.modelId,
       max_tokens: params.maxTokens ?? 4096,
       messages: [{ role: "user", content }],
+      // Subscription credentials are gated on a first system block arriving
+      // as the first system block; without it Anthropic bounces the request.
+      ...(isAnthropicOAuthApiKey(apiKey)
+        ? { system: [{ type: "text", text: ANTHROPIC_OAUTH_PREAMBLE }] }
+        : {}),
     }),
   });
 
