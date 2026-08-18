@@ -704,47 +704,48 @@ function ResolvedSearchPage() {
 
           {/* No results */}
           {!chatResultsLoading && !searchError && searchResults && filteredChatSerp.length === 0 && (
-            <div>
-              <EmptyState
-                icon={Search}
-                title={`No ${filteredChatLabel} found for “${queryRaw}”`}
-                description={
-                  canWidenToAllProjects || canWidenToAllAgents ? (
-                    <>
-                      Try a different search term.
-                      {canWidenToAllProjects && (
-                        <> Only the &ldquo;{selectedProject?.name ?? "current"}&rdquo; project is searched right now.</>
-                      )}
-                      {canWidenToAllAgents && <> Only {filteredAgentName}&rsquo;s chats are shown right now.</>}
-                    </>
-                  ) : (
-                    "Try a different search term or adjust the filters."
-                  )
-                }
-              />
-              {(canWidenToAllProjects || canWidenToAllAgents) && (
-                <div className="-mt-8 flex flex-wrap justify-center gap-2 pb-10">
-                  {canWidenToAllProjects && (
-                    <Button size="sm" variant="outline" onClick={() => setAllProjects(true)}>
-                      Search all projects
-                    </Button>
-                  )}
-                  {canWidenToAllAgents && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        const next = new URLSearchParams(searchParams);
-                        next.delete("agent");
-                        setSearchParams(next);
-                      }}
-                    >
-                      Show all agents
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
+            <EmptyState
+              size="lg"
+              icon={Search}
+              title={`No ${filteredChatLabel} found for “${queryRaw}”`}
+              description={
+                canWidenToAllProjects || canWidenToAllAgents ? (
+                  <>
+                    Try a different search term.
+                    {canWidenToAllProjects && (
+                      <> Only the &ldquo;{selectedProject?.name ?? "current"}&rdquo; project is searched right now.</>
+                    )}
+                    {canWidenToAllAgents && <> Only {filteredAgentName}&rsquo;s chats are shown right now.</>}
+                  </>
+                ) : (
+                  "Try a different search term or adjust the filters."
+                )
+              }
+              action={
+                (canWidenToAllProjects || canWidenToAllAgents) && (
+                  <>
+                    {canWidenToAllProjects && (
+                      <Button size="sm" variant="outline" onClick={() => setAllProjects(true)}>
+                        Search all projects
+                      </Button>
+                    )}
+                    {canWidenToAllAgents && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const next = new URLSearchParams(searchParams);
+                          next.delete("agent");
+                          setSearchParams(next);
+                        }}
+                      >
+                        Show all agents
+                      </Button>
+                    )}
+                  </>
+                )
+              }
+            />
           )}
 
           {/* Flat rows with a hairline between them, not a card. A panel around
@@ -950,11 +951,23 @@ function ResolvedSearchPage() {
 
           {/* No results */}
           {!searchLoading && !searchError && searchResults && agentHits.length === 0 && otherHits.length === 0 && (
-            <div className="text-center py-12">
-              <Search className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
-              <p className="text-sm text-muted-foreground">No results for &ldquo;{queryRaw}&rdquo;</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">Try a different search term.</p>
-            </div>
+            <EmptyState
+              size="lg"
+              icon={Search}
+              title={`No results for “${queryRaw}”`}
+              description={
+                canWidenToAllProjects
+                  ? <>Try a different search term. Only the &ldquo;{selectedProject?.name ?? "current"}&rdquo; project is searched right now.</>
+                  : "Try a different search term."
+              }
+              action={
+                canWidenToAllProjects && (
+                  <Button size="sm" variant="outline" onClick={() => setAllProjects(true)}>
+                    Search all projects
+                  </Button>
+                )
+              }
+            />
           )}
 
           {/* Mixed results list */}
