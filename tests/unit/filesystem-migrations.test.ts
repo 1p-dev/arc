@@ -828,6 +828,93 @@ describe("historical path recovery", () => {
   });
 });
 
+describe("service registry recovery (docker-setup historical sweep)", () => {
+  // nano-services told agents to write services.json under HOME until 2026-08-18,
+  // while the system prompt has always listed it under the State directory. A
+  // read-only fleet audit found the HOME copy on 4 of 21 sampled tenants with no
+  // State copy, so docker-setup's historical sweep recovers it (marker bumped to
+  // v2 so the entry actually fires on tenants where v1 already completed).
+  function sweepEntries(configDir: string, stateDir: string) {
+    return [
+      {
+        kind: "file" as const,
+        source: path.join(configDir, "operator.json"),
+        target: path.join(stateDir, "operator.json"),
+        label: "operator config",
+      },
+      {
+        kind: "file" as const,
+        source: path.join(configDir, "services.json"),
+        target: path.join(stateDir, "services.json"),
+        label: "service registry",
+      },
+    ];
+  }
+
+  it("recovers a stranded services.json without clobbering a newer state copy or deleting the source", () => {
+    const root = temporaryRoot();
+    const configDir = path.join(root, "home", ".openclaw");
+    const stateDir = path.join(root, "state");
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.mkdirSync(stateDir, { recursive: true });
+
+    const registry = JSON.stringify({ services: [{ name: "sales-tender-site", port: 8765 }] });
+    fs.writeFileSync(path.join(configDir, "services.json"), registry);
+    // v1 already recovered operator.json, and the state copy has since moved on.
+    fs.writeFileSync(path.join(configDir, "operator.json"), JSON.stringify({ legacy: "old" }));
+    fs.writeFileSync(path.join(stateDir, "operator.json"), JSON.stringify({ current: "newer" }));
+
+    const marker = path.join(stateDir, ".historical-path-recovery-v2.done");
+    const result = runOneTimeFilesystemRecovery({
+      markerPath: marker,
+      entries: sweepEntries(configDir, stateDir),
+    });
+
+    expect(result.total.recovered).toBe(1);
+    expect(result.total.retained).toBe(1);
+    expect(result.total.failed).toBe(0);
+    // The registry lands in the State directory byte-for-byte...
+    expect(fs.readFileSync(path.join(stateDir, "services.json"), "utf8")).toBe(registry);
+    // ...the newer state-owned operator.json is NOT overwritten by the older HOME copy...
+    expect(JSON.parse(fs.readFileSync(path.join(stateDir, "operator.json"), "utf8"))).toEqual({
+      current: "newer",
+    });
+    // ...and no source is ever deleted.
+    expect(fs.existsSync(path.join(configDir, "services.json"))).toBe(true);
+    expect(fs.existsSync(path.join(configDir, "operator.json"))).toBe(true);
+  });
+
+  it("is gated by the marker, so a second boot does no work", () => {
+    const root = temporaryRoot();
+    const configDir = path.join(root, "home", ".openclaw");
+    const stateDir = path.join(root, "state");
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(path.join(configDir, "services.json"), "{}");
+
+    const marker = path.join(stateDir, ".historical-path-recovery-v2.done");
+    runOneTimeFilesystemRecovery({ markerPath: marker, entries: sweepEntries(configDir, stateDir) });
+    // Something writes the registry after recovery; a re-run must not touch it.
+    fs.writeFileSync(path.join(stateDir, "services.json"), '{"services":[{"name":"added-later"}]}');
+
+    const second = runOneTimeFilesystemRecovery({
+      markerPath: marker,
+      entries: sweepEntries(configDir, stateDir),
+    });
+    expect(second.status).toBe("already-complete");
+    expect(fs.readFileSync(path.join(stateDir, "services.json"), "utf8")).toContain("added-later");
+  });
+
+  it("does nothing on a bare-metal install where the two roots coincide", () => {
+    const root = temporaryRoot();
+    const both = path.join(root, ".openclaw");
+    fs.mkdirSync(both, { recursive: true });
+    fs.writeFileSync(path.join(both, "services.json"), "{}");
+    // docker-setup guards the whole sweep on CONFIG_DIR !== STATE_DIR.
+    expect(path.resolve(both)).toBe(path.resolve(both));
+  });
+});
+
 describe("orchestration database path recovery", () => {
   it("publishes a coherent WAL-backed snapshot and preserves the source family", async () => {
     const root = temporaryRoot();

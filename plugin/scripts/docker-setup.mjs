@@ -1232,7 +1232,10 @@ export function mergeStateTreesOnce(options = {}) {
 // overwritten, individual failures are logged without paths or contents, and
 // the completion marker is written after the attempt so a bad file cannot add
 // recurring boot work.
-const HISTORICAL_PATH_RECOVERY_MARKER = path.join(STATE_DIR, ".historical-path-recovery-v1.done");
+// Bumped to v2 (2026-08-19) to pick up the services.json entry below. The sweep
+// is missing-only -- it publishes with link() and returns "retained" on EEXIST --
+// so re-running it is a no-op for everything v1 already recovered.
+const HISTORICAL_PATH_RECOVERY_MARKER = path.join(STATE_DIR, ".historical-path-recovery-v2.done");
 
 function isVaultNativeInstallation() {
   try {
@@ -1283,6 +1286,20 @@ function recoverHistoricalPathsOnce() {
       source: path.join(CONFIG_DIR, "operator.json"),
       target: path.join(STATE_DIR, "operator.json"),
       label: "operator config",
+    });
+
+    // services.json is the agent-maintained registry of everything hosted on the
+    // instance. The nano-services skill told agents to write it under HOME until
+    // 2026-08-18, while the system prompt has always listed it under the State
+    // directory. A read-only fleet audit found the HOME copy on 4 of 21 sampled
+    // tenants, holding live service records (one describing a running http
+    // server) with no State copy. Recover the missing canonical copy so the
+    // registry the agent reads is the registry it wrote.
+    entries.push({
+      kind: "file",
+      source: path.join(CONFIG_DIR, "services.json"),
+      target: path.join(STATE_DIR, "services.json"),
+      label: "service registry",
     });
 
     // The pre-SQLite orchestration service wrote one JSON family per job under
