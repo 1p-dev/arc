@@ -63,6 +63,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "usage.clients",
     "usage.cost",
     "usage.apiKeys",
+    "usage.log",
     "tts.status",
     "tts.providers",
     "ui.prefs.get",
@@ -303,6 +304,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // credential grants) -- owner/admin territory, same gate as provider writes.
     "apikeys.create",
     "apikeys.revoke",
+    "apikeys.setPreview",
     "skills.install",
     "skills.update",
     "secrets.reload",

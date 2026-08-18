@@ -21,6 +21,8 @@ export type ApiKeyRecord = {
   revokedAt: number | null;
   lastUsedAt: number | null;
   useCount: number;
+  /** Whether the usage log may keep a short excerpt of this key's prompts (#430). */
+  storePreview: boolean;
 };
 
 export const API_KEY_TOKEN_PREFIX = "ek_";
@@ -42,6 +44,7 @@ type ApiKeyRow = {
   revoked_at: number | null;
   last_used_at: number | null;
   use_count: number;
+  store_preview: number;
 };
 
 export function hashApiKey(token: string): string {
@@ -81,6 +84,7 @@ function toRecord(row: ApiKeyRow): ApiKeyRecord {
     revokedAt: row.revoked_at === null ? null : Number(row.revoked_at),
     lastUsedAt: row.last_used_at === null ? null : Number(row.last_used_at),
     useCount: Number(row.use_count),
+    storePreview: Number(row.store_preview ?? 1) === 1,
   };
 }
 
@@ -126,6 +130,7 @@ export function createApiKey(input: {
       revokedAt: null,
       lastUsedAt: null,
       useCount: 0,
+      storePreview: true,
     },
     token,
   };
@@ -187,7 +192,8 @@ export function ensureHistoryReadServiceApiKey(
 export function listApiKeys(): ApiKeyRecord[] {
   const rows = getEasyDb()
     .prepare(
-      `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at, use_count
+      `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
+              use_count, store_preview
          FROM api_keys
         ORDER BY created_at DESC, id DESC`,
     )
@@ -213,7 +219,8 @@ export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
   try {
     const row = getEasyDb()
       .prepare(
-        `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at, use_count
+        `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
+              use_count, store_preview
            FROM api_keys
           WHERE key_hash = ?`,
       )
@@ -225,6 +232,20 @@ export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Turn the usage log's prompt excerpt on or off for one key.
+ *
+ * The counts, the cost and the prompt hash are unaffected: this controls only
+ * whether a readable fragment of the request is kept. Turning it off stops new
+ * excerpts; existing rows age out with the retention window.
+ */
+export function setApiKeyStorePreview(id: string, storePreview: boolean): boolean {
+  const result = getEasyDb()
+    .prepare("UPDATE api_keys SET store_preview = ? WHERE id = ?")
+    .run(storePreview ? 1 : 0, id);
+  return Number(result.changes) > 0;
 }
 
 /**

@@ -32,7 +32,6 @@ import type {
   SessionsUsageAggregates,
   SessionsUsageResult,
 } from "../../shared/usage-types.js";
-import { listApiKeyUsage, type ApiKeyUsageRow } from "../api-key-usage-store.js";
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
 import {
@@ -46,6 +45,12 @@ import {
   loadCombinedSessionStoreForGateway,
   loadSessionEntry,
 } from "../session-utils.js";
+import {
+  listUsageEvents,
+  listUsageRollups,
+  USAGE_LOG_MAX_LIMIT,
+  type UsageRollupRow,
+} from "../usage-db/store.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 const COST_USAGE_CACHE_TTL_MS = 30_000;
@@ -374,7 +379,7 @@ function emptyApiKeyUsageTotals(): ApiKeyUsageTotals {
   };
 }
 
-function addApiKeyUsage(totals: ApiKeyUsageTotals, row: ApiKeyUsageRow): void {
+function addApiKeyUsage(totals: ApiKeyUsageTotals, row: UsageRollupRow): void {
   totals.calls += row.calls;
   totals.inputTokens += row.inputTokens;
   totals.outputTokens += row.outputTokens;
@@ -388,7 +393,7 @@ function addApiKeyUsage(totals: ApiKeyUsageTotals, row: ApiKeyUsageRow): void {
 function accumulate<T extends string>(
   into: Map<T, ApiKeyUsageTotals>,
   bucket: T,
-  row: ApiKeyUsageRow,
+  row: UsageRollupRow,
 ): void {
   let totals = into.get(bucket);
   if (!totals) {
@@ -404,7 +409,7 @@ function accumulate<T extends string>(
  * shrinks when a key is tidied away.
  */
 function summariseApiKeyUsage(range: DateRange) {
-  const rows = listApiKeyUsage(range);
+  const rows = listUsageRollups({ ...range, source: "proxy-call" });
   const byKey = new Map<
     string,
     {
@@ -414,10 +419,10 @@ function summariseApiKeyUsage(range: DateRange) {
     }
   >();
   for (const row of rows) {
-    let entry = byKey.get(row.apiKeyId);
+    let entry = byKey.get(row.subjectId);
     if (!entry) {
       entry = { totals: emptyApiKeyUsageTotals(), byModel: new Map(), byDay: new Map() };
-      byKey.set(row.apiKeyId, entry);
+      byKey.set(row.subjectId, entry);
     }
     addApiKeyUsage(entry.totals, row);
     accumulate(entry.byModel, row.model, row);
@@ -497,6 +502,38 @@ export const usageHandlers: GatewayRequestHandlers = {
       utcOffset: params?.utcOffset,
     });
     respond(true, summariseApiKeyUsage({ startMs, endMs }), undefined);
+  },
+  "usage.log": async ({ respond, params }) => {
+    // One page of individual calls behind the spend figures (#430). The ledger
+    // aggregates on write, so this is the only surface that can answer what a
+    // key actually sent and when. Paging is server-side and hard-capped in the
+    // store, so a caller cannot ask for an unbounded read.
+    const p = (params ?? {}) as Record<string, unknown>;
+    const asText = (value: unknown): string | undefined =>
+      typeof value === "string" && value.trim() ? value.trim() : undefined;
+    const asCount = (value: unknown): number | undefined =>
+      typeof value === "number" && Number.isFinite(value) ? value : undefined;
+    const source = asText(p.source);
+    const outcome = asText(p.outcome);
+    respond(
+      true,
+      {
+        ...listUsageEvents({
+          source: source === "proxy-call" || source === "session-turn" ? source : undefined,
+          subjectId: asText(p.subjectId),
+          model: asText(p.model),
+          outcome:
+            outcome === "ok" || outcome === "error" || outcome === "aborted" ? outcome : undefined,
+          startMs: asCount(p.startMs),
+          endMs: asCount(p.endMs),
+          limit: asCount(p.limit),
+          skip: asCount(p.skip),
+        }),
+        maxLimit: USAGE_LOG_MAX_LIMIT,
+        updatedAt: Date.now(),
+      },
+      undefined,
+    );
   },
   "usage.cost": async ({ respond, params }) => {
     const config = loadConfig();

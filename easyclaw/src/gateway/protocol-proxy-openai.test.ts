@@ -14,6 +14,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { migrateEasyDb } from "../easy-db/schema.js";
+import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
 const inference = vi.hoisted(() => ({
   list: vi.fn(),
@@ -22,6 +23,7 @@ const inference = vi.hoisted(() => ({
 }));
 const logger = vi.hoisted(() => ({
   debug: vi.fn(),
+  info: vi.fn(),
   warn: vi.fn(),
 }));
 
@@ -150,7 +152,7 @@ function makeRes(): FakeServerResponse {
 async function runChat(
   body: unknown,
   maxBodyBytes?: number,
-  apiKey?: { id: string; name: string },
+  apiKey?: { id: string; name: string; storePreview?: boolean },
 ) {
   const { handleProtocolProxyChatRequest } = await import("./protocol-proxy-openai.js");
   const req = makeReq(body);
@@ -729,7 +731,8 @@ describe("raw OpenAI protocol translation", () => {
 });
 
 // #427: proxy calls billed a provider and appeared in no usage surface. Both
-// stores have to see every completed call, and neither may see a failed one.
+// stores have to see every completed call. #430 added the per-call log beside
+// the totals, so a failed call is now visible without ever becoming spend.
 describe("raw proxy spend attribution", () => {
   const key = { id: "ak_test", name: "Partner app" };
   let directory = "";
@@ -739,8 +742,17 @@ describe("raw proxy spend attribution", () => {
   }
 
   async function ledgerRows() {
-    const { listApiKeyUsage } = await import("./api-key-usage-store.js");
-    return listApiKeyUsage({ startMs: Date.now() - 86_400_000, endMs: Date.now() + 86_400_000 });
+    const { listUsageRollups } = await import("./usage-db/store.js");
+    return listUsageRollups({
+      startMs: Date.now() - 86_400_000,
+      endMs: Date.now() + 86_400_000,
+      source: "proxy-call",
+    });
+  }
+
+  async function loggedEvents() {
+    const { listUsageEvents } = await import("./usage-db/store.js");
+    return listUsageEvents({ source: "proxy-call" }).events;
   }
 
   async function ringStats() {
@@ -751,6 +763,7 @@ describe("raw proxy spend attribution", () => {
   beforeEach(async () => {
     directory = mkdtempSync(join(tmpdir(), "easy-db-proxy-usage-"));
     setEasyDbPathForTests(join(directory, "easy.db"));
+    setUsageDbPathForTests(join(directory, "usage.db"));
     migrateEasyDb(getEasyDb());
     const { resetClientUsageForTest } = await import("./client-usage-store.js");
     resetClientUsageForTest();
@@ -760,7 +773,9 @@ describe("raw proxy spend attribution", () => {
     const { resetClientUsageForTest } = await import("./client-usage-store.js");
     resetClientUsageForTest();
     closeEasyDb();
+    closeUsageDb();
     setEasyDbPathForTests(null);
+    setUsageDbPathForTests(null);
     rmSync(directory, { recursive: true, force: true });
   });
 
@@ -777,7 +792,7 @@ describe("raw proxy spend attribution", () => {
     // The ledger keeps the raw split the provider reported.
     expect(await ledgerRows()).toEqual([
       expect.objectContaining({
-        apiKeyId: key.id,
+        subjectId: key.id,
         model: resolved.id,
         calls: 1,
         inputTokens: 4,
@@ -865,13 +880,59 @@ describe("raw proxy spend attribution", () => {
     expect(res.statusCode).toBe(502);
     expect(await ledgerRows()).toEqual([]);
     expect(await ringStats()).toEqual([]);
+    // The call is still inspectable: that is the whole point of the log.
+    expect(await loggedEvents()).toMatchObject([
+      { subjectId: key.id, outcome: "error", costUsd: 0, inputTokens: 0, outputTokens: 0 },
+    ]);
+  });
+
+  it("records enough of the prompt to recognise the call, and none of the answer", async () => {
+    inference.run.mockReturnValue(eventStream({ result: priced() }));
+
+    await runChat(
+      {
+        model: resolved.id,
+        messages: [
+          { role: "system", content: "be brief" },
+          { role: "user", content: "  summarise this   invoice for me " },
+        ],
+      },
+      undefined,
+      key,
+    );
+
+    const [event] = await loggedEvents();
+    expect(event).toMatchObject({
+      preview: "summarise this invoice for me",
+      promptMsgs: 2,
+      promptChars: "be brief".length + "  summarise this   invoice for me ".length,
+    });
+    expect(event?.promptSha).toMatch(/^[0-9a-f]{16}$/);
+    // The completion is never stored: this is accounting, not a transcript.
+    expect(JSON.stringify(event)).not.toContain("raw answer");
+  });
+
+  it("keeps the counts but drops the excerpt for a key with previews turned off", async () => {
+    inference.run.mockReturnValue(eventStream({ result: priced() }));
+
+    await runChat(
+      { model: resolved.id, messages: [{ role: "user", content: "confidential request" }] },
+      undefined,
+      { ...key, storePreview: false },
+    );
+
+    const [event] = await loggedEvents();
+    expect(event?.preview).toBeNull();
+    expect(event?.promptChars).toBe("confidential request".length);
+    expect(event?.promptSha).toMatch(/^[0-9a-f]{16}$/);
   });
 
   it("serves the call even when the ledger write throws", async () => {
     inference.run.mockReturnValue(eventStream({ result: priced() }));
-    // A metering fault must degrade the numbers, never the request.
-    closeEasyDb();
-    setEasyDbPathForTests(join(directory, "missing", "easy.db"));
+    // A metering fault must degrade the numbers, never the request. Parent the
+    // store on a regular file so opening it genuinely cannot succeed.
+    closeUsageDb();
+    setUsageDbPathForTests(join(directory, "easy.db", "usage.db"));
 
     const { res } = await runChat(
       { model: resolved.id, messages: [{ role: "user", content: "still works" }] },
@@ -884,5 +945,9 @@ describe("raw proxy spend attribution", () => {
       choices: [{ message: { content: "raw answer" } }],
     });
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("usage accounting failed"));
+    // The numbers are what degrades: the call was served in full and only the
+    // accounting was lost.
+    setUsageDbPathForTests(join(directory, "usage.db"));
+    expect(await ledgerRows()).toEqual([]);
   });
 });

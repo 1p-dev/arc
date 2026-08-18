@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
 import { migrateEasyDb } from "../../easy-db/schema.js";
-import { recordApiKeyUsage } from "../api-key-usage-store.js";
 import { createApiKey, revokeApiKey } from "../api-keys-store.js";
+import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
+import { recordUsageEvent } from "../usage-db/store.js";
 import { usageHandlers } from "./usage.js";
 
-// Read side of #427: the ledger is only useful if an operator can get their
-// per-key spend back out of it, grouped the way the usage surfaces show it.
+// Read side of #427, now served from the usage.db rollups (#430): the ledger is
+// only useful if an operator can get their per-key spend back out of it,
+// grouped the way the usage surfaces show it.
 
 type ApiKeyUsageResponse = {
   startMs: number;
@@ -32,14 +34,27 @@ const TOKENS = { input: 10, output: 5, cacheRead: 2, cacheWrite: 1, costUsd: 0.5
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "easy-db-usage-api-keys-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
+  setUsageDbPathForTests(join(directory, "usage.db"));
   migrateEasyDb(getEasyDb());
 });
 
 afterEach(() => {
   closeEasyDb();
+  closeUsageDb();
   setEasyDbPathForTests(null);
+  setUsageDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
 });
+
+function spend(params: { apiKeyId: string; model: string; now?: number }): void {
+  recordUsageEvent({
+    source: "proxy-call",
+    subjectId: params.apiKeyId,
+    model: params.model,
+    tokens: TOKENS,
+    now: params.now,
+  });
+}
 
 async function invoke(params: Record<string, unknown> = {}): Promise<ApiKeyUsageResponse> {
   const respond = vi.fn();
@@ -56,9 +71,9 @@ describe("usage.apiKeys", () => {
   it("rolls a key's spend up by model and day", async () => {
     const { record } = createApiKey({ name: "Partner app" });
     const now = Date.now();
-    recordApiKeyUsage({ apiKeyId: record.id, model: "openai/gpt-5", tokens: TOKENS, now });
-    recordApiKeyUsage({ apiKeyId: record.id, model: "openai/gpt-5", tokens: TOKENS, now });
-    recordApiKeyUsage({ apiKeyId: record.id, model: "anthropic/claude", tokens: TOKENS, now });
+    spend({ apiKeyId: record.id, model: "openai/gpt-5", now });
+    spend({ apiKeyId: record.id, model: "openai/gpt-5", now });
+    spend({ apiKeyId: record.id, model: "anthropic/claude", now });
 
     const result = await invoke({ days: 7 });
 
@@ -88,7 +103,7 @@ describe("usage.apiKeys", () => {
 
   it("keeps a revoked key's spend rather than dropping it from the totals", async () => {
     const { record } = createApiKey({ name: "Retired app" });
-    recordApiKeyUsage({ apiKeyId: record.id, model: "openai/gpt-5", tokens: TOKENS });
+    spend({ apiKeyId: record.id, model: "openai/gpt-5" });
     revokeApiKey(record.id);
 
     const result = await invoke({ days: 7 });
@@ -100,7 +115,7 @@ describe("usage.apiKeys", () => {
   });
 
   it("still attributes spend from a key row that no longer exists", async () => {
-    recordApiKeyUsage({ apiKeyId: "ak_deleted", model: "openai/gpt-5", tokens: TOKENS });
+    spend({ apiKeyId: "ak_deleted", model: "openai/gpt-5" });
 
     const result = await invoke({ days: 7 });
 
@@ -111,10 +126,9 @@ describe("usage.apiKeys", () => {
 
   it("excludes spend outside the requested range", async () => {
     const { record } = createApiKey({ name: "Partner app" });
-    recordApiKeyUsage({
+    spend({
       apiKeyId: record.id,
       model: "openai/gpt-5",
-      tokens: TOKENS,
       now: Date.now() - 30 * 24 * 60 * 60 * 1000,
     });
 

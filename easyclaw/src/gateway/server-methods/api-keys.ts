@@ -1,5 +1,11 @@
 import { loadConfig } from "../../config/config.js";
-import { createApiKey, listApiKeys, revokeApiKey, type ApiKeyScope } from "../api-keys-store.js";
+import {
+  createApiKey,
+  listApiKeys,
+  revokeApiKey,
+  setApiKeyStorePreview,
+  type ApiKeyScope,
+} from "../api-keys-store.js";
 import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyId } from "../protocol-proxy-endpoints.js";
 import { listProtocolProxyModels } from "../protocol-proxy-inference.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -152,6 +158,37 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, `unknown or already-revoked API key: ${id}`),
       );
+      return;
+    }
+    context.broadcast("apikeys.changed", {}, { dropIfSlow: true });
+    respond(true, { ok: true }, undefined);
+  },
+
+  "apikeys.setPreview": async ({ params, respond, context }) => {
+    // Whether the usage log keeps a readable excerpt of what this key sent.
+    // Counts, cost and the prompt hash are unaffected either way.
+    const id = typeof params.id === "string" ? params.id.trim() : "";
+    const storePreview = params.storePreview;
+    if (!id || typeof storePreview !== "boolean") {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "id must be a non-empty string and storePreview must be a boolean",
+        ),
+      );
+      return;
+    }
+    let updated: boolean;
+    try {
+      updated = setApiKeyStorePreview(id, storePreview);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+      return;
+    }
+    if (!updated) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown API key: ${id}`));
       return;
     }
     context.broadcast("apikeys.changed", {}, { dropIfSlow: true });

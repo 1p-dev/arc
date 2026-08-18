@@ -60,6 +60,8 @@ export type GatewayAuthResult = {
   apiKeyId?: string;
   /** Operator-facing key name, carried so callers can attribute usage without a second lookup. */
   apiKeyName?: string;
+  /** Whether the usage log may keep a prompt excerpt for this key (#430). */
+  apiKeyStorePreview?: boolean;
   user?: string;
   reason?: string;
   /** Present when the request was blocked by the rate limiter. */
@@ -527,7 +529,13 @@ export async function authorizeHttpGatewayConnect(
         } catch {
           // Usage metering must not fail an authenticated request.
         }
-        return { ok: true, method: "api-key", apiKeyId: record.id, apiKeyName: record.name };
+        return {
+          ok: true,
+          method: "api-key",
+          apiKeyId: record.id,
+          apiKeyName: record.name,
+          apiKeyStorePreview: record.storePreview,
+        };
       }
       gatewayParams.rateLimiter?.recordFailure(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
       return { ok: false, reason: "token_mismatch" };

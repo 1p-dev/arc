@@ -14,6 +14,7 @@ const BASE_METHODS = [
   "usage.clients",
   "usage.cost",
   "usage.apiKeys",
+  "usage.log",
   "tts.status",
   "tts.providers",
   "tts.enable",

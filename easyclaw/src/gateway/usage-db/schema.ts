@@ -1,0 +1,166 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { getEasyDb } from "../../easy-db/database.js";
+
+// Schema for usage.db: one append-only event per billable call, plus permanent
+// daily rollups maintained by the same write.
+//
+// The two levels answer different questions and have different lifetimes.
+// Rollups answer "what was spent" over a week or a month; they are tiny (a
+// bounded number of days x subjects x models), never pruned, and every preset
+// range in the UI reads them alone. Events answer "what were the calls behind
+// that figure"; they are large, pruned on a rolling window, and read only when
+// someone drills into a specific key or period.
+
+/** Rolling window for per-call rows. Rollups outlive this and are never pruned. */
+export const USAGE_EVENT_RETENTION_DAYS = 30;
+/** Backstop when a single hot key outruns the window. Oldest rows go first. */
+export const USAGE_EVENT_ROW_CEILING = 1_000_000;
+
+function tableExists(db: DatabaseSync, name: string): boolean {
+  const row = db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`)
+    .get(name) as { name?: string } | undefined;
+  return Boolean(row?.name);
+}
+
+function readMeta(db: DatabaseSync, key: string): string | null {
+  const row = db.prepare(`SELECT value FROM usage_meta WHERE key = ?`).get(key) as
+    | { value?: string }
+    | undefined;
+  return typeof row?.value === "string" ? row.value : null;
+}
+
+function writeMeta(db: DatabaseSync, key: string, value: string): void {
+  db.prepare(
+    `INSERT INTO usage_meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  ).run(key, value);
+}
+
+/**
+ * Move the #427 aggregate ledger (easy.db api_key_usage) into rollups, once.
+ *
+ * That table aggregated on write, so it carries no per-call detail to recover;
+ * its day-granular history is imported as-is and pre-cutover proxy spend stays
+ * day-granular, which is honest rather than lossy. The source table is left in
+ * place: it is dropped in a later release once this import is proven on real
+ * tenants, so a rollback still finds its data.
+ */
+function importLegacyApiKeyUsage(db: DatabaseSync): void {
+  if (readMeta(db, "imported_api_key_usage") === "done") {
+    return;
+  }
+  let imported = 0;
+  try {
+    const easy = getEasyDb();
+    if (tableExists(easy, "api_key_usage")) {
+      const rows = easy
+        .prepare(
+          `SELECT api_key_id, day, model, calls, input_tokens, output_tokens,
+                  cache_read_tokens, cache_write_tokens, cost_usd
+             FROM api_key_usage`,
+        )
+        .all() as Array<Record<string, unknown>>;
+      const insert = db.prepare(
+        `INSERT INTO usage_rollups
+           (day, source, subject_id, model, calls, input_tokens, output_tokens,
+            cache_read_tokens, cache_write_tokens, cost_usd)
+         VALUES (?, 'proxy-call', ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(day, source, subject_id, model) DO UPDATE SET
+           calls              = calls + excluded.calls,
+           input_tokens       = input_tokens + excluded.input_tokens,
+           output_tokens      = output_tokens + excluded.output_tokens,
+           cache_read_tokens  = cache_read_tokens + excluded.cache_read_tokens,
+           cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens,
+           cost_usd           = cost_usd + excluded.cost_usd`,
+      );
+      for (const row of rows) {
+        insert.run(
+          String(row.day),
+          String(row.api_key_id),
+          String(row.model),
+          Number(row.calls ?? 0),
+          Number(row.input_tokens ?? 0),
+          Number(row.output_tokens ?? 0),
+          Number(row.cache_read_tokens ?? 0),
+          Number(row.cache_write_tokens ?? 0),
+          Number(row.cost_usd ?? 0),
+        );
+        imported += 1;
+      }
+    }
+  } catch {
+    // A failed import must not stop the gateway opening usage.db. Leaving the
+    // marker unset means the next open retries; recording spend from here on
+    // matters more than recovering the older rows.
+    return;
+  }
+  writeMeta(db, "imported_api_key_usage", "done");
+  writeMeta(db, "imported_api_key_usage_rows", String(imported));
+}
+
+export function migrateUsageDb(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS usage_meta (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    -- One row per call. Deliberately carries no completion content and no full
+    -- prompt: this is an accounting table with enough of the request to
+    -- recognise it, not a transcript store. Session turns keep their prompt in
+    -- the transcript and reference it by session_key instead.
+    CREATE TABLE IF NOT EXISTS usage_events (
+      id                 INTEGER PRIMARY KEY,
+      ts                 INTEGER NOT NULL,
+      source             TEXT NOT NULL,
+      subject_id         TEXT NOT NULL,
+      session_key        TEXT,
+      model              TEXT NOT NULL,
+      channel            TEXT,
+      input_tokens       INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+      output_tokens      INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+      cache_read_tokens  INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+      cache_write_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_write_tokens >= 0),
+      cost_usd           REAL NOT NULL DEFAULT 0 CHECK (cost_usd >= 0),
+      duration_ms        INTEGER,
+      outcome            TEXT NOT NULL DEFAULT 'ok',
+      streaming          INTEGER NOT NULL DEFAULT 0,
+      prompt_chars       INTEGER,
+      prompt_msgs        INTEGER,
+      prompt_sha         TEXT,
+      preview            TEXT
+    );
+
+    -- Exactly the two orderings the read surfaces need, and no more: every
+    -- extra index taxes the hot-path insert. Model and outcome filters scan
+    -- inside a time or subject slice, which is selective enough. The ts index
+    -- also serves the retention prune.
+    CREATE INDEX IF NOT EXISTS idx_usage_events_ts ON usage_events(ts DESC);
+    CREATE INDEX IF NOT EXISTS idx_usage_events_subject
+      ON usage_events(subject_id, ts DESC);
+
+    -- Permanent daily aggregates. Only calls that billed are counted here, so
+    -- 'calls' keeps the #427 meaning the API keys page already shows; failed
+    -- and aborted calls exist as events but never inflate spend.
+    CREATE TABLE IF NOT EXISTS usage_rollups (
+      day                TEXT NOT NULL,
+      source             TEXT NOT NULL,
+      subject_id         TEXT NOT NULL,
+      model              TEXT NOT NULL,
+      calls              INTEGER NOT NULL DEFAULT 0 CHECK (calls >= 0),
+      input_tokens       INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+      output_tokens      INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+      cache_read_tokens  INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+      cache_write_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_write_tokens >= 0),
+      cost_usd           REAL NOT NULL DEFAULT 0 CHECK (cost_usd >= 0),
+      PRIMARY KEY (day, source, subject_id, model)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_usage_rollups_subject
+      ON usage_rollups(subject_id, day);
+  `);
+
+  importLegacyApiKeyUsage(db);
+}

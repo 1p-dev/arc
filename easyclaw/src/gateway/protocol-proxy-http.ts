@@ -68,7 +68,11 @@ function sendProtocolError(
   });
 }
 
-type ProtocolProxyAuthorization = Readonly<{ apiKeyId: string; apiKeyName: string }>;
+type ProtocolProxyAuthorization = Readonly<{
+  apiKeyId: string;
+  apiKeyName: string;
+  apiKeyStorePreview: boolean;
+}>;
 
 async function authorizeProtocolProxyRequestOrReply(params: {
   req: IncomingMessage;
@@ -106,7 +110,11 @@ async function authorizeProtocolProxyRequestOrReply(params: {
     sendProtocolError(res, 401, "Unauthorized.");
     return undefined;
   }
-  return { apiKeyId: authResult.apiKeyId, apiKeyName: authResult.apiKeyName ?? authResult.apiKeyId };
+  return {
+    apiKeyId: authResult.apiKeyId,
+    apiKeyName: authResult.apiKeyName ?? authResult.apiKeyId,
+    apiKeyStorePreview: authResult.apiKeyStorePreview !== false,
+  };
 }
 
 export async function handleProtocolProxyHttpRequest(
@@ -170,7 +178,11 @@ export async function handleProtocolProxyHttpRequest(
     maxBodyBytes: opts.config?.maxBodyBytes ?? DEFAULT_PROXY_MAX_BODY_BYTES,
     // Spend through this endpoint is attributable to the resolving key, and is
     // recorded against it once the call completes (#427).
-    apiKey: { id: authorization.apiKeyId, name: authorization.apiKeyName },
+    apiKey: {
+      id: authorization.apiKeyId,
+      name: authorization.apiKeyName,
+      storePreview: authorization.apiKeyStorePreview,
+    },
   };
   if (isResponses) {
     await handleProtocolProxyResponsesRequest(req, res, rawOptions);

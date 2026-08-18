@@ -1,0 +1,434 @@
+import { getUsageDb } from "./database.js";
+import type { PromptSummary } from "./prompt-summary.js";
+import { USAGE_EVENT_RETENTION_DAYS, USAGE_EVENT_ROW_CEILING } from "./schema.js";
+
+// Reads and writes over usage.db.
+//
+// One write path (recordUsageEvent) and three read paths: the per-call log, the
+// rollup summary every preset range uses, and the retention prune. Everything
+// here is bounded by construction -- reads take a hard row cap, the prune works
+// in batches -- because this store must never become the reason the gateway
+// holds a large result set or a long write lock.
+
+export type UsageEventSource = "proxy-call" | "session-turn";
+export type UsageOutcome = "ok" | "error" | "aborted";
+
+/** Hard ceiling on one page of events, whatever the caller asks for. */
+export const USAGE_LOG_MAX_LIMIT = 200;
+const USAGE_LOG_DEFAULT_LIMIT = 50;
+const PRUNE_BATCH_ROWS = 5_000;
+
+export type UsageTokens = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  costUsd: number;
+};
+
+export type UsageEventInput = {
+  source: UsageEventSource;
+  /** The API key id, or the agent id for a session turn. */
+  subjectId: string;
+  model: string;
+  tokens: UsageTokens;
+  outcome?: UsageOutcome;
+  streaming?: boolean;
+  durationMs?: number;
+  sessionKey?: string;
+  channel?: string;
+  prompt?: PromptSummary;
+  now?: number;
+};
+
+export type UsageEventRow = {
+  id: number;
+  ts: number;
+  source: string;
+  subjectId: string;
+  sessionKey: string | null;
+  model: string;
+  channel: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  durationMs: number | null;
+  outcome: string;
+  streaming: boolean;
+  promptChars: number | null;
+  promptMsgs: number | null;
+  promptSha: string | null;
+  preview: string | null;
+};
+
+export type UsageRollupRow = {
+  day: string;
+  source: string;
+  subjectId: string;
+  model: string;
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: number;
+};
+
+/** UTC day bucket. Days are stored as text so a range read is a string compare. */
+export function usageDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function nonNegative(value: number | undefined): number {
+  return Number.isFinite(value) && (value as number) > 0 ? (value as number) : 0;
+}
+
+function nullableText(value: string | undefined | null): string | null {
+  const text = typeof value === "string" ? value.trim() : "";
+  return text ? text : null;
+}
+
+/**
+ * Record one call: an event row always, and a rollup increment when it billed.
+ *
+ * Both writes are one transaction, so the log and the totals can never disagree
+ * about a call. Only `ok` calls reach the rollups: a failed or aborted call is
+ * worth inspecting but bills nothing, and counting it as spend would break the
+ * meaning the API keys page already shows.
+ *
+ * Recording is best-effort by contract. Callers wrap it so a metering fault can
+ * never fail the request it is metering.
+ */
+export function recordUsageEvent(input: UsageEventInput): void {
+  const subjectId = input.subjectId.trim();
+  const model = input.model.trim();
+  if (!subjectId || !model) {
+    return;
+  }
+  const ts = input.now ?? Date.now();
+  const outcome: UsageOutcome = input.outcome ?? "ok";
+  const billed = outcome === "ok";
+  const tokens = {
+    input: billed ? nonNegative(input.tokens.input) : 0,
+    output: billed ? nonNegative(input.tokens.output) : 0,
+    cacheRead: billed ? nonNegative(input.tokens.cacheRead) : 0,
+    cacheWrite: billed ? nonNegative(input.tokens.cacheWrite) : 0,
+    costUsd: billed ? nonNegative(input.tokens.costUsd) : 0,
+  };
+
+  const db = getUsageDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      `INSERT INTO usage_events
+         (ts, source, subject_id, session_key, model, channel,
+          input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+          cost_usd, duration_ms, outcome, streaming,
+          prompt_chars, prompt_msgs, prompt_sha, preview)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      ts,
+      input.source,
+      subjectId,
+      nullableText(input.sessionKey),
+      model,
+      nullableText(input.channel),
+      tokens.input,
+      tokens.output,
+      tokens.cacheRead,
+      tokens.cacheWrite,
+      tokens.costUsd,
+      typeof input.durationMs === "number" && Number.isFinite(input.durationMs)
+        ? Math.max(0, Math.round(input.durationMs))
+        : null,
+      outcome,
+      input.streaming ? 1 : 0,
+      input.prompt ? input.prompt.chars : null,
+      input.prompt ? input.prompt.messages : null,
+      input.prompt?.sha ?? null,
+      input.prompt?.preview ?? null,
+    );
+
+    if (billed) {
+      db.prepare(
+        `INSERT INTO usage_rollups
+           (day, source, subject_id, model, calls, input_tokens, output_tokens,
+            cache_read_tokens, cache_write_tokens, cost_usd)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+         ON CONFLICT(day, source, subject_id, model) DO UPDATE SET
+           calls              = calls + 1,
+           input_tokens       = input_tokens + excluded.input_tokens,
+           output_tokens      = output_tokens + excluded.output_tokens,
+           cache_read_tokens  = cache_read_tokens + excluded.cache_read_tokens,
+           cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens,
+           cost_usd           = cost_usd + excluded.cost_usd`,
+      ).run(
+        usageDay(ts),
+        input.source,
+        subjectId,
+        model,
+        tokens.input,
+        tokens.output,
+        tokens.cacheRead,
+        tokens.cacheWrite,
+        tokens.costUsd,
+      );
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Nothing to roll back.
+    }
+    throw error;
+  }
+}
+
+type EventDbRow = {
+  id: number;
+  ts: number;
+  source: string;
+  subject_id: string;
+  session_key: string | null;
+  model: string;
+  channel: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number;
+  duration_ms: number | null;
+  outcome: string;
+  streaming: number;
+  prompt_chars: number | null;
+  prompt_msgs: number | null;
+  prompt_sha: string | null;
+  preview: string | null;
+};
+
+function toEventRow(row: EventDbRow): UsageEventRow {
+  const inputTokens = Number(row.input_tokens);
+  const outputTokens = Number(row.output_tokens);
+  const cacheReadTokens = Number(row.cache_read_tokens);
+  const cacheWriteTokens = Number(row.cache_write_tokens);
+  return {
+    id: Number(row.id),
+    ts: Number(row.ts),
+    source: row.source,
+    subjectId: row.subject_id,
+    sessionKey: row.session_key,
+    model: row.model,
+    channel: row.channel,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    totalTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
+    costUsd: Number(row.cost_usd),
+    durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
+    outcome: row.outcome,
+    streaming: Number(row.streaming) === 1,
+    promptChars: row.prompt_chars === null ? null : Number(row.prompt_chars),
+    promptMsgs: row.prompt_msgs === null ? null : Number(row.prompt_msgs),
+    promptSha: row.prompt_sha,
+    preview: row.preview,
+  };
+}
+
+export type UsageLogQuery = {
+  source?: UsageEventSource;
+  subjectId?: string;
+  model?: string;
+  outcome?: UsageOutcome;
+  startMs?: number;
+  endMs?: number;
+  limit?: number;
+  skip?: number;
+};
+
+export type UsageLogPage = {
+  events: UsageEventRow[];
+  /** Rows matching the filter, so the UI can say how much more there is. */
+  total: number;
+  limit: number;
+  skip: number;
+};
+
+function buildLogFilter(query: UsageLogQuery): { where: string; values: Array<string | number> } {
+  const clauses: string[] = [];
+  const values: Array<string | number> = [];
+  if (query.source) {
+    clauses.push("source = ?");
+    values.push(query.source);
+  }
+  const subjectId = nullableText(query.subjectId);
+  if (subjectId) {
+    clauses.push("subject_id = ?");
+    values.push(subjectId);
+  }
+  const model = nullableText(query.model);
+  if (model) {
+    clauses.push("model = ?");
+    values.push(model);
+  }
+  if (query.outcome) {
+    clauses.push("outcome = ?");
+    values.push(query.outcome);
+  }
+  if (typeof query.startMs === "number" && Number.isFinite(query.startMs)) {
+    clauses.push("ts >= ?");
+    values.push(query.startMs);
+  }
+  if (typeof query.endMs === "number" && Number.isFinite(query.endMs)) {
+    clauses.push("ts <= ?");
+    values.push(query.endMs);
+  }
+  return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", values };
+}
+
+/** One page of calls, newest first. The limit is capped here, not by the caller. */
+export function listUsageEvents(query: UsageLogQuery = {}): UsageLogPage {
+  const limit = Math.min(
+    USAGE_LOG_MAX_LIMIT,
+    Math.max(
+      1,
+      typeof query.limit === "number" && Number.isFinite(query.limit)
+        ? Math.floor(query.limit)
+        : USAGE_LOG_DEFAULT_LIMIT,
+    ),
+  );
+  const skip = Math.max(
+    0,
+    typeof query.skip === "number" && Number.isFinite(query.skip) ? Math.floor(query.skip) : 0,
+  );
+  const { where, values } = buildLogFilter(query);
+  const db = getUsageDb();
+  const totalRow = db
+    .prepare(`SELECT COUNT(*) AS total FROM usage_events ${where}`)
+    .get(...values) as { total?: number } | undefined;
+  const rows = db
+    .prepare(
+      `SELECT id, ts, source, subject_id, session_key, model, channel,
+              input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+              cost_usd, duration_ms, outcome, streaming,
+              prompt_chars, prompt_msgs, prompt_sha, preview
+         FROM usage_events
+         ${where}
+        ORDER BY ts DESC, id DESC
+        LIMIT ? OFFSET ?`,
+    )
+    .all(...values, limit, skip) as EventDbRow[];
+  return { events: rows.map(toEventRow), total: Number(totalRow?.total ?? 0), limit, skip };
+}
+
+type RollupDbRow = {
+  day: string;
+  source: string;
+  subject_id: string;
+  model: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number;
+};
+
+/** Rollup rows whose UTC day falls in the inclusive range covering both timestamps. */
+export function listUsageRollups(params: {
+  startMs: number;
+  endMs: number;
+  source?: UsageEventSource;
+}): UsageRollupRow[] {
+  const startDay = usageDay(Math.min(params.startMs, params.endMs));
+  const endDay = usageDay(Math.max(params.startMs, params.endMs));
+  const values: Array<string | number> = [startDay, endDay];
+  let sourceClause = "";
+  if (params.source) {
+    sourceClause = " AND source = ?";
+    values.push(params.source);
+  }
+  const rows = getUsageDb()
+    .prepare(
+      `SELECT day, source, subject_id, model, calls, input_tokens, output_tokens,
+              cache_read_tokens, cache_write_tokens, cost_usd
+         FROM usage_rollups
+        WHERE day >= ? AND day <= ?${sourceClause}
+        ORDER BY day DESC, subject_id ASC, model ASC`,
+    )
+    .all(...values) as RollupDbRow[];
+  return rows.map((row) => ({
+    day: row.day,
+    source: row.source,
+    subjectId: row.subject_id,
+    model: row.model,
+    calls: Number(row.calls),
+    inputTokens: Number(row.input_tokens),
+    outputTokens: Number(row.output_tokens),
+    cacheReadTokens: Number(row.cache_read_tokens),
+    cacheWriteTokens: Number(row.cache_write_tokens),
+    costUsd: Number(row.cost_usd),
+  }));
+}
+
+/**
+ * Drop per-call rows outside the rolling window, then oldest-first over the row
+ * ceiling. Rollups are untouched, so aggregate history never shrinks: only the
+ * ability to inspect individual calls ages out.
+ *
+ * Deletes run in bounded batches so the write lock is never held long enough to
+ * stall a live call.
+ */
+export function pruneUsageEvents(params?: {
+  now?: number;
+  retentionDays?: number;
+  rowCeiling?: number;
+}): { deletedByAge: number; deletedByCeiling: number } {
+  const now = params?.now ?? Date.now();
+  const retentionDays = params?.retentionDays ?? USAGE_EVENT_RETENTION_DAYS;
+  const rowCeiling = params?.rowCeiling ?? USAGE_EVENT_ROW_CEILING;
+  const cutoff = now - retentionDays * 24 * 60 * 60 * 1000;
+  const db = getUsageDb();
+
+  let deletedByAge = 0;
+  for (;;) {
+    const result = db
+      .prepare(
+        `DELETE FROM usage_events
+          WHERE id IN (SELECT id FROM usage_events WHERE ts < ? ORDER BY ts ASC LIMIT ?)`,
+      )
+      .run(cutoff, PRUNE_BATCH_ROWS);
+    const changes = Number(result.changes ?? 0);
+    deletedByAge += changes;
+    if (changes < PRUNE_BATCH_ROWS) {
+      break;
+    }
+  }
+
+  let deletedByCeiling = 0;
+  const countRow = db.prepare(`SELECT COUNT(*) AS total FROM usage_events`).get() as
+    | { total?: number }
+    | undefined;
+  let excess = Number(countRow?.total ?? 0) - rowCeiling;
+  while (excess > 0) {
+    const batch = Math.min(excess, PRUNE_BATCH_ROWS);
+    const result = db
+      .prepare(
+        `DELETE FROM usage_events
+          WHERE id IN (SELECT id FROM usage_events ORDER BY ts ASC, id ASC LIMIT ?)`,
+      )
+      .run(batch);
+    const changes = Number(result.changes ?? 0);
+    deletedByCeiling += changes;
+    excess -= changes;
+    if (changes === 0) {
+      break;
+    }
+  }
+
+  return { deletedByAge, deletedByCeiling };
+}

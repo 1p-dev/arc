@@ -1312,6 +1312,7 @@ async function startOwnedGatewayServer(
   let mediaCleanup: ReturnType<typeof setInterval> | null = null;
   let routingMaintenance: ReturnType<typeof setInterval> | null = null;
   let tempCleanup: ReturnType<typeof setInterval> | null = null;
+  let usageRetention: ReturnType<typeof setInterval> | null = null;
   if (!minimalTestGateway) {
     ({
       tickInterval,
@@ -1320,6 +1321,7 @@ async function startOwnedGatewayServer(
       mediaCleanup,
       routingMaintenance,
       tempCleanup,
+      usageRetention,
     } = startGatewayMaintenanceTimers({
       broadcast,
       nodeSendToAllSubscribed,
@@ -2185,6 +2187,7 @@ async function startOwnedGatewayServer(
     mediaCleanup,
     routingMaintenance,
     tempCleanup,
+    usageRetention,
     agentUnsub,
     heartbeatUnsub,
     resourcePressureUnsub,

@@ -246,6 +246,19 @@ function ensureProjectAvatarColumns(db: DatabaseSync): void {
   }
 }
 
+function ensureApiKeyStorePreviewColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(api_keys)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "store_preview")) {
+    // Whether the usage log may keep a short excerpt of what this key sent.
+    // On by default: an Easy tenant is the operator's own machine reading its
+    // own traffic, and a log of bare numbers cannot be matched to anything they
+    // remember doing. Keys that front someone else's data turn it off (#430).
+    db.exec(
+      "ALTER TABLE api_keys ADD COLUMN store_preview INTEGER NOT NULL DEFAULT 1 CHECK (store_preview IN (0, 1))",
+    );
+  }
+}
+
 function ensureProjectPinnedColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "is_pinned")) {
@@ -1293,6 +1306,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_api_key_usage_day ON api_key_usage(day);
   `);
 
+  ensureApiKeyStorePreviewColumn(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);

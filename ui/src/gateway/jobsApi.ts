@@ -9,6 +9,7 @@ import {
 } from "./sessionIndexReadCache";
 export type { SessionIndexRow } from "./sessionIndexReadCache";
 import { normaliseApiKeyUsage, type ApiKeyUsageResult } from "@/lib/api-key-usage";
+import { normaliseUsageLog, type UsageLogEvent, type UsageLogResult } from "@/lib/usage-log";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
@@ -2497,6 +2498,121 @@ export function useApiKeyUsage(params: {
   }, [doFetch]);
 
   return { data, loading, error, refetch: doFetch };
+}
+
+// ---------------------------------------------------------------------------
+// Usage call log (usage.log -- one row per call, server-paged)
+// ---------------------------------------------------------------------------
+
+export type UsageLogFilters = {
+  subjectId?: string;
+  model?: string;
+  outcome?: string;
+  source?: string;
+};
+
+/**
+ * Pages the per-call log, appending batches rather than replacing them.
+ *
+ * The table this feeds is unbounded, so paging stays server-side (`limit` /
+ * `skip`) and a page is only ever requested when the operator asks for more.
+ * Changing a filter starts a fresh sequence; stale responses are dropped by
+ * fetch id so a slow first page cannot land on top of a newer filter.
+ */
+export function useUsageLog(
+  filters: UsageLogFilters,
+  pageSize = 50,
+): {
+  events: UsageLogEvent[];
+  total: number;
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+  hasMore: boolean;
+  loadMore: () => void;
+  refetch: () => void;
+} {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [events, setEvents] = useState<UsageLogEvent[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fetchRef = useRef(0);
+  const { subjectId, model, outcome, source } = filters;
+
+  const fetchPage = useCallback(
+    (skip: number) => {
+      if (status !== "connected") {
+        setEvents([]);
+        setLoading(false);
+        return;
+      }
+      const id = ++fetchRef.current;
+      if (skip === 0) {
+        setLoading(true);
+      } else {
+        setLoadingMore(true);
+      }
+      setError(null);
+
+      const request: Record<string, unknown> = { limit: pageSize, skip };
+      if (subjectId) request.subjectId = subjectId;
+      if (model) request.model = model;
+      if (outcome) request.outcome = outcome;
+      if (source) request.source = source;
+
+      gw.request("usage.log", request).then(
+        (res: { ok: boolean; payload?: unknown; error?: { message?: string } }) => {
+          if (id !== fetchRef.current) return;
+          if (!res.ok || !res.payload) {
+            const message = res.error?.message ?? "";
+            // An older gateway simply has no call log; that is an empty view,
+            // not an error the operator can act on.
+            if (/unknown method|method not found|unsupported/i.test(message)) {
+              setEvents([]);
+              setTotal(0);
+            } else {
+              setError(message || "usage.log failed");
+            }
+            setLoading(false);
+            setLoadingMore(false);
+            return;
+          }
+          const page: UsageLogResult = normaliseUsageLog(res.payload);
+          setEvents((prev) => (skip === 0 ? page.events : [...prev, ...page.events]));
+          setTotal(page.total);
+          setLoading(false);
+          setLoadingMore(false);
+        },
+        (err: unknown) => {
+          if (id !== fetchRef.current) return;
+          setError(err instanceof Error ? err.message : String(err));
+          setLoading(false);
+          setLoadingMore(false);
+        },
+      );
+    },
+    [gw, status, subjectId, model, outcome, source, pageSize],
+  );
+
+  useEffect(() => {
+    fetchPage(0);
+  }, [fetchPage]);
+
+  return {
+    events,
+    total,
+    loading,
+    loadingMore,
+    error,
+    hasMore: events.length < total,
+    loadMore: () => {
+      if (!loadingMore && events.length < total) fetchPage(events.length);
+    },
+    refetch: () => fetchPage(0),
+  };
 }
 
 // ---------------------------------------------------------------------------

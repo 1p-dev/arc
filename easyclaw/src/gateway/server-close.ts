@@ -41,6 +41,7 @@ export function createGatewayCloseHandler(params: {
   mediaCleanup: ReturnType<typeof setInterval> | null;
   routingMaintenance?: ReturnType<typeof setInterval> | null;
   tempCleanup?: ReturnType<typeof setInterval> | null;
+  usageRetention?: ReturnType<typeof setInterval> | null;
   agentUnsub: (() => void) | null;
   heartbeatUnsub: (() => void) | null;
   resourcePressureUnsub: (() => void) | null;
@@ -192,6 +193,9 @@ export function createGatewayCloseHandler(params: {
       }
       if (params.tempCleanup) {
         clearInterval(params.tempCleanup);
+      }
+      if (params.usageRetention) {
+        clearInterval(params.usageRetention);
       }
       if (params.agentUnsub) {
         try {

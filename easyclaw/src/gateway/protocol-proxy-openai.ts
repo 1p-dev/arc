@@ -19,7 +19,6 @@ import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
 import { DEFAULT_INPUT_IMAGE_MAX_BYTES, DEFAULT_INPUT_IMAGE_MIMES } from "../media/input-files.js";
-import { recordApiKeyUsage } from "./api-key-usage-store.js";
 import { recordClientUsage } from "./client-usage-store.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
@@ -29,6 +28,13 @@ import {
   runProtocolProxyModel,
   type ProtocolProxyModel,
 } from "./protocol-proxy-inference.js";
+import {
+  emptyPromptSummary,
+  summarisePrompt,
+  type PromptPart,
+  type PromptSummary,
+} from "./usage-db/prompt-summary.js";
+import { recordUsageEvent, type UsageOutcome } from "./usage-db/store.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-openai");
 
@@ -45,7 +51,7 @@ type RawOpenAiOptions = {
   cfg?: OpenClawConfig;
   maxBodyBytes?: number;
   /** The scoped key that authorised the call, for usage attribution (#427). */
-  apiKey?: { id: string; name: string };
+  apiKey?: { id: string; name: string; storePreview?: boolean };
 };
 
 type ParsedRequest = {
@@ -791,47 +797,113 @@ function responsesUsage(usage: Usage): {
 }
 
 /**
- * Record one completed call against the key that paid for it: the live ring the
- * operator's Background services panel reads, and the durable per-key ledger.
- * Only completed calls land here -- a failed or aborted call bills nothing.
+ * Walk the prompt text of a parsed request without copying it.
+ *
+ * A generator, deliberately: the summariser folds each part into a count and a
+ * hash and drops it, so a 20MB request is measured without ever holding a
+ * second copy of itself.
+ */
+function* promptParts(context: Context): Generator<PromptPart> {
+  let index = 0;
+  if (context.systemPrompt) {
+    yield { message: index++, role: "system", text: context.systemPrompt };
+  }
+  for (const message of context.messages) {
+    const current = index++;
+    const content = (message as { content?: unknown }).content;
+    if (typeof content === "string") {
+      yield { message: current, role: message.role, text: content };
+      continue;
+    }
+    if (!Array.isArray(content)) {
+      continue;
+    }
+    for (const part of content) {
+      if (isObject(part) && part.type === "text" && typeof part.text === "string") {
+        yield { message: current, role: message.role, text: part.text };
+      }
+    }
+  }
+}
+
+/**
+ * Summarise the prompt for the usage log: how big it was, a hash that groups
+ * identical prompts, and a short excerpt of the last user message.
+ *
+ * The excerpt is what makes a log row recognisable to the person reading it, so
+ * it is on by default, and off for any key whose owner turned it off. No
+ * completion content is ever recorded: this is accounting with enough of the
+ * request to identify it, not a transcript store.
+ */
+function summariseRequestPrompt(
+  context: Context,
+  apiKey: RawOpenAiOptions["apiKey"],
+): PromptSummary {
+  try {
+    return summarisePrompt(promptParts(context), { preview: apiKey?.storePreview !== false });
+  } catch {
+    return emptyPromptSummary();
+  }
+}
+
+/**
+ * Record one call against the key that paid for it: the live ring the operator's
+ * Background services panel reads, and the durable usage store.
+ *
+ * A completed call bills and lands in both. A failed or aborted call bills
+ * nothing, so it is written to the event log for inspection but never counted
+ * as spend -- see the rollup rule in usage-db/store.ts.
  *
  * Accounting is best-effort by design. This endpoint's job is inference, so a
  * metering fault degrades the numbers and never the request.
  */
-function recordProxyCompletion(params: {
+function recordProxyCall(params: {
   apiKey: RawOpenAiOptions["apiKey"];
-  resolved: ProtocolProxyModel;
-  usage: Usage;
+  resolved: ProtocolProxyModel | undefined;
+  usage?: Usage;
+  outcome: UsageOutcome;
+  streaming: boolean;
+  startedAt: number;
+  prompt?: PromptSummary;
 }): void {
   const key = params.apiKey;
-  if (!key) {
+  if (!key || !params.resolved) {
     return;
   }
   const { usage } = params;
   // The ring mirrors what the caller was told it spent, so it uses the same
-  // prompt-token rollup as the response body; the ledger keeps the raw split.
-  const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+  // prompt-token rollup as the response body; the store keeps the raw split.
+  const promptTokens = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
   try {
-    recordClientUsage({
-      clientTag: key.name,
-      kind: "api-key",
-      input: promptTokens,
-      output: usage.output,
-    });
-    recordApiKeyUsage({
-      apiKeyId: key.id,
-      model: params.resolved.id,
-      tokens: {
-        input: usage.input,
+    if (usage && params.outcome === "ok") {
+      recordClientUsage({
+        clientTag: key.name,
+        kind: "api-key",
+        input: promptTokens,
         output: usage.output,
-        cacheRead: usage.cacheRead,
-        cacheWrite: usage.cacheWrite,
-        costUsd: usage.cost?.total ?? 0,
+      });
+    }
+    recordUsageEvent({
+      source: "proxy-call",
+      subjectId: key.id,
+      model: params.resolved.id,
+      outcome: params.outcome,
+      streaming: params.streaming,
+      durationMs: Date.now() - params.startedAt,
+      prompt: params.prompt,
+      tokens: {
+        input: usage?.input ?? 0,
+        output: usage?.output ?? 0,
+        cacheRead: usage?.cacheRead ?? 0,
+        cacheWrite: usage?.cacheWrite ?? 0,
+        costUsd: usage?.cost?.total ?? 0,
       },
     });
-    log.info(
-      `raw proxy call model=${params.resolved.id} key=${key.id} in=${promptTokens} out=${usage.output}`,
-    );
+    if (params.outcome === "ok") {
+      log.info(
+        `raw proxy call model=${params.resolved.id} key=${key.id} in=${promptTokens} out=${usage?.output ?? 0}`,
+      );
+    }
   } catch (error) {
     log.warn(`raw proxy usage accounting failed for key ${key.id}: ${String(error)}`);
   }
@@ -979,13 +1051,18 @@ export async function handleProtocolProxyChatRequest(
   opts: RawOpenAiOptions,
 ): Promise<void> {
   const abort = createAbortScope(req, res);
+  const startedAt = Date.now();
   let resolved: ProtocolProxyModel | undefined;
+  let prompt: PromptSummary | undefined;
+  let streaming = false;
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
     resolved = await resolveRequestModel(body, opts.cfg);
     assertRequestOpen(abort.signal);
     const parsed = parseChatRequest(body, resolved);
+    prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
+    streaming = parsed.stream;
     const eventStream = runProtocolProxyModel({
       resolved,
       context: parsed.context,
@@ -996,7 +1073,15 @@ export async function handleProtocolProxyChatRequest(
       if (message.stopReason === "error" || message.stopReason === "aborted") {
         throw new Error(message.errorMessage || "provider failed");
       }
-      recordProxyCompletion({ apiKey: opts.apiKey, resolved, usage: message.usage });
+      recordProxyCall({
+        apiKey: opts.apiKey,
+        resolved,
+        usage: message.usage,
+        outcome: "ok",
+        streaming: false,
+        startedAt,
+        prompt,
+      });
       const { text, toolCalls } = textAndToolCalls(message);
       sendJson(res, 200, {
         id: `chatcmpl_${randomUUID()}`,
@@ -1072,7 +1157,15 @@ export async function handleProtocolProxyChatRequest(
           },
         ]);
       } else if (event.type === "done") {
-        recordProxyCompletion({ apiKey: opts.apiKey, resolved, usage: event.message.usage });
+        recordProxyCall({
+          apiKey: opts.apiKey,
+          resolved,
+          usage: event.message.usage,
+          outcome: "ok",
+          streaming: true,
+          startedAt,
+          prompt,
+        });
         writeChunk([{ index: 0, delta: {}, finish_reason: finishReason(event.message) }]);
         writeChunk([], openAiUsage(event.message.usage));
       } else if (event.type === "error") {
@@ -1082,6 +1175,16 @@ export async function handleProtocolProxyChatRequest(
     writeDone(res);
     res.end();
   } catch (error) {
+    // A call that failed billed nothing, but it is exactly what someone auditing
+    // a key needs to see, so it is logged as an event and kept out of spend.
+    recordProxyCall({
+      apiKey: opts.apiKey,
+      resolved,
+      outcome: abort.signal.aborted ? "aborted" : "error",
+      streaming,
+      startedAt,
+      prompt,
+    });
     if (error instanceof ProtocolRequestError) {
       sendProtocolError(res, error.status, error.message);
       return;
@@ -1169,15 +1272,20 @@ export async function handleProtocolProxyResponsesRequest(
 ): Promise<void> {
   const abort = createAbortScope(req, res);
   const writeEvent = createResponseEventWriter(res);
+  const startedAt = Date.now();
   let resolved: ProtocolProxyModel | undefined;
   let streamResponseId: string | undefined;
   let streamCreatedAt: number | undefined;
+  let prompt: PromptSummary | undefined;
+  let streaming = false;
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
     resolved = await resolveRequestModel(body, opts.cfg);
     assertRequestOpen(abort.signal);
     const parsed = parseResponsesRequest(body, resolved);
+    prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
+    streaming = parsed.stream;
     const eventStream = runProtocolProxyModel({
       resolved,
       context: parsed.context,
@@ -1188,7 +1296,15 @@ export async function handleProtocolProxyResponsesRequest(
       if (message.stopReason === "error" || message.stopReason === "aborted") {
         throw new Error(message.errorMessage || "provider failed");
       }
-      recordProxyCompletion({ apiKey: opts.apiKey, resolved, usage: message.usage });
+      recordProxyCall({
+        apiKey: opts.apiKey,
+        resolved,
+        usage: message.usage,
+        outcome: "ok",
+        streaming: false,
+        startedAt,
+        prompt,
+      });
       const id = `resp_${randomUUID()}`;
       sendJson(
         res,
@@ -1303,7 +1419,15 @@ export async function handleProtocolProxyResponsesRequest(
     if (!finalMessage) {
       throw new Error("provider stream ended without a result");
     }
-    recordProxyCompletion({ apiKey: opts.apiKey, resolved, usage: finalMessage.usage });
+    recordProxyCall({
+      apiKey: opts.apiKey,
+      resolved,
+      usage: finalMessage.usage,
+      outcome: "ok",
+      streaming: true,
+      startedAt,
+      prompt,
+    });
     if (textStarted || outputByIndex.length === 0) {
       if (textOutputIndex === undefined) {
         textOutputIndex = nextOutputIndex++;
@@ -1364,6 +1488,15 @@ export async function handleProtocolProxyResponsesRequest(
     writeDone(res);
     res.end();
   } catch (error) {
+    // As above: failures are inspectable in the log and never counted as spend.
+    recordProxyCall({
+      apiKey: opts.apiKey,
+      resolved,
+      outcome: abort.signal.aborted ? "aborted" : "error",
+      streaming,
+      startedAt,
+      prompt,
+    });
     if (error instanceof ProtocolRequestError) {
       sendProtocolError(res, error.status, error.message);
       return;

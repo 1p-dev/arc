@@ -21,6 +21,7 @@ import {
 import type { DedupeEntry } from "./server-shared.js";
 import { formatError } from "./server-utils.js";
 import { setBroadcastHealthUpdate } from "./server/health-state.js";
+import { pruneUsageEvents } from "./usage-db/store.js";
 
 export function startGatewayMaintenanceTimers(params: {
   broadcast: (
@@ -57,6 +58,7 @@ export function startGatewayMaintenanceTimers(params: {
   mediaCleanup: ReturnType<typeof setInterval> | null;
   routingMaintenance: ReturnType<typeof setInterval>;
   tempCleanup: ReturnType<typeof setInterval>;
+  usageRetention: ReturnType<typeof setInterval>;
 } {
   setBroadcastHealthUpdate((snap: SlimHealthSummary) => {
     params.broadcast("health", snap, {
@@ -235,6 +237,25 @@ export function startGatewayMaintenanceTimers(params: {
   }, MANAGED_EASY_TMP_SWEEP_INTERVAL_MS);
   void runTempCleanup();
 
+  // Per-call usage rows age out on a rolling window; the permanent daily
+  // rollups beside them are never pruned, so spend history does not shrink --
+  // only the ability to inspect individual calls does. Deletes run in batches
+  // so this never holds the usage.db write lock against a live call.
+  const runUsageRetention = (): void => {
+    try {
+      const pruned = pruneUsageEvents();
+      if (pruned.deletedByCeiling > 0) {
+        params.logHealth.error(
+          `usage retention dropped ${pruned.deletedByCeiling} row(s) at the event ceiling; per-call history is shorter than the retention window`,
+        );
+      }
+    } catch (err) {
+      params.logHealth.error(`usage retention failed: ${formatError(err)}`);
+    }
+  };
+  const usageRetention = setInterval(runUsageRetention, 60 * 60_000);
+  runUsageRetention();
+
   if (typeof params.mediaCleanupTtlMs !== "number") {
     return {
       tickInterval,
@@ -243,6 +264,7 @@ export function startGatewayMaintenanceTimers(params: {
       mediaCleanup: null,
       routingMaintenance,
       tempCleanup,
+      usageRetention,
     };
   }
 
@@ -277,5 +299,6 @@ export function startGatewayMaintenanceTimers(params: {
     mediaCleanup,
     routingMaintenance,
     tempCleanup,
+    usageRetention,
   };
 }
