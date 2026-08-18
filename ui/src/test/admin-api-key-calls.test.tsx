@@ -158,7 +158,7 @@ describe("Admin > API call log", () => {
 
     renderPage();
 
-    expect(await screen.findByText("1 of 240 calls")).toBeTruthy();
+    expect(await screen.findByText(/Showing 1 of 240 calls/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Show more \(239 left\)/ })).toBeTruthy();
   });
 
