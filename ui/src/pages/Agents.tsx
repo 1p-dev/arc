@@ -763,7 +763,7 @@ export default function Agents() {
                   className="w-full h-full rounded-full object-cover ring-4 ring-card shadow-md bg-card"
                   draggable={false}
                 />
-                {agent.sandbox ? <AgentAvatarLock size="lg" /> : null}
+                {agent.sandbox ? <AgentAvatarLock size="xl" /> : null}
               </div>
 
               {chatCapable ? <AgentChatButton

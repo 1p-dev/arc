@@ -279,15 +279,20 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       (current?.agents ?? []).map((a) => [a.id, a]),
     );
 
+    // Spread what the last full fetch knew, then override only the fields a
+    // health event actually carries. Listing the survivors by hand meant every
+    // field added to AgentEntry had to be remembered here too, and `sandbox`
+    // was not: a health ping arrives every few seconds, so the sandbox locks
+    // vanished from the agents page within moments of loading it and came back
+    // only on the next full refresh.
     const agents: AgentEntry[] = health.agents.map((ha) => {
       const existing = existingById.get(ha.agentId);
       return {
+        ...existing,
         id: ha.agentId,
         name: ha.name ?? existing?.name,
         isDefault: ha.isDefault ?? existing?.isDefault ?? false,
-        identity: existing?.identity,
         model: existing?.model ?? readLocalModel(ha.agentId),
-        profile: existing?.profile,
         heartbeat: ha.heartbeat ?? existing?.heartbeat,
         sessions: ha.sessions ?? existing?.sessions ?? { count: 0 },
         tags: existing?.tags ?? [],
