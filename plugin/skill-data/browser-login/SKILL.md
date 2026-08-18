@@ -19,7 +19,7 @@ The named profile is the durable browser identity: its cookies and site state su
 
 `observe` starts the visible session in view-only mode. `start_login` upgrades that same session to human input. **Hand back**, closing the final tab inside the remote Chromium window, or `finish_login` demotes it to view-only and resumes automation without replacing the browser. If input control expires, Easy performs that hand-back automatically and gives the observer a fresh lease. When the observer expires, Easy stops the visible runtime; the persistent profile remains available for the next browser session.
 
-A page the person opened themselves belongs to nobody, so automation may carry straight on in it after hand-back, and it stays open when the chat ends. Tabs this chat opened are closed with it, so anything the person still needs should be a page they opened or a page you leave them on deliberately.
+A page the person opened themselves belongs to nobody, so automation may carry straight on in it after hand-back, and it stays open when the chat ends. If the page they signed into is held by another chat, ask them before taking it with `claim`: that chat loses it. Tabs this chat opened are closed with it, so anything the person still needs should be a page they opened or a page you leave them on deliberately.
 
 Use `login_status` as the authority for `active`, `viewOnly` and `expiresAt`. The `headless` field from `status` describes the configured automation default, so it can remain `true` while a headed browser is visibly running in the Easy preview.
 

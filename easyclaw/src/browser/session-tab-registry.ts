@@ -126,6 +126,65 @@ export function untrackSessionBrowserTab(params: {
   }
 }
 
+/**
+ * Hand a target over to another chat.
+ *
+ * A refusal is a dead end without this: the chat holding the tab may have
+ * finished with it, or the operator may simply be pointing at the page they are
+ * looking at, and neither is a reason to make the work impossible. The transfer
+ * takes the previous owner's claim with it, along with the responsibility for
+ * closing the tab -- a page that was opened by an agent still gets closed by
+ * whichever chat ends up holding it, and a page nobody opened stays borrowed.
+ *
+ * Returns the chat it was taken from, when it was held by a different one.
+ */
+export function claimTrackedTargetForSession(params: {
+  sessionKey?: string;
+  targetId?: string;
+  baseUrl?: string;
+  profile?: string;
+}): { previousOwner?: string } {
+  const sessionKeyRaw = params.sessionKey?.trim();
+  const targetIdRaw = params.targetId?.trim();
+  if (!sessionKeyRaw || !targetIdRaw) {
+    return {};
+  }
+  const sessionKey = normalizeSessionKey(sessionKeyRaw);
+  const targetId = normalizeTargetId(targetIdRaw);
+  const profile = normalizeProfile(params.profile);
+
+  let previousOwner: string | undefined;
+  let inheritedOrigin: "opened" | "adopted" | undefined;
+  for (const [ownerKey, trackedForOwner] of trackedTabsBySession) {
+    for (const [trackedId, tracked] of trackedForOwner) {
+      if (tracked.targetId !== targetId || !profileMatches(tracked, params.profile)) {
+        continue;
+      }
+      if ((tracked.origin ?? "opened") === "opened") {
+        inheritedOrigin = "opened";
+      }
+      if (ownerKey !== sessionKey) {
+        previousOwner = ownerKey;
+      }
+      trackedForOwner.delete(trackedId);
+    }
+    if (trackedForOwner.size === 0) {
+      trackedTabsBySession.delete(ownerKey);
+    }
+  }
+
+  trackSessionBrowserTab({
+    sessionKey,
+    targetId,
+    baseUrl: params.baseUrl,
+    profile,
+    // Nobody held it, so it is a page this chat did not open and must not close.
+    origin: inheritedOrigin ?? "adopted",
+  });
+
+  return previousOwner ? { previousOwner } : {};
+}
+
 function profileMatches(tracked: TrackedSessionBrowserTab, profile?: string): boolean {
   // A tracked tab recorded without a profile predates knowing which one it was
   // on, so it matches anything rather than silently owning nothing.

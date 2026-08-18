@@ -21,8 +21,10 @@ import {
   browserStart,
   browserStatus,
   browserStop,
+  browserTabs,
 } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME } from "../../browser/constants.js";
 import {
   finishBrowserLogin,
@@ -37,6 +39,7 @@ import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browse
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
 import {
+  claimTrackedTargetForSession,
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
 } from "../../browser/session-tab-registry.js";
@@ -105,11 +108,15 @@ const browserToolDeps = {
   unlinkProjectBrowserProfile,
   isBrowserLoginActive,
   callGatewayTool,
+  browserTabs,
+  claimTrackedTargetForSession,
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
 };
 
 const MANAGED_BROWSER_ROOT = path.join(CONFIG_DIR, "browser");
+
+const log = createSubsystemLogger("browser").child("claim");
 
 function toPublicBrowserSession(session: ChromeMcpSessionInfo) {
   return {
@@ -163,6 +170,8 @@ export const __testing = {
       unlinkProjectBrowserProfile: typeof unlinkProjectBrowserProfile;
       isBrowserLoginActive: typeof isBrowserLoginActive;
       callGatewayTool: typeof callGatewayTool;
+      browserTabs: typeof browserTabs;
+      claimTrackedTargetForSession: typeof claimTrackedTargetForSession;
       trackSessionBrowserTab: typeof trackSessionBrowserTab;
       untrackSessionBrowserTab: typeof untrackSessionBrowserTab;
     }> | null,
@@ -210,6 +219,9 @@ export const __testing = {
       overrides?.unlinkProjectBrowserProfile ?? unlinkProjectBrowserProfile;
     browserToolDeps.isBrowserLoginActive = overrides?.isBrowserLoginActive ?? isBrowserLoginActive;
     browserToolDeps.callGatewayTool = overrides?.callGatewayTool ?? callGatewayTool;
+    browserToolDeps.browserTabs = overrides?.browserTabs ?? browserTabs;
+    browserToolDeps.claimTrackedTargetForSession =
+      overrides?.claimTrackedTargetForSession ?? claimTrackedTargetForSession;
     browserToolDeps.trackSessionBrowserTab =
       overrides?.trackSessionBrowserTab ?? trackSessionBrowserTab;
     browserToolDeps.untrackSessionBrowserTab =
@@ -523,7 +535,8 @@ export function createBrowserTool(opts?: {
       "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots and actions.",
       "Omit profile to use this Project's default browser profile, falling back to `easy`.",
       "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser window, though not each other's tabs.",
-      "Tabs belong to the chat that opened them: addressing another chat's tab is refused, and omitting targetId gives you one of your own tabs (a new one when you have none). Tabs a person opened, or tabs left by an earlier gateway run, belong to nobody and stay usable by anyone.",
+      "Tabs belong to the chat that opened them, and to the sub-agents it spawned: addressing another chat's tab is refused, and omitting targetId gives you one of your own tabs (a new one when you have none). Tabs a person opened, or tabs left by an earlier gateway run, belong to nobody and stay usable by anyone.",
+      "Use claim with a targetId to take a tab over from another chat when the operator wants this chat to continue on that page. Ask them before claiming and say which page it is: the other chat loses the tab, and if it is mid-task there it will find its page gone. Claiming a tab nobody owns needs no permission.",
       "When several Projects run browser work at the same time and the operator wants their windows kept apart as well as their tabs, give each Project its own profile with create_profile + link_profile + set_default_profile. Say first that each extra profile is a separate Chromium and costs roughly 200 MB of memory while it runs, so this suits a few busy Projects rather than every Project.",
       "Use sessions to inspect cached host browser sessions without starting or attaching one. Release one with stop and its profile.",
       "Sandboxed agents may use `easy` and profiles linked to this Project without broad host-browser access.",
@@ -871,6 +884,40 @@ export function createBrowserTool(opts?: {
             profile,
           });
           return jsonResult(opened);
+        }
+        case "claim": {
+          const targetId = readStringParam(params, "targetId", { required: true });
+          if (proxyRequest) {
+            throw new Error(
+              "claim applies to this instance's own managed browser; a node-hosted browser has no per-chat tabs to hand over.",
+            );
+          }
+          const sessionKey = opts?.agentSessionKey?.trim();
+          if (!sessionKey) {
+            throw new Error("claim needs a chat to hand the tab to.");
+          }
+          const tabs = await browserToolDeps.browserTabs(baseUrl, { profile });
+          const match = tabs.find((tab) => tab.targetId === targetId);
+          if (!match) {
+            throw new Error("tab not found");
+          }
+          const { previousOwner } = browserToolDeps.claimTrackedTargetForSession({
+            sessionKey,
+            targetId: match.targetId,
+            baseUrl,
+            profile,
+          });
+          if (previousOwner) {
+            // A tab changing hands is exactly what someone reads the log for
+            // after a chat reports its page was taken.
+            log.warn(`${sessionKey} claimed target ${match.targetId} from ${previousOwner}`);
+          }
+          return jsonResult({
+            ok: true,
+            targetId: match.targetId,
+            url: match.url,
+            takenFromAnotherChat: Boolean(previousOwner),
+          });
         }
         case "focus": {
           const targetId = readStringParam(params, "targetId", {

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __countTrackedSessionBrowserTabsForTests,
   __resetTrackedSessionBrowserTabsForTests,
+  claimTrackedTargetForSession,
   closeTrackedBrowserTabsForSessions,
+  findOtherSessionOwningTarget,
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
 } from "./session-tab-registry.js";
@@ -110,5 +112,81 @@ describe("session tab registry", () => {
     expect(closeTab).toHaveBeenCalledTimes(2);
     expect(warnings).toEqual([expect.stringContaining("network down")]);
     expect(__countTrackedSessionBrowserTabsForTests()).toBe(0);
+  });
+
+  describe("claiming a target from another chat", () => {
+    it("moves ownership, and the duty to close it, to the claiming chat", async () => {
+      trackSessionBrowserTab({
+        sessionKey: "agent:main:chat-a",
+        targetId: "tab-1",
+        profile: "openclaw",
+        origin: "opened",
+      });
+
+      const { previousOwner } = claimTrackedTargetForSession({
+        sessionKey: "agent:main:chat-b",
+        targetId: "tab-1",
+        profile: "openclaw",
+      });
+      expect(previousOwner).toBe("agent:main:chat-a");
+
+      expect(
+        findOtherSessionOwningTarget({
+          targetId: "tab-1",
+          sessionKey: "agent:main:chat-b",
+          profile: "openclaw",
+        }),
+      ).toBeUndefined();
+      expect(
+        findOtherSessionOwningTarget({
+          targetId: "tab-1",
+          sessionKey: "agent:main:chat-a",
+          profile: "openclaw",
+        }),
+      ).toBe("agent:main:chat-b");
+
+      // The page was opened by an agent, so somebody still has to close it.
+      const closedForA = await closeTrackedBrowserTabsForSessions({
+        sessionKeys: ["agent:main:chat-a"],
+        closeTab: async () => {},
+      });
+      expect(closedForA).toBe(0);
+      const closedForB = await closeTrackedBrowserTabsForSessions({
+        sessionKeys: ["agent:main:chat-b"],
+        closeTab: async () => {},
+      });
+      expect(closedForB).toBe(1);
+    });
+
+    it("does not make a chat responsible for a page nobody opened", async () => {
+      const { previousOwner } = claimTrackedTargetForSession({
+        sessionKey: "agent:main:chat-b",
+        targetId: "tab-human",
+        profile: "openclaw",
+      });
+      expect(previousOwner).toBeUndefined();
+
+      const closed = await closeTrackedBrowserTabsForSessions({
+        sessionKeys: ["agent:main:chat-b"],
+        closeTab: async () => {},
+      });
+      expect(closed).toBe(0);
+    });
+
+    it("reports no previous owner when a chat claims a tab it already holds", () => {
+      trackSessionBrowserTab({
+        sessionKey: "agent:main:chat-a",
+        targetId: "tab-1",
+        profile: "openclaw",
+        origin: "opened",
+      });
+      const { previousOwner } = claimTrackedTargetForSession({
+        sessionKey: "agent:main:chat-a",
+        targetId: "tab-1",
+        profile: "openclaw",
+      });
+      expect(previousOwner).toBeUndefined();
+      expect(__countTrackedSessionBrowserTabsForTests("agent:main:chat-a")).toBe(1);
+    });
   });
 });

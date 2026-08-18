@@ -34,6 +34,7 @@ const BROWSER_TOOL_ACTIONS = [
   "open",
   "focus",
   "close",
+  "claim",
   "snapshot",
   "screenshot",
   "navigate",

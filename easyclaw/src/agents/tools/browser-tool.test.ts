@@ -201,6 +201,7 @@ const configMocks = vi.hoisted(() => ({
 vi.mock("../../config/config.js", () => configMocks);
 
 const sessionTabRegistryMocks = vi.hoisted(() => ({
+  claimTrackedTargetForSession: vi.fn(() => ({ previousOwner: "agent:main:other" })),
   trackSessionBrowserTab: vi.fn(),
   untrackSessionBrowserTab: vi.fn(),
 }));
@@ -287,6 +288,9 @@ function resetBrowserToolMocks() {
     unlinkProjectBrowserProfile: projectBrowserProfileMocks.unlinkProjectBrowserProfile as never,
     isBrowserLoginActive: browserLoginMocks.isBrowserLoginActive as never,
     callGatewayTool: gatewayMocks.callGatewayTool as never,
+    browserTabs: browserClientMocks.browserTabs as never,
+    claimTrackedTargetForSession:
+      sessionTabRegistryMocks.claimTrackedTargetForSession as never,
     trackSessionBrowserTab: sessionTabRegistryMocks.trackSessionBrowserTab as never,
     untrackSessionBrowserTab: sessionTabRegistryMocks.untrackSessionBrowserTab as never,
   });
@@ -1270,5 +1274,46 @@ describe("browser tool act stale target recovery", () => {
     ).rejects.toThrow(/Run action=tabs profile="user"/i);
 
     expect(browserActionsMocks.browserAct).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands a tab over to the claiming chat and says it came from another one", async () => {
+    browserClientMocks.browserTabs.mockResolvedValueOnce([
+      { targetId: "tab-xyz", url: "https://example.com/", title: "Example" },
+    ]);
+    const tool = createBrowserTool({ agentSessionKey: "agent:main:main" });
+    const result = await tool.execute?.("call-1", {
+      action: "claim",
+      targetId: "tab-xyz",
+    });
+
+    expect(sessionTabRegistryMocks.claimTrackedTargetForSession).toHaveBeenCalledWith({
+      sessionKey: "agent:main:main",
+      targetId: "tab-xyz",
+      baseUrl: undefined,
+      profile: undefined,
+    });
+    expect(result?.details).toMatchObject({
+      ok: true,
+      targetId: "tab-xyz",
+      takenFromAnotherChat: true,
+    });
+  });
+
+  it("refuses to claim a target that is not open", async () => {
+    browserClientMocks.browserTabs.mockResolvedValueOnce([]);
+    const tool = createBrowserTool({ agentSessionKey: "agent:main:main" });
+
+    await expect(
+      tool.execute?.("call-1", { action: "claim", targetId: "tab-gone" }),
+    ).rejects.toThrow(/tab not found/i);
+    expect(sessionTabRegistryMocks.claimTrackedTargetForSession).not.toHaveBeenCalled();
+  });
+
+  it("refuses to claim without a chat to hand the tab to", async () => {
+    const tool = createBrowserTool();
+
+    await expect(
+      tool.execute?.("call-1", { action: "claim", targetId: "tab-xyz" }),
+    ).rejects.toThrow(/needs a chat/i);
   });
 });

@@ -37,7 +37,12 @@ export class BrowserTabNotFoundError extends BrowserError {
 
 export class BrowserTargetOwnedByAnotherSessionError extends BrowserError {
   constructor(
-    message = "that tab belongs to another chat. Open your own tab, or omit targetId to use this chat's own tab.",
+    message = [
+      "that tab belongs to another chat.",
+      "Open your own tab, or omit targetId to use this chat's own tab.",
+      "If the operator wants this chat to take that page over, ask them first, then claim it with",
+      'browser({action:"claim", targetId:"..."}) -- claiming takes the tab away from the chat using it.',
+    ].join(" "),
     options?: ErrorOptions,
   ) {
     super(message, 409, options);
