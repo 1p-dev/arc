@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-
 import { resolveStateDir } from "../../config/paths.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { migrateUsageDb } from "./schema.js";
@@ -22,6 +21,7 @@ import { migrateUsageDb } from "./schema.js";
 
 let database: DatabaseSync | null = null;
 let databasePathOverride: string | null = null;
+let statements = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
 
 export function resolveUsageDbPath(): string {
   if (databasePathOverride) return databasePathOverride;
@@ -37,8 +37,30 @@ export function getUsageDb(): DatabaseSync {
   database = new sqlite.DatabaseSync(file);
   database.exec("PRAGMA journal_mode = WAL;");
   database.exec("PRAGMA busy_timeout = 5000;");
+  // NORMAL keeps WAL consistency while dropping an fsync from every commit.
+  // Recording happens inline on the proxy hot path, so the default FULL would
+  // stall a live call on disk for each write. The trade is that a host power
+  // loss can lose the most recently committed events -- acceptable for a store
+  // whose whole contract is best-effort accounting, and the same call
+  // sessions-db.ts makes for its own per-message writes.
+  database.exec("PRAGMA synchronous = NORMAL;");
+  // No foreign keys in this schema, so the pragma easy.db sets is not needed.
   migrateUsageDb(database);
   return database;
+}
+
+/**
+ * Prepared-statement cache. Every write recompiles the same two statements
+ * otherwise, once per proxy call, for the life of the gateway.
+ */
+export function usageStatement(sql: string): ReturnType<DatabaseSync["prepare"]> {
+  const db = getUsageDb();
+  let prepared = statements.get(sql);
+  if (!prepared) {
+    prepared = db.prepare(sql);
+    statements.set(sql, prepared);
+  }
+  return prepared;
 }
 
 export function closeUsageDb(): void {
@@ -48,6 +70,8 @@ export function closeUsageDb(): void {
     // Already closed.
   }
   database = null;
+  // Statements belong to the closed handle and must never outlive it.
+  statements = new Map();
 }
 
 /** Test-only path override. Passing null restores the normal state-dir path. */

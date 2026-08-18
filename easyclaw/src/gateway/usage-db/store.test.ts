@@ -225,6 +225,20 @@ describe("pruneUsageEvents", () => {
   });
 });
 
+describe("prepared-statement cache", () => {
+  it("does not hand out a statement bound to a closed database", () => {
+    record();
+    expect(listUsageEvents().total).toBe(1);
+
+    // Statements belong to the handle that prepared them. Reusing one after the
+    // handle closes throws, so the cache has to be dropped with it.
+    closeUsageDb();
+
+    expect(() => record()).not.toThrow();
+    expect(listUsageEvents().total).toBe(2);
+  });
+});
+
 describe("legacy ledger import", () => {
   it("moves #427 api_key_usage rows into rollups exactly once", () => {
     const easy = getEasyDb();

@@ -1,4 +1,4 @@
-import { getUsageDb } from "./database.js";
+import { getUsageDb, usageStatement } from "./database.js";
 import type { PromptSummary } from "./prompt-summary.js";
 import { USAGE_EVENT_RETENTION_DAYS, USAGE_EVENT_ROW_CEILING } from "./schema.js";
 
@@ -122,7 +122,7 @@ export function recordUsageEvent(input: UsageEventInput): void {
   const db = getUsageDb();
   db.exec("BEGIN IMMEDIATE");
   try {
-    db.prepare(
+    usageStatement(
       `INSERT INTO usage_events
          (ts, source, subject_id, session_key, model, channel,
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
@@ -153,7 +153,7 @@ export function recordUsageEvent(input: UsageEventInput): void {
     );
 
     if (billed) {
-      db.prepare(
+      usageStatement(
         `INSERT INTO usage_rollups
            (day, source, subject_id, model, calls, input_tokens, output_tokens,
             cache_read_tokens, cache_write_tokens, cost_usd)
@@ -306,13 +306,11 @@ export function listUsageEvents(query: UsageLogQuery = {}): UsageLogPage {
     typeof query.skip === "number" && Number.isFinite(query.skip) ? Math.floor(query.skip) : 0,
   );
   const { where, values } = buildLogFilter(query);
-  const db = getUsageDb();
-  const totalRow = db
-    .prepare(`SELECT COUNT(*) AS total FROM usage_events ${where}`)
-    .get(...values) as { total?: number } | undefined;
-  const rows = db
-    .prepare(
-      `SELECT id, ts, source, subject_id, session_key, model, channel,
+  const totalRow = usageStatement(`SELECT COUNT(*) AS total FROM usage_events ${where}`).get(
+    ...values,
+  ) as { total?: number } | undefined;
+  const rows = usageStatement(
+    `SELECT id, ts, source, subject_id, session_key, model, channel,
               input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
               cost_usd, duration_ms, outcome, streaming,
               prompt_chars, prompt_msgs, prompt_sha, preview
@@ -320,8 +318,7 @@ export function listUsageEvents(query: UsageLogQuery = {}): UsageLogPage {
          ${where}
         ORDER BY ts DESC, id DESC
         LIMIT ? OFFSET ?`,
-    )
-    .all(...values, limit, skip) as EventDbRow[];
+  ).all(...values, limit, skip) as EventDbRow[];
   return { events: rows.map(toEventRow), total: Number(totalRow?.total ?? 0), limit, skip };
 }
 
@@ -352,15 +349,13 @@ export function listUsageRollups(params: {
     sourceClause = " AND source = ?";
     values.push(params.source);
   }
-  const rows = getUsageDb()
-    .prepare(
-      `SELECT day, source, subject_id, model, calls, input_tokens, output_tokens,
+  const rows = usageStatement(
+    `SELECT day, source, subject_id, model, calls, input_tokens, output_tokens,
               cache_read_tokens, cache_write_tokens, cost_usd
          FROM usage_rollups
         WHERE day >= ? AND day <= ?${sourceClause}
         ORDER BY day DESC, subject_id ASC, model ASC`,
-    )
-    .all(...values) as RollupDbRow[];
+  ).all(...values) as RollupDbRow[];
   return rows.map((row) => ({
     day: row.day,
     source: row.source,
@@ -392,16 +387,13 @@ export function pruneUsageEvents(params?: {
   const retentionDays = params?.retentionDays ?? USAGE_EVENT_RETENTION_DAYS;
   const rowCeiling = params?.rowCeiling ?? USAGE_EVENT_ROW_CEILING;
   const cutoff = now - retentionDays * 24 * 60 * 60 * 1000;
-  const db = getUsageDb();
 
   let deletedByAge = 0;
   for (;;) {
-    const result = db
-      .prepare(
-        `DELETE FROM usage_events
+    const result = usageStatement(
+      `DELETE FROM usage_events
           WHERE id IN (SELECT id FROM usage_events WHERE ts < ? ORDER BY ts ASC LIMIT ?)`,
-      )
-      .run(cutoff, PRUNE_BATCH_ROWS);
+    ).run(cutoff, PRUNE_BATCH_ROWS);
     const changes = Number(result.changes ?? 0);
     deletedByAge += changes;
     if (changes < PRUNE_BATCH_ROWS) {
@@ -410,18 +402,16 @@ export function pruneUsageEvents(params?: {
   }
 
   let deletedByCeiling = 0;
-  const countRow = db.prepare(`SELECT COUNT(*) AS total FROM usage_events`).get() as
+  const countRow = usageStatement(`SELECT COUNT(*) AS total FROM usage_events`).get() as
     | { total?: number }
     | undefined;
   let excess = Number(countRow?.total ?? 0) - rowCeiling;
   while (excess > 0) {
     const batch = Math.min(excess, PRUNE_BATCH_ROWS);
-    const result = db
-      .prepare(
-        `DELETE FROM usage_events
-          WHERE id IN (SELECT id FROM usage_events ORDER BY ts ASC, id ASC LIMIT ?)`,
-      )
-      .run(batch);
+    const result = usageStatement(
+      `DELETE FROM usage_events
+        WHERE id IN (SELECT id FROM usage_events ORDER BY ts ASC, id ASC LIMIT ?)`,
+    ).run(batch);
     const changes = Number(result.changes ?? 0);
     deletedByCeiling += changes;
     excess -= changes;
