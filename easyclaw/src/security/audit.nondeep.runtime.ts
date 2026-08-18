@@ -1,5 +1,6 @@
 export {
   collectAttackSurfaceSummaryFindings,
+  collectBindingProjectFindings,
   collectExposureMatrixFindings,
   collectGatewayHttpNoAuthFindings,
   collectGatewayHttpSessionKeyOverrideFindings,
