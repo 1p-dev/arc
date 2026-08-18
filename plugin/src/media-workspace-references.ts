@@ -3,6 +3,7 @@ import { copyFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildRandomTempFilePath } from "openclaw/plugin-sdk/temp-path";
 
+import { resolveManagedEasyTmpDir } from "./managed-temp.js";
 import { resolveWorkspaceFileForTransfer } from "./workspace.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "./workspace-access.js";
 
@@ -17,6 +18,22 @@ const MEDIA_TOOL_FIELDS: Readonly<Record<string, MediaToolFields>> = {
   pdf: { single: "pdf", multiple: "pdfs" },
   oc_pdf: { single: "pdf", multiple: "pdfs" },
 };
+
+/**
+ * Name the scratch root the runtime actually resolved, never a literal.
+ *
+ * This remedy used to hardcode "/tmp/easy/managed/<job>", which is wrong on any
+ * instance whose temp or state roots sit elsewhere -- k8s and bare metal do not
+ * agree on either -- and invited a literal "<job>" segment. Resolution can fail
+ * against an older runtime, so the advice is dropped rather than guessed (#423).
+ */
+function stagingFallbackAdvice(): string {
+  try {
+    return ` If it still fails, copy the media under ${resolveManagedEasyTmpDir()} and pass that path.`;
+  } catch {
+    return "";
+  }
+}
 
 const WORKSPACE_REFERENCE_PREFIX = /^workspace:\/\//i;
 
@@ -236,7 +253,7 @@ export async function rewriteMediaWorkspaceReferences(
           "workspace_media_stage_failed",
           "transient",
           "Workspace media could not be staged for analysis.",
-          "Retry the analysis. If it still fails, place the media under /tmp/easy/managed/<job> and use that path.",
+          `Retry the analysis.${stagingFallbackAdvice()}`,
           true,
         );
       }

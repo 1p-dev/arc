@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { resolveManagedEasyTmpDir } from "openclaw/plugin-sdk/infra-runtime";
 
 import {
   parseWorkspaceMediaReference,
@@ -90,10 +91,7 @@ describe("workspace media references", () => {
     const result = await rewriteMediaWorkspaceReferences(
       "image",
       {
-        images: [
-          "workspace://project-files/first.png",
-          "workspace://private/second.png",
-        ],
+        images: ["workspace://project-files/first.png", "workspace://private/second.png"],
       },
       { sessionKey: "agent:main:project:alpha" },
       deps,
@@ -107,6 +105,31 @@ describe("workspace media references", () => {
       errorContext: { kind: "policy", retriable: false },
     });
     expect(deps.remove).toHaveBeenCalledWith("/tmp/easy/staged-1-first.png");
+  });
+
+  // Issue #423: this remedy hardcoded "/tmp/easy/managed/<job>", a path that is
+  // wrong wherever the temp or state roots differ -- k8s versus bare metal -- and
+  // that invited a literal "<job>" segment.
+  it("names the resolved scratch root when staging fails", async () => {
+    const deps = createDeps();
+    vi.mocked(deps.stage).mockRejectedValueOnce(new Error("ENOSPC"));
+
+    const result = await rewriteMediaWorkspaceReferences(
+      "image",
+      { image: "workspace://project-files/cover.png" },
+      { sessionKey: "agent:main:project:alpha" },
+      deps,
+    );
+
+    expect(result.outcome).toBe("blocked");
+    if (result.outcome !== "blocked") return;
+    const blocked = JSON.parse(result.blockReason);
+    expect(blocked).toMatchObject({
+      code: "workspace_media_stage_failed",
+      errorContext: { kind: "transient", retriable: true },
+    });
+    expect(blocked.errorContext.remedy).toContain(resolveManagedEasyTmpDir());
+    expect(blocked.errorContext.remedy).not.toContain("<job>");
   });
 
   it("cleans staged files after the analyser finishes", async () => {

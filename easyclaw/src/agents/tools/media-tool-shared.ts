@@ -1,7 +1,8 @@
+import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import type { OpenClawConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
-import { POSIX_OPENCLAW_TMP_DIR } from "../../infra/tmp-openclaw-dir.js";
+import { getMediaScratchRoot } from "../../media/local-roots.js";
 import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
 import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
@@ -123,10 +124,45 @@ export function createProtectedMediaSourceReadFile(params: {
   };
 }
 
+function isInsideRoot(root: string, candidate: string): boolean {
+  const rel = path.relative(root, candidate);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/**
+ * Describe the media roots this tool will actually accept, for an agent to read.
+ *
+ * Every path here is resolved, never a literal. The scratch root falls back to
+ * `os.tmpdir()/easy-<uid>` when the preferred one is unusable, and the remaining
+ * roots hang off `resolveStateDir()`, which differs between bare metal and k8s --
+ * so a hardcoded `/tmp/easy` names a directory that need not exist on the
+ * instance reading it. Both the tool description and the path-not-allowed error
+ * render through here, so the guidance an agent reads up front and the remedy it
+ * gets on failure cannot drift apart.
+ */
+export function describeMediaToolLocalRoots(localRoots: readonly string[]): string {
+  const roots = localRoots.map((root) => root.trim()).filter(Boolean);
+  const workspaceRoute =
+    "Prefer an authorized workspace:// link returned by a Workspace tool -- it is accepted directly and is the right home for anything worth keeping.";
+  if (roots.length === 0) {
+    return `Local filesystem paths are not accepted here. ${workspaceRoute}`;
+  }
+  // The scratch root is the managed temp dir, which sits INSIDE an allowed root
+  // rather than being one, so this is a containment test and not an equality
+  // test -- and it is skipped entirely under a workspace-only policy, where the
+  // temp tree is not reachable at all.
+  const scratchRoot = getMediaScratchRoot();
+  const scratch = roots.some((root) => isInsideRoot(root, scratchRoot))
+    ? ` Write generated scratch media under ${scratchRoot}, which is inside an allowed root and is pruned automatically.`
+    : "";
+  return `A local path must sit inside an authorized media root (${roots.join(", ")}). ${workspaceRoute}${scratch}`;
+}
+
 export function buildLocalMediaPathErrorResult(params: {
   error: unknown;
   mediaType: "image" | "PDF";
   reference: string;
+  localRoots: readonly string[];
 }) {
   if (
     !(params.error instanceof LocalMediaAccessError) ||
@@ -138,7 +174,7 @@ export function buildLocalMediaPathErrorResult(params: {
   return errorResult({
     message: `Local ${params.mediaType} path is outside the authorized media roots.`,
     kind: "unsupported",
-    remedy: `Use a workspace:// link returned by a Workspace tool, or place generated scratch media under ${POSIX_OPENCLAW_TMP_DIR}.`,
+    remedy: describeMediaToolLocalRoots(params.localRoots),
     retriable: false,
     details: {
       code: "local_media_path_not_allowed",

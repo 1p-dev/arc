@@ -382,6 +382,11 @@ export async function optimizeImageToJpeg(
     resizeSide: number;
     quality: number;
   } | null = null;
+  // Every combination failing means the source never decoded -- a truncated or
+  // hand-built file, usually. Keeping the last encoder error turns a flat
+  // "Failed to optimize image" into something that names the real fault, so a
+  // bad fixture stops reading like a broken vision stack (#423).
+  let lastEncodeError: unknown;
 
   for (const side of sides) {
     for (const quality of qualities) {
@@ -404,8 +409,9 @@ export async function optimizeImageToJpeg(
             quality,
           };
         }
-      } catch {
+      } catch (err) {
         // Continue trying other size/quality combinations
+        lastEncodeError = err;
       }
     }
   }
@@ -419,7 +425,12 @@ export async function optimizeImageToJpeg(
     };
   }
 
-  throw new Error("Failed to optimize image");
+  throw new Error(
+    `Failed to optimize image: the source could not be decoded at any size or quality${
+      lastEncodeError ? ` (${String(lastEncodeError)})` : ""
+    }`,
+    lastEncodeError ? { cause: lastEncodeError } : undefined,
+  );
 }
 
 export { optimizeImageToPng };

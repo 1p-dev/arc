@@ -14,6 +14,7 @@ import {
 import {
   applyImageModelConfigDefaults,
   buildLocalMediaPathErrorResult,
+  describeMediaToolLocalRoots,
   buildTextToolResult,
   createProtectedMediaSourceReadFile,
   resolveModelFromRegistry,
@@ -318,7 +319,8 @@ export function createPdfTool(options?: {
   });
 
   const description =
-    "Analyze one or more PDF documents with a model. Supports native PDF analysis for Anthropic and Google models, with text/image extraction fallback for other providers. Use pdf for a single path/URL, or pdfs for multiple (up to 10). Provide a prompt describing what to analyze. Easy accepts authorized workspace:// links. Put generated scratch media under /tmp/easy/managed/<job>.";
+    "Analyze one or more PDF documents with a model. Supports native PDF analysis for Anthropic and Google models, with text/image extraction fallback for other providers. Use pdf for a single path/URL, or pdfs for multiple (up to 10). Provide a prompt describing what to analyze." +
+    ` ${describeMediaToolLocalRoots(localRoots)}`;
 
   return {
     label: "PDF",
@@ -482,6 +484,7 @@ export function createPdfTool(options?: {
             error,
             mediaType: "PDF",
             reference: pdfRaw,
+            localRoots,
           });
           if (pathError) {
             return pathError;

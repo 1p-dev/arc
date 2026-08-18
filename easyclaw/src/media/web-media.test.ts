@@ -3,7 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
-import { loadWebMedia } from "./web-media.js";
+import { loadWebMedia, optimizeImageToJpeg } from "./web-media.js";
 
 const TINY_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
@@ -75,5 +75,25 @@ describe("loadWebMedia", () => {
       realpathSpy.mockRestore();
       platformSpy.mockRestore();
     }
+  });
+});
+
+/**
+ * Issue #423: an undecodable fixture failed with a flat "Failed to optimize
+ * image", which reads as a broken vision stack rather than a bad file. Every
+ * encode attempt is swallowed by design -- the grid walks sizes and qualities
+ * until one fits -- so the last one has to survive into the thrown error.
+ */
+describe("optimizeImageToJpeg", () => {
+  it("names the decode failure when no size or quality can be encoded", async () => {
+    const notAnImage = Buffer.from("this is not a PNG, whatever its extension says");
+
+    const failure = await optimizeImageToJpeg(notAnImage, 1024).catch((err: unknown) => err);
+
+    expect(failure).toBeInstanceOf(Error);
+    const error = failure as Error;
+    expect(error.message).toContain("could not be decoded");
+    expect(error.message.length).toBeGreaterThan("Failed to optimize image".length);
+    expect(error.cause).toBeDefined();
   });
 });

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
+import { getMediaScratchRoot } from "../../media/local-roots.js";
 import type {
   ImageDescriptionRequest,
   ImagesDescriptionRequest,
@@ -790,6 +791,42 @@ describe("image tool implicit imageModel config", () => {
           maxBytesMb: { type: "number" },
           maxImages: { type: "number" },
         },
+      });
+    });
+  });
+
+  // Issue #423: the description used to hardcode "/tmp/easy/managed/<job>",
+  // which named a path that need not exist on the instance reading it and
+  // contradicted the remedy the same tool returns on a rejected path.
+  it("describes the resolved media roots instead of a hardcoded temp path", async () => {
+    await withTempWorkspacePng(async ({ workspaceDir }) => {
+      await withTempAgentDir(async (agentDir) => {
+        const tool = createRequiredImageTool({
+          config: createMinimaxImageConfig(),
+          agentDir,
+          workspaceDir,
+        });
+
+        expect(tool.description).toContain(workspaceDir);
+        expect(tool.description).toContain(getMediaScratchRoot());
+        expect(tool.description).toContain("workspace://");
+        expect(tool.description).not.toContain("<job>");
+      });
+    });
+  });
+
+  it("describes only the workspace root when the policy is workspace-only", async () => {
+    await withTempWorkspacePng(async ({ workspaceDir }) => {
+      await withTempAgentDir(async (agentDir) => {
+        const tool = createRequiredImageTool({
+          config: createMinimaxImageConfig(),
+          agentDir,
+          workspaceDir,
+          fsPolicy: { workspaceOnly: true },
+        });
+
+        expect(tool.description).toContain(workspaceDir);
+        expect(tool.description).not.toContain(getMediaScratchRoot());
       });
     });
   });
