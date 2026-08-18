@@ -91,6 +91,8 @@ Three arguments the tools insist on and the table cannot show:
 
 **The gateway version has no tool.** Read it from the Settings UI or ask the operator, and record whatever you get. Never reach for the `gateway` tool to find it: that tool restarts the instance and rewrites its config, it carries no version action, and calling it during a shakedown breaks the safety envelope.
 
+**A version string is not a build.** It says which release this is, not which commits are inside it, and a fix landing minutes after the artefact was cut is absent from an instance that reports the version it was tagged with. Read `dist/build-info.json` for the `commit` and `builtAt`, and check the change you are testing against **that** commit rather than the tag. This has already cost a filed bug: a lane tested claim behaviour on an instance reporting the right version, on a build cut sixteen minutes before the fix for exactly that behaviour was committed, and reported the pre-fix conduct as a live defect. When you cannot read the build, say the version is unverified and treat any finding against recent work as provisional.
+
 **Absent is `skip`, not `fail`.** No Codex connection means the Codex probe is skipped with the reason recorded. This is what makes the suite provider-independent: it tests what is wired up here and says plainly what it could not reach.
 
 **Pressure above normal means stop.** If `oc_resource_status` reads high or critical, or the instance is in safe mode, say so and do not start. A shakedown on a struggling instance produces noise and can push it over.
