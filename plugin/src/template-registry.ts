@@ -26,7 +26,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as os from "os";
+import { configHomePath } from "./openclaw-paths.js";
 import { parse as parseYaml } from "yaml";
 
 // ---------------------------------------------------------------------------
@@ -274,7 +274,7 @@ export function bundledTemplatesDir(): string {
 }
 
 function userTemplatesDir(): string {
-  return path.join(os.homedir(), ".openclaw", "agent-templates");
+  return configHomePath("agent-templates");
 }
 
 /** Loader options. `lite` skips heavy reads (avatar base64, KNOWLEDGE file

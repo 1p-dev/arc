@@ -14,7 +14,6 @@ import {
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
-import { homedir } from "os";
 import { resolveManagedEasyTmpDir } from "./managed-temp.js";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";

@@ -2,12 +2,12 @@ import * as fs from "fs/promises";
 import * as fsSync from "fs";
 import * as path from "path";
 import { createHash } from "crypto";
-import { homedir } from "os";
+import { getWorkspacesDir } from "./openclaw-paths.js";
 import type { Workspace, WorkspaceRef } from "./types.js";
 
 export function resolveWorkspaceBase(): string {
   const env = process.env.WORKSPACE_BASE_PATH?.trim();
-  return env && env.length > 0 ? env : path.join(homedir(), ".openclaw", "workspaces");
+  return env && env.length > 0 ? env : getWorkspacesDir();
 }
 
 const WORKSPACE_BASE = resolveWorkspaceBase();

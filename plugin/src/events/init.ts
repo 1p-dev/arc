@@ -10,7 +10,7 @@ import { createDomainEventStoreSink } from "./store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
 import { bootTimeSync } from "../boot/boot-profiler.js";
-import { getConfigPath } from "../openclaw-paths.js";
+import { configHomePath, getConfigPath } from "../openclaw-paths.js";
 
 // Recursive watchers on skill / session trees consume one kernel inotify
 // watch per subdirectory. Without filtering, descending into `.git/`,
@@ -77,8 +77,8 @@ function resolveSkillRoots(): string[] {
   const homeDir = process.env.HOME || process.env.USERPROFILE || "";
 
   // Global skills directory
+  roots.add(configHomePath("skills"));
   if (homeDir) {
-    roots.add(nodePath.join(homeDir, ".openclaw", "skills"));
     roots.add(nodePath.join(homeDir, ".agents", "skills"));
   }
 

@@ -19,9 +19,8 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as os from "os";
 import { resolveAgentSkillRole } from "./agent-role.js";
-import { getCustomSkillsDir } from "./openclaw-paths.js";
+import { configHomePath, getCustomSkillsDir } from "./openclaw-paths.js";
 import {
   PASSTHROUGH_AGENT_ID,
   getSessionProjectId,
@@ -196,11 +195,10 @@ export async function resolveSkillWithContext(
   }
   if (context.sandbox || agentId === PASSTHROUGH_AGENT_ID) return null;
 
-  const home = os.homedir();
   const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
 
   if (agentRole) {
-    const roleDir = path.join(home, ".openclaw", `skills-${agentRole}`, skillName);
+    const roleDir = configHomePath(`skills-${agentRole}`, skillName);
     const content = await readIfExists(path.join(roleDir, "SKILL.md"));
     if (content) {
       return {
@@ -225,7 +223,7 @@ export async function resolveSkillWithContext(
     };
   }
 
-  const globalDir = path.join(home, ".openclaw", "skills", skillName);
+  const globalDir = configHomePath("skills", skillName);
   const globalContent = await readIfExists(path.join(globalDir, "SKILL.md"));
   if (globalContent) {
     return {
@@ -236,7 +234,7 @@ export async function resolveSkillWithContext(
     };
   }
 
-  const childDir = path.join(home, ".openclaw", "skill-data", skillName);
+  const childDir = configHomePath("skill-data", skillName);
   const childContent = await readIfExists(path.join(childDir, "SKILL.md"));
   if (childContent) {
     return {

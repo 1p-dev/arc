@@ -11,7 +11,7 @@
  */
 
 import * as nodePath from "path";
-import * as os from "os";
+import { getConfigHome } from "./openclaw-paths.js";
 
 export const forgeActiveSessions = new Map<string, number>();
 
@@ -23,7 +23,7 @@ export function isForgeSession(sessionKey: string): boolean {
 export function buildForgeSessionDirective(): string {
   // Emit absolute paths so main doesn't guess a prefix and hit ENOENT (cwd at
   // runtime is the agent workspace, not the openclaw root).
-  const openclawHome = nodePath.join(os.homedir(), ".openclaw");
+  const openclawHome = getConfigHome();
   const forgeSkillPath = nodePath.join(openclawHome, "skills-main", "forge", "SKILL.md");
   return [
     "## Forge session",

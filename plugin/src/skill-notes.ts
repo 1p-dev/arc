@@ -37,7 +37,6 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as os from "os";
 import { StringDecoder } from "node:string_decoder";
 import {
   SKILL_NOTES_MAX_BYTES,
@@ -45,7 +44,7 @@ import {
   type SkillNotesLimitExceeded,
 } from "openclaw/plugin-sdk/projects";
 import { writeFileAtomic } from "./atomic-write.js";
-import { getCustomSkillsDir, statePath } from "./openclaw-paths.js";
+import { getConfigHome, getCustomSkillsDir, statePath } from "./openclaw-paths.js";
 
 /** Notes read from the applicable homes. A project body is exclusive. */
 export interface SkillNoteSources {
@@ -431,7 +430,7 @@ export async function migrateLegacySkillNotesToShared(
     // not run yet
   }
 
-  const ocDir = path.join(os.homedir(), ".openclaw");
+  const ocDir = getConfigHome();
   const legacyRoots = [path.join(ocDir, "skills"), path.join(ocDir, "skill-data")];
   let ocEntries: string[] = [];
   try {

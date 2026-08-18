@@ -8,7 +8,7 @@
  */
 
 import * as nodePath from "path";
-import * as os from "os";
+import { getConfigHome } from "./openclaw-paths.js";
 import { sessionIndexGet } from "./session-index.js";
 
 export interface FlowEditorSessionState {
@@ -33,7 +33,7 @@ export function getFlowEditorState(sessionKey: string): FlowEditorSessionState |
 
 export function buildFlowEditorDirective(sessionKey: string): string {
   const state = flowEditorSessions.get(sessionKey);
-  const openclawHome = nodePath.join(os.homedir(), ".openclaw");
+  const openclawHome = getConfigHome();
   const flowRouterSkillPath = nodePath.join(openclawHome, "skills", "flow-router", "SKILL.md");
   const flowdownSkillPath = nodePath.join(openclawHome, "skills", "flowdown", "SKILL.md");
 

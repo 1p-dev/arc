@@ -1,5 +1,5 @@
 import * as nodePath from "path";
-import * as os from "os";
+import { configHomePath } from "../openclaw-paths.js";
 import * as fs from "fs/promises";
 import { spawn } from "child_process";
 import type { PackSourceHandle, AgentSpec } from "./agent-spec.js";
@@ -24,9 +24,7 @@ export class PackVerifyError extends Error {
  * state dir (which differs on k8s) -- the same exception workspaces use.
  */
 function resolveScanSkillScript(): string {
-  return nodePath.join(
-    os.homedir(), ".openclaw", "skill-data", "skill-marketplace", "scripts", "scan_skill.py",
-  );
+  return configHomePath("skill-data", "skill-marketplace", "scripts", "scan_skill.py");
 }
 
 /**

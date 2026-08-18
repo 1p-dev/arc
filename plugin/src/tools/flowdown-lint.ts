@@ -1,6 +1,6 @@
 import nodePath from "node:path";
+import { configHomePath, getConfigHome } from "../openclaw-paths.js";
 import nodeFs from "node:fs";
-import * as nodeOs from "node:os";
 import type { PluginRuntime } from "openclaw/plugin-sdk";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { runPass1 } from "../../../flowdown/lib/pass1.js";
@@ -76,22 +76,21 @@ export async function listInstalledSkillNames(
   context: SkillResolutionContext = {},
 ): Promise<string[]> {
   const seen = new Set<string>();
-  const home = nodeOs.homedir();
   const pluginRoot = nodePath.resolve(__dirname, "..", "..", "..");
 
   const roots = [
     nodePath.join(workspaceDir, "skills"),
-    nodePath.join(home, ".openclaw", "skills"),
-    nodePath.join(home, ".openclaw", "skill-data"),
+    configHomePath("skills"),
+    configHomePath("skill-data"),
     nodePath.join(pluginRoot, "skills"),
     nodePath.join(pluginRoot, "skills-agent"),
     nodePath.join(pluginRoot, "skill-data"),
   ];
   // Also include role-scoped skills dirs (~/.openclaw/skills-<role>/)
   try {
-    for (const e of nodeFs.readdirSync(nodePath.join(home, ".openclaw"), { withFileTypes: true })) {
+    for (const e of nodeFs.readdirSync(getConfigHome(), { withFileTypes: true })) {
       if (e.isDirectory() && e.name.startsWith("skills-")) {
-        roots.push(nodePath.join(home, ".openclaw", e.name));
+        roots.push(configHomePath(e.name));
       }
     }
   } catch { /* no .openclaw dir; nothing to add */ }

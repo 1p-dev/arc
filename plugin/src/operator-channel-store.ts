@@ -1,8 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { writeJsonFileAtomic } from "../shared/filesystem-migrations.mjs";
-import { statePath } from "./openclaw-paths.js";
+import { configHomePath, statePath } from "./openclaw-paths.js";
 
 export type OperatorChannelConfigDocument = {
   channels?: unknown;
@@ -15,10 +14,9 @@ export type OperatorChannelConfigPaths = {
 };
 
 export function resolveOperatorChannelConfigPaths(): OperatorChannelConfigPaths {
-  const homeDir = process.env.HOME?.trim() || os.homedir();
   return {
     canonical: statePath("operator.json"),
-    legacy: path.join(homeDir, ".openclaw", "operator.json"),
+    legacy: configHomePath("operator.json"),
   };
 }
 

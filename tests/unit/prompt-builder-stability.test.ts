@@ -36,6 +36,7 @@ vi.mock("../../plugin/src/openclaw-paths.js", () => ({
   getConfigPath: () => "/state/openclaw.json",
   getStateDir: () => "/state",
   getWorkspacesDir: () => "/workspaces",
+  configHomePath: (...parts: string[]) => ["/oc-home", ...parts].join("/"),
 }));
 
 vi.mock("../../plugin/src/prompt-config.js", () => ({

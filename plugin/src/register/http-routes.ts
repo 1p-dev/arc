@@ -1,6 +1,5 @@
 import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
-import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
@@ -11,7 +10,7 @@ import { readSiteSettings, toClientSettings } from "../site-settings.js";
 import { createBrandingHttpHandler, readBrandingIndex } from "../branding/index.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
 import { avatarAssetsDir, avatarPoolDir } from "../agent-provision.js";
-import { workspaceDir as resolveWorkspaceDir } from "../openclaw-paths.js";
+import { getConfigHome, workspaceDir as resolveWorkspaceDir } from "../openclaw-paths.js";
 import {
   configureProjectAvatarStorage,
   handleProjectAvatarHttpRequest,
@@ -133,9 +132,7 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       // Use the gateway's explicit config override or captured stateDir first.
       // Retain the historical HOME copy as a read-only fallback so a failed
       // one-time reconciliation cannot make existing avatars disappear.
-      const openclawHome =
-        process.env.OPENCLAW_HOME?.trim() ||
-        nodePath.join(process.env.HOME || process.env.USERPROFILE || os.homedir(), ".openclaw");
+      const openclawHome = getConfigHome();
       const configCandidates = [
         process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json"),
       ];

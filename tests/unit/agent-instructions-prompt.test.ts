@@ -30,6 +30,7 @@ vi.mock("../../plugin/src/openclaw-paths.js", () => ({
   getConfigPath: () => nodePath.join(state.stateDir, "openclaw.json"),
   getStateDir: () => state.stateDir,
   getWorkspacesDir: () => state.workspacesDir,
+  configHomePath: (...parts: string[]) => nodePath.join(state.stateDir, "config-home", ...parts),
 }));
 
 vi.mock("../../plugin/src/projects.js", () => ({

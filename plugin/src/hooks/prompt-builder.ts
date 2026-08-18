@@ -1,10 +1,9 @@
 import * as fs from "fs/promises";
 import * as nodeFs from "node:fs";
-import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { DiskSafeguardStatus } from "openclaw/plugin-sdk/resource-monitor";
-import { getConfigPath, getStateDir } from "../openclaw-paths.js";
+import { configHomePath, getConfigPath, getStateDir } from "../openclaw-paths.js";
 import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,
@@ -610,7 +609,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
-    const skillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
+    const skillsDir = configHomePath("skills");
     const preloadSkillNames =
       !sharedSkillsPrompt &&
       !roleSpecificSkillsPrompt &&

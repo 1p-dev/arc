@@ -10,7 +10,6 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as os from "os";
 import type { PromptConfig } from "./prompt-config.js";
 import { getEffectiveSkillsConfig } from "./prompt-config.js";
 import {
@@ -20,7 +19,7 @@ import {
   type SearchableSkill,
 } from "./skills-sync.js";
 import { readFileCached } from "./file-cache.js";
-import { getCustomSkillsDir } from "./openclaw-paths.js";
+import { configHomePath, getCustomSkillsDir } from "./openclaw-paths.js";
 import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "./conversation-modes.js";
 import { getLoadedSkills } from "./session-skill-state.js";
@@ -179,7 +178,7 @@ export async function resolveSkillVisibility(
     const projectNames = new Set(projectSkills.map((skill) => skill.name));
     allSkills = [...projectSkills, ...allSkills.filter((skill) => !projectNames.has(skill.name))];
   }
-  const skillsDir = path.join(os.homedir(), ".openclaw", "skills");
+  const skillsDir = configHomePath("skills");
   // Collect per-session loaded skills from SessionEntry.loadedSkills.
   // Names only -- content is resolved fresh each turn through the
   // stat-validated file cache (file-cache.ts), so SKILL.md edits still
@@ -301,12 +300,12 @@ export async function readSkillContent(
   const candidates = [
     // Agent's own workspace wins, mirroring resolveSkillVisibility / resolveSkill.
     ...(workspaceDir ? [path.join(workspaceDir, "skills", skillName, "SKILL.md")] : []),
-    path.join(os.homedir(), ".openclaw", "skills-main", skillName, "SKILL.md"),
-    path.join(os.homedir(), ".openclaw", "skills-sandbox", skillName, "SKILL.md"),
-    path.join(os.homedir(), ".openclaw", "skills-worker", skillName, "SKILL.md"),
+    configHomePath("skills-main", skillName, "SKILL.md"),
+    configHomePath("skills-sandbox", skillName, "SKILL.md"),
+    configHomePath("skills-worker", skillName, "SKILL.md"),
     // custom-skills before universal: forge packs + operator customs live here.
     path.join(getCustomSkillsDir(), skillName, "SKILL.md"),
-    path.join(os.homedir(), ".openclaw", "skills", skillName, "SKILL.md"),
+    configHomePath("skills", skillName, "SKILL.md"),
   ];
   for (const p of candidates) {
     const content = await readFileCached(p);
