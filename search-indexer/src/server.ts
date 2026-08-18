@@ -350,10 +350,14 @@ export function createServer(params: {
   config: SearchIndexerConfig;
   db: Database;
   gatewayReader?: GatewayHistoryReader;
+  /** Called once per reindex run from the active-run slot, with the run's
+   *  effective mode and outcome. Feeds the full-sweep retry scheduler (#424). */
+  onReindexRunFinished?: (outcome: { runId: string; mode: "full" | "delta"; ok: boolean }) => void;
 }): http.Server & {
   runFullReindex: () => Promise<ReindexResultPublic>;
   runDeltaReindex: () => Promise<ReindexResultPublic>;
   runWorkspacesReindex: () => Promise<ReindexResultPublic>;
+  isReindexRunning: () => boolean;
 } {
   const gatewayReader = params.gatewayReader ?? createGatewayHistoryReader({
     baseUrl: params.config.gatewayUrl,
@@ -581,6 +585,17 @@ export function createServer(params: {
     }
   }
 
+  function notifyRunFinished(outcome: { runId: string; mode: ReindexMode; ok: boolean }): void {
+    // A faulty observer must degrade observation, never the indexer.
+    try {
+      params.onReindexRunFinished?.(outcome);
+    } catch (error) {
+      console.error(
+        `[reindex] run-finished observer failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   function ensureReindexRunning(mode: ReindexMode): ActiveReindex & { alreadyRunning: boolean } {
     if (activeReindex) {
       return { ...activeReindex, alreadyRunning: true };
@@ -604,13 +619,17 @@ export function createServer(params: {
     // aborted the run and the crash took the indexer down with it). The
     // failure is already recorded on the run row; awaiting callers still see
     // the rejection through their own await.
-    promise.catch((error) => {
-      console.error(
-        `[reindex] ${effectiveMode} run ${runId} failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    });
+    promise.then(
+      () => notifyRunFinished({ runId, mode: effectiveMode, ok: true }),
+      (error) => {
+        console.error(
+          `[reindex] ${effectiveMode} run ${runId} failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        notifyRunFinished({ runId, mode: effectiveMode, ok: false });
+      },
+    );
     activeReindex = { runId, mode: effectiveMode, promise };
     return { runId, mode: effectiveMode, promise, alreadyRunning: false };
   }
@@ -1113,7 +1132,12 @@ export function createServer(params: {
     res.end(JSON.stringify({ ok: false, error: "not_found" }));
   });
 
-  return Object.assign(server, { runFullReindex, runDeltaReindex, runWorkspacesReindex });
+  return Object.assign(server, {
+    runFullReindex,
+    runDeltaReindex,
+    runWorkspacesReindex,
+    isReindexRunning: () => activeReindex !== null,
+  });
 }
 
 /**

@@ -341,6 +341,44 @@ describe("gateway-backed streaming reindex", () => {
     }
   });
 
+  it("reports every run's outcome through onReindexRunFinished and exposes isReindexRunning", async () => {
+    // The full-sweep retry scheduler (#424) is fed by this hook; without it a
+    // failed sweep waits up to an hour for the periodic tick to resume it.
+    const fixture = createFixture({ catalogPageSize: 1 });
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "first")]);
+    fixture.reader.addSession("session:b", [historyItem(1, "b-1", "user", "second")]);
+    const outcomes: Array<{ mode: string; ok: boolean }> = [];
+    const observed = createServer({
+      config: fixture.config,
+      db: fixture.db,
+      gatewayReader: fixture.reader,
+      onReindexRunFinished: (outcome) => {
+        outcomes.push({ mode: outcome.mode, ok: outcome.ok });
+        throw new Error("observer failure must not reach the indexer");
+      },
+    });
+    try {
+      expect(observed.isReindexRunning()).toBe(false);
+      const pause = fixture.reader.pauseCatalogCursorOnce("1");
+      const running = observed.runFullReindex();
+      await pause.entered;
+      expect(observed.isReindexRunning()).toBe(true);
+      pause.release();
+      await running;
+      expect(observed.isReindexRunning()).toBe(false);
+
+      fixture.reader.failCatalogCursorOnce = "1";
+      await expect(observed.runFullReindex()).rejects.toThrow("catalog_interrupted");
+
+      expect(outcomes).toEqual([
+        { mode: "full", ok: true },
+        { mode: "full", ok: false },
+      ]);
+    } finally {
+      fixture.close();
+    }
+  });
+
   it("promotes the next delta reconcile to resume an interrupted v4 catalogue sweep", async () => {
     const fixture = createFixture({ catalogPageSize: 1 });
     for (const key of ["session:a", "session:b", "session:c"]) {
@@ -841,6 +879,7 @@ function createFixture(options: { catalogPageSize?: number; historyPageSize?: nu
     homeDir: path.join(root, "home"),
     logLevel: "error",
     reindexIntervalMs: 0,
+    fullSweepRetryDelayMs: 0,
   };
   const server = createServer({ config, db, gatewayReader: reader });
   return {

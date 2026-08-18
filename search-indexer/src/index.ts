@@ -2,7 +2,9 @@ import http from "node:http";
 import https from "node:https";
 import { loadConfig } from "./config.js";
 import { openDatabase, ensureSchema, readIndexVersion, CURRENT_INDEX_VERSION } from "./db.js";
+import { createFullSweepRetryScheduler, type FullSweepRetryScheduler } from "./full-sweep-retry.js";
 import { createServer } from "./server.js";
+import { hasPendingFullSessionReindex } from "./session-sync.js";
 import { markInterruptedRuns, readMetaCursorValue } from "./tracking.js";
 import { WORKSPACE_CONTENT_VERSION, WORKSPACE_CONTENT_VERSION_CURSOR } from "./sources/workspace-content.js";
 
@@ -16,6 +18,9 @@ const SETTLE_DELAY_MS = 4 * 60 * 1000;
 const GATEWAY_PROBE_INTERVAL_MS = 10_000;
 const GATEWAY_PROBE_MAX_WAIT_MS = 20 * 60 * 1000;
 const FULL_REINDEX_RETRY_DELAYS_MS = [30_000, 2 * 60_000, 5 * 60_000] as const;
+// Consecutive self-retries of a failed full sweep before handing the resume back to
+// the hourly tick (#424). Past the cap, behaviour is exactly the pre-#424 one.
+const FULL_SWEEP_RETRY_MAX_ATTEMPTS = 3;
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -30,7 +35,25 @@ async function main(): Promise<void> {
     console.log(`[startup] marked ${interrupted} interrupted run(s) from a previous process as failed`);
   }
 
-  const server = createServer({ config, db });
+  // The scheduler needs the server (active-run and resume) and the server needs the
+  // run-finished hook, so the hook forwards through this late-bound reference.
+  let fullSweepRetry: FullSweepRetryScheduler | undefined;
+  const server = createServer({
+    config,
+    db,
+    onReindexRunFinished: (outcome) => fullSweepRetry?.onRunFinished(outcome),
+  });
+  fullSweepRetry = createFullSweepRetryScheduler({
+    delayMs: config.fullSweepRetryDelayMs,
+    maxAttempts: FULL_SWEEP_RETRY_MAX_ATTEMPTS,
+    hasActiveRun: () => server.isReindexRunning(),
+    hasPendingFullSweep: () =>
+      hasPendingFullSessionReindex(db) || readIndexVersion(db) < CURRENT_INDEX_VERSION,
+    probeGatewayHealthy: () =>
+      config.gatewayHealthUrl ? probeGateway(config.gatewayHealthUrl) : Promise.resolve(true),
+    resume: () => runReconcile(server, "delta", db),
+    log: (line) => console.log(`[full-sweep-retry] ${line}`),
+  });
 
   server.listen(config.port, () => {
     console.log(`search-indexer listening on :${config.port}`);

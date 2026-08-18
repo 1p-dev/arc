@@ -35,4 +35,15 @@ describe("search indexer gateway configuration", () => {
     expect(config.gatewayUrl).toBe("http://gateway:18789");
     expect(config.gatewayApiKeyFile).toBe(keyFile);
   });
+
+  it("defaults the full-sweep retry delay to five minutes, tunable and disableable", () => {
+    const stateDir = path.join(process.cwd(), "test-state");
+    expect(loadConfig(requiredEnvironment(stateDir)).fullSweepRetryDelayMs).toBe(5 * 60 * 1000);
+    expect(
+      loadConfig({
+        ...requiredEnvironment(stateDir),
+        SEARCH_INDEXER_FULL_SWEEP_RETRY_DELAY_MS: "0",
+      }).fullSweepRetryDelayMs,
+    ).toBe(0);
+  });
 });

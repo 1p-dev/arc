@@ -74,6 +74,7 @@ function createWorkspaceFixture() {
     homeDir: path.join(root, "home"),
     logLevel: "error",
     reindexIntervalMs: 0,
+    fullSweepRetryDelayMs: 0,
   };
   const server = createServer({ config, db });
   openServers.add(server);

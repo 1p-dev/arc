@@ -327,6 +327,7 @@ function createFixture() {
     homeDir: path.join(root, "home"),
     logLevel: "error",
     reindexIntervalMs: 0,
+    fullSweepRetryDelayMs: 0,
   };
   const server = createServer({ config, db, gatewayReader: {} as never });
   return {
