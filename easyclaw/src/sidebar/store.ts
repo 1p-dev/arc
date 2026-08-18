@@ -127,20 +127,32 @@ function commonQueryParts(
          AND trash.snapshotVersion = 1
          AND json_extract(trash.snapshotJson, '$.currentSessionId') = chat.sessionId
     )`,
-    "COALESCE(project.project_id, ?) = ?",
     "chat.isPinned = 0",
     "chat.isArchived = 0",
     "chat.messageCount >= 1",
   ];
-  const values: SQLInputValue[] = [
-    CHAT_TRASH_TYPE,
-    DEFAULT_PROJECT_ID,
-    requiredText(options.projectId, "sidebar_project_id_required"),
-  ];
+  const values: SQLInputValue[] = [CHAT_TRASH_TYPE];
 
+  // Scoping to ONE agent drops the Project filter: an agent's chats are its
+  // own wherever they were filed. A session is stamped with the Project it was
+  // created in, and an inbound channel message has no Project to offer, so it
+  // lands in Default -- while a forged customer-facing agent typically belongs
+  // to one non-Default Project and never to Default. Filtering by both then
+  // hides the conversation from every view: not listed under the agent's
+  // Project (wrong stamp) and not under Default (the agent is not a member).
+  // Agent scope is already the narrower question, so the Project filter adds
+  // nothing here and can only subtract. Folders stay Project-scoped: their
+  // prefs are keyed by Project, so a chat filed elsewhere simply has no
+  // assignment here and appears unfoldered.
   if (options.agentId !== undefined) {
     conditions.push("chat.agentId = ?");
     values.push(requiredText(options.agentId, "sidebar_agent_id_required"));
+  } else {
+    conditions.push("COALESCE(project.project_id, ?) = ?");
+    values.push(
+      DEFAULT_PROJECT_ID,
+      requiredText(options.projectId, "sidebar_project_id_required"),
+    );
   }
 
   const excludedAgents = cleanTextList(options.excludeAgentIds);
