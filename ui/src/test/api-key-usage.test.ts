@@ -96,8 +96,11 @@ describe("the surfaces that show per-key spend", () => {
   const usage = readFileSync("src/pages/Usage.tsx", "utf8");
 
   it("puts spend beside the key on the API keys page", () => {
+    // Wiring only. What the row actually renders is covered by the render test
+    // in admin-api-keys-spend.test.tsx, which survives a relayout; asserting
+    // the visible copy here did not, when the table became flat rows.
     expect(apiKeys).toContain("useApiKeyUsage");
-    expect(apiKeys).toContain("Spend (");
+    expect(apiKeys).toContain("SPEND_WINDOW_DAYS");
   });
 
   it("renames the bare counter to Requests and explains the gap", () => {
