@@ -27,6 +27,26 @@ export function resolveEmbeddedSessionLane(key: string) {
  * own inner op), and dynamic lanes (auth probes) are short-lived
  * serialisation lanes, not turn loops.
  */
+/**
+ * Budget class for one run, from the lane the CALLER requested and the lane
+ * it will execute in. The distinction exists for cron: resolveGlobalLane
+ * rewrites "cron" to the nested lane (the scheduler wrapper holds the cron
+ * LANE slot), but the run is still a full turn loop and must count against
+ * the budget — classifying from the resolved lane alone exempts every cron
+ * turn. There is no deadlock in counting it: the scheduler wrapper holds no
+ * turn slot, and the cron turn's own inner operations arrive as "nested"
+ * requests, which stay exempt below.
+ */
+export function turnClassForRun(
+  requestedLane: string | undefined,
+  globalLane: string,
+): TurnClass | null {
+  if (requestedLane?.trim() === CommandLane.Cron) {
+    return "background";
+  }
+  return turnClassForGlobalLane(globalLane);
+}
+
 export function turnClassForGlobalLane(lane: string): TurnClass | null {
   switch (lane) {
     case CommandLane.Main:

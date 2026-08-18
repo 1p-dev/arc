@@ -343,6 +343,28 @@ export function onTurnBudgetChange(cb: () => void): () => void {
   return () => state.changeSubscribers.delete(cb);
 }
 
+/**
+ * Recover after a SIGUSR1 in-process restart, alongside resetAllLanes():
+ * interrupted turns from the previous lifecycle never ran their finally
+ * blocks, so the executing counters hold phantom slots that would otherwise
+ * throttle the budget forever. Waiters are dropped WITHOUT granting — they
+ * belong to started task bodies whose lane generation was bumped, so
+ * granting would start zombie work while dropping merely leaves an already
+ * orphaned promise pending, exactly how the lanes treat interrupted actives.
+ * Queued-but-unstarted lane entries were preserved by resetAllLanes and will
+ * acquire fresh slots when they start. The budget, reservation and holds
+ * survive: disk holds are re-evaluated by the next monitor tick, and an
+ * operator pause is explicit intent, not runtime state.
+ */
+export function resetTurnBudgetRuntime(): void {
+  state.executingInteractive = 0;
+  state.executingBackground = 0;
+  state.interactiveWaiters = [];
+  state.priorityBackgroundWaiters = [];
+  state.backgroundWaiters = [];
+  notifyChanged();
+}
+
 /** Test-only: reset every counter, queue and hold. */
 export function resetTurnBudgetForTests(): void {
   state.budget = null;

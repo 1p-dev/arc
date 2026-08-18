@@ -115,7 +115,7 @@ import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
 import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js";
-import { resolveGlobalLane, resolveSessionLane, turnClassForGlobalLane } from "./lanes.js";
+import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.js";
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
@@ -476,7 +476,7 @@ export async function runEmbeddedPiAgent(
   // task so it counts actually-executing turn loops, never blocked wrappers.
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
-  const turnClass = turnClassForGlobalLane(globalLane);
+  const turnClass = turnClassForRun(params.lane, globalLane);
   const result = await enqueueSession(async () => {
     const queuedResult = await enqueueGlobal(
       withTurnSlot(

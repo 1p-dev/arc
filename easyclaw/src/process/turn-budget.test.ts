@@ -4,6 +4,7 @@ import {
   configureTurnBudget,
   getTurnBudgetSnapshot,
   resetTurnBudgetForTests,
+  resetTurnBudgetRuntime,
   setTurnBackgroundHold,
   withTurnSlot,
 } from "./turn-budget.js";
@@ -252,5 +253,37 @@ describe("turn budget", () => {
     expect(getTurnBudgetSnapshot().executing.total).toBe(0);
     const passthrough = async () => "ok";
     expect(withTurnSlot(null, passthrough)).toBe(passthrough);
+  });
+});
+
+describe("resetTurnBudgetRuntime (#223 in-process restart)", () => {
+  beforeEach(() => {
+    resetTurnBudgetForTests();
+  });
+
+  it("clears phantom slots and waiters but keeps the budget and holds", async () => {
+    configureTurnBudget({ budget: 2, reservedInteractive: 1 });
+    setTurnBackgroundHold("operator", "paused by the operator");
+    // Two interrupted turns whose finally never ran, plus one stale waiter.
+    await acquireTurnSlot({ class: "interactive" });
+    await acquireTurnSlot({ class: "interactive" });
+    void acquireTurnSlot({ class: "interactive" });
+    expect(getTurnBudgetSnapshot().executing.total).toBe(2);
+    expect(getTurnBudgetSnapshot().waiting).toHaveLength(1);
+
+    resetTurnBudgetRuntime();
+
+    const snapshot = getTurnBudgetSnapshot();
+    expect(snapshot.executing.total).toBe(0);
+    expect(snapshot.waiting).toHaveLength(0);
+    expect(snapshot.budget).toBe(2);
+    expect(snapshot.holds.map((hold) => hold.key)).toEqual(["operator"]);
+
+    // The recovered process schedules fresh turns at full capacity.
+    const first = await acquireTurnSlot({ class: "interactive" });
+    const second = await acquireTurnSlot({ class: "interactive" });
+    expect(getTurnBudgetSnapshot().executing.total).toBe(2);
+    first();
+    second();
   });
 });

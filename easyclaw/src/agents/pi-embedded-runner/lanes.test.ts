@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommandLane } from "../../process/lanes.js";
-import { resolveGlobalLane, resolveSessionLane, turnClassForGlobalLane } from "./lanes.js";
+import { resolveGlobalLane, resolveSessionLane, turnClassForGlobalLane, turnClassForRun } from "./lanes.js";
 
 describe("resolveGlobalLane", () => {
   it("keeps cron's inner work off the cron lane", () => {
@@ -44,11 +44,31 @@ describe("turnClassForGlobalLane (#223)", () => {
     expect(turnClassForGlobalLane("auth-probe:whatsapp")).toBeNull();
   });
 
-  it("a cron job's own turn is exempt while its spawned children are not", () => {
-    // Composed guarantee: cron cannot deadlock against its own children, and
-    // a cron fan-out is still bounded by the budget.
+  it("classifying by the resolved lane alone would exempt every cron turn", () => {
+    // Documented trap, not a feature: resolveGlobalLane rewrites cron to
+    // nested, so the run-level classifier below must use the REQUESTED lane.
     expect(turnClassForGlobalLane(resolveGlobalLane(CommandLane.Cron))).toBeNull();
-    expect(turnClassForGlobalLane(CommandLane.Subagent)).toBe("background");
+  });
+});
+
+describe("turnClassForRun (#223)", () => {
+  it("counts a cron turn as background even though it executes in the nested lane", () => {
+    expect(turnClassForRun(CommandLane.Cron, resolveGlobalLane(CommandLane.Cron))).toBe(
+      "background",
+    );
+  });
+
+  it("keeps a cron turn's own inner operations exempt", () => {
+    // Inner dispatches arrive as nested requests; counting them would let a
+    // turn that holds a slot starve its own awaited inner operation.
+    expect(turnClassForRun(CommandLane.Nested, CommandLane.Nested)).toBeNull();
+    expect(turnClassForRun(undefined, CommandLane.Nested)).toBeNull();
+  });
+
+  it("defers to the resolved lane for everything that is not cron", () => {
+    expect(turnClassForRun(undefined, CommandLane.Main)).toBe("interactive");
+    expect(turnClassForRun(CommandLane.Subagent, CommandLane.Subagent)).toBe("background");
+    expect(turnClassForRun("auth-probe:x", "auth-probe:x")).toBeNull();
   });
 });
 

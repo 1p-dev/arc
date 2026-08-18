@@ -22,6 +22,7 @@ import {
   waitForActiveTasks,
 } from "../../process/command-queue.js";
 import { createRestartIterationHook } from "../../process/restart-recovery.js";
+import { resetTurnBudgetRuntime } from "../../process/turn-budget.js";
 import type { RuntimeEnv } from "../../runtime.js";
 
 const gatewayLog = createSubsystemLogger("gateway");
@@ -263,6 +264,10 @@ export async function runGatewayLoop(params: {
       // coordinator level — rather than inside individual subsystem init
       // functions, to avoid surprising cross-cutting side effects.
       resetAllLanes();
+      // The turn budget (#223) has the same failure mode for the same reason:
+      // an interrupted turn never ran the finally that releases its slot, and
+      // phantom slots throttle the budget for the life of the process.
+      resetTurnBudgetRuntime();
     });
 
     // Keep process alive; SIGUSR1 triggers an in-process restart (no supervisor required).
