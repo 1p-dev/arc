@@ -1,16 +1,20 @@
 ---
-name: sandboxed-agent-explain
-parent: agent-sandboxed
-description: "Plain-language explanation of what Easy sandboxed agents are, what information they can use, which actions they can take, and why they do not join teams or jobs. Load when an operator asks what a sandboxed, jailed, customer-facing or public agent can or cannot do, how it differs from a worker, or whether it can access data, tools, channels or other agents."
-tier: deferred
+name: agent-sandboxed-explain
+description: "Plain-language explanation of what Easy sandboxed agents are, what information they can use, which actions they can take, and why they do not join teams or jobs. Available to EVERY agent: any agent can explain sandboxing, but only main can create or alter an agent. Load when an operator asks what a sandboxed, jailed, customer-facing or public agent can or cannot do, how it differs from a worker, or whether it can access data, tools, channels or other agents."
 tags: [sandbox, agents, customer-facing, capabilities, explanation]
 metadata:
   openclaw:
     emoji: "🔒"
-disable-model-invocation: true
 ---
 
 # Sandboxed agents in plain language
+
+**Explaining is not changing.** Any agent can use this to answer what a
+sandboxed agent is and what it can do. **Only main can create, configure,
+tune or retire an agent** -- if the operator wants a change rather than an
+explanation, say that plainly and point them at main, which routes it through
+`agent-router`. A sandboxed agent cannot alter even itself; that is the design,
+not a fault.
 
 A sandboxed agent is a standalone customer-facing specialist with one narrow job. People normally reach it through web chat or a connected channel such as Telegram, WhatsApp or email. It is designed to handle untrusted customer messages without exposing the owner's wider system.
 

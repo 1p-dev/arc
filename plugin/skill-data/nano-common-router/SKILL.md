@@ -45,7 +45,7 @@ Boundary examples:
 - Make sense of an input — read / analyse / extract from / summarise / transcribe a document, screenshot, audio, web page, or dataset → `understand-router`.
 - Browser work — authenticated sites, persistent profiles, clicking / forms, screenshots, scraping, headless Playwright, requested view-only observation, or a person needs noVNC control to sign in → `playwright`; it keeps routine work unobserved and points to `browser-login` for human control.
 - Make or change a document FILE — PDF work → `pdf`; PowerPoint, PPTX, slides, or decks → `presentations`; collaborative prose still being written in chat → `editing-documents`.
-- Create, verify, tune, retire or equip an agent / bot (worker, coordinator, customer-facing) → `agent-router`.
+- Asked to create, change or retire an AGENT / bot: only main does that. Say so and point the operator at main. To explain what a sandboxed / customer-facing agent is or can do → `agent-sandboxed-explain`.
 - Create or change a TEAM of agents, add / move / remove an agent from a team → `team-management`. Just reading "who works for whom" / the org chart → `team-skill` (load by name; if it doesn't exist, offer `team-management` to set teams up).
 - Give an agent a TOOL — author / wrap / connect a capability as a custom tool, rotate a tool key, "the bot can't use its tool", install a CLI, MCP → `tools-router`.
 - Remember / recall something, or set up / query / assign a memory space (multiple memory systems exist) → `memory-router`.

@@ -75,9 +75,8 @@ between file and model: the agent's transcript shows what it said, and the
 per-turn prompt is rebuilt from the files -- so a stale reply means you
 edited the wrong file or the wrong agent's workspace, not that the system
 cached it. Never conclude "the skills were not added to the prompt" or "the
-edit didn't take" without reading the evidence; both were misdiagnoses in
-the 2026-08-18 tuning sessions, and in each case the content WAS in the
-prompt and a different layer had won.
+edit didn't take" without reading the evidence -- the usual truth is that the
+content WAS in the prompt and a different layer won.
 
 ## Diagnostic mode
 

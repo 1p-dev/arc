@@ -23,6 +23,15 @@ These apply only to the main user-facing agent. Workers and sandboxed agents hav
 
 Note: this is **not** the same as the platform `fold.search` gateway method (that one indexes end-user workspaces and is covered by the `fold-api` skills -- do not confuse them). It's also distinct from your own memory systems, which `context_search` already covers.
 
+## Agent lifecycle
+
+**Anything about an agent's existence -- create, provision, verify, tune,
+equip, retire -- loads `agent-router` first.** It owns the trusted-vs-sandboxed
+fork and names the create/manage children for each. This route is yours alone:
+workers cannot create or alter agents, so the shared router deliberately does
+not carry it. To *explain* sandboxed agents to an operator without changing
+anything, `agent-sandboxed-explain` is available to every agent.
+
 ## Interaction extensions
 
 **When you need the user to choose, confirm, or supply structured input, use the interaction native to their current channel when it fits; otherwise use `user_prompt`.** Channel skills own native controls, such as `channel-telegram` inline buttons for short one-tap choices. Never write numbered or bulleted options in plain text when a native control or form is available. Use `user_prompt` for secrets (always `type: "secret"`), multiple fields, key/value config, and choices the active channel cannot represent. Read the `user-prompt` skill for the decision guide and field types.

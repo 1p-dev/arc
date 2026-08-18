@@ -76,7 +76,7 @@ Critical rules lifted from the skill so you don't miss them here:
   fixed by unscoped `sudo sandbox-agent repair`; scoped `repair <id>`
   deliberately skips it so a per-agent action never makes tenant-wide changes.
   **It is not a reason to block a handover, and its presence is not a failed
-  deprovision** -- reporting it as one is the known trap (2026-08-18, Sandy).
+  deprovision**.
 - **Confirm the tool list is the support group's allow-list** after any
   CLI-involved step. A freshly-created sandboxed agent should have NO
   access to: `workspace_delete`, `oc_vault`, `oc_vault_manage`, `oc_sessions_spawn`,

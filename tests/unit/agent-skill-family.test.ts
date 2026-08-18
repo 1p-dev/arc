@@ -18,6 +18,7 @@ const mainSkills = path.join(repoRoot, "plugin", "skills-agent", "main");
  */
 const FAMILY = [
   "agent-router",
+  "agent-create",
   "agent-create-worker",
   "agent-create-sandboxed",
   "agent-manage-worker",
@@ -68,15 +69,51 @@ describe("agent skill family", () => {
 
   it("routes creation through the router and loads both halves per fork", () => {
     const router = skillBody("agent-router");
+    expect(router).toContain("agent-create");
     expect(router).toContain("agent-create-sandboxed");
     expect(router).toContain("agent-manage-sandboxed");
     expect(router).toContain("agent-create-worker");
     expect(router).toContain("agent-manage-worker");
-    // The nano router -- force-loaded into every agent every turn -- must point here.
-    const nano = readFileSync(
+    // Routing to it is main's alone -- see the shared-router test below.
+  });
+
+  it("keeps the router a map, not a manual", () => {
+    // The router says WHICH skills a task needs; mechanics belong to the
+    // skills it names, or it grows back into the monolith it replaced.
+    const router = skillBody("agent-router");
+    expect(router.split("\n").length).toBeLessThan(160);
+    for (const mechanic of ["agent_forge({", "project_current({", "panel_command"]) {
+      expect(router, `router should not inline ${mechanic}`).not.toContain(mechanic);
+    }
+    // ...and the mechanics it shed are in the shared create skill.
+    const create = skillBody("agent-create");
+    expect(create).toContain("panel_command");
+    expect(create).toMatch(/identity fields/i);
+  });
+
+  it("keeps the agent lifecycle route off the shared worker router", () => {
+    // nano-common-router is force-loaded into EVERY trusted agent; agent-router
+    // is main-only, so routing workers there points them at a skill they cannot
+    // act on. The route belongs in nano-main-router.
+    const common = readFileSync(
       path.join(repoRoot, "plugin", "skill-data", "nano-common-router", "SKILL.md"), "utf8");
-    expect(nano).toContain("`agent-router`");
-    expect(nano).not.toContain("`create-agent`");
+    expect(common).not.toContain("`agent-router`");
+    expect(common).toContain("only main does that");
+
+    const mainRouter = readFileSync(
+      path.join(mainSkills, "nano-main-router", "SKILL.md"), "utf8");
+    expect(mainRouter).toContain("`agent-router`");
+  });
+
+  it("makes the sandbox explanation universal, with the authority boundary stated", () => {
+    const explain = readFileSync(
+      path.join(repoRoot, "plugin", "skills", "agent-sandboxed-explain", "SKILL.md"), "utf8");
+    expect(explain).toContain("name: agent-sandboxed-explain");
+    // Universal + searchable: no child-only frontmatter.
+    expect(explain).not.toContain("disable-model-invocation");
+    expect(explain).not.toContain("parent:");
+    expect(explain).toMatch(/Only main can create/i);
+    expect(existsSync(path.join(repoRoot, "plugin", "skill-data", "sandboxed-agent-explain"))).toBe(false);
   });
 
   it("keeps the sandbox security posture stated where builds and changes happen", () => {
@@ -100,8 +137,8 @@ describe("agent skill family", () => {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(full);
         else if (entry.name === "SKILL.md") {
-          const body = readFileSync(full, "utf8").replace(/sandboxed-agent-explain/g, "");
-          if (/\bsandbox-tune\b|\bcreate-agent\b|(?<!agent-)\bsandboxed-agent\b/.test(body)) {
+          const body = readFileSync(full, "utf8");
+          if (/\bsandbox-tune\b|\bcreate-agent\b|(?<!agent-)\bsandboxed-agent\b|\bsandboxed-agent-explain\b/.test(body)) {
             offenders.push(path.relative(repoRoot, full));
           }
         }

@@ -75,7 +75,7 @@ Tool access is enforced at the profile level, plus deny lists for sensitive tool
    binds automatically. Sandboxed and passthrough agents have no vault surface.
    Agents never share or read a legacy credential document.
 
-When forging a sandboxed agent, its exclusive jail allow-list, isolated workspace and owner-authored `sandbox_*` tools define the boundary. Do not put it in a team, job or coordinator delegation path. Load `sandboxed-agent-explain` for the plain-language capability model and `agent-sandboxed` for the design and maintenance rules.
+When forging a sandboxed agent, its exclusive jail allow-list, isolated workspace and owner-authored `sandbox_*` tools define the boundary. Do not put it in a team, job or coordinator delegation path. Load `agent-sandboxed-explain` for the plain-language capability model and `agent-sandboxed` for the design and maintenance rules.
 
 ## Agent capability matching
 
@@ -156,6 +156,6 @@ Full cron rules, schedule syntax, and guardrails live in the `cron-scheduling` s
 - `easy-skills-prompts` — how to add new skills to an agent
 - `easy-memory-search` — the full memory model (memory systems, save_memory, context_search, engram, sleep)
 - `memory-system` — the create router for new memory systems (loaded after agent_create per `agent-memory-setup`)
-- `sandboxed-agent-explain`: plain-language sandbox capabilities and boundaries
+- `agent-sandboxed-explain`: plain-language sandbox capabilities and boundaries
 - `agent-sandboxed` / `nano-agent-security` — sandboxing ruleset
 - `cron-scheduling` — cron expression rules and delivery guardrails

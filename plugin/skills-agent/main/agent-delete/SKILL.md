@@ -45,8 +45,7 @@ ABSENCE instead, and prefer the checks that carry no path:
   and this reads the user database, not a directory.
 - The check reports *no* `type: "agent"` finding naming the agent. A lingering
   tenant-wide `gateway`/`global` finding is unrelated and does not mean the
-  deprovision failed (2026-08-18: reported as a failure on exactly this mistake,
-  when the uid had in fact been removed cleanly).
+  deprovision failed.
 
 **Do not hardcode the home or the key directory to check them.** Neither is at
 the same place on every instance -- a k8s tenant's state lives under

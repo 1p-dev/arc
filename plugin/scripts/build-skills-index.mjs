@@ -48,6 +48,7 @@ const RETIRED_UNIVERSAL = [
   "who-am-i",                 // -> moved to child of models-providers router
   "sandboxed-agent",          // -> agent-sandboxed, moved universal -> main role (2026-08-18)
   "sandbox-tune",             // -> agent-tune-sandboxed, moved universal -> main role (2026-08-18)
+  "sandboxed-agent-explain",  // -> agent-sandboxed-explain, moved child -> universal (2026-08-18)
   "fold-search",              // -> fold-api router + fold-api-* / fold-tools children
   "fold-manage",              // -> fold-api router + fold-tools child
   "nano-handoff",             // -> nano-delegate (handoff removal, 2026-06-29)

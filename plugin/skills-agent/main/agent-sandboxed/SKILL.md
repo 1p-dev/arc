@@ -9,7 +9,7 @@ metadata:
 
 # Sandboxed agents
 
-For a plain-language explanation of what a sandboxed agent can know and do, load `sandboxed-agent-explain`. Use this skill for design, creation and maintenance.
+For a plain-language explanation of what a sandboxed agent can know and do, load `agent-sandboxed-explain`. Use this skill for design, creation and maintenance.
 
 A **sandboxed agent** is a narrowly-scoped, customer-facing LLM agent that
 runs under Linux-level isolation, has no vault access, no shell, no
@@ -194,9 +194,9 @@ persona, not scaffolding. So:
   in the catalogue. The `sandbox` tag is **authoritative**: the forge guard
   refuses to forge a worker pack as a sandboxed agent, and refuses to
   un-sandbox a sandbox pack — the two tracks can't cross.
-- **Never grab the nearest pack as a starting point** (2026-08-18: a diagnostic
-  test agent forged from the customer-support pack kept answering as "The
-  Customer Service Agent" no matter what ROLE.md said). Repurposing a
+- **Never grab the nearest pack as a starting point.** A near-miss pack makes
+  the agent answer as the template's persona no matter what ROLE.md says.
+  Repurposing a
   pack-forged agent means removing the pack skill from its force-loaded set in
   prompt-config, not editing ROLE.md harder.
 
@@ -513,7 +513,7 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 
 # Related skills
 
-- `sandboxed-agent-explain`: the short, plain-language capability and boundary explanation.
+- `agent-sandboxed-explain`: the short, plain-language capability and boundary explanation.
 - `agent-tune-sandboxed` -- the operator loop for tuning a live agent's behaviour (attribute the layer, edit, probe, repeat).
 - `manage-sandbox-tools` -- the full loop for giving a jailed agent external-action
   tools (register → author + `sandbox_` prefix → cue → verify → update → retire).
