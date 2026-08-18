@@ -116,6 +116,27 @@ describe("agent skill family", () => {
     expect(existsSync(path.join(repoRoot, "plugin", "skill-data", "sandboxed-agent-explain"))).toBe(false);
   });
 
+  it("names only channel-connect skills that exist", () => {
+    // A skill referenced by name but absent fails as `skills_load` "missed:",
+    // and the agent improvises the config by hand. telegram-connect was
+    // referenced from four skills while not existing at all.
+    const skillRoots = [
+      path.join(repoRoot, "plugin", "skills"),
+      path.join(repoRoot, "plugin", "skill-data"),
+      mainSkills,
+    ];
+    const exists = (name: string) =>
+      skillRoots.some((r) => existsSync(path.join(r, name, "SKILL.md")));
+    for (const channel of ["telegram-connect", "whatsapp-connect", "email-connect", "slack-connect"]) {
+      expect(exists(channel), `${channel} is referenced by the agent skills`).toBe(true);
+    }
+    // The jailed-agent manage skill must carry the account-vs-binding split:
+    // an account without a binding sends customers to the default agent.
+    const manage = skillBody("agent-manage-sandboxed");
+    expect(manage).toMatch(/binding/i);
+    expect(manage).toContain("agent-verify");
+  });
+
   it("keeps the sandbox security posture stated where builds and changes happen", () => {
     // Public-facing by default; diagnostic mode is operator-asked and goes
     // off the air first. Both halves, or a build can quietly ship a

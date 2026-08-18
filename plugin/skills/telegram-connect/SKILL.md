@@ -1,0 +1,153 @@
+---
+name: telegram-connect
+description: "Connect a Telegram bot to Easy and route it to a specific agent -- BotFather token capture (never pasted in chat), a second account alongside any existing bot, the account-scoped binding that decides which agent answers, DM/group policy, and pairing. Load when the operator says connect Telegram, add a Telegram bot, put this agent on Telegram, rotate the bot token, or 'my bot answers as the wrong agent'."
+tags: [telegram, channel, bot, connect, binding, botfather, routing]
+metadata:
+  openclaw:
+    emoji: "\U0001F4AC"
+---
+
+# Connecting a Telegram bot
+
+Two halves, and both are needed. Connecting the **account** teaches Easy how to
+talk to a bot; the **binding** decides which agent answers on it. An account
+with no binding falls through to the default agent, which for a customer-facing
+bot means the wrong agent greets your users.
+
+Config mechanics live in `config-channels` (the `channels.telegram.*` schema)
+and `config-bindings` (routing rules). Read `config-safety` before any write:
+a malformed channels block can stop the gateway starting.
+
+## 1. The operator makes the bot
+
+Send them to [@BotFather](https://t.me/BotFather): `/newbot`, a display name,
+then a username ending in `bot`. BotFather replies with a token.
+
+**Never accept a token pasted into chat.** If one appears anyway, say so
+plainly, have them `/revoke` it in BotFather, and take the replacement through
+a secure field -- a leaked bot token is full control of that bot. Capture it
+with `user_prompt` using `type: "secret"` so it persists as a native reference
+(see `user-prompt`); the config stores that reference, never the value.
+
+Ask which it is -- **test bot or the live one** -- before writing anything.
+
+## 2. Add it as its own account
+
+Telegram is multi-account: `channels.telegram.accounts` is a record keyed by an
+account id you choose. **Add a new key; never edit an existing account** or you
+will repoint a bot that is already serving people.
+
+```
+site_admin({ action: "update_config", section: "channels", updates: {
+  telegram: { accounts: { "<account-id>": {
+    name: "<human label>",
+    enabled: true,
+    botToken: { source: "vault", provider: "easy", id: "<vault item id>" },
+    dmPolicy: "allowlist",
+    allowFrom: ["<telegram user id>"],
+    groupPolicy: "disabled",
+  } } } })
+```
+
+Config wins over the `TELEGRAM_BOT_TOKEN` env fallback, and that fallback only
+ever applies to the default account. `defaultAccount` stays whatever it was.
+
+**DM policy** (`dmPolicy`):
+
+- `allowlist` -- only numeric ids in `allowFrom` get through. The safe default
+  while testing. **An empty `allowFrom` is rejected by config validation**, so
+  you need the operator's id before you write it.
+- `pairing` -- the default: the first DM produces a code you approve with
+  `channel_pairing`. Pairing is **DM-only** and never grants group access.
+- `open` -- requires `allowFrom` to literally contain `"*"`. Deliberate, not a
+  default you drift into.
+- `disabled`.
+
+**Finding the operator's Telegram user id**, which `allowFrom` needs and they
+almost never know: have them DM the bot once, then read `from.id` from
+`openclaw logs --follow`. That beats sending them to a third-party id bot,
+which hands their identity to a stranger. `@username` is not an id; older
+configs carrying usernames are resolved by `openclaw doctor --fix`.
+
+**Groups** are two independent gates, and both must pass: `groups` says which
+chats are allowed (keyed by the negative chat id, or `"*"`), `groupPolicy` plus
+`groupAllowFrom` say which senders are. `groupAllowFrom` falls back to
+`allowFrom` when unset. Never put a group chat id in `groupAllowFrom` -- negative
+ids belong under `groups`, and non-numeric entries are silently ignored.
+`groupPolicy: "disabled"` keeps a new bot out of groups entirely, which is the
+right posture until someone decides otherwise.
+
+## 3. Bind the account to the agent
+
+Without this the bot answers as the default agent. The binding must match on
+**`accountId`**, not just the channel, or it captures every Telegram account:
+
+```
+site_admin({ action: "update_config", section: "bindings", updates: [
+  ...existing,
+  { agentId: "<agent-id>", match: { channel: "telegram", accountId: "<account-id>" } },
+] })
+```
+
+Read the current `bindings` first and re-send the full array with yours
+appended -- other routes live there. `agentId` is not validated against the
+agent list at load time, so a typo fails silently at runtime: check the id
+exists before writing.
+
+## 4. Verify with a real message
+
+Have the operator DM the bot. If `dmPolicy` is `pairing`, approve the code
+with `channel_pairing`; with an allowlist, their id must be in `allowFrom`.
+A reply from the **right agent** is the test -- ask them who answered, since a
+missing or channel-wide binding shows up as the wrong agent replying, not as an
+error anywhere.
+
+## Telegram-side settings the operator must do
+
+Some behaviour is not ours to configure -- it lives in BotFather and in the
+group itself, and no amount of Easy config substitutes:
+
+- **Privacy Mode is ON by default**, so a bot in a group only sees messages that
+  mention it. If it must see everything (`requireMention: false` to be
+  meaningful), the operator either turns Group Privacy off in BotFather or makes
+  the bot a group admin. **Either way they must then remove and re-add the bot
+  in every group** -- Telegram only applies the change on re-join, and skipping
+  that step is the usual cause of "the bot ignores the group".
+- **Join-groups** can be denied in BotFather if the bot should stay DM-only.
+
+BotFather now presents these under its **Bot Settings** menu rather than as
+commands to memorise; the legacy `/setprivacy` and `/setjoingroups` still work
+if the operator prefers typing. Walk them through whichever they are looking at
+-- describe the setting by name, not by a menu path that may have moved.
+
+## When it does not answer
+
+- **Silent in a group, replies in DM** -- privacy mode, or the bot was never
+  removed and re-added after the toggle. Then check `groups` includes that chat
+  id and `groupPolicy`/`groupAllowFrom` allow the sender.
+- **Answers as the wrong agent** -- the binding is missing or matches the whole
+  channel instead of `accountId`.
+- **Nothing at all** -- `dmPolicy: "allowlist"` with the operator's id absent,
+  or a pairing code never approved. Pairing codes expire after an hour.
+- **Commands missing** -- `setMyCommands failed` with `BOT_COMMANDS_TOO_MUCH`
+  means too many command entries; reduce them or disable native menus.
+
+## Connecting a sandboxed agent
+
+This is the usual case: a customer-facing bot is why the channel exists. The
+binding is the moment it becomes publicly reachable, so treat it as the
+handover gate -- run `agent-verify` before it, not after. A test bot with a
+narrow `allowFrom` is the right way to try a new agent in public shape.
+
+Taking one off the air (retiring it, or switching it into diagnostic mode --
+see `agent-manage-sandboxed`) is this in reverse: remove the binding first so
+customers stop reaching it, then disable or remove the account. An unbound
+account fails closed, which is the safe direction.
+
+## Related skills
+
+- `config-channels` -- the `channels.telegram.*` schema and token rules.
+- `config-bindings` -- routing rules, `match` shapes and the silent-failure modes.
+- `channel-telegram` -- how to behave once connected (inline buttons, formatting).
+- `agent-manage-sandboxed` -- connecting and disconnecting a jailed agent's channels.
+- `comms-router` -- picks the right channel skill in the first place.

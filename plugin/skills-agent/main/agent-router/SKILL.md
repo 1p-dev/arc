@@ -115,8 +115,9 @@ Then **`agent-memory-setup`** (unless the operator opted out) and finish at
 - `team-management`: trusted internal team registration, including rosters, the `team-skill` org chart and the agent's `AGENTS.md` membership block.
 - `agent-sandboxed` -- full lifecycle for customer-facing agents.
 - `tool-author` -- designing external-system tools safely.
-- `telegram-connect` / `whatsapp-connect` / `email-connect` -- channel
-  bindings.
+- `comms-router` -- picks the channel skill; `telegram-connect`,
+  `whatsapp-connect`, `email-connect`, `slack-connect` connect one and bind it
+  to an agent.
 - `fold-api` -- router for the Fold HTTP API skills. `fold-tools`
   (under it) covers attach / detach / health-check of Fold semantic
   indexing on a workspace; `fold-api-search` covers query-time usage.

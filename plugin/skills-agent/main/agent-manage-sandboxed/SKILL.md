@@ -22,7 +22,7 @@ mechanics; this is what to reach for, when.
 | Facts it should know | its `KNOWLEDGE/` corpus (`agent-sandboxed`) |
 | External actions, credentials, `sandbox_` tools | `manage-sandbox-tools` |
 | Skills | install into `<workspace>/skills/`; it sees only its own |
-| Channels: connect or disconnect | `comms-router`, then the channel's own skill |
+| Channels: connect or disconnect | see below |
 | Shared workspaces | `sandbox_workspace_share` / `_unshare` |
 | Memory | seeded at creation only (`agent-memory-setup`); afterwards corrections go in `KNOWLEDGE/` |
 | Its suggestions to you | review below |
@@ -31,6 +31,27 @@ mechanics; this is what to reach for, when.
 Never widen the jail to make a change easier: no vault, no shell, no tool-policy
 loosening, no kernel edits. If a request needs one of those, name it as the
 platform change it is and let the operator decide.
+
+## Channels: how customers actually reach it
+
+Connecting a channel is two steps, and only the second one decides that THIS
+agent answers: connect the **account** (the bot, number or inbox), then add a
+**binding** matched to that account and this `agentId`. Skip the binding and
+the default agent greets your customers.
+
+Route through `comms-router` and follow the channel's own skill --
+`telegram-connect`, `whatsapp-connect`, `email-connect`, `slack-connect`,
+`channel-voice`. Each owns its own connect and disconnect procedure, including
+the parts that bite.
+
+Two rules specific to a jailed agent:
+
+- **The binding is the handover gate.** It is the moment strangers can reach
+  it, so `agent-verify` runs before it, never after. While testing, keep the
+  channel narrow (an allowlist, a test bot) rather than open.
+- **Off the air means unbind first.** Retiring it, or switching it into
+  diagnostic mode, removes the binding before anything else changes -- an
+  unbound account fails closed.
 
 ## Reviewing what it tells you
 
