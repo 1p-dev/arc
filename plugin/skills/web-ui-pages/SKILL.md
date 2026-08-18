@@ -149,8 +149,8 @@ The old `/settings/*`, `/manage/*` and bare `/skills`, `/usage`, `/devices`, `/b
 
 | Route | Page |
 |-------|-----|
-| `/admin/branding` | Branding → Site — instance name, display logo and app icon, accent colour, theme. |
-| `/admin/branding/user` | Branding → User — the operator's profile and workspace user name. |
+| `/admin/branding` | Branding — the instance name, display logo, app icon and colours: what everyone sees. |
+| `/admin/user` | User — the operator's own name, role and picture, plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
 | `/admin/providers` | Providers — connect LLM providers (OAuth / API keys); drag cards to set the provider ORDER (drives the implicit default); each card shows its default model + masked account. |
 | `/admin/models` | Agent Models → Default — the catch-all model chain (primary + fallbacks) agents run on. Tab is labelled **Agent Models**. Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
 | `/admin/models/effort` | Agent Models → Effort — instance-wide global and per-model thinking defaults. Changes apply immediately; an explicit chat effort setting still wins. |

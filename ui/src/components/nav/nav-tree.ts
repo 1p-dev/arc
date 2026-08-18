@@ -35,6 +35,7 @@ import {
   Server,
   ShieldCheck,
   Sparkles,
+  UserRound,
   Webhook,
   Workflow,
   Wrench,
@@ -116,7 +117,8 @@ export const ADMIN_NAV: NavNode[] = [
     children: [
       { key: "admin-resources", to: "/admin/resources", label: "Resources", description: "Live machine health: memory, CPU, disk, pressure, browser processes and top processes", icon: Cpu },
       { key: "admin-maintenance", to: "/admin/gateway", label: "Gateway", icon: Wrench, description: "Connection details, session key and language, live status, Advanced and Development toggles, flush caches, restart, and component versions" },
-      { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this instance looks: its name, logo and accent colour, the theme, and your workspace name" },
+      { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this instance looks to everyone: its name, logo and colours" },
+      { key: "admin-user", to: "/admin/user", label: "User", icon: UserRound, description: "Your own name, role and picture, and the light or dark theme for this browser" },
       { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", icon: BarChart3 },
       { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Export and import projects or selected resources as portable zip archives", icon: Archive },
     ],

@@ -23,7 +23,8 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Overview (`/admin`) | -- (info) | the Admin landing page: instance name, gateway state and version, and a directory of every Admin page |
 | Resources (`/admin/resources`) | the `ui-system` skill | read-only machine health: memory vs limit, CPU, pressure and history, a storage breakdown per mount, managed browser sessions/processes, top processes |
 | Gateway (`/admin/gateway`) | the `ui-gateway` skill | the running gateway: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Gateway in the app, and component versions |
-| Branding (`/admin/branding`) | the `ui-site` skill | how the instance looks: name, logo, accent colour, theme, and the operator's workspace name |
+| Branding (`/admin/branding`) | the `ui-site` skill | how the instance looks to everyone: name, logo, app icon and colours |
+| User (`/admin/user`) | the `ui-site` skill | the operator's own name, role and picture, and the browser-local theme |
 | Usage (`/admin/usage`) | -- (info) | token and cost usage across providers, agents and sessions |
 | Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
 | Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
@@ -45,7 +46,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Development Testing (`/admin/development-testing`) | -- (development only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard) |
 | Voice Harness (`/admin/voice-harness`) | -- (Advanced) | standalone voice-chat page for voice-only interaction and diagnostics |
 
-Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Branding has Site (`/admin/branding`) and User (`/admin/branding/user`); Chat Index, Vault, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
+Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Branding is a single page now (`/admin/branding`), its User half having become `/admin/user`; Chat Index, Vault, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
 
 **Redirects.** `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` redirect permanently into their `/admin/*` home, keeping their sub-path. Use the `/admin/*` form when pointing an operator somewhere.
 

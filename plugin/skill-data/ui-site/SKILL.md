@@ -1,6 +1,6 @@
 ---
 name: ui-site
-description: "The Admin → Branding page, in two tabs: Site (instance name and description, display logo and app icon, topbar/accent/topbar-icon colours, theme) and User (the operator's own name, role and avatar). The config-safety skill governs any branding/name write. Toggles, cache flush, restart and versions live on Admin → Gateway, which the ui-gateway skill covers."
+description: "Two Admin pages: Branding (/admin/branding -- the instance name and description, display logo and app icon, topbar/accent/topbar-icon colours) and User (/admin/user -- the operator's own name, role and avatar, plus the browser-local theme). The config-safety skill governs any branding/name write. Toggles, cache flush, restart and versions live on Admin → Gateway, which the ui-gateway skill covers."
 parent: ui-admin
 metadata:
   openclaw:
@@ -8,16 +8,18 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Admin → Branding
+# Admin → Branding and Admin → User
 
-How the instance presents itself, in two tabs: **Site** (`/admin/branding`) holds the instance's name and description, its two brand images, the three colours, and the theme; **User** (`/admin/branding/user`) holds the operator's own name, role badge and avatar. The Advanced and Development toggles, Flush Caches, Restart Gateway and the component versions are on **Admin → Gateway**, not here.
+Two separate pages, because they answer different questions. **Branding** (`/admin/branding`) is how the instance looks to everyone: its name and description, its two brand images and the three colours. **User** (`/admin/user`) is who the operator is here: their own name, role badge and avatar, plus the light or dark **theme**, which is browser-local and changes nothing anyone else sees.
+
+They were one page with two tabs until 2026-08-17. The old `/admin/branding/user` redirects to `/admin/user`, so links already written into transcripts still land, but say **User** when telling an operator where to go. The Advanced and Development toggles, Flush Caches, Restart Gateway and the component versions are on **Admin → Gateway**, not on either.
 
 ## You can act on these
 
 - **Branding** -- the instance name, accent colour, and two separate brand images: the **display logo** (a proportional wordmark, kept at its own aspect ratio -- shown on the dashboard's branding card and used for the link-preview image; the sign-in screen is deliberately Easy's own mark and does not follow it) and the **app icon** (always cropped square -- the browser tab favicon, the apple-touch icon and the installed-app icon). Each image uploads and saves on its own, so changing one never touches the other; the image uploads themselves happen on the page. The name and colours are server-side config you can change: the `config-safety` skill governs the write (state exactly what you will set, get a yes, then write). Talk to the operator about "your instance's name, logo and colour", not config keys.
 
-The page is three sections under Site: **Identity** (name, description, the two images and a live app preview), **Colours** (topbar, topbar icons, accent), then **Theme**. Identity and Colours share one **Save branding**; Theme is browser-local, applies immediately and saves nothing, which is why it sits after that button. Topbar icons only overrides the automatic black-or-white contrast choice the topbar colour makes.
-- **Profile and workspace user name** (User tab) -- the operator's profile and the display name they go by on this instance; same config path, same confirm-before-write rule.
+Branding is two sections: **Identity** (name, description, the two images and a live app preview) and **Colours** (topbar, topbar icons, accent), sharing one **Save branding**. Topbar icons only overrides the automatic black-or-white contrast choice the topbar colour makes. **Theme** now sits on the User page instead, after the profile form: it is browser-local, applies immediately and saves nothing, so it never belonged with settings that need a confirmed write.
+- **Profile and workspace user name** (the User page) -- the operator's profile and the display name they go by on this instance; same config path, same confirm-before-write rule. The theme beneath it is a browser switch, not config: you cannot set it, but you can say where it is.
 
 ## Related places
 

@@ -55,6 +55,7 @@ const SearchPage = lazyWithRetry(() => import("./pages/Search"));
 const Trash = lazyWithRetry(() => import("./pages/Trash"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
 const AdminSite = lazyWithRetry(() => import("./pages/admin/AdminSite"));
+const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
 const AdminMaintenance = lazyWithRetry(() => import("./pages/admin/AdminMaintenance"));
 const AdminProviders = lazyWithRetry(() => import("./pages/admin/AdminProviders"));
 const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
@@ -223,7 +224,12 @@ const App = () => (
                     <Route path="/admin" element={<AdminOverview />} />
                     <Route path="/admin/skills" element={<Skills />} />
                     <Route path="/admin/branding" element={<AdminSite />} />
-                    <Route path="/admin/branding/user" element={<AdminSite />} />
+                    <Route path="/admin/user" element={<AdminUser />} />
+                    {/* The User tab became its own page. Its old path is
+                        referenced from platform skills and from links agents
+                        have already written into live transcripts, so it
+                        redirects rather than 404s. */}
+                    <Route path="/admin/branding/user" element={<Navigate to="/admin/user" replace />} />
                     <Route path="/admin/gateway" element={<AdminMaintenance />} />
                     <Route path="/admin/backups" element={<Backups />} />
                     <Route path="/admin/backups/:tab" element={<Backups />} />
