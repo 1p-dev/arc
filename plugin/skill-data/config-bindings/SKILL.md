@@ -107,16 +107,20 @@ Bindings are evaluated top-to-bottom. The first match wins. Put narrow matches (
 
 ### Pin one Telegram chat to a specific agent
 
-`bindings` is a top-level array, so the merge-patch update replaces the whole list. Read the current value first, prepend the narrower binding, then write the full array back:
+`bindings` is a top-level ARRAY. **`site_admin`'s `update_config` cannot write
+it** -- that action takes an object (`Record<string, any>`) and merges into the
+existing value, so passing an array fails validation. Use the gateway tool's
+root merge-patch, which replaces the array wholesale. Read the current value
+first, prepend the narrower binding, then write the full array back:
 
 ```
-site_admin({
-  action: "update_config",
-  section: "bindings",
-  updates: [
+gateway({
+  action: "config.patch",
+  path: "bindings",
+  raw: JSON.stringify([
     { type: "route", agentId: "designer", match: { channel: "telegram", peer: { kind: "direct", id: "555000123" } } },
     { type: "route", agentId: "main", match: { channel: "telegram" } }
-  ]
+  ]),
 })
 ```
 
@@ -125,13 +129,13 @@ Note the narrower binding comes first.
 ### Add an ACP binding for a Discord channel
 
 ```
-site_admin({
-  action: "update_config",
-  section: "bindings",
-  updates: [
-    /* existing bindings... */,
+gateway({
+  action: "config.patch",
+  path: "bindings",
+  raw: JSON.stringify([
+    /* existing bindings... */
     { type: "acp", agentId: "coder", acp: { mode: "persistent", backend: "acpx" }, match: { channel: "discord", guildId: "123", peer: { kind: "channel", id: "456" } } }
-  ]
+  ]),
 })
 ```
 

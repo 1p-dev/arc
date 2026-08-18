@@ -98,15 +98,23 @@ right posture until someone decides otherwise.
 Without this the bot answers as the default agent. The binding must match on
 **`accountId`**, not just the channel, or it captures every Telegram account:
 
+`bindings` is a top-level ARRAY, so `site_admin`'s `update_config` cannot write
+it -- that action takes an object and merges. Use the gateway tool's root
+merge-patch, which replaces the array:
+
 ```
-site_admin({ action: "update_config", section: "bindings", updates: [
-  ...existing,
-  {
-    agentId: "<agent-id>",
-    projectId: "<project-id>",
-    match: { channel: "telegram", accountId: "<account-id>" },
-  },
-] })
+gateway({
+  action: "config.patch",
+  path: "bindings",
+  raw: JSON.stringify([
+    ...existing,
+    {
+      agentId: "<agent-id>",
+      projectId: "<project-id>",
+      match: { channel: "telegram", accountId: "<account-id>" },
+    },
+  ]),
+})
 ```
 
 **Always set `projectId`.** It decides which Project the bot's conversations are
