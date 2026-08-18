@@ -3,7 +3,7 @@ import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useChatRuntimeKey } from "@/hooks/useChatRuntimeKey";
 
-import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import {
   resolveChatKickoffAutoSend,
   type ChatKickoffState,
@@ -31,6 +31,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { chatComposerDraftId } from "@/lib/composer-drafts";
+import { parseChatRoute } from "@/lib/chat-routes";
 import {
   newChatPathForSelection,
   sidebarAgentSelectionAfterChatOpen,
@@ -888,7 +889,6 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const location = useLocation();
   const { selectedProjectId, selectedProject } = useProject();
-  const { "*": chatPath } = useParams();
   const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
   const isForgeBootstrap = searchParams.get("forge") === "gallery";
@@ -954,12 +954,11 @@ export default function Dashboard() {
   //   "agent/<id>/aa/<uuid>"   -> resume an existing session
   // Session keys are always `agent:<id>:aa:<uuid>` (>=3 segments, first
   // "agent"), so a single segment is unambiguously a new-chat agent id.
-  const chatSegments = chatPath ? chatPath.split("/").filter(Boolean) : [];
-  const isSessionPath = chatSegments[0] === "agent" && chatSegments.length >= 3;
-  // Convert a session path back to its colon-separated key
-  // (e.g. "agent/triage/aa/abc-123" <-> "agent:triage:aa:abc-123").
-  const sessionKeyFromPath = isSessionPath ? chatSegments.join(":") : null;
-  const routeNewChatAgentId = !isSessionPath && chatSegments.length === 1 ? chatSegments[0] : null;
+  const chatRoute = parseChatRoute(location.pathname);
+  const sessionKeyFromPath =
+    chatRoute.kind === "session" ? chatRoute.sessionKey : null;
+  const routeNewChatAgentId =
+    chatRoute.kind === "newChat" ? chatRoute.agentId : null;
   const newChatAgentId = canChatWithAgent(routeNewChatAgentId) ? routeNewChatAgentId : null;
   useEffect(() => {
     if (!routeNewChatAgentId || canChatWithAgent(routeNewChatAgentId)) return;

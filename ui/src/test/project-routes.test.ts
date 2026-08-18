@@ -7,6 +7,7 @@ import {
   projectManageRoute,
   shouldOpenProjectDashboardAfterSwitch,
 } from "@/lib/project-routes";
+import { isNewChatPath } from "@/lib/chat-routes";
 
 describe("Project Knowledge routes", () => {
   it.each([
@@ -50,6 +51,22 @@ describe("Project Manage routes", () => {
 });
 
 describe("project switch navigation", () => {
+  it.each([
+    "/",
+    "/chat",
+    "/chat/main",
+    "/CHAT",
+    "/chat/agent%2Fwith%2Fslash",
+    "/chat/%E0%A4%A",
+    "/chat/agent/main/aa/123e4567-e89b-12d3-a456-426614174000",
+    "/CHAT/agent/main/aa/id",
+    "/chat/%61gent/main/aa/id",
+  ])("matches blank-chat classification for %s", (pathname) => {
+    expect(shouldOpenProjectDashboardAfterSwitch(pathname)).toBe(
+      !isNewChatPath(pathname),
+    );
+  });
+
   it.each([
     "/chat/agent/main/aa/session-1",
     "/agents/researcher",

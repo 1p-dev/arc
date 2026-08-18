@@ -1,9 +1,29 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isNewChatPath as sidebarIsNewChatPath,
   sidebarMenuStateForPath,
   sidebarNavItemsForPresentation,
 } from "@/components/sidebar/nav-items";
+import { isNewChatPath } from "@/lib/chat-routes";
+
+describe("sidebar chat route classification", () => {
+  it.each([
+    "/",
+    "/chat",
+    "/chat/main",
+    "/CHAT",
+    "/chat/agent%2Fwith%2Fslash",
+    "/chat/%E0%A4%A",
+    "/chat/agent/main/aa/123e4567-e89b-12d3-a456-426614174000",
+    "/CHAT/agent/main/aa/id",
+    "/chat/%61gent/main/aa/id",
+    "/dashboard",
+    "/project",
+  ])("uses the shared blank-chat result for %s", (pathname) => {
+    expect(sidebarIsNewChatPath(pathname)).toBe(isNewChatPath(pathname));
+  });
+});
 
 describe("sidebar presentation navigation", () => {
   it("keeps New chat and Dashboard on desktop but omits them from the drawer", () => {

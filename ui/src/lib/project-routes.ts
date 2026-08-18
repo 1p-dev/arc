@@ -1,3 +1,5 @@
+import { parseChatRoute } from "@/lib/chat-routes";
+
 export const PROJECT_ROUTE = "/project";
 export const PROJECT_DASHBOARD_ROUTE = "/dashboard";
 export const PROJECT_AGENTS_ROUTE = `${PROJECT_ROUTE}/agents`;
@@ -50,15 +52,13 @@ const FLOW_COLLECTION_SECTIONS = new Set([
  * Collection and global routes remain valid and can refresh in place.
  */
 export function shouldOpenProjectDashboardAfterSwitch(pathname: string): boolean {
+  const chatRoute = parseChatRoute(pathname);
+  if (chatRoute.kind !== "outside") {
+    return chatRoute.kind === "session";
+  }
+
   const segments = pathname.split("/").filter(Boolean);
   const [section, item, detail] = segments;
-
-  // Index treats /chat and /chat/<agent-id> as new-chat routes. A persisted
-  // session starts with agent/<id>/... and belongs to one project.
-  if (section === "chat") {
-    const chatSegments = segments.slice(1);
-    return chatSegments[0] === "agent" && chatSegments.length >= 3;
-  }
 
   if (
     (section === "agents" ||
