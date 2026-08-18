@@ -697,6 +697,7 @@ const Thread = ({
   const suppressAutoScroll = entryNavigation.state === "loading" || navigationScrollPending;
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  const { sessionKey: runtimeSessionKey } = useChatComposer();
   const contentRef = useRef<HTMLDivElement>(null);
 
   const threadRevealed = useThreadReveal({
@@ -719,8 +720,12 @@ const Thread = ({
   // settling thread. The composer remains available below it. The boolean
   // stays true across the handoff, so the shared loader has one continuous
   // delay rather than restarting when messages arrive.
+  // Keyed on the runtime's own session, not on voiceSessionKey. That prop
+  // exists to point the voice orb at the right session and only the main chat
+  // passes it, so the site-assist panel -- which has a session like any other
+  // opened chat -- silently got no loader: an empty frame, then the chat.
   const openedChatPending =
-    Boolean(voiceSessionKey) &&
+    Boolean(runtimeSessionKey) &&
     entryNavigation.state === "idle" &&
     !centered &&
     !threadRevealed &&

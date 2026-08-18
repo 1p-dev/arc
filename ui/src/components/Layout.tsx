@@ -2125,9 +2125,12 @@ export default function Layout() {
   const {
     shellOffsetPx: assistShellOffsetPx,
     mainOffsetPx: assistMainOffsetPx,
-    isResizing: assistResizing,
   } = useSiteAssist();
-  const assistTransitionCls = assistResizing ? "" : " transition-[margin-right] duration-200";
+  // No transition on the assist column. Animating the shell's margin moved the
+  // whole app away from a panel fixed to the right edge, which read as the
+  // panel sliding out -- and it played while the panel was still empty. The
+  // panel goes up in place; only its contents are deferred, by Thread.
+  const assistTransitionCls = "";
 
   const handleHeaderSearchChange = (value: string) => {
     setHeaderQuery(value);

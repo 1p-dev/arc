@@ -17,7 +17,7 @@ import { useAui } from "@assistant-ui/store";
 import {
   AgentRuntimeProvider,
   useChatComposer,
-  useChatLoadingHistory,
+  useChatHistoryState,
   type TransformUserMessage,
 } from "@/components/assistant-ui/AgentRuntimeProvider";
 import Thread from "@/components/assistant-ui/thread";
@@ -56,8 +56,9 @@ const ASSIST_INTRO =
  *  is still being fetched. Matches the squeezed assistant-message look (no
  *  avatar, agent name above the body). */
 function AssistChatIntro({ agentLabel }: { agentLabel: string }) {
-  const loadingHistory = useChatLoadingHistory();
-  if (loadingHistory) return null;
+  // Only greets an assist chat that is genuinely empty. Gating on "not
+  // loading" showed it for a frame before a resumed conversation landed.
+  if (!useHistorySettled()) return null;
   return (
     <div className="flex flex-col px-1">
       <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
@@ -96,6 +97,22 @@ function PendingPromptBridge({ onSent }: { onSent: () => void }) {
   }, [pendingPrompt, consumePendingPrompt, sendMessage, aui, onSent]);
 
   return null;
+}
+
+/**
+ * Whether the transcript has settled -- painted already, or a fetch that
+ * actually ran and finished.
+ *
+ * `loading` is false BEFORE the fetch starts as well as after it ends, so
+ * "not loading" is true at mount. Reading it directly is what let the intro
+ * paragraph flash for a frame before a resumed conversation arrived.
+ */
+function useHistorySettled(): boolean {
+  const { loading, messageCount, seededFromRevisitCache } = useChatHistoryState();
+  const sawLoadingRef = useRef(false);
+  if (loading) sawLoadingRef.current = true;
+  if (seededFromRevisitCache || messageCount > 0) return true;
+  return sawLoadingRef.current && !loading;
 }
 
 /** The auto-open greeter: an info card plus an input, deliberately doing NO
@@ -266,7 +283,10 @@ export default function SiteAssistPanel() {
       // chrome above the chat is the topbar usage dropdowns (z-[600], they
       // can't coexist with a modal). Stacking policy reversed 2026-06-14 per
       // operator: modals take precedence over the assistant panel.
-      className={`fixed z-40 flex flex-col bg-card animate-in fade-in duration-200 ${
+      // No entrance animation: the frame is put in place and the chat loads
+      // inside it. Sliding or fading it in only drew attention to the fact
+      // that the transcript was not there yet.
+      className={`fixed z-40 flex flex-col bg-card ${
         // A phone has no room for a column beside the page, so the chat takes
         // the content area instead and the tab strip above it swaps back. On
         // desktop it stays the resizable right-hand column it has always been.
@@ -274,7 +294,7 @@ export default function SiteAssistPanel() {
           // Stops above the bottom bar (h-16 plus the home-indicator inset) so
           // the app's own navigation stays reachable while the chat is up.
           ? "left-0 right-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] border-t border-border"
-          : `right-0 bottom-0 border-l border-border slide-in-from-right-4 ${presentation === "overlay" ? "shadow-2xl" : ""}`
+          : `right-0 bottom-0 border-l border-border ${presentation === "overlay" ? "shadow-2xl" : ""}`
       }`}
       style={{ width: isMobile ? undefined : widthPx, top }}
     >
@@ -314,7 +334,10 @@ export default function SiteAssistPanel() {
         }`}
       >
         <div className="min-w-0">
-          <div className="text-sm font-semibold text-foreground truncate">
+          {/* Fades in rather than appearing: the frame can be on screen a beat
+              earlier as a blank placeholder, and a title snapping into an empty
+              bar reads as a glitch. */}
+          <div className="text-sm font-semibold text-foreground truncate animate-in fade-in duration-100">
             {`${def.panel?.title ?? def.title} Chat`}
           </div>
         </div>

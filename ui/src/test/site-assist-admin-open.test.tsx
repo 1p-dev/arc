@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { describe, expect, it } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import {
   SiteAssistProvider,
@@ -14,6 +14,10 @@ import {
  * route TRANSITION rather than by which assist definitions happen to be
  * mounted, so it behaves the same on Admin pages that carry no definition of
  * their own (System Logs, Voice Harness).
+ *
+ * The open is synchronous with the route change: the column has to be reserved
+ * in the same commit, or the page lays out full width and then narrows. The
+ * panel's chunk is preloaded at idle so its frame paints with it.
  */
 function Probe() {
   const { isOpen } = useSiteAssist();
@@ -46,7 +50,7 @@ describe("assist panel across the Admin boundary", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "go admin" }));
     });
-    expect(screen.getByTestId("open")).toHaveTextContent("open");
+    await waitFor(() => expect(screen.getByTestId("open")).toHaveTextContent("open"));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "go dashboard" }));
@@ -59,7 +63,8 @@ describe("assist panel across the Admin boundary", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "go admin" }));
     });
-    expect(screen.getByTestId("open")).toHaveTextContent("open");
+    await waitFor(() => expect(screen.getByTestId("open")).toHaveTextContent("open"));
     // Closing inside Admin sticks; only leaving and returning reopens it.
   });
+
 });

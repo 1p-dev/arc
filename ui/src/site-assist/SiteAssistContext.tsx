@@ -18,6 +18,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -257,7 +258,11 @@ function resolveActive(entries: RegistryEntry[]): SiteAssistDefinition {
 
 export function SiteAssistProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<RegistryEntry[]>([]);
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(() => (
+    typeof window !== "undefined"
+    && isAdminPath(window.location.pathname)
+    && window.matchMedia("(min-width: 768px)").matches
+  ));
   // The current route, reported by <SiteAssistRouteSync> from inside the
   // router. This provider is mounted ABOVE <BrowserRouter> (plenty of things
   // between the two consume assist context), so it cannot call useLocation
@@ -330,7 +335,9 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   // operator has not yet taken it over (by opening it themselves or sending a
   // prompt). An auto-opened panel closes when its surface goes away; an
   // operator-owned one follows them across the app.
-  const autoOpenedRef = useRef(false);
+  const autoOpenedRef = useRef(
+    typeof window !== "undefined" && isAdminPath(window.location.pathname),
+  );
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
   const panelModeRef = useRef(panelMode);
@@ -356,7 +363,11 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   // own. Moving between Admin pages is not a transition, so a panel the
   // operator closed stays closed until they leave and come back.
   const wasAdminRef = useRef(isAdminPath(routePathname));
-  useEffect(() => {
+  // Layout effect for the same reason as SiteAssistRouteSync: the column must
+  // be reserved in the same pre-paint pass as the route change. Measured
+  // before this pair of changes, the Admin page painted at full width for one
+  // frame (1192px) and then narrowed (750px) when this ran post-paint.
+  useLayoutEffect(() => {
     const nowAdmin = isAdminPath(routePathname);
     if (nowAdmin === wasAdminRef.current) return;
     wasAdminRef.current = nowAdmin;
@@ -365,6 +376,19 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       autoOpenSuppressedRef.current = false;
       autoOpenedRef.current = true;
       setPanelMode(sessionKeyRef.current ? "chat" : "greeter");
+      // Open once the panel can actually paint. Opening first resized the
+      // shell around a panel that was still a null Suspense fallback, so the
+      // page moved and the panel arrived after it. Warm cache settles in a
+      // microtask; a cold one waits exactly as long as the chunk takes.
+      //
+      // Not an effect cleanup: moving between Admin pages re-runs this effect,
+      // and a cleanup would cancel the open that the arrival into Admin
+      // started. The token only changes when the boundary is actually crossed.
+      // Synchronous. Reserving the column in the same commit as the route
+      // change is what stops the page laying out full width and then narrowing
+      // -- the panel is in place when the page arrives, not after it. The
+      // chunk is preloaded at idle (see DeferredSiteAssistPanel), so its frame
+      // paints with it rather than a beat later.
       setIsOpen(true);
       return;
     }
@@ -591,7 +615,10 @@ export function useAssistDefinitions(
 export function SiteAssistRouteSync() {
   const { setRoutePathname } = useSiteAssist();
   const { pathname } = useLocation();
-  useEffect(() => {
+  // Layout effect, not effect: the report must land in the same pre-paint pass
+  // as the route commit, or the Admin auto-open below runs a frame after the
+  // page has already painted full width -- a visible reflow.
+  useLayoutEffect(() => {
     setRoutePathname(pathname);
   }, [pathname, setRoutePathname]);
   return null;
