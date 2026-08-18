@@ -20,8 +20,42 @@ import {
   readNativeMemoryBreakdown,
   type NativeMemoryBreakdown,
 } from "../../infra/resource-native-memory.js";
+import { getTurnBudgetSnapshot } from "../../process/turn-budget.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult } from "./common.js";
+
+/**
+ * Turn-budget section (#223): the global concurrency cap, live executing
+ * counts, active holds, and each queued turn with its dispatch position.
+ * Session keys are omitted — run/lane identity is enough for an agent to
+ * recognise its own queued work without leaking other sessions' names.
+ */
+function turnBudgetPayload(nowMs: number) {
+  const snapshot = getTurnBudgetSnapshot();
+  return {
+    budget: snapshot.budget,
+    budgetNote:
+      snapshot.budget === null
+        ? "No global turn budget on this box (no CPU limit or large allocation); lane widths are the only bound."
+        : "Concurrently-executing turn loops are capped at this budget; excess work queues FIFO and runs when a slot frees. Queued work is never dropped.",
+    reservedInteractive: snapshot.reservedInteractive,
+    executing: snapshot.executing,
+    backgroundHeld: snapshot.backgroundHeld,
+    holds: snapshot.holds.map((hold) => ({
+      key: hold.key,
+      reason: hold.reason,
+      heldForMs: nowMs - hold.sinceMs,
+    })),
+    queued: snapshot.waiting.map((waiter) => ({
+      position: waiter.position,
+      class: waiter.class,
+      lane: waiter.lane,
+      runId: waiter.runId,
+      waitedMs: nowMs - waiter.enqueuedAtMs,
+      priority: waiter.priority,
+    })),
+  };
+}
 
 // resource_status (#138): lets an agent ask "how much memory is left in my
 // container?" before fanning out heavy work. Reads the resource monitor's
@@ -250,6 +284,9 @@ export function buildResourceStatusPayload(
     },
     cpu: snapshot.cpu,
     activity: snapshot.activity,
+    // Global turn budget (#223): how many turn loops may execute at once,
+    // what is running now, and every held/queued turn with its position.
+    turns: turnBudgetPayload(nowMs),
     projectedMsToLimit: snapshot.projectedMsToLimit,
     topProcesses: snapshot.topProcesses.map((p) => ({
       pid: p.pid,

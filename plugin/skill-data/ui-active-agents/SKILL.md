@@ -1,6 +1,6 @@
 ---
 name: ui-active-agents
-description: "The Active agents page (/manage/active-agents/by-project): genuinely live agent conversations grouped by project, with project and agent selectors, streaming latest-message previews, chat links, run timing, and the operator's Stop agent control. Load when the operator asks who is working now, wants the live chat behind a running agent, or needs an exact project-scoped link."
+description: "The Active agents page (/manage/active-agents/by-project): genuinely live agent conversations grouped by project, with project and agent selectors, streaming latest-message previews, chat links, run timing, the turn-queue panel (concurrency budget, queued runs with positions, pause reasons, the operator's Pause/Resume control), and the Stop agent control. Load when the operator asks who is working now, why work is queued or paused, wants the live chat behind a running agent, or needs an exact project-scoped link."
 parent: ui-manage
 metadata:
   openclaw:
@@ -31,6 +31,17 @@ Use a real project ID from the project tools. Do not substitute the project's di
 - **Stop agent** interrupts the active run but keeps the chat and any partial reply. It does not delete, reset or archive the conversation.
 
 The project selector chooses one exact project or the grouped all-project view. The agent selector contains agents represented in the current active set. The sort selector changes between latest activity and longest running. Keep `scope=all`, `agent` and `sort` when building a link unless the operator asks to narrow it.
+
+## The queue panel
+
+Above the conversation list, a queue panel appears whenever this instance has a turn concurrency budget or work is queued or paused. The budget caps how many agent turns execute at once (derived from the instance's CPU allocation, or set by `agents.defaults.maxConcurrentTurns`); excess runs queue and start automatically when a slot frees — queued work is never dropped and needs no retry.
+
+- The status line shows slots in use against the budget and how many runs are queued; a few slots are always reserved for chat, so chat turns never wait behind background work.
+- Each queued run shows its agent, lane (Chat, Subagent, Memory, Scheduled), dispatch position and how long it has waited. Runs marked Priority jump the background queue.
+- When background work is paused the panel says why: an operator pause, or the system holding dispatch while disk space is critical. Chat turns still run while paused.
+- **Pause background work / Resume background work** is the operator's control (gateway method `queue.pause`). Resuming lifts only the operator pause; a system hold (critical disk) clears itself when the condition does.
+
+The `resource_status` tool reports the same budget, executing counts and queue under `turns`, which is the way to check queue state from a conversation.
 
 ## What you can do
 

@@ -171,6 +171,7 @@ import {
   SecretsResolveResultSchema,
 } from "./secrets.js";
 import {
+  QueuePauseParamsSchema,
   SessionsActiveParamsSchema,
   SessionsAbortParamsSchema,
   SessionsCompactParamsSchema,
@@ -245,6 +246,7 @@ export const ProtocolSchemas = {
   SecretsResolveParams: SecretsResolveParamsSchema,
   SecretsResolveAssignment: SecretsResolveAssignmentSchema,
   SecretsResolveResult: SecretsResolveResultSchema,
+  QueuePauseParams: QueuePauseParamsSchema,
   SessionsActiveParams: SessionsActiveParamsSchema,
   SessionsListParams: SessionsListParamsSchema,
   SessionsPreviewParams: SessionsPreviewParamsSchema,

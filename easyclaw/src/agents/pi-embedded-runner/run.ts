@@ -18,6 +18,7 @@ import {
 } from "../../plugins/provider-runtime.js";
 import type { PluginHookBeforeAgentStartResult } from "../../plugins/types.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
+import { withTurnSlot } from "../../process/turn-budget.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
@@ -114,7 +115,7 @@ import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
 import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js";
-import { resolveGlobalLane, resolveSessionLane } from "./lanes.js";
+import { resolveGlobalLane, resolveSessionLane, turnClassForGlobalLane } from "./lanes.js";
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
@@ -471,8 +472,23 @@ export async function runEmbeddedPiAgent(
   // session/global lanes before it actually starts.
   markRunEnqueued(params.sessionKey);
 
+  // Global turn budget (#223): the slot is acquired inside the global-lane
+  // task so it counts actually-executing turn loops, never blocked wrappers.
+  // Every kind of agent work funnels through here — chat, subagent, worker,
+  // teammate, cron, engram — so one budget bounds them all.
+  const turnClass = turnClassForGlobalLane(globalLane);
   const result = await enqueueSession(async () => {
-    const queuedResult = await enqueueGlobal(async (): Promise<EmbeddedPiRunResult> => {
+    const queuedResult = await enqueueGlobal(
+      withTurnSlot(
+        turnClass
+          ? {
+              class: turnClass,
+              sessionKey: params.sessionKey,
+              lane: globalLane,
+              runId: params.runId,
+            }
+          : null,
+        async (): Promise<EmbeddedPiRunResult> => {
       const started = Date.now();
       markLaneAcquired(params.sessionKey);
       const workspaceResolution = resolveRunWorkspaceDir({
@@ -2607,7 +2623,8 @@ export async function runEmbeddedPiAgent(
         stopRuntimeAuthRefreshTimer();
         await contextEngine.dispose?.();
       }
-    });
+    }),
+    );
     if (!terminalLifecycleObserved) {
       const terminalError = resolveResolvedRunTerminalError(queuedResult, lastAttemptError);
       if (terminalError) {

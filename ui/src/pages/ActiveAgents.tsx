@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Bot, ExternalLink, FolderKanban, Loader2, MessageSquareText, RefreshCw, Square } from "lucide-react";
+import { Bot, ExternalLink, FolderKanban, Hourglass, Loader2, MessageSquareText, Pause, Play, RefreshCw, Square } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import AllProjectsSwitch from "@/components/AllProjectsSwitch";
 import PageHeader from "@/components/PageHeader";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProject } from "@/contexts/ProjectContext";
-import { type ActiveAgentConversation, useActiveAgentConversations } from "@/hooks/useActiveAgentConversations";
+import { type ActiveAgentConversation, type TurnQueueInfo, useActiveAgentConversations } from "@/hooks/useActiveAgentConversations";
 import { setAllProjectsScope, useAllProjectsScope } from "@/hooks/useAllProjectsScope";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { relativeTime } from "@/lib/relativeTime";
@@ -33,7 +33,7 @@ const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
   summary:
     "A live view of agents currently replying or working. It starts with the project selected in the header; All projects groups the wider live list by owning project, and the project selector opens one exact project. Each card opens the chat and can stop its active run without deleting the conversation.",
   context:
-    "Use All projects or the project, agent and sort selectors to change the URL-backed live scope. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams.",
+    "Use All projects or the project, agent and sort selectors to change the URL-backed live scope. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams. The queue panel above the list shows the turn concurrency budget, runs queued for a slot with their positions, why background work is paused (operator pause, critical disk), and a Pause/Resume control for background work — chat turns always keep running.",
   skills: ["ui-active-agents"],
   panel: {
     title: "Active Agents",
@@ -207,6 +207,135 @@ function ActiveConversationCard({
   );
 }
 
+
+function agentIdFromSessionKey(sessionKey: string | undefined): string | null {
+  if (!sessionKey) return null;
+  const parts = sessionKey.split(":");
+  return parts[0] === "agent" && parts[1] ? parts[1] : null;
+}
+
+function waitedFor(enqueuedAtMs: number): string {
+  const seconds = Math.max(0, Math.floor((Date.now() - enqueuedAtMs) / 1_000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function laneLabel(waiter: { lane?: string; class: "interactive" | "background" }): string {
+  switch (waiter.lane) {
+    case "main":
+      return "Chat";
+    case "subagent":
+      return "Subagent";
+    case "engram":
+      return "Memory";
+    case "cron":
+      return "Scheduled";
+    default:
+      return waiter.class === "interactive" ? "Chat" : "Background";
+  }
+}
+
+function TurnQueuePanel({
+  queue,
+  agentById,
+  pausing,
+  onSetPaused,
+}: {
+  queue: TurnQueueInfo;
+  agentById: Map<string, ReturnType<typeof useAgentList>[number]>;
+  pausing: boolean;
+  onSetPaused: (paused: boolean) => void;
+}) {
+  const operatorPaused = queue.holds.some((hold) => hold.key === "operator");
+  const systemHolds = queue.holds.filter((hold) => hold.key !== "operator");
+  const idle = !queue.backgroundHeld && queue.waiting.length === 0;
+  // Nothing worth a panel: no budget on this box, nothing held, nothing queued.
+  if (queue.budget === null && idle) return null;
+  const statusLine = queue.backgroundHeld
+    ? operatorPaused && systemHolds.length === 0
+      ? "Background work is paused by the operator. Chat turns still run."
+      : `Background work is paused — ${(systemHolds[0] ?? queue.holds[0]).reason}. Chat turns still run.`
+    : queue.budget !== null
+      ? `${queue.executing.total} of ${queue.budget} turn slots in use` +
+        (queue.waiting.length > 0
+          ? ` · ${queue.waiting.length} ${queue.waiting.length === 1 ? "run" : "runs"} queued`
+          : "")
+      : `${queue.waiting.length} ${queue.waiting.length === 1 ? "run" : "runs"} queued`;
+
+  return (
+    <Card
+      className={`mb-7 p-4 ${queue.backgroundHeld ? "border-amber-500/40 bg-amber-500/5" : ""}`}
+      data-testid="turn-queue-panel"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <span
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+            queue.backgroundHeld ? "bg-amber-500/15 text-amber-600" : "bg-brand-icon/10 text-brand-icon"
+          }`}
+        >
+          {queue.backgroundHeld ? <Pause className="h-4.5 w-4.5" /> : <Hourglass className="h-4.5 w-4.5" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-foreground">{statusLine}</p>
+          <p className="text-xs text-muted-foreground">
+            {queue.budget !== null
+              ? `Concurrency is capped for this instance's CPU allocation; queued work runs automatically when a slot frees. ${queue.reservedInteractive} slot${queue.reservedInteractive === 1 ? " is" : "s are"} reserved for chat.`
+              : "Queued work runs automatically when dispatch resumes."}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant={operatorPaused ? "default" : "outline"}
+          size="sm"
+          className="min-h-8"
+          onClick={() => onSetPaused(!operatorPaused)}
+          disabled={pausing}
+        >
+          {operatorPaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+          {operatorPaused ? "Resume background work" : "Pause background work"}
+        </Button>
+      </div>
+      {systemHolds.length > 0 && operatorPaused ? (
+        <p className="mt-2 text-xs text-amber-600">
+          Also held by the system: {systemHolds.map((hold) => hold.reason).join("; ")}. Resuming lifts only the operator pause.
+        </p>
+      ) : null}
+      {queue.waiting.length > 0 ? (
+        <ul className="mt-3 divide-y divide-border/60 border-t border-border/60">
+          {queue.waiting.map((waiter) => {
+            const agentId = agentIdFromSessionKey(waiter.sessionKey);
+            const agent = agentId ? agentById.get(agentId) : undefined;
+            const agentName = agent?.identity?.name || agent?.name || agentId || "Unknown agent";
+            const row = (
+              <span className="flex min-w-0 flex-1 items-center gap-3">
+                <Badge variant="outline" className="shrink-0 tabular-nums">#{waiter.position}</Badge>
+                <span className="truncate text-sm text-foreground">{agentName}</span>
+                <Badge variant="secondary" className="shrink-0">{laneLabel(waiter)}</Badge>
+                {waiter.priority ? <Badge className="shrink-0">Priority</Badge> : null}
+              </span>
+            );
+            return (
+              <li key={`${waiter.runId ?? waiter.sessionKey ?? "waiter"}-${waiter.position}`} className="flex items-center gap-3 py-2">
+                {waiter.sessionKey ? (
+                  <Link to={chatPath(waiter.sessionKey)} className="flex min-w-0 flex-1 items-center gap-3 hover:opacity-80">
+                    {row}
+                  </Link>
+                ) : (
+                  row
+                )}
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  queued {waitedFor(waiter.enqueuedAtMs)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </Card>
+  );
+}
+
 export default function ActiveAgents() {
   useAssistDefinition(ACTIVE_AGENTS_ASSIST_DEF, "page");
   const navigate = useNavigate();
@@ -223,11 +352,14 @@ export default function ActiveAgents() {
   const agents = useAgentList();
   const {
     conversations,
+    queue,
     loading,
     error,
     stoppingSessionKey,
+    pausingQueue,
     refresh,
     stopConversation,
+    setQueuePaused,
   } = useActiveAgentConversations();
   const agentFilter = searchParams.get("agent") || "all";
   const sort = searchParams.get("sort") === "oldest" ? "oldest" : "updated";
@@ -436,6 +568,15 @@ export default function ActiveAgents() {
         <Card className="mb-5 border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
           {error}
         </Card>
+      ) : null}
+
+      {queue ? (
+        <TurnQueuePanel
+          queue={queue}
+          agentById={agentById}
+          pausing={pausingQueue}
+          onSetPaused={(paused) => void setQueuePaused(paused)}
+        />
       ) : null}
 
       {loading && conversations.length === 0 ? (

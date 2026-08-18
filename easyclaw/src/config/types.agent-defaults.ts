@@ -270,11 +270,18 @@ export type AgentDefaultsConfig = {
      */
     includeReasoning?: boolean;
   };
-  /** Max concurrent agent runs across all conversations. Default: 1 (sequential). */
+  /** Max concurrent agent runs across all conversations (main lane width). Default: 6. */
   maxConcurrent?: number;
+  /**
+   * Global cap on concurrently-executing turn loops of every kind (chat,
+   * subagent, worker, cron, engram). Unset: derived from the container's CPU
+   * limit (8 per core, floor 4); unknown CPU limit means no budget beyond the
+   * static lane widths. Set low (e.g. 2) to exercise queueing in testing.
+   */
+  maxConcurrentTurns?: number;
   /** Sub-agent defaults (spawned via sessions_spawn). */
   subagents?: {
-    /** Max concurrent sub-agent runs (global lane: "subagent"). Default: 1. */
+    /** Max concurrent sub-agent runs (global lane: "subagent"). Default: 15. */
     maxConcurrent?: number;
     /** Maximum depth allowed for sessions_spawn chains. Default: 8. */
     maxSpawnDepth?: number;

@@ -88,6 +88,7 @@ const BASE_METHODS = [
   "secrets.resolve",
   "sessions.list",
   "sessions.active",
+  "queue.pause",
   "sessions.subscribe",
   "sessions.unsubscribe",
   "sessions.messages.open",

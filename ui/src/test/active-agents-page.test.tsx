@@ -6,19 +6,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   conversations: [] as Array<Record<string, unknown>>,
+  queue: null as Record<string, unknown> | null,
   projectsEnabled: true,
   stopConversation: vi.fn(),
   refresh: vi.fn(async () => undefined),
+  setQueuePaused: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/hooks/useActiveAgentConversations", () => ({
   useActiveAgentConversations: () => ({
     conversations: state.conversations,
+    queue: state.queue,
     loading: false,
     error: null,
     stoppingSessionKey: null,
+    pausingQueue: false,
     refresh: state.refresh,
     stopConversation: state.stopConversation,
+    setQueuePaused: state.setQueuePaused,
   }),
 }));
 
@@ -133,8 +138,10 @@ function renderPage(path = "/manage/active-agents/by-project") {
 
 beforeEach(() => {
   state.projectsEnabled = true;
+  state.queue = null;
   state.stopConversation.mockReset();
   state.refresh.mockClear();
+  state.setQueuePaused.mockClear();
   state.conversations = [
     conversation(),
     conversation({
@@ -237,5 +244,67 @@ describe("ActiveAgents", () => {
     expect(screen.getByText("Launch plan")).toBeInTheDocument();
     expect(screen.getByText("Market research")).toBeInTheDocument();
     expect(screen.getByText(/Live conversations on this instance\. 2 active conversations\./)).toBeInTheDocument();
+  });
+
+  it("hides the queue panel when there is no budget and nothing queued", () => {
+    state.queue = {
+      budget: null,
+      reservedInteractive: 0,
+      executing: { total: 2, interactive: 1, background: 1 },
+      backgroundHeld: false,
+      holds: [],
+      waiting: [],
+    };
+    renderPage("/manage/active-agents/by-project?scope=all");
+    expect(screen.queryByTestId("turn-queue-panel")).not.toBeInTheDocument();
+  });
+
+  it("shows budget usage, queued runs with positions, and the pause control", () => {
+    state.queue = {
+      budget: 8,
+      reservedInteractive: 2,
+      executing: { total: 8, interactive: 2, background: 6 },
+      backgroundHeld: false,
+      holds: [],
+      waiting: [
+        {
+          class: "background",
+          sessionKey: "agent:researcher:subagent:abc",
+          lane: "subagent",
+          runId: "queued-run",
+          enqueuedAtMs: Date.now() - 30_000,
+          position: 1,
+        },
+      ],
+    };
+    renderPage("/manage/active-agents/by-project?scope=all");
+    expect(screen.getByText(/8 of 8 turn slots in use/)).toBeInTheDocument();
+    expect(screen.getByText(/1 run queued/)).toBeInTheDocument();
+    expect(screen.getByText("#1")).toBeInTheDocument();
+    expect(screen.getAllByText("Researcher").length).toBeGreaterThan(0);
+    expect(screen.getByText("Subagent")).toBeInTheDocument();
+    const pauseButton = screen.getByRole("button", { name: /Pause background work/ });
+    fireEvent.click(pauseButton);
+    expect(state.setQueuePaused).toHaveBeenCalledWith(true);
+  });
+
+  it("shows the hold reason and a resume control while paused", () => {
+    state.queue = {
+      budget: 8,
+      reservedInteractive: 2,
+      executing: { total: 1, interactive: 1, background: 0 },
+      backgroundHeld: true,
+      holds: [
+        { key: "disk-critical", reason: "disk critical: free space is nearly exhausted", sinceMs: Date.now() - 60_000 },
+        { key: "operator", reason: "paused by the operator", sinceMs: Date.now() - 10_000 },
+      ],
+      waiting: [],
+    };
+    renderPage("/manage/active-agents/by-project?scope=all");
+    expect(screen.getByText(/Background work is paused — disk critical/)).toBeInTheDocument();
+    expect(screen.getByText(/Chat turns still run/)).toBeInTheDocument();
+    const resumeButton = screen.getByRole("button", { name: /Resume background work/ });
+    fireEvent.click(resumeButton);
+    expect(state.setQueuePaused).toHaveBeenCalledWith(false);
   });
 });

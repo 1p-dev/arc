@@ -206,6 +206,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.steer",
     "sessions.abort",
     "sessions.title.set",
+    // Pauses/resumes background turn dispatch (#223): a state mutation, so
+    // WRITE, not ADMIN — the Active Agents page control uses the operator
+    // client's ordinary write scope.
+    "queue.pause",
     "browser.request",
     "push.test",
     // A real tool-free model request. Like ordinary dispatch it can update the

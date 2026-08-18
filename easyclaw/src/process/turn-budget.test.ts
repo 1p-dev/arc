@@ -1,0 +1,256 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  acquireTurnSlot,
+  configureTurnBudget,
+  getTurnBudgetSnapshot,
+  resetTurnBudgetForTests,
+  setTurnBackgroundHold,
+  withTurnSlot,
+} from "./turn-budget.js";
+
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe("turn budget", () => {
+  beforeEach(() => {
+    resetTurnBudgetForTests();
+  });
+  afterEach(() => {
+    resetTurnBudgetForTests();
+  });
+
+  it("null budget admits everything immediately", async () => {
+    configureTurnBudget({ budget: null });
+    const releases = await Promise.all(
+      Array.from({ length: 40 }, () => acquireTurnSlot({ class: "background" })),
+    );
+    expect(getTurnBudgetSnapshot().executing.total).toBe(40);
+    for (const release of releases) {
+      release();
+    }
+    expect(getTurnBudgetSnapshot().executing.total).toBe(0);
+  });
+
+  it("caps executing turns at the budget; queued work runs FIFO as slots free (CAP+20)", async () => {
+    const CAP = 4;
+    configureTurnBudget({ budget: CAP, reservedInteractive: 0 });
+    let executing = 0;
+    let peak = 0;
+    const completedOrder: number[] = [];
+    const runs = Array.from({ length: CAP + 20 }, (_, index) =>
+      acquireTurnSlot({ class: "background", runId: `run-${index}` }).then(async (release) => {
+        executing += 1;
+        peak = Math.max(peak, executing);
+        await tick();
+        executing -= 1;
+        completedOrder.push(index);
+        release();
+      }),
+    );
+    await Promise.all(runs);
+    expect(peak).toBe(CAP);
+    // FIFO within the class: dispatch order is submission order.
+    expect(completedOrder).toEqual(Array.from({ length: CAP + 20 }, (_, index) => index));
+    expect(getTurnBudgetSnapshot().executing.total).toBe(0);
+    expect(getTurnBudgetSnapshot().waiting).toHaveLength(0);
+  });
+
+  it("reserves interactive slots: background stops short, interactive fills the budget", async () => {
+    configureTurnBudget({ budget: 4, reservedInteractive: 2 });
+    const bg1 = await acquireTurnSlot({ class: "background" });
+    const bg2 = await acquireTurnSlot({ class: "background" });
+    let bg3Started = false;
+    const bg3 = acquireTurnSlot({ class: "background" }).then((release) => {
+      bg3Started = true;
+      return release;
+    });
+    await tick();
+    // Background cap = 4 - 2 = 2, so the third background turn waits...
+    expect(bg3Started).toBe(false);
+    expect(getTurnBudgetSnapshot().executing.background).toBe(2);
+    // ...while interactive turns still use the whole budget.
+    const int1 = await acquireTurnSlot({ class: "interactive" });
+    const int2 = await acquireTurnSlot({ class: "interactive" });
+    expect(getTurnBudgetSnapshot().executing.total).toBe(4);
+    bg1();
+    await tick();
+    // A freed background slot goes to the queued background turn.
+    expect(bg3Started).toBe(true);
+    bg2();
+    int1();
+    int2();
+    (await bg3)();
+  });
+
+  it("interactive dispatches ahead of queued background work", async () => {
+    configureTurnBudget({ budget: 2, reservedInteractive: 0 });
+    const first = await acquireTurnSlot({ class: "background" });
+    const second = await acquireTurnSlot({ class: "background" });
+    const order: string[] = [];
+    const queuedBackground = acquireTurnSlot({ class: "background" }).then((release) => {
+      order.push("background");
+      return release;
+    });
+    const queuedInteractive = acquireTurnSlot({ class: "interactive" }).then((release) => {
+      order.push("interactive");
+      return release;
+    });
+    await tick();
+    expect(order).toEqual([]);
+    first();
+    second();
+    await tick();
+    expect(order).toEqual(["interactive", "background"]);
+    (await queuedBackground)();
+    (await queuedInteractive)();
+  });
+
+  it("holds pause background but not interactive; clearing resumes the queue", async () => {
+    configureTurnBudget({ budget: 4, reservedInteractive: 1 });
+    setTurnBackgroundHold("disk-critical", "disk critical: free space is nearly exhausted");
+    let backgroundStarted = false;
+    const background = acquireTurnSlot({ class: "background" }).then((release) => {
+      backgroundStarted = true;
+      return release;
+    });
+    await tick();
+    expect(backgroundStarted).toBe(false);
+    const snapshot = getTurnBudgetSnapshot();
+    expect(snapshot.backgroundHeld).toBe(true);
+    expect(snapshot.holds[0]?.reason).toContain("disk critical");
+    // Interactive is never held.
+    const interactive = await acquireTurnSlot({ class: "interactive" });
+    interactive();
+    setTurnBackgroundHold("disk-critical", null);
+    await tick();
+    expect(backgroundStarted).toBe(true);
+    (await background)();
+    expect(getTurnBudgetSnapshot().backgroundHeld).toBe(false);
+  });
+
+  it("holds pause background even with a null budget", async () => {
+    configureTurnBudget({ budget: null });
+    setTurnBackgroundHold("operator", "paused by the operator");
+    let started = false;
+    const pending = acquireTurnSlot({ class: "background" }).then((release) => {
+      started = true;
+      return release;
+    });
+    await tick();
+    expect(started).toBe(false);
+    setTurnBackgroundHold("operator", null);
+    await tick();
+    expect(started).toBe(true);
+    (await pending)();
+  });
+
+  it("priority background jumps the queue and ignores holds, but never the caps", async () => {
+    configureTurnBudget({ budget: 3, reservedInteractive: 1 });
+    setTurnBackgroundHold("operator", "paused by the operator");
+    const order: string[] = [];
+    const normal = acquireTurnSlot({ class: "background", runId: "normal" }).then((release) => {
+      order.push("normal");
+      return release;
+    });
+    await tick();
+    // Held: normal background waits, priority sails through.
+    expect(order).toEqual([]);
+    const urgent = await acquireTurnSlot({ class: "background", priority: true });
+    expect(getTurnBudgetSnapshot().executing.background).toBe(1);
+    // Background cap = 3 - 1 = 2: a second priority run takes the last
+    // background slot, a third queues even though it is priority.
+    const urgent2 = await acquireTurnSlot({ class: "background", priority: true });
+    let urgent3Started = false;
+    const urgent3 = acquireTurnSlot({ class: "background", priority: true }).then((release) => {
+      urgent3Started = true;
+      order.push("urgent3");
+      return release;
+    });
+    await tick();
+    expect(urgent3Started).toBe(false);
+    urgent();
+    await tick();
+    // The freed slot goes to the queued PRIORITY waiter, not the older normal one.
+    expect(urgent3Started).toBe(true);
+    setTurnBackgroundHold("operator", null);
+    urgent2();
+    (await urgent3)();
+    await tick();
+    expect(order).toEqual(["urgent3", "normal"]);
+    (await normal)();
+  });
+
+  it("widening the budget wakes queued turns", async () => {
+    configureTurnBudget({ budget: 1, reservedInteractive: 0 });
+    const first = await acquireTurnSlot({ class: "background" });
+    let secondStarted = false;
+    const second = acquireTurnSlot({ class: "background" }).then((release) => {
+      secondStarted = true;
+      return release;
+    });
+    await tick();
+    expect(secondStarted).toBe(false);
+    configureTurnBudget({ budget: 2, reservedInteractive: 0 });
+    await tick();
+    expect(secondStarted).toBe(true);
+    first();
+    (await second)();
+  });
+
+  it("narrowing never evicts executing turns; the count converges on release", async () => {
+    configureTurnBudget({ budget: 3, reservedInteractive: 0 });
+    const releases = await Promise.all(
+      Array.from({ length: 3 }, () => acquireTurnSlot({ class: "background" })),
+    );
+    configureTurnBudget({ budget: 1, reservedInteractive: 0 });
+    expect(getTurnBudgetSnapshot().executing.total).toBe(3);
+    let nextStarted = false;
+    const next = acquireTurnSlot({ class: "background" }).then((release) => {
+      nextStarted = true;
+      return release;
+    });
+    releases[0]();
+    releases[1]();
+    await tick();
+    // 1 still executing at budget 1: the queued turn keeps waiting.
+    expect(nextStarted).toBe(false);
+    releases[2]();
+    await tick();
+    expect(nextStarted).toBe(true);
+    (await next)();
+  });
+
+  it("snapshot reports positions in dispatch order (interactive first)", async () => {
+    configureTurnBudget({ budget: 1, reservedInteractive: 0 });
+    const holder = await acquireTurnSlot({ class: "interactive" });
+    const bg = acquireTurnSlot({ class: "background", sessionKey: "agent:main:subagent:x" });
+    const int = acquireTurnSlot({ class: "interactive", sessionKey: "agent:main:main" });
+    await tick();
+    const snapshot = getTurnBudgetSnapshot();
+    expect(snapshot.waiting.map((w) => [w.class, w.position])).toEqual([
+      ["interactive", 1],
+      ["background", 2],
+    ]);
+    holder();
+    (await int)();
+    (await bg)();
+  });
+
+  it("release is idempotent", async () => {
+    configureTurnBudget({ budget: 2, reservedInteractive: 0 });
+    const release = await acquireTurnSlot({ class: "background" });
+    release();
+    release();
+    expect(getTurnBudgetSnapshot().executing.total).toBe(0);
+  });
+
+  it("withTurnSlot releases on throw and passes through for exempt lanes", async () => {
+    configureTurnBudget({ budget: 1, reservedInteractive: 0 });
+    const failing = withTurnSlot({ class: "background" }, async () => {
+      throw new Error("boom");
+    });
+    await expect(failing()).rejects.toThrow("boom");
+    expect(getTurnBudgetSnapshot().executing.total).toBe(0);
+    const passthrough = async () => "ok";
+    expect(withTurnSlot(null, passthrough)).toBe(passthrough);
+  });
+});

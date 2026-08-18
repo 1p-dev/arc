@@ -9,6 +9,27 @@ const ACTIVE_REFRESH_MS = 5_000;
 const INDEX_BATCH_SIZE = 400;
 const PREVIEW_BATCH_SIZE = 64;
 
+export type TurnQueueHold = { key: string; reason: string; sinceMs: number };
+
+export type TurnQueueWaiter = {
+  class: "interactive" | "background";
+  sessionKey?: string;
+  lane?: string;
+  runId?: string;
+  enqueuedAtMs: number;
+  position: number;
+  priority?: boolean;
+};
+
+export type TurnQueueInfo = {
+  budget: number | null;
+  reservedInteractive: number;
+  executing: { total: number; interactive: number; background: number };
+  backgroundHeld: boolean;
+  holds: TurnQueueHold[];
+  waiting: TurnQueueWaiter[];
+};
+
 export type ActiveAgentRun = {
   sessionKey: string;
   sessionId: string;
@@ -100,15 +121,20 @@ function latestConversationLine(lines: ActiveConversationLine[]): ActiveConversa
 
 export function useActiveAgentConversations(): {
   conversations: ActiveAgentConversation[];
+  queue: TurnQueueInfo | null;
   loading: boolean;
   error: string | null;
   stoppingSessionKey: string | null;
+  pausingQueue: boolean;
   refresh: () => Promise<void>;
   stopConversation: (conversation: ActiveAgentConversation) => Promise<void>;
+  setQueuePaused: (paused: boolean) => Promise<void>;
 } {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   const [runs, setRuns] = useState<ActiveAgentRun[]>([]);
+  const [queue, setQueue] = useState<TurnQueueInfo | null>(null);
+  const [pausingQueue, setPausingQueue] = useState(false);
   const [rowsByKey, setRowsByKey] = useState<Record<string, SessionIndexRow>>({});
   const [previewsByKey, setPreviewsByKey] = useState<Record<string, ActiveConversationLine[]>>({});
   const [liveByKey, setLiveByKey] = useState<Record<string, LiveLine>>({});
@@ -138,8 +164,9 @@ export function useActiveAgentConversations(): {
       if (!response.ok || !response.payload) {
         throw new Error(response.error?.message ?? "Active conversations are unavailable.");
       }
-      const payload = response.payload as { runs?: ActiveAgentRun[] };
+      const payload = response.payload as { runs?: ActiveAgentRun[]; queue?: TurnQueueInfo };
       const nextRuns = Array.isArray(payload.runs) ? payload.runs : [];
+      const nextQueue = payload.queue && typeof payload.queue === "object" ? payload.queue : null;
       const sessionKeys = [...new Set(nextRuns.map((run) => run.sessionKey).filter(Boolean))];
       const [rowsResult, previewsResult] = await Promise.allSettled([
         fetchSessionRows(gateway, sessionKeys),
@@ -147,6 +174,7 @@ export function useActiveAgentConversations(): {
       ]);
       if (sequence !== requestSequence.current) return;
       setRuns(nextRuns);
+      setQueue(nextQueue);
       setRowsByKey(rowsResult.status === "fulfilled" ? rowsResult.value : {});
       setPreviewsByKey(previewsResult.status === "fulfilled" ? previewsResult.value : {});
       setLiveByKey((current) => {
@@ -280,12 +308,31 @@ export function useActiveAgentConversations(): {
     }
   }, [gateway, queueRefresh]);
 
+  const setQueuePaused = useCallback(async (paused: boolean) => {
+    setPausingQueue(true);
+    try {
+      const response = await gateway.request("queue.pause", { paused });
+      if (!response.ok) {
+        throw new Error(response.error?.message ?? "The queue state could not be changed.");
+      }
+      toast.success(paused ? "Background work paused" : "Background work resumed");
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "The queue state could not be changed.");
+    } finally {
+      setPausingQueue(false);
+      queueRefresh(0);
+    }
+  }, [gateway, queueRefresh]);
+
   return {
     conversations,
+    queue,
     loading,
     error,
     stoppingSessionKey,
+    pausingQueue,
     refresh,
     stopConversation,
+    setQueuePaused,
   };
 }

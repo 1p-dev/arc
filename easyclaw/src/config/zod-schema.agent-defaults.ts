@@ -160,6 +160,14 @@ export const AgentDefaultsSchema = z
     // Legacy alias: accept old "heartbeat" key so pre-rename configs still load.
     heartbeat: SentrySchema,
     maxConcurrent: z.number().int().positive().optional(),
+    maxConcurrentTurns: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        "Global cap on concurrently-executing turn loops of every kind (chat, subagent, worker, cron, engram). Unset: derived from the CPU limit (8 per core, floor 4).",
+      ),
     subagents: z
       .object({
         maxConcurrent: z.number().int().positive().optional(),

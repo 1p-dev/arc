@@ -48,6 +48,7 @@ import { announceSessionSettingsChange } from "../../sessions/settings-change.js
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { listActiveSessionRuns } from "../active-session-runs.js";
+import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { dropIndexBestEffort, prioritizeSessionLocator } from "../chat-history-index.js";
 import {
@@ -62,9 +63,11 @@ import {
   verifyCapturedChatTrashGenerationsAbsent,
 } from "../chat-trash-proof.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import type { QueuePauseParams } from "../protocol/index.js";
 import {
   ErrorCodes,
   errorShape,
+  validateQueuePauseParams,
   validateSessionsActiveParams,
   validateSessionsAbortParams,
   validateSessionsCompactParams,
@@ -923,14 +926,39 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!assertValidParams(params, validateSessionsActiveParams, "sessions.active", respond)) {
       return;
     }
+    // Turn queue (#223): the Active Agents page renders held/queued turns
+    // (with positions and the hold reason) beside the running cards, so a
+    // budget- or disk-held run reads as "queued", never as a silent hang.
+    const turnQueue = getTurnBudgetSnapshot();
     respond(
       true,
       {
         ts: Date.now(),
         runs: listActiveSessionRuns(context.chatAbortControllers),
+        queue: {
+          budget: turnQueue.budget,
+          reservedInteractive: turnQueue.reservedInteractive,
+          executing: turnQueue.executing,
+          backgroundHeld: turnQueue.backgroundHeld,
+          holds: turnQueue.holds,
+          waiting: turnQueue.waiting,
+        },
       },
       undefined,
     );
+  },
+  "queue.pause": ({ params, respond }) => {
+    if (!assertValidParams(params, validateQueuePauseParams, "queue.pause", respond)) {
+      return;
+    }
+    const p = params as QueuePauseParams;
+    // In-memory by design (like the abort map): a gateway restart clears an
+    // operator pause rather than resurrecting a forgotten one.
+    setTurnBackgroundHold(
+      "operator",
+      p.paused ? p.reason?.trim() || "paused by the operator" : null,
+    );
+    respond(true, { paused: p.paused }, undefined);
   },
   "sessions.list": async ({ params, respond }) => {
     if (!assertValidParams(params, validateSessionsListParams, "sessions.list", respond)) {

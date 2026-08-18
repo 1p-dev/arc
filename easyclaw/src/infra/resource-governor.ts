@@ -10,6 +10,7 @@ import {
   onResourcePressureChange,
   type ResourceSnapshot,
 } from "./resource-monitor.js";
+import { joinPressureStates } from "./resource-cpu.js";
 import type { PressureState } from "./resource-pressure.js";
 import { getSafeModePostureFloor, onSafeModeChange } from "./resource-safe-mode.js";
 import { recordResourceEvent } from "./resource-store.js";
@@ -219,9 +220,13 @@ export function getGovernorPosture(nowMs = Date.now()): {
   if (!cfg.enabled || !snapshot || stale) {
     return { posture: "normal", pressureState: snapshot?.state ?? null, stale, snapshot };
   }
+  // Posture rides the worst of memory and CPU (#223). Memory alone drove
+  // this before, which is how a 94%-CPU/72%-throttled storm classified as
+  // "ok" for its whole duration.
+  const joined = joinPressureStates(snapshot.state, snapshot.cpu?.state);
   return {
-    posture: postureForPressure(snapshot.state),
-    pressureState: snapshot.state,
+    posture: postureForPressure(joined),
+    pressureState: joined,
     stale: false,
     snapshot,
   };
@@ -236,6 +241,16 @@ function mib(bytes: number | null | undefined): string {
 function pressureLine(snapshot: ResourceSnapshot | null): string {
   if (!snapshot) {
     return "memory pressure";
+  }
+  // Denials must state the true cause (#223): when CPU pressure outranks
+  // memory, a memory-worded line would name numbers that look healthy.
+  const cpuState = snapshot.cpu?.state;
+  if (cpuState && cpuState !== "ok" && joinPressureStates(snapshot.state, cpuState) === cpuState) {
+    const throttled =
+      typeof snapshot.cpu.throttledPercent === "number"
+        ? ` ${Math.round(snapshot.cpu.throttledPercent)}%`
+        : "";
+    return `cpu ${cpuState}: throttled${throttled} of the last minute`;
   }
   const pct =
     typeof snapshot.memory.fraction === "number"

@@ -6,12 +6,18 @@ import { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getActiveTaskCount, getTotalQueuedTaskCount } from "../process/command-queue.js";
+import { setTurnBackgroundHold } from "../process/turn-budget.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunRecord } from "../process/supervisor/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeJsonAtomic } from "./json-files.js";
 import { ResourceAlertTracker, type AlertAction } from "./resource-alerts.js";
 import { CgroupReader, type ContainerProcess } from "./resource-cgroup.js";
+import {
+  CpuPressureTracker,
+  joinPressureStates,
+  type CpuPressureState,
+} from "./resource-cpu.js";
 import {
   DISK_TEST_OVERRIDE_MOUNT_PATH,
   completeDiskTestOverrideRecovery,
@@ -155,6 +161,13 @@ export interface ResourceSnapshot {
     percent: number | null;
     throttledPercent: number | null;
     cpuLimit: number | null;
+    /**
+     * CPU pressure state (#223), driven by sustained cgroup throttling.
+     * Additive and optional: markers from older gateways lack it; absent
+     * means unknown. Joined with the memory state for governor posture;
+     * `state` above stays memory-only (#185 honesty).
+     */
+    state?: CpuPressureState;
   };
   activity: {
     activeTasks: number;
@@ -588,6 +601,7 @@ export function startResourceMonitor(opts: {
     return { stop: () => {}, updateConfig: () => {} };
   }
   let tracker = new PressureTracker(resolved.thresholds);
+  const cpuTracker = new CpuPressureTracker();
   let alertTracker = new ResourceAlertTracker({ cooldownMs: resolved.alerts.cooldownMs });
   let diskTracker = new DiskPressureTracker(resolved.disk.thresholds);
   const diskSafeguardTracker = new DiskSafeguardTracker();
@@ -1022,6 +1036,7 @@ export function startResourceMonitor(opts: {
         limitBytes: memory.limitBytes,
         psi: reader.readMemoryPressure(),
       });
+      const cpuUpdate = cpuTracker.update({ atMs, throttledPercent });
       recentPressurePeak = updateRecentPressurePeak({
         current: recentPressurePeak,
         state: update.state,
@@ -1060,7 +1075,7 @@ export function startResourceMonitor(opts: {
           anonBytes: memory.anonBytes,
           fileBytes: memory.fileBytes,
         },
-        cpu: { percent: cpuPercent, throttledPercent, cpuLimit },
+        cpu: { percent: cpuPercent, throttledPercent, cpuLimit, state: cpuUpdate.state },
         activity: {
           activeTasks: getActiveTaskCount(),
           queuedTasks: getTotalQueuedTaskCount(),
@@ -1091,8 +1106,50 @@ export function startResourceMonitor(opts: {
         activeTasks: snapshot.activity.activeTasks,
         queuedTasks: snapshot.activity.queuedTasks,
         processCount: snapshot.topProcesses.length,
-        stateLevel: pressureStateLevel(update.state),
+        // The overall level joins CPU in (#223): a CPU-only storm must not
+        // record as "ok" the way the 2026-07-27 incident did. The memory
+        // series and events above stay memory-only (#185 honesty).
+        stateLevel: pressureStateLevel(joinPressureStates(update.state, cpuUpdate.state)),
       });
+
+      // Disk factors into the turn queue (#223): critical disk pauses
+      // background turn dispatch while interactive keeps running. The
+      // <1%-free safeguard latch keeps its own hold key so either can clear
+      // independently. Same-value calls are deduped inside the setter.
+      setTurnBackgroundHold(
+        "disk-critical",
+        diskTracker.current === "critical"
+          ? "disk critical: free space is nearly exhausted"
+          : null,
+      );
+      setTurnBackgroundHold(
+        "disk-safeguard",
+        sharedState.diskSafeguard.active
+          ? "disk safeguard: agent work is blocked until space is freed"
+          : null,
+      );
+
+      if (cpuUpdate.changed) {
+        recordResourceEvent("cpu-pressure", {
+          from: cpuUpdate.previous,
+          to: cpuUpdate.state,
+          avgThrottledPercent: cpuUpdate.avgThrottledPercent,
+          cpuPercent,
+          cpuLimit,
+        });
+        log.info(
+          `cpu pressure ${cpuUpdate.previous} -> ${cpuUpdate.state}` +
+            (cpuUpdate.avgThrottledPercent !== null
+              ? ` (throttled ${cpuUpdate.avgThrottledPercent.toFixed(1)}% over the last minute)`
+              : ""),
+        );
+        // The governor subscribes to this emit; a CPU edge must reconcile
+        // posture exactly like a memory edge. Skip when the memory update
+        // also changed — the emit below already covers it.
+        if (!update.changed) {
+          emitResourcePressureChange(snapshot, update.previous);
+        }
+      }
 
       if (update.changed) {
         recordResourceEvent("pressure", {

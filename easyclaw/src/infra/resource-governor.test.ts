@@ -122,6 +122,33 @@ describe("posture mapping", () => {
       expect(getGovernorPosture().posture).toBe(posture);
     }
   });
+
+  it("rides the worse of memory and CPU (#223): the Zoe storm profile postures shed", () => {
+    start({ mode: "enforce" });
+    // The incident shape: memory fine, CPU starved. Before #223 this
+    // classified "ok"/normal for the whole storm.
+    setResourceMonitorSnapshotForTests(
+      snapshot("ok", {
+        memory: { currentBytes: 1 * GIB, workingSetBytes: 1 * GIB, limitBytes: 4 * GIB, fraction: 0.25 },
+        cpu: { percent: 94, throttledPercent: 72, cpuLimit: 1, state: "high" },
+      }),
+    );
+    const result = getGovernorPosture();
+    expect(result.posture).toBe("shed");
+    expect(result.pressureState).toBe("high");
+    // Denials must state the true cause with CPU wording, not healthy
+    // memory numbers.
+    const decision = checkGovernor("subagent-spawn");
+    expect(decision.allow).toBe(false);
+    expect(decision.reason).toContain("cpu high");
+    expect(decision.reason).toContain("throttled 72%");
+    // Memory still outranks CPU when it is the worse signal.
+    setResourceMonitorSnapshotForTests(
+      snapshot("critical", { cpu: { percent: 94, throttledPercent: 72, cpuLimit: 1, state: "high" } }),
+    );
+    expect(getGovernorPosture().posture).toBe("halt");
+    expect(checkGovernor("subagent-spawn").reason).toContain("memory critical");
+  });
 });
 
 describe("dark mode", () => {

@@ -45,6 +45,7 @@ import {
   materializeSubagentAttachments,
   type SubagentAttachmentReceiptFile,
 } from "./subagent-attachments.js";
+import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
 import { resolveSubagentCapabilities } from "./subagent-capabilities.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
 import { countActiveRunsForSession, registerSubagentRun } from "./subagent-registry.js";
@@ -121,6 +122,34 @@ export const SUBAGENT_SPAWN_ACCEPTED_NOTE =
   "Auto-announce is push-based. After spawning children, do NOT call sessions_list, sessions_history, exec sleep, or any polling tool. Wait for completion events to arrive as user messages, track expected child session keys, and only send your final answer after ALL expected completions arrive. If a child completion event arrives AFTER your final answer, reply ONLY with NO_REPLY.";
 export const SUBAGENT_SPAWN_SESSION_ACCEPTED_NOTE =
   "thread-bound session stays active after this task; continue in-thread for follow-ups.";
+
+/**
+ * One-line queue heads-up appended to spawn acks while the turn budget is
+ * saturated or background dispatch is held (#223). Position is not knowable
+ * here — the child's run enqueues asynchronously — so this reports the live
+ * backlog instead, which is what sets the requester's latency expectation.
+ */
+export function describeTurnQueueBacklogForSpawn(): string | undefined {
+  const queue = getTurnBudgetSnapshot();
+  if (queue.backgroundHeld) {
+    const reason = queue.holds[0]?.reason ?? "background work is paused";
+    return `NOTE: background turn dispatch is currently paused (${reason}); the child is queued and will start automatically when dispatch resumes.`;
+  }
+  if (queue.budget === null) {
+    return undefined;
+  }
+  const backlog = queue.waiting.filter((entry) => entry.class === "background").length;
+  const saturated = queue.executing.total >= queue.budget;
+  if (!saturated && backlog === 0) {
+    return undefined;
+  }
+  const backlogNote = backlog > 0 ? ` behind ~${backlog} queued turn${backlog === 1 ? "" : "s"}` : "";
+  return (
+    `NOTE: the concurrency budget (${queue.budget} executing turns) is currently full; ` +
+    `the child is queued${backlogNote} and will start automatically when a slot frees. ` +
+    "Expect a delayed announce — do not respawn or poll in a loop; resource_status shows the live queue."
+  );
+}
 
 export type SpawnSubagentResult = {
   status: "accepted" | "forbidden" | "error";
@@ -1019,12 +1048,20 @@ export async function spawnSubagentDirect(
   // because cron sessions end immediately after the agent produces a response,
   // so the agent needs to wait for subagent results to keep the turn alive.
   const isCronSession = isCronSessionKey(ctx.agentSessionKey);
-  const note =
+  let note =
     spawnMode === "session"
       ? SUBAGENT_SPAWN_SESSION_ACCEPTED_NOTE
       : isCronSession
         ? undefined
         : SUBAGENT_SPAWN_ACCEPTED_NOTE;
+  // Turn queue expectation-setting (#223): the spawn is accepted and the
+  // child will run automatically when a slot frees — nothing is dropped, no
+  // retry is needed — but the requester should expect a delayed announce and
+  // can watch its position via resource_status or subagents list.
+  const queueNote = describeTurnQueueBacklogForSpawn();
+  if (queueNote) {
+    note = note ? `${queueNote} ${note}` : queueNote;
+  }
 
   return {
     status: "accepted",

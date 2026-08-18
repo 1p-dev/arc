@@ -2966,6 +2966,13 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 exclusiveMinimum: 0,
                 maximum: 9007199254740991,
               },
+              maxConcurrentTurns: {
+                description:
+                  "Global cap on concurrently-executing turn loops of every kind (chat, subagent, worker, cron, engram). Unset: derived from the CPU limit (8 per core, floor 4).",
+                type: "integer",
+                exclusiveMinimum: 0,
+                maximum: 9007199254740991,
+              },
               subagents: {
                 type: "object",
                 properties: {

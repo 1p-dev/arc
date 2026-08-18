@@ -35,6 +35,15 @@ export const SessionsListParamsSchema = Type.Object(
 
 export const SessionsActiveParamsSchema = Type.Object({}, { additionalProperties: false });
 
+/** Pause/resume background turn dispatch (#223). Interactive always runs. */
+export const QueuePauseParamsSchema = Type.Object(
+  {
+    paused: Type.Boolean(),
+    reason: Type.Optional(Type.String({ maxLength: 200 })),
+  },
+  { additionalProperties: false },
+);
+
 export const SessionsPreviewParamsSchema = Type.Object(
   {
     keys: Type.Array(NonEmptyString, { minItems: 1 }),
