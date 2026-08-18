@@ -20,14 +20,22 @@ a malformed channels block can stop the gateway starting.
 
 ## 1. The operator makes the bot
 
-Send them to [@BotFather](https://t.me/BotFather): `/newbot`, a display name,
-then a username ending in `bot`. BotFather replies with a token.
+Send them to [@BotFather](https://t.me/BotFather) and have them **follow its
+prompts** -- don't dictate keystrokes. Modern BotFather is a mini-app: an
+**Open** button in the chat brings up a panel with *My bots*, a *Create a New
+Bot* entry, and a short form (bot name, optional About, a username ending in
+`bot`). Picking an existing bot shows its token with **Copy** and **Revoke**,
+plus its settings. The old chat commands (`/newbot`, `/token`, `/revoke`) still
+work if they prefer typing, and older clients only offer those.
+
+Tell them what to achieve, let the app lead, and if their screen does not match,
+**web search the current BotFather steps** rather than guessing a path.
 
 **Never accept a token pasted into chat.** If one appears anyway, say so
-plainly, have them `/revoke` it in BotFather, and take the replacement through
-a secure field -- a leaked bot token is full control of that bot. Capture it
-with `user_prompt` using `type: "secret"` so it persists as a native reference
-(see `user-prompt`); the config stores that reference, never the value.
+plainly, have them hit **Revoke** on that bot's panel, and take the replacement
+through a secure field -- a leaked bot token is full control of that bot.
+Capture it with `user_prompt` using `type: "secret"` so it persists as a native
+reference (see `user-prompt`); the config stores that reference, never the value.
 
 Ask which it is -- **test bot or the live one** -- before writing anything.
 
@@ -115,10 +123,9 @@ group itself, and no amount of Easy config substitutes:
   that step is the usual cause of "the bot ignores the group".
 - **Join-groups** can be denied in BotFather if the bot should stay DM-only.
 
-BotFather now presents these under its **Bot Settings** menu rather than as
-commands to memorise; the legacy `/setprivacy` and `/setjoingroups` still work
-if the operator prefers typing. Walk them through whichever they are looking at
--- describe the setting by name, not by a menu path that may have moved.
+Both live under the bot's **Bot Settings** in BotFather. Name the setting and
+let them follow the prompts; `/setprivacy` and `/setjoingroups` still work for
+anyone who prefers typing.
 
 ## When it does not answer
 
