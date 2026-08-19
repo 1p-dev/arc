@@ -37,6 +37,13 @@ export async function setupCommand(
   const configPath = io.configPath;
   const existingRaw = await readConfigFileRaw(configPath);
   const cfg = existingRaw.parsed;
+  // The raw read above is deliberate -- setup repairs configs the schema
+  // rejects, so it must not go through validation to get at them. It also
+  // carries no read provenance, and the writer refuses a candidate it cannot
+  // trace to a read, so take the baseline from the same file separately.
+  // Without this, `openclaw setup` over an existing config fails closed with a
+  // conflict no retry can clear (#439).
+  const { writeOptions } = await io.readConfigFileSnapshotForWrite();
   const defaults = cfg.agents?.defaults ?? {};
 
   const workspace = desiredWorkspace ?? defaults.workspace ?? DEFAULT_AGENT_WORKSPACE_DIR;
@@ -61,7 +68,7 @@ export async function setupCommand(
     defaults.workspace !== workspace ||
     cfg.gateway?.mode !== next.gateway?.mode
   ) {
-    await writeConfigFile(next);
+    await writeConfigFile(next, writeOptions);
     if (!existingRaw.exists) {
       runtime.log(`Wrote ${formatConfigPath(configPath)}`);
     } else {

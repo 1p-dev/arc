@@ -4,7 +4,7 @@ import {
   type OpenClawConfig,
   CONFIG_PATH,
   loadConfig,
-  readConfigFileSnapshot,
+  readConfigFileSnapshotForWrite,
   resolveGatewayPort,
   validateConfigObjectWithPlugins,
   writeConfigFile,
@@ -84,7 +84,10 @@ export async function runGmailSetup(opts: GmailSetupOptions) {
 
   await ensureGcloudAuth();
 
-  const configSnapshot = await readConfigFileSnapshot();
+  // Read through the write seam: the candidate below is rebuilt by
+  // `validateConfigObjectWithPlugins`, which drops the read provenance the
+  // writer looks for, so this baseline has to reach the write (#439).
+  const { snapshot: configSnapshot, writeOptions } = await readConfigFileSnapshotForWrite();
   if (!configSnapshot.valid) {
     throw new Error(`Config invalid: ${CONFIG_PATH}`);
   }
@@ -236,7 +239,7 @@ export async function runGmailSetup(opts: GmailSetupOptions) {
   if (!validated.ok) {
     throw new Error(`Config validation failed: ${validated.issues[0]?.message ?? "invalid"}`);
   }
-  await writeConfigFile(validated.config);
+  await writeConfigFile(validated.config, writeOptions);
 
   const summary = {
     projectId,

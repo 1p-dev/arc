@@ -4,6 +4,7 @@ import type {
   GatewayTailscaleConfig,
   OpenClawConfig,
 } from "../config/config.js";
+import type { ConfigWriteOptions } from "../config/config.js";
 import { writeConfigFile } from "../config/config.js";
 import { hasConfiguredSecretInput } from "../config/types.secrets.js";
 import { assertExplicitGatewayAuthModeWhenBothConfigured } from "./auth-mode-policy.js";
@@ -245,6 +246,14 @@ export async function ensureGatewayStartupAuth(params: {
   authOverride?: GatewayAuthConfig;
   tailscaleOverride?: GatewayTailscaleConfig;
   persist?: boolean;
+  /**
+   * Baseline from the boot read. `cfg` here is the runtime config, which has
+   * been rebuilt on its way through boot and so carries no read provenance --
+   * spreading it preserves nothing, and the writer refuses a candidate it
+   * cannot trace to a read. Without this, a gateway that has to generate and
+   * persist its auth token cannot start (#439).
+   */
+  writeOptions?: ConfigWriteOptions;
 }): Promise<{
   cfg: OpenClawConfig;
   auth: ReturnType<typeof resolveGatewayAuth>;
@@ -317,7 +326,7 @@ export async function ensureGatewayStartupAuth(params: {
       persistRequested &&
       !params.authOverride
     ) {
-      await writeConfigFile(cfg);
+      await writeConfigFile(cfg, params.writeOptions);
     }
     assertHooksTokenSeparateFromGatewayAuth({ cfg: params.cfg, auth: resolved });
     return { cfg, auth: resolved, persistedGeneratedToken: false, tailscaleOverride };
@@ -340,7 +349,7 @@ export async function ensureGatewayStartupAuth(params: {
     resolvedAuth: resolved,
   });
   if (persist) {
-    await writeConfigFile(nextCfg);
+    await writeConfigFile(nextCfg, params.writeOptions);
   }
 
   const nextAuth = resolveGatewayAuthFromConfig({
