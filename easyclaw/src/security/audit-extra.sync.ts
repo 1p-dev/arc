@@ -1,4 +1,3 @@
-import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { resolveSandboxConfigForAgent } from "../agents/sandbox/config.js";
 import { isDangerousNetworkMode, normalizeNetworkMode } from "../agents/sandbox/network-mode.js";
 /**
@@ -13,7 +12,6 @@ import { isToolAllowedByPolicies } from "../agents/tool-policy-match.js";
 import { resolveToolProfilePolicy } from "../agents/tool-policy.js";
 import { resolveBrowserConfig } from "../browser/config.js";
 import { formatCliCommand } from "../cli/command-format.js";
-import { listRouteBindings } from "../config/bindings.js";
 import type { OpenClawConfig } from "../config/config.js";
 import {
   resolveAgentModelFallbackValues,
@@ -601,64 +599,6 @@ export function collectSecretsInConfigFindings(cfg: OpenClawConfig): SecurityAud
   }
 
   return findings;
-}
-
-/**
- * A route binding decides which agent answers. Through `projectId` it also
- * decides which Project the conversations it starts are filed under: inbound
- * channel messages carry no Project of their own, so a binding without one
- * files everything under the default Project.
- *
- * That is harmless when the agent lives there and invisible when it does not.
- * The agent answers customers normally while its chats sit where the operator
- * never looks, and the agent-scoped view of its own Project shows nothing, so
- * a working bot reads as one that has never been used (#435).
- *
- * Only bindings naming a NON-default agent are reported. Routing to the default
- * agent is the ordinary single-agent shape, where the default Project is almost
- * certainly right; a binding naming some other agent is a deliberate routing
- * choice whose second half may have been missed.
- */
-export function collectBindingProjectFindings(cfg: OpenClawConfig): SecurityAuditFinding[] {
-  const defaultAgentId = resolveDefaultAgentId(cfg).trim().toLowerCase();
-  const unfiled: string[] = [];
-
-  for (const binding of listRouteBindings(cfg)) {
-    if (!binding || typeof binding !== "object") {
-      continue;
-    }
-    const record = binding as Record<string, unknown>;
-    const agentId = typeof record.agentId === "string" ? record.agentId.trim() : "";
-    if (!agentId || agentId.toLowerCase() === defaultAgentId) {
-      continue;
-    }
-    const projectId = typeof record.projectId === "string" ? record.projectId.trim() : "";
-    if (projectId) {
-      continue;
-    }
-
-    const match = (record.match ?? {}) as Record<string, unknown>;
-    const channel = typeof match.channel === "string" ? match.channel.trim() : "";
-    const accountId = typeof match.accountId === "string" ? match.accountId.trim() : "";
-    unfiled.push([channel || "?", accountId].filter(Boolean).join("/") + ` -> ${agentId}`);
-  }
-
-  if (unfiled.length === 0) {
-    return [];
-  }
-
-  return [
-    {
-      checkId: "routing.bindings.missing_project",
-      severity: "warn",
-      title: `${unfiled.length} channel ${unfiled.length === 1 ? "route files" : "routes file"} chats outside the agent's Project`,
-      detail:
-        `These bindings name a non-default agent but no bindings[].projectId, so every conversation they start is filed under the default Project: ${unfiled.join(", ")}. ` +
-        "An agent that is not a member of the default Project appears to have no chats at all.",
-      remediation:
-        "Set bindings[].projectId to the Project each agent belongs to. That fixes new conversations only; move the existing ones with the project_sessions tool.",
-    },
-  ];
 }
 
 export function collectHooksHardeningFindings(
