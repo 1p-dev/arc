@@ -39,6 +39,20 @@ describe("createLegacyDirectResumeProbe", () => {
     expect(probeTelegram()).toBe(MAIN_KEY);
   });
 
+  /**
+   * Real sessions persist `lastTo` channel-qualified (`telegram:555000123`), which is
+   * the exact form mai's main session carries. Comparing it raw against the bare
+   * provider id never matches, which would make legacy continuity dead code on the
+   * tenants it exists for.
+   */
+  it("resumes when the marker is stored channel-qualified", async () => {
+    await writeStore({
+      [MAIN_KEY]: { ...LEGACY_MARKER, lastTo: "telegram:555000123" },
+    });
+
+    expect(probeTelegram()).toBe(MAIN_KEY);
+  });
+
   it("never fires once the peer's own chat exists", async () => {
     await writeStore({
       [MAIN_KEY]: LEGACY_MARKER,

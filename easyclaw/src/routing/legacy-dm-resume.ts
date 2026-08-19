@@ -70,7 +70,15 @@ export function createLegacyDirectResumeProbe(): LegacyDirectResumeProbe {
       if (normalizeAccountId(marker?.accountId) !== params.accountId) {
         return null;
       }
-      if (markerTo !== params.peerId.toLowerCase()) {
+      // Stored markers are channel-qualified (`telegram:555000123`) as often as they
+      // are bare, so accept either. Only an exact `<channel>:` prefix is stripped:
+      // provider ids are opaque and may themselves contain colons, so splitting on
+      // the first one would corrupt the comparison rather than normalise it.
+      const channelPrefix = `${markerChannel}:`;
+      const markerPeerId = markerTo.startsWith(channelPrefix)
+        ? markerTo.slice(channelPrefix.length)
+        : markerTo;
+      if (markerPeerId !== params.peerId.trim().toLowerCase()) {
         return null;
       }
       return mainSessionKey;
