@@ -33,7 +33,7 @@ describe("exchangeProviderOAuthCredential", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     providerRuntime.refreshProviderOAuthCredentialWithPlugin.mockResolvedValue(undefined);
-    pi.isPiOAuthProviderId.mockImplementation((provider: string) => provider === "anthropic");
+    pi.isPiOAuthProviderId.mockImplementation((provider: string) => provider === "radius");
   });
 
   it("prefers the provider hook and forwards the coordinator abort signal", async () => {
@@ -84,8 +84,11 @@ describe("exchangeProviderOAuthCredential", () => {
     expect(pi.refreshPiOAuthCredential).not.toHaveBeenCalled();
   });
 
-  it("falls back to Pi for native OAuth providers", async () => {
-    const input = credential("anthropic");
+  it("falls back to Pi for providers without an owned handler", async () => {
+    // Anthropic no longer belongs in this case: it exchanges at the owned seam
+    // (#452, anthropic-oauth-refresh.ts) and never reaches Pi -- pinned by
+    // provider-oauth-refresh.dispatch.test.ts. Radius still rides Pi.
+    const input = credential("radius");
     pi.refreshPiOAuthCredential.mockResolvedValue({
       apiKey: "fresh-access",
       newCredentials: {
@@ -99,7 +102,7 @@ describe("exchangeProviderOAuthCredential", () => {
       access: "fresh-access",
       refresh: "fresh-refresh",
     });
-    expect(pi.refreshPiOAuthCredential).toHaveBeenCalledWith("anthropic", input);
+    expect(pi.refreshPiOAuthCredential).toHaveBeenCalledWith("radius", input);
   });
 
   it("marks only definitive absence of a refresh handler as reconnect-required", async () => {

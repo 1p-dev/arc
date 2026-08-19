@@ -13,7 +13,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { OPENAI_CODEX_DEFAULT_MODEL } from "../plugins/provider-model-defaults.js";
 import { withEnvAsync } from "../test-utils/env.js";
-import { ensureAuthProfileStore } from "./auth-profiles.js";
+import { ensureAuthProfileStore, markAuthProfileGood } from "./auth-profiles.js";
 import {
   getApiKeyForModel,
   hasAvailableAuthForProvider,
@@ -64,7 +64,7 @@ async function expectBedrockAuthSource(params: {
 }
 
 describe("getApiKeyForModel", () => {
-  it("migrates legacy oauth.json into auth-profiles.json", async () => {
+  it("migrates legacy oauth.json and persists it on the first locked mutation", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-oauth-"));
 
     try {
@@ -109,6 +109,17 @@ describe("getApiKeyForModel", () => {
             agentDir: process.env.OPENCLAW_AGENT_DIR,
           });
           expect(apiKey.apiKey).toBe(oauthFixture.access);
+
+          // Loads are disk-write-free since the 86888f491 hardening: the legacy
+          // migration lives in memory until the first locked mutation persists
+          // the inherited snapshot. Perform one, then the migrated profile must
+          // be durable -- that is the contract, not an eager write on load.
+          await markAuthProfileGood({
+            store,
+            provider: "openai-codex",
+            profileId: "openai-codex:default",
+            agentDir: process.env.OPENCLAW_AGENT_DIR,
+          });
 
           const authProfiles = await fs.readFile(
             path.join(tempDir, "agent", "auth-profiles.json"),
