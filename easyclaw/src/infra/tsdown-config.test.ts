@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import tsdownConfig from "../../tsdown.config.ts";
 
 type TsdownConfigEntry = {
+  deps?: {
+    neverBundle?: unknown;
+  };
   entry?: Record<string, string> | string[];
   outDir?: string;
 };
@@ -42,6 +45,7 @@ describe("tsdown config", () => {
         "extensions/openai/index",
         "extensions/matrix/index",
         "extensions/msteams/index",
+        "extensions/feishu/sdk-runtime",
         "extensions/whatsapp/index",
         "bundled/boot-md/handler",
       ]),
@@ -59,5 +63,17 @@ describe("tsdown config", () => {
           : false,
       ),
     ).toBe(false);
+  });
+
+  it("keeps the Feishu SDK external at its stable extension-local runtime entry", () => {
+    const configs = asConfigArray(tsdownConfig);
+    const distGraph = configs.find(
+      (config) =>
+        !Array.isArray(config.entry) &&
+        config.entry?.["extensions/feishu/sdk-runtime"] === "extensions/feishu/sdk-runtime.ts",
+    );
+
+    expect(distGraph).toBeDefined();
+    expect(distGraph?.deps?.neverBundle).toEqual(["@lancedb/lancedb", "@larksuiteoapi/node-sdk"]);
   });
 });

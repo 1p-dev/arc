@@ -3,7 +3,7 @@ import {
   requireActivePluginRegistry,
 } from "../../plugins/runtime.js";
 import { CHAT_CHANNEL_ORDER, type ChatChannelId } from "../registry.js";
-import { bundledChannelSetupPlugins } from "./bundled.js";
+import { bundledChannelSetupPlugins } from "./bundled-setups.js";
 import type { ChannelId, ChannelPlugin } from "./types.js";
 
 type CachedChannelSetupPlugins = {

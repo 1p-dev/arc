@@ -1,5 +1,6 @@
-import * as Lark from "@larksuiteoapi/node-sdk";
+import type * as Lark from "@larksuiteoapi/node-sdk";
 import { HttpsProxyAgent } from "https-proxy-agent";
+import { larkSdk } from "./sdk.js";
 import type { FeishuConfig, FeishuDomain, ResolvedFeishuAccount } from "./types.js";
 
 type FeishuClientSdk = Pick<
@@ -14,13 +15,13 @@ type FeishuClientSdk = Pick<
 >;
 
 const defaultFeishuClientSdk: FeishuClientSdk = {
-  AppType: Lark.AppType,
-  Client: Lark.Client,
-  defaultHttpInstance: Lark.defaultHttpInstance,
-  Domain: Lark.Domain,
-  EventDispatcher: Lark.EventDispatcher,
-  LoggerLevel: Lark.LoggerLevel,
-  WSClient: Lark.WSClient,
+  AppType: larkSdk.AppType,
+  Client: larkSdk.Client,
+  defaultHttpInstance: larkSdk.defaultHttpInstance,
+  Domain: larkSdk.Domain,
+  EventDispatcher: larkSdk.EventDispatcher,
+  LoggerLevel: larkSdk.LoggerLevel,
+  WSClient: larkSdk.WSClient,
 };
 
 let feishuClientSdk: FeishuClientSdk = defaultFeishuClientSdk;

@@ -1,18 +1,13 @@
 import { discordPlugin, setDiscordRuntime } from "../../../extensions/discord/index.js";
-import { discordSetupPlugin } from "../../../extensions/discord/setup-entry.js";
 import { feishuPlugin } from "../../../extensions/feishu/index.js";
 import { ircPlugin } from "../../../extensions/irc/index.js";
 import { linePlugin, setLineRuntime } from "../../../extensions/line/index.js";
-import { lineSetupPlugin } from "../../../extensions/line/setup-entry.js";
 import { mattermostPlugin } from "../../../extensions/mattermost/index.js";
 import { nextcloudTalkPlugin } from "../../../extensions/nextcloud-talk/index.js";
 import { signalPlugin } from "../../../extensions/signal/index.js";
-import { signalSetupPlugin } from "../../../extensions/signal/setup-entry.js";
 import { slackPlugin } from "../../../extensions/slack/index.js";
-import { slackSetupPlugin } from "../../../extensions/slack/setup-entry.js";
 import { synologyChatPlugin } from "../../../extensions/synology-chat/index.js";
 import { telegramPlugin, setTelegramRuntime } from "../../../extensions/telegram/index.js";
-import { telegramSetupPlugin } from "../../../extensions/telegram/setup-entry.js";
 import { zaloPlugin } from "../../../extensions/zalo/index.js";
 import type { ChannelId, ChannelPlugin } from "./types.js";
 
@@ -28,15 +23,6 @@ export const bundledChannelPlugins = [
   synologyChatPlugin,
   telegramPlugin,
   zaloPlugin,
-] as ChannelPlugin[];
-
-export const bundledChannelSetupPlugins = [
-  telegramSetupPlugin,
-  discordSetupPlugin,
-  ircPlugin,
-  slackSetupPlugin,
-  signalSetupPlugin,
-  lineSetupPlugin,
 ] as ChannelPlugin[];
 
 function buildBundledChannelPluginsById(plugins: readonly ChannelPlugin[]) {

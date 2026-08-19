@@ -1,6 +1,6 @@
 import * as http from "http";
 import crypto from "node:crypto";
-import * as Lark from "@larksuiteoapi/node-sdk";
+import type * as Lark from "@larksuiteoapi/node-sdk";
 import {
   applyBasicWebhookRequestGuards,
   readJsonBodyWithLimit,
@@ -18,6 +18,7 @@ import {
   recordWebhookStatus,
   wsClients,
 } from "./monitor.state.js";
+import { larkSdk } from "./sdk.js";
 import type { ResolvedFeishuAccount } from "./types.js";
 
 export type MonitorTransportParams = {
@@ -216,7 +217,7 @@ export async function monitorWebhook({
           return;
         }
 
-        const { isChallenge, challenge } = Lark.generateChallenge(bodyResult.value, {
+        const { isChallenge, challenge } = larkSdk.generateChallenge(bodyResult.value, {
           encryptKey: account.encryptKey ?? "",
         });
         if (isChallenge) {
