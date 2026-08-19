@@ -143,7 +143,7 @@ describe("Automations project scope", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
   });
 
-  it("keeps the not-yet-migrated Dashboard feed on the last concrete project", async () => {
+  it("makes the Dashboard feed global in All projects", async () => {
     state.allProjects = true;
     render(
       <Wrapper>
@@ -151,15 +151,11 @@ describe("Automations project scope", () => {
       </Wrapper>,
     );
 
-    await waitFor(() => expect(state.request).toHaveBeenCalledWith(
-      "flow.runs.list",
-      expect.objectContaining({ projectId: "project-a" }),
-    ));
+    await waitFor(() => expect(state.request).toHaveBeenCalled());
     for (const method of ["job.list", "flow.runs.list", "cron.runs", "cron.list"]) {
-      expect(state.request).toHaveBeenCalledWith(
-        method,
-        expect.objectContaining({ projectId: "project-a" }),
-      );
+      const calls = state.request.mock.calls.filter(([calledMethod]) => calledMethod === method);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const [, params] of calls) expect(params).not.toHaveProperty("projectId");
     }
   });
 

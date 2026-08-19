@@ -77,7 +77,7 @@ import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useProject } from "@/contexts/ProjectContext";
-import { useProjectLinks } from "@/hooks/useProjectLinks";
+import { useProjectLinksState } from "@/hooks/useProjectLinks";
 import { memorySystemMatchesProject } from "@/lib/memory-scope";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
@@ -327,24 +327,35 @@ export default function Memories() {
   const foldApi = useFoldApi();
   const { resetChat } = useSession();
   const systems = useMemorySystemList();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const projectLinks = useProjectLinks("memory");
-  const agentProjectLinks = useProjectLinks("agent");
+  const {
+    enabled: projectsEnabled,
+    ready: projectScopeReady,
+    allProjects,
+    scopeProjectId,
+  } = useProject();
+  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("memory");
+  const { membership: agentProjectLinks, ready: agentProjectLinksReady } = useProjectLinksState("agent");
+  const concreteProjectScope = projectsEnabled && !allProjects && scopeProjectId !== undefined;
+  const resourceScopeReady = projectScopeReady
+    && (!concreteProjectScope || (projectLinksReady && agentProjectLinksReady));
   const projectSystems = useMemo(
-    () => projectsEnabled
+    () => !resourceScopeReady
+      ? []
+      : concreteProjectScope
       ? systems.filter(
           (system) =>
             memorySystemMatchesProject(
               system,
               projectLinks,
               agentProjectLinks,
-              selectedProjectId,
+              scopeProjectId,
             ),
         )
       : systems,
-    [agentProjectLinks, projectLinks, projectsEnabled, selectedProjectId, systems],
+    [agentProjectLinks, concreteProjectScope, projectLinks, resourceScopeReady, scopeProjectId, systems],
   );
   const { loading } = useMemorySystemsMonitor();
+  const scopedLoading = loading || !resourceScopeReady;
   // Selected system is driven by the URL (/manage/memories/:slug) so an agent
   // can deep-link an operator straight to their memory system.
   const { slug: routeSlug, tab: routeTab } = useParams<{ slug: string; tab: string }>();
@@ -533,10 +544,10 @@ export default function Memories() {
         </div>
 
         {/* States */}
-        {projectSystems.length === 0 && !loading && projectsEnabled && (
+        {projectSystems.length === 0 && !scopedLoading && projectsEnabled && (
           <ProjectScopedEmptyState icon={Brain} noun="memories" />
         )}
-        {projectSystems.length === 0 && !loading && !projectsEnabled && <EmptyState />}
+        {projectSystems.length === 0 && !scopedLoading && !projectsEnabled && <EmptyState />}
         {projectSystems.length > 0 && filtered.length === 0 && (
           <div className="rounded-2xl border border-dashed border-border bg-card/40 px-6 py-10 text-center">
             <p className="text-sm font-medium">No memories match this filter</p>
@@ -2483,9 +2494,10 @@ function MarkdownCard({
 // workspace root.
 // ---------------------------------------------------------------------------
 
-function FilesTab({ detail }: { detail: MemorySystemDetail }) {
+export function FilesTab({ detail }: { detail: MemorySystemDetail }) {
   const api = useJobsApi();
-  const { selectedProjectId } = useProject();
+  const { ready: projectScopeReady, scopeProjectId } = useProject();
+  const projectScopeKey = projectScopeReady ? scopeProjectId ?? "all-projects" : "pending";
   const explorerRef = useRef<WorkspaceExplorerHandle>(null);
   const [resolved, setResolved] = useState<{
     workspaceId: string;
@@ -2495,9 +2507,11 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
     remotes: WorkspaceRemote[];
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadedScopeKey, setLoadedScopeKey] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!projectScopeReady) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -2505,7 +2519,7 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
       try {
         const [workspaces, remotes] = await Promise.all([
           api.listNamedWorkspaces(),
-          api.listRemotes(undefined, selectedProjectId),
+          api.listRemotes(undefined, scopeProjectId),
         ]);
         const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
         const wsPath = norm(detail.workspace_path);
@@ -2513,9 +2527,11 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
         const ws = workspaces.find((w) => norm(w.localPath) === wsPath);
         if (!ws) {
           if (!cancelled) {
+            setResolved(null);
             setError(
               `No registered workspace matches ${detail.workspace_path}. The memory system points to a workspace that isn't in this gateway's workspace list.`,
             );
+            setLoadedScopeKey(projectScopeKey);
             setLoading(false);
           }
           return;
@@ -2534,17 +2550,20 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
           mounts: detailFull.mounts,
           remotes,
         });
+        setLoadedScopeKey(projectScopeKey);
         setLoading(false);
       } catch (e) {
         if (cancelled) return;
+        setResolved(null);
         setError(e?.message ?? "Failed to load workspace.");
+        setLoadedScopeKey(projectScopeKey);
         setLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [api, detail.workspace_path, detail.system_root, selectedProjectId]);
+  }, [api, detail.workspace_path, detail.system_root, projectScopeKey, projectScopeReady, scopeProjectId]);
 
-  if (loading) {
+  if (!projectScopeReady || loadedScopeKey !== projectScopeKey || loading) {
     return (
       <Card className="rounded-2xl border-border shadow-sm p-6 mt-3 flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="w-4 h-4 animate-spin" /> Loading files…

@@ -16,7 +16,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AgentPicker } from "@/components/AgentPicker";
-import { ProjectPicker } from "@/components/ProjectPicker";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { rankAgentsByUsage, useAgentUsage } from "@/hooks/useAgentUsage";
@@ -320,7 +319,6 @@ function formatUsage(usage: NonNullable<TranscriptMessage["usage"]>): string {
 // ---------------------------------------------------------------------------
 
 const PAGE_SIZE = 50;
-const ALL_PROJECTS_SCOPE = "__all_projects__";
 const ALL_AGENTS_SCOPE = "__all_agents__";
 
 function sessionTitle(session: SessionSummary): string {
@@ -342,7 +340,16 @@ export function SessionList({
 }) {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const { projects, selectedProjectId } = useProject();
+  const {
+    projects,
+    ready: projectScopeReady,
+    scopeProjectId,
+  } = useProject();
+  const requestScopeKey = !projectScopeReady
+    ? "pending"
+    : scopeProjectId === undefined
+      ? "all-projects"
+      : `project:${scopeProjectId}`;
   const agents = useAgentList();
   const { usage: agentUsage } = useAgentUsage();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -354,14 +361,14 @@ export function SessionList({
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [agentScope, setAgentScope] = useState(ALL_AGENTS_SCOPE);
-  // This is an independent diagnostic scope. It starts from the application's
-  // current project, but changing it does not mutate the global project context.
-  const [projectScope, setProjectScope] = useState(selectedProjectId);
   const [projectAgentIds, setProjectAgentIds] = useState<Set<string> | null>(
-    () => selectedProjectId === ALL_PROJECTS_SCOPE ? null : new Set(),
+    () => scopeProjectId === undefined ? null : new Set(),
   );
   const [projectAgentsLoading, setProjectAgentsLoading] = useState(
-    selectedProjectId !== ALL_PROJECTS_SCOPE,
+    scopeProjectId !== undefined,
+  );
+  const [loadedProjectAgentScopeKey, setLoadedProjectAgentScopeKey] = useState(
+    projectScopeReady && scopeProjectId === undefined ? requestScopeKey : "",
   );
   const sentinelRef = useRef<HTMLDivElement>(null);
   const inFlightRef = useRef(false);
@@ -374,8 +381,14 @@ export function SessionList({
   }, [query]);
 
   useEffect(() => {
-    if (projectScope === ALL_PROJECTS_SCOPE) {
+    if (!projectScopeReady) {
+      setProjectAgentIds(new Set());
+      setProjectAgentsLoading(true);
+      return;
+    }
+    if (scopeProjectId === undefined) {
       setProjectAgentIds(null);
+      setLoadedProjectAgentScopeKey(requestScopeKey);
       setProjectAgentsLoading(false);
       return;
     }
@@ -384,14 +397,20 @@ export function SessionList({
     let current = true;
     setProjectAgentsLoading(true);
     setProjectAgentIds(new Set());
-    void listProjectMemberIds(gw, projectScope, "agent")
+    void listProjectMemberIds(gw, scopeProjectId, "agent")
       .then(({ entityIds }) => {
-        if (current) setProjectAgentIds(new Set(entityIds));
+        if (current) {
+          setProjectAgentIds(new Set(entityIds));
+          setLoadedProjectAgentScopeKey(requestScopeKey);
+        }
       })
       .catch(() => {
         // Do not fail open here: showing agents from another project would make
         // the local filter misleading. The all-agents scope remains available.
-        if (current) setProjectAgentIds(new Set());
+        if (current) {
+          setProjectAgentIds(new Set());
+          setLoadedProjectAgentScopeKey(requestScopeKey);
+        }
       })
       .finally(() => {
         if (current) setProjectAgentsLoading(false);
@@ -400,9 +419,32 @@ export function SessionList({
     return () => {
       current = false;
     };
-  }, [gw, projectScope, status]);
+  }, [gw, projectScopeReady, requestScopeKey, scopeProjectId, status]);
+
+  const [renderScopeKey, setRenderScopeKey] = useState(requestScopeKey);
+  if (renderScopeKey !== requestScopeKey) {
+    genRef.current += 1;
+    inFlightRef.current = false;
+    nextOffsetRef.current = 0;
+    setRenderScopeKey(requestScopeKey);
+    setSessions([]);
+    setTotal(null);
+    setHasMore(false);
+    setLoading(true);
+    setLoadingMore(false);
+  }
+  const projectAgentScopeReady = loadedProjectAgentScopeKey === requestScopeKey;
+  const requestAgentScope = projectAgentScopeReady
+    && (
+      agentScope === ALL_AGENTS_SCOPE
+      || projectAgentIds === null
+      || projectAgentIds.has(agentScope)
+    )
+    ? agentScope
+    : ALL_AGENTS_SCOPE;
 
   const loadPage = useCallback(async (mode: "reset" | "more") => {
+    if (!projectScopeReady || !projectAgentScopeReady) return;
     if (mode === "more" && inFlightRef.current) return;
     const myGen = mode === "reset" ? ++genRef.current : genRef.current;
     if (mode === "reset") {
@@ -422,8 +464,8 @@ export function SessionList({
       orderBy: "lastTextAt",
       order: "desc",
     };
-    if (agentScope !== ALL_AGENTS_SCOPE) params.agentId = agentScope;
-    if (projectScope !== ALL_PROJECTS_SCOPE) params.projectId = projectScope;
+    if (requestAgentScope !== ALL_AGENTS_SCOPE) params.agentId = requestAgentScope;
+    if (scopeProjectId !== undefined) params.projectId = scopeProjectId;
     if (debouncedQuery) params.query = debouncedQuery;
 
     try {
@@ -456,21 +498,21 @@ export function SessionList({
         setError(cause instanceof Error ? cause.message : "Unable to load conversations");
       }
     } finally {
-      if (mode === "more") {
+      if (mode === "more" && myGen === genRef.current) {
         inFlightRef.current = false;
         setLoadingMore(false);
       } else if (myGen === genRef.current) {
         setLoading(false);
       }
     }
-  }, [agentScope, debouncedQuery, gw, projectScope]);
+  }, [debouncedQuery, gw, projectAgentScopeReady, projectScopeReady, requestAgentScope, scopeProjectId]);
 
   const load = useCallback(() => loadPage("reset"), [loadPage]);
   const loadMore = useCallback(() => loadPage("more"), [loadPage]);
 
   useEffect(() => {
-    if (status === "connected") void load();
-  }, [status, load]);
+    if (status === "connected" && projectScopeReady && projectAgentScopeReady) void load();
+  }, [status, load, projectAgentScopeReady, projectScopeReady]);
 
   useInfiniteSentinel(sentinelRef, null, loadMore, hasMore && !loading && !loadingMore);
 
@@ -483,26 +525,31 @@ export function SessionList({
     [agents],
   );
   const projectAgents = useMemo(
-    () => rankAgentsByUsage(
-      projectAgentIds === null
-        ? agents
-        : agents.filter((agent) => projectAgentIds.has(agent.id)),
-      agentUsage,
-      ["main", "general", "passthrough"],
-    ),
-    [agentUsage, agents, projectAgentIds],
+    () => projectAgentScopeReady
+      ? rankAgentsByUsage(
+          projectAgentIds === null
+            ? agents
+            : agents.filter((agent) => projectAgentIds.has(agent.id)),
+          agentUsage,
+          ["main", "general", "passthrough"],
+        )
+      : [],
+    [agentUsage, agents, projectAgentIds, projectAgentScopeReady],
   );
-
-  const changeProjectScope = useCallback((nextProjectId: string) => {
-    setProjectScope(nextProjectId);
-    setAgentScope(ALL_AGENTS_SCOPE);
-    setProjectAgentIds(nextProjectId === ALL_PROJECTS_SCOPE ? null : new Set());
-    setProjectAgentsLoading(nextProjectId !== ALL_PROJECTS_SCOPE);
-  }, []);
+  useEffect(() => {
+    if (
+      agentScope !== ALL_AGENTS_SCOPE
+      && projectAgentIds !== null
+      && !projectAgentsLoading
+      && !projectAgentIds.has(agentScope)
+    ) {
+      setAgentScope(ALL_AGENTS_SCOPE);
+    }
+  }, [agentScope, projectAgentIds, projectAgentsLoading]);
 
   return (
     <div className="min-w-0">
-      <div className="grid gap-2 border-b border-border py-3 sm:grid-cols-[minmax(16rem,1fr)_minmax(10rem,13rem)_minmax(10rem,13rem)_auto]">
+      <div className="grid gap-2 border-b border-border py-3 sm:grid-cols-[minmax(16rem,1fr)_minmax(10rem,13rem)_auto]">
         <div className="relative min-w-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
@@ -524,23 +571,11 @@ export function SessionList({
             </button>
           ) : null}
         </div>
-        <ProjectPicker
-          projects={projects}
-          value={projectScope}
-          onChange={changeProjectScope}
-          placeholder="All projects"
-          triggerClassName="h-8"
-          specialOption={{
-            value: ALL_PROJECTS_SCOPE,
-            label: "All projects",
-            hint: "Conversations from every project",
-          }}
-        />
         <AgentPicker
           agents={projectAgents}
-          value={agentScope}
+          value={requestAgentScope}
           onChange={setAgentScope}
-          disabled={projectAgentsLoading}
+          disabled={!projectScopeReady || !projectAgentScopeReady || projectAgentsLoading}
           placeholder="All agents"
           triggerClassName="h-8"
           specialOption={{
@@ -570,7 +605,7 @@ export function SessionList({
               ? `${formatNumber(sessions.length)} search result${sessions.length === 1 ? "" : "s"} loaded`
               : `${formatNumber(sessions.length)} of ${formatNumber(total)} conversations`}
         </span>
-        {(agentScope !== ALL_AGENTS_SCOPE || projectScope !== ALL_PROJECTS_SCOPE || debouncedQuery) ? (
+        {(agentScope !== ALL_AGENTS_SCOPE || debouncedQuery) ? (
           <Button
             variant="ghost"
             size="sm"
@@ -579,7 +614,6 @@ export function SessionList({
               setQuery("");
               setDebouncedQuery("");
               setAgentScope(ALL_AGENTS_SCOPE);
-              changeProjectScope(ALL_PROJECTS_SCOPE);
             }}
           >
             Clear filters

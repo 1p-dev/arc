@@ -90,8 +90,7 @@ export default function ActivityPage() {
   useAssistDefinition(ACTIVITY_ASSIST_DEF, "page");
   const navigateInProject = useProjectAwareNavigate();
   const { query } = useHeaderSearch();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const projectId = projectsEnabled ? selectedProjectId : undefined;
+  const { ready: projectScopeReady, scopeProjectId: projectId } = useProject();
   const [page, setPage] = useState(0);
   const [pageProjectId, setPageProjectId] = useState(projectId);
   if (pageProjectId !== projectId) {
@@ -109,6 +108,7 @@ export default function ActivityPage() {
     // of preview mode to receive it (the bell/dashboard stay on previews).
     preview: false,
     projectId,
+    enabled: projectScopeReady,
   });
 
   // Client-side filtering by header search

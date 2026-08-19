@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +8,12 @@ const state = vi.hoisted(() => ({
   request: vi.fn(),
   listProjectMemberIds: vi.fn(),
   gateway: null as unknown as { request: ReturnType<typeof vi.fn> },
+  project: {
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    scopeProjectId: "project-one" as string | undefined,
+  },
 }));
 
 state.gateway = { request: state.request };
@@ -34,8 +40,7 @@ vi.mock("@/hooks/useAgentUsage", async (importOriginal) => {
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
-    enabled: true,
-    selectedProjectId: "project-one",
+    ...state.project,
     projects: [
       { id: "project-one", name: "Project one" },
       { id: "project-two", name: "Project two" },
@@ -58,20 +63,6 @@ vi.mock("@/monitors/projects", async (importOriginal) => {
 
 vi.mock("@/hooks/useInfiniteSentinel", () => ({
   useInfiniteSentinel: () => undefined,
-}));
-
-vi.mock("@/components/ProjectPicker", () => ({
-  ProjectPicker: ({ projects, value, onChange, specialOption }: {
-    projects: Array<{ id: string; name: string }>;
-    value: string;
-    onChange: (value: string) => void;
-    specialOption?: { value: string; label: string };
-  }) => (
-    <select aria-label="Project scope" value={value} onChange={(event) => onChange(event.target.value)}>
-      {specialOption ? <option value={specialOption.value}>{specialOption.label}</option> : null}
-      {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-    </select>
-  ),
 }));
 
 vi.mock("@/components/AgentPicker", () => ({
@@ -113,6 +104,10 @@ const indexedSession: SessionSummary = {
 };
 
 beforeEach(() => {
+  state.project.enabled = true;
+  state.project.ready = true;
+  state.project.allProjects = false;
+  state.project.scopeProjectId = "project-one";
   state.request.mockReset();
   state.listProjectMemberIds.mockReset();
   state.listProjectMemberIds.mockImplementation((_gateway: unknown, projectId: string) => Promise.resolve({
@@ -128,8 +123,8 @@ beforeEach(() => {
 });
 
 describe("SessionList", () => {
-  it("starts from the current project, scopes agents locally, searches, and links to chat", async () => {
-    render(
+  it("follows ProjectContext while preserving independent agent and search filters", async () => {
+    const view = render(
       <MemoryRouter>
         <SessionList onSelect={vi.fn()} />
       </MemoryRouter>,
@@ -155,39 +150,106 @@ describe("SessionList", () => {
       "href",
       "/chat/agent/writer/aa/session-one",
     );
+    expect(screen.queryByRole("combobox", { name: "Project scope" })).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Project scope" }), {
-      target: { value: "project-two" },
-    });
-    await waitFor(() => expect(state.listProjectMemberIds).toHaveBeenCalledWith(
-      expect.anything(),
-      "project-two",
-      "agent",
-    ));
-    await waitFor(() => expect(within(agentScope).getByRole("option", { name: "Researcher" })).toBeInTheDocument());
-    expect(within(agentScope).queryByRole("option", { name: "Writer" })).not.toBeInTheDocument();
-    expect(agentScope).toHaveValue("__all_agents__");
-    await waitFor(() => expect(state.request).toHaveBeenCalledWith(
-      "session_index.list",
-      expect.objectContaining({ projectId: "project-two" }),
-    ));
-
-    fireEvent.change(screen.getByRole("combobox", { name: "Project scope" }), {
-      target: { value: "__all_projects__" },
-    });
+    state.project.allProjects = true;
+    state.project.scopeProjectId = undefined;
+    view.rerender(<MemoryRouter><SessionList onSelect={vi.fn()} /></MemoryRouter>);
+    expect(screen.queryByText("Launch notes")).not.toBeInTheDocument();
+    await waitFor(() => expect(state.request.mock.calls.some(([method, params]) => (
+      method === "session_index.list" && !("projectId" in params)
+    ))).toBe(true));
     await waitFor(() => expect(within(agentScope).getAllByRole("option").map((option) => option.textContent)).toEqual([
       "All agents",
       "Researcher",
       "Writer",
     ]));
 
+    fireEvent.change(agentScope, { target: { value: "writer" } });
     fireEvent.change(screen.getByRole("searchbox", { name: "Search conversations" }), {
       target: { value: "provider error" },
     });
     await waitFor(() => expect(state.request).toHaveBeenCalledWith(
       "session_index.search",
-      expect.objectContaining({ query: "provider error" }),
+      expect.objectContaining({ query: "provider error", agentId: "writer" }),
     ), { timeout: 1_500 });
+    const searchParams = state.request.mock.calls
+      .filter(([method]) => method === "session_index.search")
+      .at(-1)?.[1];
+    expect(searchParams).not.toHaveProperty("projectId");
+
+    state.project.allProjects = false;
+    state.project.scopeProjectId = "project-two";
+    view.rerender(<MemoryRouter><SessionList onSelect={vi.fn()} /></MemoryRouter>);
+    expect(screen.queryByText("Launch notes")).not.toBeInTheDocument();
+    await waitFor(() => expect(state.listProjectMemberIds).toHaveBeenCalledWith(
+      expect.anything(), "project-two", "agent",
+    ));
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith(
+      "session_index.search",
+      expect.objectContaining({ projectId: "project-two", query: "provider error" }),
+    ));
+  });
+
+  it("never requests or paints the previous scope while ProjectContext is unresolved", async () => {
+    const view = render(<MemoryRouter><SessionList onSelect={vi.fn()} /></MemoryRouter>);
+    expect(await screen.findByText("Launch notes")).toBeInTheDocument();
+    state.request.mockClear();
+
+    state.project.ready = false;
+    state.project.scopeProjectId = undefined;
+    view.rerender(<MemoryRouter><SessionList onSelect={vi.fn()} /></MemoryRouter>);
+
+    expect(screen.queryByText("Launch notes")).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.request).not.toHaveBeenCalled();
+  });
+
+  it("waits for the new project's agent membership and keeps the visible and requested agent scopes identical", async () => {
+    const view = render(<MemoryRouter><SessionList onSelect={vi.fn()} /></MemoryRouter>);
+    const agentScope = screen.getByRole("combobox", { name: "Agent scope" });
+    await waitFor(() => expect(agentScope).not.toBeDisabled());
+    fireEvent.change(agentScope, { target: { value: "writer" } });
+
+    let resolveProjectTwo!: (value: { entityIds: string[]; linkedEntityIds: string[] }) => void;
+    state.listProjectMemberIds.mockImplementation((_gateway: unknown, projectId: string) => {
+      if (projectId === "project-two") {
+        return new Promise((resolve) => { resolveProjectTwo = resolve; });
+      }
+      return Promise.resolve({ entityIds: ["writer"], linkedEntityIds: ["writer", "researcher"] });
+    });
+    state.request.mockClear();
+    state.project.scopeProjectId = "project-two";
+    view.rerender(<MemoryRouter><SessionList onSelect={vi.fn()} /></MemoryRouter>);
+
+    expect(agentScope).toBeDisabled();
+    expect(agentScope).toHaveValue("__all_agents__");
+    expect(within(agentScope).queryByRole("option", { name: "Writer" })).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.request).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveProjectTwo({ entityIds: ["researcher"], linkedEntityIds: ["writer", "researcher"] });
+    });
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith(
+      "session_index.list",
+      expect.objectContaining({ projectId: "project-two" }),
+    ));
+    const params = state.request.mock.calls.find(([method]) => method === "session_index.list")?.[1];
+    expect(params).not.toHaveProperty("agentId");
+    await waitFor(() => expect(agentScope).not.toBeDisabled());
+    expect(within(agentScope).getByRole("option", { name: "Researcher" })).toBeInTheDocument();
+  });
+
+  it("keeps Projects-disabled sessions global with no project control", async () => {
+    state.project.enabled = false;
+    state.project.scopeProjectId = undefined;
+    render(<MemoryRouter><SessionList onSelect={vi.fn()} /></MemoryRouter>);
+
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith("session_index.list", expect.anything()));
+    const params = state.request.mock.calls.find(([method]) => method === "session_index.list")?.[1];
+    expect(params).not.toHaveProperty("projectId");
+    expect(screen.queryByRole("combobox", { name: "Project scope" })).not.toBeInTheDocument();
   });
 });
 

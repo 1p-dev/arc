@@ -2482,6 +2482,7 @@ export function useJobActivities(jobId: string | null) {
 }
 
 export type UseOperatorInboxOptions = OperatorInboxQuery & {
+  enabled?: boolean;
   poll?: boolean;
   pollIntervalMs?: number;
 };
@@ -2503,13 +2504,14 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
     onlyTaskFailureAlerts = false,
     projectId,
     preview = true,
+    enabled = true,
     poll = true,
     // Event-driven off mailbox.updated; the interval is just a slow safety net,
     // not a 10s blind re-fetch of the whole inbox (the bell is on every page).
     pollIntervalMs = LIST_SAFETY_POLL_INTERVAL,
   } = options;
 
-  const queryKey = JSON.stringify({
+  const requestQueryKey = JSON.stringify({
     limit,
     offset,
     includeRead,
@@ -2519,25 +2521,41 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
     projectId,
     preview,
   });
+  const queryKey = `${enabled ? "enabled" : "disabled"}:${requestQueryKey}`;
+  const activeQueryKeyRef = useRef(queryKey);
+  const requestGenerationRef = useRef(0);
+  if (activeQueryKeyRef.current !== queryKey) {
+    activeQueryKeyRef.current = queryKey;
+    requestGenerationRef.current += 1;
+  }
 
   const refresh = useCallback(() => {
-    if (!connected) return;
-    const query = JSON.parse(queryKey) as OperatorInboxQuery;
+    if (!connected || !enabled) return;
+    const requestGeneration = ++requestGenerationRef.current;
+    const query = JSON.parse(requestQueryKey) as OperatorInboxQuery;
     api
       .getOperatorInbox(query)
       .then((result) => {
+        if (
+          requestGenerationRef.current !== requestGeneration
+          || activeQueryKeyRef.current !== queryKey
+        ) return;
         setMessages(result.messages);
         setTotal(result.total);
         setLoadedQueryKey(queryKey);
         setLoading(false);
       })
       .catch(() => {
+        if (
+          requestGenerationRef.current !== requestGeneration
+          || activeQueryKeyRef.current !== queryKey
+        ) return;
         setMessages([]);
         setTotal(0);
         setLoadedQueryKey(queryKey);
         setLoading(false);
       });
-  }, [api, connected, queryKey]);
+  }, [api, connected, enabled, queryKey, requestQueryKey]);
 
   useEffect(() => {
     refresh();
@@ -2578,7 +2596,7 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
     }
   }, [api, messages, refresh]);
 
-  const scopeReady = loadedQueryKey === queryKey;
+  const scopeReady = enabled && loadedQueryKey === queryKey;
   const scopedMessages = scopeReady ? messages : [];
   const scopedTotal = scopeReady ? total : 0;
   const unreadCount = includeRead

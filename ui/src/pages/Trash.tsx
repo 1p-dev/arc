@@ -189,15 +189,21 @@ export default function Trash() {
   const navigate = useNavigate();
   const { continueSession } = useSession();
   const {
+    enabled: projectsEnabled,
     projects,
     selectedProject,
-    selectedProjectId,
+    ready: projectScopeReady,
+    allProjects,
+    scopeProjectId,
+    lastProjectId,
     pinnedProjectIds,
   } = useProject();
   const recentProjectUsage = useRecentProjects();
-  const [showAllProjects, setShowAllProjects] = useState(true);
-  const scopeProjectId = showAllProjects ? undefined : selectedProjectId;
-  const scopeKey = showAllProjects ? "all-projects" : `project:${selectedProjectId}`;
+  const scopeKey = !projectScopeReady
+    ? "pending"
+    : scopeProjectId
+      ? `project:${scopeProjectId}`
+      : "all-projects";
   const [page, setPage] = useState<TrashPageData>(() => emptyPage(scopeKey, true));
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [busyProjectId, setBusyProjectId] = useState<string | null>(null);
@@ -224,7 +230,7 @@ export default function Trash() {
     return names;
   }, [projects, selectedProject]);
 
-  const currentProjectName = projectNames.get(selectedProjectId) ?? "Current project";
+  const currentProjectName = projectNames.get(lastProjectId) ?? "Current project";
   const data = page.scopeKey === scopeKey ? page : emptyPage(scopeKey, true);
   const selectedChats = useMemo(
     () => data.sessions.filter((chat) => selectedKeys.has(chat.sessionKey)),
@@ -248,6 +254,7 @@ export default function Trash() {
       }
       return emptyPage(scopeKey, true);
     });
+    if (!projectScopeReady) return;
     try {
       const result = await listTrashedChats(gateway, {
         projectId: scopeProjectId,
@@ -272,7 +279,7 @@ export default function Trash() {
         ? { ...previous, loading: false, loadingMore: false, error: message }
         : { ...emptyPage(scopeKey), error: message });
     }
-  }, [gateway, scopeKey, scopeProjectId]);
+  }, [gateway, projectScopeReady, scopeKey, scopeProjectId]);
 
   const loadMore = useCallback(async () => {
     if (
@@ -605,7 +612,11 @@ export default function Trash() {
         <div className="min-w-0 text-xs text-muted-foreground" aria-live="polite">
           <span className="mr-2 font-semibold text-destructive">Trash</span>
           <span className="font-medium text-foreground">
-            {showAllProjects ? "All projects" : currentProjectName}
+            {!projectsEnabled
+              ? null
+              : allProjects
+                ? "All projects"
+                : currentProjectName}
           </span>
           {!data.loading ? <span className="ml-2 tabular-nums">{chatCountLabel(data.total)}</span> : null}
         </div>
@@ -658,18 +669,6 @@ export default function Trash() {
               </Button>
             </>
           ) : null}
-          <label
-            htmlFor="trash-all-projects"
-            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground hover:bg-accent sm:min-h-8"
-          >
-            <Checkbox
-              id="trash-all-projects"
-              checked={showAllProjects}
-              disabled={actionInProgress}
-              onCheckedChange={(checked) => setShowAllProjects(checked === true)}
-            />
-            All projects
-          </label>
         </div>
       </div>
     </div>
@@ -702,7 +701,7 @@ export default function Trash() {
           <div className="flex min-h-48 flex-col items-center justify-center px-4 text-center">
             <Trash2 className="mb-3 h-6 w-6 text-muted-foreground/70" />
             <p className="text-sm font-medium text-foreground">
-              {showAllProjects ? "Trash is empty" : "No deleted chats in this project"}
+              {!projectsEnabled || allProjects ? "Trash is empty" : "No deleted chats in this project"}
             </p>
             <p className="mt-1 max-w-md text-xs text-muted-foreground">
               Deleted chats stay here until they are restored or permanently deleted.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -50,6 +50,10 @@ import { useWorkspaceRecent } from "@/hooks/useWorkspaceRecent";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useProjectLinksState } from "@/hooks/useProjectLinks";
+import { projectResourceMatchesProject } from "@/lib/project-resource-scope";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -133,6 +137,8 @@ function WorkspaceActionsMenu({
   onSyncAll,
   onDelete,
   onNewWorkspace,
+  createDisabled,
+  createReason,
 }: {
   workspace: NamedWorkspace | null;
   mounts: NamedWorkspaceDetail["mounts"];
@@ -141,6 +147,8 @@ function WorkspaceActionsMenu({
   onSyncAll: () => void;
   onDelete: () => void;
   onNewWorkspace: () => void;
+  createDisabled: boolean;
+  createReason: string | null;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -155,6 +163,7 @@ function WorkspaceActionsMenu({
   };
 
   const handleNewWorkspace = () => {
+    if (createDisabled) return;
     setOpen(false);
     onNewWorkspace();
   };
@@ -185,14 +194,17 @@ function WorkspaceActionsMenu({
             <div className="h-px bg-border my-1" />
           </>
         )}
-        <button
-          type="button"
-          onClick={handleNewWorkspace}
-          className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New workspace
-        </button>
+        <ProjectActionGuardTooltip reason={createReason} className="w-full">
+          <button
+            type="button"
+            onClick={handleNewWorkspace}
+            disabled={createDisabled}
+            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New workspace
+          </button>
+        </ProjectActionGuardTooltip>
         {workspace && !workspace.isDefault && (
           <>
             <div className="h-px bg-border my-1" />
@@ -256,8 +268,10 @@ interface CreateWorkspaceDialogProps {
   existingNames: string[];
 }
 
-function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }: CreateWorkspaceDialogProps) {
+export function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }: CreateWorkspaceDialogProps) {
   const api = useJobsApi();
+  const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
+  const createGuard = useProjectActionGuard("create");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
@@ -268,6 +282,9 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
   };
 
   const save = async () => {
+    if (createGuard.disabled) return;
+    const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
+    if (!projectId) return;
     const trimmed = name.trim();
     if (!trimmed) {
       toast.error("Enter a workspace name.");
@@ -279,7 +296,11 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
     }
     setSaving(true);
     try {
-      const ws = await api.createNamedWorkspace(trimmed, description.trim() || undefined);
+      const ws = await api.createNamedWorkspace(
+        trimmed,
+        description.trim() || undefined,
+        [projectId],
+      );
       toast.success(`Created "${trimmed}".`);
       reset();
       onCreated(ws);
@@ -335,10 +356,12 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
             <Button type="button" size="sm" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button type="button" size="sm" onClick={() => void save()} disabled={saving}>
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              Create
-            </Button>
+            <ProjectActionGuardTooltip reason={createGuard.reason}>
+              <Button type="button" size="sm" onClick={() => void save()} disabled={saving || createGuard.disabled}>
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                Create
+              </Button>
+            </ProjectActionGuardTooltip>
           </div>
         </div>
       </DialogContent>
@@ -435,40 +458,67 @@ const WORKSPACES_ASSIST_DEF = defineAssist({
 export default function Workspaces() {
   useAssistDefinition(WORKSPACES_ASSIST_DEF, "page");
   const api = useJobsApi();
-  const { selectedProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    ready: projectScopeReady,
+    allProjects,
+    scopeProjectId,
+  } = useProject();
+  const createGuard = useProjectActionGuard("create");
+  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("workspace");
+  const { membership: agentProjectLinks, ready: agentProjectLinksReady } = useProjectLinksState("agent");
   const { status } = useGatewayStatus();
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
   const [rcloneStatus, setRcloneStatus] = useState<{ running: boolean; version?: string }>({ running: false });
   const [loading, setLoading] = useState(true);
+  const projectScopeKey = projectScopeReady ? scopeProjectId ?? "all-projects" : "pending";
+  const [loadedScopeKey, setLoadedScopeKey] = useState("");
+  const activeScopeKeyRef = useRef(projectScopeKey);
+  activeScopeKeyRef.current = projectScopeKey;
   const [showCreate, setShowCreate] = useState(false);
 
   const { lastSelected, recentIds, setActive, promote, removeFromRecent } = useWorkspaceRecent();
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeDetail, setActiveDetail] = useState<NamedWorkspaceDetail | null>(null);
+  const [loadedActiveDetailKey, setLoadedActiveDetailKey] = useState("");
+  const activeDetailRequestRef = useRef(0);
   const [syncingFromMenu, setSyncingFromMenu] = useState(false);
   const [deletingFromMenu, setDeletingFromMenu] = useState(false);
   const [syncRevision, setSyncRevision] = useState(0);
   // ── Data loading ──
 
   const load = useCallback(async () => {
+    if (!projectScopeReady) return;
+    const requestedScopeKey = projectScopeKey;
     setLoading(true);
     try {
       const [ws, rm, rclone] = await Promise.all([
         api.listNamedWorkspaces(),
-        api.listRemotes(undefined, selectedProjectId),
+        api.listRemotes(undefined, scopeProjectId),
         api.getRcloneStatus(),
       ]);
+      if (activeScopeKeyRef.current !== requestedScopeKey) return;
       setWorkspaces(ws.filter((w) => w.kind !== "files"));
       setRemotes(rm);
       setRcloneStatus(rclone);
+      setLoadedScopeKey(requestedScopeKey);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to load workspaces.");
+      if (activeScopeKeyRef.current === requestedScopeKey) {
+        setWorkspaces([]);
+        setRemotes([]);
+        activeDetailRequestRef.current += 1;
+        setActiveId(null);
+        setActiveDetail(null);
+        setLoadedActiveDetailKey("");
+        setLoadedScopeKey(requestedScopeKey);
+        toast.error(error instanceof Error ? error.message : "Failed to load workspaces.");
+      }
     } finally {
-      setLoading(false);
+      if (activeScopeKeyRef.current === requestedScopeKey) setLoading(false);
     }
-  }, [api, selectedProjectId]);
+  }, [api, projectScopeKey, projectScopeReady, scopeProjectId]);
 
   useEffect(() => {
     if (status === "connected") void load();
@@ -477,17 +527,32 @@ export default function Workspaces() {
   // ── Load detail for the active workspace ──
 
   const loadActiveDetail = useCallback(async () => {
-    if (!activeId) {
+    const requestGeneration = ++activeDetailRequestRef.current;
+    const requestedActiveId = activeId;
+    const requestedDetailKey = `${projectScopeKey}\u0000${requestedActiveId ?? ""}`;
+    if (!projectScopeReady || !requestedActiveId) {
       setActiveDetail(null);
+      setLoadedActiveDetailKey(requestedDetailKey);
       return;
     }
     try {
-      const d = await api.getNamedWorkspace(activeId);
+      const d = await api.getNamedWorkspace(requestedActiveId);
+      if (
+        activeDetailRequestRef.current !== requestGeneration
+        || activeScopeKeyRef.current !== projectScopeKey
+        || d.workspace.id !== requestedActiveId
+      ) return;
       setActiveDetail(d);
+      setLoadedActiveDetailKey(requestedDetailKey);
     } catch {
+      if (
+        activeDetailRequestRef.current !== requestGeneration
+        || activeScopeKeyRef.current !== projectScopeKey
+      ) return;
       setActiveDetail(null);
+      setLoadedActiveDetailKey(requestedDetailKey);
     }
-  }, [api, activeId]);
+  }, [activeId, api, projectScopeKey, projectScopeReady]);
 
   useEffect(() => {
     void loadActiveDetail();
@@ -513,20 +578,41 @@ export default function Workspaces() {
     }, [activeId, load, loadActiveDetail]),
   );
 
+  const concreteProjectScope = projectsEnabled && !allProjects && scopeProjectId !== undefined;
+  const dataScopeReady = projectScopeReady && loadedScopeKey === projectScopeKey;
+  const resourceScopeReady = dataScopeReady
+    && (!concreteProjectScope || (projectLinksReady && agentProjectLinksReady));
+  const scopedWorkspaces = useMemo(
+    () => !resourceScopeReady
+      ? []
+      : concreteProjectScope
+        ? workspaces.filter((workspace) => projectResourceMatchesProject({
+            resourceId: workspace.id,
+            resourceMembership: projectLinks,
+            ownerAgentId: workspace.kind === "agent" ? workspace.agentId : null,
+            agentMembership: agentProjectLinks,
+            projectId: scopeProjectId,
+            global: Boolean(workspace.globalAccess),
+          }))
+        : workspaces,
+    [agentProjectLinks, concreteProjectScope, projectLinks, resourceScopeReady, scopeProjectId, workspaces],
+  );
+  const scopedRemotes = dataScopeReady ? remotes : [];
+
   // ── Initial selection after workspaces load ──
 
   useEffect(() => {
-    if (workspaces.length === 0) return;
-    if (activeId && workspaces.some((ws) => ws.id === activeId)) return;
+    if (scopedWorkspaces.length === 0) return;
+    if (activeId && scopedWorkspaces.some((ws) => ws.id === activeId)) return;
 
-    const lastWs = lastSelected ? workspaces.find((ws) => ws.id === lastSelected) : null;
-    const defaultWs = workspaces.find((ws) => ws.isDefault);
-    const initial = lastWs ?? defaultWs ?? workspaces[0];
+    const lastWs = lastSelected ? scopedWorkspaces.find((ws) => ws.id === lastSelected) : null;
+    const defaultWs = scopedWorkspaces.find((ws) => ws.isDefault);
+    const initial = lastWs ?? defaultWs ?? scopedWorkspaces[0];
     if (initial) {
       setActiveId(initial.id);
       setActive(initial.id);
     }
-  }, [workspaces]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [scopedWorkspaces]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Workspace selection ──
 
@@ -549,7 +635,13 @@ export default function Workspaces() {
     [promote],
   );
 
-  const activeWorkspace = workspaces.find((ws) => ws.id === activeId) ?? null;
+  const activeWorkspace = scopedWorkspaces.find((ws) => ws.id === activeId) ?? null;
+  const activeDetailKey = `${projectScopeKey}\u0000${activeWorkspace?.id ?? ""}`;
+  const scopedActiveDetail = activeWorkspace
+    && loadedActiveDetailKey === activeDetailKey
+    && activeDetail?.workspace.id === activeWorkspace.id
+    ? activeDetail
+    : null;
 
   const handleDeleted = useCallback(() => {
     if (activeId) removeFromRecent(activeId);
@@ -559,7 +651,7 @@ export default function Workspaces() {
   }, [activeId, removeFromRecent, load]);
 
   const handleMenuSyncAll = useCallback(async () => {
-    if (!activeWorkspace || (activeDetail?.mounts ?? []).length === 0) {
+    if (!activeWorkspace || (scopedActiveDetail?.mounts ?? []).length === 0) {
       toast.error("No cloud folders to sync.");
       return;
     }
@@ -584,7 +676,7 @@ export default function Workspaces() {
     } finally {
       setSyncingFromMenu(false);
     }
-  }, [activeWorkspace, activeDetail, api, loadActiveDetail]);
+  }, [activeWorkspace, api, loadActiveDetail, scopedActiveDetail]);
 
   const handleMenuDelete = useCallback(async () => {
     if (!activeWorkspace) return;
@@ -624,21 +716,21 @@ export default function Workspaces() {
   const MIN_VISIBLE_TABS = 5;
 
   const visibleTabs = useMemo(() => {
-    if (workspaces.length === 0) return [];
+    if (scopedWorkspaces.length === 0) return [];
 
-    const allMap = new Map(workspaces.map((ws) => [ws.id, ws]));
+    const allMap = new Map(scopedWorkspaces.map((ws) => [ws.id, ws]));
     const ordered: NamedWorkspace[] = [];
     const seen = new Set<string>();
 
     // Default workspace is always pinned first
-    const defaultWs = workspaces.find((ws) => ws.isDefault);
+    const defaultWs = scopedWorkspaces.find((ws) => ws.isDefault);
     if (defaultWs) {
       ordered.push(defaultWs);
       seen.add(defaultWs.id);
     }
 
     // Then manual workspaces from recent list
-    const manualCandidates = workspaces.filter((ws) => ws.isManual && !ws.isDefault);
+    const manualCandidates = scopedWorkspaces.filter((ws) => ws.isManual && !ws.isDefault);
     const manualMap = new Map(manualCandidates.map((ws) => [ws.id, ws]));
     for (const id of recentIds) {
       if (seen.has(id)) continue;
@@ -660,7 +752,7 @@ export default function Workspaces() {
 
     // If we have fewer than MIN_VISIBLE_TABS, fill with other workspaces
     // (recent first, then alphabetical)
-    if (ordered.length < Math.min(MIN_VISIBLE_TABS, workspaces.length)) {
+    if (ordered.length < Math.min(MIN_VISIBLE_TABS, scopedWorkspaces.length)) {
       for (const id of recentIds) {
         if (ordered.length >= MIN_VISIBLE_TABS) break;
         if (seen.has(id)) continue;
@@ -671,7 +763,7 @@ export default function Workspaces() {
         }
       }
 
-      const remainingAll = workspaces
+      const remainingAll = scopedWorkspaces
         .filter((ws) => !seen.has(ws.id))
         .sort((a, b) => a.name.localeCompare(b.name));
       for (const ws of remainingAll) {
@@ -682,25 +774,25 @@ export default function Workspaces() {
     }
 
     return ordered.slice(0, MAX_VISIBLE_TABS);
-  }, [workspaces, recentIds]);
+  }, [recentIds, scopedWorkspaces]);
 
   // Overflow shows ALL workspaces (searchable), not just those beyond the visible tabs
   const overflowWorkspaces = useMemo(() => {
-    return workspaces.slice().sort((a, b) => {
+    return scopedWorkspaces.slice().sort((a, b) => {
       // Default first, then manual, then the rest -- alphabetical within each group
       if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
       if (a.isManual !== b.isManual) return a.isManual ? -1 : 1;
       return a.name.localeCompare(b.name);
     });
-  }, [workspaces]);
+  }, [scopedWorkspaces]);
 
   // ── Render ──
 
   const stickyHeader = (
     <div className="py-3 flex flex-wrap items-center gap-2 overflow-hidden">
-      {remotes.length > 0 && (
+      {scopedRemotes.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          {remotes.map((remote) => (
+          {scopedRemotes.map((remote) => (
             <Badge key={remote.id} variant="secondary" className="gap-1.5 truncate">
               <Cloud className="h-3 w-3 shrink-0" />
               {providerLabel(remote.provider)}
@@ -712,7 +804,7 @@ export default function Workspaces() {
         <div className="hidden md:block">
           <ConnectStorageButton onConnected={() => void load()} />
         </div>
-        <StatusInfoMenu rcloneStatus={rcloneStatus} remotes={remotes} />
+        <StatusInfoMenu rcloneStatus={rcloneStatus} remotes={scopedRemotes} />
       </div>
     </div>
   );
@@ -722,7 +814,7 @@ export default function Workspaces() {
       <div className="space-y-4">
 
       {/* Empty state */}
-      {loading && workspaces.length === 0 ? (
+      {(!resourceScopeReady || loading) && scopedWorkspaces.length === 0 ? (
         <div className="rounded-lg border border-border bg-card overflow-hidden">
           {/* Tab bar skeleton */}
           <div className="flex items-stretch border-b border-border px-1">
@@ -743,17 +835,24 @@ export default function Workspaces() {
             ))}
           </div>
         </div>
-      ) : workspaces.length === 0 && !showCreate ? (
+      ) : scopedWorkspaces.length === 0 && !showCreate ? (
         <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center">
           <FolderOpen className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
           <div className="text-sm text-muted-foreground mb-1">No workspaces yet</div>
           <div className="text-xs text-muted-foreground mb-4">
             A default workspace will be created automatically when you connect. Or create one now.
           </div>
-          <Button type="button" size="sm" onClick={() => setShowCreate(true)}>
-            <Plus className="h-3.5 w-3.5" />
-            Create first workspace
-          </Button>
+          <ProjectActionGuardTooltip reason={createGuard.reason}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setShowCreate(true)}
+              disabled={createGuard.disabled}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Create first workspace
+            </Button>
+          </ProjectActionGuardTooltip>
         </div>
       ) : (
         <>
@@ -777,19 +876,21 @@ export default function Workspaces() {
                 </button>
               ))}
 
-              {workspaces.length > visibleTabs.length && (
+              {scopedWorkspaces.length > visibleTabs.length && (
                 <WorkspaceOverflowPicker workspaces={overflowWorkspaces} onSelect={selectFromOverflow} />
               )}
 
               {/* Workspace actions menu -- replaces the old "New workspace" link */}
               <WorkspaceActionsMenu
                 workspace={activeWorkspace}
-                mounts={activeDetail?.mounts ?? []}
+                mounts={scopedActiveDetail?.mounts ?? []}
                 syncing={syncingFromMenu}
                 deleting={deletingFromMenu}
                 onSyncAll={() => void handleMenuSyncAll()}
                 onDelete={() => void handleMenuDelete()}
                 onNewWorkspace={() => setShowCreate(true)}
+                createDisabled={createGuard.disabled}
+                createReason={createGuard.reason}
               />
             </div>
 
@@ -799,7 +900,7 @@ export default function Workspaces() {
                 <ActiveWorkspacePanel
                   key={activeWorkspace.id}
                   workspace={activeWorkspace}
-                  detail={activeDetail}
+                  detail={scopedActiveDetail}
                   remotes={remotes}
                   onDetailReload={() => void loadActiveDetail()}
                   syncRevision={syncRevision}
@@ -814,10 +915,10 @@ export default function Workspaces() {
         open={showCreate}
         onOpenChange={setShowCreate}
         onCreated={handleCreated}
-        existingNames={workspaces.map((ws) => ws.name)}
+        existingNames={scopedWorkspaces.map((ws) => ws.name)}
       />
 
-      {remotes.length === 0 && workspaces.length > 0 && (
+      {scopedRemotes.length === 0 && scopedWorkspaces.length > 0 && (
         <div className="rounded-lg border border-border bg-card px-4 py-3 space-y-2">
           <div className="text-xs font-medium text-muted-foreground">No cloud remotes connected</div>
           <div className="text-xs text-muted-foreground">

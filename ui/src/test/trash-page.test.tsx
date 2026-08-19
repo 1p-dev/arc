@@ -30,6 +30,13 @@ const state = vi.hoisted(() => ({
   recentProjectUsage: {} as Record<string, number>,
   animationFrames: new Map<number, FrameRequestCallback>(),
   nextAnimationFrameId: 1,
+  project: {
+    enabled: true,
+    ready: true,
+    allProjects: true,
+    scopeProjectId: undefined as string | undefined,
+    lastProjectId: "project-a",
+  },
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -44,8 +51,8 @@ vi.mock("@/gateway/useOrchestrationEvents", () => ({
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
-    selectedProjectId: "project-a",
-    selectedProject: { id: "project-a", name: "Alpha project" },
+    ...state.project,
+    selectedProject: state.project.allProjects ? null : { id: "project-a", name: "Alpha project" },
     projects: state.projects,
     pinnedProjectIds: state.pinnedProjectIds,
   }),
@@ -131,6 +138,11 @@ beforeEach(() => {
   state.recentProjectUsage = {};
   state.animationFrames.clear();
   state.nextAnimationFrameId = 1;
+  state.project.enabled = true;
+  state.project.ready = true;
+  state.project.allProjects = true;
+  state.project.scopeProjectId = undefined;
+  state.project.lastProjectId = "project-a";
   state.prepareTrashedChatForView.mockResolvedValue(undefined);
   state.restoreChatFromTrash.mockResolvedValue(1);
   state.permanentlyDeleteChat.mockResolvedValue(1);
@@ -166,7 +178,7 @@ beforeEach(() => {
 });
 
 describe("Trash page", () => {
-  it("defaults to All projects and narrows to the selected project when unchecked", async () => {
+  it("follows the global ProjectContext scope and has no duplicate All-projects control", async () => {
     const alpha = trashedChat(0);
     const beta = trashedChat(1, "project-b");
     state.listTrashedChats.mockImplementation(async (_gateway, options: { projectId?: string }) => (
@@ -175,28 +187,69 @@ describe("Trash page", () => {
         : { sessions: [alpha, beta], total: 2, projectCounts }
     ));
 
-    renderPage();
+    state.project.allProjects = false;
+    state.project.scopeProjectId = "project-a";
+    const view = renderPage();
 
-    expect(await screen.findByText("Beta chat 1")).toBeInTheDocument();
-    const allProjects = screen.getByRole("checkbox", { name: "All projects" });
-    expect(allProjects).toBeChecked();
+    expect(await screen.findByText("Alpha chat 0")).toBeInTheDocument();
+    expect(screen.queryByText("Beta chat 1")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "All projects" })).not.toBeInTheDocument();
     expect(state.listTrashedChats).toHaveBeenCalledWith(state.gateway, {
-      projectId: undefined,
-      limit: 30,
-      skip: 0,
-    });
-
-    fireEvent.click(allProjects);
-
-    await waitFor(() => expect(screen.queryByText("Beta chat 1")).not.toBeInTheDocument());
-    expect(screen.getByText("Alpha chat 0")).toBeInTheDocument();
-    expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
       projectId: "project-a",
       limit: 30,
       skip: 0,
     });
-    expect(screen.getByRole("heading", { name: "Alpha project" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Beta project" })).not.toBeInTheDocument();
+
+    state.project.allProjects = true;
+    state.project.scopeProjectId = undefined;
+    view.rerender(
+      <MemoryRouter initialEntries={["/trash"]}>
+        <TrashActionProvider><Trash /></TrashActionProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText("Alpha chat 0")).not.toBeInTheDocument();
+    expect(await screen.findByText("Beta chat 1")).toBeInTheDocument();
+    expect(state.listTrashedChats).toHaveBeenLastCalledWith(state.gateway, {
+      projectId: undefined,
+      limit: 30,
+      skip: 0,
+    });
+    expect(screen.getByRole("heading", { name: "Beta project" })).toBeInTheDocument();
+  });
+
+  it("gates unresolved scope without painting cached rows or requesting globally", async () => {
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [trashedChat(0)], total: 1, projectCounts,
+    });
+    const view = renderPage();
+    expect(await screen.findByText("Alpha chat 0")).toBeInTheDocument();
+    state.listTrashedChats.mockClear();
+
+    state.project.ready = false;
+    view.rerender(
+      <MemoryRouter initialEntries={["/trash"]}>
+        <TrashActionProvider><Trash /></TrashActionProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText("Alpha chat 0")).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.listTrashedChats).not.toHaveBeenCalled();
+  });
+
+  it("keeps Projects-disabled Trash global without All-projects chrome", async () => {
+    state.project.enabled = false;
+    state.project.allProjects = false;
+    state.listTrashedChats.mockResolvedValue({ sessions: [], total: 0, projectCounts: [] });
+    renderPage();
+
+    await waitFor(() => expect(state.listTrashedChats).toHaveBeenCalledWith(
+      state.gateway,
+      expect.objectContaining({ projectId: undefined }),
+    ));
+    expect(screen.queryByText("All projects")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "All projects" })).not.toBeInTheDocument();
   });
 
   it("coalesces bursts of Trash update events into one bounded refresh", async () => {

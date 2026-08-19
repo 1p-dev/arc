@@ -26,14 +26,11 @@ import { useProject } from "@/contexts/ProjectContext";
  * dead band on the right on wide monitors.
  */
 export function DashboardHome() {
-  const { enabled: projectsEnabled, ready, lastProjectId } = useProject();
-  // The Dashboard is a later all-projects migration surface. Until that phase,
-  // retain its existing concrete-project feed even when another page has put
-  // the global selector in All projects mode.
+  const { enabled: projectsEnabled, ready, allProjects, scopeProjectId } = useProject();
   const automations = useAutomationsFeed("overview", {
     ready,
-    projectId: projectsEnabled ? lastProjectId : undefined,
-    allProjects: false,
+    projectId: scopeProjectId,
+    allProjects: projectsEnabled && allProjects,
   });
 
   return (

@@ -167,17 +167,44 @@ const CONTACTS_ASSIST_DEF = defineAssist({
 export default function Contacts() {
   useAssistDefinition(CONTACTS_ASSIST_DEF, "page");
   const gw = useGateway();
-  const { enabled: projectsEnabled, selectedProjectId, requireProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    ready: projectScopeReady,
+    allProjects,
+    scopeProjectId,
+    requireProjectId,
+  } = useProject();
   const createListGuard = useProjectActionGuard("create");
   const createListProjectId = projectsEnabled ? requireProjectId() : null;
   const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("contact_list");
 
   const [lists, setLists] = useState<ContactList[]>([]);
   const [activeListId, setActiveListId] = useState<string>("list_main");
-  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [contactRows, setContactRows] = useState<Contact[]>([]);
   const { query: search } = useHeaderSearch();
+  const concreteProjectScope = projectsEnabled && !allProjects && scopeProjectId !== undefined;
+  const contactsScopeReady = projectScopeReady && (!concreteProjectScope || projectLinksReady);
+  const requestListId = contactsScopeReady
+    && activeListId
+    && (!concreteProjectScope || isEntityInProject(projectLinks, activeListId, scopeProjectId))
+    ? activeListId
+    : "";
+  const projectScopeKey = !projectScopeReady
+    ? "pending"
+    : scopeProjectId
+      ? `project:${scopeProjectId}`
+      : "all-projects";
+  const contactsRequestKey = `${projectScopeKey}\u0000${requestListId}\u0000${search}`;
+  const [loadedContactsRequestKey, setLoadedContactsRequestKey] = useState("");
+  const activeContactsRequestKeyRef = useRef(contactsRequestKey);
+  activeContactsRequestKeyRef.current = contactsRequestKey;
+  const contacts = useMemo(
+    () => loadedContactsRequestKey === contactsRequestKey ? contactRows : [],
+    [contactRows, contactsRequestKey, loadedContactsRequestKey],
+  );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const contactsLoading = loading || loadedContactsRequestKey !== contactsRequestKey;
   const [listTab, setListTab] = useState<"contacts" | "projects">("contacts");
 
   const [showNewList, setShowNewList] = useState(false);
@@ -185,6 +212,10 @@ export default function Contacts() {
   const [editingContactId, setEditingContactId] = useState<string | null>(null);
 
   const refreshLists = useCallback(async () => {
+    if (!projectScopeReady) {
+      setLists([]);
+      return;
+    }
     try {
       const data = await gwCall<{ lists: ContactList[] }>(gw, "contacts.lists.list");
       setLists(Array.isArray(data.lists) ? data.lists : []);
@@ -192,53 +223,60 @@ export default function Contacts() {
       setError((e as Error).message);
       setLists([]);
     }
-  }, [gw]);
+  }, [gw, projectScopeReady]);
 
   const refreshContacts = useCallback(async () => {
-    if (!activeListId) {
-      setContacts([]);
+    const requestedKey = contactsRequestKey;
+    if (!requestListId) {
+      setContactRows([]);
+      setLoadedContactsRequestKey(requestedKey);
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
       // One query covers names and tags now; the gateway matches both.
       const data = await gwCall<{ contacts: Contact[] }>(gw, "contacts.list", {
-        listId: activeListId,
+        listId: requestListId,
         query: search || undefined,
         limit: 500,
       });
-      setContacts(Array.isArray(data.contacts) ? data.contacts : []);
+      if (activeContactsRequestKeyRef.current !== requestedKey) return;
+      setContactRows(Array.isArray(data.contacts) ? data.contacts : []);
+      setLoadedContactsRequestKey(requestedKey);
       setError(null);
     } catch (e) {
+      if (activeContactsRequestKeyRef.current !== requestedKey) return;
       setError((e as Error).message);
-      setContacts([]);
+      setContactRows([]);
+      setLoadedContactsRequestKey(requestedKey);
     } finally {
-      setLoading(false);
+      if (activeContactsRequestKeyRef.current === requestedKey) setLoading(false);
     }
-  }, [gw, activeListId, search]);
+  }, [contactsRequestKey, gw, requestListId, search]);
 
   useEffect(() => { refreshLists(); }, [refreshLists]);
   useEffect(() => { refreshContacts(); }, [refreshContacts]);
 
   useEffect(() => {
-    if (!projectsEnabled || gw.status !== "connected" || lists.length === 0) return;
+    if (!projectScopeReady || !projectsEnabled || gw.status !== "connected" || lists.length === 0) return;
     void reconcileProjectEntities(gw, "contact_list", lists.map((list) => list.id)).catch(() => undefined);
-  }, [gw, lists, projectsEnabled]);
+  }, [gw, lists, projectScopeReady, projectsEnabled]);
 
   const projectLists = useMemo(
-    () => projectsEnabled && !projectLinksReady
+    () => !projectScopeReady || (projectsEnabled && !allProjects && !projectLinksReady)
       ? []
-      : projectsEnabled
-      ? lists.filter((list) => isEntityInProject(projectLinks, list.id, selectedProjectId))
+      : projectsEnabled && !allProjects && scopeProjectId
+      ? lists.filter((list) => isEntityInProject(projectLinks, list.id, scopeProjectId))
       : lists,
-    [lists, projectLinks, projectLinksReady, projectsEnabled, selectedProjectId],
+    [allProjects, lists, projectLinks, projectLinksReady, projectScopeReady, projectsEnabled, scopeProjectId],
   );
 
   useEffect(() => {
-    if (projectsEnabled && !projectLinksReady) return;
+    if (!projectScopeReady || (projectsEnabled && !allProjects && !projectLinksReady)) return;
     if (projectLists.some((list) => list.id === activeListId)) return;
     setActiveListId(projectLists[0]?.id ?? "");
-  }, [activeListId, projectLinksReady, projectLists, projectsEnabled]);
+  }, [activeListId, allProjects, projectLinksReady, projectLists, projectScopeReady, projectsEnabled]);
 
   useEffect(() => { setListTab("contacts"); }, [activeListId]);
 
@@ -376,15 +414,15 @@ export default function Contacts() {
         {activeList && listTab === "contacts" ? (
           <>
         {/* Contacts grid */}
-        {loading && <div className="text-sm text-muted-foreground">Loading…</div>}
-        {!loading && contacts.length === 0 && (
+        {contactsLoading && <div className="text-sm text-muted-foreground">Loading…</div>}
+        {!contactsLoading && contacts.length === 0 && (
           <EmptyState
             icon={Contact2}
             title={<>No contacts in &ldquo;{activeList?.name ?? "this list"}&rdquo;</>}
             description={<>Click <strong className="font-semibold text-foreground">Add contact</strong> to get started.</>}
           />
         )}
-        {!loading && contacts.length > 0 && (
+        {!contactsLoading && contacts.length > 0 && (
           <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {contacts.map((c) => (
               <ContactCard

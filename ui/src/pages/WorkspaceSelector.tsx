@@ -44,7 +44,7 @@ import { providerLabel } from "@/components/workspace/WorkspaceActionsMenu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useProject } from "@/contexts/ProjectContext";
-import { useProjectLinks } from "@/hooks/useProjectLinks";
+import { useProjectLinksState } from "@/hooks/useProjectLinks";
 import { projectResourceMatchesProject } from "@/lib/project-resource-scope";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
@@ -409,20 +409,26 @@ export default function WorkspaceSelector() {
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const {
     enabled: projectsEnabled,
+    ready: projectScopeReady,
+    allProjects,
+    scopeProjectId,
     lastProjectId,
     requireProjectId,
-    selectedProjectId,
   } = useProject();
   const projectActionGuard = useProjectActionGuard();
   const createProjectGuard = useProjectActionGuard("create");
-  const projectLinks = useProjectLinks("workspace");
-  const agentProjectLinks = useProjectLinks("agent");
+  const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("workspace");
+  const { membership: agentProjectLinks, ready: agentProjectLinksReady } = useProjectLinksState("agent");
   const [details, setDetails] = useState<Map<string, NamedWorkspaceDetail>>(new Map());
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
   const [foldStatus, setFoldStatus] = useState<FoldStatus | null>(null);
   const [foldProjects, setFoldProjects] = useState<FoldProject[]>([]);
   const [foldLoading, setFoldLoading] = useState(true);
   const [loading, setLoading] = useState(true);
+  const projectScopeKey = projectScopeReady ? scopeProjectId ?? "all-projects" : "pending";
+  const [loadedScopeKey, setLoadedScopeKey] = useState("");
+  const activeScopeKeyRef = useRef(projectScopeKey);
+  activeScopeKeyRef.current = projectScopeKey;
   const [showCreate, setShowCreate] = useState(false);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   // Each filter is a route: /workspaces/<filter>, with All at the bare path.
@@ -439,6 +445,7 @@ export default function WorkspaceSelector() {
   // ── Data loading ──
 
   const loadFold = useCallback(async () => {
+    if (!projectScopeReady) return;
     setFoldLoading(true);
     try {
       const s = await foldApi.getStatus();
@@ -452,18 +459,21 @@ export default function WorkspaceSelector() {
     } finally {
       setFoldLoading(false);
     }
-  }, [foldApi]);
+  }, [foldApi, projectScopeReady]);
 
   const load = useCallback(async () => {
+    if (!projectScopeReady) return;
+    const requestedScopeKey = projectScopeKey;
     setLoading(true);
     try {
       const [wsRaw, rm] = await Promise.all([
         api.listNamedWorkspaces(),
-        api.listRemotes(undefined, selectedProjectId),
+        api.listRemotes(undefined, scopeProjectId),
       ]);
       // Hide the system Notes workspace from the workspace selector -- it's
       // managed by the Notes UI surface (drawer + stickers), not here.
       const ws = wsRaw.filter((w) => !isNotesWorkspace(w));
+      if (activeScopeKeyRef.current !== requestedScopeKey) return;
       setWorkspaces(ws);
       setRemotes(rm);
 
@@ -475,13 +485,21 @@ export default function WorkspaceSelector() {
       for (const d of detailResults) {
         if (d) map.set(d.workspace.id, d);
       }
+      if (activeScopeKeyRef.current !== requestedScopeKey) return;
       setDetails(map);
+      setLoadedScopeKey(requestedScopeKey);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to load workspaces.");
+      if (activeScopeKeyRef.current === requestedScopeKey) {
+        setWorkspaces([]);
+        setRemotes([]);
+        setDetails(new Map());
+        setLoadedScopeKey(requestedScopeKey);
+        toast.error(error instanceof Error ? error.message : "Failed to load workspaces.");
+      }
     } finally {
-      setLoading(false);
+      if (activeScopeKeyRef.current === requestedScopeKey) setLoading(false);
     }
-  }, [api, selectedProjectId]);
+  }, [api, projectScopeKey, projectScopeReady, scopeProjectId]);
 
   useEffect(() => {
     if (status === "connected") {
@@ -503,21 +521,27 @@ export default function WorkspaceSelector() {
 
   // ── Filtering ──
 
+  const concreteProjectScope = projectsEnabled && !allProjects && scopeProjectId !== undefined;
+  const dataScopeReady = projectScopeReady && loadedScopeKey === projectScopeKey;
+  const resourceScopeReady = dataScopeReady
+    && (!concreteProjectScope || (projectLinksReady && agentProjectLinksReady));
+  const scopedRemotes = dataScopeReady ? remotes : [];
   const projectScopedWorkspaces = useMemo(
-    () =>
-      projectsEnabled
+    () => !resourceScopeReady
+      ? []
+      : concreteProjectScope
         ? workspaces.filter((workspace) =>
             projectResourceMatchesProject({
               resourceId: workspace.id,
               resourceMembership: projectLinks,
               ownerAgentId: workspace.kind === "agent" ? workspace.agentId : null,
               agentMembership: agentProjectLinks,
-              projectId: selectedProjectId,
+              projectId: scopeProjectId,
               global: Boolean(workspace.globalAccess),
             }),
           )
         : workspaces,
-    [agentProjectLinks, projectLinks, projectsEnabled, selectedProjectId, workspaces],
+    [agentProjectLinks, concreteProjectScope, projectLinks, resourceScopeReady, scopeProjectId, workspaces],
   );
 
   const projectScopedFoldProjects = useMemo(() => {
@@ -558,7 +582,7 @@ export default function WorkspaceSelector() {
 
   // Keep the first visible batch in the same render when the list scope
   // changes, so rows from the previous filter never flash under the new tab.
-  const revealScope = `${selectedProjectId}\u0000${typeFilter}\u0000${search}`;
+  const revealScope = `${projectScopeKey}\u0000${typeFilter}\u0000${search}`;
   const [revealState, setRevealState] = useState(() => ({
     scope: revealScope,
     count: PAGE_SIZE,
@@ -654,7 +678,7 @@ export default function WorkspaceSelector() {
   // ── Render ──
 
   // Empty state: no workspaces at all
-  if (!loading && workspaces.length === 0 && !showCreate) {
+  if (resourceScopeReady && !loading && workspaces.length === 0 && !showCreate) {
     return (
       <PageShell>
         <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
@@ -878,15 +902,17 @@ export default function WorkspaceSelector() {
               <div className="min-w-0 xl:flex xl:flex-col xl:justify-center">
                 <div className="text-xs font-semibold text-muted-foreground">Workspaces</div>
                 <div className="mt-0.5 text-2xl font-semibold tabular-nums text-foreground">
-                  {projectScopedWorkspaces.length}
+                  {resourceScopeReady ? projectScopedWorkspaces.length : <Skeleton className="h-7 w-8" />}
                 </div>
               </div>
 
               <div className="min-w-0 sm:border-l sm:border-border sm:pl-4 xl:flex xl:flex-col xl:justify-center">
                 <div className="text-xs font-semibold text-foreground">Connected storage</div>
-                {remotes.length > 0 ? (
+                {!resourceScopeReady ? (
+                  <Skeleton className="mt-1.5 h-5 w-28" />
+                ) : scopedRemotes.length > 0 ? (
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    {remotes.map((remote) => (
+                    {scopedRemotes.map((remote) => (
                       <WorkspaceRemoteControl
                         key={remote.id}
                         remote={remote}
@@ -904,7 +930,7 @@ export default function WorkspaceSelector() {
               </div>
 
               <div className="min-w-0 sm:col-span-2 sm:border-t sm:border-border sm:pt-4 xl:col-span-1 xl:flex xl:flex-col xl:justify-center xl:border-l xl:border-t-0 xl:pl-4 xl:pt-0">
-                {foldLoading ? (
+                {!resourceScopeReady || foldLoading ? (
                   <FoldOverviewSkeleton />
                 ) : (
                   <Link
@@ -925,7 +951,7 @@ export default function WorkspaceSelector() {
         </div>
 
         {/* Loading skeleton */}
-        {loading && workspaces.length === 0 && (
+        {(!resourceScopeReady || loading) && projectScopedWorkspaces.length === 0 && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="rounded-lg border border-border bg-card px-4 py-3 flex items-center gap-3">
@@ -941,17 +967,17 @@ export default function WorkspaceSelector() {
         )}
 
         {/* No results after filtering */}
-        {filteredWorkspaces.length === 0 && !loading && hasFilters && (
+        {resourceScopeReady && filteredWorkspaces.length === 0 && !loading && hasFilters && (
           <div className="rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
             No workspaces match your filters.
           </div>
         )}
 
-        {filteredWorkspaces.length === 0 && !loading && !hasFilters && projectsEnabled && (
+        {resourceScopeReady && filteredWorkspaces.length === 0 && !loading && !hasFilters && projectsEnabled && (
           <ProjectScopedEmptyState icon={FolderOpen} noun="workspaces" />
         )}
 
-        {!loading && filteredWorkspaces.length > 0 && (
+        {resourceScopeReady && !loading && filteredWorkspaces.length > 0 && (
           <>
             {pinnedWorkspaces.length > 0 && (
               <section className="space-y-3">

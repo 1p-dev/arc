@@ -171,7 +171,13 @@ export default function WorkspaceFiles() {
   };
   const openedFileKeyRef = useRef<string | null>(null);
   const api = useJobsApi();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    ready: projectScopeReady,
+    scopeProjectId,
+  } = useProject();
+  const projectScopeKey = projectScopeReady ? scopeProjectId ?? "all-projects" : "pending";
+  const workspaceRequestKey = `${projectScopeKey}\u0000workspace:${workspaceId ?? ""}`;
   const { status } = useGatewayStatus();
   const { query: searchQuery, setQuery: setSearchQuery } = useHeaderSearch();
   const explorerRef = useRef<WorkspaceExplorerHandle>(null);
@@ -181,6 +187,9 @@ export default function WorkspaceFiles() {
   const [detail, setDetail] = useState<NamedWorkspaceDetail | null>(null);
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadedScopeKey, setLoadedScopeKey] = useState("");
+  const activeScopeKeyRef = useRef(workspaceRequestKey);
+  activeScopeKeyRef.current = workspaceRequestKey;
   const [syncRevision, setSyncRevision] = useState(0);
   const [syncingFromMenu, setSyncingFromMenu] = useState(false);
   const [deletingFromMenu, setDeletingFromMenu] = useState(false);
@@ -196,21 +205,29 @@ export default function WorkspaceFiles() {
 
   // Load workspace detail and remotes
   const loadDetail = useCallback(async () => {
-    if (!workspaceId) return;
+    if (!workspaceId || !projectScopeReady) return;
+    const requestedScopeKey = workspaceRequestKey;
     setLoading(true);
     try {
       const [d, rm] = await Promise.all([
         api.getNamedWorkspace(workspaceId),
-        api.listRemotes(undefined, selectedProjectId),
+        api.listRemotes(undefined, scopeProjectId),
       ]);
+      if (activeScopeKeyRef.current !== requestedScopeKey) return;
       setDetail(d);
       setRemotes(rm);
+      setLoadedScopeKey(requestedScopeKey);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to load workspace.");
+      if (activeScopeKeyRef.current === requestedScopeKey) {
+        setDetail(null);
+        setRemotes([]);
+        setLoadedScopeKey(requestedScopeKey);
+        toast.error(error instanceof Error ? error.message : "Failed to load workspace.");
+      }
     } finally {
-      setLoading(false);
+      if (activeScopeKeyRef.current === requestedScopeKey) setLoading(false);
     }
-  }, [api, selectedProjectId, workspaceId]);
+  }, [api, projectScopeReady, scopeProjectId, workspaceId, workspaceRequestKey]);
 
   useEffect(() => {
     if (status === "connected") void loadDetail();
@@ -306,7 +323,7 @@ export default function WorkspaceFiles() {
     }
   }, [detail, api, navigate]);
 
-  if (loading && !detail) {
+  if (!projectScopeReady || loadedScopeKey !== workspaceRequestKey || (loading && !detail)) {
     return (
       <PageShell>
         <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">

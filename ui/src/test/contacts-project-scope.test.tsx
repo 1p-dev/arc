@@ -1,0 +1,156 @@
+/** @vitest-environment jsdom */
+
+import type { ReactNode } from "react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  project: {
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    scopeProjectId: "project-a" as string | undefined,
+    requireProjectId: vi.fn<() => string | null>(),
+  },
+  membership: {
+    ready: true,
+    value: {
+      "list-a": ["project-a"],
+      "list-b": ["project-b"],
+    } as Record<string, string[]>,
+  },
+  search: "",
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => state.project }));
+vi.mock("@/contexts/HeaderSearchContext", () => ({
+  useHeaderSearch: () => ({ query: state.search }),
+}));
+vi.mock("@/hooks/useProjectLinks", () => ({
+  isEntityInProject: (membership: Record<string, string[]> | null, entityId: string, projectId: string) =>
+    membership?.[entityId]?.includes(projectId) ?? false,
+  useProjectLinksState: () => ({
+    membership: state.membership.value,
+    ready: state.membership.ready,
+  }),
+}));
+vi.mock("@/hooks/useProjectActionGuard", () => ({
+  useProjectActionGuard: () => ({ disabled: false, reason: null }),
+}));
+vi.mock("@/monitors/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/monitors/projects")>();
+  return { ...actual, reconcileProjectEntities: vi.fn(() => Promise.resolve()) };
+});
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
+vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
+vi.mock("@/components/projects/EntityProjectsTab", () => ({ EntityProjectsTab: () => null }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { GatewayContext } from "@/gateway/store";
+import Contacts from "@/pages/Contacts";
+
+const lists = [
+  { id: "list-a", name: "Project A list", description: null, createdAt: "", updatedAt: "" },
+  { id: "list-b", name: "Project B list", description: null, createdAt: "", updatedAt: "" },
+];
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((next) => { resolve = next; });
+  return { promise, resolve };
+}
+
+function Tree({ request }: { request: ReturnType<typeof vi.fn> }) {
+  const gateway = {
+    status: "connected",
+    request,
+  };
+  return (
+    <GatewayContext.Provider value={gateway as never}>
+      <TooltipProvider delayDuration={0}>
+        <Contacts />
+      </TooltipProvider>
+    </GatewayContext.Provider>
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.project.enabled = true;
+  state.project.ready = true;
+  state.project.allProjects = false;
+  state.project.scopeProjectId = "project-a";
+  state.project.requireProjectId.mockReturnValue("project-a");
+  state.membership.ready = true;
+  state.search = "";
+});
+
+afterEach(cleanup);
+
+describe("Contacts project scope", () => {
+  it("hides the old list immediately and ignores its late response after switching projects", async () => {
+    const projectA = deferred<{ ok: true; payload: { contacts: Array<Record<string, unknown>> } }>();
+    const projectB = deferred<{ ok: true; payload: { contacts: Array<Record<string, unknown>> } }>();
+    const request = vi.fn((method: string, params: { listId?: string }) => {
+      if (method === "contacts.lists.list") {
+        return Promise.resolve({ ok: true, payload: { lists } });
+      }
+      if (method === "contacts.list" && params.listId === "list-a") return projectA.promise;
+      if (method === "contacts.list" && params.listId === "list-b") return projectB.promise;
+      throw new Error(`Unexpected request ${method}`);
+    });
+
+    const view = render(<Tree request={request} />);
+    await waitFor(() => expect(request).toHaveBeenCalledWith(
+      "contacts.list",
+      expect.objectContaining({ listId: "list-a" }),
+    ));
+
+    state.project.scopeProjectId = "project-b";
+    state.project.requireProjectId.mockReturnValue("project-b");
+    view.rerender(<Tree request={request} />);
+    expect(screen.queryByText("Contact A")).not.toBeInTheDocument();
+    await waitFor(() => expect(request).toHaveBeenCalledWith(
+      "contacts.list",
+      expect.objectContaining({ listId: "list-b" }),
+    ));
+
+    await act(async () => {
+      projectB.resolve({
+        ok: true,
+        payload: {
+          contacts: [{
+            id: "contact-b",
+            listId: "list-b",
+            displayName: "Contact B",
+            kind: "team",
+            isPrimary: false,
+            tags: [],
+            channels: [],
+          }],
+        },
+      });
+    });
+    expect(await screen.findByText("Contact B")).toBeInTheDocument();
+
+    await act(async () => {
+      projectA.resolve({
+        ok: true,
+        payload: {
+          contacts: [{
+            id: "contact-a",
+            listId: "list-a",
+            displayName: "Contact A",
+            kind: "team",
+            isPrimary: false,
+            tags: [],
+            channels: [],
+          }],
+        },
+      });
+    });
+    expect(screen.getByText("Contact B")).toBeInTheDocument();
+    expect(screen.queryByText("Contact A")).not.toBeInTheDocument();
+  });
+});

@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
     requireProjectId: vi.fn<() => string | null>(),
   },
   api: {
+    createNamedWorkspace: vi.fn(),
     disconnectRemote: vi.fn(),
     getNamedWorkspace: vi.fn(),
     listNamedWorkspaces: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: vi.
 vi.mock("@/hooks/useInfiniteSentinel", () => ({ useInfiniteSentinel: vi.fn() }));
 vi.mock("@/hooks/useProjectLinks", () => ({
   isEntityInProject: () => true,
-  useProjectLinks: () => null,
+  useProjectLinksState: () => ({ membership: null, ready: state.project.ready }),
 }));
 vi.mock("@/monitors/hooks", () => ({
   useAgentsMonitor: () => ({ data: { agents: [] }, loading: false, error: null }),
@@ -56,6 +57,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import WorkspaceSelector from "@/pages/WorkspaceSelector";
+import { CreateWorkspaceDialog } from "@/pages/Workspaces";
 
 const REMOTE = {
   id: "remote-1",
@@ -106,6 +108,7 @@ beforeEach(() => {
       : null,
   );
   state.api.disconnectRemote.mockResolvedValue(undefined);
+  state.api.createNamedWorkspace.mockResolvedValue(WORKSPACE);
   state.api.getNamedWorkspace.mockResolvedValue(null);
   state.api.listNamedWorkspaces.mockResolvedValue([WORKSPACE]);
   state.api.listRemotes.mockResolvedValue([REMOTE]);
@@ -126,6 +129,64 @@ afterEach(() => {
 });
 
 describe("WorkspaceSelector connected-storage project guard", () => {
+  it("uses concrete, All, and legacy-global remote read scopes", async () => {
+    const view = render(<PageTree />);
+    await waitFor(() => expect(state.api.listRemotes).toHaveBeenCalledWith(undefined, "project-a"));
+
+    state.project.allProjects = true;
+    state.project.scopeProjectId = undefined;
+    view.rerender(<PageTree />);
+    await waitFor(() => expect(state.api.listRemotes).toHaveBeenCalledWith(undefined, undefined));
+
+    const globalReadCount = state.api.listRemotes.mock.calls.filter(([, projectId]) => projectId === undefined).length;
+    state.project.enabled = false;
+    state.project.allProjects = false;
+    view.rerender(<PageTree />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Google Drive" })).toBeInTheDocument());
+    expect(state.api.listRemotes.mock.calls.filter(([, projectId]) => projectId === undefined)).toHaveLength(globalReadCount);
+  });
+
+  it("hides cached workspace data and makes no read request while unresolved", async () => {
+    const view = render(<PageTree />);
+    expect(await screen.findByRole("button", { name: "Google Drive" })).toBeInTheDocument();
+    state.api.listNamedWorkspaces.mockClear();
+    state.api.listRemotes.mockClear();
+
+    state.project.ready = false;
+    state.project.scopeProjectId = undefined;
+    view.rerender(<PageTree />);
+
+    expect(screen.queryByRole("button", { name: "Google Drive" })).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.api.listNamedWorkspaces).not.toHaveBeenCalled();
+    expect(state.api.listRemotes).not.toHaveBeenCalled();
+  });
+
+  it("never paints the previous project's remote or empty-result chrome while the next scope fails", async () => {
+    const view = render(<PageTree />);
+    expect(await screen.findByRole("button", { name: "Google Drive" })).toBeInTheDocument();
+
+    let rejectProjectB!: (reason: Error) => void;
+    state.api.listRemotes.mockImplementation((_workspaceId: string | undefined, projectId: string | undefined) => {
+      if (projectId === "project-b") {
+        return new Promise((_resolve, reject) => { rejectProjectB = reject; });
+      }
+      return Promise.resolve([REMOTE]);
+    });
+    state.project.scopeProjectId = "project-b";
+    state.project.lastProjectId = "project-b";
+    state.project.selectedProjectId = "project-b";
+    view.rerender(<PageTree />);
+
+    expect(screen.queryByRole("button", { name: "Google Drive" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No cloud drives connected")).not.toBeInTheDocument();
+    expect(screen.queryByText("No workspaces match your filters.")).not.toBeInTheDocument();
+    await waitFor(() => expect(state.api.listRemotes).toHaveBeenCalledWith(undefined, "project-b"));
+
+    await act(async () => { rejectProjectB(new Error("project-b remotes failed")); });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Google Drive" })).not.toBeInTheDocument());
+  });
+
   it("disables disconnect in All projects with the general action reason", async () => {
     state.project.allProjects = true;
     state.project.scopeProjectId = undefined;
@@ -148,9 +209,7 @@ describe("WorkspaceSelector connected-storage project guard", () => {
     state.project.scopeProjectId = undefined;
     view.rerender(<PageTree />);
 
-    const disconnect = screen.getByRole("button", { name: "Disconnect" });
-    expect(disconnect).toBeDisabled();
-    fireEvent.click(disconnect);
+    expect(screen.queryByRole("button", { name: "Disconnect" })).not.toBeInTheDocument();
     expect(state.api.disconnectRemote).not.toHaveBeenCalled();
     expect(window.confirm).not.toHaveBeenCalled();
   });
@@ -172,6 +231,68 @@ describe("WorkspaceSelector connected-storage project guard", () => {
       REMOTE.id,
       true,
       projectId,
+    ));
+  });
+});
+
+describe("legacy Workspaces create dialog project guard", () => {
+  function renderDialog() {
+    return render(
+      <TooltipProvider delayDuration={0}>
+        <CreateWorkspaceDialog
+          open
+          onOpenChange={vi.fn()}
+          onCreated={vi.fn()}
+          existingNames={[]}
+        />
+      </TooltipProvider>,
+    );
+  }
+
+  it.each([
+    ["All projects", true, true],
+    ["unresolved", false, false],
+  ] as const)("makes %s a hard no-RPC state", async (_label, ready, allProjects) => {
+    state.project.ready = ready;
+    state.project.allProjects = allProjects;
+    state.project.scopeProjectId = undefined;
+    state.project.requireProjectId.mockReturnValue(null);
+    renderDialog();
+
+    fireEvent.change(screen.getByPlaceholderText("e.g. Client Work, Research"), {
+      target: { value: "Blocked workspace" },
+    });
+    const create = screen.getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+    fireEvent.click(create);
+    expect(state.api.createNamedWorkspace).not.toHaveBeenCalled();
+
+    if (allProjects) {
+      fireEvent.focus(create.parentElement!);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent("Choose a project to create one");
+    }
+  });
+
+  it.each([
+    ["concrete", true, "project-a"],
+    ["Projects-disabled", false, "legacy-project"],
+  ] as const)("creates with the explicit %s project id", async (_label, enabled, projectId) => {
+    state.project.enabled = enabled;
+    state.project.ready = true;
+    state.project.allProjects = false;
+    state.project.lastProjectId = projectId;
+    state.project.scopeProjectId = enabled ? projectId : undefined;
+    state.project.requireProjectId.mockReturnValue(enabled ? projectId : null);
+    renderDialog();
+
+    fireEvent.change(screen.getByPlaceholderText("e.g. Client Work, Research"), {
+      target: { value: "Scoped workspace" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(state.api.createNamedWorkspace).toHaveBeenCalledWith(
+      "Scoped workspace",
+      undefined,
+      [projectId],
     ));
   });
 });

@@ -7,7 +7,19 @@ const state = vi.hoisted(() => ({
   gateway: { request: vi.fn() },
   getGlobal: vi.fn(),
   setGlobal: vi.fn(),
+  jobsApi: {
+    getNamedWorkspace: vi.fn(),
+    listNamedWorkspaces: vi.fn(),
+    listRemotes: vi.fn(),
+  },
+  project: {
+    ready: true,
+    scopeProjectId: "project-a" as string | undefined,
+  },
 }));
+
+vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => state.project }));
+vi.mock("@/gateway/jobsApi", () => ({ useJobsApi: () => state.jobsApi }));
 
 vi.mock("@/monitors/memory-systems", async (importOriginal) => {
   const actual = await importOriginal<
@@ -26,7 +38,7 @@ vi.mock("sonner", () => ({
 
 import { GatewayContext } from "@/gateway/store";
 import { memorySystemMatchesProject } from "@/lib/memory-scope";
-import { MemoryAccessPanel } from "@/pages/Memories";
+import { FilesTab, MemoryAccessPanel } from "@/pages/Memories";
 
 const legacyAccess = {
   audience: "internal" as const,
@@ -44,6 +56,11 @@ beforeEach(() => {
     async (_gateway, _slug, access: { enabled: boolean; linkPolicy: string }) =>
       access,
   );
+  state.project.ready = true;
+  state.project.scopeProjectId = "project-a";
+  state.jobsApi.getNamedWorkspace.mockReset();
+  state.jobsApi.listNamedWorkspaces.mockReset();
+  state.jobsApi.listRemotes.mockReset();
 });
 
 describe("MemoryAccessPanel", () => {
@@ -130,5 +147,25 @@ describe("MemoryAccessPanel", () => {
     );
     expect(screen.queryByText("Global Memory")).not.toBeInTheDocument();
     expect(state.getGlobal).not.toHaveBeenCalled();
+  });
+});
+
+describe("Memory files project scope", () => {
+  it("shows the current-scope error instead of loading forever when no host workspace exists", async () => {
+    state.jobsApi.listNamedWorkspaces.mockResolvedValue([]);
+    state.jobsApi.listRemotes.mockResolvedValue([]);
+
+    render(
+      <FilesTab
+        detail={{
+          workspace_path: "/missing/workspace",
+          system_root: "/missing/workspace/memory",
+        } as never}
+      />,
+    );
+
+    expect(await screen.findByText(/No registered workspace matches \/missing\/workspace/)).toBeInTheDocument();
+    expect(screen.queryByText("Loading files…")).not.toBeInTheDocument();
+    expect(state.jobsApi.listRemotes).toHaveBeenCalledWith(undefined, "project-a");
   });
 });

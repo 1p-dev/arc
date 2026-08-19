@@ -14,26 +14,30 @@ const APPROVED_SELECTED_PROJECT_ID_READERS = [
   "components/agent-memory/AgentMemoryAccess.tsx",
   "components/assistant-ui/thread/ChatHeaderControls.tsx",
   "components/assistant-ui/thread/activity.tsx",
-  "components/dashboard/RecentChatsList.tsx",
-  "components/dashboard/RecentMessagesList.tsx",
   "components/flowdown/useFlowdownLintAndCaps.ts",
-  "components/sessions/raw-sessions.tsx",
   "components/settings/VaultAccessPanels.tsx",
   "components/settings/VaultItemDetails.tsx",
   "components/settings/VaultSection.tsx",
   "hooks/useAdoptChatProject.ts",
   "hooks/useProjectAwareNavigate.ts",
-  "pages/Activity.tsx",
   "pages/AgentDetail.tsx",
-  "pages/Contacts.tsx",
   "pages/CronJobs.tsx",
   "pages/Index.tsx",
+  "pages/backups/ProjectScopePicker.tsx",
+] as const;
+
+const PROJECT_SCOPE_READERS = [
+  "components/dashboard/DashboardHome.tsx",
+  "components/dashboard/RecentChatsList.tsx",
+  "components/dashboard/RecentMessagesList.tsx",
+  "components/sessions/raw-sessions.tsx",
+  "pages/Activity.tsx",
+  "pages/Contacts.tsx",
   "pages/Memories.tsx",
   "pages/Trash.tsx",
   "pages/WorkspaceFiles.tsx",
   "pages/WorkspaceSelector.tsx",
   "pages/Workspaces.tsx",
-  "pages/backups/ProjectScopePicker.tsx",
 ] as const;
 
 function sourceFiles(directory: string): string[] {
@@ -58,5 +62,12 @@ describe("selectedProjectId call-site tripwire", () => {
       .sort();
 
     expect(readers).toEqual([...APPROVED_SELECTED_PROJECT_ID_READERS].sort());
+  });
+
+  it.each(PROJECT_SCOPE_READERS)("keeps %s on the resolved ProjectContext read API", (relativePath) => {
+    const text = readFileSync(resolve(SOURCE_ROOT, relativePath), "utf8");
+    expect(text).toContain("scopeProjectId");
+    expect(text).toMatch(/\bready\b|projectScopeReady/);
+    expect(text).not.toMatch(/\bselectedProjectId\b/);
   });
 });
