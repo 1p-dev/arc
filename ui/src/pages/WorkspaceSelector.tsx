@@ -53,6 +53,8 @@ import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 // Constants
 
 const PAGE_SIZE = 30;
@@ -85,12 +87,16 @@ function WorkspaceRemoteControl({
   remote,
   busy,
   disconnecting,
+  actionDisabled,
+  actionReason,
   onDisconnect,
   className,
 }: {
   remote: WorkspaceRemote;
   busy: boolean;
   disconnecting: boolean;
+  actionDisabled: boolean;
+  actionReason: string | null;
   onDisconnect: (remote: WorkspaceRemote) => void;
   className?: string;
 }) {
@@ -117,17 +123,19 @@ function WorkspaceRemoteControl({
           <div>Remote: <span className="text-foreground">{remote.remoteName}</span></div>
           <div>Connected: <span className="text-foreground">{relativeTime(remote.createdAt)}</span></div>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="destructive"
-          className="w-full h-7 text-xs"
-          disabled={busy}
-          onClick={() => onDisconnect(remote)}
-        >
-          <Unplug className="h-3 w-3" />
-          {disconnecting ? "Disconnecting..." : "Disconnect"}
-        </Button>
+        <ProjectActionGuardTooltip reason={actionReason}>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            className="w-full h-7 text-xs"
+            disabled={busy || actionDisabled}
+            onClick={() => onDisconnect(remote)}
+          >
+            <Unplug className="h-3 w-3" aria-hidden="true" />
+            {disconnecting ? "Disconnecting..." : "Disconnect"}
+          </Button>
+        </ProjectActionGuardTooltip>
       </PopoverContent>
     </Popover>
   );
@@ -143,7 +151,8 @@ interface CreateWorkspaceDialogProps {
 
 function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }: CreateWorkspaceDialogProps) {
   const api = useJobsApi();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, requireProjectId } = useProject();
+  const projectGuard = useProjectActionGuard("create");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
@@ -154,6 +163,9 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
   };
 
   const save = async () => {
+    if (projectGuard.disabled) return;
+    const projectId = projectsEnabled ? requireProjectId() : null;
+    if (projectsEnabled && !projectId) return;
     const trimmed = name.trim();
     if (!trimmed) {
       toast.error("Enter a workspace name.");
@@ -168,7 +180,7 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
       const ws = await api.createNamedWorkspace(
         trimmed,
         description.trim() || undefined,
-        projectsEnabled ? [selectedProjectId] : undefined,
+        projectsEnabled && projectId ? [projectId] : undefined,
       );
       toast.success(`Created "${trimmed}".`);
       reset();
@@ -202,6 +214,7 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
               className="mt-1 w-full h-8 rounded-xl border border-border bg-background px-2 text-sm text-foreground"
               placeholder="e.g. Client Work, Research"
               value={name}
+              disabled={projectGuard.disabled}
               onChange={(e) => setName(e.target.value)}
               autoFocus
               onKeyDown={(e) => {
@@ -215,6 +228,7 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
               className="mt-1 w-full h-8 rounded-xl border border-border bg-background px-2 text-sm text-foreground"
               placeholder="What this workspace is for"
               value={description}
+              disabled={projectGuard.disabled}
               onChange={(e) => setDescription(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void save();
@@ -225,10 +239,12 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
             <Button type="button" size="sm" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button type="button" size="sm" onClick={() => void save()} disabled={saving}>
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              Create
-            </Button>
+            <ProjectActionGuardTooltip reason={projectGuard.reason}>
+              <Button type="button" size="sm" onClick={() => void save()} disabled={saving || projectGuard.disabled}>
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                Create
+              </Button>
+            </ProjectActionGuardTooltip>
           </div>
         </div>
       </DialogContent>
@@ -391,7 +407,14 @@ export default function WorkspaceSelector() {
   }, [agentsData]);
 
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    lastProjectId,
+    requireProjectId,
+    selectedProjectId,
+  } = useProject();
+  const projectActionGuard = useProjectActionGuard();
+  const createProjectGuard = useProjectActionGuard("create");
   const projectLinks = useProjectLinks("workspace");
   const agentProjectLinks = useProjectLinks("agent");
   const [details, setDetails] = useState<Map<string, NamedWorkspaceDetail>>(new Map());
@@ -591,14 +614,16 @@ export default function WorkspaceSelector() {
   // ── Handlers ──
 
   const disconnectRemote = async (remote: WorkspaceRemote) => {
-    if (disconnectingRemoteId) return;
+    if (projectActionGuard.disabled || disconnectingRemoteId) return;
+    const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
+    if (!projectId) return;
     const confirmed = window.confirm(
       `Disconnect ${remote.label || remote.remoteName}? All cloud folders linked to this drive will be unlinked.`,
     );
     if (!confirmed) return;
     setDisconnectingRemoteId(remote.id);
     try {
-      await api.disconnectRemote(undefined, remote.id, true, selectedProjectId);
+      await api.disconnectRemote(undefined, remote.id, true, projectId);
       toast.success(`Disconnected ${remote.label || remote.remoteName}.`);
       void load();
     } catch (error) {
@@ -641,10 +666,12 @@ export default function WorkspaceSelector() {
             <p className="text-sm text-muted-foreground leading-relaxed mb-4">
               A default workspace will be created automatically when you connect. Or create one now.
             </p>
-            <Button type="button" size="sm" onClick={() => setShowCreate(true)}>
-              <Plus className="h-3.5 w-3.5" />
-              Create first workspace
-            </Button>
+            <ProjectActionGuardTooltip reason={createProjectGuard.reason}>
+              <Button type="button" size="sm" onClick={() => setShowCreate(true)} disabled={createProjectGuard.disabled}>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Create first workspace
+              </Button>
+            </ProjectActionGuardTooltip>
           </div>
         </div>
 
@@ -665,15 +692,18 @@ export default function WorkspaceSelector() {
         onConnected={() => void load()}
         className="gap-1.5 px-3 py-1 text-xs font-medium shadow-none [&>svg]:h-3 [&>svg]:w-3"
       />
-      <button
-        type="button"
-        onClick={() => setShowCreate(true)}
-        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors"
-        aria-label="New workspace"
-      >
-        <Plus className="h-3 w-3" strokeWidth={2.5} />
-        <span>New workspace</span>
-      </button>
+      <ProjectActionGuardTooltip reason={createProjectGuard.reason}>
+        <button
+          type="button"
+          onClick={() => setShowCreate(true)}
+          disabled={createProjectGuard.disabled}
+          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          aria-label="New workspace"
+        >
+          <Plus className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
+          <span>New workspace</span>
+        </button>
+      </ProjectActionGuardTooltip>
     </>
   );
 
@@ -684,28 +714,34 @@ export default function WorkspaceSelector() {
       onOpenChange={setMobileActionsOpen}
     >
       <div className="space-y-1">
-        <button
-          type="button"
-          onClick={() => {
-            setMobileActionsOpen(false);
-            connectStorageButtonRef.current?.click();
-          }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors"
-        >
-          <Cloud className="h-3.5 w-3.5" />
-          Connect storage
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMobileActionsOpen(false);
-            setShowCreate(true);
-          }}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New workspace
-        </button>
+        <ProjectActionGuardTooltip reason={projectActionGuard.reason} className="w-full">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileActionsOpen(false);
+              connectStorageButtonRef.current?.click();
+            }}
+            disabled={projectActionGuard.disabled}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+            Connect storage
+          </button>
+        </ProjectActionGuardTooltip>
+        <ProjectActionGuardTooltip reason={createProjectGuard.reason} className="w-full">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileActionsOpen(false);
+              setShowCreate(true);
+            }}
+            disabled={createProjectGuard.disabled}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            New workspace
+          </button>
+        </ProjectActionGuardTooltip>
       </div>
     </TabHeaderOverflow>
   );
@@ -856,6 +892,8 @@ export default function WorkspaceSelector() {
                         remote={remote}
                         busy={Boolean(disconnectingRemoteId)}
                         disconnecting={disconnectingRemoteId === remote.id}
+                        actionDisabled={projectActionGuard.disabled}
+                        actionReason={projectActionGuard.reason}
                         onDisconnect={(value) => void disconnectRemote(value)}
                       />
                     ))}

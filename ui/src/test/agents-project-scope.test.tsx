@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
     alpha: ["project-a"],
     beta: ["project-b"],
   } as Record<string, string[]> | null,
+  startAgentForgeSession: vi.fn(),
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
@@ -25,12 +26,16 @@ vi.mock("@/contexts/ProjectContext", () => ({
     enabled: state.projectsEnabled,
     ready: state.scopeReady,
     allProjects: state.allProjects,
+    lastProjectId: "project-a",
     scopeProjectId: state.scopeReady && state.projectsEnabled && !state.allProjects
       ? "project-a"
       : undefined,
     selectedProjectId: "project-a",
     selectedProject: state.allProjects ? null : { id: "project-a", name: "Alpha Project" },
     setSelectedProjectId: vi.fn(),
+    requireProjectId: () => state.scopeReady && state.projectsEnabled && !state.allProjects
+      ? "project-a"
+      : null,
   }),
 }));
 
@@ -128,6 +133,10 @@ vi.mock("@/hooks/useStartAgentChat", () => ({
   useStartAgentChat: () => vi.fn(),
 }));
 
+vi.mock("@/lib/agent-forge-session", () => ({
+  startAgentForgeSession: state.startAgentForgeSession,
+}));
+
 vi.mock("@/lib/agentAvatar", () => ({
   getAgentAvatarUrl: (agent: { id: string }) => `/avatars/${agent.id}.png`,
   handleAvatarError: vi.fn(),
@@ -147,6 +156,7 @@ vi.mock("@/components/ProjectScopedEmptyState", () => ({
 }));
 
 import { GatewayContext } from "@/gateway/store";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import Agents from "@/pages/Agents";
 
 const gateway = {
@@ -164,15 +174,17 @@ function LocationProbe() {
 function PageTree({ initialEntry }: { initialEntry: string }) {
   return (
     <GatewayContext.Provider value={gateway as never}>
-      <MemoryRouter initialEntries={[initialEntry]}>
-        <LocationProbe />
-        <Routes>
-          <Route path="/agents" element={<Agents />} />
-          {/* The tag filter is a route now, so the table needs it or a tab
-              click navigates the page out from under the assertions. */}
-          <Route path="/agents/tag/:tag" element={<Agents />} />
-        </Routes>
-      </MemoryRouter>
+      <TooltipProvider delayDuration={0}>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <LocationProbe />
+          <Routes>
+            <Route path="/agents" element={<Agents />} />
+            {/* The tag filter is a route now, so the table needs it or a tab
+                click navigates the page out from under the assertions. */}
+            <Route path="/agents/tag/:tag" element={<Agents />} />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
     </GatewayContext.Provider>
   );
 }
@@ -196,6 +208,7 @@ beforeEach(() => {
     alpha: ["project-a"],
     beta: ["project-b"],
   };
+  state.startAgentForgeSession.mockReset().mockResolvedValue("agent:main:aa:forge");
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -216,6 +229,29 @@ afterEach(() => {
 });
 
 describe("Agents project scope", () => {
+  it("disables the real New agent action in All and passes an explicit project when concrete", async () => {
+    state.allProjects = true;
+    const allView = renderPage();
+    const disabledButton = screen.getByRole("button", { name: "New agent" });
+    expect(disabledButton).toBeDisabled();
+    fireEvent.focus(disabledButton.parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Choose a project to create one",
+    );
+    fireEvent.click(disabledButton);
+    expect(state.startAgentForgeSession).not.toHaveBeenCalled();
+    allView.unmount();
+
+    state.allProjects = false;
+    renderPage();
+    const enabledButton = screen.getByRole("button", { name: "New agent" });
+    expect(enabledButton).toBeEnabled();
+    fireEvent.click(enabledButton);
+    await waitFor(() => expect(state.startAgentForgeSession).toHaveBeenCalledWith(
+      expect.objectContaining({ projectsEnabled: true, projectId: "project-a" }),
+    ));
+  });
+
   it("crosses the context scope with tag and query filters without rewriting the route", () => {
     const view = renderPage("/agents?view=cards");
 

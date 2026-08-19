@@ -59,14 +59,22 @@ export interface ProjectLinksState {
 type ProjectLinksSnapshot = ProjectLinksState & {
   cacheKey: string;
   enabled: boolean;
+  bypassReady: boolean;
 };
 
-function projectLinksSnapshot(cacheKey: string, enabled: boolean): ProjectLinksSnapshot {
-  if (!enabled) return { cacheKey, enabled, membership: null, ready: true };
+function projectLinksSnapshot(
+  cacheKey: string,
+  enabled: boolean,
+  bypassReady: boolean,
+): ProjectLinksSnapshot {
+  if (!enabled) {
+    return { cacheKey, enabled, bypassReady, membership: null, ready: bypassReady };
+  }
   const cachedMembership = MEMBERSHIP_CACHE.get(cacheKey);
   return {
     cacheKey,
     enabled,
+    bypassReady,
     membership: cachedMembership ?? null,
     ready: cachedMembership !== undefined,
   };
@@ -74,35 +82,47 @@ function projectLinksSnapshot(cacheKey: string, enabled: boolean): ProjectLinksS
 
 export function useProjectLinksState(entityType: ProjectEntityType): ProjectLinksState {
   const gateway = useGateway();
-  const { enabled, selectedProjectId } = useProject();
-  const cacheKey = membershipCacheKey(entityType, selectedProjectId);
+  const {
+    enabled,
+    allProjects,
+    ready: projectScopeReady,
+    scopeProjectId,
+  } = useProject();
+  const membershipEnabled = enabled
+    && projectScopeReady
+    && !allProjects
+    && scopeProjectId !== undefined;
+  const bypassReady = !enabled || (projectScopeReady && allProjects);
+  const cacheKey = membershipCacheKey(entityType, scopeProjectId ?? "");
   const [snapshot, setSnapshot] = useState<ProjectLinksSnapshot>(
-    () => projectLinksSnapshot(cacheKey, enabled),
+    () => projectLinksSnapshot(cacheKey, membershipEnabled, bypassReady),
   );
-  const currentSnapshot = snapshot.cacheKey === cacheKey && snapshot.enabled === enabled
+  const currentSnapshot = snapshot.cacheKey === cacheKey
+    && snapshot.enabled === membershipEnabled
+    && snapshot.bypassReady === bypassReady
     ? snapshot
-    : projectLinksSnapshot(cacheKey, enabled);
+    : projectLinksSnapshot(cacheKey, membershipEnabled, bypassReady);
   const refreshIdRef = useRef(0);
 
   const refresh = useCallback(async () => {
-    if (!enabled || gateway.status !== "connected") return;
+    if (!membershipEnabled || !scopeProjectId || gateway.status !== "connected") return;
     const refreshId = ++refreshIdRef.current;
     try {
-      const next = await loadProjectMembership(gateway, entityType, selectedProjectId);
+      const next = await loadProjectMembership(gateway, entityType, scopeProjectId);
       if (refreshId !== refreshIdRef.current) return;
-      setSnapshot({ cacheKey, enabled, membership: next, ready: true });
+      setSnapshot({ cacheKey, enabled: membershipEnabled, bypassReady, membership: next, ready: true });
     } catch {
       if (refreshId !== refreshIdRef.current) return;
-      setSnapshot({ cacheKey, enabled, membership: null, ready: true });
+      setSnapshot({ cacheKey, enabled: membershipEnabled, bypassReady, membership: null, ready: true });
     }
-  }, [cacheKey, enabled, entityType, gateway, selectedProjectId]);
+  }, [bypassReady, cacheKey, entityType, gateway, membershipEnabled, scopeProjectId]);
 
   useEffect(() => {
-    if (!enabled) {
-      setSnapshot({ cacheKey, enabled, membership: null, ready: true });
+    if (!membershipEnabled) {
+      setSnapshot(projectLinksSnapshot(cacheKey, membershipEnabled, bypassReady));
       return;
     }
-    setSnapshot(projectLinksSnapshot(cacheKey, enabled));
+    setSnapshot(projectLinksSnapshot(cacheKey, membershipEnabled, bypassReady));
     void refresh();
     const statusUnsub = gateway.onStatus((status) => {
       if (status === "connected") {
@@ -119,7 +139,7 @@ export function useProjectLinksState(entityType: ProjectEntityType): ProjectLink
       statusUnsub();
       eventUnsub();
     };
-  }, [cacheKey, enabled, entityType, gateway, refresh]);
+  }, [bypassReady, cacheKey, entityType, gateway, membershipEnabled, refresh]);
 
   return {
     membership: currentSnapshot.membership,
@@ -155,11 +175,12 @@ export interface ProjectScopedAgentsState<T> {
 }
 
 export function useProjectScopedAgentsState<T extends { id: string }>(agents: T[]): ProjectScopedAgentsState<T> {
-  const { enabled, selectedProjectId } = useProject();
+  const { enabled, allProjects, scopeProjectId } = useProject();
   const { membership, ready } = useProjectLinksState("agent");
+  const filterEnabled = enabled && !allProjects && scopeProjectId !== undefined;
   const scopedAgents = useMemo(
-    () => filterEntitiesForProject(agents, membership, enabled, selectedProjectId),
-    [agents, enabled, membership, selectedProjectId],
+    () => filterEntitiesForProject(agents, membership, filterEnabled, scopeProjectId ?? ""),
+    [agents, filterEnabled, membership, scopeProjectId],
   );
   return { agents: scopedAgents, ready };
 }

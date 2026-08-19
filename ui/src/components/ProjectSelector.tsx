@@ -235,6 +235,13 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
               onSelect={() => {
                 setAllProjects(true);
                 close();
+                if (
+                  shouldOpenProjectDashboardAfterSwitch(location.pathname, {
+                    preserveChatRoutes: true,
+                  })
+                ) {
+                  navigate(PROJECT_DASHBOARD_ROUTE);
+                }
               }}
               className="min-h-11 min-w-0 w-full cursor-pointer gap-2 rounded-none border-b border-dashed border-border/40 px-3 py-0"
             >

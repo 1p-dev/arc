@@ -12,11 +12,21 @@ const state = vi.hoisted(() => ({
     on: () => () => {},
   },
   listProjectMemberIds: vi.fn(),
+  allProjects: false,
+  scopeReady: true,
+  lastProjectId: "project-a",
+  scopeProjectId: "project-a" as string | undefined,
   selectedProjectId: "project-a",
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ enabled: true, selectedProjectId: state.selectedProjectId }),
+  useProject: () => ({
+    enabled: true,
+    allProjects: state.allProjects,
+    ready: state.scopeReady,
+    lastProjectId: state.lastProjectId,
+    scopeProjectId: state.scopeProjectId,
+  }),
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -78,6 +88,10 @@ describe("project-scoped agent readiness", () => {
     };
     const resolvers = new Map<string, (value: MembershipResult) => void>();
     state.selectedProjectId = "project-a";
+    state.allProjects = false;
+    state.scopeReady = true;
+    state.lastProjectId = "project-a";
+    state.scopeProjectId = "project-a";
     state.listProjectMemberIds
       .mockReset()
       .mockImplementation((
@@ -128,6 +142,8 @@ describe("project-scoped agent readiness", () => {
 
     act(() => {
       state.selectedProjectId = "project-b";
+      state.lastProjectId = "project-b";
+      state.scopeProjectId = "project-b";
       rerender();
     });
 
@@ -157,5 +173,30 @@ describe("project-scoped agent readiness", () => {
     expect(result.current.second.agents).toEqual([{ id: "main" }, { id: "other" }]);
     expect(result.current.first.selectedAgentId).toBe("main");
     expect(result.current.contacts.lists).toEqual([{ id: "list-b" }]);
+  });
+
+  it("returns the full roster ready without a membership request in All projects", () => {
+    state.listProjectMemberIds.mockReset();
+    state.allProjects = true;
+    state.lastProjectId = "project-a";
+    state.scopeProjectId = undefined;
+    const agents = [{ id: "main" }, { id: "project-agent" }, { id: "other" }];
+
+    const { result } = renderHook(() => useProjectScopedAgentsState(agents));
+
+    expect(result.current).toEqual({ agents, ready: true });
+    expect(state.listProjectMemberIds).not.toHaveBeenCalled();
+  });
+
+  it("stays synchronously unready and makes no request while project scope is unresolved", () => {
+    state.listProjectMemberIds.mockReset();
+    state.allProjects = false;
+    state.scopeReady = false;
+    state.scopeProjectId = undefined;
+
+    const { result } = renderHook(() => useProjectLinksState("agent"));
+
+    expect(result.current).toEqual({ membership: null, ready: false });
+    expect(state.listProjectMemberIds).not.toHaveBeenCalled();
   });
 });

@@ -42,6 +42,8 @@ import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
 import { reconcileProjectEntities } from "@/monitors/projects";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 // ---------------------------------------------------------------------------
 // Types matching plugin/src/runtime/types.ts
@@ -165,7 +167,9 @@ const CONTACTS_ASSIST_DEF = defineAssist({
 export default function Contacts() {
   useAssistDefinition(CONTACTS_ASSIST_DEF, "page");
   const gw = useGateway();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, selectedProjectId, requireProjectId } = useProject();
+  const createListGuard = useProjectActionGuard("create");
+  const createListProjectId = projectsEnabled ? requireProjectId() : null;
   const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("contact_list");
 
   const [lists, setLists] = useState<ContactList[]>([]);
@@ -319,13 +323,16 @@ export default function Contacts() {
               {l.name}
             </button>
           ))}
-          <button
-            onClick={() => setShowNewList(true)}
-            className="px-3 py-1.5 rounded-full text-sm border border-dashed text-muted-foreground hover:bg-muted whitespace-nowrap"
-          >
-            <Plus className="inline w-4 h-4 mr-1" />
-            New list
-          </button>
+          <ProjectActionGuardTooltip reason={createListGuard.reason}>
+            <button
+              onClick={() => setShowNewList(true)}
+              disabled={createListGuard.disabled}
+              className="px-3 py-1.5 rounded-full text-sm border border-dashed text-muted-foreground hover:bg-muted whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="inline w-4 h-4 mr-1" aria-hidden="true" />
+              New list
+            </button>
+          </ProjectActionGuardTooltip>
         </div>
 
         {/* List header */}
@@ -441,7 +448,7 @@ export default function Contacts() {
         <DialogContent>
           <NewListDialog
             gw={gw}
-            projectIds={projectsEnabled ? [selectedProjectId] : undefined}
+            projectIds={createListProjectId ? [createListProjectId] : undefined}
             onClose={() => setShowNewList(false)}
             onCreated={(id) => { setShowNewList(false); refreshLists().then(() => setActiveListId(id)); }}
           />
@@ -1131,12 +1138,14 @@ function NewListDialog({
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
+  const projectGuard = useProjectActionGuard("create");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const submit = async () => {
+    if (projectGuard.disabled) return;
     setBusy(true); setErr(null);
     try {
       const data = await gwCall<{ list: ContactList }>(gw, "contacts.lists.create", {
@@ -1166,6 +1175,7 @@ function NewListDialog({
             autoFocus
             placeholder="e.g. Conference 2026 attendees"
             value={name}
+            disabled={projectGuard.disabled}
             onChange={(e) => setName(e.target.value)}
           />
         </div>
@@ -1174,6 +1184,7 @@ function NewListDialog({
           <Input
             id="new-list-desc"
             value={description}
+            disabled={projectGuard.disabled}
             onChange={(e) => setDescription(e.target.value)}
           />
         </div>
@@ -1181,9 +1192,11 @@ function NewListDialog({
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>Cancel</Button>
-        <Button onClick={submit} disabled={busy || !name.trim()}>
-          {busy ? "Creating…" : "Create list"}
-        </Button>
+        <ProjectActionGuardTooltip reason={projectGuard.reason}>
+          <Button onClick={submit} disabled={busy || projectGuard.disabled || !name.trim()}>
+            {busy ? "Creating…" : "Create list"}
+          </Button>
+        </ProjectActionGuardTooltip>
       </DialogFooter>
     </>
   );

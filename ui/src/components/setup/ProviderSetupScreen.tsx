@@ -27,6 +27,8 @@ import {
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 // ---------------------------------------------------------------------------
 // Provider definitions
@@ -342,10 +344,12 @@ type DiscoverResult = {
 
 export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId }: Props) {
   const gw = useGateway();
-  const { selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
+  const projectGuard = useProjectActionGuard();
+  const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
   const vault = useMemo(
-    () => createVaultApi(gw, { projectId: selectedProjectId }),
-    [gw, selectedProjectId],
+    () => projectId ? createVaultApi(gw, { projectId }) : null,
+    [gw, projectId],
   );
 
   const [phase, setPhase] = useState<Phase>("select");
@@ -398,6 +402,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   const [cpBaseUrl, setCpBaseUrl] = useState("");
   const [cpApiKey, setCpApiKey] = useState("");
   const [cpCredentialRef, setCpCredentialRef] = useState<VaultRef | null>(null);
+  const [cpCredentialProjectId, setCpCredentialProjectId] = useState<string | null>(null);
   const [cpModelId, setCpModelId] = useState("");
   const [cpApiType, setCpApiType] = useState<"openai" | "ollama">("openai");
   const [cpTestStatus, setCpTestStatus] = useState<"idle" | "testing" | "ok" | "fail">("idle");
@@ -419,6 +424,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     kind?: VaultItemKind;
     description?: string;
   }): Promise<VaultRef> => {
+    if (projectGuard.disabled || !projectId || !vault) {
+      throw new Error(projectGuard.reason ?? "Project scope is still loading");
+    }
     const captured = await vault.create(
       {
         kind: input.kind ?? "api-key",
@@ -438,14 +446,17 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       input.value,
     );
     return captured.item.ref;
-  }, [vault]);
+  }, [projectGuard.disabled, projectGuard.reason, projectId, vault]);
 
   const discardCustomCredential = useCallback(() => {
     if (!cpCredentialRef) return;
     const staleRef = cpCredentialRef;
     setCpCredentialRef(null);
-    void vault.delete(staleRef).catch(() => {});
-  }, [cpCredentialRef, vault]);
+    const capturedProjectId = cpCredentialProjectId;
+    setCpCredentialProjectId(null);
+    if (!capturedProjectId) return;
+    void createVaultApi(gw, { projectId: capturedProjectId }).delete(staleRef).catch(() => {});
+  }, [cpCredentialProjectId, cpCredentialRef, gw]);
 
   // Auto-select provider on mount when initialProviderId is set.
   const autoSelectedRef = useRef(false);
@@ -502,7 +513,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
   // Capture API keys over the isolated HTTP backchannel, then link only the ref.
   const handleSaveKey = useCallback(async () => {
-    if (!canSaveKey || !selected?.connect) return;
+    if (projectGuard.disabled || !projectId || !vault || !canSaveKey || !selected?.connect) return;
     setPhase("saving");
     setErrorMsg(null);
 
@@ -520,7 +531,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const connectRes = await gw.request("providers.connect", {
         provider: { id: providerId, type: selected.connect.type },
         credentialRef: capturedRef,
-        projectId: selectedProjectId,
+        projectId,
         ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
       });
       if (!connectRes.ok) {
@@ -539,14 +550,14 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [apiKey, canSaveKey, captureProviderCredential, gw, selected, selectedProjectId, vault]);
+  }, [apiKey, canSaveKey, captureProviderCredential, gw, projectGuard.disabled, projectId, selected, vault]);
 
   // Save a custom provider connection and link only its captured vault ref.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0;
   const canTestCustom = cpBaseUrl.trim().length > 0;
 
   const handleTestCustomProvider = useCallback(async () => {
-    if (!canTestCustom) return;
+    if (projectGuard.disabled || !projectId || !canTestCustom) return;
     setCpTestStatus("testing");
     setCpTestMessage("");
     setCpTestRaw(null);
@@ -568,6 +579,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           title: `${cpName.trim() || providerId} credential`,
         });
         setCpCredentialRef(credentialRef);
+        setCpCredentialProjectId(projectId);
         setCpApiKey("");
       }
 
@@ -582,7 +594,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           baseUrl,
         },
         ...(credentialRef ? { credentialRef } : {}),
-        projectId: selectedProjectId,
+        projectId,
       });
       if (!discRes.ok) {
         setCpTestRaw(JSON.stringify(discRes, null, 2));
@@ -605,10 +617,10 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setCpTestStatus("fail");
       setCpTestMessage(err instanceof Error ? err.message : String(err));
     }
-  }, [canTestCustom, captureProviderCredential, cpApiKey, cpApiType, cpBaseUrl, cpCredentialRef, cpName, gw, selectedProjectId]);
+  }, [canTestCustom, captureProviderCredential, cpApiKey, cpApiType, cpBaseUrl, cpCredentialRef, cpName, gw, projectGuard.disabled, projectId]);
 
   const handleSaveCustomProvider = useCallback(async () => {
-    if (!canSaveCustom) return;
+    if (projectGuard.disabled || !projectId || !canSaveCustom) return;
     setPhase("saving");
     setErrorMsg(null);
 
@@ -631,6 +643,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
             : `Compatibility marker for the keyless ${cpName.trim()} endpoint.`,
         });
         setCpCredentialRef(credentialRef);
+        setCpCredentialProjectId(projectId);
         setCpApiKey("");
       }
 
@@ -647,7 +660,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         : await gw.request("providers.connect", {
             provider,
             credentialRef,
-            projectId: selectedProjectId,
+            projectId,
           });
       if (!saveRes.ok) {
         throw new Error(saveRes.error?.message ?? "Failed to save provider connection");
@@ -662,11 +675,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [canSaveCustom, captureProviderCredential, cpApiKey, cpApiType, cpBaseUrl, cpCredentialRef, cpName, gw, selectedProjectId]);
+  }, [canSaveCustom, captureProviderCredential, cpApiKey, cpApiType, cpBaseUrl, cpCredentialRef, cpName, gw, projectGuard.disabled, projectId]);
 
   // Future paste-token providers use the same isolated capture path as API keys.
   const handleSaveToken = useCallback(async () => {
-    if (!canSaveToken || !selected?.tokenProvider || !selected.connect) return;
+    if (projectGuard.disabled || !projectId || !canSaveToken || !selected?.tokenProvider || !selected.connect) return;
     setPhase("saving");
     setErrorMsg(null);
 
@@ -684,7 +697,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const res = await gw.request("providers.connect", {
         provider: { id: providerId, type: selected.connect.type },
         credentialRef,
-        projectId: selectedProjectId,
+        projectId,
         ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
       });
 
@@ -697,7 +710,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [canSaveToken, captureProviderCredential, gw, selected, selectedProjectId, tokenValue]);
+  }, [canSaveToken, captureProviderCredential, gw, projectGuard.disabled, projectId, selected, tokenValue]);
 
   // Start browser OAuth flow (ChatGPT / Anthropic).
   const startOAuthFlow = useCallback(async (provider: ProviderDef) => {
@@ -887,6 +900,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   <input
                     type={showKey ? "text" : "password"}
                     value={tokenValue}
+                    disabled={projectGuard.disabled}
                     onChange={(e) => setTokenValue(e.target.value)}
                     placeholder={selected.placeholder || "Paste your token"}
                     autoFocus
@@ -914,13 +928,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 >
                   Back
                 </button>
-                <button
-                  onClick={() => void handleSaveToken()}
-                  disabled={!canSaveToken}
-                  className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
-                >
-                  Save and connect
-                </button>
+                <ProjectActionGuardTooltip reason={projectGuard.reason} className="flex-1">
+                  <button
+                    onClick={() => void handleSaveToken()}
+                    disabled={projectGuard.disabled || !canSaveToken}
+                    className="h-11 w-full rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 transition-opacity"
+                  >
+                    Save and connect
+                  </button>
+                </ProjectActionGuardTooltip>
               </div>
             </div>
           )}
@@ -1189,6 +1205,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   <input
                     type={showKey ? "text" : "password"}
                     value={apiKey}
+                    disabled={projectGuard.disabled}
                     onChange={(e) => setApiKey(e.target.value)}
                     placeholder={selected.placeholder || "Paste your API key"}
                     autoFocus
@@ -1216,13 +1233,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 >
                   Back
                 </button>
-                <button
-                  onClick={() => void handleSaveKey()}
-                  disabled={!canSaveKey}
-                  className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
-                >
-                  Save provider
-                </button>
+                <ProjectActionGuardTooltip reason={projectGuard.reason} className="flex-1">
+                  <button
+                    onClick={() => void handleSaveKey()}
+                    disabled={projectGuard.disabled || !canSaveKey}
+                    className="h-11 w-full rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 transition-opacity"
+                  >
+                    Save provider
+                  </button>
+                </ProjectActionGuardTooltip>
               </div>
             </div>
           )}
@@ -1296,6 +1315,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   <input
                     type={showKey ? "text" : "password"}
                     value={cpApiKey}
+                    disabled={projectGuard.disabled}
                     onChange={(e) => {
                       discardCustomCredential();
                       setCpApiKey(e.target.value);
@@ -1315,23 +1335,25 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
               </div>
               {/* Test connection */}
               <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => void handleTestCustomProvider()}
-                  disabled={!canTestCustom || cpTestStatus === "testing"}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:opacity-40"
-                >
-                  {cpTestStatus === "testing" ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : cpTestStatus === "ok" ? (
-                    <Check className="w-3.5 h-3.5 text-green-500" />
-                  ) : cpTestStatus === "fail" ? (
-                    <X className="w-3.5 h-3.5 text-destructive" />
-                  ) : (
-                    <Zap className="w-3.5 h-3.5" />
-                  )}
-                  Test connection
-                </button>
+                <ProjectActionGuardTooltip reason={projectGuard.reason}>
+                  <button
+                    type="button"
+                    onClick={() => void handleTestCustomProvider()}
+                    disabled={projectGuard.disabled || !canTestCustom || cpTestStatus === "testing"}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {cpTestStatus === "testing" ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : cpTestStatus === "ok" ? (
+                      <Check className="w-3.5 h-3.5 text-green-500" aria-hidden="true" />
+                    ) : cpTestStatus === "fail" ? (
+                      <X className="w-3.5 h-3.5 text-destructive" aria-hidden="true" />
+                    ) : (
+                      <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    Test connection
+                  </button>
+                </ProjectActionGuardTooltip>
                 {cpTestStatus === "ok" && (
                   <div className="flex items-center gap-1.5 px-1">
                     <Check className="w-3 h-3 text-green-500 shrink-0" />
@@ -1386,13 +1408,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 >
                   Back
                 </button>
-                <button
-                  onClick={() => void handleSaveCustomProvider()}
-                  disabled={!canSaveCustom}
-                  className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
-                >
-                  Save provider
-                </button>
+                <ProjectActionGuardTooltip reason={projectGuard.reason} className="flex-1">
+                  <button
+                    onClick={() => void handleSaveCustomProvider()}
+                    disabled={projectGuard.disabled || !canSaveCustom}
+                    className="h-11 w-full rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 transition-opacity"
+                  >
+                    Save provider
+                  </button>
+                </ProjectActionGuardTooltip>
               </div>
             </div>
           )}

@@ -6,6 +6,7 @@ import {
   sidebarNavItemsForPresentation,
 } from "@/components/sidebar/nav-items";
 import { isNewChatPath } from "@/lib/chat-routes";
+import { filterNavTree, MAIN_NAV } from "@/components/nav/nav-tree";
 
 describe("sidebar chat route classification", () => {
   it.each([
@@ -26,6 +27,37 @@ describe("sidebar chat route classification", () => {
 });
 
 describe("sidebar presentation navigation", () => {
+  const flattenRoutes = (tree: ReturnType<typeof filterNavTree>) =>
+    tree.flatMap((node) => [node.to, ...(node.children ?? []).map((child) => child.to)]);
+
+  it("hides New chat and Project only while Projects is enabled in All projects", () => {
+    const allRoutes = flattenRoutes(filterNavTree(MAIN_NAV, {
+      projects: true,
+      concreteProject: false,
+      advanced: false,
+      development: false,
+    }));
+    expect(allRoutes).not.toContain("/");
+    expect(allRoutes).not.toContain("/project");
+
+    const projectRoutes = flattenRoutes(filterNavTree(MAIN_NAV, {
+      projects: true,
+      concreteProject: true,
+      advanced: false,
+      development: false,
+    }));
+    expect(projectRoutes).toEqual(expect.arrayContaining(["/", "/project"]));
+
+    const legacyRoutes = flattenRoutes(filterNavTree(MAIN_NAV, {
+      projects: false,
+      concreteProject: true,
+      advanced: false,
+      development: false,
+    }));
+    expect(legacyRoutes).toContain("/");
+    expect(legacyRoutes).not.toContain("/project");
+  });
+
   it("keeps New chat and Dashboard on desktop but omits them from the drawer", () => {
     const desktopRoutes = sidebarNavItemsForPresentation("desktop").map((item) => item.to);
     const drawerRoutes = sidebarNavItemsForPresentation("drawer").map((item) => item.to);

@@ -12,6 +12,8 @@ import { agentsMonitor } from "@/monitors/instances";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { toast } from "sonner";
 import { useProject } from "@/contexts/ProjectContext";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 // ---------------------------------------------------------------------------
 // Types (mirrors plugin template-registry.ts)
@@ -130,7 +132,8 @@ export function CreateAgentModal({
   onCreated?: (agentId: string) => void;
 }) {
   const gw = useContext(GatewayContext);
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, requireProjectId } = useProject();
+  const projectGuard = useProjectActionGuard("create");
 
   const [step, setStep] = useState<Step>("pick");
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
@@ -214,7 +217,9 @@ export function CreateAgentModal({
   }, []);
 
   const handleCreate = useCallback(async () => {
-    if (!gw || !agentId.trim() || !agentName.trim()) return;
+    if (!gw || projectGuard.disabled || !agentId.trim() || !agentName.trim()) return;
+    const projectId = projectsEnabled ? requireProjectId() : null;
+    if (projectsEnabled && !projectId) return;
 
     setCreating(true);
     try {
@@ -223,7 +228,7 @@ export function CreateAgentModal({
         agentId: agentId.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-"),
         name: agentName.trim(),
         description: description.trim() || undefined,
-        projectIds: projectsEnabled ? [selectedProjectId] : undefined,
+        projectIds: projectsEnabled ? [projectId] : undefined,
       });
 
       if (res.ok && res.payload) {
@@ -249,7 +254,7 @@ export function CreateAgentModal({
     } finally {
       setCreating(false);
     }
-  }, [gw, agentId, agentName, description, selectedTemplate, onCreated, onOpenChange, projectsEnabled, selectedProjectId]);
+  }, [gw, projectGuard.disabled, agentId, agentName, description, selectedTemplate, onCreated, onOpenChange, projectsEnabled, requireProjectId]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -459,14 +464,16 @@ export function CreateAgentModal({
               >
                 Back
               </button>
-              <button
-                onClick={handleCreate}
-                disabled={creating || !agentId.trim() || !agentName.trim()}
-                className="px-4 py-2 text-sm rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
-              >
-                {creating && <Loader2 className="w-4 h-4 animate-spin" />}
-                Create Agent
-              </button>
+              <ProjectActionGuardTooltip reason={projectGuard.reason}>
+                <button
+                  onClick={handleCreate}
+                  disabled={creating || projectGuard.disabled || !agentId.trim() || !agentName.trim()}
+                  className="px-4 py-2 text-sm rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+                >
+                  {creating && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                  Create Agent
+                </button>
+              </ProjectActionGuardTooltip>
             </div>
           </div>
         )}

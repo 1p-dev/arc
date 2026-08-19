@@ -84,7 +84,7 @@ describe("legacy route redirects", () => {
 
   it("points every redirect at a route the Admin menu actually offers", () => {
     const menuRoutes = new Set(
-      filterNavTree(ADMIN_NAV, { projects: true, advanced: true, development: true })
+      filterNavTree(ADMIN_NAV, { projects: true, concreteProject: true, advanced: true, development: true })
         .flatMap((node) => [node, ...(node.children ?? [])])
         .map((node) => node.to)
         .filter((to): to is string => Boolean(to)),

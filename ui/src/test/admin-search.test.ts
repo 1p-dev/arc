@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { adminSearchIndex, searchAdminPages } from "@/lib/admin-search";
 
-const ALL = { projects: true, advanced: true, development: true };
-const PLAIN = { projects: true, advanced: false, development: false };
+const ALL = { projects: true, concreteProject: true, advanced: true, development: true };
+const PLAIN = { projects: true, concreteProject: true, advanced: false, development: false };
 
 /**
  * In Admin the header box searches the MENU, so the operator can find a page by

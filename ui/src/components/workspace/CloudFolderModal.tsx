@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
 import { useProject } from "@/contexts/ProjectContext";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 interface CloudFolderModalProps {
   open: boolean;
@@ -39,7 +41,9 @@ interface CloudPickerProps {
 
 function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
   const api = useJobsApi();
-  const { selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
+  const createProjectGuard = useProjectActionGuard("create");
+  const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
   const [browsePath, setBrowsePath] = useState(selected);
   const [entries, setEntries] = useState<Array<{ name: string; path: string }> | null>(null);
   const [loading, setLoading] = useState(false);
@@ -62,11 +66,11 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
   }, [remoteId]);
 
   const loadEntries = (path: string) => {
-    if (!remoteId) { setEntries(null); return; }
+    if (!remoteId || !projectId) { setEntries(null); return; }
     const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
-    api.listRemoteDir(remoteId, path || undefined, selectedProjectId)
+    api.listRemoteDir(remoteId, path || undefined, projectId)
       .then((res) => { if (seq === loadSeq.current) setEntries(res); })
       .catch((err) => { if (seq === loadSeq.current) setError(err instanceof Error ? err.message : "Failed to list folders."); })
       .finally(() => { if (seq === loadSeq.current) setLoading(false); });
@@ -75,21 +79,23 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
   useEffect(() => {
     loadEntries(browsePath);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remoteId, browsePath, selectedProjectId]);
+  }, [remoteId, browsePath, projectId]);
 
   const startCreateFolder = () => {
+    if (createProjectGuard.disabled) return;
     setCreatingFolder(true);
     setNewFolderName("");
     setTimeout(() => newFolderInputRef.current?.focus(), 50);
   };
 
   const commitCreateFolder = async () => {
+    if (createProjectGuard.disabled || !projectId) return;
     const name = newFolderName.trim();
     if (!name) { setCreatingFolder(false); return; }
     if (name.includes("/") || name.includes("\\")) { toast.error("Folder name cannot contain slashes."); return; }
     const fullPath = browsePath ? `${browsePath}/${name}` : name;
     try {
-      await api.mkdirRemote(remoteId, fullPath, selectedProjectId);
+      await api.mkdirRemote(remoteId, fullPath, projectId);
       setCreatingFolder(false);
       setNewFolderName("");
       // Select the new folder but stay in the current listing so it remains
@@ -139,14 +145,17 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
           })}
         </div>
         {!creatingFolder && (
-          <button
-            type="button"
-            onClick={startCreateFolder}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            New folder
-          </button>
+          <ProjectActionGuardTooltip reason={createProjectGuard.reason}>
+            <button
+              type="button"
+              onClick={startCreateFolder}
+              disabled={createProjectGuard.disabled}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              New folder
+            </button>
+          </ProjectActionGuardTooltip>
         )}
       </div>
 
@@ -184,6 +193,7 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
                   ref={newFolderInputRef}
                   type="text"
                   value={newFolderName}
+                  disabled={createProjectGuard.disabled}
                   onChange={(e) => setNewFolderName(e.target.value)}
                   placeholder="Folder name"
                   className="flex-1 min-w-0 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
@@ -236,7 +246,9 @@ export default function CloudFolderModal({
   onChanged,
 }: CloudFolderModalProps) {
   const api = useJobsApi();
-  const { selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
+  const projectGuard = useProjectActionGuard();
+  const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
   const [remoteId, setRemoteId] = useState(existingMount?.remoteId ?? remotes[0]?.id ?? "");
   const [remotePath, setRemotePath] = useState(existingMount?.remotePath ?? "");
   const [direction, setDirection] = useState<WorkspaceSyncDirection>(existingMount?.direction ?? "bisync");
@@ -255,6 +267,7 @@ export default function CloudFolderModal({
   }, [open, existingMount, remotes]);
 
   const save = async () => {
+    if (projectGuard.disabled || !projectId) return;
     if (!remoteId) { toast.error("Select a remote."); return; }
     setSaving(true);
     try {
@@ -268,7 +281,7 @@ export default function CloudFolderModal({
           remotePath,
           localSubPath: localPath || undefined,
           direction,
-          projectId: selectedProjectId,
+          projectId,
         });
         added.warnings?.forEach((warning) => toast.warning(warning));
         toast.success("Cloud folder attached.");
@@ -287,7 +300,7 @@ export default function CloudFolderModal({
               localSubPath: existingMount.localSubPath || undefined,
               direction: existingMount.direction,
               label: existingMount.label,
-              projectId: selectedProjectId,
+              projectId,
             })
             .catch(() => {});
           onChanged();
@@ -302,7 +315,7 @@ export default function CloudFolderModal({
   };
 
   const remove = async () => {
-    if (!existingMount) return;
+    if (projectGuard.disabled || !projectId || !existingMount) return;
     setRemoving(true);
     try {
       await api.removeMountPoint(workspaceId, existingMount.id);
@@ -381,38 +394,44 @@ export default function CloudFolderModal({
             </div>
 
             <div className="flex items-center gap-2 pt-1">
-              <Button type="button" size="sm" onClick={() => void save()} disabled={busy}>
-                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                {existingMount ? "Update" : "Attach"}
-              </Button>
+              <ProjectActionGuardTooltip reason={projectGuard.reason}>
+                <Button type="button" size="sm" onClick={() => void save()} disabled={busy || projectGuard.disabled}>
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                  {existingMount ? "Update" : "Attach"}
+                </Button>
+              </ProjectActionGuardTooltip>
               <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={busy}>
                 Cancel
               </Button>
               {existingMount && !confirmDetach && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="ml-auto text-destructive hover:text-destructive"
-                  disabled={busy}
-                  onClick={() => setConfirmDetach(true)}
-                >
-                  Detach
-                </Button>
-              )}
-              {existingMount && confirmDetach && (
-                <div className="ml-auto flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">Detach cloud folder?</span>
+                <ProjectActionGuardTooltip reason={projectGuard.reason}>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="text-destructive hover:text-destructive"
-                    disabled={busy}
-                    onClick={() => void remove()}
+                    className="ml-auto text-destructive hover:text-destructive"
+                    disabled={busy || projectGuard.disabled}
+                    onClick={() => setConfirmDetach(true)}
                   >
-                    {removing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Yes, detach"}
+                    Detach
                   </Button>
+                </ProjectActionGuardTooltip>
+              )}
+              {existingMount && confirmDetach && (
+                <div className="ml-auto flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">Detach cloud folder?</span>
+                  <ProjectActionGuardTooltip reason={projectGuard.reason}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      disabled={busy || projectGuard.disabled}
+                      onClick={() => void remove()}
+                    >
+                      {removing ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : "Yes, detach"}
+                    </Button>
+                  </ProjectActionGuardTooltip>
                   <Button
                     type="button"
                     size="sm"

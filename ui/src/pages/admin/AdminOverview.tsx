@@ -54,6 +54,7 @@ export default function AdminOverview() {
 
   const groups = filterNavTree(ADMIN_NAV, {
     projects: true,
+    concreteProject: true,
     advanced: devMode,
     development: DEVELOPMENT_ENABLED && developmentMode,
   }).filter((node) => node.children?.length);

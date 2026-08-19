@@ -53,7 +53,7 @@ import { PROJECT_ROUTE } from "@/lib/project-routes";
  * navigates, and a chevron zone on its right toggles the section. A group
  * without `to` is a pure toggle (Manage, and every Admin group).
  */
-export type NavGate = "projects" | "advanced" | "development";
+export type NavGate = "projects" | "concreteProject" | "advanced" | "development";
 
 export interface NavNode {
   /** Stable identity for accordion state and the `data-sidebar-navigation-*` hooks. */
@@ -62,7 +62,7 @@ export interface NavNode {
   icon: typeof MessageSquare;
   to?: string;
   children?: NavNode[];
-  gate?: NavGate;
+  gate?: NavGate | readonly NavGate[];
   /** One line on what the page is for. Feeds Admin search, not the menu row. */
   description?: string;
   /** Named live count rendered as a pill; resolved by the sidebar, not here. */
@@ -73,12 +73,13 @@ export interface NavNode {
 
 export interface NavGates {
   projects: boolean;
+  concreteProject: boolean;
   advanced: boolean;
   development: boolean;
 }
 
 export const MAIN_NAV: NavNode[] = [
-  { key: "new-chat", to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true },
+  { key: "new-chat", to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true, gate: "concreteProject" },
   { key: "dashboard", to: "/dashboard", label: "Dashboard", icon: Home, hideInDrawer: true },
   {
     key: "automations",
@@ -100,7 +101,7 @@ export const MAIN_NAV: NavNode[] = [
     children: [
       { key: "agents", to: "/agents", label: "Agents", icon: MessageCircle },
       { key: "active-agents", to: "/manage/active-agents/by-project", label: "Active Agents", icon: Bot },
-      { key: "project", to: PROJECT_ROUTE, label: "Project", icon: FolderOpen, gate: "projects" },
+      { key: "project", to: PROJECT_ROUTE, label: "Project", icon: FolderOpen, gate: ["projects", "concreteProject"] },
       { key: "memories", to: "/manage/memories", label: "Memories", icon: Brain },
       { key: "workspaces", to: "/workspaces", label: "Files", icon: HardDrive },
       { key: "contacts", to: "/manage/contacts", label: "Contacts", icon: Contact },
@@ -186,8 +187,9 @@ export const ADMIN_NAV: NavNode[] = [
   },
 ];
 
-function gateAllows(gate: NavGate | undefined, gates: NavGates): boolean {
+function gateAllows(gate: NavGate | readonly NavGate[] | undefined, gates: NavGates): boolean {
   if (!gate) return true;
+  if (typeof gate !== "string") return gate.every((entry) => gates[entry]);
   return gates[gate];
 }
 

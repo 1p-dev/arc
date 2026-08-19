@@ -15,6 +15,12 @@ const state = vi.hoisted(() => ({
   setChatActive: vi.fn(),
   uploadChatAttachment: vi.fn(),
   chatSyncOverrides: {} as Record<string, unknown>,
+  project: {
+    enabled: false,
+    allProjects: false,
+    scopeProjectId: undefined as string | undefined,
+  },
+  stampSessionProject: vi.fn(),
 }));
 
 vi.mock("@assistant-ui/react", () => ({
@@ -115,11 +121,11 @@ vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/hooks/useSurfacePresence", () => ({ useSurfacePresence: () => undefined }));
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ enabled: false, selectedProjectId: "default" }),
+  useProject: () => state.project,
 }));
 vi.mock("@/monitors/projects", () => ({
   DEFAULT_PROJECT_ID: "default",
-  stampSessionProject: vi.fn(),
+  stampSessionProject: state.stampSessionProject,
 }));
 
 import {
@@ -143,6 +149,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.runtimeOptions = null;
   state.chatSyncOverrides = {};
+  state.project.enabled = false;
+  state.project.allProjects = false;
+  state.project.scopeProjectId = undefined;
   state.buildSignedWorkspaceFileUrl.mockResolvedValue("https://example.test/signed/interview.m4a");
   state.sendMessage.mockResolvedValue(undefined);
   state.sendNowFromQueue.mockResolvedValue(undefined);
@@ -153,6 +162,7 @@ beforeEach(() => {
     mimeType: "audio/mp4",
     size: 12,
   });
+  state.stampSessionProject.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -179,6 +189,48 @@ describe("AgentRuntimeProvider read-only policy", () => {
     expect(state.sendMessage).not.toHaveBeenCalled();
     expect(state.sendNowFromQueue).not.toHaveBeenCalled();
     expect(state.cancelRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("AgentRuntimeProvider project stamping", () => {
+  it("stamps a new concrete-project chat but never stamps while All projects is active", async () => {
+    state.project.enabled = true;
+    state.project.scopeProjectId = "project-a";
+    const concrete = render(
+      <AgentRuntimeProvider agentName="engram">
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(state.runtimeOptions?.onNew).toBeTypeOf("function"));
+    await act(async () => {
+      await state.runtimeOptions?.onNew?.({
+        content: [{ type: "text", text: "hello" }],
+        attachments: [],
+      });
+    });
+    expect(state.stampSessionProject).toHaveBeenCalledWith(
+      state.gateway,
+      expect.any(String),
+      "project-a",
+    );
+    concrete.unmount();
+
+    vi.clearAllMocks();
+    state.project.allProjects = true;
+    state.project.scopeProjectId = undefined;
+    render(
+      <AgentRuntimeProvider agentName="engram">
+        <div />
+      </AgentRuntimeProvider>,
+    );
+    await waitFor(() => expect(state.runtimeOptions?.onNew).toBeTypeOf("function"));
+    await act(async () => {
+      await state.runtimeOptions?.onNew?.({
+        content: [{ type: "text", text: "hello" }],
+        attachments: [],
+      });
+    });
+    expect(state.stampSessionProject).not.toHaveBeenCalled();
   });
 });
 

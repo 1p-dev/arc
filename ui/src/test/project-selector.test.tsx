@@ -187,6 +187,16 @@ describe("ProjectSelector", () => {
     );
   });
 
+  it("sends a non-chat entity detail to Dashboard when selecting All projects", async () => {
+    renderSelector(true, "/agents/researcher");
+
+    fireEvent.click(getPickerTrigger("Client Launch"));
+    fireEvent.click(await screen.findByRole("option", { name: "All projects" }));
+
+    expect(state.value.setAllProjects).toHaveBeenCalledWith(true);
+    expect(screen.getByTestId("location")).toHaveTextContent("/dashboard");
+  });
+
   it("selects All projects from the keyboard", async () => {
     renderSelector();
 

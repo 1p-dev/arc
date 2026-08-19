@@ -17,6 +17,8 @@ import { providerLabel } from "@/components/workspace/cloudMountPaths";
 import FormConnectModal from "@/components/workspace/FormConnectModal";
 import { useProject } from "@/contexts/ProjectContext";
 import { cn } from "@/lib/utils";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 interface ConnectStorageButtonProps {
   /** Legacy: tie the remote to a specific job. */
@@ -310,7 +312,9 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
   const api = useJobsApi();
   const { connect } = useOAuthConnect();
   const navigate = useNavigate();
-  const { selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
+  const projectGuard = useProjectActionGuard();
+  const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
   const [open, setOpen] = useState(false);
   const [connecting, setConnecting] = useState<OAuthProvider | null>(null);
   const [providers, setProviders] = useState<WorkspaceProviderStatus[] | null>(null);
@@ -350,10 +354,11 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
   );
 
   const connectGoogleDrive = async (connectionId?: string) => {
+    if (projectGuard.disabled || !projectId) return;
     setConnecting("gdrive");
     try {
       const result = await api.connectGoogleDrive({
-        projectId: selectedProjectId,
+        projectId,
         ...(connectionId ? { connectionId } : {}),
       });
       if (result.status === "choose_account") {
@@ -383,6 +388,7 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
   };
 
   const onSelectProvider = async (id: StorageProvider | "github") => {
+    if (projectGuard.disabled || !projectId) return;
     if (id === "github") {
       toast.info("GitHub storage coming soon.");
       return;
@@ -421,7 +427,7 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
         onConnected?.();
         if (onRemoteConnected && result.remoteName) {
           try {
-            const remotes = await api.listRemotes(undefined, selectedProjectId);
+            const remotes = await api.listRemotes(undefined, projectId);
             const remote = remotes.find((r) => r.remoteName === result.remoteName);
             if (remote) onRemoteConnected(remote);
           } catch {
@@ -444,20 +450,22 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
 
   return (
     <>
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={() => setOpen(true)}
-        className={cn(
-          "inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50",
-          className,
-        )}
-        disabled={Boolean(connecting)}
-      >
-        {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cloud className="h-4 w-4" />}
-        {connecting ? "Waiting for authorisation..." : "Connect storage"}
-      </button>
-      {open && (
+      <ProjectActionGuardTooltip reason={projectGuard.reason}>
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={() => setOpen(true)}
+          className={cn(
+            "inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-50",
+            className,
+          )}
+          disabled={Boolean(connecting) || projectGuard.disabled}
+        >
+          {connecting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Cloud className="h-4 w-4" aria-hidden="true" />}
+          {connecting ? "Waiting for authorisation..." : "Connect storage"}
+        </button>
+      </ProjectActionGuardTooltip>
+      {open && !projectGuard.disabled && (
         <ServicePickerModal
           connecting={connecting}
           configured={configured}
@@ -468,7 +476,7 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
           onSelect={onSelectProvider}
         />
       )}
-      {formModal && (
+      {formModal && !projectGuard.disabled && (
         <FormConnectModal
           provider={formModal.provider}
           fields={formModal.fields}
@@ -483,7 +491,7 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
           }}
         />
       )}
-      {driveAccounts && (
+      {driveAccounts && !projectGuard.disabled && (
         <GoogleDriveAccountModal
           accounts={driveAccounts}
           connecting={connecting === "gdrive"}

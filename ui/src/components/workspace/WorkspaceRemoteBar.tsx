@@ -7,6 +7,8 @@ import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { useJobsApi, type WorkspaceRemote, type WorkspaceSyncStatus } from "@/gateway/jobsApi";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
 import { useProject } from "@/contexts/ProjectContext";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 interface WorkspaceRemoteBarProps {
   jobId: string;
@@ -25,7 +27,9 @@ function formatLastSync(status?: WorkspaceSyncStatus): string {
 
 export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceRemoteBarProps) {
   const api = useJobsApi();
-  const { selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
+  const projectGuard = useProjectActionGuard();
+  const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
   const [syncingRemoteId, setSyncingRemoteId] = useState<string | null>(null);
   const [disconnectingRemoteId, setDisconnectingRemoteId] = useState<string | null>(null);
@@ -34,16 +38,20 @@ export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceR
   const [syncPathByRemote, setSyncPathByRemote] = useState<Record<string, string>>({});
 
   const loadRemotes = useCallback(async () => {
+    if (!projectId) {
+      setRemotes([]);
+      return;
+    }
     setLoading(true);
     try {
-      const next = await api.listRemotes(jobId, selectedProjectId);
+      const next = await api.listRemotes(jobId, projectId);
       setRemotes(next);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load remotes.");
     } finally {
       setLoading(false);
     }
-  }, [api, jobId, selectedProjectId]);
+  }, [api, jobId, projectId]);
 
   useEffect(() => {
     void loadRemotes();
@@ -62,13 +70,13 @@ export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceR
   }, [jobId, remotes]);
 
   const sync = async (remote: WorkspaceRemote) => {
-    if (syncingRemoteId || disconnectingRemoteId) return;
+    if (projectGuard.disabled || !projectId || syncingRemoteId || disconnectingRemoteId) return;
     // Blank = whole drive; the server syncs it into a "<remote label>/"
     // container folder rather than onto the workspace root.
     const subPath = (syncPathByRemote[remote.id] ?? "").trim();
     setSyncingRemoteId(remote.id);
     try {
-      const { operationId } = await api.syncWorkspace(jobId, remote.id, "bisync", subPath, selectedProjectId);
+      const { operationId } = await api.syncWorkspace(jobId, remote.id, "bisync", subPath, projectId);
       let status = await api.getSyncStatus(operationId);
       setStatusByRemote((prev) => ({ ...prev, [remote.id]: status }));
       while (status.status === "running") {
@@ -90,12 +98,12 @@ export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceR
   };
 
   const disconnectRemote = async (remote: WorkspaceRemote) => {
-    if (syncingRemoteId || disconnectingRemoteId) return;
+    if (projectGuard.disabled || !projectId || syncingRemoteId || disconnectingRemoteId) return;
     const confirmed = window.confirm(`Disconnect ${remote.label || remote.remoteName}?`);
     if (!confirmed) return;
     setDisconnectingRemoteId(remote.id);
     try {
-      await api.disconnectRemote(jobId, remote.id, true, selectedProjectId);
+      await api.disconnectRemote(jobId, remote.id, true, projectId);
       setStatusByRemote((prev) => {
         const next = { ...prev };
         delete next[remote.id];
@@ -142,31 +150,36 @@ export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceR
                 className="h-7 min-w-[180px] rounded border border-border bg-background px-2 text-[12px] text-foreground"
                 placeholder={`folder path — blank = whole drive into "${remote.label || providerLabel(remote.provider)}/"`}
                 value={syncPathByRemote[remote.id] ?? ""}
+                disabled={projectGuard.disabled}
                 onChange={(event) =>
                   setSyncPathByRemote((prev) => ({ ...prev, [remote.id]: event.target.value }))
                 }
               />
               <span className="text-[11px] text-muted-foreground">Last sync: {formatLastSync(statusByRemote[remote.id])}</span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="ml-auto h-7"
-                disabled={Boolean(syncingRemoteId) || Boolean(disconnectingRemoteId)}
-                onClick={() => void sync(remote)}
-              >
-                {syncingRemoteId === remote.id ? "Syncing..." : "Sync"}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                className="h-7"
-                disabled={Boolean(syncingRemoteId) || Boolean(disconnectingRemoteId)}
-                onClick={() => void disconnectRemote(remote)}
-              >
-                {disconnectingRemoteId === remote.id ? "Disconnecting..." : "Disconnect"}
-              </Button>
+              <ProjectActionGuardTooltip reason={projectGuard.reason}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="ml-auto h-7"
+                  disabled={projectGuard.disabled || Boolean(syncingRemoteId) || Boolean(disconnectingRemoteId)}
+                  onClick={() => void sync(remote)}
+                >
+                  {syncingRemoteId === remote.id ? "Syncing..." : "Sync"}
+                </Button>
+              </ProjectActionGuardTooltip>
+              <ProjectActionGuardTooltip reason={projectGuard.reason}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  className="h-7"
+                  disabled={projectGuard.disabled || Boolean(syncingRemoteId) || Boolean(disconnectingRemoteId)}
+                  onClick={() => void disconnectRemote(remote)}
+                >
+                  {disconnectingRemoteId === remote.id ? "Disconnecting..." : "Disconnect"}
+                </Button>
+              </ProjectActionGuardTooltip>
             </div>
           ))}
         </div>

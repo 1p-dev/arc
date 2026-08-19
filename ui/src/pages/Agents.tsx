@@ -42,6 +42,8 @@ import { toast } from "sonner";
 import { canChatWithAgent } from "@/lib/agent-detail-policy";
 import { Button } from "@/components/ui/button";
 import { ALL_AGENTS_INSTRUCTIONS_ROUTE } from "./agents/agents-routes";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 const AGENTS_ASSIST_DEF = defineAssist({
   id: "agents",
@@ -417,8 +419,11 @@ function ResolvedAgents() {
     enabled: projectsEnabled,
     selectedProject,
     allProjects,
+    lastProjectId,
+    requireProjectId,
     scopeProjectId,
   } = projectContext;
+  const createAgentGuard = useProjectActionGuard("create");
   const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("agent");
   const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
@@ -551,11 +556,14 @@ function ResolvedAgents() {
   );
 
   const startNewAgent = useCallback(async () => {
+    if (createAgentGuard.disabled) return;
+    const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
+    if (!projectId) return;
     try {
       await startAgentForgeSession({
         gateway: gw,
         projectsEnabled,
-        projectId: projectContext.selectedProjectId,
+        projectId,
         resetChat,
         navigate,
       });
@@ -566,7 +574,7 @@ function ResolvedAgents() {
           : "Could not start Agent Forge in this Project.",
       );
     }
-  }, [gw, navigate, projectsEnabled, projectContext, resetChat]);
+  }, [createAgentGuard.disabled, gw, lastProjectId, navigate, projectsEnabled, requireProjectId, resetChat]);
 
   // Lead with what an agent IS. The old copy described the page's controls,
   // which only helps someone who already knew why they wanted one.
@@ -609,15 +617,18 @@ function ResolvedAgents() {
             />
           )}
           actions={(
-            <Button
-              type="button"
-              size="sm"
-              className="h-8 gap-1.5 px-3 text-xs"
-              onClick={() => void startNewAgent()}
-            >
-              <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
-              New agent
-            </Button>
+            <ProjectActionGuardTooltip reason={createAgentGuard.reason}>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 gap-1.5 px-3 text-xs"
+                onClick={() => void startNewAgent()}
+                disabled={createAgentGuard.disabled}
+              >
+                <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
+                New agent
+              </Button>
+            </ProjectActionGuardTooltip>
           )}
         />
       )}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  allProjectsRouteDestination,
   projectAutomationRoute,
   projectEntityManageRoute,
   projectKnowledgeRoute,
@@ -82,6 +83,17 @@ describe("project switch navigation", () => {
     expect(shouldOpenProjectDashboardAfterSwitch(pathname)).toBe(true);
   });
 
+  it("preserves chat routes only for the switch into All projects", () => {
+    expect(shouldOpenProjectDashboardAfterSwitch(
+      "/chat/agent/main/aa/session-1",
+      { preserveChatRoutes: true },
+    )).toBe(false);
+    expect(shouldOpenProjectDashboardAfterSwitch(
+      "/agents/researcher",
+      { preserveChatRoutes: true },
+    )).toBe(true);
+  });
+
   it.each([
     "/",
     "/dashboard",
@@ -107,5 +119,36 @@ describe("project switch navigation", () => {
     "/admin/branding",
   ])("keeps %s in place", (pathname) => {
     expect(shouldOpenProjectDashboardAfterSwitch(pathname)).toBe(false);
+  });
+});
+
+describe("All-projects route guard", () => {
+  it.each([
+    "/",
+    "/chat",
+    "/chat/main",
+    "/project",
+    "/project/agents",
+    "/PROJECT/knowledge",
+  ])("redirects %s to Dashboard while All projects remains active", (pathname) => {
+    expect(allProjectsRouteDestination(pathname, true)).toBe("/dashboard");
+  });
+
+  it.each([
+    "/dashboard",
+    "/agents",
+    "/manage/contacts",
+    "/chat/agent/main/aa/session-1",
+    "/CHAT/agent/main/aa/session-1",
+  ])(
+    "keeps %s available while All projects is active",
+    (pathname) => {
+      expect(allProjectsRouteDestination(pathname, true)).toBeNull();
+    },
+  );
+
+  it("does not redirect restricted routes in a concrete project", () => {
+    expect(allProjectsRouteDestination("/chat/agent/main/aa/session-1", false)).toBeNull();
+    expect(allProjectsRouteDestination("/project", false)).toBeNull();
   });
 });

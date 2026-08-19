@@ -1982,6 +1982,7 @@ export default function Layout() {
     () => (isAdminSurface
       ? searchAdminPages(adminQuery, {
           projects: true,
+          concreteProject: true,
           advanced: devMode,
           development: DEVELOPMENT_ENABLED && developmentMode,
         })

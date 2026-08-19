@@ -34,6 +34,8 @@ import {
   mountCoverage,
   providerLabel,
 } from "@/components/workspace/cloudMountPaths";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 // ---------------------------------------------------------------------------
 // CloudFoldersDialog -- the one place to attach cloud folders to a workspace.
@@ -84,7 +86,10 @@ export default function CloudFoldersDialog({
   onChanged,
 }: CloudFoldersDialogProps) {
   const api = useJobsApi();
-  const { selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
+  const projectGuard = useProjectActionGuard();
+  const createProjectGuard = useProjectActionGuard("create");
+  const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
   const [remoteId, setRemoteId] = useState(initialRemoteId ?? remotes[0]?.id ?? "");
   const [direction, setDirection] = useState<WorkspaceSyncDirection>("bisync");
   const [nodes, setNodes] = useState<Record<string, NodeState>>({});
@@ -145,7 +150,7 @@ export default function CloudFoldersDialog({
   );
 
   const attachSite = async (site: SharePointSite) => {
-    if (!oneDriveSource || spAttachingId) return;
+    if (projectGuard.disabled || !oneDriveSource || spAttachingId) return;
     setSpAttachingId(site.id);
     try {
       const added = await api.attachSharePointSite(oneDriveSource.id, site.id);
@@ -163,13 +168,13 @@ export default function CloudFoldersDialog({
 
   const loadChildren = useCallback(
     (path: string) => {
-      if (!remoteId) return;
+      if (!remoteId || !projectId) return;
       setNodes((prev) => ({
         ...prev,
         [path]: { ...(prev[path] ?? { expanded: true }), loading: true, error: undefined },
       }));
       api
-        .listRemoteDir(remoteId, path || undefined, selectedProjectId)
+        .listRemoteDir(remoteId, path || undefined, projectId)
         .then((entries) => {
           if (remoteId !== activeRemoteRef.current) return;
           setNodes((prev) => ({
@@ -189,7 +194,7 @@ export default function CloudFoldersDialog({
           }));
         });
     },
-    [api, remoteId, selectedProjectId],
+    [api, projectId, remoteId],
   );
 
   // Reset when opened or when the remote changes.
@@ -266,6 +271,7 @@ export default function CloudFoldersDialog({
   };
 
   const startCreateFolder = (parentPath: string) => {
+    if (createProjectGuard.disabled) return;
     setCreatingIn(parentPath);
     setNewFolderName("");
     if (!nodes[parentPath]?.expanded) toggleExpand(parentPath);
@@ -273,6 +279,7 @@ export default function CloudFoldersDialog({
   };
 
   const commitCreateFolder = async () => {
+    if (createProjectGuard.disabled || !projectId) return;
     const parentPath = creatingIn;
     const name = newFolderName.trim();
     if (parentPath === null) return;
@@ -286,7 +293,7 @@ export default function CloudFoldersDialog({
     }
     const fullPath = parentPath ? `${parentPath}/${name}` : name;
     try {
-      await api.mkdirRemote(remoteId, fullPath, selectedProjectId);
+      await api.mkdirRemote(remoteId, fullPath, projectId);
       setCreatingIn(null);
       setNewFolderName("");
       loadChildren(parentPath);
@@ -298,7 +305,7 @@ export default function CloudFoldersDialog({
   };
 
   const attachPaths = async (paths: string[], capacityConfirmed: boolean) => {
-    if (!remote || paths.length === 0) return;
+    if (projectGuard.disabled || !projectId || !remote || paths.length === 0) return;
     setAttachPhase("attaching");
     const out: AttachResult[] = [];
     for (const path of paths) {
@@ -309,7 +316,7 @@ export default function CloudFoldersDialog({
           remotePath: path,
           localSubPath: localSubPathFor(remote, path),
           direction,
-          projectId: selectedProjectId,
+          projectId,
           capacityConfirmed,
         });
         out.push({ path, ok: true, warnings: res.warnings });
@@ -330,7 +337,7 @@ export default function CloudFoldersDialog({
   };
 
   const attach = async () => {
-    if (!remote || selected.size === 0) return;
+    if (projectGuard.disabled || !projectId || !remote || selected.size === 0) return;
     const paths = [...selected].sort((a, b) => a.localeCompare(b));
     setAttachPhase("checking");
     setCapacityBlock(null);
@@ -340,7 +347,7 @@ export default function CloudFoldersDialog({
         remoteId,
         remotePaths: paths,
         direction,
-        projectId: selectedProjectId,
+        projectId,
       });
       setAttachPhase("idle");
       if (capacity.decision === "block") {
@@ -369,6 +376,7 @@ export default function CloudFoldersDialog({
         ref={newFolderInputRef}
         type="text"
         value={newFolderName}
+        disabled={createProjectGuard.disabled}
         onChange={(e) => setNewFolderName(e.target.value)}
         placeholder="Folder name"
         className="flex-1 min-w-0 bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
@@ -389,7 +397,7 @@ export default function CloudFoldersDialog({
     const coverage = mountCoverage(path, mountsOnRemote);
     const inheritedSelection = path !== "" && ancestorSelected(path);
     const isChecked = selected.has(path) || inheritedSelection;
-    const disabled = attaching || coverage.kind !== "free" || inheritedSelection;
+    const disabled = projectGuard.disabled || attaching || coverage.kind !== "free" || inheritedSelection;
 
     const rows: JSX.Element[] = [
       <div
@@ -432,14 +440,17 @@ export default function CloudFoldersDialog({
           </span>
         )}
         {!attaching && coverage.kind !== "covered" && (
-          <button
-            type="button"
-            onClick={() => startCreateFolder(path)}
-            title={`New folder in ${path === "" ? "drive root" : name}`}
-            className="ml-auto opacity-0 group-hover:opacity-100 inline-flex items-center gap-1 p-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-all cursor-pointer"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-          </button>
+          <ProjectActionGuardTooltip reason={createProjectGuard.reason} className="ml-auto">
+            <button
+              type="button"
+              onClick={() => startCreateFolder(path)}
+              disabled={createProjectGuard.disabled}
+              title={`New folder in ${path === "" ? "drive root" : name}`}
+              className="opacity-0 group-hover:opacity-100 inline-flex items-center gap-1 p-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </ProjectActionGuardTooltip>
         )}
       </div>,
     ];
@@ -526,20 +537,22 @@ export default function CloudFoldersDialog({
                 ))}
               </select>
               {oneDriveSource && !spOpen && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSpOpen(true);
-                    setSpQuery("");
-                    setSpSites(null);
-                    searchSites("");
-                  }}
-                  className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                  disabled={attaching}
-                >
-                  <Globe className="h-3 w-3" />
-                  Add a SharePoint site…
-                </button>
+                <ProjectActionGuardTooltip reason={projectGuard.reason}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSpOpen(true);
+                      setSpQuery("");
+                      setSpSites(null);
+                      searchSites("");
+                    }}
+                    className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={attaching || projectGuard.disabled}
+                  >
+                    <Globe className="h-3 w-3" aria-hidden="true" />
+                    Add a SharePoint site…
+                  </button>
+                </ProjectActionGuardTooltip>
               )}
               {oneDriveSource && spOpen && (
                 <div className="mt-2 rounded-xl border border-border bg-background p-2 space-y-2">
@@ -588,16 +601,18 @@ export default function CloudFoldersDialog({
                             <div className="truncate text-foreground">{site.name}</div>
                             <div className="truncate text-[10px] text-muted-foreground">{site.webUrl}</div>
                           </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => void attachSite(site)}
-                            disabled={Boolean(spAttachingId)}
-                          >
-                            {spAttachingId === site.id ? <Loader2 className="h-3 w-3 animate-spin" /> : "Add"}
-                          </Button>
+                          <ProjectActionGuardTooltip reason={projectGuard.reason}>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() => void attachSite(site)}
+                              disabled={projectGuard.disabled || Boolean(spAttachingId)}
+                            >
+                              {spAttachingId === site.id ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : "Add"}
+                            </Button>
+                          </ProjectActionGuardTooltip>
                         </div>
                       ))
                     )}
@@ -683,21 +698,23 @@ export default function CloudFoldersDialog({
             )}
 
             <div className="flex items-center gap-2 pt-1">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void attach()}
-                disabled={attaching || selectionCount === 0}
-              >
-                {attaching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                {attachPhase === "checking"
-                  ? "Checking storage…"
-                  : attachPhase === "attaching"
-                    ? "Attaching…"
-                    : wholeDrive
-                      ? "Sync entire drive"
-                      : `Attach ${selectionCount || ""} folder${selectionCount !== 1 ? "s" : ""}`}
-              </Button>
+              <ProjectActionGuardTooltip reason={projectGuard.reason}>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void attach()}
+                  disabled={projectGuard.disabled || attaching || selectionCount === 0}
+                >
+                  {attaching ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                  {attachPhase === "checking"
+                    ? "Checking storage…"
+                    : attachPhase === "attaching"
+                      ? "Attaching…"
+                      : wholeDrive
+                        ? "Sync entire drive"
+                        : `Attach ${selectionCount || ""} folder${selectionCount !== 1 ? "s" : ""}`}
+                </Button>
+              </ProjectActionGuardTooltip>
               <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={attaching}>
                 {results ? "Done" : "Cancel"}
               </Button>
@@ -722,16 +739,19 @@ export default function CloudFoldersDialog({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Choose different folders</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (!capacityWarning) return;
-                const paths = capacityWarning.paths;
-                setCapacityWarning(null);
-                void attachPaths(paths, true);
-              }}
-            >
-              Attach and sync
-            </AlertDialogAction>
+            <ProjectActionGuardTooltip reason={projectGuard.reason}>
+              <AlertDialogAction
+                disabled={projectGuard.disabled}
+                onClick={() => {
+                  if (projectGuard.disabled || !capacityWarning) return;
+                  const paths = capacityWarning.paths;
+                  setCapacityWarning(null);
+                  void attachPaths(paths, true);
+                }}
+              >
+                Attach and sync
+              </AlertDialogAction>
+            </ProjectActionGuardTooltip>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

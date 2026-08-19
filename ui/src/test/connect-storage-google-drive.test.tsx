@@ -4,6 +4,14 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  project: {
+    enabled: true,
+    allProjects: false,
+    ready: true,
+    lastProjectId: "project-a",
+    scopeProjectId: "project-a" as string | undefined,
+    requireProjectId: vi.fn<() => string | null>(),
+  },
   navigate: vi.fn(),
   connectLegacyOAuth: vi.fn(),
   connectGoogleDrive: vi.fn(),
@@ -18,7 +26,7 @@ vi.mock("react-router-dom", async () => {
 });
 
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ selectedProjectId: "project-a" }),
+  useProject: () => state.project,
 }));
 
 vi.mock("@/gateway/jobsApi", async () => {
@@ -40,6 +48,7 @@ vi.mock("@/hooks/useOAuthConnect", () => ({
 vi.mock("sonner", () => ({ toast: state.toast }));
 
 import ConnectStorageButton from "@/components/ConnectStorageButton";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const DRIVE_USER_EMAIL = "drive-user@example.test"; // pii-ok -- reserved placeholder domain
 const FIRST_EMAIL = "first@example.test"; // pii-ok -- reserved placeholder domain
@@ -69,6 +78,12 @@ async function chooseGoogleDrive(): Promise<void> {
 describe("ConnectStorageButton Google Drive flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.project.enabled = true;
+    state.project.allProjects = false;
+    state.project.ready = true;
+    state.project.lastProjectId = "project-a";
+    state.project.scopeProjectId = "project-a";
+    state.project.requireProjectId.mockImplementation(() => state.project.scopeProjectId ?? null);
     state.listWorkspaceProviders.mockResolvedValue([
       { provider: "gdrive", displayName: "Google Drive", configured: false, kind: "oauth" },
     ]);
@@ -136,5 +151,25 @@ describe("ConnectStorageButton Google Drive flow", () => {
         connectionId: "connection-b",
       });
     });
+  });
+
+  it("disables connection in All projects with the project-action reason", async () => {
+    state.project.allProjects = true;
+    state.project.scopeProjectId = undefined;
+    render(
+      <TooltipProvider delayDuration={0}>
+        <ConnectStorageButton />
+      </TooltipProvider>,
+    );
+
+    const button = screen.getByRole("button", { name: "Connect storage" });
+    expect(button).toBeDisabled();
+    fireEvent.focus(button.parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Pick a single project first",
+    );
+    fireEvent.click(button);
+    expect(state.connectGoogleDrive).not.toHaveBeenCalled();
+    expect(state.connectLegacyOAuth).not.toHaveBeenCalled();
   });
 });

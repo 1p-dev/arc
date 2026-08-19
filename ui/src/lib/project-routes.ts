@@ -1,4 +1,4 @@
-import { parseChatRoute } from "@/lib/chat-routes";
+import { isNewChatPath, parseChatRoute } from "@/lib/chat-routes";
 
 export const PROJECT_ROUTE = "/project";
 export const PROJECT_DASHBOARD_ROUTE = "/dashboard";
@@ -51,10 +51,13 @@ const FLOW_COLLECTION_SECTIONS = new Set([
  * Entity-detail routes may point at something outside the destination project.
  * Collection and global routes remain valid and can refresh in place.
  */
-export function shouldOpenProjectDashboardAfterSwitch(pathname: string): boolean {
+export function shouldOpenProjectDashboardAfterSwitch(
+  pathname: string,
+  options: { preserveChatRoutes?: boolean } = {},
+): boolean {
   const chatRoute = parseChatRoute(pathname);
   if (chatRoute.kind !== "outside") {
-    return chatRoute.kind === "session";
+    return options.preserveChatRoutes ? false : chatRoute.kind === "session";
   }
 
   const segments = pathname.split("/").filter(Boolean);
@@ -73,6 +76,25 @@ export function shouldOpenProjectDashboardAfterSwitch(pathname: string): boolean
   if (section !== "manage" || !detail) return false;
   if (item === "memories") return true;
   return item === "flows" && !FLOW_COLLECTION_SECTIONS.has(detail);
+}
+
+export function allProjectsRouteDestination(
+  pathname: string,
+  allProjects: boolean,
+): string | null {
+  if (!allProjects) return null;
+
+  if (isNewChatPath(pathname)) return PROJECT_DASHBOARD_ROUTE;
+
+  const normalizedPathname = pathname.toLowerCase();
+  if (
+    normalizedPathname === PROJECT_ROUTE ||
+    normalizedPathname.startsWith(`${PROJECT_ROUTE}/`)
+  ) {
+    return PROJECT_DASHBOARD_ROUTE;
+  }
+
+  return null;
 }
 
 export function projectManageRoute(section: string): string {

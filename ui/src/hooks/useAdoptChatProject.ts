@@ -22,6 +22,7 @@ export function useAdoptChatProject(sessionKey: string | null): void {
   const gateway = useGateway();
   const {
     enabled,
+    allProjects,
     loading,
     projects,
     selectedProjectId,
@@ -30,7 +31,7 @@ export function useAdoptChatProject(sessionKey: string | null): void {
   const adoptedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!enabled || loading || !sessionKey) return;
+    if (!enabled || allProjects || loading || !sessionKey) return;
     if (adoptedRef.current === sessionKey) return;
     // The catalogue decides whether the chat's project is one we can select, so
     // wait for it rather than adopting against an empty list.
@@ -58,6 +59,7 @@ export function useAdoptChatProject(sessionKey: string | null): void {
     };
   }, [
     enabled,
+    allProjects,
     gateway,
     loading,
     projects,

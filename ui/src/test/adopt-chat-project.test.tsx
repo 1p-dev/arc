@@ -43,6 +43,7 @@ beforeEach(() => {
   ]);
   state.project = {
     enabled: true,
+    allProjects: false,
     loading: false,
     projects: [{ id: "project-alpha" }, { id: "project-beta" }],
     selectedProjectId: "project-beta",
@@ -109,6 +110,16 @@ describe("useAdoptChatProject", () => {
     view.rerender(<Probe sessionKey={CHAT_IN_ALPHA} />);
     state.project = { ...state.project, loading: false, projects: [] };
     view.rerender(<Probe sessionKey={CHAT_IN_ALPHA} />);
+
+    await Promise.resolve();
+    expect(state.loads).toEqual([]);
+    expect(state.project.setSelectedProjectId).not.toHaveBeenCalled();
+  });
+
+  it("does not adopt a chat project while All projects is active", async () => {
+    state.project = { ...state.project, allProjects: true };
+
+    render(<Probe sessionKey={CHAT_IN_ALPHA} />);
 
     await Promise.resolve();
     expect(state.loads).toEqual([]);

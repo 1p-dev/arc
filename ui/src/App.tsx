@@ -23,6 +23,7 @@ import { DevelopmentModeProvider } from "./contexts/DevelopmentModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
+import { ProjectScopeRouteGuard } from "@/components/ProjectScopeRouteGuard";
 import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
 import { AdminSidebarProvider } from "./contexts/AdminSidebarContext";
 import { TrashActionProvider } from "./contexts/TrashActionContext";
@@ -157,9 +158,12 @@ const App = () => (
                 >
                 <Routes>
                   <Route element={<Layout />}>
-                    <Route path="/" element={<Index />} />
+                    <Route element={<ProjectScopeRouteGuard />}>
+                      <Route path="/" element={<Index />} />
+                      <Route path="/chat/*" element={<Index />} />
+                      <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
+                    </Route>
                     <Route path="/dashboard" element={<DashboardPage />} />
-                    <Route path="/chat/*" element={<Index />} />
                     <Route path="/agents" element={<Agents />} />
                     {/* Static before the :name splat so `all` is the site-wide
                         instructions tab, never an agent id. */}
@@ -190,7 +194,6 @@ const App = () => (
                     <Route path="/workspaces/agent" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/job" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
-                    <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
                     <Route
                       path="/projects/*"
                       element={<Navigate to={PROJECT_ROUTE} replace />}

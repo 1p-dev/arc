@@ -145,7 +145,9 @@ export default function Sidebar({
     ?? (!gravatarFailed ? derivedAvatarUrl : null)
     ?? null;
   const visibleNavItems = sidebarNavItemsForPresentation(presentation);
-  const showPinnedNewChat = visibleNavItems.some((item) => item.to === "/");
+  const concreteProjectAvailable = !projectsEnabled || !allProjects;
+  const showPinnedNewChat =
+    concreteProjectAvailable && visibleNavItems.some((item) => item.to === "/");
 
   const emptyTrash = useCallback(async () => {
     setEmptyingTrash(true);
@@ -375,10 +377,11 @@ export default function Sidebar({
   const navTree = useMemo(
     () => filterNavTree(visibleNavItems, {
       projects: projectsEnabled,
+      concreteProject: concreteProjectAvailable,
       advanced: devMode,
       development: showDevelopmentMenu,
     }).filter((node) => collapsed || node.to !== "/"),
-    [collapsed, devMode, projectsEnabled, showDevelopmentMenu, visibleNavItems],
+    [collapsed, concreteProjectAvailable, devMode, projectsEnabled, showDevelopmentMenu, visibleNavItems],
   );
 
   const navBadgeCounts = useMemo(

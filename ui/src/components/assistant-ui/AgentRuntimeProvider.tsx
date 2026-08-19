@@ -371,7 +371,11 @@ export function AgentRuntimeProvider({
 }) {
   const { setChatActive } = useSession();
   const gateway = useGateway();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    allProjects,
+    scopeProjectId,
+  } = useProject();
   const chatActiveFiredRef = useRef(false);
   const onChatStartedRef = useRef(onChatStarted);
   onChatStartedRef.current = onChatStarted;
@@ -387,10 +391,16 @@ export function AgentRuntimeProvider({
   );
   const draftId = composerDraftId ?? sessionKey ?? effectiveKey;
   const stampNewChatProject = useCallback(() => {
-    if (!sessionKey && projectsEnabled && selectedProjectId !== DEFAULT_PROJECT_ID) {
-      void stampSessionProject(gateway, effectiveKey, selectedProjectId).catch(() => {});
+    if (
+      !sessionKey &&
+      projectsEnabled &&
+      !allProjects &&
+      scopeProjectId &&
+      scopeProjectId !== DEFAULT_PROJECT_ID
+    ) {
+      void stampSessionProject(gateway, effectiveKey, scopeProjectId).catch(() => {});
     }
-  }, [effectiveKey, gateway, projectsEnabled, selectedProjectId, sessionKey]);
+  }, [allProjects, effectiveKey, gateway, projectsEnabled, scopeProjectId, sessionKey]);
 
   // Tell the gateway a viewer of this kind has the session open (feeds the
   // agent's standing [Active surfaces: ...] prompt line).

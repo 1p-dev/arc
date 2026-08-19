@@ -20,6 +20,8 @@ import {
   primeVoiceSession,
 } from "@/gateway/voiceGatewayApi";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 import { endVoiceBotSession, getVoiceBotCall, startPreparedVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import { type VoiceCallStatusResponse, type VoiceStartRequest, type VoiceStartResponse } from "@/gateway/voiceApi";
 import { Input } from "@/components/ui/input";
@@ -208,10 +210,12 @@ function VoiceCredentialSetup({
   api: { upsertCredential: (req: { provider: string; credentialRef: VaultRef }) => Promise<unknown> };
 }) {
   const gateway = useGateway();
-  const { selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
+  const projectGuard = useProjectActionGuard();
+  const projectId = projectsEnabled ? requireProjectId() : lastProjectId;
   const vault = useMemo(
-    () => createVaultApi(gateway, { projectId: selectedProjectId }),
-    [gateway, selectedProjectId],
+    () => projectId ? createVaultApi(gateway, { projectId }) : null,
+    [gateway, projectId],
   );
   const [provider, setProvider] = useState<"elevenlabs" | "openai">("elevenlabs");
   const [apiKey, setApiKey] = useState("");
@@ -219,6 +223,7 @@ function VoiceCredentialSetup({
   const [error, setError] = useState<string | null>(null);
 
   async function handleSave() {
+    if (projectGuard.disabled || !vault) return;
     const key = apiKey.trim();
     if (!key) {
       setError("Paste your API key first.");
@@ -279,7 +284,7 @@ function VoiceCredentialSetup({
       <div className="space-y-2.5">
         <div className="flex items-center gap-2">
           <Select value={provider} onValueChange={(v: "elevenlabs" | "openai") => setProvider(v)}>
-            <SelectTrigger className="w-[130px] rounded-xl shrink-0">
+            <SelectTrigger disabled={projectGuard.disabled} className="w-[130px] rounded-xl shrink-0">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -294,19 +299,22 @@ function VoiceCredentialSetup({
             onChange={(e) => setApiKey(e.target.value)}
             placeholder={provider === "elevenlabs" ? "sk_..." : "sk-..."}
             onKeyDown={(e) => { if (e.key === "Enter") void handleSave(); }}
+            disabled={projectGuard.disabled}
             className="flex-1 min-w-0 rounded-xl"
           />
         </div>
 
-        <Button
-          onClick={() => void handleSave()}
-          disabled={saving}
-          size="sm"
-          className="rounded-full"
-        >
-          {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <KeyRound className="mr-1.5 h-3.5 w-3.5" />}
-          Save
-        </Button>
+        <ProjectActionGuardTooltip reason={projectGuard.reason}>
+          <Button
+            onClick={() => void handleSave()}
+            disabled={saving || projectGuard.disabled}
+            size="sm"
+            className="rounded-full"
+          >
+            {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <KeyRound className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+            Save
+          </Button>
+        </ProjectActionGuardTooltip>
       </div>
 
       {error ? (

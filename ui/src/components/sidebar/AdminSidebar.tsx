@@ -58,6 +58,7 @@ export default function AdminSidebar({
   const tree = useMemo(
     () => filterNavTree(ADMIN_NAV, {
       projects: projectsEnabled,
+      concreteProject: true,
       advanced: devMode,
       development: DEVELOPMENT_ENABLED && developmentMode,
     }),
