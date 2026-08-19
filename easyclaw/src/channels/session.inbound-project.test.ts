@@ -1,12 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-const setSessionProjectId = vi.fn();
-const hasSessionProjectAssignment = vi.fn(() => false);
-const getRuntimeConfigSnapshot = vi.fn();
+const setSessionProjectId = vi.fn<(sessionKey: string, projectId: string) => void>();
+const hasSessionProjectAssignment = vi.fn<(sessionKey: string) => boolean>(() => false);
+const getRuntimeConfigSnapshot = vi.fn<() => unknown>();
 
 vi.mock("../projects/store.js", () => ({
-  setSessionProjectId: (...a: unknown[]) => setSessionProjectId(...a),
-  hasSessionProjectAssignment: (...a: unknown[]) => hasSessionProjectAssignment(...a),
+  setSessionProjectId: (sessionKey: string, projectId: string) =>
+    setSessionProjectId(sessionKey, projectId),
+  hasSessionProjectAssignment: (sessionKey: string) => hasSessionProjectAssignment(sessionKey),
 }));
 vi.mock("../config/io.js", () => ({
   getRuntimeConfigSnapshot: () => getRuntimeConfigSnapshot(),
