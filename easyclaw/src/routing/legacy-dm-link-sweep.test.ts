@@ -4,9 +4,17 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 
-const writeConfigFileMock = vi.hoisted(() => vi.fn(async () => {}));
+type TestWriteOptions = { baseline: string };
+type TestSnapshotRead = {
+  snapshot: { valid: boolean; resolved: OpenClawConfig };
+  writeOptions: TestWriteOptions;
+};
+
+const writeConfigFileMock = vi.hoisted(() =>
+  vi.fn<(cfg: unknown, options?: unknown) => Promise<void>>(async () => {}),
+);
 const readForWriteMock = vi.hoisted(() =>
-  vi.fn(async () => ({
+  vi.fn<() => Promise<TestSnapshotRead>>(async () => ({
     snapshot: { valid: true, resolved: {} as OpenClawConfig },
     writeOptions: { baseline: "test" },
   })),
@@ -57,8 +65,8 @@ describe("runLegacyDeliveryLinkSweep", () => {
     const summary = await runLegacyDeliveryLinkSweep({ cfg });
 
     expect(summary.written).toBe(1);
-    const written = writeConfigFileMock.mock.calls[0]?.[0] as OpenClawConfig;
-    expect(written.bindings).toEqual([
+    const written = writeConfigFileMock.mock.calls[0]?.[0] as OpenClawConfig | undefined;
+    expect(written?.bindings).toEqual([
       expect.objectContaining({
         type: "delivery",
         sessionKey: MAIN_KEY,
