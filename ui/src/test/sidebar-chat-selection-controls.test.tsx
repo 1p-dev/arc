@@ -78,4 +78,31 @@ describe("SidebarChatSelectionControls", () => {
     expect(onMoveToProject).toHaveBeenCalledWith("project-two");
     expect(onCancelSelection).toHaveBeenCalledOnce();
   });
+
+  it("omits the folder bulk action when project organisation is disabled", () => {
+    render(
+      <SidebarChatSelectionControls
+        selectedCount={1}
+        busyAction={null}
+        projectsEnabled
+        destinationProjects={[{ id: "project-two", name: "Project two" }]}
+        projectOrganisation={false}
+        folders={[]}
+        selectedFolderId={undefined}
+        deleteSelectionOpen={false}
+        deleteProgress={null}
+        onHide={vi.fn()}
+        onMoveToFolder={vi.fn()}
+        onCreateFolder={vi.fn(() => null)}
+        onMoveToProject={vi.fn()}
+        onDeleteSelectionOpenChange={vi.fn()}
+        onConfirmDelete={vi.fn()}
+        onCancelSelection={vi.fn()}
+        onCancelDeleteProgress={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Folder picker" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move picker" })).toBeInTheDocument();
+  });
 });

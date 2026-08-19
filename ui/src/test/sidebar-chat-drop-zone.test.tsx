@@ -47,6 +47,27 @@ describe("SidebarChatDropZone", () => {
     expect(onDropChat).not.toHaveBeenCalled();
   });
 
+  it("ignores an otherwise valid drop when project organisation is disabled", () => {
+    const onDropChat = vi.fn();
+
+    render(
+      <SidebarChatDropZone
+        draggedChatKeys={["chat-one"]}
+        disabled
+        onDropChats={onDropChat}
+      >
+        <span>All-projects Recent</span>
+      </SidebarChatDropZone>,
+    );
+
+    const dropZone = screen.getByText("All-projects Recent").parentElement as HTMLElement;
+    fireEvent.dragEnter(dropZone);
+    fireEvent.drop(dropZone);
+
+    expect(dropZone).not.toHaveAttribute("data-drop-target");
+    expect(onDropChat).not.toHaveBeenCalled();
+  });
+
   it("accepts drops through a layout-neutral pinned section", () => {
     const onDropChat = vi.fn();
 

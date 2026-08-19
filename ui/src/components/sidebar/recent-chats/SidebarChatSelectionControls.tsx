@@ -40,6 +40,7 @@ export function SidebarChatSelectionControls({
   busyAction,
   projectsEnabled,
   destinationProjects,
+  projectOrganisation = true,
   folders,
   selectedFolderId,
   deleteSelectionOpen,
@@ -57,6 +58,7 @@ export function SidebarChatSelectionControls({
   busyAction: SidebarSelectionBusyAction;
   projectsEnabled: boolean;
   destinationProjects: ProjectPickerItem[];
+  projectOrganisation?: boolean;
   folders: ChatFolder[];
   selectedFolderId: string | null | undefined;
   deleteSelectionOpen: boolean;
@@ -102,7 +104,7 @@ export function SidebarChatSelectionControls({
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
               : <Archive className="h-3.5 w-3.5" />}
           </Button>
-          <FolderPicker
+          {projectOrganisation ? <FolderPicker
             folders={folders}
             value={selectedFolderId}
             onChange={onMoveToFolder}
@@ -121,7 +123,7 @@ export function SidebarChatSelectionControls({
                 <Folder className="h-3.5 w-3.5" />
               </Button>
             )}
-          />
+          /> : null}
           <ProjectPicker
             projects={destinationProjects}
             onChange={onMoveToProject}

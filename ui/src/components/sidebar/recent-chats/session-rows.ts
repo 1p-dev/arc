@@ -248,10 +248,13 @@ export function sessionRowActions(
   isPinned: boolean,
   onAction: (a: SessionMenuAction) => void,
   moveActions: RowAction[] = [],
+  options: { includePin?: boolean } = {},
 ): RowAction[] {
   return [
     { key: "select", label: "Select", icon: CheckSquare, onSelect: () => onAction("select") },
-    { key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, separatorBefore: true, onSelect: () => onAction(isPinned ? "unpin" : "pin") },
+    ...(options.includePin === false
+      ? []
+      : [{ key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, separatorBefore: true, onSelect: () => onAction(isPinned ? "unpin" : "pin") }]),
     { key: "rename", label: "Rename", icon: Pencil, onSelect: () => onAction("rename") },
     { key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") },
     { key: "hide", label: "Hide", icon: Archive, onSelect: () => onAction("hide") },

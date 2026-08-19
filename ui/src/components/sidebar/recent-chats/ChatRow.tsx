@@ -47,6 +47,7 @@ export interface ChatRowContext {
   clickSelection: (event: ReactMouseEvent<HTMLElement>, sessionKey: string) => void;
   beginSelectionDrag: (event: ReactPointerEvent<HTMLElement>, sessionKey: string, selected: boolean) => void;
   continueSelectionDrag: (event: ReactPointerEvent<HTMLElement>, sessionKey: string) => void;
+  projectOrganisation: boolean;
 }
 
 export function renderChatRow(
@@ -60,6 +61,7 @@ export function renderChatRow(
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,
     clickSelection, beginSelectionDrag, continueSelectionDrag,
+    projectOrganisation,
   } = ctx;
     const raw = sessionTitle(s);
     const title = displayTitle(raw);
@@ -91,7 +93,11 @@ export function renderChatRow(
       : sessionRowActions(
           isPinned,
           (a) => onMenuAction(a, s.key, isPinned, title),
-          [folderActionFor(s), projectActionFor(s, isRunning)],
+          [
+            ...(projectOrganisation ? [folderActionFor(s)] : []),
+            projectActionFor(s, isRunning),
+          ],
+          { includePin: projectOrganisation },
         );
     const contextActions = selectionMode
       ? (isSelected ? selectionActions : [])
@@ -171,7 +177,7 @@ export function renderChatRow(
         >
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 min-w-0">
-              {isPinned && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
+              {isPinned && projectOrganisation && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
               <span className="min-w-0 flex-1 truncate">{title}</span>
               <UnreadCountBadge count={isUnread ? unreadCount : 0} />
             </div>

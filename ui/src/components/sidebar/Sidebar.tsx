@@ -17,7 +17,7 @@ import { useAgentsMonitor } from "@/monitors/hooks";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { useSidebarRailState } from "@/hooks/useSidebarRailState";
 import { useChatTrashCount } from "@/hooks/useChatTrashCount";
-import { resolveSidebarAgentScope, sidebarAgentIdForPath } from "@/lib/sidebar-agent-scope";
+import { resolveSidebarAgentRoster, resolveSidebarAgentScope, sidebarAgentIdForPath } from "@/lib/sidebar-agent-scope";
 import { filterChatCapableAgents } from "@/lib/agent-detail-policy";
 import { GatewayContext } from "@/gateway/store";
 
@@ -94,18 +94,32 @@ export default function Sidebar({
     drawer ? routeOpenMenu : localStorage.getItem(OPEN_MENU_KEY) || null
   ));
   const { resetChat, selectedAgentId } = useSession();
-  const { enabled: projectsEnabled } = useProject();
+  const {
+    enabled: projectsEnabled,
+    allProjects,
+    ready: projectScopeReady,
+  } = useProject();
   // "New chat" composes for the scoped agent (set via the agent picker in the
   // chat list below); main is the default and stays undecorated. The name is
   // shown as a truncated suffix on the nav label.
   const { data: navAgentsData, loading: navAgentsLoading } = useAgentsMonitor();
   const allNavAgents = useMemo(() => navAgentsData?.agents ?? [], [navAgentsData?.agents]);
-  const { agents: navAgents, ready: projectNavAgentsReady } = useProjectScopedAgentsState(allNavAgents);
+  const { agents: projectNavAgents, ready: projectNavAgentsReady } = useProjectScopedAgentsState(allNavAgents);
+  const { agents: navAgents, ready: navAgentsReady } = resolveSidebarAgentRoster(
+    allNavAgents,
+    projectNavAgents,
+    {
+      projectsEnabled,
+      allProjects,
+      projectScopeReady,
+      agentsLoading: navAgentsLoading,
+      projectAgentsReady: projectNavAgentsReady,
+    },
+  );
   const chatNavAgents = useMemo(
     () => filterChatCapableAgents(navAgents),
     [navAgents],
   );
-  const navAgentsReady = !navAgentsLoading && projectNavAgentsReady;
   const requestedAgentId = sidebarAgentIdForPath(location.pathname, selectedAgentId);
   const projectSelectedAgentId = resolveSidebarAgentScope(chatNavAgents, requestedAgentId, navAgentsReady).agentId;
   const scopedAgentId = projectSelectedAgentId && projectSelectedAgentId !== "main" ? projectSelectedAgentId : null;

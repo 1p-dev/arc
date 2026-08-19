@@ -10,6 +10,8 @@ export function useSidebarSessions(
   agents: { id: string }[],
   filterAgentId: string | null | undefined,
   projectId: string,
+  allProjects: boolean,
+  projectOrganisation: boolean,
   unreadOnly: boolean,
   scopeReady: boolean,
   folderMembershipRevision: number,
@@ -22,12 +24,14 @@ export function useSidebarSessions(
     [folderPrefetchKey],
   );
   const gw = useContext(GatewayContext);
-  const resolvedAllScopeKey = `${filterAgentId ?? ""}::${projectId ?? ""}::all`;
+  const projectScopeKey = allProjects ? "all-projects" : `project:${projectId}`;
+  const organisationScopeKey = projectOrganisation ? "organised" : "flat";
+  const resolvedAllScopeKey = `${filterAgentId ?? ""}::${projectScopeKey}::${organisationScopeKey}::all`;
   const allScopeKey = scopeReady ? resolvedAllScopeKey : "__pending__";
   const scopeKey = !scopeReady
     ? "__pending__"
     : unreadOnly
-      ? `${filterAgentId ?? ""}::${projectId ?? ""}::unread`
+      ? `${filterAgentId ?? ""}::${projectScopeKey}::${organisationScopeKey}::unread`
       : allScopeKey;
   const initialSeed = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly) : undefined;
   const [sessions, setSessions] = useState<SidebarSession[]>(() => initialSeed?.sessions ?? []);
@@ -99,23 +103,24 @@ export function useSidebarSessions(
     const id = ++fetchRef.current;
     setLoading(true);
     const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
-    const projectScope = { projectId };
+    const pinnedProjectScope = allProjects ? {} : { projectId };
     const cachedBeforeFetch = SIDEBAR_SCOPE_CACHE.get(scopeKey);
     const membershipChangedBeforeFetch =
       fetchedMembershipRevisionRef.current !== folderMembershipRevision;
-    const shouldPrefetchFolders =
+    const shouldPrefetchFolders = projectOrganisation && (
       membershipChangedBeforeFetch
       || cachedBeforeFetch === undefined
       || stableFolderPrefetchIds.some(
         (folderId) => cachedBeforeFetch.folderPages[folderId] === undefined,
-      );
+      )
+    );
     const fetchPinned = async () => {
       const sessions: SessionIndexListRow[] = [];
       let offset = 0;
       while (true) {
         const response = await gw.request("session_index.list", {
           ...agentScope,
-          ...projectScope,
+          ...pinnedProjectScope,
           isPinned: true,
           isArchived: false,
           limit: PINNED_FETCH_LIMIT,
@@ -142,19 +147,26 @@ export function useSidebarSessions(
       // page, and the aggregate is calculated without loading folder rows.
       gw.request("sidebar.chats.list", {
         ...agentScope,
-        ...projectScope,
+        projectId,
+        allProjects,
         folderId: null,
         unreadOnly,
         limit: SIDEBAR_PAGE,
-        includeFolderStats: true,
-        prefetchFolderIds: shouldPrefetchFolders
-          ? stableFolderPrefetchIds
-          : undefined,
+        ...(projectOrganisation
+          ? {
+              includeFolderStats: true,
+              prefetchFolderIds: shouldPrefetchFolders
+                ? stableFolderPrefetchIds
+                : undefined,
+            }
+          : {}),
         excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
         excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
         allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
       }),
-      fetchPinned(),
+      projectOrganisation
+        ? fetchPinned()
+        : Promise.resolve({ ok: true, payload: { sessions: [] } }),
     ]).then(
       ([recentRes, pinnedRes]) => {
         if (fetchRef.current !== id || activeScopeKeyRef.current !== scopeKey) return;
@@ -188,8 +200,10 @@ export function useSidebarSessions(
         const refreshedCursor = recentPayload.nextCursor ?? null;
         const nextPageCursor = preserveTail ? nextCursorRef.current : refreshedCursor;
         const nextHasMore = nextPageCursor !== null;
-        const nextFolderStats = recentPayload.folderStats ?? {};
-        const nextFolderPages = recentPayload.folderPages
+        const nextFolderStats = projectOrganisation
+          ? (recentPayload.folderStats ?? {})
+          : {};
+        const nextFolderPages = projectOrganisation && recentPayload.folderPages
           ? Object.fromEntries(
               Object.entries(recentPayload.folderPages).map(([folderId, page]) => [
                 folderId,
@@ -201,7 +215,9 @@ export function useSidebarSessions(
                 },
               ]),
             )
-          : cachedScope?.folderPages ?? prefetchedFolderPagesRef.current;
+          : projectOrganisation
+            ? (cachedScope?.folderPages ?? prefetchedFolderPagesRef.current)
+            : {};
         const cache = {
           sessions: nextSessions,
           pinned: nextPinned,
@@ -235,10 +251,12 @@ export function useSidebarSessions(
   }, [
     gw,
     hasAgents,
+    allProjects,
     loadAllPinned,
     filterAgentId,
     folderMembershipRevision,
     projectId,
+    projectOrganisation,
     unreadOnly,
     scopeKey,
     scopeReady,
@@ -263,6 +281,7 @@ export function useSidebarSessions(
     void gw.request("sidebar.chats.list", {
       ...agentScope,
       projectId,
+      allProjects,
       folderId: null,
       unreadOnly,
       limit: SIDEBAR_PAGE,
@@ -300,6 +319,7 @@ export function useSidebarSessions(
       if (activeScopeKeyRef.current === requestScope) setLoadingMore(false);
     });
   }, [
+    allProjects,
     filterAgentId,
     gw,
     prefetchedFolderPages,

@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  ALL_PROJECTS_SIDEBAR_AGENT_SCOPE_KEY,
   agentPagePathForSelection,
   initialSidebarAgentIdForPath,
   newChatPathForSelection,
   normaliseSidebarAgentSelection,
   readSidebarAgentSelection,
+  resolveSidebarAgentRoster,
   resolveSidebarAgentId,
   resolveSidebarAgentScope,
   sidebarAgentSelectionAfterChatOpen,
@@ -12,6 +14,58 @@ import {
   sidebarAgentRouteIntent,
   writeSidebarAgentSelection,
 } from "@/lib/sidebar-agent-scope";
+
+describe("resolveSidebarAgentRoster", () => {
+  const allAgents = [{ id: "main" }, { id: "global-worker" }];
+  const projectAgents = [{ id: "main" }];
+  const ready = {
+    projectsEnabled: true,
+    allProjects: false,
+    projectScopeReady: true,
+    agentsLoading: false,
+    projectAgentsReady: true,
+  };
+
+  it("uses the project roster and waits for membership in a concrete project", () => {
+    expect(resolveSidebarAgentRoster(allAgents, projectAgents, ready)).toEqual({
+      agents: projectAgents,
+      ready: true,
+    });
+    expect(resolveSidebarAgentRoster(allAgents, projectAgents, {
+      ...ready,
+      projectAgentsReady: false,
+    })).toEqual({ agents: projectAgents, ready: false });
+  });
+
+  it("uses the full roster in All projects without waiting for membership", () => {
+    expect(resolveSidebarAgentRoster(allAgents, projectAgents, {
+      ...ready,
+      allProjects: true,
+      projectAgentsReady: false,
+    })).toEqual({ agents: allAgents, ready: true });
+  });
+
+  it("keeps the full legacy roster when Projects is disabled", () => {
+    expect(resolveSidebarAgentRoster(allAgents, projectAgents, {
+      ...ready,
+      projectsEnabled: false,
+      projectAgentsReady: false,
+    })).toEqual({ agents: allAgents, ready: true });
+  });
+
+  it("holds every roster unresolved while scope or agent data is loading", () => {
+    expect(resolveSidebarAgentRoster(allAgents, projectAgents, {
+      ...ready,
+      allProjects: true,
+      projectScopeReady: false,
+    }).ready).toBe(false);
+    expect(resolveSidebarAgentRoster(allAgents, projectAgents, {
+      ...ready,
+      allProjects: true,
+      agentsLoading: true,
+    }).ready).toBe(false);
+  });
+});
 
 describe("stored sidebar agent selection", () => {
   beforeEach(() => localStorage.clear());
@@ -26,6 +80,14 @@ describe("stored sidebar agent selection", () => {
 
     expect(readSidebarAgentSelection("project-a")).toBe("travel");
     expect(readSidebarAgentSelection("project-b")).toBe("main");
+  });
+
+  it("keeps All projects separate from every concrete project", () => {
+    writeSidebarAgentSelection("project-a", "travel");
+    writeSidebarAgentSelection(ALL_PROJECTS_SIDEBAR_AGENT_SCOPE_KEY, null);
+
+    expect(readSidebarAgentSelection("project-a")).toBe("travel");
+    expect(readSidebarAgentSelection(ALL_PROJECTS_SIDEBAR_AGENT_SCOPE_KEY)).toBeNull();
   });
 
   it("preserves an Engram transcript selection", () => {

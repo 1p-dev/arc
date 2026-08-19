@@ -59,11 +59,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const {
     enabled: projectsEnabled,
     projects,
-    selectedProjectId,
+    allProjects,
+    lastProjectId,
+    ready: projectScopeReady,
   } = useProject();
+  const sidebarAllProjects = !projectsEnabled || allProjects;
+  const projectOrganisation = !projectsEnabled || !allProjects;
   // Sidebar chat folders are server-backed and isolated to the selected
   // project. There is deliberately no all-projects folder scope.
-  const folders = useChatFolders(chatFolderSettings.userName, selectedProjectId);
+  const folders = useChatFolders(chatFolderSettings.userName, lastProjectId);
   const folderTreeRef = useRef<FolderTreeHandle>(null);
   const beginNewFolder = () => {
     if (!folders.foldersHidden) {
@@ -106,13 +110,25 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const requestedAgentId = sidebarAgentIdForPath(location.pathname, selectedAgentId);
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
+  const interactionScopeKey = projectScopeReady
+    ? `${sidebarAllProjects ? "all-projects" : `project:${lastProjectId}`}::${projectOrganisation ? "organised" : "flat"}::${projectSelectedAgentId ?? "all-agents"}::${unreadOnly ? "unread" : "all"}`
+    : "__pending__";
+  const [dragScopeKey, setDragScopeKey] = useState(interactionScopeKey);
+  if (dragScopeKey !== interactionScopeKey) {
+    setDragScopeKey(interactionScopeKey);
+    setSelectedKeys(new Set());
+    setSelectionMode(false);
+    setDraggedChatKeys([]);
+    setPinnedDropTarget(null);
+    setDeleteSelectionOpen(false);
+  }
   const folderPrefetchIds = useMemo(
-    () => folders.foldersHidden
+    () => !projectOrganisation || folders.foldersHidden
       ? []
       : orderedFolderRows(folders.folders)
         .slice(0, 10)
         .map(({ folder }) => folder.id),
-    [folders.folders, folders.foldersHidden],
+    [folders.folders, folders.foldersHidden, projectOrganisation],
   );
   const folderIdsKey = useMemo(
     () => folders.folders.map((folder) => folder.id).join("\u0000"),
@@ -151,9 +167,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   } = useSidebarSessions(
     agentsReady ? sidebarAgents : [],
     projectSelectedAgentId,
-    selectedProjectId,
+    lastProjectId,
+    sidebarAllProjects,
+    projectOrganisation,
     unreadOnly,
-    agentScope.ready,
+    projectScopeReady && agentScope.ready,
     folderMembershipRevision,
     folderPrefetchIds,
     folders.pinnedMode === "expanded",
@@ -169,24 +187,27 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   } = useSidebarFolderPages({
     agents: agentsReady ? sidebarAgents : [],
     filterAgentId: projectSelectedAgentId,
-    projectId: selectedProjectId,
+    projectId: lastProjectId,
     unreadOnly,
-    scopeReady: agentScope.ready,
+    scopeReady: projectOrganisation && projectScopeReady && agentScope.ready,
     membershipRevision: folderMembershipRevision,
     prefetchedPages: prefetchedFolderPages,
     prefetching: loading,
     prefetchFolderIds: folderPrefetchIds,
   });
   const sessions = useMemo(() => {
+    if (!projectOrganisation) return recentSessions;
     const known = new Set(recentSessions.map((session) => session.key));
     return [
       ...recentSessions,
       ...folderSessions.filter((session) => !known.has(session.key)),
     ];
-  }, [folderSessions, recentSessions]);
+  }, [folderSessions, projectOrganisation, recentSessions]);
   const folderStats = useMemo(
-    () => aggregateFolderStats(folders.folders, directFolderStats),
-    [directFolderStats, folders.folders],
+    () => projectOrganisation
+      ? aggregateFolderStats(folders.folders, directFolderStats)
+      : {},
+    [directFolderStats, folders.folders, projectOrganisation],
   );
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
@@ -271,12 +292,18 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   });
 
   // Exclude pinned sessions from the recent groups to avoid duplicates
-  const unpinnedSessions = useMemo(() => sessions.filter((s) => !effectivePinnedKeys.has(s.key)), [sessions, effectivePinnedKeys]);
+  const unpinnedSessions = useMemo(
+    () => projectOrganisation
+      ? sessions.filter((s) => !effectivePinnedKeys.has(s.key))
+      : sessions,
+    [effectivePinnedKeys, projectOrganisation, sessions],
+  );
   // A chat assigned to a folder is drawn under that folder instead of in the day
   // groups. folderOf returns null for a dangling assignment, so a chat whose
   // folder is gone falls back into Recent rather than disappearing.
   const rowsByFolder = useMemo(() => {
     const map = new Map<string, TaggedSessionRow[]>();
+    if (!projectOrganisation) return map;
     for (const s of unpinnedSessions) {
       const fid = folders.folderOf(s.key);
       if (!fid) continue;
@@ -285,10 +312,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       else map.set(fid, [s]);
     }
     return map;
-  }, [unpinnedSessions, folders]);
+  }, [unpinnedSessions, folders, projectOrganisation]);
   const unfiledSessions = useMemo(
-    () => unpinnedSessions.filter((s) => !folders.folderOf(s.key)),
-    [unpinnedSessions, folders],
+    () => projectOrganisation
+      ? unpinnedSessions.filter((s) => !folders.folderOf(s.key))
+      : unpinnedSessions,
+    [unpinnedSessions, folders, projectOrganisation],
   );
   const groups = useMemo(() => groupByDay(unfiledSessions), [unfiledSessions]);
   const activeFolderId = useMemo(() => {
@@ -300,12 +329,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   }, [activeKey, folders]);
 
   const visiblePins = useMemo(
-    () => folders.pinnedMode === "minimized"
+    () => !projectOrganisation || folders.pinnedMode === "minimized"
       ? []
       : folders.pinnedMode === "expanded"
         ? pinnedSessions
         : pinnedSessions.slice(0, PINS_DEFAULT),
-    [folders.pinnedMode, pinnedSessions],
+    [folders.pinnedMode, pinnedSessions, projectOrganisation],
   );
   const nextPinnedMode = nextPinnedDisplayMode(
     folders.pinnedMode,
@@ -317,11 +346,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       ? "Hidden"
       : "Show";
   const visibleFolderSessions = useMemo(
-    () => folders.foldersHidden
+    () => !projectOrganisation || folders.foldersHidden
       ? []
       : visibleFolderIds(folders.folders)
         .flatMap((folderId) => rowsByFolder.get(folderId) ?? []),
-    [folders.folders, folders.foldersHidden, rowsByFolder],
+    [folders.folders, folders.foldersHidden, projectOrganisation, rowsByFolder],
   );
   // Visual order: pins, then folders, then the day groups. Foldered rows must
   // stay in here or multi-select and range selection would skip them. Only
@@ -372,9 +401,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     displayedSessionsByKey,
     activeKeyLookup,
     availableSessionKeys,
-    selectedProjectId,
-    projectSelectedAgentId,
-    unreadOnly,
+    scopeIdentity: interactionScopeKey,
     selectionMode,
     selectionBusyAction,
     setSelectedKeys,
@@ -490,13 +517,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     [availableSessionsByKey, selectedKeys],
   );
   const selectedFolderId = useMemo<string | null | undefined>(() => {
+    if (!projectOrganisation) return undefined;
     const keys = [...selectedKeys];
     if (keys.length === 0) return undefined;
     const firstFolderId = folders.folderOf(keys[0]);
     return keys.every((key) => folders.folderOf(key) === firstFolderId)
       ? firstFolderId
       : undefined;
-  }, [folders, selectedKeys]);
+  }, [folders, projectOrganisation, selectedKeys]);
   const {
     moveSelectionToFolder,
     createFolderForSelection,
@@ -529,8 +557,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   });
 
   const destinationProjects = useMemo(
-    () => projects.filter((project) => project.id !== selectedProjectId),
-    [projects, selectedProjectId],
+    () => projects.filter((project) => project.id !== lastProjectId),
+    [lastProjectId, projects],
   );
   const selectionActions = useMemo<RowAction[]>(() => {
     const noSelection = selectedKeys.size === 0;
@@ -543,14 +571,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         disabled: noSelection || busy,
         onSelect: () => { void hideSelection(); },
       },
-      {
+      ...(projectOrganisation ? [{
         key: "move-folder-selection",
         label: "Move to folder…",
         icon: Folder,
         disabled: noSelection || busy,
         submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
         submenuArrow: true,
-        submenu: (closeMenu) => (
+        submenu: (closeMenu: () => void) => (
           <FolderPickerPanel
             folders={folders.folders}
             value={selectedFolderId}
@@ -559,7 +587,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             onRequestClose={closeMenu}
           />
         ),
-      },
+      }] : []),
       {
         key: "move-selection",
         label: "Move to project…",
@@ -602,6 +630,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     hideSelection,
     moveSelection,
     moveSelectionToFolder,
+    projectOrganisation,
     projectsEnabled,
     selectedFolderId,
     selectedKeys.size,
@@ -894,7 +923,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     ];
   };
   const canDragChat = (sessionKey: string, isSelected: boolean) => (
-    !busyKeys.has(sessionKey)
+    projectOrganisation
+    && !busyKeys.has(sessionKey)
     && selectionBusyAction === null
     && (!selectionMode || isSelected)
   );
@@ -934,6 +964,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,
     clickSelection, beginSelectionDrag, continueSelectionDrag,
+    projectOrganisation,
   };
   const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode =>
     chatRow(s, chatRowContext, padLeft);
@@ -970,6 +1001,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           busyAction={selectionBusyAction}
           projectsEnabled={projectsEnabled}
           destinationProjects={destinationProjects}
+          projectOrganisation={projectOrganisation}
           folders={folders.folders}
           selectedFolderId={selectedFolderId}
           deleteSelectionOpen={deleteSelectionOpen}
@@ -1025,7 +1057,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       ) : (
       <>
       {/* Pinned section */}
-      <PinnedChatsSection
+      {projectOrganisation ? <PinnedChatsSection
         rowCtx={chatRowContext}
         pinnedSessions={pinnedSessions}
         visiblePins={visiblePins}
@@ -1041,11 +1073,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         clearSelection={clearSelection}
         selectionBusyAction={selectionBusyAction}
         onNavigate={onNavigate}
-      />
+      /> : null}
 
       {/* Foldered chats stay visible in selection mode. Management controls do
           not, so the list cannot change underneath a range selection. */}
-      {folders.folders.length > 0 ? (
+      {projectOrganisation && folders.folders.length > 0 ? (
         <>
           <RowActionsContextMenu
             items={selectionMode ? [] : [{
@@ -1118,7 +1150,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             || effectivePinnedKeys.has(chatKey)
           ),
         )}
-        disabled={selectionBusyAction !== null}
+        disabled={!projectOrganisation || selectionBusyAction !== null}
         onDropChats={(chatKeys) => {
           folders.assignChats(chatKeys, null);
           void unpinChats(chatKeys);

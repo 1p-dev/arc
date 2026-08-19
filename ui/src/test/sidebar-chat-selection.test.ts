@@ -1,11 +1,44 @@
+/** @vitest-environment jsdom */
+
+import { act, renderHook } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
+import { useChatSelectionGestures } from "@/components/sidebar/recent-chats/useChatSelectionGestures";
 import {
   nextSidebarChatSelection,
   retainAvailableSidebarChatSelection,
 } from "@/lib/sidebar-chat-selection";
 
 const order = ["one", "two", "three", "four"];
+const selectionRows = order.map((key) => ({ key, agentId: "main" })) as never;
+
+function useSelectionScopeHarness(scopeIdentity: string) {
+  const [selectedKeys, setSelectedKeys] = useState(new Set(["one"]));
+  const [selectionMode, setSelectionMode] = useState(true);
+  const [draggedChatKeys, setDraggedChatKeys] = useState(["one"]);
+  const [deleteSelectionOpen, setDeleteSelectionOpen] = useState(true);
+  const gestures = useChatSelectionGestures({
+    displayedSessions: selectionRows,
+    displayedSessionsByKey: new Map(order.map((key) => [key, { key, agentId: "main" }])) as never,
+    activeKeyLookup: new Set(),
+    availableSessionKeys: new Set(order),
+    scopeIdentity,
+    selectionMode,
+    selectionBusyAction: null,
+    setSelectedKeys,
+    setSelectionMode,
+    setDraggedChatKeys,
+    setDeleteSelectionOpen,
+  });
+  return {
+    ...gestures,
+    selectedKeys,
+    selectionMode,
+    draggedChatKeys,
+    deleteSelectionOpen,
+  };
+}
 
 describe("nextSidebarChatSelection", () => {
   it("toggles one row without affecting the rest of the selection", () => {
@@ -59,5 +92,41 @@ describe("retainAvailableSidebarChatSelection", () => {
       availableKeys: new Set(["kept", "RUNNING"]),
       activeKeys: new Set(["running"]),
     })]).toEqual(["kept"]);
+  });
+});
+
+describe("sidebar selection scope", () => {
+  it("clears active selection and drag state synchronously before the new scope can mutate", () => {
+    const { result, rerender } = renderHook(
+      ({ scopeIdentity }) => useSelectionScopeHarness(scopeIdentity),
+      { initialProps: { scopeIdentity: "project:project-a::organised::all-agents::all" } },
+    );
+
+    act(() => {
+      result.current.beginSelectionDrag({
+        pointerType: "mouse",
+        button: 0,
+        shiftKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        preventDefault() {},
+      } as never, "two", false);
+    });
+    expect([...result.current.selectedKeys]).toEqual(["one", "two"]);
+
+    rerender({ scopeIdentity: "all-projects::flat::all-agents::all" });
+    expect(result.current.selectionMode).toBe(false);
+    expect(result.current.selectedKeys.size).toBe(0);
+    expect(result.current.draggedChatKeys).toEqual([]);
+    expect(result.current.deleteSelectionOpen).toBe(false);
+
+    act(() => {
+      result.current.continueSelectionDrag({
+        pointerType: "mouse",
+        buttons: 1,
+        preventDefault() {},
+      } as never, "two");
+    });
+    expect(result.current.selectedKeys.size).toBe(0);
   });
 });

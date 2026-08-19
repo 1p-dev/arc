@@ -33,9 +33,7 @@ export function useChatSelectionGestures({
   displayedSessionsByKey,
   activeKeyLookup,
   availableSessionKeys,
-  selectedProjectId,
-  projectSelectedAgentId,
-  unreadOnly,
+  scopeIdentity,
   selectionMode,
   selectionBusyAction,
   setSelectedKeys,
@@ -48,9 +46,7 @@ export function useChatSelectionGestures({
   /** Lower-cased keys of chats open right now. */
   activeKeyLookup: Set<string>;
   availableSessionKeys: Set<string>;
-  selectedProjectId: string;
-  projectSelectedAgentId: string | null;
-  unreadOnly: boolean;
+  scopeIdentity: string;
   selectionMode: boolean;
   selectionBusyAction: SidebarSelectionBusyAction;
   setSelectedKeys: (update: Set<string> | ((previous: Set<string>) => Set<string>)) => void;
@@ -70,9 +66,7 @@ export function useChatSelectionGestures({
   const selectionAnchorRef = useRef<string | null>(null);
   const selectionDragRef = useRef<{ selecting: boolean } | null>(null);
   const suppressSelectionClickRef = useRef<string | null>(null);
-  const selectionScopeRef = useRef(
-    `${selectedProjectId}:${projectSelectedAgentId ?? "*"}:${unreadOnly}`,
-  );
+  const selectionScopeRef = useRef(scopeIdentity);
 
   const clearSelection = useCallback(() => {
     selectionAnchorRef.current = null;
@@ -83,6 +77,10 @@ export function useChatSelectionGestures({
     setDraggedChatKeys([]);
     setDeleteSelectionOpen(false);
   }, [setDeleteSelectionOpen, setDraggedChatKeys, setSelectedKeys, setSelectionMode]);
+  if (selectionScopeRef.current !== scopeIdentity) {
+    selectionScopeRef.current = scopeIdentity;
+    clearSelection();
+  }
 
   const setChatSelected = useCallback((sessionKey: string, selected: boolean) => {
     const session = displayedSessionsByKey.get(sessionKey);
@@ -189,20 +187,6 @@ export function useChatSelectionGestures({
       activeKeys: activeKeyLookup,
     }));
   }, [activeKeyLookup, availableSessionKeys, selectionMode, setSelectedKeys]);
-
-  useEffect(() => {
-    const scope = `${selectedProjectId}:${projectSelectedAgentId ?? "*"}:${unreadOnly}`;
-    if (scope === selectionScopeRef.current) return;
-    selectionScopeRef.current = scope;
-    if (selectionMode && selectionBusyAction === null) clearSelection();
-  }, [
-    clearSelection,
-    projectSelectedAgentId,
-    selectedProjectId,
-    selectionBusyAction,
-    selectionMode,
-    unreadOnly,
-  ]);
 
   return {
     selectionOrder,

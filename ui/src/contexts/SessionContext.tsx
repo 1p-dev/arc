@@ -10,6 +10,7 @@ import {
 import { GatewayContext } from "@/gateway/store";
 import { useProject } from "@/contexts/ProjectContext";
 import {
+  ALL_PROJECTS_SIDEBAR_AGENT_SCOPE_KEY,
   initialSidebarAgentIdForPath,
   normaliseSidebarAgentSelection,
   readSidebarAgentSelection,
@@ -141,7 +142,10 @@ const SessionContextInner = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const gw = useContext(GatewayContext);
-  const { selectedProjectId } = useProject();
+  const { enabled: projectsEnabled, allProjects, lastProjectId } = useProject();
+  const sidebarAgentScopeKey = projectsEnabled && allProjects
+    ? ALL_PROJECTS_SIDEBAR_AGENT_SCOPE_KEY
+    : lastProjectId;
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [loading, setLoading] = useState(false);
   const [chatNonce, setChatNonce] = useState(0);
@@ -150,23 +154,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // The sidebar selector is the shared agent authority. Keep one selection per
   // project so routes without an agent can restore it synchronously on reload.
   const [agentSelection, setAgentSelection] = useState(() => ({
-    projectId: selectedProjectId,
-    agentId: initialSidebarAgentSelection(selectedProjectId),
+    projectId: sidebarAgentScopeKey,
+    agentId: initialSidebarAgentSelection(sidebarAgentScopeKey),
   }));
-  if (agentSelection.projectId !== selectedProjectId) {
+  if (agentSelection.projectId !== sidebarAgentScopeKey) {
     setAgentSelection({
-      projectId: selectedProjectId,
-      agentId: initialSidebarAgentSelection(selectedProjectId),
+      projectId: sidebarAgentScopeKey,
+      agentId: initialSidebarAgentSelection(sidebarAgentScopeKey),
     });
   }
-  const selectedAgentId = normaliseSidebarAgentSelection(agentSelection.projectId === selectedProjectId
+  const selectedAgentId = normaliseSidebarAgentSelection(agentSelection.projectId === sidebarAgentScopeKey
     ? agentSelection.agentId
-    : initialSidebarAgentSelection(selectedProjectId));
+    : initialSidebarAgentSelection(sidebarAgentScopeKey));
   const setSelectedAgentId = useCallback((agentId: string | null) => {
     const safeAgentId = normaliseSidebarAgentSelection(agentId);
-    writeSidebarAgentSelection(selectedProjectId, safeAgentId);
-    setAgentSelection({ projectId: selectedProjectId, agentId: safeAgentId });
-  }, [selectedProjectId]);
+    writeSidebarAgentSelection(sidebarAgentScopeKey, safeAgentId);
+    setAgentSelection({ projectId: sidebarAgentScopeKey, agentId: safeAgentId });
+  }, [sidebarAgentScopeKey]);
   const fetchRef = useRef(0);
 
   // useChatSync is the single authoritative loader for the thread: it fetches

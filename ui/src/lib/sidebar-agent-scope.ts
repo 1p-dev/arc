@@ -5,6 +5,8 @@ import {
 
 const SIDEBAR_AGENT_SELECTIONS_KEY = "aa:sidebarAgentSelections";
 
+export const ALL_PROJECTS_SIDEBAR_AGENT_SCOPE_KEY = "__all_projects__";
+
 const ALL_AGENTS_PATH_SEGMENT = "all";
 
 /**
@@ -74,6 +76,26 @@ export type SidebarAgentScope = {
   agentId: string | null;
   ready: boolean;
 };
+
+export function resolveSidebarAgentRoster<T>(
+  allAgents: T[],
+  projectAgents: T[],
+  options: {
+    projectsEnabled: boolean;
+    allProjects: boolean;
+    projectScopeReady: boolean;
+    agentsLoading: boolean;
+    projectAgentsReady: boolean;
+  },
+): { agents: T[]; ready: boolean } {
+  const concreteProject = options.projectsEnabled && !options.allProjects;
+  return {
+    agents: concreteProject ? projectAgents : allAgents,
+    ready: options.projectScopeReady
+      && !options.agentsLoading
+      && (!concreteProject || options.projectAgentsReady),
+  };
+}
 
 /**
  * Keep an unresolved agent selection distinct from the intentional all-agent
