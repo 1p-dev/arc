@@ -4,6 +4,7 @@ import path from "node:path";
 import { Command } from "commander";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigFileSnapshot, OpenClawConfig } from "../config/types.js";
+import type { ConfigSourceIdentity } from "../config/write-transaction.js";
 import { createCliRuntimeCapture, mockRuntimeModule } from "./test-runtime-capture.js";
 
 /**
@@ -12,15 +13,47 @@ import { createCliRuntimeCapture, mockRuntimeModule } from "./test-runtime-captu
  * but before runtime defaults), so runtime defaults don't leak into the written config.
  */
 
+type ConfigWriteTestOptions = {
+  unsetPaths?: string[][];
+  expectedConfigPath?: string;
+  expectedConfigSource?: ConfigSourceIdentity;
+};
+
 const mockReadConfigFileSnapshot = vi.fn<() => Promise<ConfigFileSnapshot>>();
+
+/**
+ * The write baseline a real `readConfigFileSnapshotForWrite` hands back. Every
+ * `config set`/`config unset` write must forward it unchanged, because it is
+ * what makes the write a compare-and-swap against the bytes the CLI read
+ * rather than a blind overwrite of whatever is on disk by now (issue #439).
+ */
+const TEST_CONFIG_SOURCE: ConfigSourceIdentity = {
+  canonicalPath: "/tmp/openclaw.json",
+  exists: true,
+  rootRawHash: "test-root-raw-hash",
+  includes: [],
+  agentFilesMode: "off",
+  agentFilesPresent: false,
+  agentFilesHash: "test-agent-files-hash",
+};
+const TEST_WRITE_OPTIONS = {
+  expectedConfigPath: "/tmp/openclaw.json",
+  expectedConfigSource: TEST_CONFIG_SOURCE,
+};
+
+const mockReadConfigFileSnapshotForWrite = vi.fn(async () => ({
+  snapshot: await mockReadConfigFileSnapshot(),
+  writeOptions: { ...TEST_WRITE_OPTIONS },
+}));
 const mockWriteConfigFile = vi.fn<
-  (cfg: OpenClawConfig, options?: { unsetPaths?: string[][] }) => Promise<void>
+  (cfg: OpenClawConfig, options?: ConfigWriteTestOptions) => Promise<void>
 >(async () => {});
 const mockResolveSecretRefValue = vi.fn();
 
 vi.mock("../config/config.js", () => ({
   readConfigFileSnapshot: () => mockReadConfigFileSnapshot(),
-  writeConfigFile: (cfg: OpenClawConfig, options?: { unsetPaths?: string[][] }) =>
+  readConfigFileSnapshotForWrite: () => mockReadConfigFileSnapshotForWrite(),
+  writeConfigFile: (cfg: OpenClawConfig, options?: ConfigWriteTestOptions) =>
     mockWriteConfigFile(cfg, options),
 }));
 
@@ -159,6 +192,10 @@ describe("config cli", () => {
       expect(written.tools).toEqual(resolved.tools);
       expect(written.logging).toEqual(resolved.logging);
       expect(written.agents).not.toHaveProperty("defaults");
+      // The write must be pinned to the bytes `config set` read. Dropping this
+      // turns the command back into a blind overwrite that silently discards a
+      // concurrent edit (#439).
+      expect(mockWriteConfigFile.mock.calls[0]?.[1]).toEqual(TEST_WRITE_OPTIONS);
     });
 
     it("does not inject runtime defaults into the written config", async () => {
@@ -1300,6 +1337,7 @@ describe("config cli", () => {
       expect(written.tools?.profile).toBe("coding");
       expect(written.logging).toEqual(resolved.logging);
       expect(mockWriteConfigFile.mock.calls[0]?.[1]).toEqual({
+        ...TEST_WRITE_OPTIONS,
         unsetPaths: [["tools", "alsoAllow"]],
       });
     });

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createConfigIO } from "./io.js";
+import { isConfigWriteConflictError } from "./write-transaction.js";
 import { REDACTED_SENTINEL } from "./redact-snapshot.js";
 import type { OpenClawConfig } from "./types.js";
 
@@ -43,11 +44,78 @@ describe("config io write", () => {
       homedir: () => params.home,
       logger: params.logger ?? silentLogger,
     });
-    const snapshot = await io.readConfigFileSnapshot();
-    expect(snapshot.valid).toBe(true);
-    return { configPath, io, snapshot };
+    // Real writers read through `readConfigFileSnapshotForWrite` and hand the
+    // resulting `writeOptions` straight back to `writeConfigFile`. That pairing
+    // is the whole compare-and-swap: it pins the write to the exact bytes the
+    // caller read, so a concurrent writer is rejected instead of silently
+    // overwritten (#439). A fixture that skips it is refused as an untracked
+    // candidate, so it must read the same way the product does.
+    const read = await io.readConfigFileSnapshotForWrite();
+    expect(read.snapshot.valid).toBe(true);
+    return { configPath, io, snapshot: read.snapshot, writeOptions: read.writeOptions };
   }
 
+  type FixtureWriteOptions = Awaited<
+    ReturnType<ReturnType<typeof createConfigIO>["readConfigFileSnapshotForWrite"]>
+  >["writeOptions"];
+
+
+  // The transaction contract itself. Without these two, every other case in
+  // this file could pass while the writer silently accepted a stale document
+  // again -- which is the #439 defect, and the reason this suite exists.
+  it("refuses a write whose candidate never came from a read", async () => {
+    await withSuiteHome(async (home) => {
+      const { configPath, io } = await writeConfigAndCreateIo({
+        home,
+        initialConfig: { gateway: { port: 18789 }, commands: { ownerDisplay: "hash" } },
+      });
+      const before = await fs.readFile(configPath, "utf-8");
+
+      // No baseline: the writer cannot tell this document from a stale one, so
+      // it must fail closed rather than replace the file on trust.
+      const error = await io
+        .writeConfigFile({ gateway: { port: 19999 } })
+        .then(() => null)
+        .catch((err: unknown) => err);
+
+      expect(isConfigWriteConflictError(error)).toBe(true);
+      expect(await fs.readFile(configPath, "utf-8")).toBe(before);
+    });
+  });
+
+  it("refuses a stale write and keeps the concurrent writer's change", async () => {
+    await withSuiteHome(async (home) => {
+      const { configPath, io } = await writeConfigAndCreateIo({
+        home,
+        initialConfig: { gateway: { port: 18789 } },
+      });
+
+      // Writer A and writer B both read the same bytes.
+      const writerA = await io.readConfigFileSnapshotForWrite();
+      const writerB = await io.readConfigFileSnapshotForWrite();
+
+      const nextA = structuredClone(writerA.snapshot.config) as Record<string, unknown>;
+      nextA.commands = { ownerDisplay: "hash" };
+      await io.writeConfigFile(nextA, writerA.writeOptions);
+
+      // B now holds a baseline that no longer matches disk. Its write carries no
+      // knowledge of A's change, so committing it would delete `commands`.
+      const nextB = structuredClone(writerB.snapshot.config) as Record<string, unknown>;
+      nextB.gateway = { port: 18790 };
+      const error = await io
+        .writeConfigFile(nextB, writerB.writeOptions)
+        .then(() => null)
+        .catch((err: unknown) => err);
+
+      expect(isConfigWriteConflictError(error)).toBe(true);
+      const persisted = JSON.parse(await fs.readFile(configPath, "utf-8")) as {
+        gateway?: { port?: number };
+        commands?: { ownerDisplay?: string };
+      };
+      expect(persisted.commands?.ownerDisplay).toBe("hash");
+      expect(persisted.gateway?.port).toBe(18789);
+    });
+  });
 
   it("repairs a redacted secret ref instead of persisting the placeholder", async () => {
     // The mai outage: config.get hands back a snapshot whose secret ids are
@@ -98,8 +166,14 @@ describe("config io write", () => {
   });
 
   async function writeTokenAuthAndReadConfig(params: {
-    io: { writeConfigFile: (config: Record<string, unknown>) => Promise<void> };
+    io: {
+      writeConfigFile: (
+        config: Record<string, unknown>,
+        options?: FixtureWriteOptions,
+      ) => Promise<void>;
+    };
     snapshot: { config: Record<string, unknown> };
+    writeOptions: FixtureWriteOptions;
     configPath: string;
   }) {
     const next = structuredClone(params.snapshot.config);
@@ -111,7 +185,7 @@ describe("config io write", () => {
       ...gateway,
       auth: { mode: "token" },
     };
-    await params.io.writeConfigFile(next);
+    await params.io.writeConfigFile(next, params.writeOptions);
     return JSON.parse(await fs.readFile(params.configPath, "utf-8")) as Record<string, unknown>;
   }
 
@@ -121,7 +195,7 @@ describe("config io write", () => {
     gatewayPatch: Record<string, unknown>;
     env?: NodeJS.ProcessEnv;
   }) {
-    const { io, snapshot, configPath } = await writeConfigAndCreateIo({
+    const { io, snapshot, writeOptions, configPath } = await writeConfigAndCreateIo({
       home: params.home,
       initialConfig: params.initialConfig,
       env: params.env,
@@ -140,7 +214,7 @@ describe("config io write", () => {
       ...gateway,
       ...params.gatewayPatch,
     };
-    await io.writeConfigFile(next);
+    await io.writeConfigFile(next, writeOptions);
     const lines = (await fs.readFile(auditPath, "utf-8")).trim().split("\n").filter(Boolean);
     const last = JSON.parse(lines.at(-1) ?? "{}") as Record<string, unknown>;
     return { last, lines, configPath };
@@ -163,13 +237,13 @@ describe("config io write", () => {
   };
 
   async function runUnsetNoopCase(params: { home: string; unsetPaths: string[][] }) {
-    const { configPath, io } = await writeConfigAndCreateIo({
+    const { configPath, io, writeOptions } = await writeConfigAndCreateIo({
       home: params.home,
       initialConfig: createGatewayCommandsInput(),
     });
 
     const input = createGatewayCommandsInput();
-    await io.writeConfigFile(input, { unsetPaths: params.unsetPaths });
+    await io.writeConfigFile(input, { ...writeOptions, unsetPaths: params.unsetPaths });
 
     expectInputOwnerDisplayUnchanged(input);
     expect((await readPersistedCommands(configPath))?.ownerDisplay).toBe("hash");
@@ -177,11 +251,16 @@ describe("config io write", () => {
 
   it("persists caller changes onto resolved config without leaking runtime defaults", async () => {
     await withSuiteHome(async (home) => {
-      const { configPath, io, snapshot } = await writeConfigAndCreateIo({
+      const { configPath, io, snapshot, writeOptions } = await writeConfigAndCreateIo({
         home,
         initialConfig: { gateway: { port: 18789 } },
       });
-      const persisted = await writeTokenAuthAndReadConfig({ io, snapshot, configPath });
+      const persisted = await writeTokenAuthAndReadConfig({
+        io,
+        snapshot,
+        writeOptions,
+        configPath,
+      });
       expect(persisted.gateway).toEqual({
         port: 18789,
         auth: { mode: "token" },
@@ -245,7 +324,7 @@ describe("config io write", () => {
 
   it("honors explicit unset paths when schema defaults would otherwise reappear", async () => {
     await withSuiteHome(async (home) => {
-      const { configPath, io, snapshot } = await writeConfigAndCreateIo({
+      const { configPath, io, snapshot, writeOptions } = await writeConfigAndCreateIo({
         home,
         initialConfig: {
           gateway: { auth: { mode: "none" } },
@@ -262,7 +341,10 @@ describe("config io write", () => {
         delete (next.commands as Record<string, unknown>).ownerDisplay;
       }
 
-      await io.writeConfigFile(next, { unsetPaths: [["commands", "ownerDisplay"]] });
+      await io.writeConfigFile(next, {
+        ...writeOptions,
+        unsetPaths: [["commands", "ownerDisplay"]],
+      });
 
       const persisted = JSON.parse(await fs.readFile(configPath, "utf-8")) as {
         commands?: Record<string, unknown>;
@@ -298,7 +380,7 @@ describe("config io write", () => {
 
   it("does not mutate caller config when unsetPaths is applied on existing files", async () => {
     await withSuiteHome(async (home) => {
-      const { configPath, io, snapshot } = await writeConfigAndCreateIo({
+      const { configPath, io, snapshot, writeOptions } = await writeConfigAndCreateIo({
         home,
         initialConfig: {
           gateway: { mode: "local" },
@@ -307,7 +389,10 @@ describe("config io write", () => {
       });
 
       const input = structuredClone(snapshot.config) as Record<string, unknown>;
-      await io.writeConfigFile(input, { unsetPaths: [["commands", "ownerDisplay"]] });
+      await io.writeConfigFile(input, {
+        ...writeOptions,
+        unsetPaths: [["commands", "ownerDisplay"]],
+      });
 
       expectInputOwnerDisplayUnchanged(input);
       expect((await readPersistedCommands(configPath)) ?? {}).not.toHaveProperty("ownerDisplay");
@@ -316,7 +401,7 @@ describe("config io write", () => {
 
   it("keeps caller arrays immutable when unsetting array entries", async () => {
     await withSuiteHome(async (home) => {
-      const { configPath, io, snapshot } = await writeConfigAndCreateIo({
+      const { configPath, io, snapshot, writeOptions } = await writeConfigAndCreateIo({
         home,
         initialConfig: {
           gateway: { mode: "local" },
@@ -325,7 +410,10 @@ describe("config io write", () => {
       });
 
       const input = structuredClone(snapshot.config) as Record<string, unknown>;
-      await io.writeConfigFile(input, { unsetPaths: [["tools", "alsoAllow", "1"]] });
+      await io.writeConfigFile(input, {
+        ...writeOptions,
+        unsetPaths: [["tools", "alsoAllow", "1"]],
+      });
 
       expect((input.tools as { alsoAllow: string[] }).alsoAllow).toEqual(["exec", "fetch", "read"]);
       const persisted = JSON.parse(await fs.readFile(configPath, "utf-8")) as {
@@ -359,7 +447,7 @@ describe("config io write", () => {
 
   it("preserves env var references when writing", async () => {
     await withSuiteHome(async (home) => {
-      const { configPath, io, snapshot } = await writeConfigAndCreateIo({
+      const { configPath, io, snapshot, writeOptions } = await writeConfigAndCreateIo({
         home,
         env: { OPENAI_API_KEY: "sk-secret" } as NodeJS.ProcessEnv,
         initialConfig: {
@@ -378,7 +466,12 @@ describe("config io write", () => {
           gateway: { port: 18789 },
         },
       });
-      const persisted = (await writeTokenAuthAndReadConfig({ io, snapshot, configPath })) as {
+      const persisted = (await writeTokenAuthAndReadConfig({
+        io,
+        snapshot,
+        writeOptions,
+        configPath,
+      })) as {
         agents: { defaults: { cliBackends: { codex: { env: { OPENAI_API_KEY: string } } } } };
         gateway: { port: number; auth: { mode: string } };
       };
@@ -394,7 +487,7 @@ describe("config io write", () => {
 
   it("does not reintroduce Slack/Discord legacy dm.policy defaults when writing", async () => {
     await withSuiteHome(async (home) => {
-      const { configPath, io, snapshot } = await writeConfigAndCreateIo({
+      const { configPath, io, snapshot, writeOptions } = await writeConfigAndCreateIo({
         home,
         initialConfig: {
           channels: {
@@ -422,7 +515,7 @@ describe("config io write", () => {
         delete (next.channels.slack.dm as any).policy;
       }
 
-      await io.writeConfigFile(next);
+      await io.writeConfigFile(next, writeOptions);
 
       const persisted = JSON.parse(await fs.readFile(configPath, "utf-8")) as {
         channels?: {
@@ -469,7 +562,7 @@ describe("config io write", () => {
         logger: silentLogger,
       });
 
-      const snapshot = await io.readConfigFileSnapshot();
+      const { snapshot, writeOptions } = await io.readConfigFileSnapshotForWrite();
       expect(snapshot.valid).toBe(true);
 
       const next = structuredClone(snapshot.config);
@@ -490,7 +583,7 @@ describe("config io write", () => {
         },
       };
 
-      await io.writeConfigFile(next);
+      await io.writeConfigFile(next, writeOptions);
 
       const persisted = JSON.parse(await fs.readFile(configPath, "utf-8")) as {
         agents: {
@@ -514,7 +607,7 @@ describe("config io write", () => {
   it("logs an overwrite audit entry when replacing an existing config file", async () => {
     await withSuiteHome(async (home) => {
       const warn = vi.fn();
-      const { configPath, io, snapshot } = await writeConfigAndCreateIo({
+      const { configPath, io, snapshot, writeOptions } = await writeConfigAndCreateIo({
         home,
         initialConfig: { gateway: { port: 18789 } },
         env: {} as NodeJS.ProcessEnv,
@@ -529,7 +622,7 @@ describe("config io write", () => {
         auth: { mode: "token" },
       };
 
-      await io.writeConfigFile(next);
+      await io.writeConfigFile(next, writeOptions);
 
       const overwriteLog = warn.mock.calls
         .map((call) => call[0])
