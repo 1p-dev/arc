@@ -89,6 +89,52 @@ describe("gateway config methods", () => {
     expect(res.payload?.config).toBeTruthy();
   });
 
+  it("keeps secret reference ids when a redacted config.get snapshot is set back (#441)", async () => {
+    // The outage shape from 2026-08-19: config.get redacts every secret
+    // reference's id; a caller writes that snapshot straight back through
+    // config.set. The ids on disk must survive, token-named paths included --
+    // before the fix only apiKey/password/secret-named refs were restored and
+    // every *token ref was persisted as a pointer to nothing.
+    const { createConfigIO, writeConfigFile } = await import("../config/config.js");
+    const configPath = createConfigIO().configPath;
+    const previousRaw = await fs.readFile(configPath, "utf-8").catch(() => null);
+    const ref = { source: "vault", provider: "easy", id: "vault-item-441" };
+    try {
+      await writeConfigFile({
+        channels: { slack: { enabled: false, botToken: ref } },
+      } as never);
+
+      const current = await rpcReq<{ hash?: string; config?: Record<string, unknown> }>(
+        requireWs(),
+        "config.get",
+        {},
+      );
+      expect(current.ok).toBe(true);
+      const redactedRef = (current.payload?.config as { channels: { slack: { botToken: { id: string } } } })
+        .channels.slack.botToken;
+      // Precondition: the snapshot really is redacted at the id.
+      expect(redactedRef.id).not.toBe(ref.id);
+
+      const res = await rpcReq<{ ok?: boolean }>(requireWs(), "config.set", {
+        raw: JSON.stringify(current.payload?.config ?? {}, null, 2),
+        baseHash: current.payload?.hash,
+        acknowledged_skills_loaded: true,
+      });
+      expect(res.ok).toBe(true);
+
+      const onDisk = JSON.parse(await fs.readFile(configPath, "utf-8")) as {
+        channels: { slack: { botToken: { id: string } } };
+      };
+      expect(onDisk.channels.slack.botToken).toEqual(ref);
+    } finally {
+      if (previousRaw === null) {
+        await fs.rm(configPath, { force: true });
+      } else {
+        await fs.writeFile(configPath, previousRaw, "utf-8");
+      }
+    }
+  });
+
   it("returns config.set validation details in the top-level error message", async () => {
     const res = await rpcReq<{
       ok?: boolean;
