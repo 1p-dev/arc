@@ -1,8 +1,17 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { resolve } from "node:path";
 
 export default defineConfig({
   test: {
+    // Never collect out of a sibling worktree. `.local/worktrees/*` are live
+    // checkouts of OTHER branches -- 567 test files at the time of writing --
+    // and vitest's default excludes do not cover them. Run this config from the
+    // repo root and one filter collects the same file from every worktree, so a
+    // run reports another branch's results as yours with nothing in the output
+    // saying so. Today the cwd-relative `setupFiles` below happens to abort such
+    // a run first; that is an accident, not a guard, and fixing it would unmask
+    // this silently.
+    exclude: [...configDefaults.exclude, "**/.local/worktrees/**"],
     // Load .env.test for connection config
     env: {},
     setupFiles: ["./setup.ts"],
