@@ -1,4 +1,8 @@
-import { listSidebarChats, type SidebarChatCursor } from "../../sidebar/store.js";
+import {
+  listSidebarChats,
+  type SidebarChatCursor,
+  type SidebarFolderRef,
+} from "../../sidebar/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -9,8 +13,32 @@ function requiredText(value: unknown): string | null {
 
 function optionalTextList(value: unknown): string[] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) return undefined;
-  return value;
+  if (!Array.isArray(value)) return undefined;
+  const entries = value.map(requiredText);
+  return entries.every((entry): entry is string => entry !== null) ? entries : undefined;
+}
+
+function optionalBoolean(value: unknown): boolean | undefined {
+  if (value === undefined) return undefined;
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function readFolderRef(value: unknown): SidebarFolderRef | null | undefined {
+  if (value === null) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const ref = value as Record<string, unknown>;
+  const projectId = requiredText(ref.projectId);
+  const folderId = requiredText(ref.folderId);
+  return projectId && folderId ? { projectId, folderId } : undefined;
+}
+
+function readFolderRefs(value: unknown): SidebarFolderRef[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return undefined;
+  const refs = value.map(readFolderRef);
+  return refs.every((ref): ref is SidebarFolderRef => ref !== null && ref !== undefined)
+    ? refs
+    : undefined;
 }
 
 function readCursor(value: unknown): SidebarChatCursor | null | undefined {
@@ -25,8 +53,14 @@ function readCursor(value: unknown): SidebarChatCursor | null | undefined {
 export const sidebarHandlers: GatewayRequestHandlers = {
   "sidebar.chats.list": ({ params, respond }) => {
     const projectId = requiredText(params.projectId);
-    const folderId =
-      params.folderId === null ? null : requiredText(params.folderId);
+    const folder = readFolderRef(params.folder);
+    const agentId = params.agentId === undefined ? undefined : requiredText(params.agentId);
+    const allProjectsValue = optionalBoolean(params.allProjects);
+    const allProjectFoldersValue = optionalBoolean(params.allProjectFolders);
+    const unreadOnlyValue = optionalBoolean(params.unreadOnly);
+    const includeFolderStatsValue = optionalBoolean(params.includeFolderStats);
+    const allProjects = allProjectsValue ?? false;
+    const allProjectFolders = allProjectFoldersValue ?? false;
     const cursor = readCursor(params.cursor);
     const limit =
       params.limit === undefined || (Number.isSafeInteger(params.limit) && Number(params.limit) > 0)
@@ -35,32 +69,33 @@ export const sidebarHandlers: GatewayRequestHandlers = {
     const excludeAgentIds = optionalTextList(params.excludeAgentIds);
     const excludeSessionKeyContains = optionalTextList(params.excludeSessionKeyContains);
     const allowSessionKeyContains = optionalTextList(params.allowSessionKeyContains);
-    const prefetchFolderIds = optionalTextList(params.prefetchFolderIds);
+    const prefetchFolders = readFolderRefs(params.prefetchFolders);
     if (
-      !projectId
-      || (params.folderId !== null && !folderId)
-      || (params.cursor !== undefined && params.cursor !== null && cursor === undefined)
-      || limit === null
-      || (params.excludeAgentIds !== undefined && excludeAgentIds === undefined)
-      || (
-        params.excludeSessionKeyContains !== undefined
-        && excludeSessionKeyContains === undefined
-      )
-      || (
-        params.allowSessionKeyContains !== undefined
-        && allowSessionKeyContains === undefined
-      )
-      || (
-        params.prefetchFolderIds !== undefined
-        && prefetchFolderIds === undefined
-      )
+      !projectId ||
+      folder === undefined ||
+      (params.agentId !== undefined && agentId === null) ||
+      (params.allProjects !== undefined && allProjectsValue === undefined) ||
+      (params.allProjectFolders !== undefined && allProjectFoldersValue === undefined) ||
+      (params.unreadOnly !== undefined && unreadOnlyValue === undefined) ||
+      (params.includeFolderStats !== undefined && includeFolderStatsValue === undefined) ||
+      (!allProjectFolders && folder !== null && folder.projectId !== projectId) ||
+      (!allProjectFolders &&
+        prefetchFolders?.some((entry) => entry.projectId !== projectId) === true) ||
+      params.folderId !== undefined ||
+      params.prefetchFolderIds !== undefined ||
+      (params.cursor !== undefined && params.cursor !== null && cursor === undefined) ||
+      limit === null ||
+      (params.excludeAgentIds !== undefined && excludeAgentIds === undefined) ||
+      (params.excludeSessionKeyContains !== undefined && excludeSessionKeyContains === undefined) ||
+      (params.allowSessionKeyContains !== undefined && allowSessionKeyContains === undefined) ||
+      (params.prefetchFolders !== undefined && prefetchFolders === undefined)
     ) {
       respond(
         false,
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          "sidebar.chats.list requires projectId, folderId, and valid paging filters",
+          "sidebar.chats.list requires projectId, folder, and valid paging filters",
         ),
       );
       return;
@@ -71,14 +106,15 @@ export const sidebarHandlers: GatewayRequestHandlers = {
         true,
         listSidebarChats({
           projectId,
-          folderId,
-          agentId: requiredText(params.agentId) ?? undefined,
-          allProjects: params.allProjects === true,
-          unreadOnly: params.unreadOnly === true,
+          folder,
+          agentId: agentId ?? undefined,
+          allProjects,
+          allProjectFolders,
+          unreadOnly: unreadOnlyValue ?? false,
           limit,
           cursor: cursor ?? undefined,
-          includeFolderStats: params.includeFolderStats === true,
-          prefetchFolderIds,
+          includeFolderStats: includeFolderStatsValue ?? false,
+          prefetchFolders,
           excludeAgentIds,
           excludeSessionKeyContains,
           allowSessionKeyContains,

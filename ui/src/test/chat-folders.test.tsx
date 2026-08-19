@@ -3,13 +3,20 @@ import { act, createEvent, fireEvent, render, renderHook, screen, waitFor } from
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
 import { FolderTree } from "@/components/sidebar/recent-chats/FolderTree";
+import {
+  partitionOrganisedSidebarSessions,
+  rowToSidebarSession,
+} from "@/components/sidebar/recent-chats/session-rows";
 import { GatewayContext } from "@/gateway/store";
 import {
+  aggregateProjectChatFolders,
   aggregateFolderStats,
+  chatFolderKey,
   moveKeysAroundTarget,
   nextPinnedDisplayMode,
   orderRowsByKeys,
   reorderFolders,
+  useAllProjectChatFolders,
   useChatFolders,
   visibleFolderIds,
   type UseChatFolders,
@@ -103,6 +110,16 @@ function renderFolders(
   });
 }
 
+function renderAllFolders(
+  gateway = new MockGatewayClient(),
+  projectIds: readonly string[] = ["project-a", "project-b"],
+  enabled = true,
+) {
+  return renderHook(() => useAllProjectChatFolders("tester", projectIds, enabled), {
+    wrapper: wrapperFor(gateway),
+  });
+}
+
 function fireDragAt(
   target: Element,
   type: "dragOver" | "drop",
@@ -121,6 +138,170 @@ describe("useChatFolders", () => {
     localStorage.clear();
     vi.stubGlobal("PointerEvent", MouseEvent);
     vi.stubGlobal("DOMRect", DOMRectMock);
+  });
+
+  it("namespaces duplicate folder ids while preserving each project's tree and names", () => {
+    const aggregated = aggregateProjectChatFolders([
+      {
+        projectId: "project-a",
+        state: {
+          folders: [
+            { id: "same", name: "Work", parentId: null },
+            { id: "child", name: "Today", parentId: "same" },
+          ],
+          assign: { "agent:a:one": "child" },
+          pinnedOrder: [],
+          pinnedMode: "default",
+          foldersHidden: false,
+        },
+      },
+      {
+        projectId: "project-b",
+        state: {
+          folders: [
+            { id: "same", name: "Work", parentId: null },
+            { id: "child", name: "Today", parentId: "same" },
+          ],
+          assign: { "agent:b:one": "child" },
+          pinnedOrder: [],
+          pinnedMode: "default",
+          foldersHidden: false,
+        },
+      },
+    ]);
+
+    expect(aggregated.folders.map((folder) => ({
+      id: folder.id,
+      name: folder.name,
+      parentId: folder.parentId,
+      projectId: folder.projectId,
+      folderId: folder.folderId,
+    }))).toEqual([
+      {
+        id: chatFolderKey({ projectId: "project-a", folderId: "same" }),
+        name: "Work",
+        parentId: null,
+        projectId: "project-a",
+        folderId: "same",
+      },
+      {
+        id: chatFolderKey({ projectId: "project-a", folderId: "child" }),
+        name: "Today",
+        parentId: chatFolderKey({ projectId: "project-a", folderId: "same" }),
+        projectId: "project-a",
+        folderId: "child",
+      },
+      {
+        id: chatFolderKey({ projectId: "project-b", folderId: "same" }),
+        name: "Work",
+        parentId: null,
+        projectId: "project-b",
+        folderId: "same",
+      },
+      {
+        id: chatFolderKey({ projectId: "project-b", folderId: "child" }),
+        name: "Today",
+        parentId: chatFolderKey({ projectId: "project-b", folderId: "same" }),
+        projectId: "project-b",
+        folderId: "child",
+      },
+    ]);
+    expect(aggregated.assign).toEqual({
+      "agent:a:one": chatFolderKey({ projectId: "project-a", folderId: "child" }),
+      "agent:b:one": chatFolderKey({ projectId: "project-b", folderId: "child" }),
+    });
+  });
+
+  it("routes All-project folder and display mutations to their owning preferences", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.prefs = {
+      "chatFolders:project-a": {
+        folders: [{ id: "same", name: "Project A folder", parentId: null }],
+        assign: { "agent:a:one": "same" },
+      },
+      "chatFolders:project-b": {
+        folders: [{ id: "same", name: "Project B folder", parentId: null }],
+        assign: { "agent:b:one": "same" },
+      },
+    };
+    const { result } = renderAllFolders(gateway);
+    await waitFor(() => expect(result.current.folders).toHaveLength(2));
+
+    act(() => {
+      result.current.renameFolder(
+        chatFolderKey({ projectId: "project-b", folderId: "same" }),
+        "Renamed",
+      );
+    });
+    expect(gateway.request).toHaveBeenLastCalledWith("ui.prefs.set", expect.objectContaining({
+      prefs: {
+        "chatFolders:project-b": expect.objectContaining({
+          folders: [expect.objectContaining({ id: "same", name: "Renamed" })],
+        }),
+      },
+    }));
+
+    act(() => result.current.setPinnedMode("expanded"));
+    expect(gateway.request).toHaveBeenLastCalledWith("ui.prefs.set", expect.objectContaining({
+      prefs: {
+        "chatFoldersView:allProjects": expect.objectContaining({ pinnedMode: "expanded" }),
+      },
+    }));
+
+    act(() => {
+      result.current.createFolder(
+        "Nested",
+        undefined,
+        chatFolderKey({ projectId: "project-b", folderId: "same" }),
+      );
+    });
+    expect(gateway.request).toHaveBeenLastCalledWith("ui.prefs.set", expect.objectContaining({
+      prefs: {
+        "chatFolders:project-b": expect.objectContaining({
+          folders: expect.arrayContaining([
+            expect.objectContaining({ name: "Nested", parentId: "same" }),
+          ]),
+        }),
+      },
+    }));
+
+    gateway.request.mockClear();
+    act(() => {
+      result.current.moveFolder(
+        chatFolderKey({ projectId: "project-a", folderId: "same" }),
+        chatFolderKey({ projectId: "project-b", folderId: "same" }),
+      );
+      result.current.assignScopedChats(
+        [
+          { sessionKey: "agent:a:one", projectId: "project-a" },
+          { sessionKey: "agent:b:one", projectId: "project-b" },
+        ],
+        chatFolderKey({ projectId: "project-b", folderId: "same" }),
+      );
+    });
+    expect(gateway.request).not.toHaveBeenCalled();
+  });
+
+  it("matches aggregate assignments only against the row's authoritative owner", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.prefs = {
+      "chatFolders:project-a": {
+        folders: [{ id: "same", name: "Project A folder" }],
+        assign: { moved: "same" },
+      },
+      "chatFolders:project-b": {
+        folders: [{ id: "same", name: "Project B folder" }],
+        assign: {},
+      },
+    };
+    const { result } = renderAllFolders(gateway);
+    await waitFor(() => expect(result.current.folders).toHaveLength(2));
+
+    expect(result.current.folderOf("moved", "project-a")).toBe(
+      chatFolderKey({ projectId: "project-a", folderId: "same" }),
+    );
+    expect(result.current.folderOf("moved", "project-b")).toBeNull();
+    expect(result.current.folderOf("moved")).toBeNull();
   });
 
   it("does not load, subscribe to, or mutate project folder preferences while disabled", async () => {
@@ -213,7 +394,7 @@ describe("useChatFolders", () => {
     expect(result.current.folders[0].id).toBe(id);
     expect(result.current.folders[0].name).toBe("Work");
     // The chat is in a folder that actually exists, so it renders there.
-    expect(result.current.folderOf("chatA")).toBe(id);
+    expect(result.current.folderOf("chatA", "project-a")).toBe(id);
 
     await waitFor(() =>
       expect(gateway.request).toHaveBeenCalledWith(
@@ -231,7 +412,7 @@ describe("useChatFolders", () => {
       result.current.createFolder("Ideas");
     });
     expect(result.current.folders.map((f) => f.name)).toEqual(["Ideas"]);
-    expect(result.current.folderOf("chatA")).toBeNull();
+    expect(result.current.folderOf("chatA", "project-a")).toBeNull();
   });
 
   it("keeps a chat in Recent when its folder was deleted", () => {
@@ -241,14 +422,14 @@ describe("useChatFolders", () => {
     act(() => {
       id = result.current.createFolder("Temp", "chatB");
     });
-    expect(result.current.folderOf("chatB")).toBe(id);
+    expect(result.current.folderOf("chatB", "project-a")).toBe(id);
 
     act(() => {
       result.current.deleteFolder(id as string);
     });
 
     expect(result.current.folders).toHaveLength(0);
-    expect(result.current.folderOf("chatB")).toBeNull();
+    expect(result.current.folderOf("chatB", "project-a")).toBeNull();
   });
 
   it("moving a chat between folders updates the assignment", () => {
@@ -259,11 +440,11 @@ describe("useChatFolders", () => {
     act(() => { a = result.current.createFolder("A"); });
     act(() => { b = result.current.createFolder("B"); });
     act(() => { result.current.assignChat("chatC", a as string); });
-    expect(result.current.folderOf("chatC")).toBe(a);
+    expect(result.current.folderOf("chatC", "project-a")).toBe(a);
     act(() => { result.current.assignChat("chatC", b as string); });
-    expect(result.current.folderOf("chatC")).toBe(b);
+    expect(result.current.folderOf("chatC", "project-a")).toBe(b);
     act(() => { result.current.assignChat("chatC", null); });
-    expect(result.current.folderOf("chatC")).toBeNull();
+    expect(result.current.folderOf("chatC", "project-a")).toBeNull();
   });
 
   it("moves several selected chats in one state update", () => {
@@ -274,14 +455,14 @@ describe("useChatFolders", () => {
     act(() => {
       result.current.assignChats(["chatA", "chatB"], folderId);
     });
-    expect(result.current.folderOf("chatA")).toBe(folderId);
-    expect(result.current.folderOf("chatB")).toBe(folderId);
+    expect(result.current.folderOf("chatA", "project-a")).toBe(folderId);
+    expect(result.current.folderOf("chatB", "project-a")).toBe(folderId);
 
     act(() => {
       result.current.assignChats(["chatA", "chatB"], null);
     });
-    expect(result.current.folderOf("chatA")).toBeNull();
-    expect(result.current.folderOf("chatB")).toBeNull();
+    expect(result.current.folderOf("chatA", "project-a")).toBeNull();
+    expect(result.current.folderOf("chatB", "project-a")).toBeNull();
   });
 
   it("creates a folder and moves several selected chats atomically", () => {
@@ -292,8 +473,8 @@ describe("useChatFolders", () => {
       folderId = result.current.createFolder("Selected", ["chatA", "chatB"]);
     });
 
-    expect(result.current.folderOf("chatA")).toBe(folderId);
-    expect(result.current.folderOf("chatB")).toBe(folderId);
+    expect(result.current.folderOf("chatA", "project-a")).toBe(folderId);
+    expect(result.current.folderOf("chatB", "project-a")).toBe(folderId);
   });
 
   it("creates a subfolder nested under a parent", () => {
@@ -318,11 +499,11 @@ describe("useChatFolders", () => {
     let child: string | null = null;
     act(() => { parent = result.current.createFolder("Parent"); });
     act(() => { child = result.current.createFolder("Child", "chatX", parent as string); });
-    expect(result.current.folderOf("chatX")).toBe(child);
+    expect(result.current.folderOf("chatX", "project-a")).toBe(child);
 
     act(() => { result.current.deleteFolder(parent as string); });
     expect(result.current.folders).toHaveLength(0);
-    expect(result.current.folderOf("chatX")).toBeNull();
+    expect(result.current.folderOf("chatX", "project-a")).toBeNull();
   });
 
   it("moveFolder rejects a cycle (moving a folder into its own descendant)", () => {
@@ -459,6 +640,46 @@ describe("useChatFolders", () => {
         sourceId: expect.any(String),
       }),
     );
+  });
+
+  it("ignores another project's cached assignment in the legacy concrete folder view", () => {
+    localStorage.setItem("chat-folders:tester:project-a", JSON.stringify({
+      folders: [{ id: "local", name: "Local" }],
+      assign: { "local-chat": "local" },
+    }));
+    localStorage.setItem("chat-folders:tester:project-b", JSON.stringify({
+      folders: [{ id: "foreign", name: "Foreign" }],
+      assign: { "global-chat": "foreign" },
+    }));
+
+    const { result } = renderFolders(new MockGatewayClient(), "project-a");
+    expect(result.current.folderOf("local-chat", "project-a")).toBe("local");
+    expect(result.current.folderOf("global-chat", "project-b")).toBeNull();
+
+    const row = (sessionKey: string, projectId: string) => rowToSidebarSession({
+      sessionKey,
+      projectId,
+      agentId: "main",
+      title: sessionKey,
+      isPinned: false,
+      pinLabel: null,
+      kind: "direct",
+      model: null,
+      lastText: null,
+      lastTextAt: null,
+      updatedAt: "2026-08-19T10:00:00.000Z",
+      createdAt: "2026-08-19T10:00:00.000Z",
+    });
+    const local = row("local-chat", "project-a");
+    const global = row("global-chat", "project-b");
+    const partition = partitionOrganisedSidebarSessions(
+      [local, global],
+      new Set(),
+      result.current.folderOf,
+      true,
+    );
+    expect(partition.rowsByFolder.get("local")).toEqual([local]);
+    expect(partition.recent).toEqual([global]);
   });
 
   it("remembers the pinned section mode separately for each project", () => {
@@ -621,7 +842,7 @@ describe("useChatFolders", () => {
     expect(result.current.folders).toEqual([
       expect.objectContaining({ id: "agent", name: "Created by agent" }),
     ]);
-    expect(result.current.folderOf("agent:main:main")).toBe("agent");
+    expect(result.current.folderOf("agent:main:main", "project-a")).toBe("agent");
   });
 
   it("adopts the server copy on connect and does not clobber a pending local change", async () => {
@@ -668,7 +889,7 @@ describe("useChatFolders", () => {
     );
     const { result } = renderFolders();
     expect(result.current.folders).toEqual([]);
-    expect(result.current.folderOf("a")).toBeNull();
+    expect(result.current.folderOf("a", "project-a")).toBeNull();
   });
 
   it("orders only chats visible inside expanded folders for range selection", () => {

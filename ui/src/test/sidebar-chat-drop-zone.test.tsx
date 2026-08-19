@@ -47,7 +47,7 @@ describe("SidebarChatDropZone", () => {
     expect(onDropChat).not.toHaveBeenCalled();
   });
 
-  it("ignores an otherwise valid drop when project organisation is disabled", () => {
+  it("ignores an otherwise valid drop when its owner guard disables it", () => {
     const onDropChat = vi.fn();
 
     render(
@@ -56,11 +56,11 @@ describe("SidebarChatDropZone", () => {
         disabled
         onDropChats={onDropChat}
       >
-        <span>All-projects Recent</span>
+        <span>Guarded Recent</span>
       </SidebarChatDropZone>,
     );
 
-    const dropZone = screen.getByText("All-projects Recent").parentElement as HTMLElement;
+    const dropZone = screen.getByText("Guarded Recent").parentElement as HTMLElement;
     fireEvent.dragEnter(dropZone);
     fireEvent.drop(dropZone);
 

@@ -1155,7 +1155,7 @@ export interface SessionRow {
   pinLabel?: string | null;
 }
 
-export type TaggedSessionRow = SessionRow & { agentId?: string };
+export type TaggedSessionRow = SessionRow & { agentId?: string; projectId?: string };
 
 // ---------------------------------------------------------------------------
 // Session index helpers

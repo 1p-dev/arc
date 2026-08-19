@@ -21,7 +21,18 @@ import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
 import { FolderTree, type FolderTreeHandle } from "@/components/sidebar/recent-chats/FolderTree";
 import { SidebarChatDropZone } from "@/components/sidebar/recent-chats/SidebarChatDropZone";
-import { aggregateFolderStats, moveKeysAroundTarget, nextPinnedDisplayMode, orderedFolderRows, useChatFolders, visibleFolderIds } from "@/hooks/useChatFolders";
+import {
+  aggregateFolderStats,
+  chatFolderRef,
+  moveKeysAroundTarget,
+  nextPinnedDisplayMode,
+  orderedFolderRows,
+  useAllProjectChatFolders,
+  useChatFolders,
+  visibleFolderIds,
+  type ChatFolderRef,
+  type ScopedChatFolderAssignment,
+} from "@/hooks/useChatFolders";
 import { useInlineRename } from "@/hooks/useInlineRename";
 import { SidebarChatSelectionControls, type SidebarDeleteProgress, type SidebarSelectionBusyAction } from "@/components/sidebar/recent-chats/SidebarChatSelectionControls";
 import { useProject } from "@/contexts/ProjectContext";
@@ -31,7 +42,13 @@ import { afterNextPaint, beginSidebarChatNavigation, finishSidebarNavigation, pu
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
 import { UnreadCountBadge } from "./row-parts";
-import { type SessionMenuAction, displayTitle, groupByDay } from "./session-rows";
+import {
+  type SessionMenuAction,
+  displayTitle,
+  groupByDay,
+  mergeUniqueSidebarSessions,
+  partitionOrganisedSidebarSessions,
+} from "./session-rows";
 import { useSidebarFolderPages } from "./useSidebarFolderPages";
 import { useSidebarSessions } from "./useSidebarSessions";
 import { useChatPinning } from "./useChatPinning";
@@ -64,16 +81,30 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     ready: projectScopeReady,
   } = useProject();
   const sidebarAllProjects = !projectsEnabled || allProjects;
-  const projectOrganisation = projectScopeReady && (!projectsEnabled || !allProjects);
-  // Sidebar chat folders are server-backed and isolated to the selected
-  // project. There is deliberately no all-projects folder scope.
-  const folders = useChatFolders(
+  const projectOrganisation = projectScopeReady;
+  const allProjectOrganisation = projectScopeReady && projectsEnabled && allProjects;
+  const concreteProjectOrganisation = projectScopeReady && !allProjectOrganisation;
+  const concreteFolders = useChatFolders(
     chatFolderSettings.userName,
     lastProjectId,
-    projectOrganisation,
+    concreteProjectOrganisation,
   );
+  const allProjectFolders = useAllProjectChatFolders(
+    chatFolderSettings.userName,
+    projects.map((project) => project.id),
+    allProjectOrganisation,
+  );
+  const folders = allProjectOrganisation ? allProjectFolders : concreteFolders;
+  const folderOwnerNames = useMemo(
+    () => new Map(projects.map((project) => [project.id, project.name])),
+    [projects],
+  );
+  const folderRefForId = useCallback((folderId: string): ChatFolderRef => (
+    chatFolderRef(folderId) ?? { projectId: lastProjectId, folderId }
+  ), [lastProjectId]);
   const folderTreeRef = useRef<FolderTreeHandle>(null);
   const beginNewFolder = () => {
+    if (allProjectOrganisation) return;
     if (!folders.foldersHidden) {
       folderTreeRef.current?.beginNew();
       return;
@@ -115,7 +146,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const interactionScopeKey = projectScopeReady
-    ? `${sidebarAllProjects ? "all-projects" : `project:${lastProjectId}`}::${projectOrganisation ? "organised" : "flat"}::${projectSelectedAgentId ?? "all-agents"}::${unreadOnly ? "unread" : "all"}`
+    ? `${sidebarAllProjects ? "all-projects" : `project:${lastProjectId}`}::${allProjectOrganisation ? "all-folders" : "project-folders"}::${projectOrganisation ? "organised" : "flat"}::${projectSelectedAgentId ?? "all-agents"}::${unreadOnly ? "unread" : "all"}`
     : "__pending__";
   const [dragScopeKey, setDragScopeKey] = useState(interactionScopeKey);
   if (dragScopeKey !== interactionScopeKey) {
@@ -126,13 +157,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     setPinnedDropTarget(null);
     setDeleteSelectionOpen(false);
   }
-  const folderPrefetchIds = useMemo(
+  const folderPrefetchFolders = useMemo(
     () => !projectOrganisation || folders.foldersHidden
       ? []
       : orderedFolderRows(folders.folders)
         .slice(0, 10)
-        .map(({ folder }) => folder.id),
-    [folders.folders, folders.foldersHidden, projectOrganisation],
+        .map(({ folder }) => folderRefForId(folder.id)),
+    [folderRefForId, folders.folders, folders.foldersHidden, projectOrganisation],
   );
   const folderIdsKey = useMemo(
     () => folders.folders.map((folder) => folder.id).join("\u0000"),
@@ -173,11 +204,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     projectSelectedAgentId,
     lastProjectId,
     sidebarAllProjects,
+    allProjectOrganisation,
     projectOrganisation,
     unreadOnly,
     projectScopeReady && agentScope.ready,
     folderMembershipRevision,
-    folderPrefetchIds,
+    folderPrefetchFolders,
     folders.pinnedMode === "expanded",
   );
   const {
@@ -192,20 +224,18 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     agents: agentsReady ? sidebarAgents : [],
     filterAgentId: projectSelectedAgentId,
     projectId: lastProjectId,
+    allProjects: sidebarAllProjects,
+    allProjectFolders: allProjectOrganisation,
     unreadOnly,
     scopeReady: projectOrganisation && projectScopeReady && agentScope.ready,
     membershipRevision: folderMembershipRevision,
     prefetchedPages: prefetchedFolderPages,
     prefetching: loading,
-    prefetchFolderIds: folderPrefetchIds,
+    prefetchFolders: folderPrefetchFolders,
   });
   const sessions = useMemo(() => {
     if (!projectOrganisation) return recentSessions;
-    const known = new Set(recentSessions.map((session) => session.key));
-    return [
-      ...recentSessions,
-      ...folderSessions.filter((session) => !known.has(session.key)),
-    ];
+    return mergeUniqueSidebarSessions(recentSessions, folderSessions);
   }, [folderSessions, projectOrganisation, recentSessions]);
   const folderStats = useMemo(
     () => projectOrganisation
@@ -295,42 +325,26 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     setBusyKeys,
   });
 
-  // Exclude pinned sessions from the recent groups to avoid duplicates
-  const unpinnedSessions = useMemo(
-    () => projectOrganisation
-      ? sessions.filter((s) => !effectivePinnedKeys.has(s.key))
-      : sessions,
-    [effectivePinnedKeys, projectOrganisation, sessions],
+  // Pinned wins over folder placement, and a folder wins over Recent. The pure
+  // partition also deduplicates rows returned by overlapping prefetch pages.
+  const organisedSessions = useMemo(
+    () => partitionOrganisedSidebarSessions(
+      sessions,
+      effectivePinnedKeys,
+      folders.folderOf,
+      projectOrganisation,
+    ),
+    [effectivePinnedKeys, folders.folderOf, projectOrganisation, sessions],
   );
-  // A chat assigned to a folder is drawn under that folder instead of in the day
-  // groups. folderOf returns null for a dangling assignment, so a chat whose
-  // folder is gone falls back into Recent rather than disappearing.
-  const rowsByFolder = useMemo(() => {
-    const map = new Map<string, TaggedSessionRow[]>();
-    if (!projectOrganisation) return map;
-    for (const s of unpinnedSessions) {
-      const fid = folders.folderOf(s.key);
-      if (!fid) continue;
-      const rows = map.get(fid);
-      if (rows) rows.push(s);
-      else map.set(fid, [s]);
-    }
-    return map;
-  }, [unpinnedSessions, folders, projectOrganisation]);
-  const unfiledSessions = useMemo(
-    () => projectOrganisation
-      ? unpinnedSessions.filter((s) => !folders.folderOf(s.key))
-      : unpinnedSessions,
-    [unpinnedSessions, folders, projectOrganisation],
-  );
-  const groups = useMemo(() => groupByDay(unfiledSessions), [unfiledSessions]);
+  const rowsByFolder = organisedSessions.rowsByFolder;
+  const groups = useMemo(() => groupByDay(organisedSessions.recent), [organisedSessions.recent]);
   const activeFolderId = useMemo(() => {
     if (!activeKey) return null;
-    const assignedSessionKey = Object.keys(folders.assign).find(
-      (sessionKey) => sessionKey.toLowerCase() === activeKey,
+    const activeRow = [...sessions, ...pinnedSessions].find(
+      (session) => session.key.toLowerCase() === activeKey,
     );
-    return assignedSessionKey ? folders.folderOf(assignedSessionKey) : null;
-  }, [activeKey, folders]);
+    return activeRow ? folders.folderOf(activeRow.key, activeRow.projectId) : null;
+  }, [activeKey, folders, pinnedSessions, sessions]);
 
   const visiblePins = useMemo(
     () => !projectOrganisation || folders.pinnedMode === "minimized"
@@ -520,15 +534,70 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     }),
     [availableSessionsByKey, selectedKeys],
   );
+  const scopedChatsForKeys = useCallback((
+    sessionKeys: Iterable<string>,
+  ): ScopedChatFolderAssignment[] => [...sessionKeys].flatMap((sessionKey) => {
+    const session = availableSessionsByKey.get(sessionKey);
+    const projectId = session?.projectId ?? (!projectsEnabled ? lastProjectId : undefined);
+    return projectId ? [{ sessionKey, projectId }] : [];
+  }), [availableSessionsByKey, lastProjectId, projectsEnabled]);
+  const selectedFolderProjectId = useMemo(() => {
+    if (!allProjectOrganisation) return lastProjectId;
+    const projectIds = new Set(scopedChatsForKeys(selectedKeys).map((chat) => chat.projectId));
+    return projectIds.size === 1 ? [...projectIds][0] : null;
+  }, [allProjectOrganisation, lastProjectId, scopedChatsForKeys, selectedKeys]);
   const selectedFolderId = useMemo<string | null | undefined>(() => {
-    if (!projectOrganisation) return undefined;
+    if (!projectOrganisation || !selectedFolderProjectId) return undefined;
     const keys = [...selectedKeys];
     if (keys.length === 0) return undefined;
-    const firstFolderId = folders.folderOf(keys[0]);
-    return keys.every((key) => folders.folderOf(key) === firstFolderId)
+    const firstSession = availableSessionsByKey.get(keys[0]);
+    if (!firstSession) return undefined;
+    const firstFolderId = folders.folderOf(firstSession.key, firstSession.projectId);
+    return keys.every((key) => {
+      const session = availableSessionsByKey.get(key);
+      return !!session && folders.folderOf(session.key, session.projectId) === firstFolderId;
+    })
       ? firstFolderId
       : undefined;
-  }, [folders, projectOrganisation, selectedKeys]);
+  }, [availableSessionsByKey, folders, projectOrganisation, selectedFolderProjectId, selectedKeys]);
+  const selectionFolders = allProjectOrganisation && selectedFolderProjectId
+    ? allProjectFolders.foldersForProject(selectedFolderProjectId)
+    : folders.folders;
+  const bulkFolders = useMemo(() => ({
+    assignChats: (keys: ReadonlySet<string>, folderId: string | null) => {
+      if (!allProjectOrganisation) {
+        folders.assignChats(keys, folderId);
+        return;
+      }
+      if (!selectedFolderProjectId) return;
+      const destination = folderId ? chatFolderRef(folderId) : null;
+      if (destination && destination.projectId !== selectedFolderProjectId) return;
+      const chats = scopedChatsForKeys(keys);
+      if (chats.length !== keys.size || chats.some(
+        (chat) => chat.projectId !== selectedFolderProjectId,
+      )) return;
+      allProjectFolders.assignScopedChats(chats, folderId);
+    },
+    createFolder: (name: string, keys: string[]) => {
+      if (!allProjectOrganisation) return folders.createFolder(name, keys);
+      if (!selectedFolderProjectId) return null;
+      const chats = scopedChatsForKeys(keys);
+      if (chats.length !== keys.length || chats.some(
+        (chat) => chat.projectId !== selectedFolderProjectId,
+      )) return null;
+      return allProjectFolders.createFolderInProject(
+        selectedFolderProjectId,
+        name,
+        keys,
+      );
+    },
+  }), [
+    allProjectFolders,
+    allProjectOrganisation,
+    folders,
+    scopedChatsForKeys,
+    selectedFolderProjectId,
+  ]);
   const {
     moveSelectionToFolder,
     createFolderForSelection,
@@ -538,7 +607,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     moveChatToProject,
     runDeleteSelection,
   } = useChatBulkActions({
-    folders,
+    folders: bulkFolders,
     selectedKeys,
     setSelectedKeys,
     selectedChats,
@@ -575,7 +644,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         disabled: noSelection || busy,
         onSelect: () => { void hideSelection(); },
       },
-      ...(projectOrganisation ? [{
+      ...(projectOrganisation && selectedFolderProjectId ? [{
         key: "move-folder-selection",
         label: "Move to folder…",
         icon: Folder,
@@ -584,7 +653,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         submenuArrow: true,
         submenu: (closeMenu: () => void) => (
           <FolderPickerPanel
-            folders={folders.folders}
+            folders={selectionFolders}
             value={selectedFolderId}
             onChange={moveSelectionToFolder}
             onCreate={createFolderForSelection}
@@ -630,11 +699,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     clearSelection,
     createFolderForSelection,
     destinationProjects,
-    folders.folders,
+    selectionFolders,
     hideSelection,
     moveSelection,
     moveSelectionToFolder,
     projectOrganisation,
+    selectedFolderProjectId,
     projectsEnabled,
     selectedFolderId,
     selectedKeys.size,
@@ -841,20 +911,39 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   );
 
   const folderActionFor = (session: TaggedSessionRow): RowAction => {
-    const currentFolderId = folders.folderOf(session.key);
+    const ownerProjectId = session.projectId ?? (!projectsEnabled ? lastProjectId : undefined);
+    const currentFolderId = ownerProjectId
+      ? folders.folderOf(session.key, ownerProjectId)
+      : null;
+    const ownerFolders = allProjectOrganisation && ownerProjectId
+      ? allProjectFolders.foldersForProject(ownerProjectId)
+      : folders.folders;
     return {
       key: "folder-picker",
       label: "Move to folder…",
       icon: Folder,
+      disabled: !ownerProjectId,
+      hint: ownerProjectId ? undefined : "Project unavailable",
       separatorBefore: true,
       submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
       submenuArrow: true,
       submenu: (closeMenu) => (
         <FolderPickerPanel
-          folders={folders.folders}
+          folders={ownerFolders}
           value={currentFolderId}
-          onChange={(folderId) => folders.assignChat(session.key, folderId)}
-          onCreate={(name) => folders.createFolder(name, session.key)}
+          onChange={(folderId) => {
+            if (allProjectOrganisation && ownerProjectId) {
+              allProjectFolders.assignScopedChats(
+                [{ sessionKey: session.key, projectId: ownerProjectId }],
+                folderId,
+              );
+            } else {
+              folders.assignChat(session.key, folderId);
+            }
+          }}
+          onCreate={(name) => allProjectOrganisation && ownerProjectId
+            ? allProjectFolders.createFolderInProject(ownerProjectId, name, session.key)
+            : folders.createFolder(name, session.key)}
           onRequestClose={closeMenu}
         />
       ),
@@ -863,28 +952,33 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const projectActionFor = (
     session: TaggedSessionRow,
     isRunning: boolean,
-  ): RowAction => ({
+  ): RowAction => {
+    const rowDestinationProjects = projects.filter(
+      (project) => project.id !== session.projectId,
+    );
+    return {
     key: "project-picker",
     label: "Move to project…",
     icon: FolderInput,
-    disabled: isRunning || !projectsEnabled || destinationProjects.length === 0,
+    disabled: isRunning || !projectsEnabled || rowDestinationProjects.length === 0,
     hint: isRunning
       ? "Running"
-      : projectsEnabled && destinationProjects.length === 0
+      : projectsEnabled && rowDestinationProjects.length === 0
         ? "No destination"
         : undefined,
     submenuClassName: "z-[70] w-72 max-w-[calc(100vw-1rem)] p-0",
     submenuArrow: true,
     submenu: (closeMenu) => (
       <ProjectPickerPanel
-        projects={destinationProjects}
+        projects={rowDestinationProjects}
         onChange={(projectId) => {
           void moveChatToProject(session.key, projectId);
         }}
         onRequestClose={closeMenu}
       />
     ),
-  });
+    };
+  };
   const movePinnedChat = (
     sessionKey: string,
     targetKey: string,
@@ -1005,8 +1099,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           busyAction={selectionBusyAction}
           projectsEnabled={projectsEnabled}
           destinationProjects={destinationProjects}
-          projectOrganisation={projectOrganisation}
-          folders={folders.folders}
+          projectOrganisation={projectOrganisation && !!selectedFolderProjectId}
+          folders={selectionFolders}
           selectedFolderId={selectedFolderId}
           deleteSelectionOpen={deleteSelectionOpen}
           deleteProgress={deleteProgress}
@@ -1084,7 +1178,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {projectOrganisation && folders.folders.length > 0 ? (
         <>
           <RowActionsContextMenu
-            items={selectionMode ? [] : [{
+            items={selectionMode || allProjectOrganisation ? [] : [{
               key: "new-folder",
               label: "New folder",
               icon: Folder,
@@ -1134,12 +1228,25 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               draggedChatKeys={draggedChatKeys}
               activeFolderId={activeFolderId}
               onDropChats={(chatKeys, folderId) => {
-                folders.assignChats(chatKeys, folderId);
+                if (allProjectOrganisation) {
+                  const destination = chatFolderRef(folderId);
+                  const chats = scopedChatsForKeys(chatKeys);
+                  if (
+                    !destination
+                    || chats.length !== chatKeys.length
+                    || chats.some((chat) => chat.projectId !== destination.projectId)
+                  ) return;
+                  allProjectFolders.assignScopedChats(chats, folderId);
+                } else {
+                  folders.assignChats(chatKeys, folderId);
+                }
                 void unpinChats(chatKeys);
                 setDraggedChatKeys([]);
                 if (selectionMode) clearSelection();
               }}
               managementDisabled={selectionMode}
+              folderOwnerNames={folderOwnerNames}
+              projectIdForChat={(sessionKey) => availableSessionsByKey.get(sessionKey)?.projectId}
             />
           ) : null}
         </>
@@ -1149,14 +1256,22 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           than flashing "No chats yet" before the rows land. */}
       <SidebarChatDropZone
         draggedChatKeys={draggedChatKeys.filter(
-          (chatKey) => (
-            folders.folderOf(chatKey) !== null
-            || effectivePinnedKeys.has(chatKey)
-          ),
+          (chatKey) => {
+            const session = availableSessionsByKey.get(chatKey);
+            return (
+              !!session && folders.folderOf(session.key, session.projectId) !== null
+            ) || effectivePinnedKeys.has(chatKey);
+          },
         )}
         disabled={!projectOrganisation || selectionBusyAction !== null}
         onDropChats={(chatKeys) => {
-          folders.assignChats(chatKeys, null);
+          if (allProjectOrganisation) {
+            const chats = scopedChatsForKeys(chatKeys);
+            if (chats.length !== chatKeys.length) return;
+            allProjectFolders.assignScopedChats(chats, null);
+          } else {
+            folders.assignChats(chatKeys, null);
+          }
           void unpinChats(chatKeys);
           setDraggedChatKeys([]);
           if (selectionMode) clearSelection();

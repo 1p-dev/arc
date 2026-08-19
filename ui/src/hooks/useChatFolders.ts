@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import {
   invalidateUiPrefsCache,
@@ -23,6 +23,38 @@ export interface ChatFolder {
    * points at a missing folder is rendered as top level, never dropped.
    */
   parentId?: string | null;
+}
+
+export interface ChatFolderRef {
+  projectId: string;
+  folderId: string;
+}
+
+export interface ProjectChatFolder extends ChatFolder, ChatFolderRef {}
+
+export interface ProjectChatFolderState {
+  projectId: string;
+  state: ChatFoldersState;
+}
+
+/** Collision-safe identity used by every UI map and React key in All projects. */
+export function chatFolderKey(ref: ChatFolderRef): string {
+  return JSON.stringify([ref.projectId, ref.folderId]);
+}
+
+export function chatFolderRef(key: string): ChatFolderRef | null {
+  try {
+    const value = JSON.parse(key) as unknown;
+    if (
+      !Array.isArray(value)
+      || value.length !== 2
+      || typeof value[0] !== "string"
+      || typeof value[1] !== "string"
+    ) return null;
+    return { projectId: value[0], folderId: value[1] };
+  } catch {
+    return null;
+  }
 }
 
 export interface ChatFoldersState {
@@ -62,6 +94,7 @@ const EMPTY: ChatFoldersState = {
   foldersHidden: false,
 };
 const PREFS_KEY = "chatFolders";
+const ALL_PROJECTS_VIEW_PREFS_KEY = "chatFoldersView:allProjects";
 const CHANGE_EVENT = "easy:chat-folders-changed";
 const UI_PREFS_SOURCE_ID = (() => {
   try {
@@ -309,6 +342,10 @@ function storageKey(user: string | undefined, projectId: string): string {
   return `chat-folders:${(user || "default").toLowerCase()}:${normaliseProjectId(projectId)}`;
 }
 
+function allProjectsViewStorageKey(user: string | undefined): string {
+  return `chat-folders-view:${(user || "default").toLowerCase()}:all-projects`;
+}
+
 // Never trust the persisted blob: bad folders are dropped, bad assignments
 // ignored, and a non-string parentId collapses to top level.
 function coerce(raw: unknown): ChatFoldersState {
@@ -351,6 +388,61 @@ function coerce(raw: unknown): ChatFoldersState {
   };
 }
 
+type AllProjectsFolderView = Pick<
+  ChatFoldersState,
+  "pinnedOrder" | "pinnedMode" | "foldersHidden"
+>;
+
+const EMPTY_ALL_PROJECTS_VIEW: AllProjectsFolderView = {
+  pinnedOrder: [],
+  pinnedMode: "default",
+  foldersHidden: false,
+};
+
+function coerceAllProjectsView(raw: unknown): AllProjectsFolderView {
+  const parsed = coerce(raw);
+  return {
+    pinnedOrder: parsed.pinnedOrder,
+    pinnedMode: parsed.pinnedMode,
+    foldersHidden: parsed.foldersHidden,
+  };
+}
+
+function loadAllProjectsViewCache(user: string | undefined): AllProjectsFolderView {
+  try {
+    const raw = localStorage.getItem(allProjectsViewStorageKey(user));
+    return raw ? coerceAllProjectsView(JSON.parse(raw)) : EMPTY_ALL_PROJECTS_VIEW;
+  } catch {
+    return EMPTY_ALL_PROJECTS_VIEW;
+  }
+}
+
+export function aggregateProjectChatFolders(
+  projects: readonly ProjectChatFolderState[],
+): { folders: ProjectChatFolder[]; assign: Record<string, string> } {
+  const folders: ProjectChatFolder[] = [];
+  const assign: Record<string, string> = {};
+  for (const { projectId, state } of projects) {
+    const validFolderIds = new Set(state.folders.map((folder) => folder.id));
+    for (const folder of state.folders) {
+      folders.push({
+        ...folder,
+        id: chatFolderKey({ projectId, folderId: folder.id }),
+        folderId: folder.id,
+        projectId,
+        parentId: folder.parentId && validFolderIds.has(folder.parentId)
+          ? chatFolderKey({ projectId, folderId: folder.parentId })
+          : null,
+      });
+    }
+    for (const [sessionKey, folderId] of Object.entries(state.assign)) {
+      if (!validFolderIds.has(folderId)) continue;
+      assign[sessionKey] = chatFolderKey({ projectId, folderId });
+    }
+  }
+  return { folders, assign };
+}
+
 function loadCache(user: string | undefined, projectId: string): ChatFoldersState {
   try {
     const raw = localStorage.getItem(storageKey(user, projectId));
@@ -366,6 +458,101 @@ function newId(): string {
   } catch {
     return `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   }
+}
+
+function createFolderState(
+  state: ChatFoldersState,
+  name: string,
+  assignSessionKeys?: string | readonly string[],
+  parentId?: string | null,
+): { state: ChatFoldersState; folderId: string } | null {
+  const uniqueName = uniqueFolderName(state.folders, name);
+  if (!uniqueName) return null;
+  const folderId = newId();
+  const rawParentId = parentId && state.folders.some((folder) => folder.id === parentId)
+    ? parentId
+    : null;
+  const sessionKeys = typeof assignSessionKeys === "string"
+    ? [assignSessionKeys]
+    : assignSessionKeys ?? [];
+  const assign = { ...state.assign };
+  for (const sessionKey of sessionKeys) assign[sessionKey] = folderId;
+  return {
+    folderId,
+    state: {
+      ...state,
+      folders: [...state.folders, { id: folderId, name: uniqueName, parentId: rawParentId }],
+      assign,
+    },
+  };
+}
+
+function renameFolderState(state: ChatFoldersState, id: string, name: string): ChatFoldersState {
+  const uniqueName = uniqueFolderName(state.folders, name, id);
+  return uniqueName
+    ? {
+        ...state,
+        folders: state.folders.map((folder) => folder.id === id
+          ? { ...folder, name: uniqueName }
+          : folder),
+      }
+    : state;
+}
+
+function deleteFolderState(state: ChatFoldersState, id: string): ChatFoldersState {
+  const deleted = subtreeIds(state.folders, id);
+  return {
+    ...state,
+    folders: state.folders.filter((folder) => !deleted.has(folder.id)),
+    assign: Object.fromEntries(
+      Object.entries(state.assign).filter(([, folderId]) => !deleted.has(folderId)),
+    ),
+  };
+}
+
+function toggleFolderState(state: ChatFoldersState, id: string): ChatFoldersState {
+  return {
+    ...state,
+    folders: state.folders.map((folder) => folder.id === id
+      ? { ...folder, collapsed: !folder.collapsed }
+      : folder),
+  };
+}
+
+function moveFolderState(
+  state: ChatFoldersState,
+  id: string,
+  parentId: string | null,
+): ChatFoldersState {
+  if (id === parentId) return state;
+  if (parentId) {
+    if (!state.folders.some((folder) => folder.id === parentId)) return state;
+    if (subtreeIds(state.folders, id).has(parentId)) return state;
+  }
+  return {
+    ...state,
+    folders: state.folders.map((folder) => {
+      if (folder.id === id) return { ...folder, parentId };
+      if (parentId && folder.id === parentId && folder.collapsed) {
+        return { ...folder, collapsed: false };
+      }
+      return folder;
+    }),
+  };
+}
+
+function assignFoldersState(
+  state: ChatFoldersState,
+  sessionKeys: Iterable<string>,
+  folderId: string | null,
+): ChatFoldersState {
+  if (folderId && !state.folders.some((folder) => folder.id === folderId)) return state;
+  const assign = { ...state.assign };
+  for (const sessionKey of sessionKeys) {
+    if (folderId) assign[sessionKey] = folderId;
+    else delete assign[sessionKey];
+  }
+  return { ...state, assign };
 }
 
 export interface UseChatFolders extends ChatFoldersState {
@@ -390,7 +577,7 @@ export interface UseChatFolders extends ChatFoldersState {
   setPinnedOrder: (sessionKeys: Iterable<string>) => void;
   setPinnedMode: (mode: PinnedDisplayMode) => void;
   setFoldersHidden: (hidden: boolean) => void;
-  folderOf: (sessionKey: string) => string | null;
+  folderOf: (sessionKey: string, projectId?: string | null) => string | null;
 }
 
 export function useChatFolders(
@@ -569,69 +756,33 @@ export function useChatFolders(
       parentId?: string | null,
     ): string | null => {
       if (!enabled) return null;
-      const uniqueName = uniqueFolderName(state.folders, name);
-      if (!uniqueName) return null;
-      const id = newId();
-      // Create + assign in ONE persist. As two back-to-back calls they both read
-      // the same stale `state` closure and the second clobbers the first: the
-      // folder is dropped and the chat is left pointing at a folder that no
-      // longer exists, so it vanishes from the list entirely.
-      const parent = parentId && state.folders.some((f) => f.id === parentId) ? parentId : null;
-      const sessionKeys = typeof assignSessionKeys === "string"
-        ? [assignSessionKeys]
-        : assignSessionKeys ?? [];
-      const assign = sessionKeys.length > 0 ? { ...state.assign } : state.assign;
-      for (const sessionKey of sessionKeys) assign[sessionKey] = id;
-      persist({
-        ...state,
-        folders: [...state.folders, { id, name: uniqueName, parentId: parent }],
-        assign,
-      });
-      return id;
+      const created = createFolderState(state, name, assignSessionKeys, parentId);
+      if (!created) return null;
+      persist(created.state);
+      return created.folderId;
     },
     [enabled, state, persist],
   );
 
   const renameFolder = useCallback(
     (id: string, name: string) => {
-      const uniqueName = uniqueFolderName(state.folders, name, id);
-      if (!uniqueName) return;
-      persist({
-        ...state,
-        folders: state.folders.map((f) => (f.id === id ? { ...f, name: uniqueName } : f)),
-      });
+      const next = renameFolderState(state, id, name);
+      if (next !== state) persist(next);
     },
     [state, persist],
   );
 
   const deleteFolder = useCallback(
     (id: string) => {
-      // Remove the whole subtree and free every chat inside it back to Recent.
-      const doomed = subtreeIds(state.folders, id);
-      const assign: Record<string, string> = {};
-      for (const [k, v] of Object.entries(state.assign)) if (!doomed.has(v)) assign[k] = v;
-      persist({ ...state, folders: state.folders.filter((f) => !doomed.has(f.id)), assign });
+      persist(deleteFolderState(state, id));
     },
     [state, persist],
   );
 
   const moveFolder = useCallback(
     (id: string, newParentId: string | null) => {
-      if (id === newParentId) return;
-      if (newParentId) {
-        if (!state.folders.some((f) => f.id === newParentId)) return; // parent gone
-        if (subtreeIds(state.folders, id).has(newParentId)) return; // would cycle
-      }
-      persist({
-        ...state,
-        folders: state.folders.map((f) => {
-          if (f.id === id) return { ...f, parentId: newParentId };
-          if (newParentId && f.id === newParentId && f.collapsed) {
-            return { ...f, collapsed: false };
-          }
-          return f;
-        }),
-      });
+      const next = moveFolderState(state, id, newParentId);
+      if (next !== state) persist(next);
     },
     [state, persist],
   );
@@ -675,22 +826,15 @@ export function useChatFolders(
 
   const toggleCollapsed = useCallback(
     (id: string) => {
-      persist({
-        ...state,
-        folders: state.folders.map((f) => (f.id === id ? { ...f, collapsed: !f.collapsed } : f)),
-      });
+      persist(toggleFolderState(state, id));
     },
     [state, persist],
   );
 
   const assignChats = useCallback(
     (sessionKeys: Iterable<string>, folderId: string | null) => {
-      const assign = { ...state.assign };
-      for (const sessionKey of sessionKeys) {
-        if (!folderId) delete assign[sessionKey];
-        else assign[sessionKey] = folderId;
-      }
-      persist({ ...state, assign });
+      const next = assignFoldersState(state, sessionKeys, folderId);
+      if (next !== state) persist(next);
     },
     [state, persist],
   );
@@ -706,11 +850,15 @@ export function useChatFolders(
   // deleted underneath it, or a bad write) falls back to null so the chat stays
   // visible in Recent instead of disappearing.
   const folderOf = useCallback(
-    (sessionKey: string) => {
+    (sessionKey: string, sessionProjectId?: string | null) => {
+      if (!sessionProjectId) return null;
+      if (normaliseProjectId(sessionProjectId) !== normaliseProjectId(projectId)) {
+        return null;
+      }
       const fid = state.assign[sessionKey];
       return fid && state.folders.some((f) => f.id === fid) ? fid : null;
     },
-    [state.assign, state.folders],
+    [projectId, state.assign, state.folders],
   );
 
   return {
@@ -727,5 +875,482 @@ export function useChatFolders(
     setPinnedMode,
     setFoldersHidden,
     folderOf,
+  };
+}
+
+export interface ScopedChatFolderAssignment {
+  sessionKey: string;
+  projectId: string;
+}
+
+export interface UseAllProjectChatFolders extends UseChatFolders {
+  /** Folders belonging to one project, still carrying composite ids. */
+  foldersForProject: (projectId: string) => ProjectChatFolder[];
+  /** Create a folder when the owning project is known explicitly. */
+  createFolderInProject: (
+    projectId: string,
+    name: string,
+    assignSessionKeys?: string | readonly string[],
+    parentId?: string | null,
+  ) => string | null;
+  /** Assign chats only when their project matches the destination owner. */
+  assignScopedChats: (
+    chats: Iterable<ScopedChatFolderAssignment>,
+    folderId: string | null,
+  ) => void;
+}
+
+function projectStateCache(
+  user: string | undefined,
+  projectIds: readonly string[],
+): Record<string, ChatFoldersState> {
+  return Object.fromEntries(
+    projectIds.map((projectId) => [projectId, loadCache(user, projectId)]),
+  );
+}
+
+/**
+ * All-projects adapter over the existing per-project stores.
+ *
+ * Folder definitions and mutations remain owned by their original project;
+ * only display state (global pin order/density and the Folders body toggle)
+ * gets an All-specific preference. Composite ids keep identical raw ids in
+ * separate projects from colliding in React keys, maps, parents or page caches.
+ */
+export function useAllProjectChatFolders(
+  user: string | undefined,
+  projectIdsInput: readonly string[],
+  enabled = true,
+): UseAllProjectChatFolders {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const projectScopeKey = JSON.stringify([
+    ...new Set(projectIdsInput.map((projectId) => projectId.trim()).filter(Boolean)),
+  ]);
+  const projectIds = useMemo(
+    () => JSON.parse(projectScopeKey) as string[],
+    [projectScopeKey],
+  );
+  const activeScopeKey = enabled ? projectScopeKey : null;
+  const activeScopeKeyRef = useRef<string | null>(activeScopeKey);
+  activeScopeKeyRef.current = activeScopeKey;
+  const [scopedState, setScopedState] = useState(() => ({
+    scopeKey: activeScopeKey,
+    projects: enabled ? projectStateCache(user, projectIds) : {},
+    view: enabled ? loadAllProjectsViewCache(user) : EMPTY_ALL_PROJECTS_VIEW,
+  }));
+  const previousEnabledRef = useRef(enabled);
+  const previousStatusRef = useRef(status);
+  const loadedScopeRef = useRef<string | null>(null);
+  const mutationGenerationRef = useRef(new Map<string, number>());
+
+  if (scopedState.scopeKey !== activeScopeKey) {
+    setScopedState({
+      scopeKey: activeScopeKey,
+      projects: enabled ? projectStateCache(user, projectIds) : {},
+      view: enabled ? loadAllProjectsViewCache(user) : EMPTY_ALL_PROJECTS_VIEW,
+    });
+  }
+  const projectStates = useMemo(
+    () => scopedState.scopeKey === activeScopeKey ? scopedState.projects : {},
+    [activeScopeKey, scopedState],
+  );
+  const view = useMemo(
+    () => scopedState.scopeKey === activeScopeKey
+      ? scopedState.view
+      : EMPTY_ALL_PROJECTS_VIEW,
+    [activeScopeKey, scopedState],
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    const preferenceOwners = new Map(
+      projectIds.map((projectId) => [preferenceKey(projectId), projectId]),
+    );
+    const handleChange = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        preferenceKey: string;
+        value: ChatFoldersState | AllProjectsFolderView;
+      }>).detail;
+      if (!detail) return;
+      const projectId = preferenceOwners.get(detail.preferenceKey);
+      if (projectId) {
+        mutationGenerationRef.current.set(
+          detail.preferenceKey,
+          (mutationGenerationRef.current.get(detail.preferenceKey) ?? 0) + 1,
+        );
+        setScopedState((current) => current.scopeKey === activeScopeKey
+          ? {
+              ...current,
+              projects: { ...current.projects, [projectId]: coerce(detail.value) },
+            }
+          : current);
+        return;
+      }
+      if (detail.preferenceKey === ALL_PROJECTS_VIEW_PREFS_KEY) {
+        mutationGenerationRef.current.set(
+          detail.preferenceKey,
+          (mutationGenerationRef.current.get(detail.preferenceKey) ?? 0) + 1,
+        );
+        setScopedState((current) => current.scopeKey === activeScopeKey
+          ? { ...current, view: coerceAllProjectsView(detail.value) }
+          : current);
+      }
+    };
+    window.addEventListener(CHANGE_EVENT, handleChange);
+    return () => window.removeEventListener(CHANGE_EVENT, handleChange);
+  }, [activeScopeKey, enabled, projectIds, projectScopeKey]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const preferenceOwners = new Map(
+      projectIds.map((projectId) => [preferenceKey(projectId), projectId]),
+    );
+    return gateway.on("ui.prefs.updated", (raw: unknown) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+      const event = raw as { prefs?: unknown; sourceId?: unknown };
+      if (!event.prefs || typeof event.prefs !== "object" || Array.isArray(event.prefs)) return;
+      const prefs = event.prefs as Record<string, unknown>;
+      patchCachedUiPrefs(gateway, prefs);
+      if (event.sourceId === UI_PREFS_SOURCE_ID) return;
+      const relevantEntries = Object.entries(prefs).filter(([key]) => (
+        preferenceOwners.has(key) || key === ALL_PROJECTS_VIEW_PREFS_KEY
+      ));
+      if (relevantEntries.length === 0) return;
+      for (const [key] of relevantEntries) {
+        mutationGenerationRef.current.set(
+          key,
+          (mutationGenerationRef.current.get(key) ?? 0) + 1,
+        );
+      }
+      setScopedState((current) => {
+        if (current.scopeKey !== activeScopeKey) return current;
+        let projects = current.projects;
+        let nextView = current.view;
+        for (const [key, value] of relevantEntries) {
+          const projectId = preferenceOwners.get(key);
+          if (projectId) {
+            const next = value && typeof value === "object" ? coerce(value) : EMPTY;
+            projects = {
+              ...projects,
+              [projectId]: next,
+            };
+            try {
+              localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
+            } catch { /* ignore */ }
+          } else if (key === ALL_PROJECTS_VIEW_PREFS_KEY) {
+            nextView = value && typeof value === "object"
+              ? coerceAllProjectsView(value)
+              : EMPTY_ALL_PROJECTS_VIEW;
+            try {
+              localStorage.setItem(allProjectsViewStorageKey(user), JSON.stringify(nextView));
+            } catch { /* ignore */ }
+          }
+        }
+        return projects === current.projects && nextView === current.view
+          ? current
+          : { ...current, projects, view: nextView };
+      });
+    });
+  }, [activeScopeKey, enabled, gateway, projectIds, projectScopeKey, user]);
+
+  useEffect(() => {
+    const previousEnabled = previousEnabledRef.current;
+    previousEnabledRef.current = enabled;
+    const previousStatus = previousStatusRef.current;
+    previousStatusRef.current = status;
+    if (!enabled) {
+      loadedScopeRef.current = null;
+      return;
+    }
+    if (status !== "connected") return;
+    const force = !previousEnabled || previousStatus !== "connected";
+    if (loadedScopeRef.current === projectScopeKey && !force) return;
+    if (force) invalidateUiPrefsCache(gateway);
+    const loadGenerations = new Map(
+      [
+        ...projectIds.map(preferenceKey),
+        ALL_PROJECTS_VIEW_PREFS_KEY,
+      ].map((key) => [key, mutationGenerationRef.current.get(key) ?? 0]),
+    );
+    let cancelled = false;
+    void loadUiPrefs(gateway, { force }).then((prefs) => {
+      if (
+        cancelled
+        || activeScopeKeyRef.current !== projectScopeKey
+      ) return;
+      loadedScopeRef.current = projectScopeKey;
+      const projectUpdates = Object.fromEntries(projectIds.flatMap((projectId) => {
+        const key = preferenceKey(projectId);
+        if (
+          (mutationGenerationRef.current.get(key) ?? 0)
+          !== loadGenerations.get(key)
+        ) return [];
+        const remote = prefs[key];
+        const next = remote && typeof remote === "object"
+          ? coerce(remote)
+          : loadCache(user, projectId);
+        try {
+          localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
+        } catch { /* ignore */ }
+        return [[projectId, next] as const];
+      }));
+      const viewUnchanged = (
+        (mutationGenerationRef.current.get(ALL_PROJECTS_VIEW_PREFS_KEY) ?? 0)
+        === loadGenerations.get(ALL_PROJECTS_VIEW_PREFS_KEY)
+      );
+      const nextView = viewUnchanged
+        ? prefs[ALL_PROJECTS_VIEW_PREFS_KEY] && typeof prefs[ALL_PROJECTS_VIEW_PREFS_KEY] === "object"
+          ? coerceAllProjectsView(prefs[ALL_PROJECTS_VIEW_PREFS_KEY])
+          : loadAllProjectsViewCache(user)
+        : null;
+      if (nextView) {
+        try {
+          localStorage.setItem(allProjectsViewStorageKey(user), JSON.stringify(nextView));
+        } catch { /* ignore */ }
+      }
+      setScopedState((current) => current.scopeKey === projectScopeKey
+        ? {
+            ...current,
+            projects: { ...current.projects, ...projectUpdates },
+            view: nextView ?? current.view,
+          }
+        : current);
+    }).catch(() => {
+      if (activeScopeKeyRef.current === projectScopeKey) {
+        loadedScopeRef.current = projectScopeKey;
+      }
+    });
+    return () => { cancelled = true; };
+  }, [enabled, gateway, projectIds, projectScopeKey, status, user]);
+
+  const persistPreference = useCallback((
+    preferenceKeyValue: string,
+    value: ChatFoldersState | AllProjectsFolderView,
+  ) => {
+    mutationGenerationRef.current.set(
+      preferenceKeyValue,
+      (mutationGenerationRef.current.get(preferenceKeyValue) ?? 0) + 1,
+    );
+    window.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
+      detail: { preferenceKey: preferenceKeyValue, value },
+    }));
+    patchCachedUiPrefs(gateway, { [preferenceKeyValue]: value });
+    try {
+      void gateway.request("ui.prefs.set", {
+        prefs: { [preferenceKeyValue]: value },
+        sourceId: UI_PREFS_SOURCE_ID,
+      }).catch(() => {});
+    } catch { /* ignore */ }
+  }, [gateway]);
+
+  const persistProject = useCallback((projectId: string, next: ChatFoldersState) => {
+    if (!enabled || !projectIds.includes(projectId)) return;
+    setScopedState((current) => current.scopeKey === projectScopeKey
+      ? { ...current, projects: { ...current.projects, [projectId]: next } }
+      : current);
+    try {
+      localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
+    } catch { /* ignore */ }
+    persistPreference(preferenceKey(projectId), next);
+  }, [enabled, persistPreference, projectIds, projectScopeKey, user]);
+
+  const persistView = useCallback((next: AllProjectsFolderView) => {
+    if (!enabled) return;
+    setScopedState((current) => current.scopeKey === projectScopeKey
+      ? { ...current, view: next }
+      : current);
+    try {
+      localStorage.setItem(allProjectsViewStorageKey(user), JSON.stringify(next));
+    } catch { /* ignore */ }
+    persistPreference(ALL_PROJECTS_VIEW_PREFS_KEY, next);
+  }, [enabled, persistPreference, projectScopeKey, user]);
+
+  const aggregated = aggregateProjectChatFolders(
+    projectIds.map((projectId) => ({
+      projectId,
+      state: projectStates[projectId] ?? EMPTY,
+    })),
+  );
+
+  const createFolderInProject = useCallback((
+    projectId: string,
+    name: string,
+    assignSessionKeys?: string | readonly string[],
+    parentId?: string | null,
+  ): string | null => {
+    const state = projectStates[projectId];
+    if (!enabled || !state) return null;
+    const parentRef = parentId ? chatFolderRef(parentId) : null;
+    if (parentId && (!parentRef || parentRef.projectId !== projectId)) return null;
+    const rawParentId = parentRef?.folderId ?? null;
+    const created = createFolderState(
+      state,
+      name,
+      assignSessionKeys,
+      rawParentId,
+    );
+    if (!created) return null;
+    persistProject(projectId, created.state);
+    return chatFolderKey({ projectId, folderId: created.folderId });
+  }, [enabled, persistProject, projectStates]);
+
+  // A composite parent carries the owner for New subfolder. Ownerless top-level
+  // creation stays unavailable in All projects.
+  const createFolder = useCallback((
+    name: string,
+    assignSessionKeys?: string | readonly string[],
+    parentId?: string | null,
+  ): string | null => {
+    const parent = parentId ? chatFolderRef(parentId) : null;
+    return parent
+      ? createFolderInProject(
+          parent.projectId,
+          name,
+          assignSessionKeys,
+          parentId,
+        )
+      : null;
+  }, [createFolderInProject]);
+
+  const renameFolder = useCallback((id: string, name: string) => {
+    const ref = chatFolderRef(id);
+    if (!ref) return;
+    const state = projectStates[ref.projectId];
+    if (!state) return;
+    const next = renameFolderState(state, ref.folderId, name);
+    if (next !== state) persistProject(ref.projectId, next);
+  }, [persistProject, projectStates]);
+
+  const deleteFolder = useCallback((id: string) => {
+    const ref = chatFolderRef(id);
+    if (!ref) return;
+    const state = projectStates[ref.projectId];
+    if (!state) return;
+    persistProject(ref.projectId, deleteFolderState(state, ref.folderId));
+  }, [persistProject, projectStates]);
+
+  const toggleCollapsed = useCallback((id: string) => {
+    const ref = chatFolderRef(id);
+    if (!ref) return;
+    const state = projectStates[ref.projectId];
+    if (!state) return;
+    persistProject(ref.projectId, toggleFolderState(state, ref.folderId));
+  }, [persistProject, projectStates]);
+
+  const assignScopedChats = useCallback((
+    chats: Iterable<ScopedChatFolderAssignment>,
+    folderId: string | null,
+  ) => {
+    const destination = folderId ? chatFolderRef(folderId) : null;
+    const scopedChats = [...chats];
+    if (
+      (!!folderId && !destination)
+      || (destination && scopedChats.some((chat) => chat.projectId !== destination.projectId))
+    ) return;
+    const grouped = new Map<string, string[]>();
+    for (const chat of scopedChats) {
+      const keys = grouped.get(chat.projectId) ?? [];
+      keys.push(chat.sessionKey);
+      grouped.set(chat.projectId, keys);
+    }
+    for (const [projectId, sessionKeys] of grouped) {
+      const state = projectStates[projectId];
+      if (!state) continue;
+      const next = assignFoldersState(
+        state,
+        sessionKeys,
+        destination?.folderId ?? null,
+      );
+      if (next !== state) persistProject(projectId, next);
+    }
+  }, [persistProject, projectStates]);
+
+  const assignChats = useCallback(() => undefined, []);
+  const assignChat = useCallback(() => undefined, []);
+
+  const moveFolder = useCallback((id: string, newParentId: string | null) => {
+    const ref = chatFolderRef(id);
+    const parentRef = newParentId ? chatFolderRef(newParentId) : null;
+    if (!ref || (newParentId && (!parentRef || parentRef.projectId !== ref.projectId))) return;
+    const state = projectStates[ref.projectId];
+    if (!state) return;
+    const next = moveFolderState(
+      state,
+      ref.folderId,
+      parentRef?.folderId ?? null,
+    );
+    if (next !== state) persistProject(ref.projectId, next);
+  }, [persistProject, projectStates]);
+
+  const reorderFolder = useCallback((
+    id: string,
+    targetId: string,
+    position: SidebarOrderPosition,
+  ) => {
+    const ref = chatFolderRef(id);
+    const targetRef = chatFolderRef(targetId);
+    if (!ref || !targetRef || ref.projectId !== targetRef.projectId) return;
+    const state = projectStates[ref.projectId];
+    if (!state) return;
+    const nextFolders = reorderFolders(
+      state.folders,
+      ref.folderId,
+      targetRef.folderId,
+      position,
+    );
+    if (nextFolders !== state.folders) {
+      persistProject(ref.projectId, { ...state, folders: nextFolders });
+    }
+  }, [persistProject, projectStates]);
+
+  const folderOf = useCallback((sessionKey: string, sessionProjectId?: string | null) => {
+    if (!sessionProjectId) return null;
+    const projectId = normaliseProjectId(sessionProjectId);
+    const ownerState = projectStates[projectId];
+    const folderId = ownerState?.assign[sessionKey];
+    return folderId && ownerState.folders.some((folder) => folder.id === folderId)
+      ? chatFolderKey({ projectId, folderId })
+      : null;
+  }, [projectStates]);
+
+  const setPinnedOrder = useCallback((sessionKeys: Iterable<string>) => {
+    const pinnedOrder = [...new Set(sessionKeys)].filter(Boolean);
+    if (
+      pinnedOrder.length === view.pinnedOrder.length
+      && pinnedOrder.every((sessionKey, index) => sessionKey === view.pinnedOrder[index])
+    ) return;
+    persistView({ ...view, pinnedOrder });
+  }, [persistView, view]);
+  const setPinnedMode = useCallback((pinnedMode: PinnedDisplayMode) => {
+    if (pinnedMode !== view.pinnedMode) persistView({ ...view, pinnedMode });
+  }, [persistView, view]);
+  const setFoldersHidden = useCallback((foldersHidden: boolean) => {
+    if (foldersHidden !== view.foldersHidden) persistView({ ...view, foldersHidden });
+  }, [persistView, view]);
+
+  return {
+    folders: aggregated.folders,
+    assign: aggregated.assign,
+    pinnedOrder: view.pinnedOrder,
+    pinnedMode: view.pinnedMode,
+    foldersHidden: view.foldersHidden,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    toggleCollapsed,
+    assignChat,
+    assignChats,
+    moveFolder,
+    reorderFolder,
+    setPinnedOrder,
+    setPinnedMode,
+    setFoldersHidden,
+    folderOf,
+    foldersForProject: (projectId: string) => aggregated.folders.filter(
+      (folder) => folder.projectId === projectId,
+    ),
+    createFolderInProject,
+    assignScopedChats,
   };
 }

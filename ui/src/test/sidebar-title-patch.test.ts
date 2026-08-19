@@ -13,6 +13,7 @@ function row(key: string, title: string | null): SidebarSession {
   return rowToSidebarSession({
     sessionKey: key,
     agentId: "main",
+    projectId: "project-a",
     title,
     isPinned: false,
     pinLabel: null,

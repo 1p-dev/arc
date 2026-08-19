@@ -4,34 +4,36 @@ import { Folder } from "lucide-react";
 import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS, isEngramTerminalSessionChange } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { type ChatFolderStats } from "@/hooks/useChatFolders";
+import { chatFolderKey, type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
 import { PINNED_FETCH_LIMIT, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
 export function useSidebarSessions(
   agents: { id: string }[],
   filterAgentId: string | null | undefined,
   projectId: string,
   allProjects: boolean,
+  allProjectFolders: boolean,
   projectOrganisation: boolean,
   unreadOnly: boolean,
   scopeReady: boolean,
   folderMembershipRevision: number,
-  folderPrefetchIds: readonly string[],
+  folderPrefetchFolders: readonly ChatFolderRef[],
   loadAllPinned: boolean,
 ) {
-  const folderPrefetchKey = folderPrefetchIds.join("\u0000");
-  const stableFolderPrefetchIds = useMemo(
-    () => folderPrefetchKey ? folderPrefetchKey.split("\u0000") : [],
+  const folderPrefetchKey = JSON.stringify(folderPrefetchFolders);
+  const stableFolderPrefetchFolders = useMemo(
+    () => JSON.parse(folderPrefetchKey) as ChatFolderRef[],
     [folderPrefetchKey],
   );
   const gw = useContext(GatewayContext);
   const projectScopeKey = allProjects ? "all-projects" : `project:${projectId}`;
+  const folderScopeKey = allProjectFolders ? "all-folders" : "project-folders";
   const organisationScopeKey = projectOrganisation ? "organised" : "flat";
-  const resolvedAllScopeKey = `${filterAgentId ?? ""}::${projectScopeKey}::${organisationScopeKey}::all`;
+  const resolvedAllScopeKey = `${filterAgentId ?? ""}::${projectScopeKey}::${folderScopeKey}::${organisationScopeKey}::all`;
   const allScopeKey = scopeReady ? resolvedAllScopeKey : "__pending__";
   const scopeKey = !scopeReady
     ? "__pending__"
     : unreadOnly
-      ? `${filterAgentId ?? ""}::${projectScopeKey}::${organisationScopeKey}::unread`
+      ? `${filterAgentId ?? ""}::${projectScopeKey}::${folderScopeKey}::${organisationScopeKey}::unread`
       : allScopeKey;
   const initialSeed = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly) : undefined;
   const [sessions, setSessions] = useState<SidebarSession[]>(() => initialSeed?.sessions ?? []);
@@ -90,6 +92,16 @@ export function useSidebarSessions(
   const loadMoreInFlightRef = useRef(false);
 
   const hasAgents = agents.length > 0;
+  const requestPrefetchFolders = useMemo(
+    () => stableFolderPrefetchFolders.filter(
+      (folder) => allProjectFolders || folder.projectId === projectId,
+    ),
+    [allProjectFolders, projectId, stableFolderPrefetchFolders],
+  );
+  const folderResultKey = useCallback(
+    (folder: ChatFolderRef) => allProjectFolders ? chatFolderKey(folder) : folder.folderId,
+    [allProjectFolders],
+  );
 
   const doFetch = useCallback(() => {
     if (!scopeReady) {
@@ -110,8 +122,8 @@ export function useSidebarSessions(
     const shouldPrefetchFolders = projectOrganisation && (
       membershipChangedBeforeFetch
       || cachedBeforeFetch === undefined
-      || stableFolderPrefetchIds.some(
-        (folderId) => cachedBeforeFetch.folderPages[folderId] === undefined,
+      || requestPrefetchFolders.some(
+        (folder) => cachedBeforeFetch.folderPages[folderResultKey(folder)] === undefined,
       )
     );
     const fetchPinned = async () => {
@@ -149,14 +161,15 @@ export function useSidebarSessions(
         ...agentScope,
         projectId,
         allProjects,
-        folderId: null,
+        allProjectFolders,
+        folder: null,
         unreadOnly,
         limit: SIDEBAR_PAGE,
         ...(projectOrganisation
           ? {
               includeFolderStats: true,
-              prefetchFolderIds: shouldPrefetchFolders
-                ? stableFolderPrefetchIds
+              prefetchFolders: shouldPrefetchFolders
+                ? requestPrefetchFolders
                 : undefined,
             }
           : {}),
@@ -201,19 +214,30 @@ export function useSidebarSessions(
         const nextPageCursor = preserveTail ? nextCursorRef.current : refreshedCursor;
         const nextHasMore = nextPageCursor !== null;
         const nextFolderStats = projectOrganisation
-          ? (recentPayload.folderStats ?? {})
+          ? Object.fromEntries((recentPayload.folderStats ?? []).flatMap((stats) => (
+              allProjectFolders || stats.projectId === projectId
+                ? [[
+                    folderResultKey(stats),
+                    { chatCount: stats.chatCount, unreadCount: stats.unreadCount },
+                  ]]
+                : []
+            )))
           : {};
         const nextFolderPages = projectOrganisation && recentPayload.folderPages
           ? Object.fromEntries(
-              Object.entries(recentPayload.folderPages).map(([folderId, page]) => [
-                folderId,
-                {
-                  sessions: (page.sessions ?? [])
-                    .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
-                    .map(rowToSidebarSession),
-                  nextCursor: page.nextCursor ?? null,
-                },
-              ]),
+              recentPayload.folderPages.flatMap((page) => (
+                allProjectFolders || page.projectId === projectId
+                  ? [[
+                      folderResultKey(page),
+                      {
+                        sessions: (page.sessions ?? [])
+                          .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+                          .map(rowToSidebarSession),
+                        nextCursor: page.nextCursor ?? null,
+                      },
+                    ]]
+                  : []
+              )),
             )
           : projectOrganisation
             ? (cachedScope?.folderPages ?? prefetchedFolderPagesRef.current)
@@ -252,6 +276,7 @@ export function useSidebarSessions(
     gw,
     hasAgents,
     allProjects,
+    allProjectFolders,
     loadAllPinned,
     filterAgentId,
     folderMembershipRevision,
@@ -260,7 +285,8 @@ export function useSidebarSessions(
     unreadOnly,
     scopeKey,
     scopeReady,
-    stableFolderPrefetchIds,
+    folderResultKey,
+    requestPrefetchFolders,
   ]);
   latestDoFetchRef.current = doFetch;
 
@@ -282,7 +308,8 @@ export function useSidebarSessions(
       ...agentScope,
       projectId,
       allProjects,
-      folderId: null,
+      allProjectFolders,
+      folder: null,
       unreadOnly,
       limit: SIDEBAR_PAGE,
       cursor,
@@ -319,6 +346,7 @@ export function useSidebarSessions(
       if (activeScopeKeyRef.current === requestScope) setLoadingMore(false);
     });
   }, [
+    allProjectFolders,
     allProjects,
     filterAgentId,
     gw,

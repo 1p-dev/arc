@@ -2,6 +2,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
+import { chatFolderKey, chatFolderRef, type ChatFolderRef } from "@/hooks/useChatFolders";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { type FolderPageStatus } from "@/components/sidebar/recent-chats/FolderTree";
 import { SIDEBAR_PAGE, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarRowsRead, patchSidebarRowsTitle, rowToSidebarSession, sidebarTitlePatchFromIndexEvent } from "./session-rows";
@@ -15,27 +16,34 @@ export function useSidebarFolderPages({
   agents,
   filterAgentId,
   projectId,
+  allProjects,
+  allProjectFolders,
   unreadOnly,
   scopeReady,
   membershipRevision,
   prefetchedPages,
   prefetching,
-  prefetchFolderIds,
+  prefetchFolders,
 }: {
   agents: { id: string }[];
   filterAgentId: string | null | undefined;
   projectId: string;
+  allProjects: boolean;
+  allProjectFolders: boolean;
   unreadOnly: boolean;
   scopeReady: boolean;
   membershipRevision: number;
   prefetchedPages: Readonly<Record<string, SidebarFolderPageSeed>>;
   prefetching: boolean;
-  prefetchFolderIds: readonly string[];
+  prefetchFolders: readonly ChatFolderRef[];
 }) {
   const gw = useContext(GatewayContext);
-  const scopeKey = `${filterAgentId ?? ""}::${projectId}::${
+  const resolvedScopeKey = `${filterAgentId ?? ""}::${allProjects ? "all-projects" : projectId}::${
+    allProjectFolders ? "all-folders" : "project-folders"
+  }::${
     unreadOnly ? "unread" : "all"
   }::${membershipRevision}`;
+  const scopeKey = scopeReady ? resolvedScopeKey : "__pending__";
   const [scopedPages, setScopedPages] = useState<{
     scopeKey: string;
     pages: Record<string, SidebarFolderPage>;
@@ -51,10 +59,14 @@ export function useSidebarFolderPages({
   const activeScopeKeyRef = useRef(scopeKey);
   activeScopeKeyRef.current = scopeKey;
   const hasAgents = agents.length > 0;
-  const prefetchFolderKey = prefetchFolderIds.join("\u0000");
+  const prefetchFolderKey = JSON.stringify(prefetchFolders);
   const prefetchFolderSet = useMemo(
-    () => new Set(prefetchFolderKey ? prefetchFolderKey.split("\u0000") : []),
-    [prefetchFolderKey],
+    () => new Set(
+      (JSON.parse(prefetchFolderKey) as ChatFolderRef[])
+        .filter((folder) => allProjectFolders || folder.projectId === projectId)
+        .map((folder) => allProjectFolders ? chatFolderKey(folder) : folder.folderId),
+    ),
+    [allProjectFolders, prefetchFolderKey, projectId],
   );
 
   useEffect(() => {
@@ -89,9 +101,16 @@ export function useSidebarFolderPages({
   }, [prefetchedPages, scopeKey]);
 
   const requestPage = useCallback((folderId: string, append: boolean) => {
+    const parsedFolder = chatFolderRef(folderId);
+    const folder = allProjectFolders
+      ? parsedFolder
+      : parsedFolder
+        ? parsedFolder.projectId === projectId ? parsedFolder : null
+        : { projectId, folderId };
     const current = pagesRef.current[folderId];
     if (
-      !scopeReady
+      !folder
+      || !scopeReady
       || !hasAgents
       || gw.status !== "connected"
       || current?.loading
@@ -119,7 +138,9 @@ export function useSidebarFolderPages({
     void gw.request("sidebar.chats.list", {
       ...agentScope,
       projectId,
-      folderId,
+      allProjects,
+      allProjectFolders,
+      folder,
       unreadOnly,
       limit: SIDEBAR_PAGE,
       cursor: cursor ?? undefined,
@@ -167,6 +188,8 @@ export function useSidebarFolderPages({
     filterAgentId,
     gw,
     hasAgents,
+    allProjectFolders,
+    allProjects,
     projectId,
     prefetchFolderSet,
     prefetching,

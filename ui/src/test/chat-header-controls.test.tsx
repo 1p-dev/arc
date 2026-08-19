@@ -13,13 +13,22 @@ const state = vi.hoisted(() => ({
   chatTitle: "Roadmap review",
   continueSession: vi.fn(),
   folders: {
-    folders: [{ id: "folder-one", name: "Folder one", parentId: null }],
+    folders: [{
+      id: "folder-one",
+      folderId: "folder-one",
+      projectId: "project-a",
+      name: "Folder one",
+      parentId: null,
+    }],
     assign: { "agent:researcher:thread-1": "folder-one" } as Record<string, string>,
     pinnedOrder: [] as string[],
     pinnedMode: "default" as const,
     foldersHidden: false,
     assignChat: vi.fn(),
+    assignScopedChats: vi.fn(),
     createFolder: vi.fn(),
+    createFolderInProject: vi.fn(),
+    foldersForProject: vi.fn(() => []),
     folderOf: vi.fn(() => "folder-one" as string | null),
     setPinnedOrder: vi.fn(),
     setPinnedMode: vi.fn(),
@@ -27,6 +36,7 @@ const state = vi.hoisted(() => ({
   },
   forkSession: vi.fn(),
   folderHook: vi.fn(),
+  allFolderHook: vi.fn(),
   gateway: { status: "connected", request: vi.fn() },
   group: {
     rootKey: "agent:researcher:thread-1",
@@ -89,6 +99,10 @@ vi.mock("@/contexts/SiteSettingsContext", () => ({
 vi.mock("@/hooks/useChatFolders", () => ({
   useChatFolders: (...args: unknown[]) => {
     state.folderHook(...args);
+    return state.folders;
+  },
+  useAllProjectChatFolders: (...args: unknown[]) => {
+    state.allFolderHook(...args);
     return state.folders;
   },
 }));
@@ -179,6 +193,7 @@ beforeEach(() => {
         payload: {
           session: {
             agentId: "researcher",
+            projectId: "project-a",
             createdAt: "2026-07-10T08:00:00.000Z",
             lastTextAt: "2026-07-13T10:00:00.000Z",
             messageCount: 8,
@@ -297,7 +312,7 @@ describe("ChatHeaderControls", () => {
     {
       label: "All projects",
       scope: { enabled: true, ready: true, allProjects: true },
-      organised: false,
+      organised: true,
     },
     {
       label: "an unresolved project scope",
@@ -319,7 +334,19 @@ describe("ChatHeaderControls", () => {
     renderControls();
     await waitForSessionMeta();
 
-    expect(state.folderHook).toHaveBeenCalledWith("tester", "project-a", organised);
+    expect(state.folderHook).toHaveBeenCalledWith(
+      "tester",
+      "project-a",
+      organised && (!scope.enabled || !scope.allProjects),
+    );
+    expect(state.allFolderHook).toHaveBeenCalledWith(
+      "tester",
+      ["project-a", "project-b"],
+      scope.enabled && scope.ready && scope.allProjects,
+    );
+    if (scope.enabled && scope.ready && scope.allProjects) {
+      expect(state.folders.foldersForProject).toHaveBeenCalledWith("project-a");
+    }
     await openActions();
 
     if (organised) {
@@ -332,6 +359,38 @@ describe("ChatHeaderControls", () => {
     }
     expect(screen.getByRole("menuitem", { name: "Hide from sidebar" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Move to project…" })).toBeInTheDocument();
+  });
+
+  it("fails closed while an All-project chat owner is unavailable", async () => {
+    state.projectScope = {
+      ...state.projectScope,
+      allProjects: true,
+    };
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "session_index.get") {
+        return {
+          ok: true,
+          payload: {
+            session: {
+              agentId: "researcher",
+              createdAt: "2026-07-10T08:00:00.000Z",
+              lastTextAt: "2026-07-13T10:00:00.000Z",
+              title: "Roadmap review",
+            },
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    expect(() => renderControls()).not.toThrow();
+    await waitForSessionMeta();
+    await openActions();
+
+    expect(state.folders.folderOf).not.toHaveBeenCalled();
+    expect(state.folders.foldersForProject).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menuitem", { name: "Move to folder…" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Pin" })).toBeInTheDocument();
   });
 
   it.each([

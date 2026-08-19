@@ -9,7 +9,7 @@
 import { Archive, CheckSquare, GitFork, Pencil, Pin, Trash2 } from "lucide-react";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { type RowAction } from "@/components/RowActionsMenu";
-import { type ChatFolderStats } from "@/hooks/useChatFolders";
+import { type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 // Day label -- same logic as Activity page
 
@@ -45,10 +45,10 @@ export const SIDEBAR_SESSIONS_LIMIT = 100;
 export const PINNED_FETCH_LIMIT = 200;
 export const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
-export type SidebarSession = TaggedSessionRow & { sessionId?: string; isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null };
+export type SidebarSession = TaggedSessionRow & { sessionId?: string; projectId: string; isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null };
 
 export type SessionIndexListRow = {
-  sessionKey: string; sessionId?: string | null; agentId: string | null; title: string | null;
+  sessionKey: string; sessionId?: string | null; agentId: string | null; projectId: string; title: string | null;
   isPinned: boolean; pinLabel: string | null;
   unread?: boolean;
   unreadAgentCount?: number;
@@ -66,11 +66,45 @@ export function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
     updatedAt: r.lastTextAt ? new Date(r.lastTextAt).getTime() : r.updatedAt ? new Date(r.updatedAt).getTime() : null,
     model: r.model ?? undefined,
     agentId: r.agentId ?? undefined,
+    projectId: r.projectId,
     isPinned: !!r.isPinned,
     unread: unreadAgentCount > 0 || !!r.unread,
     unreadAgentCount,
     pinLabel: r.pinLabel ?? null,
   };
+}
+
+export function mergeUniqueSidebarSessions(
+  ...groups: readonly (readonly SidebarSession[])[]
+): SidebarSession[] {
+  const seen = new Set<string>();
+  return groups.flatMap((rows) => rows.filter((row) => {
+    if (seen.has(row.key)) return false;
+    seen.add(row.key);
+    return true;
+  }));
+}
+
+export function partitionOrganisedSidebarSessions(
+  sessions: readonly SidebarSession[],
+  pinnedKeys: ReadonlySet<string>,
+  folderOf: (sessionKey: string, projectId: string) => string | null,
+  organised: boolean,
+): { rowsByFolder: Map<string, SidebarSession[]>; recent: SidebarSession[] } {
+  const rowsByFolder = new Map<string, SidebarSession[]>();
+  const recent: SidebarSession[] = [];
+  for (const session of mergeUniqueSidebarSessions(sessions)) {
+    if (organised && pinnedKeys.has(session.key)) continue;
+    const folderId = organised ? folderOf(session.key, session.projectId) : null;
+    if (!folderId) {
+      recent.push(session);
+      continue;
+    }
+    const rows = rowsByFolder.get(folderId) ?? [];
+    rows.push(session);
+    rowsByFolder.set(folderId, rows);
+  }
+  return { rowsByFolder, recent };
 }
 
 export const SIDEBAR_PAGE = 40;
@@ -85,8 +119,8 @@ export type SidebarChatCursor = { sortAt: string; sessionKey: string };
 export type SidebarChatPagePayload = {
   sessions?: SessionIndexListRow[];
   nextCursor?: SidebarChatCursor | null;
-  folderStats?: Record<string, ChatFolderStats>;
-  folderPages?: Record<string, {
+  folderStats?: Array<ChatFolderRef & ChatFolderStats>;
+  folderPages?: Array<ChatFolderRef & {
     sessions?: SessionIndexListRow[];
     nextCursor?: SidebarChatCursor | null;
   }>;

@@ -1,26 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { importChats } from "../chat-catalog/store.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import {
-  createProject,
-  setSessionProjectId,
-} from "../projects/store.js";
+import { createProject, setSessionProjectId } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   assignChatsToFolder,
   createChatFolder,
   deleteChatFolder,
   listChatFolderChats,
+  listChatFolders,
   moveChatFolder,
   readChatFolders,
   renameChatFolder,
 } from "./store.js";
 
 function addChat(sessionKey: string, minute: number): void {
-  const timestamp = new Date(
-    Date.UTC(2026, 6, 29, 12, 0, 0) + minute * 60_000,
-  ).toISOString();
+  const timestamp = new Date(Date.UTC(2026, 6, 29, 12, 0, 0) + minute * 60_000).toISOString();
   importChats([
     {
       sessionKey,
@@ -149,5 +144,12 @@ describe("chat folder store", () => {
     expect(first.nextCursor).not.toBeNull();
     expect(second.sessions).toHaveLength(5);
     expect(second.nextCursor).toBeNull();
+    expect(listChatFolders(DEFAULT_PROJECT_ID).folders).toEqual([
+      expect.objectContaining({
+        id: folder.id,
+        directChatCount: 45,
+        directUnreadCount: 0,
+      }),
+    ]);
   });
 });

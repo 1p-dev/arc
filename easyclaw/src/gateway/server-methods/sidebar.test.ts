@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { importChats } from "../../chat-catalog/store.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { listGatewayMethods } from "../server-methods-list.js";
 import { sidebarHandlers } from "./sidebar.js";
 
-let result:
-  | { ok: boolean; payload?: unknown; error?: { message?: string } }
-  | undefined;
+let result: { ok: boolean; payload?: unknown; error?: { message?: string } } | undefined;
 
 beforeEach(() => {
   setEasyDbPathForTests(":memory:");
@@ -49,26 +46,122 @@ describe("sidebar gateway handlers", () => {
     expect(
       await call({
         projectId: DEFAULT_PROJECT_ID,
-        folderId: null,
+        folder: null,
         limit: 40,
         includeFolderStats: true,
+        prefetchFolders: [{ projectId: DEFAULT_PROJECT_ID, folderId: "work" }],
       }),
     ).toMatchObject({
       ok: true,
       payload: {
-        sessions: [{ sessionKey: "agent:main:aa:chat" }],
+        sessions: [{ sessionKey: "agent:main:aa:chat", projectId: DEFAULT_PROJECT_ID }],
         nextCursor: null,
-        folderStats: {},
+        folderStats: [],
+        folderPages: [
+          {
+            projectId: DEFAULT_PROJECT_ID,
+            folderId: "work",
+            sessions: [],
+            nextCursor: null,
+          },
+        ],
       },
+    });
+    expect(
+      await call({
+        projectId: DEFAULT_PROJECT_ID,
+        folder: { projectId: DEFAULT_PROJECT_ID, folderId: "work" },
+      }),
+    ).toMatchObject({
+      ok: true,
+      payload: { sessions: [], nextCursor: null },
+    });
+    expect(
+      await call({
+        projectId: DEFAULT_PROJECT_ID,
+        folder: { projectId: "other-project", folderId: "work" },
+        allProjects: true,
+        allProjectFolders: true,
+      }),
+    ).toMatchObject({
+      ok: true,
+      payload: { sessions: [], nextCursor: null },
     });
   });
 
-  it("rejects an ambiguous folder scope", async () => {
+  it("rejects an omitted or raw folder scope", async () => {
     expect(await call({ projectId: DEFAULT_PROJECT_ID })).toMatchObject({
       ok: false,
       error: {
-        message: "sidebar.chats.list requires projectId, folderId, and valid paging filters",
+        message: "sidebar.chats.list requires projectId, folder, and valid paging filters",
       },
     });
+    expect(
+      await call({
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        folderId: null,
+      }),
+    ).toMatchObject({ ok: false });
+    expect(
+      await call({
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        prefetchFolderIds: ["work"],
+      }),
+    ).toMatchObject({ ok: false });
+  });
+
+  it("rejects malformed structured folder references", async () => {
+    for (const params of [
+      { projectId: DEFAULT_PROJECT_ID, folder: "work" },
+      { projectId: DEFAULT_PROJECT_ID, folder: { projectId: "", folderId: "work" } },
+      { projectId: DEFAULT_PROJECT_ID, folder: { projectId: DEFAULT_PROJECT_ID, folderId: "" } },
+      { projectId: DEFAULT_PROJECT_ID, folder: null, prefetchFolders: ["work"] },
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        prefetchFolders: [{ projectId: DEFAULT_PROJECT_ID, folderId: "" }],
+      },
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: { projectId: "other-project", folderId: "work" },
+        allProjects: true,
+      },
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        prefetchFolders: [{ projectId: "other-project", folderId: "work" }],
+      },
+    ]) {
+      expect(await call(params)).toMatchObject({ ok: false });
+    }
+  });
+
+  it("rejects malformed optional filter axes instead of broadening them", async () => {
+    for (const params of [
+      { agentId: 7 },
+      { agentId: " " },
+      { unreadOnly: "true" },
+      { allProjects: 1 },
+      { allProjectFolders: "true" },
+      { includeFolderStats: null },
+      { excludeAgentIds: [""] },
+      { excludeSessionKeyContains: [7] },
+      { allowSessionKeyContains: null },
+    ]) {
+      expect(
+        await call({
+          projectId: DEFAULT_PROJECT_ID,
+          folder: null,
+          ...params,
+        }),
+      ).toMatchObject({
+        ok: false,
+        error: {
+          message: "sidebar.chats.list requires projectId, folder, and valid paging filters",
+        },
+      });
+    }
   });
 });

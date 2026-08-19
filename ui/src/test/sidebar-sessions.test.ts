@@ -13,7 +13,12 @@ import {
   isEngramTerminalSessionChange,
 } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
-import { SIDEBAR_SCOPE_CACHE, sessionRowActions } from "@/components/sidebar/recent-chats/session-rows";
+import {
+  SIDEBAR_SCOPE_CACHE,
+  partitionOrganisedSidebarSessions,
+  rowToSidebarSession,
+  sessionRowActions,
+} from "@/components/sidebar/recent-chats/session-rows";
 import { useSidebarSessions } from "@/components/sidebar/recent-chats/useSidebarSessions";
 
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
@@ -32,9 +37,10 @@ function wrapper({ children }: { children: ReactNode }) {
   return createElement(GatewayContext.Provider, { value: gateway as never }, children);
 }
 
-function row(sessionKey: string) {
+function row(sessionKey: string, projectId = "project-a") {
   return {
     sessionKey,
+    projectId,
     agentId: "main",
     title: sessionKey,
     isPinned: false,
@@ -51,6 +57,7 @@ function row(sessionKey: string) {
 type ScopeProps = {
   projectId: string;
   allProjects: boolean;
+  allProjectFolders: boolean;
   projectOrganisation: boolean;
   agentId: string | null;
   unreadOnly: boolean;
@@ -60,6 +67,7 @@ type ScopeProps = {
 const projectScope: ScopeProps = {
   projectId: "project-a",
   allProjects: false,
+  allProjectFolders: false,
   projectOrganisation: true,
   agentId: null,
   unreadOnly: false,
@@ -72,11 +80,12 @@ function useScope(props: ScopeProps) {
     props.agentId,
     props.projectId,
     props.allProjects,
+    props.allProjectFolders,
     props.projectOrganisation,
     props.unreadOnly,
     props.ready,
     0,
-    ["folder-a"],
+    [{ projectId: props.projectId, folderId: "folder-a" }],
     false,
   );
 }
@@ -95,12 +104,23 @@ beforeEach(() => {
         ok: true,
         payload: {
           sessions: [row(params.allProjects === true ? "global-row" : "project-row")],
-          folderStats: { "folder-a": { chatCount: 1, unreadCount: 0 } },
-          folderPages: {},
+          folderStats: [{
+            projectId: "project-a",
+            folderId: "folder-a",
+            chatCount: 1,
+            unreadCount: 0,
+          }],
+          folderPages: [],
         },
       });
     }
-    return Promise.resolve({ ok: true, payload: { sessions: [row("pinned-row")] } });
+    const pinnedProjectId = typeof params.projectId === "string"
+      ? params.projectId
+      : "project-b";
+    return Promise.resolve({
+      ok: true,
+      payload: { sessions: [row("pinned-row", pinnedProjectId)] },
+    });
   });
   gateway.onStatus.mockClear();
   gateway.on.mockClear();
@@ -167,6 +187,54 @@ describe("Engram sidebar refresh events", () => {
 });
 
 describe("all-projects sidebar scope", () => {
+  it("renders each loaded chat once with pin, folder, then Recent precedence", () => {
+    const pinned = rowToSidebarSession({ ...row("pinned", "project-a"), isPinned: true });
+    const foldered = rowToSidebarSession(row("foldered", "project-b"));
+    const recent = rowToSidebarSession(row("recent", "project-a"));
+    const result = partitionOrganisedSidebarSessions(
+      [pinned, foldered, foldered, recent],
+      new Set([pinned.key]),
+      (sessionKey, projectId) => sessionKey === foldered.key && projectId === "project-b"
+        ? '["project-b","same"]'
+        : null,
+      true,
+    );
+
+    expect(result.rowsByFolder.get('["project-b","same"]')).toEqual([foldered]);
+    expect(result.recent).toEqual([recent]);
+  });
+
+  it("keeps a moved chat in Recent when only its former project still assigns it", () => {
+    const moved = rowToSidebarSession(row("moved", "project-b"));
+    const result = partitionOrganisedSidebarSessions(
+      [moved],
+      new Set(),
+      (sessionKey, projectId) => sessionKey === moved.key && projectId === "project-a"
+        ? '["project-a","stale"]'
+        : null,
+      true,
+    );
+
+    expect(result.rowsByFolder.size).toBe(0);
+    expect(result.recent).toEqual([moved]);
+  });
+
+  it("keeps legacy concrete folders while another project's assigned global row stays Recent", () => {
+    const local = rowToSidebarSession(row("local", "project-a"));
+    const global = rowToSidebarSession(row("global-from-b", "project-b"));
+    const result = partitionOrganisedSidebarSessions(
+      [local, global],
+      new Set(),
+      (sessionKey, projectId) => sessionKey === local.key && projectId === "project-a"
+        ? "folder-a"
+        : null,
+      true,
+    );
+
+    expect(result.rowsByFolder.get("folder-a")).toEqual([local]);
+    expect(result.recent).toEqual([global]);
+  });
+
   it("keeps the concrete project, folder prefetch and pinned request together", async () => {
     const { result } = renderHook(() => useScope(projectScope), { wrapper });
 
@@ -175,21 +243,27 @@ describe("all-projects sidebar scope", () => {
     expect(request).toHaveBeenCalledWith("sidebar.chats.list", expect.objectContaining({
       projectId: "project-a",
       allProjects: false,
+      allProjectFolders: false,
       includeFolderStats: true,
-      prefetchFolderIds: ["folder-a"],
+      folder: null,
+      prefetchFolders: [{ projectId: "project-a", folderId: "folder-a" }],
     }));
     expect(request).toHaveBeenCalledWith("session_index.list", expect.objectContaining({
       projectId: "project-a",
       isPinned: true,
     }));
     expect(result.current.pinned.map((session) => session.key)).toEqual(["pinned-row"]);
+    expect(result.current.folderStats).toEqual({
+      "folder-a": { chatCount: 1, unreadCount: 0 },
+    });
   });
 
-  it("keeps agent and unread filters independent while hiding project organisation", async () => {
+  it("keeps agent and unread filters independent while showing global organisation", async () => {
     const { result } = renderHook(() => useScope({
       ...projectScope,
       allProjects: true,
-      projectOrganisation: false,
+      allProjectFolders: true,
+      projectOrganisation: true,
       agentId: "support",
       unreadOnly: true,
     }), { wrapper });
@@ -200,14 +274,22 @@ describe("all-projects sidebar scope", () => {
     expect(sidebarCall?.[1]).toEqual(expect.objectContaining({
       projectId: "project-a",
       allProjects: true,
+      allProjectFolders: true,
       agentId: "support",
       unreadOnly: true,
     }));
-    expect(sidebarCall?.[1]).not.toHaveProperty("includeFolderStats");
-    expect(sidebarCall?.[1]).not.toHaveProperty("prefetchFolderIds");
-    expect(request.mock.calls.some(([method]) => method === "session_index.list")).toBe(false);
-    expect(result.current.pinned).toEqual([]);
-    expect(result.current.folderStats).toEqual({});
+    expect(sidebarCall?.[1]).toEqual(expect.objectContaining({
+      folder: null,
+      includeFolderStats: true,
+      prefetchFolders: [{ projectId: "project-a", folderId: "folder-a" }],
+    }));
+    const pinnedCall = request.mock.calls.find(([method]) => method === "session_index.list");
+    expect(pinnedCall?.[1]).not.toHaveProperty("projectId");
+    expect(result.current.pinned.map((session) => session.key)).toEqual(["pinned-row"]);
+    expect(result.current.pinned[0]?.projectId).toBe("project-b");
+    expect(result.current.folderStats).toEqual({
+      '["project-a","folder-a"]': { chatCount: 1, unreadCount: 0 },
+    });
   });
 
   it("keeps the explicit All-projects scope while paginating", async () => {
@@ -228,7 +310,8 @@ describe("all-projects sidebar scope", () => {
     const { result } = renderHook(() => useScope({
       ...projectScope,
       allProjects: true,
-      projectOrganisation: false,
+      allProjectFolders: true,
+      projectOrganisation: true,
     }), { wrapper });
 
     await waitFor(() => expect(result.current.hasMore).toBe(true));
@@ -244,6 +327,7 @@ describe("all-projects sidebar scope", () => {
       expect.objectContaining({
         projectId: "project-a",
         allProjects: true,
+        allProjectFolders: true,
         cursor: { sortAt: "2026-08-19T10:00:00.000Z", sessionKey: "global-row-1" },
       }),
     ]);
@@ -263,7 +347,12 @@ describe("all-projects sidebar scope", () => {
       return Promise.resolve({ ok: true, payload: { sessions: [] } });
     });
 
-    rerender({ ...projectScope, allProjects: true, projectOrganisation: false });
+    rerender({
+      ...projectScope,
+      allProjects: true,
+      allProjectFolders: true,
+      projectOrganisation: true,
+    });
     expect(result.current.sessions).toEqual([]);
     expect(result.current.pinned).toEqual([]);
     expect(result.current.loading).toBe(true);
@@ -279,7 +368,13 @@ describe("all-projects sidebar scope", () => {
     await waitFor(() => expect(result.current.sessions[0]?.key).toBe("global-row"));
 
     request.mockClear();
-    rerender({ ...projectScope, allProjects: true, projectOrganisation: false, ready: false });
+    rerender({
+      ...projectScope,
+      allProjects: true,
+      allProjectFolders: true,
+      projectOrganisation: true,
+      ready: false,
+    });
     expect(result.current.sessions).toEqual([]);
     expect(result.current.pinned).toEqual([]);
     expect(result.current.loading).toBe(true);
@@ -294,6 +389,7 @@ describe("all-projects sidebar scope", () => {
     const { result } = renderHook(() => useScope({
       ...projectScope,
       allProjects: true,
+      allProjectFolders: false,
       projectOrganisation: true,
     }), { wrapper });
 
@@ -301,11 +397,51 @@ describe("all-projects sidebar scope", () => {
     expect(request).toHaveBeenCalledWith("sidebar.chats.list", expect.objectContaining({
       projectId: "project-a",
       allProjects: true,
+      allProjectFolders: false,
       includeFolderStats: true,
+      folder: null,
     }));
     const pinnedCall = request.mock.calls.find(([method]) => method === "session_index.list");
     expect(pinnedCall?.[1]).not.toHaveProperty("projectId");
     expect(result.current.pinned[0]?.key).toBe("pinned-row");
+    expect(result.current.pinned[0]?.projectId).toBe("project-b");
+  });
+
+  it("does not reuse legacy-folder cache rows when All-project folders become active", async () => {
+    const legacyScope = {
+      ...projectScope,
+      allProjects: true,
+      allProjectFolders: false,
+      projectOrganisation: true,
+    };
+    const { result, rerender } = renderHook((props: ScopeProps) => useScope(props), {
+      wrapper,
+      initialProps: legacyScope,
+    });
+    await waitFor(() => expect(result.current.sessions[0]?.key).toBe("global-row"));
+
+    const allFolderResponse = deferred<{
+      ok: true;
+      payload: { sessions: ReturnType<typeof row>[] };
+    }>();
+    request.mockClear();
+    request.mockImplementation((method: string) => method === "sidebar.chats.list"
+      ? allFolderResponse.promise
+      : Promise.resolve({ ok: true, payload: { sessions: [] } }));
+
+    rerender({ ...legacyScope, allProjectFolders: true });
+    expect(result.current.sessions).toEqual([]);
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(request).toHaveBeenCalledWith(
+      "sidebar.chats.list",
+      expect.objectContaining({ allProjects: true, allProjectFolders: true }),
+    ));
+
+    await act(async () => {
+      allFolderResponse.resolve({ ok: true, payload: { sessions: [row("all-folder-row")] } });
+      await allFolderResponse.promise;
+    });
+    await waitFor(() => expect(result.current.sessions[0]?.key).toBe("all-folder-row"));
   });
 
   it("can remove pinning without changing the remaining row actions", () => {

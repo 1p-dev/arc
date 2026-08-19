@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { importChats } from "../chat-catalog/store.js";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
@@ -7,6 +6,26 @@ import { patchUiPrefs } from "../ui-prefs/store.js";
 import { listSidebarChats } from "./store.js";
 
 const PROJECT_ID = DEFAULT_PROJECT_ID;
+const OTHER_PROJECT = "cdb9f4d5-13ee-4c6d-8cd1-33676e4bf37f";
+
+function folder(projectId: string, folderId: string) {
+  return { projectId, folderId };
+}
+
+function stampProject(sessionKey: string, projectId: string) {
+  const now = new Date().toISOString();
+  getEasyDb()
+    .prepare(
+      "INSERT OR IGNORE INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+    )
+    .run(projectId, `project-${projectId.slice(0, 8)}`, now, now);
+  getEasyDb()
+    .prepare(
+      "INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)" +
+        " ON CONFLICT(session_key) DO UPDATE SET project_id = excluded.project_id",
+    )
+    .run(sessionKey, projectId, now);
+}
 
 function chat(
   sessionKey: string,
@@ -18,9 +37,7 @@ function chat(
     unread?: number;
   } = {},
 ) {
-  const timestamp = new Date(
-    Date.UTC(2026, 6, 29, 12, 0, 0) + minute * 60_000,
-  ).toISOString();
+  const timestamp = new Date(Date.UTC(2026, 6, 29, 12, 0, 0) + minute * 60_000).toISOString();
   importChats([
     {
       sessionKey,
@@ -57,28 +74,11 @@ describe("Project and agent are independent scopes", () => {
   //   all projects + one agent -> that agent everywhere
   //   both narrowed            -> the intersection
   //   both wide                -> everything
-  const OTHER_PROJECT = "cdb9f4d5-13ee-4c6d-8cd1-33676e4bf37f";
-
-  function stampProject(sessionKey: string, projectId: string) {
-    const now = new Date().toISOString();
-    getEasyDb()
-      .prepare(
-        "INSERT OR IGNORE INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
-      )
-      .run(projectId, `project-${projectId.slice(0, 8)}`, now, now);
-    getEasyDb()
-      .prepare(
-        "INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)"
-          + " ON CONFLICT(session_key) DO UPDATE SET project_id = excluded.project_id",
-      )
-      .run(sessionKey, projectId, now);
-  }
-
   function seed() {
-    chat("agent:bot:main", 8, { agentId: "bot" });              // unstamped -> Default
+    chat("agent:bot:main", 8, { agentId: "bot" }); // unstamped -> Default
     chat("agent:bot:aa:other", 7, { agentId: "bot" });
     stampProject("agent:bot:aa:other", OTHER_PROJECT);
-    chat("agent:other:aa:default", 6, { agentId: "other" });    // unstamped -> Default
+    chat("agent:other:aa:default", 6, { agentId: "other" }); // unstamped -> Default
     chat("agent:other:aa:other", 5, { agentId: "other" });
     stampProject("agent:other:aa:other", OTHER_PROJECT);
   }
@@ -90,32 +90,41 @@ describe("Project and agent are independent scopes", () => {
     seed();
     // `bot` is not a member of Default in this scenario -- irrelevant, the
     // chat's own Project link is what decides.
-    expect(keys(listSidebarChats({ projectId: DEFAULT_PROJECT_ID, folderId: null })))
-      .toEqual(["agent:bot:main", "agent:other:aa:default"]);
-    expect(keys(listSidebarChats({ projectId: OTHER_PROJECT, folderId: null })))
-      .toEqual(["agent:bot:aa:other", "agent:other:aa:other"]);
+    expect(keys(listSidebarChats({ projectId: DEFAULT_PROJECT_ID, folder: null }))).toEqual([
+      "agent:bot:main",
+      "agent:other:aa:default",
+    ]);
+    expect(keys(listSidebarChats({ projectId: OTHER_PROJECT, folder: null }))).toEqual([
+      "agent:bot:aa:other",
+      "agent:other:aa:other",
+    ]);
   });
 
   it("all Projects + one agent returns that agent everywhere", () => {
     seed();
     expect(
-      keys(listSidebarChats({
-        projectId: DEFAULT_PROJECT_ID, folderId: null, agentId: "bot", allProjects: true,
-      })),
+      keys(
+        listSidebarChats({
+          projectId: DEFAULT_PROJECT_ID,
+          folder: null,
+          agentId: "bot",
+          allProjects: true,
+        }),
+      ),
     ).toEqual(["agent:bot:main", "agent:bot:aa:other"]);
   });
 
   it("both narrowed intersects", () => {
     seed();
     expect(
-      keys(listSidebarChats({ projectId: OTHER_PROJECT, folderId: null, agentId: "bot" })),
+      keys(listSidebarChats({ projectId: OTHER_PROJECT, folder: null, agentId: "bot" })),
     ).toEqual(["agent:bot:aa:other"]);
   });
 
   it("all Projects + all agents returns everything", () => {
     seed();
     expect(
-      keys(listSidebarChats({ projectId: DEFAULT_PROJECT_ID, folderId: null, allProjects: true })),
+      keys(listSidebarChats({ projectId: DEFAULT_PROJECT_ID, folder: null, allProjects: true })),
     ).toEqual([
       "agent:bot:main",
       "agent:bot:aa:other",
@@ -143,7 +152,7 @@ describe("sidebar chat pages", () => {
 
     const firstRecent = listSidebarChats({
       projectId: PROJECT_ID,
-      folderId: null,
+      folder: null,
       limit: 2,
       includeFolderStats: true,
     });
@@ -151,24 +160,22 @@ describe("sidebar chat pages", () => {
       "agent:main:aa:chat-4",
       "agent:main:aa:chat-2",
     ]);
-    expect(firstRecent.folderStats).toEqual({
-      work: { chatCount: 3, unreadCount: 9 },
-    });
+    expect(firstRecent.folderStats).toEqual([
+      { projectId: PROJECT_ID, folderId: "work", chatCount: 3, unreadCount: 9 },
+    ]);
 
     const secondRecent = listSidebarChats({
       projectId: PROJECT_ID,
-      folderId: null,
+      folder: null,
       limit: 2,
       cursor: firstRecent.nextCursor!,
     });
-    expect(secondRecent.sessions.map((row) => row.sessionKey)).toEqual([
-      "agent:main:aa:chat-0",
-    ]);
+    expect(secondRecent.sessions.map((row) => row.sessionKey)).toEqual(["agent:main:aa:chat-0"]);
     expect(secondRecent.nextCursor).toBeNull();
 
     const folderPage = listSidebarChats({
       projectId: PROJECT_ID,
-      folderId: "work",
+      folder: folder(PROJECT_ID, "work"),
       limit: 2,
     });
     expect(folderPage.sessions.map((row) => row.sessionKey)).toEqual([
@@ -195,18 +202,88 @@ describe("sidebar chat pages", () => {
     });
 
     expect(
-      listSidebarChats({ projectId: PROJECT_ID, folderId: null }).sessions.map(
+      listSidebarChats({ projectId: PROJECT_ID, folder: null }).sessions.map(
         (row) => row.sessionKey,
       ),
     ).toEqual(["agent:main:aa:dangling", "agent:main:aa:recent"]);
-    expect(listSidebarChats({ projectId: PROJECT_ID, folderId: "work" }).sessions).toEqual([]);
+    expect(
+      listSidebarChats({ projectId: PROJECT_ID, folder: folder(PROJECT_ID, "work") }).sessions,
+    ).toEqual([]);
     expect(
       listSidebarChats({
         projectId: PROJECT_ID,
-        folderId: null,
+        folder: null,
         includeFolderStats: true,
       }).folderStats,
-    ).toEqual({});
+    ).toEqual([]);
+  });
+
+  it("keeps legacy global rows while applying only the requested Project's folders", () => {
+    chat("agent:main:aa:default-folder", 2);
+    chat("agent:main:aa:other-folder", 1);
+    stampProject("agent:main:aa:other-folder", OTHER_PROJECT);
+    patchUiPrefs({
+      [`chatFolders:${PROJECT_ID}`]: {
+        folders: [{ id: "work", name: "Work" }],
+        assign: { "agent:main:aa:default-folder": "work" },
+      },
+      [`chatFolders:${OTHER_PROJECT}`]: {
+        folders: [{ id: "work", name: "Work" }],
+        assign: { "agent:main:aa:other-folder": "work" },
+      },
+    });
+
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      includeFolderStats: true,
+      prefetchFolders: [folder(PROJECT_ID, "work")],
+    });
+    expect(page.sessions).toEqual([
+      expect.objectContaining({
+        sessionKey: "agent:main:aa:other-folder",
+        projectId: OTHER_PROJECT,
+      }),
+    ]);
+    expect(page.folderStats).toEqual([
+      { projectId: PROJECT_ID, folderId: "work", chatCount: 1, unreadCount: 0 },
+    ]);
+    expect(page.folderPages?.[0]?.sessions.map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:default-folder",
+    ]);
+  });
+
+  it("ignores scalar and malformed folder preference entries", () => {
+    chat("agent:main:aa:foldered", 3);
+    chat("agent:main:aa:recent", 2);
+    chat("agent:main:aa:other", 1);
+    stampProject("agent:main:aa:other", OTHER_PROJECT);
+    patchUiPrefs({
+      [`chatFolders:${PROJECT_ID}`]: {
+        folders: ["bad", 7, null, { id: 9 }, { id: "work", name: "Work" }],
+        assign: { "agent:main:aa:foldered": "work" },
+      },
+      [`chatFolders:${OTHER_PROJECT}`]: {
+        folders: "bad",
+        assign: "bad",
+      },
+    });
+
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      allProjectFolders: true,
+      includeFolderStats: true,
+    });
+    expect(page.sessions.map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:recent",
+      "agent:main:aa:other",
+    ]);
+    expect(page.folderStats).toEqual([
+      { projectId: PROJECT_ID, folderId: "work", chatCount: 1, unreadCount: 0 },
+    ]);
   });
 
   it("applies agent, unread, and hidden-session filters before the page limit", () => {
@@ -218,7 +295,7 @@ describe("sidebar chat pages", () => {
 
     const page = listSidebarChats({
       projectId: PROJECT_ID,
-      folderId: null,
+      folder: null,
       unreadOnly: true,
       limit: 2,
       excludeAgentIds: ["passthrough"],
@@ -250,25 +327,23 @@ describe("sidebar chat pages", () => {
 
     const recent = listSidebarChats({
       projectId: PROJECT_ID,
-      folderId: null,
+      folder: null,
       includeFolderStats: true,
-      prefetchFolderIds: ["large"],
+      prefetchFolders: [folder(PROJECT_ID, "large")],
     });
-    expect(recent.sessions.map((row) => row.sessionKey)).toEqual([
-      "agent:main:aa:recent-only",
+    expect(recent.sessions.map((row) => row.sessionKey)).toEqual(["agent:main:aa:recent-only"]);
+    expect(recent.folderStats).toEqual([
+      { projectId: PROJECT_ID, folderId: "large", chatCount: 1_000, unreadCount: 200 },
     ]);
-    expect(recent.folderStats).toEqual({
-      large: { chatCount: 1_000, unreadCount: 200 },
-    });
-    expect(recent.folderPages?.large.sessions).toHaveLength(40);
-    expect(recent.folderPages?.large.nextCursor).not.toBeNull();
+    expect(recent.folderPages?.[0]?.sessions).toHaveLength(40);
+    expect(recent.folderPages?.[0]?.nextCursor).not.toBeNull();
 
     let cursor: { sortAt: string; sessionKey: string } | null = null;
     let loaded = 0;
     do {
       const page = listSidebarChats({
         projectId: PROJECT_ID,
-        folderId: "large",
+        folder: folder(PROJECT_ID, "large"),
         limit: 40,
         cursor: cursor ?? undefined,
       });
@@ -278,6 +353,248 @@ describe("sidebar chat pages", () => {
 
     expect(loaded).toBe(1_000);
   });
+
+  it("keeps colliding folder identities distinct across all Projects", () => {
+    chat("agent:main:aa:default-folder", 10, { agentId: "main", unread: 2 });
+    chat("agent:bot:aa:other-folder", 9, { agentId: "bot", unread: 3 });
+    chat("agent:main:aa:recent", 8, { agentId: "main" });
+    stampProject("agent:bot:aa:other-folder", OTHER_PROJECT);
+    patchUiPrefs({
+      [`chatFolders:${PROJECT_ID}`]: {
+        folders: [{ id: "shared", name: "Work" }],
+        assign: { "agent:main:aa:default-folder": "shared" },
+      },
+      [`chatFolders:${OTHER_PROJECT}`]: {
+        folders: [{ id: "shared", name: "Work" }],
+        assign: { "agent:bot:aa:other-folder": "shared" },
+      },
+    });
+
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      allProjectFolders: true,
+      includeFolderStats: true,
+      prefetchFolders: [folder(PROJECT_ID, "shared"), folder(OTHER_PROJECT, "shared")],
+    });
+
+    expect(page.sessions).toEqual([
+      expect.objectContaining({
+        sessionKey: "agent:main:aa:recent",
+        projectId: PROJECT_ID,
+      }),
+    ]);
+    expect(page.folderStats).toEqual([
+      { projectId: PROJECT_ID, folderId: "shared", chatCount: 1, unreadCount: 2 },
+      { projectId: OTHER_PROJECT, folderId: "shared", chatCount: 1, unreadCount: 3 },
+    ]);
+    expect(page.folderPages).toEqual([
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        folderId: "shared",
+        sessions: [
+          expect.objectContaining({
+            sessionKey: "agent:main:aa:default-folder",
+            projectId: PROJECT_ID,
+          }),
+        ],
+      }),
+      expect.objectContaining({
+        projectId: OTHER_PROJECT,
+        folderId: "shared",
+        sessions: [
+          expect.objectContaining({
+            sessionKey: "agent:bot:aa:other-folder",
+            projectId: OTHER_PROJECT,
+          }),
+        ],
+      }),
+    ]);
+
+    expect(
+      listSidebarChats({
+        projectId: PROJECT_ID,
+        folder: folder(PROJECT_ID, "shared"),
+        allProjects: true,
+        allProjectFolders: true,
+      }).sessions.map((row) => row.sessionKey),
+    ).toEqual(["agent:main:aa:default-folder"]);
+    expect(
+      listSidebarChats({
+        projectId: PROJECT_ID,
+        folder: folder(OTHER_PROJECT, "shared"),
+        allProjects: true,
+        allProjectFolders: true,
+      }).sessions.map((row) => row.sessionKey),
+    ).toEqual(["agent:bot:aa:other-folder"]);
+  });
+
+  it("paginates colliding folder ids independently", () => {
+    const defaultAssign: Record<string, string> = {};
+    const otherAssign: Record<string, string> = {};
+    for (let index = 0; index < 45; index += 1) {
+      const defaultKey = `agent:main:aa:default-${index}`;
+      const otherKey = `agent:main:aa:other-${index}`;
+      chat(defaultKey, index * 2);
+      chat(otherKey, index * 2 + 1);
+      stampProject(otherKey, OTHER_PROJECT);
+      defaultAssign[defaultKey] = "shared";
+      otherAssign[otherKey] = "shared";
+    }
+    patchUiPrefs({
+      [`chatFolders:${PROJECT_ID}`]: {
+        folders: [{ id: "shared", name: "Work" }],
+        assign: defaultAssign,
+      },
+      [`chatFolders:${OTHER_PROJECT}`]: {
+        folders: [{ id: "shared", name: "Work" }],
+        assign: otherAssign,
+      },
+    });
+
+    const prefetched = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      allProjectFolders: true,
+      limit: 40,
+      prefetchFolders: [folder(PROJECT_ID, "shared"), folder(OTHER_PROJECT, "shared")],
+    }).folderPages!;
+    expect(prefetched.map((page) => page.sessions.length)).toEqual([40, 40]);
+    expect(prefetched.every((page) => page.nextCursor !== null)).toBe(true);
+    expect(prefetched[0]?.sessions.every((row) => row.projectId === PROJECT_ID)).toBe(true);
+    expect(prefetched[1]?.sessions.every((row) => row.projectId === OTHER_PROJECT)).toBe(true);
+
+    for (const page of prefetched) {
+      const tail = listSidebarChats({
+        projectId: PROJECT_ID,
+        folder: folder(page.projectId, page.folderId),
+        allProjects: true,
+        allProjectFolders: true,
+        limit: 40,
+        cursor: page.nextCursor!,
+      });
+      expect(tail.sessions).toHaveLength(5);
+      expect(tail.sessions.every((row) => row.projectId === page.projectId)).toBe(true);
+      expect(tail.nextCursor).toBeNull();
+    }
+  });
+
+  it("uses each chat's current Project for stale and deleted folder assignments", () => {
+    const deletedProject = "d0af644b-477e-41d2-a08b-4b111d6d18c0";
+    chat("agent:main:aa:moved", 3);
+    chat("agent:main:aa:deleted-project", 2);
+    stampProject("agent:main:aa:moved", OTHER_PROJECT);
+    stampProject("agent:main:aa:deleted-project", deletedProject);
+    patchUiPrefs({
+      [`chatFolders:${OTHER_PROJECT}`]: {
+        folders: [{ id: "work", name: "Work" }],
+        assign: {
+          "agent:main:aa:moved": "work",
+        },
+      },
+      [`chatFolders:${deletedProject}`]: {
+        folders: [{ id: "work", name: "Work" }],
+        assign: {
+          "agent:main:aa:deleted-project": "work",
+        },
+      },
+    });
+
+    stampProject("agent:main:aa:moved", PROJECT_ID);
+    stampProject("agent:main:aa:deleted-project", PROJECT_ID);
+    getEasyDb().prepare("DELETE FROM projects WHERE id = ?").run(deletedProject);
+
+    const recent = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      allProjectFolders: true,
+    });
+    expect(recent.sessions.map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:moved",
+      "agent:main:aa:deleted-project",
+    ]);
+    expect(recent.sessions.every((row) => row.projectId === PROJECT_ID)).toBe(true);
+  });
+
+  it("dedupes and caps prefetches by the complete folder tuple", () => {
+    chat("agent:main:aa:default-folder", 2);
+    chat("agent:main:aa:other-folder", 1);
+    stampProject("agent:main:aa:other-folder", OTHER_PROJECT);
+    patchUiPrefs({
+      [`chatFolders:${PROJECT_ID}`]: {
+        folders: [{ id: "shared", name: "Work" }],
+        assign: { "agent:main:aa:default-folder": "shared" },
+      },
+      [`chatFolders:${OTHER_PROJECT}`]: {
+        folders: [{ id: "shared", name: "Work" }],
+        assign: { "agent:main:aa:other-folder": "shared" },
+      },
+    });
+
+    const refs = [
+      folder(PROJECT_ID, "shared"),
+      folder(PROJECT_ID, "shared"),
+      folder(OTHER_PROJECT, "shared"),
+      ...Array.from({ length: 9 }, (_, index) => folder(PROJECT_ID, `extra-${index}`)),
+    ];
+    const pages = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      allProjectFolders: true,
+      prefetchFolders: refs,
+    }).folderPages!;
+
+    expect(pages).toHaveLength(10);
+    expect(pages.map(({ projectId, folderId }) => ({ projectId, folderId }))).toEqual([
+      folder(PROJECT_ID, "shared"),
+      folder(OTHER_PROJECT, "shared"),
+      ...Array.from({ length: 8 }, (_, index) => folder(PROJECT_ID, `extra-${index}`)),
+    ]);
+  });
+
+  it("crosses all-Project folder pages with agent and unread filters", () => {
+    chat("agent:bot:aa:default-unread", 4, { agentId: "bot", unread: 2 });
+    chat("agent:bot:aa:other-read", 3, { agentId: "bot" });
+    chat("agent:other:aa:other-unread", 2, { agentId: "other", unread: 1 });
+    stampProject("agent:bot:aa:other-read", OTHER_PROJECT);
+    stampProject("agent:other:aa:other-unread", OTHER_PROJECT);
+    patchUiPrefs({
+      [`chatFolders:${PROJECT_ID}`]: {
+        folders: [{ id: "work", name: "Work" }],
+        assign: { "agent:bot:aa:default-unread": "work" },
+      },
+      [`chatFolders:${OTHER_PROJECT}`]: {
+        folders: [{ id: "work", name: "Work" }],
+        assign: {
+          "agent:bot:aa:other-read": "work",
+          "agent:other:aa:other-unread": "work",
+        },
+      },
+    });
+
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      allProjectFolders: true,
+      agentId: "bot",
+      unreadOnly: true,
+      includeFolderStats: true,
+      prefetchFolders: [folder(PROJECT_ID, "work"), folder(OTHER_PROJECT, "work")],
+    });
+    expect(page.folderStats).toEqual([
+      { projectId: PROJECT_ID, folderId: "work", chatCount: 1, unreadCount: 2 },
+      { projectId: OTHER_PROJECT, folderId: "work", chatCount: 1, unreadCount: 0 },
+    ]);
+    expect(page.folderPages?.map((entry) => entry.sessions.map((row) => row.sessionKey))).toEqual([
+      ["agent:bot:aa:default-unread"],
+      [],
+    ]);
+  });
 });
 
 describe("hasSessionProjectAssignment", () => {
@@ -285,7 +602,8 @@ describe("hasSessionProjectAssignment", () => {
   // Default", so the automatic inbound stamp needs a way to tell them apart --
   // otherwise it would overwrite a chat somebody had deliberately moved.
   it("distinguishes an unfiled session from one filed at the default", async () => {
-    const { hasSessionProjectAssignment, setSessionProjectId } = await import("../projects/store.js");
+    const { hasSessionProjectAssignment, setSessionProjectId } =
+      await import("../projects/store.js");
     chat("agent:bot:main", 5, { agentId: "bot" });
     expect(hasSessionProjectAssignment("agent:bot:main")).toBe(false);
     setSessionProjectId("agent:bot:main", DEFAULT_PROJECT_ID);

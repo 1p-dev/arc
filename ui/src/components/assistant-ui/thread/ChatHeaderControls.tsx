@@ -62,7 +62,7 @@ import {
   patchCachedSessionIndexEntry,
   useSessionIndexEntry,
 } from "@/gateway/sessionIndexReadCache";
-import { useChatFolders } from "@/hooks/useChatFolders";
+import { useAllProjectChatFolders, useChatFolders } from "@/hooks/useChatFolders";
 import {
   renameSession,
   useAgentList,
@@ -102,8 +102,19 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
     lastProjectId,
     ready: projectScopeReady,
   } = useProject();
-  const projectOrganisation = projectScopeReady && (!projectsEnabled || !allProjects);
-  const folders = useChatFolders(settings.userName, lastProjectId, projectOrganisation);
+  const projectOrganisation = projectScopeReady;
+  const allProjectOrganisation = projectScopeReady && projectsEnabled && allProjects;
+  const concreteFolders = useChatFolders(
+    settings.userName,
+    lastProjectId,
+    projectScopeReady && !allProjectOrganisation,
+  );
+  const allProjectFolders = useAllProjectChatFolders(
+    settings.userName,
+    projects.map((project) => project.id),
+    allProjectOrganisation,
+  );
+  const folders = allProjectOrganisation ? allProjectFolders : concreteFolders;
   const { showInline, toggle: toggleSubagentChats } = useSubagentInline();
   const group = useSessionGroup(sessionKey);
   const meta = useSessionIndexEntry(sessionKey);
@@ -154,10 +165,16 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
   }, [lastMessageAt, now]);
   const pinned = meta?.isPinned === true;
   const archived = meta?.isArchived === true;
-  const currentFolderId = folders.folderOf(sessionKey);
+  const sessionProjectId = meta?.projectId ?? (!projectsEnabled ? lastProjectId : undefined);
+  const currentFolderId = sessionProjectId
+    ? folders.folderOf(sessionKey, sessionProjectId)
+    : null;
+  const ownerFolders = allProjectOrganisation && sessionProjectId
+    ? allProjectFolders.foldersForProject(sessionProjectId)
+    : folders.folders;
   const destinationProjects = useMemo(
-    () => projects.filter((project) => project.id !== lastProjectId),
-    [lastProjectId, projects],
+    () => projects.filter((project) => project.id !== sessionProjectId),
+    [projects, sessionProjectId],
   );
   const activeKey = group?.activeKey;
   const participatingAgentCount = useMemo(() => {
@@ -232,7 +249,14 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
       if (!response.ok) {
         throw new Error(response.error?.message || "The chat could not be moved.");
       }
-      folders.assignChat(sessionKey, null);
+      if (allProjectOrganisation && sessionProjectId) {
+        allProjectFolders.assignScopedChats(
+          [{ sessionKey, projectId: sessionProjectId }],
+          null,
+        );
+      } else {
+        folders.assignChat(sessionKey, null);
+      }
       setActionsOpen(false);
       toast.success("Chat moved to project");
     } catch (error) {
@@ -240,7 +264,15 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
     } finally {
       setProjectBusy(false);
     }
-  }, [folders, gw, projectBusy, sessionKey]);
+  }, [
+    allProjectFolders,
+    allProjectOrganisation,
+    folders,
+    gw,
+    projectBusy,
+    sessionKey,
+    sessionProjectId,
+  ]);
 
   const handleArchive = useCallback(async () => {
     if (archiveBusy) return;
@@ -433,7 +465,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
             {archived ? "Unhide" : "Hide from sidebar"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          {projectOrganisation && (
+          {projectOrganisation && (!allProjectOrganisation || !!sessionProjectId) && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Folder className="mr-2 h-4 w-4" />
@@ -444,10 +476,25 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
                 className="z-[70] w-72 max-w-[calc(100vw-1rem)] p-0"
               >
                 <FolderPickerPanel
-                  folders={folders.folders}
+                  folders={ownerFolders}
                   value={currentFolderId}
-                  onChange={(folderId) => folders.assignChat(sessionKey, folderId)}
-                  onCreate={(name) => folders.createFolder(name, sessionKey)}
+                  onChange={(folderId) => {
+                    if (allProjectOrganisation && sessionProjectId) {
+                      allProjectFolders.assignScopedChats(
+                        [{ sessionKey, projectId: sessionProjectId }],
+                        folderId,
+                      );
+                    } else {
+                      folders.assignChat(sessionKey, folderId);
+                    }
+                  }}
+                  onCreate={(name) => allProjectOrganisation && sessionProjectId
+                    ? allProjectFolders.createFolderInProject(
+                        sessionProjectId,
+                        name,
+                        sessionKey,
+                      )
+                    : folders.createFolder(name, sessionKey)}
                   onRequestClose={() => setActionsOpen(false)}
                 />
               </DropdownMenuSubContent>

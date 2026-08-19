@@ -8,6 +8,7 @@ import {
 } from "@/components/RowActionsMenu";
 import {
   groupFoldersByParent,
+  chatFolderRef,
   MAX_FOLDER_NAME_LENGTH,
   orderedFolderRows,
   reorderFolders,
@@ -36,6 +37,8 @@ export interface FolderTreeProps<Row> {
   renderChatRow: (row: Row, depthPadding: number) => ReactNode;
   /** Session keys currently being dragged from sidebar chat rows. */
   draggedChatKeys?: readonly string[];
+  /** Resolve the authoritative owner carried by a loaded sidebar row. */
+  projectIdForChat?: (sessionKey: string) => string | undefined;
   onDropChats?: (chatKeys: readonly string[], folderId: string) => void;
   /** Folder containing the currently open chat. */
   activeFolderId?: string | null;
@@ -47,6 +50,8 @@ export interface FolderTreeProps<Row> {
   renderUnreadBadge?: (count: number) => ReactNode;
   /** Keep the tree visible, but suppress create, rename, move, and delete controls. */
   managementDisabled?: boolean;
+  /** Used only to disambiguate duplicate folder names in accessible names. */
+  folderOwnerNames?: ReadonlyMap<string, string>;
 }
 
 export interface FolderPageStatus {
@@ -72,8 +77,20 @@ function getFolderDropPosition(clientY: number, rect: DOMRect): FolderDropPositi
 
 function canNestFolder(folders: ChatFolder[], folderId: string, parentId: string): boolean {
   const folder = folders.find((candidate) => candidate.id === folderId);
-  if (!folder || folderId === parentId || folder.parentId === parentId) return false;
+  if (
+    !folder
+    || !sameFolderOwner(folderId, parentId)
+    || folderId === parentId
+    || folder.parentId === parentId
+  ) return false;
   return !subtreeIds(folders, folderId).has(parentId);
+}
+
+function sameFolderOwner(firstId: string, secondId: string): boolean {
+  const first = chatFolderRef(firstId);
+  const second = chatFolderRef(secondId);
+  if (!first && !second) return true;
+  return !!first && !!second && first.projectId === second.projectId;
 }
 
 function FolderPageTrigger({
@@ -126,6 +143,7 @@ function FolderTreeInner<Row>(
     rowsByFolder,
     renderChatRow,
     draggedChatKeys = [],
+    projectIdForChat,
     onDropChats,
     activeFolderId = null,
     folderStats = {},
@@ -134,6 +152,7 @@ function FolderTreeInner<Row>(
     onLoadMore,
     renderUnreadBadge,
     managementDisabled = false,
+    folderOwnerNames = new Map(),
   }: FolderTreeProps<Row>,
   ref: React.ForwardedRef<FolderTreeHandle>,
 ) {
@@ -231,6 +250,14 @@ function FolderTreeInner<Row>(
     })),
     [folders.folders],
   );
+  const duplicateFolderNames = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const folder of folders.folders) {
+      const key = folder.name.toLocaleLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [folders.folders]);
 
   const nameInput = (placeholder?: string) => (
     <input
@@ -250,6 +277,12 @@ function FolderTreeInner<Row>(
   const renderNode = (f: ChatFolder, depth: number, seen: Set<string>): ReactNode => {
     if (seen.has(f.id)) return null;
     const nextSeen = new Set(seen).add(f.id);
+    const owner = chatFolderRef(f.id);
+    const ownerName = owner ? folderOwnerNames.get(owner.projectId) : undefined;
+    const accessibleFolderName = (
+      (duplicateFolderNames.get(f.name.toLocaleLowerCase()) ?? 0) > 1
+      && ownerName
+    ) ? `${f.name}, ${ownerName}` : f.name;
     const items = rowsByFolder.get(f.id) ?? [];
     const children = byParent.get(f.id) ?? [];
     const stats = folderStats[f.id] ?? {
@@ -267,8 +300,12 @@ function FolderTreeInner<Row>(
     const rowPad = headPad + 14;
     // Hide move targets that would cycle (the hook rejects them too).
     const forbidden = subtreeIds(folders.folders, f.id);
-    const otherFolders = ordered.filter((o) => !forbidden.has(o.id));
-    const siblings = [...byParent.values()].find((group) => group.some((folder) => folder.id === f.id)) ?? [];
+    const otherFolders = ordered.filter((o) => (
+      !forbidden.has(o.id) && sameFolderOwner(f.id, o.id)
+    ));
+    const siblings = ([...byParent.values()].find(
+      (group) => group.some((folder) => folder.id === f.id),
+    ) ?? []).filter((folder) => sameFolderOwner(f.id, folder.id));
     const siblingIndex = siblings.findIndex((folder) => folder.id === f.id);
     const moveTargets: Array<{ id: string | null; name: string; depth: number }> = [
       ...(f.parentId ? [{ id: null, name: "Top level", depth: 0 }] : []),
@@ -348,9 +385,10 @@ function FolderTreeInner<Row>(
         onSelect: () => folders.deleteFolder(f.id),
       },
     ];
-    const moveableChatKeys = draggedChatKeys.filter(
-      (chatKey) => folders.folderOf(chatKey) !== f.id,
-    );
+    const moveableChatKeys = draggedChatKeys.filter((chatKey) => {
+      const projectId = projectIdForChat?.(chatKey);
+      return !projectId || folders.folderOf(chatKey, projectId) !== f.id;
+    });
     const hasDraggedChats = draggedChatKeys.length > 0;
     const acceptingDrop = moveableChatKeys.length > 0;
     const isDropTarget = dropTargetId === f.id;
@@ -420,14 +458,14 @@ function FolderTreeInner<Row>(
               event.stopPropagation();
               const rect = event.currentTarget.getBoundingClientRect();
               const position = getFolderDropPosition(event.clientY, rect);
-              const canMove = position === "inside"
+              const canMove = sameFolderOwner(draggedFolderId, f.id) && (position === "inside"
                 ? canNestFolder(folders.folders, draggedFolderId, f.id)
                 : reorderFolders(
                   folders.folders,
                   draggedFolderId,
                   f.id,
                   position,
-                ) !== folders.folders;
+                ) !== folders.folders);
               event.dataTransfer.dropEffect = canMove ? "move" : "none";
               setFolderDropTarget(canMove ? { id: f.id, position } : null);
             }}
@@ -442,6 +480,11 @@ function FolderTreeInner<Row>(
               event.stopPropagation();
               const rect = event.currentTarget.getBoundingClientRect();
               const position = getFolderDropPosition(event.clientY, rect);
+              if (!sameFolderOwner(draggedFolderId, f.id)) {
+                setFolderDropTarget(null);
+                setDraggedFolderId(null);
+                return;
+              }
               if (position === "inside") {
                 if (canNestFolder(folders.folders, draggedFolderId, f.id)) {
                   folders.moveFolder(draggedFolderId, f.id);
@@ -486,6 +529,7 @@ function FolderTreeInner<Row>(
                 data-sidebar-touch-target
                 onClick={() => folders.toggleCollapsed(f.id)}
                 aria-expanded={!f.collapsed}
+                aria-label={accessibleFolderName === f.name ? undefined : accessibleFolderName}
                 className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left text-sm font-normal transition-colors ${
                   isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground"
                 }`}
@@ -508,13 +552,13 @@ function FolderTreeInner<Row>(
                   modal={false}
                   side="right"
                   align="end"
-                  ariaLabel={`${f.name} folder actions`}
+                  ariaLabel={`${accessibleFolderName} folder actions`}
                   contentClassName="min-w-[160px]"
                   trigger={(
                   <button
                     type="button"
                     data-sidebar-touch-target
-                    aria-label={`${f.name} folder actions`}
+                    aria-label={`${accessibleFolderName} folder actions`}
                     onClick={(e) => e.stopPropagation()}
                     className={`opacity-0 group-hover/fold:opacity-100 data-[state=open]:opacity-100 p-0.5 transition-opacity ${
                       isActive

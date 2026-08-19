@@ -114,7 +114,7 @@ describe("sidebar selection scope", () => {
     });
     expect([...result.current.selectedKeys]).toEqual(["one", "two"]);
 
-    rerender({ scopeIdentity: "all-projects::flat::all-agents::all" });
+    rerender({ scopeIdentity: "all-projects::organised::all-agents::all" });
     expect(result.current.selectionMode).toBe(false);
     expect(result.current.selectedKeys.size).toBe(0);
     expect(result.current.draggedChatKeys).toEqual([]);
