@@ -12,6 +12,56 @@ vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
 
 // Ensure Vitest environment is properly set
 process.env.VITEST = "true";
+
+// ---------------------------------------------------------------------------
+// Hermetic-network guard (2026-08-19, #444/#452 fallout).
+//
+// Two suites were discovered fetching platform.claude.com live with synthetic
+// refresh tokens: their provider fixtures sailed past a module mock after a
+// dispatch change, and the real endpoint's HTTP 400 read as an ordinary test
+// failure for an unknown number of runs. A unit test must never reach a real
+// provider. This guard turns that rule from a review habit into a failure.
+//
+// Scope and honesty: it wraps global fetch only, so undici/http.request users
+// bypass it; loopback stays allowed for suites that spawn their own servers;
+// relative URLs pass through (same-process helpers). A suite that must talk to
+// the outside world opts out per-process with OPENCLAW_TEST_ALLOW_NETWORK=1
+// and says why in the test file.
+// ---------------------------------------------------------------------------
+const HERMETIC_REAL_FETCH = globalThis.fetch;
+const HERMETIC_LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0"]);
+
+function hermeticHostname(input: RequestInfo | URL): string | undefined {
+  try {
+    if (typeof input === "string") return new URL(input).hostname;
+    if (input instanceof URL) return input.hostname;
+    if (typeof Request !== "undefined" && input instanceof Request) {
+      return new URL(input.url).hostname;
+    }
+  } catch {
+    // Relative or unparsable: not an external host.
+  }
+  return undefined;
+}
+
+if (process.env.OPENCLAW_TEST_ALLOW_NETWORK !== "1" && typeof HERMETIC_REAL_FETCH === "function") {
+  globalThis.fetch = function hermeticGuardedFetch(
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> {
+    const hostname = hermeticHostname(input);
+    if (hostname && !HERMETIC_LOOPBACK_HOSTS.has(hostname)) {
+      return Promise.reject(
+        new Error(
+          `Hermetic test violation: fetch to "${hostname}" from a unit test. ` +
+            "Mock the module or inject fetchFn; a real provider must never see test traffic. " +
+            "A deliberately non-hermetic suite sets OPENCLAW_TEST_ALLOW_NETWORK=1 and documents why.",
+        ),
+      );
+    }
+    return HERMETIC_REAL_FETCH.call(globalThis, input, init);
+  } as typeof fetch;
+}
 // Config validation walks plugin manifests; keep an aggressive cache in tests to avoid
 // repeated filesystem discovery across suites/workers.
 process.env.OPENCLAW_PLUGIN_MANIFEST_CACHE_MS ??= "60000";
