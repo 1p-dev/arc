@@ -1,4 +1,4 @@
-import type { AgentBinding } from "../../config/types.js";
+import type { AgentAcpBinding, AgentRouteBinding } from "../../config/types.js";
 import type {
   ConversationRef,
   SessionBindingRecord,
@@ -12,7 +12,12 @@ import type { ChannelId } from "./types.js";
 
 export type ConfiguredBindingConversation = ConversationRef;
 export type ConfiguredBindingChannel = ChannelId;
-export type ConfiguredBindingRuleConfig = AgentBinding;
+/**
+ * A configured binding rule is always an inbound rule, so it never includes a
+ * delivery binding: those pin a session's outbound destination and carry no
+ * `match` or `agentId`.
+ */
+export type ConfiguredBindingRuleConfig = AgentRouteBinding | AgentAcpBinding;
 
 export type StatefulBindingTargetDescriptor = {
   kind: "stateful";

@@ -262,7 +262,7 @@
           "exportName": "CompiledConfiguredBinding",
           "kind": "type",
           "source": {
-            "line": 38,
+            "line": 43,
             "path": "src/channels/plugins/binding-types.ts"
           }
         },
@@ -280,7 +280,7 @@
           "exportName": "ConfiguredBindingResolution",
           "kind": "type",
           "source": {
-            "line": 49,
+            "line": 54,
             "path": "src/channels/plugins/binding-types.ts"
           }
         },
@@ -532,7 +532,7 @@
           "exportName": "StatefulBindingTargetDescriptor",
           "kind": "type",
           "source": {
-            "line": 17,
+            "line": 22,
             "path": "src/channels/plugins/binding-types.ts"
           }
         },

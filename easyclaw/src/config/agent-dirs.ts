@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
+import { listAgentTargetedBindings } from "./bindings.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveStateDir } from "./paths.js";
 import type { OpenClawConfig } from "./types.js";
@@ -45,7 +46,7 @@ function collectReferencedAgentIds(cfg: OpenClawConfig): string[] {
 
   const bindings = cfg.bindings;
   if (Array.isArray(bindings)) {
-    for (const binding of bindings) {
+    for (const binding of listAgentTargetedBindings(bindings)) {
       const id = binding?.agentId;
       if (typeof id === "string" && id.trim()) {
         ids.add(normalizeAgentId(id));

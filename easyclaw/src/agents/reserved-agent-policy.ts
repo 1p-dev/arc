@@ -3,6 +3,7 @@ import { agentFilesMode, type AgentFilesMode } from "../config/agent-files.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { normalizeAgentId } from "../routing/session-key.js";
+import { listAgentTargetedBindings } from "../config/bindings.js";
 
 type AgentEntry = NonNullable<NonNullable<OpenClawConfig["agents"]>["list"]>[number];
 
@@ -27,9 +28,11 @@ export function changesReservedEngramAgent(params: {
   currentRuntime?: OpenClawConfig;
   mode?: AgentFilesMode;
 }): boolean {
-  if (params.next.bindings?.some(
-    (binding) => normalizeAgentId(binding.agentId) === ENGRAM_AGENT_ID,
-  )) {
+  if (
+    listAgentTargetedBindings(params.next.bindings).some(
+      (binding) => normalizeAgentId(binding.agentId) === ENGRAM_AGENT_ID,
+    )
+  ) {
     return true;
   }
   const mode = params.mode ?? agentFilesMode();

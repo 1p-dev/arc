@@ -6,6 +6,9 @@ import {
   agentsBindCommand,
   agentsDeleteCommand,
   agentsListCommand,
+  agentsListDeliveryCommand,
+  agentsPinDeliveryCommand,
+  agentsUnpinDeliveryCommand,
   agentsUnbindCommand,
 } from "../../commands/agents.js";
 import { isConfigWriteConflictError } from "../../config/config.js";
@@ -191,6 +194,67 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
             },
             defaultRuntime,
           );
+        },
+        (error) => reportAgentCommandError(error, Boolean(opts.json), defaultRuntime),
+      );
+    });
+
+  agents
+    .command("pin-delivery")
+    .description("Pin a chat's outbound destination to a channel recipient")
+    .requiredOption("--session <key>", "Session key of the chat to pin")
+    .requiredOption("--channel <id>", "Channel to deliver through (e.g. telegram)")
+    .requiredOption("--to <recipient>", "Provider recipient id")
+    .option("--account <id>", "Channel account id")
+    .option("--thread <id>", "Thread id")
+    .option("--json", "Output JSON summary", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(
+        defaultRuntime,
+        async () => {
+          await agentsPinDeliveryCommand(
+            {
+              session: opts.session as string | undefined,
+              channel: opts.channel as string | undefined,
+              to: opts.to as string | undefined,
+              account: opts.account as string | undefined,
+              thread: opts.thread as string | undefined,
+              json: Boolean(opts.json),
+            },
+            defaultRuntime,
+          );
+        },
+        (error) => reportAgentCommandError(error, Boolean(opts.json), defaultRuntime),
+      );
+    });
+
+  agents
+    .command("unpin-delivery")
+    .description("Remove a chat's pinned outbound destination")
+    .requiredOption("--session <key>", "Session key of the chat to unpin")
+    .option("--json", "Output JSON summary", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(
+        defaultRuntime,
+        async () => {
+          await agentsUnpinDeliveryCommand(
+            { session: opts.session as string | undefined, json: Boolean(opts.json) },
+            defaultRuntime,
+          );
+        },
+        (error) => reportAgentCommandError(error, Boolean(opts.json), defaultRuntime),
+      );
+    });
+
+  agents
+    .command("list-delivery")
+    .description("List pinned outbound destinations")
+    .option("--json", "Output JSON summary", false)
+    .action(async (opts) => {
+      await runCommandWithRuntime(
+        defaultRuntime,
+        async () => {
+          await agentsListDeliveryCommand({ json: Boolean(opts.json) }, defaultRuntime);
         },
         (error) => reportAgentCommandError(error, Boolean(opts.json), defaultRuntime),
       );

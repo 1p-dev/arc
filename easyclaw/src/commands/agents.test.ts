@@ -1,3 +1,4 @@
+import { listAgentTargetedBindings } from "../config/bindings.js";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -241,7 +242,8 @@ describe("agents helpers", () => {
     expect(result.config.agents?.list?.some((agent) => agent.id === "work")).toBe(false);
     expect(result.config.agents?.list?.some((agent) => agent.id === "home")).toBe(true);
     expect(result.config.bindings).toHaveLength(1);
-    expect(result.config.bindings?.[0]?.agentId).toBe("home");
+    const [remaining] = listAgentTargetedBindings(result.config.bindings);
+    expect(remaining?.agentId).toBe("home");
     expect(result.config.tools?.agentToAgent?.allow).toEqual(["home"]);
     expect(result.removedBindings).toBe(1);
     expect(result.removedAllow).toBe(1);

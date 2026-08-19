@@ -9,6 +9,7 @@ import {
   normalizeMessageChannel,
   type GatewayMessageChannel,
 } from "../../utils/message-channel.js";
+import { resolveBoundDeliveryDestination } from "./delivery-binding.js";
 import type { OutboundTargetResolution } from "./targets.js";
 import {
   resolveOutboundTarget,
@@ -27,6 +28,9 @@ export type AgentDeliveryPlan = {
 
 export function resolveAgentDeliveryPlan(params: {
   sessionEntry?: SessionEntry;
+  /** Config and session key are read only to look up a `delivery` binding. */
+  cfg?: OpenClawConfig;
+  sessionKey?: string;
   requestedChannel?: string;
   explicitTo?: string;
   explicitThreadId?: string | number;
@@ -75,7 +79,11 @@ export function resolveAgentDeliveryPlan(params: {
       ? params.turnSourceThreadId
       : undefined;
 
+  const boundDestination = params.cfg
+    ? resolveBoundDeliveryDestination({ cfg: params.cfg, sessionKey: params.sessionKey })
+    : undefined;
   const baseDelivery = resolveSessionDeliveryTarget({
+    boundDestination,
     entry: params.sessionEntry,
     requestedChannel: requestedChannel === INTERNAL_MESSAGE_CHANNEL ? "last" : requestedChannel,
     explicitTo,

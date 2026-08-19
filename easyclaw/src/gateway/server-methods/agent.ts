@@ -1244,6 +1244,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         ? request.accountId.trim()
         : undefined;
     const deliveryPlan = resolveAgentDeliveryPlan({
+      cfg,
+      sessionKey: requestedSessionKey,
       sessionEntry,
       requestedChannel: request.replyChannel ?? request.channel,
       explicitTo,

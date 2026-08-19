@@ -1,4 +1,5 @@
 import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
+import { listAgentTargetedBindings } from "../config/bindings.js";
 import {
   getChannelPlugin,
   listChannelPlugins,
@@ -125,7 +126,7 @@ export function summarizeBindings(cfg: OpenClawConfig, bindings: AgentBinding[])
     return [];
   }
   const seen = new Map<string, string>();
-  for (const binding of bindings) {
+  for (const binding of listAgentTargetedBindings(bindings)) {
     const channel = normalizeChannelId(binding.match.channel);
     if (!channel) {
       continue;
@@ -153,7 +154,7 @@ export function listProvidersForAgent(params: {
   const providerLines: string[] = [];
   if (params.bindings.length > 0) {
     const seen = new Set<string>();
-    for (const binding of params.bindings) {
+    for (const binding of listAgentTargetedBindings(params.bindings)) {
       const channel = normalizeChannelId(binding.match.channel);
       if (!channel) {
         continue;

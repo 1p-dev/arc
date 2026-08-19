@@ -8135,6 +8135,52 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               required: ["type", "agentId", "match"],
               additionalProperties: false,
             },
+            {
+              type: "object",
+              properties: {
+                type: {
+                  type: "string",
+                  const: "delivery",
+                },
+                sessionKey: {
+                  type: "string",
+                  minLength: 1,
+                },
+                comment: {
+                  type: "string",
+                },
+                destination: {
+                  type: "object",
+                  properties: {
+                    channel: {
+                      type: "string",
+                      minLength: 1,
+                    },
+                    accountId: {
+                      type: "string",
+                    },
+                    to: {
+                      type: "string",
+                      minLength: 1,
+                    },
+                    threadId: {
+                      anyOf: [
+                        {
+                          type: "string",
+                        },
+                        {
+                          type: "number",
+                        },
+                      ],
+                    },
+                  },
+                  required: ["channel", "to"],
+                  additionalProperties: false,
+                },
+              },
+              required: ["type", "sessionKey", "destination"],
+              additionalProperties: false,
+            },
           ],
         },
       },

@@ -62,7 +62,28 @@ export type AgentAcpBinding = {
   };
 };
 
-export type AgentBinding = AgentRouteBinding | AgentAcpBinding;
+/**
+ * Pins one session's outbound destination. Unlike a route binding, which matches
+ * inbound traffic and selects an agent, this names where a specific chat delivers
+ * to. It exists so an operator can state a destination explicitly: mutable
+ * last-recipient metadata cannot, because it only records whoever wrote most
+ * recently and a shared session could send one sender's reply to another (#437).
+ */
+export type AgentDeliveryBinding = {
+  type: "delivery";
+  /** Store key of the session this destination belongs to. */
+  sessionKey: string;
+  comment?: string;
+  destination: {
+    channel: string;
+    accountId?: string;
+    /** Provider recipient, in the channel's own outbound target vocabulary. */
+    to: string;
+    threadId?: string | number;
+  };
+};
+
+export type AgentBinding = AgentRouteBinding | AgentAcpBinding | AgentDeliveryBinding;
 
 export type AgentConfig = {
   id: string;

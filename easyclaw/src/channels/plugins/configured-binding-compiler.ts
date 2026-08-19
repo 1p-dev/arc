@@ -1,4 +1,4 @@
-import { listConfiguredBindings } from "../../config/bindings.js";
+import { isDeliveryBinding, listConfiguredBindings } from "../../config/bindings.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { getActivePluginRegistry, getActivePluginRegistryVersion } from "../../plugins/runtime.js";
 import { pickFirstExistingAgentId } from "../../routing/resolve-route.js";
@@ -158,6 +158,11 @@ function compileConfiguredBindingRegistry(params: {
   const rulesByChannel = new Map<ConfiguredBindingChannel, CompiledConfiguredBinding[]>();
 
   for (const binding of listConfiguredBindings(params.cfg)) {
+    // Delivery bindings pin a session's outbound destination and carry no
+    // inbound `match`, so they never compile into a conversation rule.
+    if (isDeliveryBinding(binding)) {
+      continue;
+    }
     const bindingConversationId = resolveBindingConversationId(binding);
     if (!bindingConversationId) {
       continue;

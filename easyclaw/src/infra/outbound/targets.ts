@@ -4,6 +4,7 @@ import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js"
 import { formatCliCommand } from "../../cli/command-format.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import type { BoundDeliveryDestination } from "./delivery-binding.js";
 import type { AgentDefaultsConfig } from "../../config/types.agent-defaults.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
 import { deliveryContextFromSession } from "../../utils/delivery-context.js";
@@ -105,6 +106,13 @@ export function resolveSessionDeliveryTarget(params: {
   turnSourceAccountId?: string;
   /** Turn-source `threadId` — paired with `turnSourceChannel`. */
   turnSourceThreadId?: string | number;
+  /**
+   * Destination an operator pinned to this session with a `delivery` binding.
+   * Outranks the session's mutable last-recipient fields, because those record
+   * whoever wrote most recently rather than an intended destination, but stays
+   * below turn-source metadata so a real inbound turn still replies to itself.
+   */
+  boundDestination?: BoundDeliveryDestination;
 }): SessionDeliveryTarget {
   const context = deliveryContextFromSession(params.entry);
   const sessionLastChannel =
@@ -113,10 +121,24 @@ export function resolveSessionDeliveryTarget(params: {
   // When a turn-source channel is provided, use only turn-scoped metadata.
   // Falling back to mutable session fields would re-introduce routing races.
   const hasTurnSourceChannel = params.turnSourceChannel != null;
-  const lastChannel = hasTurnSourceChannel ? params.turnSourceChannel : sessionLastChannel;
-  const lastTo = hasTurnSourceChannel ? params.turnSourceTo : context?.to;
-  const lastAccountId = hasTurnSourceChannel ? params.turnSourceAccountId : context?.accountId;
-  const lastThreadId = hasTurnSourceChannel ? params.turnSourceThreadId : context?.threadId;
+  // A binding is taken whole or not at all. Mixing its channel with a recipient
+  // left over in the session fields would deliver to a stale address on the
+  // pinned channel, which is worse than either source used on its own.
+  const bound = hasTurnSourceChannel ? undefined : params.boundDestination;
+  const lastChannel = hasTurnSourceChannel
+    ? params.turnSourceChannel
+    : (bound?.channel ?? sessionLastChannel);
+  const lastTo = hasTurnSourceChannel ? params.turnSourceTo : bound ? bound.to : context?.to;
+  const lastAccountId = hasTurnSourceChannel
+    ? params.turnSourceAccountId
+    : bound
+      ? bound.accountId
+      : context?.accountId;
+  const lastThreadId = hasTurnSourceChannel
+    ? params.turnSourceThreadId
+    : bound
+      ? bound.threadId
+      : context?.threadId;
 
   const rawRequested = params.requestedChannel ?? "last";
   const requested = rawRequested === "last" ? "last" : normalizeMessageChannel(rawRequested);

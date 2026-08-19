@@ -81,6 +81,8 @@ export async function deliverAgentCommandResult(params: {
   const turnSourceAccountId = opts.runContext?.accountId ?? opts.accountId;
   const turnSourceThreadId = opts.runContext?.currentThreadTs ?? opts.threadId;
   const deliveryPlan = resolveAgentDeliveryPlan({
+    cfg,
+    sessionKey: effectiveSessionKey,
     sessionEntry,
     requestedChannel: opts.replyChannel ?? opts.channel,
     explicitTo: opts.replyTo ?? opts.to,

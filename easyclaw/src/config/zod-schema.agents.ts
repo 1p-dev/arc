@@ -117,7 +117,31 @@ const AcpBindingSchema = z
     }
   });
 
-export const BindingsSchema = z.array(z.union([RouteBindingSchema, AcpBindingSchema])).optional();
+/**
+ * Pins one session's outbound destination. Deliberately has no `match`: a route
+ * binding matches inbound traffic, whereas this names where a named chat sends.
+ * Reusing `match` for a destination would give one field opposite meanings in
+ * the same array.
+ */
+const DeliveryBindingSchema = z
+  .object({
+    type: z.literal("delivery"),
+    sessionKey: z.string().min(1),
+    comment: z.string().optional(),
+    destination: z
+      .object({
+        channel: z.string().min(1),
+        accountId: z.string().optional(),
+        to: z.string().min(1),
+        threadId: z.union([z.string(), z.number()]).optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const BindingsSchema = z
+  .array(z.union([RouteBindingSchema, AcpBindingSchema, DeliveryBindingSchema]))
+  .optional();
 
 export const BroadcastStrategySchema = z.enum(["parallel", "sequential"]);
 

@@ -27,6 +27,8 @@ export async function maybeCreateDynamicAgent(params: {
   const existingBindings = cfg.bindings ?? [];
   const hasBinding = existingBindings.some(
     (b) =>
+      // Delivery bindings pin an outbound destination and carry no inbound match.
+      b.type !== "delivery" &&
       b.match?.channel === "feishu" &&
       b.match?.peer?.kind === "direct" &&
       b.match?.peer?.id === senderOpenId,

@@ -118,7 +118,10 @@ describe("Feishu dynamic-agent config transaction", () => {
       const persisted = loadConfig();
       expect(persisted.agents?.list).toHaveLength(1);
       expect(persisted.bindings).toHaveLength(1);
-      expect(persisted.bindings?.[0]?.agentId).toBe(persisted.agents?.list?.[0]?.id);
+      const [binding] = persisted.bindings ?? [];
+      expect(binding && binding.type !== "delivery" ? binding.agentId : undefined).toBe(
+        persisted.agents?.list?.[0]?.id,
+      );
     });
   });
 });

@@ -4,9 +4,9 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
-import { listRouteBindings } from "../config/bindings.js";
+import { isDeliveryBinding, listRouteBindings } from "../config/bindings.js";
 import type { OpenClawConfig } from "../config/config.js";
-import { normalizeAgentId } from "../routing/session-key.js";
+import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 
 export type AgentSummary = {
   id: string;
@@ -165,7 +165,16 @@ export function pruneAgentConfig(
   const nextAgents = nextAgentsList.length > 0 ? nextAgentsList : undefined;
 
   const bindings = cfg.bindings ?? [];
-  const filteredBindings = bindings.filter((binding) => normalizeAgentId(binding.agentId) !== id);
+  const filteredBindings = bindings.filter((binding) => {
+    // A delivery binding names a session, not an agent, so `agentId` is absent and
+    // would normalise to the default id -- dropping it whenever the default agent
+    // was removed. Match on the session it pins instead, which also stops an agent
+    // recreated under the same id inheriting an old destination.
+    if (isDeliveryBinding(binding)) {
+      return resolveAgentIdFromSessionKey(binding.sessionKey) !== id;
+    }
+    return normalizeAgentId(binding.agentId) !== id;
+  });
 
   const allow = cfg.tools?.agentToAgent?.allow ?? [];
   const filteredAllow = allow.filter((entry) => entry !== id);
