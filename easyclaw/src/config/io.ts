@@ -2334,7 +2334,20 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           // pulling values from included files into the root config on write-back.
           // Apply env restoration to validated.config (which has runtime defaults stripped
           // per issue #6070) rather than the raw caller input.
-          let cfgToWrite = validated.config;
+          // Persist the CANDIDATE, not the validator's output. Zod materialises
+          // every schema-level `.default()` during parse, so `validated.config`
+          // carries values the caller never set -- "Raw" here means "skip the
+          // extra applyDefaults step", not "return what I gave you". Adopting it
+          // wrote those defaults to disk, which is how configs accumulated
+          // fields nobody chose and how a later change to a default stopped
+          // reaching any config a gateway had written (#454).
+          //
+          // `persistCandidate` is built from `snapshot.resolved`, which is the
+          // post-include, post-env, PRE-defaults document -- the same shape the
+          // read path keeps separate for exactly this reason (#6070). Validation
+          // stays where it belongs, gating the write above rather than supplying
+          // its content.
+          let cfgToWrite = persistCandidate as OpenClawConfig;
           try {
             if (deps.fs.existsSync(configPath)) {
               const currentRaw = await deps.fs.promises.readFile(configPath, "utf-8");
