@@ -119,16 +119,19 @@ export function resolveTelegramConversationRoute(params: {
     if (threadBinding && boundSessionKey) {
       if (!isPluginOwnedSessionBindingRecord(threadBinding)) {
         const boundAgentId = resolveAgentIdFromSessionKey(boundSessionKey);
-        const effectiveSessionKey = params.isGroup
-          ? boundSessionKey
-          : buildAgentSessionKey({
-              agentId: boundAgentId,
-              channel: "telegram",
-              accountId: params.accountId,
-              peer: { kind: "direct", id: peerId },
-              dmScope: params.cfg.session?.dmScope,
-              identityLinks: params.cfg.session?.identityLinks,
-            }).toLowerCase();
+        // An explicit pin wins, direct messages included (operator ruling, 2026-08-19).
+        //
+        // #437 rebuilt the per-sender key here instead, which orphaned a pinned DM:
+        // the binding stayed configured while its messages went elsewhere. Safe to
+        // honour on this path specifically, because a non-group binding is keyed by
+        // `conversationId = String(chatId)` and a Telegram private chat's id IS the
+        // peer, so one binding can only ever address one sender.
+        //
+        // This does NOT generalise to configured `cfg.bindings` ACP routes, which
+        // match channel + account and can legitimately cover many senders. That path
+        // keeps rebuilding the per-sender key, guarded by "selects the bound agent
+        // without merging two direct senders" in binding-routing.test.ts.
+        const effectiveSessionKey = boundSessionKey;
         route = {
           ...route,
           sessionKey: effectiveSessionKey,

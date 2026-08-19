@@ -90,6 +90,24 @@ describe("buildTelegramMessageContext bound conversation override", () => {
     expect(hoisted.touchMock).toHaveBeenCalledWith("work:-100200300:topic:77", undefined);
   });
 
+  it("leaves an unpinned dm sender on their own per-sender session", async () => {
+    hoisted.resolveByConversationMock.mockReturnValue(null);
+
+    const ctx = await buildTelegramMessageContextForTest({
+      message: {
+        message_id: 1,
+        chat: { id: 4321, type: "private" },
+        date: 1_700_000_000,
+        text: "hello",
+        from: { id: 99, first_name: "Bob" },
+      },
+    });
+
+    // The pin above must not generalise: without a binding for their conversation,
+    // a sender still gets the isolated key #437 requires.
+    expect(ctx?.ctxPayload?.SessionKey).toBe("agent:main:telegram:default:direct:99");
+  });
+
   it("routes dm messages to the bound session", async () => {
     hoisted.resolveByConversationMock.mockReturnValue({
       bindingId: "default:1234",
@@ -111,6 +129,9 @@ describe("buildTelegramMessageContext bound conversation override", () => {
       accountId: "default",
       conversationId: "1234",
     });
+    // An explicit pin wins for a DM (operator ruling, 2026-08-19): the bound session
+    // is kept rather than replaced by the per-sender key, so a pinned conversation is
+    // not orphaned. Unpinned senders are unaffected -- see the test below.
     expect(ctx?.ctxPayload?.SessionKey).toBe("agent:codex-acp:session-dm");
     expect(hoisted.touchMock).toHaveBeenCalledWith("default:1234", undefined);
   });
