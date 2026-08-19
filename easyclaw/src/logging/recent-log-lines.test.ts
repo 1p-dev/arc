@@ -196,4 +196,49 @@ describe("readRecentLogLines", () => {
       rangeStartReached: false,
     });
   });
+
+  it("collects a record once when the log file begins with a newline", async () => {
+    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const only = serializeLogLine("2026-08-12T10:00:00.000Z", "only record");
+    // A leading blank line puts a newline at byte 0. The backward scan walks
+    // segmentEnd down to 0 and then asks for the newline before it, and a
+    // negative byteOffset makes Buffer#lastIndexOf resume from the end of the
+    // block instead of reporting that none is left.
+    writeLog(rollingFile, ["", only]);
+    expect(fs.readFileSync(rollingFile)[0]).toBe(0x0a);
+    setLoggerOverride({ level: "info", file: rollingFile });
+
+    const result = await readRecentLogLines({ sinceMs: 0, maxLines: 5 });
+
+    // Before the fix the block was re-descended and this one record was
+    // collected once per pass until it filled maxLines, returning five copies.
+    expect(result.lines).toEqual([{ time: "2026-08-12T10:00:00.000Z", line: only }]);
+  });
+
+  it("terminates the backward scan when a leading newline collects nothing", async () => {
+    const rollingFile = path.join(tempDir, "openclaw-2026-08-12.log");
+    const only = serializeLogLine("2026-08-12T10:00:00.000Z", "rejected record");
+    writeLog(rollingFile, ["", only]);
+    setLoggerOverride({ level: "info", file: rollingFile });
+
+    // A rejected record never counts towards maxLines, so nothing bounds the
+    // re-descent: this is the shape that spins the event loop indefinitely
+    // rather than merely duplicating output. Counting selector calls turns
+    // that hang into a failed assertion instead of a hung test run.
+    let selectorCalls = 0;
+    const result = await readRecentLogLines({
+      sinceMs: 0,
+      selectLine: () => {
+        selectorCalls += 1;
+        if (selectorCalls > 50) {
+          throw new Error(`backward scan did not terminate after ${selectorCalls} selector calls`);
+        }
+        return false;
+      },
+    });
+
+    expect(selectorCalls).toBeLessThanOrEqual(4);
+    expect(result.readErrors).toBe(0);
+    expect(result.lines).toEqual([]);
+  });
 });

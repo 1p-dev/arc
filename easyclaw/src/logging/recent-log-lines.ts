@@ -407,7 +407,12 @@ export async function readRecentLogLines(
 
         const block = Buffer.concat([chunk, leadingFragment]);
         let segmentEnd = block.length;
-        let newlineIndex = block.lastIndexOf(0x0a, segmentEnd - 1);
+        // Buffer#lastIndexOf treats a negative byteOffset as an offset from the
+        // end of the buffer, so asking for the newline before index 0 restarts
+        // the search at the end of the block instead of reporting that none is
+        // left. Without this guard a block whose first byte is a newline is
+        // re-descended forever, synchronously, on the event loop.
+        let newlineIndex = segmentEnd > 0 ? block.lastIndexOf(0x0a, segmentEnd - 1) : -1;
         while (newlineIndex >= 0) {
           const outcome = collectLine(block.subarray(newlineIndex + 1, segmentEnd));
           if (outcome === "limit") {
@@ -419,7 +424,7 @@ export async function readRecentLogLines(
             break;
           }
           segmentEnd = newlineIndex;
-          newlineIndex = block.lastIndexOf(0x0a, segmentEnd - 1);
+          newlineIndex = segmentEnd > 0 ? block.lastIndexOf(0x0a, segmentEnd - 1) : -1;
         }
         leadingFragment = Buffer.from(block.subarray(0, segmentEnd));
         if (stoppedAtLineLimit || stoppedBeforeRange) {
