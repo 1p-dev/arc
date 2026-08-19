@@ -868,9 +868,19 @@ export function createContextConnectionsService(
       };
     };
 
-    const searchedSourceIds = automaticResolution.allowedSourceIds.slice(0, deps.sourceLimit);
-    const trimmedSourceIds = automaticResolution.allowedSourceIds.slice(deps.sourceLimit);
-    const automaticIds = new Set(automaticResolution.allowedSourceIds);
+    // A jailed agent has no project scope. Its reach is exactly what it was
+    // granted: memory systems through jailReadAccess, workspaces through
+    // sandbox_workspace_shares. A source the PROJECT connects is real and
+    // completely unreachable from inside the jail -- there is no tool for it,
+    // `context_search` is not on the floor -- so listing it as automatic
+    // context describes an agent that does not exist. `inspect` already asks
+    // this question; `preview` never did.
+    const sandboxed = await deps.isAgentSandboxed(agentId);
+    const reachableAutomaticIds = sandboxed ? [] : automaticResolution.allowedSourceIds;
+    const outsideSandboxIds = sandboxed ? automaticResolution.allowedSourceIds : [];
+    const searchedSourceIds = reachableAutomaticIds.slice(0, deps.sourceLimit);
+    const trimmedSourceIds = reachableAutomaticIds.slice(deps.sourceLimit);
+    const automaticIds = new Set(reachableAutomaticIds);
     const automatic = searchedSourceIds.map((sourceId) => toPreviewItem(sourceId, automaticResolution));
     const onDemand = explicitResolution.allowedSourceIds
       .filter((sourceId) => !automaticIds.has(sourceId))
@@ -892,6 +902,21 @@ export function createContextConnectionsService(
         projectRelations: rejection.projectRelations,
       };
     });
+    for (const sourceId of outsideSandboxIds) {
+      const source = sourceById.get(sourceId);
+      unavailable.push({
+        sourceId,
+        name: source?.name ?? sourceId,
+        description: source?.description ?? null,
+        resources: resourcesBySource.get(sourceId) ?? [],
+        via: automaticResolution.provenance[sourceId]?.via ?? "project_connection",
+        projectRelation: automaticResolution.provenance[sourceId]?.projectRelation ?? null,
+        reason: "outside_sandbox",
+        projectRelations: automaticResolution.provenance[sourceId]?.projectRelation
+          ? [automaticResolution.provenance[sourceId]!.projectRelation!]
+          : [],
+      });
+    }
     for (const sourceId of trimmedSourceIds) {
       const source = sourceById.get(sourceId);
       unavailable.push({

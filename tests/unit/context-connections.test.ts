@@ -392,6 +392,45 @@ describe("context connections service", () => {
     });
   });
 
+  it("does not offer a jailed agent context it has no tool to reach", async () => {
+    // A sandboxed agent's reach is exactly its grants: memory systems through
+    // jailReadAccess, workspaces through sandbox_workspace_shares. Sources the
+    // PROJECT connects are unreachable from inside the jail -- there is no
+    // context_search on the floor -- so advertising them as automatic context
+    // describes an agent that does not exist. Found live on mai: a jailed probe
+    // agent listed a project Fold source as automatic.
+    const { service } = makeHarness({
+      sandboxed: ["b"],
+      projectSourceIds: ["project-fold"],
+      resolveSources(_agentId, _projectId, _sources, selection) {
+        return selection.kind === "automatic"
+          ? resolution(["project-fold"])
+          : resolution([]);
+      },
+    });
+
+    const preview = await service.preview({ project: "p1", agentId: "b" }, { actor: "ui" });
+
+    expect(preview.automatic).toEqual([]);
+    const blocked = preview.unavailable.find((item) => item.sourceId === "project-fold");
+    // Reported, not hidden: the operator should see it exists and why the jail
+    // cannot use it.
+    expect(blocked?.reason).toBe("outside_sandbox");
+  });
+
+  it("still offers project context to an agent that is not jailed", async () => {
+    const { service } = makeHarness({
+      projectSourceIds: ["project-fold"],
+      resolveSources(_agentId, _projectId, _sources, selection) {
+        return selection.kind === "automatic"
+          ? resolution(["project-fold"])
+          : resolution([]);
+      },
+    });
+    const preview = await service.preview({ project: "p1", agentId: "main" }, { actor: "ui" });
+    expect(preview.automatic.map((item) => item.sourceId)).toEqual(["project-fold"]);
+  });
+
   it("previews only project candidates, applies the shared source cap and explains non-Fold context", async () => {
     const explicitSelections: string[][] = [];
     const { service } = makeHarness({

@@ -210,7 +210,10 @@ export type ContextPreviewUnavailableItem = {
     | ContextSourceRejectionReason
     | "missing_fold_binding"
     | "fold_source_unavailable"
-    | "trimmed_by_source_limit";
+    | "trimmed_by_source_limit"
+    // A sandboxed agent has no project scope. The source is real and connected
+    // to the project; there is simply no tool in the jail that can reach it.
+    | "outside_sandbox";
   projectRelations: ContextProjectRelation[];
 };
 

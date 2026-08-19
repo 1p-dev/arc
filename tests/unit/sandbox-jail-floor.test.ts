@@ -65,6 +65,16 @@ describe("the sandbox jail floor", () => {
     expect(SANDBOX_BUILTINS).toContain("sandbox_skills_load");
   });
 
+  it("denies save_memory explicitly as well as omitting it", () => {
+    // Belt and braces. The floor omits it, and the group writes a deny so the
+    // intent is legible in the agent's own config rather than implied by
+    // absence. The invoke gate reads both.
+    const source = readFileSync(path.join(repoRoot, "plugin", "src", "agent-groups.ts"), "utf8");
+    const sandboxBlock = source.slice(source.indexOf("sandbox: {"));
+    const deny = sandboxBlock.slice(sandboxBlock.indexOf("deny: ["), sandboxBlock.indexOf("]", sandboxBlock.indexOf("deny: [")));
+    expect(deny).toContain("save_memory");
+  });
+
   it("keeps `read`, which anchors the exclusive allowlist", () => {
     // stripPluginOnlyAllowlist treats the allowlist as exclusive only while a
     // core tool is in it. Drop `read` and the allowlist becomes undefined --
