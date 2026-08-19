@@ -33,6 +33,7 @@ import {
   startOAuthRefreshOwner,
 } from "./oauth-refresh-failure.js";
 import { applyOAuthRefreshPostPersistSideEffects } from "./oauth-refresh-post-persist.js";
+import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { suggestOAuthProfileIdForLegacyDefault } from "./repair.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
@@ -521,6 +522,12 @@ async function refreshOAuthTokenOwned(
           ...existingStats,
           oauthRefreshFailure: failureState,
         };
+        announceOAuthTerminalTransition({
+          store,
+          profileId: params.profileId,
+          previous: existingStats?.oauthRefreshFailure,
+          next: failureState,
+        });
         commitStatus = "committed";
         return true;
       },
@@ -657,6 +664,12 @@ async function refreshOAuthTokenOwned(
           ...existingStats,
           oauthRefreshFailure: failureState,
         };
+        announceOAuthTerminalTransition({
+          store,
+          profileId: params.profileId,
+          previous: existingStats?.oauthRefreshFailure,
+          next: failureState,
+        });
         committed.status = "persist_failed";
         committed.error = error;
         committed.failureState = failureState;

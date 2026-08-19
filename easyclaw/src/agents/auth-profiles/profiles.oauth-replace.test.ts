@@ -13,6 +13,10 @@ import {
   markOAuthRefreshCredentialTerminal,
   resolveOAuthRefreshFailureGate,
 } from "./oauth-refresh-failure.js";
+import {
+  __testing as terminalEventsTesting,
+  onOAuthTerminalCredential,
+} from "./oauth-terminal-events.js";
 import type { AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
@@ -240,6 +244,7 @@ describe("OAuth refresh exchange failure classification", () => {
 
   it("isolates the in-process terminal guard by canonical store and profile", () => {
     refreshFailureTesting.clearTerminalBlocks();
+    terminalEventsTesting.reset();
     const credentialHash = "b".repeat(64);
     markOAuthRefreshCredentialTerminal({
       scope: { storeIdentity: "/state/auth-profiles.json", profileId: "anthropic:work" },
@@ -428,6 +433,39 @@ describe("refreshOAuthProfileWithLock", () => {
       refresh: "rotated-refresh",
       email: "cli@example.com",
     });
+  });
+
+  it("announces one terminal event when the provider rejects the refresh credential (#453)", async () => {
+    writeOAuthProfile();
+    const events: string[] = [];
+    const unsub = onOAuthTerminalCredential((event) => {
+      events.push(`${event.profileId}:${event.provider}`);
+    });
+    const rejection = Object.assign(new Error("HTTP 400 invalid_grant"), {
+      oauthErrorCode: "invalid_grant",
+    });
+    const exchange = vi.fn(async () => {
+      throw rejection;
+    });
+
+    const first = await refreshOAuthProfileWithLock({
+      profileId: "openai-codex:default",
+      provider: "openai-codex",
+      agentDir,
+      exchange,
+    });
+    expect(first.status).toBe("exchange_failed");
+    // The next attempt is suppressed by the terminal gate; no second event.
+    const second = await refreshOAuthProfileWithLock({
+      profileId: "openai-codex:default",
+      provider: "openai-codex",
+      agentDir,
+      exchange,
+    });
+    unsub();
+
+    expect(second.status).toBe("terminal_suppressed");
+    expect(events).toEqual(["openai-codex:default:openai-codex"]);
   });
 
   it("persists a valid bootstrap even when its existing terminal gate suppresses exchange", async () => {

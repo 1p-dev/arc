@@ -168,6 +168,7 @@ import {
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
+import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import {
   installResourceDiskNotices,
   installResourceGovernorNotices,
@@ -1436,6 +1437,7 @@ async function startOwnedGatewayServer(
   const credentialDegradationUnsub = minimalTestGateway
     ? null
     : installCredentialDegradationNotices();
+  const providerTerminalUnsub = minimalTestGateway ? null : installProviderTerminalNotices();
   if (!minimalTestGateway) {
     // Eager skill-catalog init: validates every source signature against the
     // persisted snapshot at BOOT, so a deploy-changed tree bumps the session
@@ -2259,6 +2261,7 @@ async function startOwnedGatewayServer(
     resourcePressureUnsub,
     resourceDiskUnsub,
     credentialDegradationUnsub,
+    providerTerminalUnsub,
     governorNoticesUnsub,
     governorPostureUnsub,
     transcriptUnsub,

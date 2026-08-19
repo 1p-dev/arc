@@ -28,6 +28,7 @@ import {
   startOAuthRefreshOwner,
   type OAuthRefreshFailureScope,
 } from "./oauth-refresh-failure.js";
+import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -954,6 +955,12 @@ async function refreshOAuthProfileOwned(
           ...existingStats,
           oauthRefreshFailure: committedFailure,
         };
+        announceOAuthTerminalTransition({
+          store,
+          profileId: params.profileId,
+          previous: existingStats?.oauthRefreshFailure,
+          next: committedFailure,
+        });
         commitStatus = "committed";
         return true;
       },
@@ -1058,6 +1065,12 @@ async function refreshOAuthProfileOwned(
           ...existingStats,
           oauthRefreshFailure: failure,
         };
+        announceOAuthTerminalTransition({
+          store,
+          profileId: params.profileId,
+          previous: existingStats?.oauthRefreshFailure,
+          next: failure,
+        });
         committed.status = "exchange_failed";
         committed.error = error;
         return true;
