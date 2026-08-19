@@ -18,6 +18,7 @@ import {
   setFlowArtifactRuntimeDependenciesForTests,
   startArtifactRun,
 } from "../../plugin/src/flowArtifactRunner.js";
+import { createWait, markMatched, getWait } from "../../plugin/src/runtime/runWaits.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
   removeFlowBuildArtifactDirectory,
@@ -642,6 +643,72 @@ describe("flow artifact runner", () => {
     expect(events.find((event) => event.kind === "artifact_stdout")?.payload).toMatchObject({
       text: expect.stringContaining("built artifact"),
     });
+  });
+
+  it("delivers a wake that arrived while the artifact was still alive, instead of completing with no result", async () => {
+    // #458: the dispatcher consumes a wait (markMatched) before it asks for the
+    // resume, and `matched` is terminal. A resume declined because the process
+    // was still up therefore strands the run: it exits with no open waits and
+    // settles `completed` carrying no result, which acceptance reports as a
+    // missing terminal result and a live flow shows as nothing at all.
+    const script = nodePath.join(tmpDir, "await-then-exit.js");
+    nodeFs.writeFileSync(
+      script,
+      [
+        "if (process.env.EASY_INVOCATION_REASON === 'resume') {",
+        "  console.log('resumed with the held wake');",
+        "  process.exit(0);",
+        "}",
+        "console.log('registered await');",
+        "setTimeout(() => process.exit(0), 300);",
+      ].join("\n"),
+    );
+
+    makeApi();
+    const started = await startArtifactRun({
+      workspaceId: "ws_test",
+      flowName: "resume-race-test",
+      flowPath: nodePath.join(tmpDir, "FLOW.md"),
+      artifact: { command: process.execPath, args: [script], cwd: tmpDir },
+      input: {},
+      agentId: "main",
+    });
+    const runId = started.id;
+
+    // The artifact registered an await and is still running: in the reported
+    // case it was finishing an inline agent call before exiting.
+    const wait = createWait({
+      runId,
+      invocationId: "inv_1",
+      matcher: { kind: "correlation", id: "call_1" },
+    });
+
+    // What the dispatcher does: claim the wait, then ask for the resume.
+    expect(markMatched(wait.waitId, "evt_1")?.status).toBe("matched");
+    await resumeArtifactRun({
+      runId,
+      resumeEvent: {
+        matchedAwait: { kind: "correlation", id: "call_1" },
+        event: { id: "evt_1", type: "agent.call.completed" },
+      },
+    });
+
+    const skipped = listEvents({ runId }).find((event) => event.kind === "artifact_resume_skipped");
+    expect(skipped?.payload).toMatchObject({ reason: "already_active", deferred: true });
+
+    // Once the process that was in the way exits, the held wake is delivered.
+    await waitFor(() => listEvents({ runId }).some((event) => event.kind === "artifact_resumed"), 8000);
+    await waitFor(() => getRun(runId)?.status === "completed", 8000);
+
+    const kinds = listEvents({ runId }).map((event) => event.kind);
+    expect(kinds).toContain("artifact_resumed");
+    expect(getWait(wait.waitId)?.status).toBe("matched");
+    expect(
+      listEvents({ runId })
+        .filter((event) => event.kind === "artifact_stdout")
+        .map((event) => (event.payload as { text?: string }).text ?? "")
+        .join(""),
+    ).toContain("resumed with the held wake");
   });
 
   it("starts an artifact, records process output, and completes the run", async () => {

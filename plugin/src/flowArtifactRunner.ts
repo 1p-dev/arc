@@ -919,6 +919,20 @@ function buildFlowInvocationEnvironment(params: {
 }
 
 const activeArtifacts = new Map<string, ActiveArtifact>();
+// Wakes that arrived while this run's artifact process was still alive.
+//
+// The dispatcher consumes a wait (markMatched) BEFORE it asks us to resume, and
+// `matched` is terminal — no sweep re-opens it. So a resume we decline is a wake
+// nobody will ever send again: the run then exits with no open waits and settles
+// `completed` carrying no result, which is how a live flow ends silently and how
+// acceptance reports ACCEPTANCE_TERMINAL_RESULT_MISSING (#458). We hold the wake
+// here instead and deliver it from the close handler, once the process that was
+// in the way has gone.
+//
+// A queue rather than a slot: a fanout flow can hold several open awaits, and
+// each wake carries its own consumed wait, so dropping the second would lose a
+// branch. Drained one at a time — each delivery's own exit drains the next.
+const deferredResumes = new Map<string, ResumeArtifactRunParams[]>();
 const TERMINAL_STATUSES = new Set<FlowRunStatus>(["completed", "failed", "stopped", "cancelled"]);
 const MAX_OUTPUT_CHUNK = 16_000;
 const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
@@ -1204,6 +1218,53 @@ function listOpenWaitsForRun(runId: string): unknown[] {
   }
 }
 
+function holdWakeForActiveRun(params: ResumeArtifactRunParams): number {
+  const queued = deferredResumes.get(params.runId) ?? [];
+  queued.push(params);
+  deferredResumes.set(params.runId, queued);
+  return queued.length;
+}
+
+function dropHeldWakes(runId: string): void {
+  deferredResumes.delete(runId);
+}
+
+/**
+ * Deliver one wake that was held while the artifact was busy. Returns true when
+ * a resume has been started, in which case the caller must NOT settle the run:
+ * that resume owns the run now, and its own exit settles it.
+ */
+async function deliverHeldWake(runId: string): Promise<boolean> {
+  const queued = deferredResumes.get(runId);
+  if (!queued || queued.length === 0) {
+    deferredResumes.delete(runId);
+    return false;
+  }
+  const run = getRun(runId);
+  if (!run || TERMINAL_STATUSES.has(run.status)) {
+    // The artifact saved a terminal result before it exited, so the flow is
+    // over and the wake has nowhere to go. Recorded, not silently binned.
+    appendRuntimeEvent(runId, "artifact_resume_skipped", {
+      reason: "run_terminal",
+      dropped: queued.length,
+    });
+    deferredResumes.delete(runId);
+    return false;
+  }
+  const next = queued.shift()!;
+  if (queued.length === 0) deferredResumes.delete(runId);
+  try {
+    await resumeSpawnedArtifactRun(next);
+    return true;
+  } catch (err) {
+    appendRuntimeEvent(runId, "artifact_resume_skipped", {
+      reason: "deferred_resume_failed",
+      error: (err as Error)?.message ?? String(err),
+    });
+    return false;
+  }
+}
+
 /**
  * Settle a run after its artifact process exits cleanly (exit 0). Shared by the
  * start AND resume close handlers so both follow one lifecycle:
@@ -1225,6 +1286,14 @@ export async function settleArtifactExit0(
   code: number | null,
   signal: NodeJS.Signals | null,
 ): Promise<void> {
+  // Another process is already running this run (a resume that started while we
+  // were closing). Settling now would terminalise a live run; that process
+  // settles it on its own exit.
+  if (activeArtifacts.has(runId)) return;
+  // A wake held while this process was alive comes first, and before the
+  // open-waits branch: its wait is already consumed, so nothing else will ever
+  // deliver it, while any wait still open is re-matched by the dispatcher.
+  if (await deliverHeldWake(runId)) return;
   const openWaits = listOpenWaitsForRun(runId);
   if (openWaits.length > 0) {
     await applyTransition(runId, (current) => {
@@ -1281,8 +1350,14 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   // If a process for this run is already alive (rare; usually exited on
   // await), don't spawn a second one.
   if (activeArtifacts.has(params.runId)) {
+    // Held, not dropped: the dispatcher has already consumed this wake's wait,
+    // so declining it outright strands the run (#458). The close handler
+    // delivers it once this process is gone.
+    const queued = holdWakeForActiveRun(params);
     appendRuntimeEvent(params.runId, "artifact_resume_skipped", {
       reason: "already_active",
+      deferred: true,
+      queued,
     });
     return run;
   }
@@ -2189,6 +2264,8 @@ async function finishRun(
   payload: Record<string, unknown>,
   terminalReason: string,
 ): Promise<FlowRun> {
+  // Terminal is terminal: a wake held for this run has nowhere to be delivered.
+  dropHeldWakes(runId);
   return applyTransition(runId, (current) => {
     if (TERMINAL_STATUSES.has(current.status)) {
       return { runAfter: current, events: [] };
