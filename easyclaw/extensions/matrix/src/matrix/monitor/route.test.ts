@@ -65,7 +65,10 @@ describe("resolveMatrixInboundRoute", () => {
     expect(configuredBinding).toBeNull();
     expect(route.agentId).toBe("sender-agent");
     expect(route.matchedBy).toBe("binding.peer");
-    expect(route.sessionKey).toBe("agent:sender-agent:main");
+    // A direct binding selects the agent but must not take the sender's key with it
+    // (#437). The Matrix ID keeps its own colons: the sender is the whole opaque
+    // tail, not the first colon-delimited token.
+    expect(route.sessionKey).toBe("agent:sender-agent:matrix:ops:direct:@alice:example.org");
   });
 
   it("uses the DM room as a parent-peer fallback before account-level bindings", () => {
@@ -95,7 +98,9 @@ describe("resolveMatrixInboundRoute", () => {
     expect(configuredBinding).toBeNull();
     expect(route.agentId).toBe("room-agent");
     expect(route.matchedBy).toBe("binding.peer.parent");
-    expect(route.sessionKey).toBe("agent:room-agent:main");
+    // The room decides which agent answers; it never merges the room's senders into
+    // one transcript, so the key stays the sender's (#437).
+    expect(route.sessionKey).toBe("agent:room-agent:matrix:ops:direct:@alice:example.org");
   });
 
   it("lets configured ACP room bindings override DM parent-peer routing", () => {
