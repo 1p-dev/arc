@@ -27,10 +27,18 @@ import {
  * re-inheriting fails here, by name, at the moment someone changes it -- rather
  * than surfacing weeks later as a config write refused on a fresh instance.
  *
- * Not covered, and known: `buildConfigWithHookEnabled` (`cli/hooks-cli.ts`) is not
- * exported, so the two writes at `hooks-cli.ts:429,440` depend on a helper this
- * cannot reach. Export it, or drive it through its command, if that pair ever
- * needs the same protection.
+ * Not covered, and known:
+ *
+ * - `buildConfigWithHookEnabled` (`cli/hooks-cli.ts`) is not exported, so the
+ *   two writes at `hooks-cli.ts:429,440` depend on a helper this cannot reach.
+ *   Export it, or drive it through its command, if that pair ever needs cover.
+ * - `setAccountEnabledInConfigSection` below is the SHARED factory. Channel
+ *   callers reach it through the adapter method `plugin.config.setAccountEnabled`,
+ *   and a channel may override that instead -- feishu does. Covering overrides
+ *   from here would mean iterating registered channel adapters, which drags the
+ *   channel extensions into core's import graph, so feishu is covered in its own
+ *   lane (`extensions/feishu/src/channel.write-provenance.test.ts`). A NEW
+ *   channel override needs the same, and this guard will not tell you.
  *
  * Failing here means: whatever you just changed drops write provenance. Either
  * keep returning a projection of the input, or call `inheritConfigSourceLineage`
