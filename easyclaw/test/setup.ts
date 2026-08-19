@@ -29,7 +29,18 @@ process.env.VITEST = "true";
 // and says why in the test file.
 // ---------------------------------------------------------------------------
 const HERMETIC_REAL_FETCH = globalThis.fetch;
-const HERMETIC_LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0"]);
+// NB: URL.hostname returns IPv6 literals WITH their brackets -- new URL(
+// "http://[::1]:8080/").hostname === "[::1]" -- so a bare "::1" entry here can
+// never match anything and IPv6 loopback reads as an external host. Both forms
+// are listed, and hermeticHostname() strips brackets as well, so neither spelling
+// depends on the other staying correct.
+const HERMETIC_LOOPBACK_HOSTS = new Set([
+  "localhost",
+  "127.0.0.1",
+  "::1",
+  "[::1]",
+  "0.0.0.0",
+]);
 
 function hermeticHostname(input: RequestInfo | URL): string | undefined {
   try {
@@ -44,13 +55,21 @@ function hermeticHostname(input: RequestInfo | URL): string | undefined {
   return undefined;
 }
 
+// Strip the brackets Node puts around IPv6 literals so "[::1]" and "::1" are the
+// same host to the loopback check.
+function hermeticNormalizeHost(hostname: string): string {
+  return hostname.startsWith("[") && hostname.endsWith("]")
+    ? hostname.slice(1, -1)
+    : hostname;
+}
+
 if (process.env.OPENCLAW_TEST_ALLOW_NETWORK !== "1" && typeof HERMETIC_REAL_FETCH === "function") {
   globalThis.fetch = function hermeticGuardedFetch(
     input: RequestInfo | URL,
     init?: RequestInit,
   ): Promise<Response> {
     const hostname = hermeticHostname(input);
-    if (hostname && !HERMETIC_LOOPBACK_HOSTS.has(hostname)) {
+    if (hostname && !HERMETIC_LOOPBACK_HOSTS.has(hermeticNormalizeHost(hostname))) {
       return Promise.reject(
         new Error(
           `Hermetic test violation: fetch to "${hostname}" from a unit test. ` +
