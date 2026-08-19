@@ -423,7 +423,13 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     resolveFailoverStatus: mockedResolveFailoverStatus,
   }));
 
-  vi.doMock("./lanes.js", () => ({
+  // Partial: a closed factory here listed only these two, and when 2b79cee4b
+  // (#223) added turnClassForRun to lanes.ts -- imported by run.ts:118 -- every
+  // suite built on this harness died at import with "No export is defined on the
+  // mock", reporting as ordinary failures rather than as the mock defect it was.
+  // lanes.ts has one value import, so spreading the original is cheap.
+  vi.doMock("./lanes.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./lanes.js")>()),
     resolveSessionLane: vi.fn(() => "session-lane"),
     resolveGlobalLane: vi.fn(() => "global-lane"),
   }));

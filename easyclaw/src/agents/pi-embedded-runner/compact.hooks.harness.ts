@@ -409,7 +409,10 @@ export async function loadCompactHooksHarness(): Promise<{
     clearCommandLane: vi.fn(() => 0),
   }));
 
-  vi.doMock("./lanes.js", () => ({
+  // Partial, same reason as run.overflow-compaction.harness.ts: a closed factory
+  // here breaks every suite on this harness the moment lanes.ts gains an export.
+  vi.doMock("./lanes.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./lanes.js")>()),
     resolveSessionLane: vi.fn(() => "test-session-lane"),
     resolveGlobalLane: vi.fn(() => "test-global-lane"),
   }));
