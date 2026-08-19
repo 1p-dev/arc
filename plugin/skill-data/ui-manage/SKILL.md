@@ -16,9 +16,9 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 
 | Page | Skill | For |
 |---|---|---|
-| Agents (`/agents`) | the `ui-agents` skill | the agent gallery for the selected project; tags, counts, All projects, new agent |
-| Active agents (`/manage/active-agents/by-project`) | the `ui-active-agents` skill | genuinely live agent conversations; selected project by default, `scope=all` for the grouped global view; open or stop a run |
-| Project (`/project`) | the `ui-projects` skill | the selected project: overview, agents, automations, resources, knowledge, instructions, advanced |
+| Agents (`/agents`) | the `ui-agents` skill | the agent gallery in the global project scope; tags, counts, and concrete-project agent creation |
+| Active agents (`/manage/active-agents/by-project`) | the `ui-active-agents` skill | genuinely live agent conversations in the global project scope; `scope=all` remains a global-link seed; open or stop a run |
+| Project (`/project`) | the `ui-projects` skill | the selected concrete project: overview, agents, automations, resources, knowledge, instructions, advanced; hidden in All projects |
 | Memories (`/manage/memories`) | the `ui-memories` skill | saved long-term memories and per-agent memory |
 | Workspaces (`/workspaces`) | the `ui-workspaces` skill | workspaces, files, cloud sync and their Fold identity |
 | Contacts (`/manage/contacts`) | the `ui-contacts` skill | the address book |
@@ -29,8 +29,8 @@ Automations sits above Manage as its own expander:
 
 | Page | Skill | For |
 |---|---|---|
-| Scheduled jobs (`/cron`) | the `ui-cron` skill | selected-project recurring jobs and timers by default, with All projects in the first action row and the title below |
-| Flows (`/manage/flows`) | the `flow-router` skill (and the `easy-flows` skill) | selected-project Flowdown library/runs by default, with All projects in the first submenu row and the title below; providers and configs are shared |
+| Scheduled jobs (`/cron`) | the `ui-cron` skill | recurring jobs and timers in the persisted global project scope |
+| Flows (`/manage/flows`) | the `flow-router` skill (and the `easy-flows` skill) | Flowdown Library and Runs in the persisted global project scope; Providers and Configs stay shared and scope-free |
 | Jobs (`/jobs`) | the `ui-jobs` skill | job list and job detail |
 
 **Moved to Admin.** Vault, Fold, Engram, LLM Endpoints, Communications, Webhooks, Alerts, Resources, Observe, Skills, Usage, Devices and Backups all live under `/admin/*` now. Their old `/manage/*` and bare paths still redirect, but route the operator with the `ui-admin` skill and the new paths.

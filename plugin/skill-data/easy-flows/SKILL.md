@@ -86,7 +86,7 @@ the bindings. Do not run by reading `FLOW.md` and improvising steps in chat.
 
 Every run lives in `/manage/flows`:
 
-- **Project scope** starts with the project selected in the global header. The first shell row holds the Flows submenu and an unchecked **All projects** switch on the right for Library and Runs; the icon, title and description render immediately below, before filters and content. `scope=all` broadens those views and is preserved through tabs and provider deep links. Providers and Configs are shared instance-level surfaces, so those tabs say they are shared and hide the project switch.
+- **Project scope** for Library and Runs comes from the global project dropdown. Choosing **All projects** there broadens both views and persists through tabs and page changes; a legacy `?scope=all` link seeds that global selection once. Providers and Configs are shared instance-level surfaces and remain scope-free whatever the dropdown says.
 - **List** with filters (Active / Completed / Failed / All), text search, and server-side pagination (20 per page).
 - **Sidebar badge** shows live active-run count.
 - **Cancel** any active run inline.

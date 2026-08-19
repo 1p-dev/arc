@@ -14,7 +14,7 @@ Ordinary jobs that run themselves on a schedule, such as a daily summary, weekly
 
 Opening a job (its row, or the `/cron/<jobId>` route) shows its **run history** -- past fires with their outcome; the `/cron/<jobId>/<runTs>` route links straight to one specific run. Use these when the operator asks "did last night's job run" or "what happened on that run" -- point them at the exact run rather than the whole list.
 
-**Project scope.** The page starts with the project selected in the global header. Its first shell row holds the submenu and an unchecked **All projects** switch on the right. The icon, title and description render immediately below, followed by search, filters, counts and content. Switching the scope on adds `scope=all` and broadens jobs, run history and the read-only Flow triggers panel. Preserve it in deep links; global header counters use `/cron?scope=all`.
+**Project scope.** The page follows the persisted scope in the global project dropdown. Choosing **All projects** there broadens jobs, run history and the read-only Flow triggers panel to the whole instance. A legacy `/cron?scope=all` link seeds that global selection once and remains the form used by the instance-wide header counter. Creating or changing project-owned schedules requires a concrete project; global mode disables those writes with the appropriate project-choice reason.
 
 ## Current-chat timers
 
@@ -30,7 +30,7 @@ If what the operator describes is more than "run this on a timer" -- it branches
 
 ## Flow triggers panel
 
-A flow can also fire on a schedule (a cron-kind trigger declared inside the flow), so this page shows a read-only **Flow triggers** panel listing the active ones in the same project scope -- everything that runs on a timer in one place. These rows are **not** editable here: each links into the Flows Library with that flow expanded and preserves `scope=all` when active; enabling, disabling, or test-firing a flow trigger happens on the Flows page. If an operator asks why their flow is firing but isn't in the scheduled-tasks list, this panel is the answer -- point them at it, then send any changes to the Flows page.
+A flow can also fire on a schedule (a cron-kind trigger declared inside the flow), so this page shows a read-only **Flow triggers** panel listing the active ones in the same project scope -- everything that runs on a timer in one place. These rows are **not** editable here: each links into the Flows Library with that flow expanded; enabling, disabling, or test-firing a flow trigger happens on the Flows page. If an operator asks why their flow is firing but isn't in the scheduled-tasks list, this panel is the answer -- point them at it, then send any changes to the Flows page.
 
 ## Related places
 

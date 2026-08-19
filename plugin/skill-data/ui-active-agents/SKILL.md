@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Active agents (web UI)
 
-The [Active agents page](/manage/active-agents/by-project) is the operator's live view of conversations that are running now. It appears in the System section of the desktop sidebar and mobile menu. The page starts with the project selected in the global header. Its first row puts the **All projects** switch and Refresh action on the right; the icon, title and live scope description sit immediately below, followed by the project/agent/sort filters. The all-project view groups each conversation under the project that owns the chat. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
+The [Active agents page](/manage/active-agents/by-project) is the operator's live view of conversations that are running now. It appears in the System section of the desktop sidebar and mobile menu. The page follows the project selected in the global header; choosing **All projects** there groups each conversation under the project that owns the chat. Its first row carries Refresh, with the icon, title and live scope description immediately below, followed by the project/agent/sort filters. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
 
 ## Linking to the right view
 
@@ -30,7 +30,7 @@ Use a real project ID from the project tools. Do not substitute the project's di
 - **Open chat** preserves the exact conversation and goes to its normal chat page.
 - **Stop agent** interrupts the active run but keeps the chat and any partial reply. It does not delete, reset or archive the conversation.
 
-Project scope comes from the project chosen in the global header, widened by the **All projects** switch; the page has no project selector of its own. A `/by-project/<projectId>` link still scopes to exactly that project whatever the header says, which is how you send an operator to one project's live work. The agent selector contains agents represented in the current active set, and sort changes between latest activity and longest running. Keep `scope=all`, `agent` and `sort` when building a link unless the operator asks to narrow it.
+Project scope comes only from the global project dropdown; the page has no scope control of its own. A legacy `?scope=all` link seeds **All projects**, while `/by-project/<projectId>` seeds that exact project, so both remain safe reloadable links. The agent selector contains agents represented in the current active set, and sort changes between latest activity and longest running. Keep `scope=all`, `agent` and `sort` when building a global link unless the operator asks to narrow it.
 
 ## The queue panel
 

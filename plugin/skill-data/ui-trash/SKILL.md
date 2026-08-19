@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Trash (/trash)
 
-Trash holds deleted chats until they are restored or permanently removed. It opens across **All projects** and can narrow to the project selected in the global header. Rows are grouped by project, with search-free infinite loading, counted selection and project-wide actions.
+Trash holds deleted chats until they are restored or permanently removed. It follows the persisted scope in the global project dropdown, showing one project's deleted chats or grouping every project's rows when **All projects** is selected. It has no scope control or special global default of its own. The list uses search-free infinite loading, counted selection and project-wide actions.
 
 **Hide is not deletion.** Hiding a chat removes only its sidebar row, leaves the chat live and searchable, and offers **Unhide** from the open chat's action menu. Only deleted chats appear here.
 
