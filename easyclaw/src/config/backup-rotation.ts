@@ -125,7 +125,14 @@ export async function maintainConfigBackups(
 }
 
 /** How many dated known-good copies to keep alongside the rotation ring. */
-export const CONFIG_GOOD_BACKUP_COUNT = 4;
+export const CONFIG_GOOD_BACKUP_TIERS = {
+  /** Every dated copy from the last N days. */
+  days: 5,
+  /** Then the newest copy in each of the last N ISO weeks. */
+  weeks: 4,
+  /** Then the newest copy in each of the last N months. */
+  months: 12,
+} as const;
 
 /** Marker for a retained copy: `openclaw.json.good.2026-08-19`. */
 const GOOD_BACKUP_MARKER = ".good.";
@@ -186,11 +193,85 @@ export async function retainDatedConfigBackup(params: {
     }
   }
 
-  // Oldest first by sort order, since the stamp is ISO.
-  const surplus = existing.length - CONFIG_GOOD_BACKUP_COUNT;
-  for (let index = 0; index < surplus; index += 1) {
-    await ioFs.unlink(path.join(dir, existing[index])).catch(() => {
+  const keep = selectDatedBackupsToKeep(
+    existing.map((name) => name.slice(prefix.length)),
+    params.now ?? new Date(),
+  );
+  for (const name of existing) {
+    if (keep.has(name.slice(prefix.length))) continue;
+    await ioFs.unlink(path.join(dir, name)).catch(() => {
       // best-effort
     });
   }
+}
+
+function isoWeekKey(date: Date): string {
+  // ISO-8601 week: Thursday decides the year, weeks start Monday.
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const dayNumber = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - dayNumber + 3);
+  const firstThursday = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  const firstDayNumber = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(firstThursday.getUTCDate() - firstDayNumber + 3);
+  const week = 1 + Math.round((d.getTime() - firstThursday.getTime()) / (7 * 86_400_000));
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
+/**
+ * Grandfather-father-son over the dated copies: dense for the last week, then
+ * one a week, then one a month. A fault noticed the same day is covered by the
+ * daily tier; one that has been quietly wrong for a month is covered by the
+ * monthly tier, which is the case a fixed-size ring can never serve.
+ *
+ * Pure so the policy can be reasoned about on its own. Input and output are
+ * bare `YYYY-MM-DD` stamps.
+ */
+export function selectDatedBackupsToKeep(stamps: readonly string[], now: Date): Set<string> {
+  const keep = new Set<string>();
+  const dated = stamps
+    .filter((stamp) => /^\d{4}-\d{2}-\d{2}$/.test(stamp))
+    .map((stamp) => ({ stamp, date: new Date(`${stamp}T00:00:00.000Z`) }))
+    .filter((entry) => !Number.isNaN(entry.date.getTime()) && entry.stamp === toStamp(entry.date))
+    // Newest first, so the first copy seen in a bucket is the one kept.
+    .toSorted((a, b) => b.stamp.localeCompare(a.stamp));
+
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+
+  // Each tier has its own budget and its own buckets. A week already covered
+  // by the daily tier is not worth a weekly slot, and likewise for months.
+  const coveredWeeks = new Set<string>();
+  const coveredMonths = new Set<string>();
+  const weekly = new Set<string>();
+  const monthly = new Set<string>();
+
+  for (const { stamp, date } of dated) {
+    const week = isoWeekKey(date);
+    const month = stamp.slice(0, 7);
+    const ageDays = Math.floor((midnight - date.getTime()) / 86_400_000);
+
+    if (ageDays < CONFIG_GOOD_BACKUP_TIERS.days) {
+      keep.add(stamp);
+      coveredWeeks.add(week);
+      coveredMonths.add(month);
+      continue;
+    }
+    if (!coveredWeeks.has(week) && weekly.size < CONFIG_GOOD_BACKUP_TIERS.weeks) {
+      keep.add(stamp);
+      weekly.add(week);
+      coveredWeeks.add(week);
+      coveredMonths.add(month);
+      continue;
+    }
+    if (!coveredMonths.has(month) && monthly.size < CONFIG_GOOD_BACKUP_TIERS.months) {
+      keep.add(stamp);
+      monthly.add(month);
+      coveredMonths.add(month);
+    }
+  }
+  return keep;
+}
+
+/** Round-trips a Date to the stamp form, so "2026-13-45" is rejected. */
+function toStamp(date: Date): string {
+  return date.toISOString().slice(0, 10);
 }
