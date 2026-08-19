@@ -1,6 +1,6 @@
 ---
 name: agent-tune-sandboxed
-description: "The operator loop for tuning a LIVE sandboxed (customer-facing / jailed) agent's behaviour until it responds properly -- edit the behaviour surface (ROLE.md, AGENTS.md, KNOWLEDGE/, force-loaded skills), drive a real probe turn, read the transcript, repeat. Read this when an operator says 'the bot ignores requests', 'it answers as the wrong persona', 'tune / adjust / fix <sandboxed agent>', 'it's too guarded', or after forging when the confirm checks show the agent responding wrongly. Creation belongs to agent-router / agent-sandboxed; external-action tools belong to manage-sandbox-tools."
+description: "The operator loop for tuning a LIVE sandboxed (customer-facing / jailed) agent's behaviour until it responds properly -- edit the behaviour surface (ROLE.md, AGENTS.md, KNOWLEDGE/, force-loaded skills), drive a real probe turn, read the transcript, repeat. Read this when an operator says 'the bot ignores requests', 'it answers as the wrong persona', 'tune / adjust / fix <sandboxed agent>', 'it's too guarded', or after forging when the confirm checks show the agent responding wrongly. Creation belongs to agent-router / agent-sandboxed; external-action tools belong to agent-tools-sandboxed."
 metadata:
   openclaw:
     emoji: "\U0001F39B"
@@ -88,7 +88,7 @@ owns that procedure -- follow it rather than improvising here.
 
 Tuning never touches the jail: no tool-policy widening, no vault, no
 sandbox flags, no kernel edits. If the operator's request needs any of
-those, route to `manage-sandbox-tools` (tools), or name it as the platform
+those, route to `agent-tools-sandboxed` (tools), or name it as the platform
 change it is and let the operator decide.
 
 # Related skills
@@ -96,6 +96,6 @@ change it is and let the operator decide.
 - `agent-sandboxed` -- lifecycle, security model, and the raw edit mechanics.
 - `agent-router` -- the entry point for anything about an agent's existence.
 - `agent-verify` -- the confirm step whose failures hand off to this loop.
-- `manage-sandbox-tools` -- external-action tools and credentials.
+- `agent-tools-sandboxed` -- external-action tools and credentials.
 - `comms-router` -- routes to the channel skill that owns connecting and
   disconnecting a given channel.

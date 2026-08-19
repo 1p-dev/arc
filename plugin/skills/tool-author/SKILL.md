@@ -162,8 +162,9 @@ asks about a specific order. Order ids look like `ACME-123456`."
    -- a router-style table (when-the-user / call / returns) that the agent
    reads to know what it can do. Add the row only once the tool is LIVE
    (verified), and remove it the moment the tool is retired or an update
-   withdraws it. `manage-sandbox-tools` owns this index and its
-   keep-in-lockstep rule.
+   withdraws it. `agent-tools-sandboxed` owns this index and its
+   keep-in-lockstep rule; it is main's skill, since only main can stand a
+   tool up for a jailed agent.
 8. **Retire** if no longer needed: `tool_retire({ name })`. Retired
    tool names stay reserved so audit history keeps resolving; pull its
    row from `## Custom tools` in the same turn.

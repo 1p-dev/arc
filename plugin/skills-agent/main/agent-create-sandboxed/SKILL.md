@@ -48,7 +48,7 @@ the live deployments.
 
 **Giving the jailed agent its tools** (register key -> author -> target +
 `sandbox_` prefix -> introduce -> VERIFY the agent can actually reach it ->
-update / retire) is its own owner-gated loop: use the **`manage-sandbox-tools`**
+update / retire) is its own owner-gated loop: use the **`agent-tools-sandboxed`**
 skill. A sandboxed agent holds no credentials and can't author, test, or target a
 tool -- you do that *for* it, and every external action rides on a main-authored
 `sandbox_`-prefixed dynamic tool. Reach for it whenever the ask is "give the bot a

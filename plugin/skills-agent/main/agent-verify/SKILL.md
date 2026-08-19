@@ -27,7 +27,7 @@ but the bar is fixed: **ready to work, ready to go.** The toolkit:
 3. **Live message round-trip.** Drive one real turn with `teammate(action: "start", agentId, message)` for an internal worker. Its explicit reply is injected back automatically and must reflect its ROLE.md and KNOWLEDGE/, not a generic persona or an "I need to be set up" stall.
 4. **Live tool invocation.** Have the agent exercise one representative
    dynamic tool end-to-end in that turn (the live-smoke technique in
-   `manage-sandbox-tools`). A tool that "verified" at author time can
+   `agent-tools-sandboxed`). A tool that "verified" at author time can
    still be missing from the agent's advertised set -- only the agent
    calling it proves the chain.
 5. **Recall smoke-check.** If you set up a memory system (`agent-memory-setup`),

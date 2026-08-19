@@ -49,6 +49,7 @@ const RETIRED_UNIVERSAL = [
   "sandboxed-agent",          // -> agent-sandboxed, moved universal -> main role (2026-08-18)
   "sandbox-tune",             // -> agent-tune-sandboxed, moved universal -> main role (2026-08-18)
   "sandboxed-agent-explain",  // -> agent-sandboxed-explain, moved child -> universal (2026-08-18)
+  "manage-sandbox-tools",     // -> agent-tools-sandboxed, moved universal -> main role (2026-08-19)
   // A pre-role-split UNIVERSAL copy of create-agent (April) survived on
   // instances: RETIRED_ROLE only prunes the role dir, so the shadow in
   // ~/.openclaw/skills stayed loadable and agents could read a months-stale

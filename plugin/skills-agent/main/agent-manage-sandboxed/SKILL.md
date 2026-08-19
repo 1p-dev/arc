@@ -20,7 +20,7 @@ mechanics; this is what to reach for, when.
 |---|---|
 | Behaviour: wrong persona, over-refusing, ignoring in-scope asks | `agent-tune-sandboxed` |
 | Facts it should know | its `KNOWLEDGE/` corpus (`agent-sandboxed`) |
-| External actions, credentials, `sandbox_` tools | `manage-sandbox-tools` |
+| External actions, credentials, `sandbox_` tools | `agent-tools-sandboxed` |
 | Skills | install into `<workspace>/skills/`; it sees only its own |
 | Channels: connect or disconnect | see below |
 | Shared workspaces | `sandbox_workspace_share` / `_unshare` |
@@ -115,5 +115,5 @@ diagnostic bot is not a tuning decision you can make for them.
 - `agent-create-sandboxed` -- the build path this manages the aftermath of.
 - `agent-tune-sandboxed` -- the behaviour loop.
 - `agent-sandboxed` -- security model, threat model and raw edit mechanics.
-- `manage-sandbox-tools` -- the external-action tool loop.
+- `agent-tools-sandboxed` -- the external-action tool loop.
 - `agent-manage-worker` -- the same territory for a trusted internal agent.

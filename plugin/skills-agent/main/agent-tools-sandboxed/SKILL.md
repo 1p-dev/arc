@@ -1,5 +1,5 @@
 ---
-name: manage-sandbox-tools
+name: agent-tools-sandboxed
 description: The operator loop for giving a sandboxed (customer-facing / jailed) agent its external-action tools and keeping that toolset healthy over time -- register secret, author, test, target, introduce, VERIFY the jailed agent can actually reach it, then update / retire. Read this when an operator says "give the support bot a tool to X", "the bot can't call its tool", "swap the API key", "add / change / remove a tool on <sandboxed agent>", or "did that tool actually land for the bot".
 metadata:
   openclaw:

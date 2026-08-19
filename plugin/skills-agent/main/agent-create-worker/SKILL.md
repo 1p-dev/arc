@@ -184,7 +184,7 @@ Confirm it rather than trusting it -- run `context_connections({ action:
 there, stop and report it: that is a platform regression, not something to fix
 by unlinking the project. Connect only newly agreed shared Memory Spaces or standalone Workspaces through `context_connections({ action: "bulk_update", project: "<id>", membership_action: "ensure", ..., link_policy: "use" | "manage", connection_scope: "project" })`; separate calls when policies differ. Explain that these are Project-wide connections, not private grants to this one agent.
 
-For an internal worker, load `vault-use`, find saved items with `oc_vault`, and grant only the confirmed least authority for this agent and Project. Use secure capture or an access request when a credential does not already exist; never request or paste a secret in chat. Sandboxed and passthrough agents cannot use Vault: turn each required external action into a narrow broker-backed tool through `tool-author` or `manage-sandbox-tools`.
+For an internal worker, load `vault-use`, find saved items with `oc_vault`, and grant only the confirmed least authority for this agent and Project. Use secure capture or an access request when a credential does not already exist; never request or paste a secret in chat. Sandboxed and passthrough agents cannot use Vault: turn each required external action into a narrow broker-backed tool through `tool-author` or `agent-tools-sandboxed`.
 
 ## Fold indexing
 

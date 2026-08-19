@@ -70,7 +70,7 @@ by the operator at creation or update, and today no platform mechanism grants it
 | Memory: create + hydrate | `agent-memory-setup` |
 | Prove it works before handover | `agent-verify` |
 | Tune a live sandboxed agent's behaviour | `agent-tune-sandboxed` |
-| Give a sandboxed agent external-action tools | `manage-sandbox-tools` |
+| Give a sandboxed agent external-action tools | `agent-tools-sandboxed` |
 | Author or wrap a tool | `tool-author` |
 | Synthesise a PEK pack when no catalogue pack fits | `synthesise-peks` |
 | Rebuild or repurpose an existing agent | `reforge-agent` |
@@ -89,7 +89,7 @@ Three signals determine the branch:
 | is **internal** (you + operators only), handles code/research/design/writing/sysadmin | **Worker** -> `agent-create-worker` |
 | is **coordinator** for multi-agent jobs | **Coordinator** -> `agent-create-worker` (its Coordinator section; rare) |
 | is a **one-shot throwaway** | **Worker with short life** -> `agent-create-worker`, note ephemeral |
-| is **customer-facing with access to external systems** (CRM / ticketing / payments) | **Sandboxed + dynamic tools** -> `agent-create-sandboxed` + `manage-sandbox-tools` |
+| is **customer-facing with access to external systems** (CRM / ticketing / payments) | **Sandboxed + dynamic tools** -> `agent-create-sandboxed` + `agent-tools-sandboxed` |
 
 Ambiguous? Default to **sandboxed**. The sandbox is the safer posture; you
 can always widen later, but you can't un-leak a credential.

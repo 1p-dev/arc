@@ -24,6 +24,7 @@ const FAMILY = [
   "agent-manage-worker",
   "agent-manage-sandboxed",
   "agent-tune-sandboxed",
+  "agent-tools-sandboxed",
   "agent-sandboxed",
   "agent-memory-setup",
   "agent-verify",
@@ -42,7 +43,7 @@ describe("agent skill family", () => {
       expect(skillBody(name)).toContain(`name: ${name}`);
     }
     // Nothing in the family left behind in the universal or child trees.
-    for (const stale of ["sandboxed-agent", "sandbox-tune", "create-agent"]) {
+    for (const stale of ["sandboxed-agent", "sandbox-tune", "create-agent", "manage-sandbox-tools"]) {
       expect(existsSync(path.join(repoRoot, "plugin", "skills", stale)), `${stale} moved`).toBe(false);
       expect(existsSync(path.join(mainSkills, stale)), `${stale} renamed`).toBe(false);
     }
@@ -59,10 +60,15 @@ describe("agent skill family", () => {
     expect(promptConfig).toContain('main: ["agent-router"');
   });
 
-  it("retires the three old names so installed copies get pruned", () => {
+  it("retires every old name so installed copies get pruned", () => {
     const indexBuilder = readFileSync(
       path.join(repoRoot, "plugin", "scripts", "build-skills-index.mjs"), "utf8");
-    for (const retired of ["create-agent", "sandboxed-agent", "sandbox-tune"]) {
+    for (const retired of [
+      "create-agent",
+      "sandboxed-agent",
+      "sandbox-tune",
+      "manage-sandbox-tools",
+    ]) {
       expect(indexBuilder).toContain(`"${retired}",`);
     }
   });
@@ -159,7 +165,11 @@ describe("agent skill family", () => {
         if (entry.isDirectory()) walk(full);
         else if (entry.name === "SKILL.md") {
           const body = readFileSync(full, "utf8");
-          if (/\bsandbox-tune\b|\bcreate-agent\b|(?<!agent-)\bsandboxed-agent\b|\bsandboxed-agent-explain\b/.test(body)) {
+          if (
+            /\bsandbox-tune\b|\bcreate-agent\b|(?<!agent-)\bsandboxed-agent\b|\bsandboxed-agent-explain\b|\bmanage-sandbox-tools\b/.test(
+              body,
+            )
+          ) {
             offenders.push(path.relative(repoRoot, full));
           }
         }

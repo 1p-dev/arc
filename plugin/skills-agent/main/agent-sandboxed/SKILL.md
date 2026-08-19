@@ -100,7 +100,7 @@ call time — the floor is fixed and narrow:
   **`onboarding_complete`**.
 - **Owner-authored `sandbox_`-prefixed dynamic tools** — the ONLY way it takes an
   external action, each a fixed verb with a fixed input shape (see
-  `manage-sandbox-tools`).
+  `agent-tools-sandboxed`).
 
 Not in the floor, by design: shell/exec, file writes/edits, `serve_file`
 (removed — it took arbitrary host paths), internal `context_search`, web access,
@@ -311,7 +311,7 @@ agent never had them. They can only call the tools you exposed, with
 the input shape you declared.
 
 The full lifecycle — register secret → author → target + prefix → AGENTS.md cue
-→ verify reachability → update → retire — lives in the **`manage-sandbox-tools`**
+→ verify reachability → update → retire — lives in the **`agent-tools-sandboxed`**
 skill; follow it rather than re-deriving here. Two hard rules it enforces:
 
 - **A dynamic tool targeting a jailed agent MUST be `sandbox_`-prefixed** (rejected at author time otherwise) **and explicitly targeted at it** (`availableToAgents` / `availableToGroups`). The authoring and catalogue gates enforce that shape; the separate invoke gate denies anything outside the jail's persisted allow-list.
@@ -344,7 +344,7 @@ live toolset:** add a row only when the tool goes live (verified), and
 remove it the moment the tool is retired or an update withdraws it -- a
 row for a tool the agent can't call makes it promise something that
 fails. Edit `AGENTS.md` with `workspace_write_file` (you own the
-workspace). The full rule lives in `manage-sandbox-tools`.
+workspace). The full rule lives in `agent-tools-sandboxed`.
 
 ## 7. Connect the agent to a channel
 
@@ -418,7 +418,7 @@ in `agent-verify`):
    must reflect ROLE.md + KNOWLEDGE/, not a generic persona.
 4. **Live tool call** -- the agent exercises one representative
    `sandbox_` tool end-to-end (the live-smoke technique in
-   `manage-sandbox-tools`).
+   `agent-tools-sandboxed`).
 
 A support bot with tools and a channel binding gets all four. **Do not
 hand over the chat link -- and do not connect the production channel --
@@ -515,7 +515,7 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 
 - `agent-sandboxed-explain`: the short, plain-language capability and boundary explanation.
 - `agent-tune-sandboxed` -- the operator loop for tuning a live agent's behaviour (attribute the layer, edit, probe, repeat).
-- `manage-sandbox-tools` -- the full loop for giving a jailed agent external-action
+- `agent-tools-sandboxed` -- the full loop for giving a jailed agent external-action
   tools (register → author + `sandbox_` prefix → cue → verify → update → retire).
 - `tool-author` -- how to design and red-team a dynamic tool before saving.
 - `synthesise-peks` -- forge a `sandbox`-tagged pack's skills when no catalogue pack fits.
