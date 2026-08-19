@@ -1,8 +1,12 @@
 import { useMemo } from "react";
-import { Bot } from "lucide-react";
 
+import { AgentPicker } from "@/components/AgentPicker";
 import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
+import { cn } from "@/lib/utils";
 import { useAgentList } from "@/monitors/hooks";
+
+/** Picker value standing in for "no agent filter". The URL uses "" for this. */
+const ALL_AGENTS_SCOPE = "__all_agents__";
 
 interface ChatAgentFilterProps {
   /** Agent id, or "" for all agents. */
@@ -10,7 +14,7 @@ interface ChatAgentFilterProps {
   onChange: (agentId: string) => void;
   /** Instance-wide roster, matching the All-projects switch beside it. */
   allProjects?: boolean;
-  /** Extra classes on the root pill -- e.g. to pin it apart from the scope tabs. */
+  /** Extra classes on the trigger -- e.g. to pin it apart from the scope tabs. */
   className?: string;
 }
 
@@ -23,6 +27,11 @@ interface ChatAgentFilterProps {
  * whichever agent the URL already names, so a filter arrived at from a deep
  * link or a Project switch stays visible and clearable rather than becoming a
  * silent scope with no control to undo it.
+ *
+ * The affordance itself is the house AgentPicker (avatars, search box, an
+ * "All agents" row), the same control the raw-sessions browser scopes by, so
+ * an agent is chosen the same way here as everywhere else rather than through
+ * a bare native select.
  */
 export function ChatAgentFilter({ value, onChange, allProjects = false, className = "" }: ChatAgentFilterProps) {
   const roster = useAgentList();
@@ -38,20 +47,20 @@ export function ChatAgentFilter({ value, onChange, allProjects = false, classNam
   if (options.length === 0) return null;
 
   return (
-    <div className={`ml-3 flex items-center gap-1.5 rounded-full border border-input bg-background px-1 py-0.5 shrink-0 ${className}`}>
-      <Bot className="w-3 h-3 text-muted-foreground ml-1.5" />
-      <select
-        aria-label="Filter chats by agent"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="px-1 py-0.5 text-xs font-medium rounded-full bg-transparent text-foreground border-none outline-none cursor-pointer"
-      >
-        <option value="">All agents</option>
-        {options.map((agent) => (
-          <option key={agent.id} value={agent.id}>{agent.name || agent.id}</option>
-        ))}
-      </select>
-    </div>
+    <AgentPicker
+      agents={options}
+      value={value || ALL_AGENTS_SCOPE}
+      onChange={(next) => onChange(next === ALL_AGENTS_SCOPE ? "" : next)}
+      placeholder="All agents"
+      // w-auto so the trigger sizes to its label: the default is w-full, which
+      // in the sub-header would stretch it across the strip.
+      triggerClassName={cn("h-8 w-auto max-w-[12rem] sm:h-8", className)}
+      specialOption={{
+        value: ALL_AGENTS_SCOPE,
+        label: "All agents",
+        hint: "Chats from every agent",
+      }}
+    />
   );
 }
 
