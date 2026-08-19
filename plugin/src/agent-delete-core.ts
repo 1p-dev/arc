@@ -272,8 +272,14 @@ export async function teardownAgentRegistration(params: {
     record("plugin_db_rows", false, "plugin database unavailable after commit");
   } else try {
     const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
+    // Imported dynamically to match this file's deferred-db idiom: agent teardown
+    // must not drag the plugin DB module in when the registration prune is all
+    // that runs.
+    const { forgetSyncStateForWorkspace } = await import("./sync-baselines.js");
     for (const ws of wsRows) {
       db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
+      // #467: the baseline and the sync log for this workspace go together.
+      forgetSyncStateForWorkspace(ws.id);
       deleteLinksForEntity("workspace", ws.id);
     }
     db.prepare("DELETE FROM workspaces WHERE agentId = ?").run(agentId);

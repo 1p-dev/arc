@@ -2,6 +2,13 @@ import { createHmac, randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getDb } from "../db.js";
+import {
+  hasSyncBaselineForMount,
+  hasSyncBaselineForPair,
+  forgetSyncStateForRemote,
+  recordSyncBaseline,
+  shadowCompareBaseline,
+} from "../sync-baselines.js";
 import { getJob } from "../registry.js";
 import { OAUTH_PROVIDERS } from "../types.js";
 import {
@@ -818,6 +825,8 @@ export async function workspaceRemotesDisconnect(params: {
 
   // Remove all mount points that reference this remote before deleting it
   db.prepare("DELETE FROM workspace_mount_points WHERE remoteId = ?").run(remote.id);
+  // #467: the pair baseline and its sync history go with the remote.
+  forgetSyncStateForRemote(remote.id);
   db.prepare("DELETE FROM workspace_remotes WHERE id = ?").run(remote.id);
 
   return {
@@ -1295,13 +1304,26 @@ export async function workspaceSync(params: {
   // treats filtered paths as out of scope rather than as deletions. Forcing a
   // resync would have imposed resync's own path1-wins conflict resolution on
   // every existing mount, which is a real risk taken against an imagined one.
-  const firstBisync =
-    params.direction === "bisync" &&
-    !db
-      .prepare(
-        "SELECT 1 FROM sync_operations WHERE jobId = ? AND remoteId = ? AND direction = 'bisync' AND status = 'done' LIMIT 1",
-      )
-      .get(params.jobId, params.remoteId);
+  // #467 phase 1: the legacy log probe still decides this. shadowCompareBaseline
+  // returns the legacy answer unchanged and only logs when sync_baselines
+  // disagrees, so live data can prove the new table complete before phase 2
+  // switches the reader over.
+  let firstBisync = false;
+  if (params.direction === "bisync") {
+    const legacyBaselined = Boolean(
+      db
+        .prepare(
+          "SELECT 1 FROM sync_operations WHERE jobId = ? AND remoteId = ? AND direction = 'bisync' AND status = 'done' LIMIT 1",
+        )
+        .get(params.jobId, params.remoteId),
+    );
+    firstBisync = !shadowCompareBaseline(
+      "firstBisync",
+      { jobId: params.jobId, remoteId: params.remoteId },
+      legacyBaselined,
+      hasSyncBaselineForPair(params.jobId, params.remoteId, "bisync"),
+    );
+  }
 
   const submit = async (): Promise<{ operationId: string }> => {
     const operationId = randomUUID();
@@ -1418,7 +1440,13 @@ export function workspaceMountHasSuccessfulSync(mountId: string): boolean {
       "SELECT 1 AS hit FROM sync_operations WHERE mountId = ? AND status = 'done' LIMIT 1",
     )
     .get(mountId) as { hit?: number } | undefined;
-  return Boolean(row?.hit);
+  // #467 phase 1: shadow only -- the legacy answer is what is returned.
+  return shadowCompareBaseline(
+    "workspaceMountHasSuccessfulSync",
+    { mountId },
+    Boolean(row?.hit),
+    hasSyncBaselineForMount(mountId),
+  );
 }
 
 export async function workspaceSyncStatus(params: { operationId: string }): Promise<SyncOperation | null> {
@@ -1500,17 +1528,31 @@ export async function refreshSyncOperation(
         // stats group may already be expired; keep the terse error
       }
     }
+    const completedAt = toIsoNow();
     db.prepare(
       `UPDATE sync_operations
        SET status = ?, completedAt = ?, error = ?, bytesTransferred = ?
        WHERE id = ? AND status = 'running'`,
     ).run(
       success ? "done" : "failed",
-      toIsoNow(),
+      completedAt,
       errorText,
       bytes ?? null,
       operation.id,
     );
+    if (success) {
+      // #467 phase 1: record the baseline explicitly, alongside the log row that
+      // currently implies it. This is the ONLY place a sync_operations row
+      // becomes 'done', so it is the only place a baseline is established.
+      // Nothing reads this yet -- the probes below still answer from the log.
+      recordSyncBaseline({
+        jobId: operation.jobId,
+        remoteId: operation.remoteId,
+        direction: operation.direction,
+        mountId: (row.mountId as string | null | undefined) ?? null,
+        baselinedAt: completedAt,
+      });
+    }
   } catch (error) {
     // rclone's rc registry only ever expires FINISHED jobs (measured against
     // 1.72.1: a running job answers finished=false however long it runs, and

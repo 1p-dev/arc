@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { getDb, sqlParams } from "../db.js";
+import { forgetSyncStateForMount, forgetSyncStateForWorkspace } from "../sync-baselines.js";
 import {
   deleteLinksForEntity,
   ensureEntityLinked,
@@ -672,6 +673,7 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
   autoDetachFold(id, row.foldProjectId as string | undefined);
 
   db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(id);
+  forgetSyncStateForWorkspace(id);
   db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
   deleteLinksForEntity("workspace", id);
 
@@ -919,6 +921,10 @@ export async function workspaceMountRemove(params: {
   if (!row) throw new Error("mount_point_not_found");
 
   db.prepare("DELETE FROM workspace_mount_points WHERE id = ?").run(params.mountId);
+  // #467: forget this mount's baseline and sync history together. Leaving
+  // either behind orphans rows nothing can ever read again, and clearing only
+  // one of them reads as a false "would-force-resync" in the shadow log.
+  forgetSyncStateForMount(params.mountId);
   db.prepare("UPDATE workspaces SET updatedAt = ? WHERE id = ?").run(toIsoNow(), params.workspaceId);
 
   emitWorkspaceUpdated(params.workspaceId, { mountId: params.mountId, action: "remove" });
