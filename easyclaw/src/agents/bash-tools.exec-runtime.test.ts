@@ -286,4 +286,42 @@ describe("buildExecExitOutcome", () => {
       reason: expect.stringContaining("Do not immediately repeat"),
     });
   });
+
+  // A lightweight kill and a standard-budget kill need OPPOSITE advice, and the
+  // failure message could not tell them apart until memoryClass was threaded in.
+  // Rendering a document under an explicit lightweight cap is the case from
+  // issue #465: it succeeds in the standard class, and the agent was told to
+  // split the work instead, which never helps.
+  it("tells a lightweight kill to re-run in the standard class", () => {
+    const reason = formatExecFailureReason({
+      failureKind: "memory-limit",
+      exitSignal: "SIGKILL",
+      timeoutSec: null,
+      memoryLimitBytes: 128 * 1024 ** 2,
+      peakRssBytes: 152 * 1024 ** 2,
+      memoryClass: "lightweight",
+    });
+    expect(reason).toContain("lightweight");
+    expect(reason).toContain("128 MiB");
+    expect(reason).toContain("152 MiB");
+    expect(reason).toContain("standard");
+    // The standard-class advice is actively wrong here: the work does not need
+    // splitting, it needs a bigger class.
+    expect(reason).not.toContain("split the work");
+  });
+
+  it("keeps the split-the-work advice for a standard-class kill", () => {
+    const reason = formatExecFailureReason({
+      failureKind: "memory-limit",
+      exitSignal: "SIGKILL",
+      timeoutSec: null,
+      memoryLimitBytes: 1536 * 1024 ** 2,
+      peakRssBytes: 1600 * 1024 ** 2,
+      memoryClass: "standard",
+    });
+    expect(reason).toContain("Do not immediately repeat");
+    expect(reason).toContain("split the work");
+    // Naming the lightweight class here would invite exactly the wrong retry.
+    expect(reason).not.toContain("lightweight");
+  });
 });

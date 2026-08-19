@@ -12,7 +12,7 @@ import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
 import { resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
-import { resolveExecMemoryClass } from "../infra/exec-memory-class.js";
+import { type ExecMemoryClass, resolveExecMemoryClass } from "../infra/exec-memory-class.js";
 import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
@@ -808,6 +808,10 @@ export function createExecTool(
 
       let memoryBudget: ExecMemoryBudget | null = null;
       let memoryReservationId: string | undefined;
+      // Hoisted beside the budget: the runner needs the class at exit time so a
+      // memory kill can say which ceiling stopped it, and the resolution happens
+      // in a narrower scope below.
+      let resolvedMemoryClass: ExecMemoryClass | undefined;
 
       let runtimeExecCommand = execCommandOverride;
       let preparedVaultUse: AgentExecVaultUse | undefined;
@@ -1007,13 +1011,14 @@ export function createExecTool(
       let run: Awaited<ReturnType<typeof runExecProcess>>;
       if (!sandbox) {
         try {
-          const memoryClass = resolveExecMemoryClass({
+          const memoryClass: ExecMemoryClass = resolveExecMemoryClass({
             requested: params.memoryClass,
             command: params.command,
             cwd: workdir,
             env,
             platform: process.platform,
           });
+          resolvedMemoryClass = memoryClass;
           const cgroupReader = new CgroupReader();
           const admission = await reserveExecMemoryBudgetWithWait({
             readAdmissionInput: () => {
@@ -1079,6 +1084,7 @@ export function createExecTool(
           sessionKey: notifySessionKey,
           timeoutSec: effectiveTimeout,
           memoryBudget,
+          ...(resolvedMemoryClass ? { memoryClass: resolvedMemoryClass } : {}),
           onUpdate,
         });
       } catch (err) {

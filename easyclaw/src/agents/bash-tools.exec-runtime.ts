@@ -3,6 +3,7 @@ import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { type ExecHost } from "../infra/exec-approvals.js";
+import type { ExecMemoryClass } from "../infra/exec-memory-class.js";
 import { isDangerousHostEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
 import {
@@ -191,8 +192,11 @@ export const execSchema = Type.Object({
   memoryClass: Type.Optional(
     Type.Union([Type.Literal("standard"), Type.Literal("lightweight")], {
       description:
-        `Clearly low-memory commands are classified automatically. Set lightweight to request a ${DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB} MiB hard cap; ` +
-        "the complete process tree is stopped if it exceeds that cap. Set standard to disable automatic classification.",
+        `Clearly low-memory commands are classified automatically, so you rarely need this. Set lightweight to request a ${DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB} MiB hard cap; ` +
+        "the complete process tree is stopped if it exceeds that cap, and the work is lost. " +
+        "Document rendering (LibreOffice, WeasyPrint, pandoc to PDF, ImageMagick), browser " +
+        "automation and compilers all exceed it: leave those on standard. Set standard to " +
+        "disable automatic classification.",
     }),
   ),
   timeout: Type.Optional(
@@ -492,6 +496,7 @@ export function formatExecFailureReason(params: {
   timeoutSec: number | null | undefined;
   memoryLimitBytes?: number;
   peakRssBytes?: number;
+  memoryClass?: ExecMemoryClass;
 }): string {
   switch (params.failureKind) {
     case "shell-command-not-found":
@@ -509,6 +514,19 @@ export function formatExecFailureReason(params: {
       const peakMiB = Math.round((params.peakRssBytes ?? 0) / 1024 ** 2);
       const measured = peakMiB > 0 ? ` after its process tree reached ${peakMiB} MiB` : "";
       const limit = limitMiB > 0 ? ` (limit ${limitMiB} MiB)` : "";
+      // The two classes need opposite advice. A lightweight cap is an opt-in
+      // ceiling the caller chose, and the work usually fits in the standard
+      // class untouched -- telling it to split the work sends it to rewrite a
+      // command that was never too big, only mis-classed. The standard class is
+      // the instance budget, where splitting is the real remedy.
+      if (params.memoryClass === "lightweight") {
+        return (
+          `Command stopped by its lightweight memory cap${measured}${limit}. ` +
+          "The lightweight class is an opt-in ceiling, not the instance limit: re-run the same " +
+          "command with memoryClass standard. Document rendering, browser automation and " +
+          "compilers routinely exceed the lightweight cap."
+        );
+      }
       return (
         `Command stopped to protect Easy from running out of memory${measured}${limit}. ` +
         "Do not immediately repeat the same command; reduce its concurrency or split the work."
@@ -528,6 +546,8 @@ export function buildExecExitOutcome(params: {
   aggregated: string;
   durationMs: number;
   timeoutSec: number | null | undefined;
+  /** Carried so a memory-limit failure can name the class that stopped it. */
+  memoryClass?: ExecMemoryClass;
 }): ExecProcessOutcome {
   const exitCode = params.exit.exitCode ?? 0;
   const isNormalExit = params.exit.reason === "exit";
@@ -557,6 +577,7 @@ export function buildExecExitOutcome(params: {
     timeoutSec: params.timeoutSec,
     memoryLimitBytes: params.exit.memoryLimitBytes,
     peakRssBytes: params.exit.peakRssBytes,
+    ...(params.memoryClass ? { memoryClass: params.memoryClass } : {}),
   });
   return {
     status: "failed",
@@ -606,6 +627,8 @@ export async function runExecProcess(opts: {
   sessionKey?: string;
   timeoutSec: number | null;
   memoryBudget?: ExecMemoryBudget | null;
+  /** The resolved class, so a memory kill can say which ceiling stopped it. */
+  memoryClass?: ExecMemoryClass;
   onUpdate?: (partialResult: AgentToolResult<ExecToolDetails>) => void;
 }): Promise<ExecProcessHandle> {
   const startedAt = Date.now();
@@ -851,6 +874,7 @@ export async function runExecProcess(opts: {
         aggregated: session.aggregated.trim(),
         durationMs,
         timeoutSec: opts.timeoutSec,
+        ...(opts.memoryClass ? { memoryClass: opts.memoryClass } : {}),
       });
 
       markExited(session, exit.exitCode, exit.exitSignal, outcome.status);
