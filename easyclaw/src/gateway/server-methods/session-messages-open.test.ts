@@ -132,6 +132,43 @@ describe("sessions.messages.open", () => {
     );
   });
 
+  it("keeps the subscription and answers sessionPending when the session does not exist yet", async () => {
+    const order: string[] = [];
+    const respond = vi.fn();
+    const error = {
+      code: "INVALID_REQUEST",
+      message: "No session for agent:main:aa:new-chat",
+      details: { reason: "session_not_found" },
+    };
+    mocks.loadSessionEntry.mockReturnValue({
+      canonicalKey: "agent:main:aa:new-chat",
+      entry: undefined,
+    });
+    mocks.readChatHistoryPage.mockImplementationOnce(() => {
+      order.push("history");
+      return { ok: false, error };
+    });
+
+    await sessionMessagesOpenHandlers["sessions.messages.open"](
+      handlerOptions({ key: "agent:main:aa:new-chat", limit: 175 }, order, respond),
+    );
+
+    // No unsubscribe: the pending subscription is the whole point -- durable
+    // rows must stream to this connection once the first send creates the
+    // session, or the flushed outbox row can never observe its echo.
+    expect(order).toEqual(["subscribe", "history"]);
+    expect(mocks.resolveChatActivitySnapshot).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      {
+        subscribed: true,
+        key: "agent:main:aa:new-chat",
+        sessionPending: true,
+      },
+      undefined,
+    );
+  });
+
   it("rolls back a newly added subscription when the bounded history snapshot fails", async () => {
     const order: string[] = [];
     const respond = vi.fn();

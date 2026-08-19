@@ -1091,10 +1091,32 @@ async function fetchOpenedHistory(
   );
   const payload = response.payload as {
     subscribed?: unknown;
+    sessionPending?: unknown;
     history?: unknown;
     activity?: unknown;
     watermark?: unknown;
   } | undefined;
+  if (response.ok && payload?.subscribed === true && payload.sessionPending === true) {
+    // The session does not exist yet (a new chat whose first send has not run):
+    // the gateway kept the subscription and shipped no history. Start empty;
+    // durable rows arrive as session.message pushes once the session is
+    // created, and the run-lifecycle cursor seed fetches the page that anchors
+    // bounded delta repair.
+    return {
+      messages: [],
+      cursor: null,
+      status: null,
+      activeRunId: null,
+      queuedRunPending: false,
+      modelOverride: null,
+      thinkingLevel: null,
+      thinkingLevelIsOverride: null,
+      fastMode: null,
+      modelFallback: null,
+      autoContinuationPending: null,
+      sessionActivity: null,
+    };
+  }
   const history = payload?.history;
   const watermark = payload?.watermark;
   const activity = payload?.activity;
@@ -5013,6 +5035,21 @@ export function useChatSync(
       chatDebug.log("ws", `sessions.changed:${evt.phase ?? "?"}`, { sessionKey, runId: evt.runId },
         `status=${evt.status ?? "?"} activity=${activity?.state ?? "?"}`);
 
+      // A run finished on a chat with no history cursor: the session did not
+      // exist when this chat was opened (sessions.messages.open answered
+      // sessionPending, or the initial fetch failed), so bounded delta repair
+      // has nothing to anchor on and a pending send's durable echo may never
+      // be observed. The run end proves the session exists; one full
+      // reconcile seeds the cursor and retires acknowledged outbox rows. Run
+      // end only -- a fetch at run start races the snapshot against the run
+      // it reports on, and the live subscription already covers in-run rows.
+      if (
+        historyCursorRef.current === null &&
+        (evt.phase === "end" || evt.phase === "error")
+      ) {
+        void doFetch();
+      }
+
       if (evt.phase === "start" && evt.runId) {
         // A run started on our session -- enter streaming mode if we
         // don't already know about it (avoids double-triggering with
@@ -5147,6 +5184,7 @@ export function useChatSync(
     gateway,
     bindUnnamedSteerTargetsToRun,
     clearAutoContinuationPending,
+    doFetch,
     getActiveAutoContinuationPending,
     markAutoContinuationPending,
     resetStreamState,

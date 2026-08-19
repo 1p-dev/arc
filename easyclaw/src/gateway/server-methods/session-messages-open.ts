@@ -64,6 +64,25 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
       throw error;
     }
     if (!historyResult.ok) {
+      const reason = (historyResult.error as {
+        details?: { reason?: unknown };
+      }).details?.reason;
+      if (reason === "session_not_found") {
+        // A chat URL can be opened before its first send creates the session
+        // (webchat session keys are client-minted). Keep the subscription and
+        // answer with an empty pending snapshot instead of failing: the durable
+        // rows stream to this connection the moment the session starts to
+        // exist. Failing here left the tab with no subscription and no retry,
+        // so the browser outbox row flushed by that first send could never
+        // observe its transcript echo -- it stuck in "delivering" forever and
+        // wedged the send queue.
+        respond(
+          true,
+          { subscribed: true, key: canonicalKey, sessionPending: true },
+          undefined,
+        );
+        return;
+      }
       if (added) {
         context.unsubscribeSessionMessageEvents(connId, canonicalKey);
       }

@@ -39,6 +39,7 @@ class MockGatewayClient {
   messagesOpenGate: Promise<void> | null = null;
   messagesOpenBeforeResponse: (() => void) | null = null;
   messagesOpenFails = false;
+  messagesOpenSessionPending = false;
   agentGate: Promise<void> | null = null;
   chatSendGate: Promise<void> | null = null;
   chatSendRequestsInFlight = 0;
@@ -156,6 +157,12 @@ class MockGatewayClient {
       case "sessions.messages.open": {
         if (this.messagesOpenFails) {
           return { ok: false, error: { message: "atomic open failed" } };
+        }
+        if (this.messagesOpenSessionPending) {
+          return {
+            ok: true,
+            payload: { subscribed: true, key: params.key, sessionPending: true },
+          };
         }
         const history = this.historyPage({
           sessionKey: params.key,
@@ -4791,6 +4798,112 @@ describe("useChatSync", () => {
     expect(
       gateway.request.mock.calls.filter(([method]) => method === "chat.activity"),
     ).toHaveLength(1);
+  });
+
+  it("starts empty on a sessionPending open and retires a flushed row on its durable push", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenSessionPending = true;
+    const sessionKey = "agent:test:aa:pending-open-first-send";
+    seedPausedQueue(sessionKey, [{ id: "jammed-row", text: "first send creates the session" }]);
+    beginEarlyChatOpen(gateway as never, sessionKey);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    // The pending answer is a valid empty snapshot, not a failure: no fallback
+    // to the paged or legacy history sequence.
+    expect(result.current.messages).toHaveLength(0);
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "chat.history.page"),
+    ).toHaveLength(0);
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "sessions.messages.subscribe"),
+    ).toHaveLength(0);
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+
+    // Flush the row that sat queued while the session did not exist -- this
+    // send is what creates the session (the recorded incident shape).
+    await act(async () => {
+      await result.current.sendNowFromQueue("jammed-row");
+    });
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+
+    // The durable echo arrives on the subscription the pending open retained.
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-first-send",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: "first send creates the session",
+          timestamp: Date.now(),
+          __openclaw: {
+            id: "durable-first-send",
+            seq: 1,
+            clientMessageId: "jammed-row",
+          },
+        },
+      });
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(JSON.stringify(result.current.messages)).toContain("first send creates the session");
+  });
+
+  it("seeds the missing cursor from a run lifecycle event and retires the row it fetches", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.messagesOpenSessionPending = true;
+    const sessionKey = "agent:test:aa:pending-open-missed-push";
+    seedPausedQueue(sessionKey, [{ id: "missed-push-row", text: "echo push was lost" }]);
+    beginEarlyChatOpen(gateway as never, sessionKey);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue("missed-push-row");
+    });
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    const pagesBefore = gateway.request.mock.calls
+      .filter(([method]) => method === "chat.history.page").length;
+
+    // No push arrives (the wedge case). The durable row exists server-side;
+    // a run lifecycle event on the cursor-less chat must trigger the fetch
+    // that observes it, or the row can never retire.
+    gateway.historyPayload = {
+      messages: [{
+        role: "user",
+        content: "echo push was lost",
+        __openclaw: {
+          id: "durable-missed-push",
+          seq: 1,
+          clientMessageId: "missed-push-row",
+        },
+      }],
+    };
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "end",
+        runId: "missed-push-row",
+        status: "done",
+      });
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "chat.history.page").length,
+    ).toBeGreaterThan(pagesBefore);
+    expect(JSON.stringify(result.current.messages)).toContain("echo push was lost");
   });
 
   it("does not replay chat history in the former five-second idle window", async () => {
