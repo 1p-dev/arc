@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createConfigIO } from "./io.js";
+import { REDACTED_SENTINEL } from "./redact-snapshot.js";
 import type { OpenClawConfig } from "./types.js";
 
 describe("config io write", () => {
@@ -46,6 +47,55 @@ describe("config io write", () => {
     expect(snapshot.valid).toBe(true);
     return { configPath, io, snapshot };
   }
+
+
+  it("repairs a redacted secret ref instead of persisting the placeholder", async () => {
+    // The mai outage: config.get hands back a snapshot whose secret ids are
+    // REDACTED_SENTINEL, and the caller writes it straight back. Left alone
+    // that replaces a live vault pointer with a string resolving to nothing.
+    await withSuiteHome(async (home) => {
+      const warn = vi.fn();
+      const { io, snapshot, configPath } = await writeConfigAndCreateIo({
+        home,
+        initialConfig: {
+          channels: {
+            telegram: {
+              accounts: {
+                main: { botToken: { source: "vault", provider: "easy", id: "real-vault-id" } },
+              },
+            },
+          },
+        },
+        logger: { warn, error: () => {} },
+      });
+
+      const baseline = await io.readConfigFileSnapshotForWrite();
+      const next = structuredClone(baseline.snapshot.config) as Record<string, any>;
+      next.channels.telegram.accounts.main.botToken.id = REDACTED_SENTINEL;
+      await io.writeConfigFile(next, baseline.writeOptions);
+
+      const onDisk = JSON.parse(await fs.readFile(configPath, "utf-8")) as Record<string, any>;
+      expect(onDisk.channels.telegram.accounts.main.botToken.id).toBe("real-vault-id");
+      expect(warn.mock.calls.flat().join(" ")).toContain("redaction placeholder");
+    });
+  });
+
+  it("refuses the write when a redacted ref has no stored id to recover", async () => {
+    await withSuiteHome(async (home) => {
+      const { io } = await writeConfigAndCreateIo({
+        home,
+        initialConfig: { channels: {} },
+      });
+      const baseline = await io.readConfigFileSnapshotForWrite();
+      const next = structuredClone(baseline.snapshot.config) as Record<string, any>;
+      next.channels = {
+        slack: { botToken: { source: "vault", provider: "easy", id: REDACTED_SENTINEL } },
+      };
+      await expect(io.writeConfigFile(next, baseline.writeOptions)).rejects.toThrow(
+        /redaction placeholder/i,
+      );
+    });
+  });
 
   async function writeTokenAuthAndReadConfig(params: {
     io: { writeConfigFile: (config: Record<string, unknown>) => Promise<void> };

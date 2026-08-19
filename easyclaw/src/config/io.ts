@@ -73,6 +73,10 @@ import { isBlockedObjectKey } from "./prototype-keys.js";
 import { applyConfigOverrides } from "./runtime-overrides.js";
 import type { OpenClawConfig, ConfigFileSnapshot, LegacyConfigIssue } from "./types.js";
 import {
+  RedactedSecretRefWriteError,
+  restoreRedactedSecretRefs,
+} from "./secret-ref-guard.js";
+import {
   validateConfigObjectRawWithPlugins,
   validateConfigObjectWithPlugins,
 } from "./validation.js";
@@ -2371,6 +2375,23 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             snapshot.resolved.meta?.lastTouchedAt,
           );
           const stampedOutputConfig = stripAgentsListForDisk(stampedConfigWithAgents, deps.env);
+          // A write carrying the redaction placeholder came from a redacted
+          // snapshot (config.get), not from the real config. Persisting it
+          // replaces live vault pointers with a string that resolves to
+          // nothing, so repair it from what is already on disk -- and refuse
+          // the write outright when there is nothing to repair from, because
+          // the alternative is silently unreachable secrets.
+          const secretRefGuard = restoreRedactedSecretRefs(stampedOutputConfig, snapshot.parsed);
+          if (secretRefGuard.unrecoverable.length > 0) {
+            throw new RedactedSecretRefWriteError(secretRefGuard.unrecoverable);
+          }
+          if (secretRefGuard.restored.length > 0) {
+            deps.logger.warn(
+              `Config write carried the redaction placeholder for ${secretRefGuard.restored.length} secret reference(s) ` +
+                `(${secretRefGuard.restored.join(", ")}); kept the stored ids. ` +
+                "The caller wrote back a redacted snapshot; it should patch the real config instead.",
+            );
+          }
           const diskValidated = validateConfigObjectRawWithPlugins(stampedOutputConfig);
           if (!diskValidated.ok) {
             const issue = diskValidated.issues[0];
