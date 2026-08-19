@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { act, createEvent, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
 import { FolderTree } from "@/components/sidebar/recent-chats/FolderTree";
+import { useSidebarFolderPages } from "@/components/sidebar/recent-chats/useSidebarFolderPages";
 import {
   partitionOrganisedSidebarSessions,
   rowToSidebarSession,
@@ -377,6 +378,63 @@ describe("useChatFolders", () => {
         "Updated while hidden",
       ]);
     });
+  });
+
+  it("stabilises aggregate membership across the concrete-to-All render", () => {
+    const gateway = new MockGatewayClient();
+    gateway.status = "disconnected";
+    const { result, rerender } = renderHook(
+      ({ allProjects }) => {
+        const concrete = useChatFolders("tester", "project-a", !allProjects);
+        const aggregate = useAllProjectChatFolders(
+          "tester",
+          ["project-a", "project-b"],
+          allProjects,
+        );
+        const folders = allProjects ? aggregate : concrete;
+        const folderIdsKey = folders.folders.map((folder) => folder.id).join("\0");
+        const membership = useRef({
+          assign: folders.assign,
+          folderIdsKey,
+          revision: 0,
+        });
+        if (
+          membership.current.assign !== folders.assign
+          || membership.current.folderIdsKey !== folderIdsKey
+        ) {
+          membership.current = {
+            assign: folders.assign,
+            folderIdsKey,
+            revision: membership.current.revision + 1,
+          };
+        }
+        useSidebarFolderPages({
+          agents: [],
+          filterAgentId: null,
+          projectId: "project-a",
+          allProjects,
+          allProjectFolders: allProjects,
+          unreadOnly: false,
+          scopeReady: true,
+          membershipRevision: membership.current.revision,
+          prefetchedPages: {},
+          prefetching: false,
+          prefetchFolders: [],
+        });
+        return folders;
+      },
+      {
+        initialProps: { allProjects: false },
+        wrapper: wrapperFor(gateway),
+      },
+    );
+
+    expect(result.current.folders).toEqual([]);
+    expect(() => act(() => rerender({ allProjects: true }))).not.toThrow();
+    expect(result.current.folders).toEqual([]);
+    const aggregateAssignments = result.current.assign;
+    act(() => rerender({ allProjects: true }));
+    expect(result.current.assign).toBe(aggregateAssignments);
   });
 
   it("creates a folder and assigns the chat atomically (no clobber, no disappear)", async () => {

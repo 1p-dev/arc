@@ -1166,11 +1166,14 @@ export function useAllProjectChatFolders(
     persistPreference(ALL_PROJECTS_VIEW_PREFS_KEY, next);
   }, [enabled, persistPreference, projectScopeKey, user]);
 
-  const aggregated = aggregateProjectChatFolders(
-    projectIds.map((projectId) => ({
-      projectId,
-      state: projectStates[projectId] ?? EMPTY,
-    })),
+  const aggregated = useMemo(
+    () => aggregateProjectChatFolders(
+      projectIds.map((projectId) => ({
+        projectId,
+        state: projectStates[projectId] ?? EMPTY,
+      })),
+    ),
+    [projectIds, projectStates],
   );
 
   const createFolderInProject = useCallback((

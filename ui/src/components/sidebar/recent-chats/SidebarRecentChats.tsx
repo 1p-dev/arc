@@ -169,17 +169,23 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     () => folders.folders.map((folder) => folder.id).join("\u0000"),
     [folders.folders],
   );
+  const folderAssignmentsKey = useMemo(
+    () => JSON.stringify(Object.entries(folders.assign).sort(([left], [right]) => (
+      left < right ? -1 : left > right ? 1 : 0
+    ))),
+    [folders.assign],
+  );
   const folderMembershipRef = useRef({
-    assign: folders.assign,
+    assignmentsKey: folderAssignmentsKey,
     folderIdsKey,
     revision: 0,
   });
   if (
-    folderMembershipRef.current.assign !== folders.assign
+    folderMembershipRef.current.assignmentsKey !== folderAssignmentsKey
     || folderMembershipRef.current.folderIdsKey !== folderIdsKey
   ) {
     folderMembershipRef.current = {
-      assign: folders.assign,
+      assignmentsKey: folderAssignmentsKey,
       folderIdsKey,
       revision: folderMembershipRef.current.revision + 1,
     };
