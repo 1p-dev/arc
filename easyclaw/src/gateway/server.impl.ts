@@ -240,7 +240,7 @@ import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-
 import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
 import { recordSessionTurn } from "./usage-db/session-turns.js";
 import { installSystemUsageRecording } from "./usage-db/system-usage.js";
-import { writeWatchdogRestartNotice } from "./watchdog-restart-notices.js";
+import { reportWatchdogRestart } from "./watchdog-restart-notices.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 
@@ -1480,9 +1480,8 @@ async function startOwnedGatewayServer(
   if (!minimalTestGateway) {
     writeSafeModeCommandNotices();
     // #468: the previous instance was killed by the systemd watchdog (event
-    // loop blocked past the window); make that unmissable in the journal and
-    // on the operator's main-session timeline.
-    writeWatchdogRestartNotice();
+    // loop blocked past the window); make that unmissable in the journal.
+    reportWatchdogRestart();
   }
 
   // Compaction and its like bill a provider without writing a transcript
