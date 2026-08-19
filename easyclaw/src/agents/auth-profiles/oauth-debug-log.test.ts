@@ -34,9 +34,13 @@ describe("OAuth diagnostic log", () => {
     fs.rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("bounds a 60 MiB existing log and keeps complete sanitized NDJSON on the first write", () => {
+  it("keeps every field of a rotated legacy line and still bounds both files", () => {
     const active = path.join(stateDir, "oauth-debug.log");
     const backup = path.join(stateDir, "oauth-debug.1.log");
+    // The previous writer emitted free-form objects. `code` and the
+    // fingerprints are exactly the evidence a credential-death investigation
+    // needs, and an allowlist that does not know those field names used to drop
+    // them on rotation. Rotation must not read a line at all.
     const legacyTail = `\n${JSON.stringify({
       ts: "2026-08-18T12:00:00.000Z",
       event: "refresh_FAILED",
@@ -44,8 +48,7 @@ describe("OAuth diagnostic log", () => {
       provider: "anthropic",
       profileId: "anthropic:default",
       code: "invalid_grant",
-      refreshTail: "must-not-survive",
-      body: "must-not-survive",
+      unknownLegacyField: "kept-verbatim",
     })}\n${JSON.stringify({
       ts: "2026-08-18T12:01:00.000Z",
       event: "refresh_success",
@@ -73,8 +76,8 @@ describe("OAuth diagnostic log", () => {
     const backupSize = fs.statSync(backup).size;
     expect(activeSize).toBeLessThanOrEqual(OAUTH_DIAGNOSTIC_LOG_MAX_BYTES);
     expect(backupSize).toBeLessThanOrEqual(OAUTH_DIAGNOSTIC_LOG_MAX_BYTES);
-    expect(activeSize + backupSize).toBeLessThanOrEqual(2 * OAUTH_DIAGNOSTIC_LOG_MAX_BYTES);
     expect(fs.existsSync(path.join(stateDir, "oauth-debug.2.log"))).toBe(false);
+
     const readRecords = (filePath: string) =>
       fs
         .readFileSync(filePath, "utf8")
@@ -82,25 +85,71 @@ describe("OAuth diagnostic log", () => {
         .split("\n")
         .filter(Boolean)
         .map((line) => JSON.parse(line) as Record<string, unknown>);
-    const activeRecords = readRecords(active);
-    const backupRecords = readRecords(backup);
     expect(fs.readFileSync(active, "utf8").endsWith("\n")).toBe(true);
     expect(fs.readFileSync(backup, "utf8").endsWith("\n")).toBe(true);
-    expect(activeRecords).toEqual([
+    expect(readRecords(active)).toEqual([
       expect.objectContaining({
         event: "refresh_attempt",
         provider: "anthropic",
         profileId: "anthropic:default",
       }),
     ]);
-    expect(backupRecords).toEqual([
-      expect.objectContaining({ event: "refresh_FAILED", code: "invalid_grant" }),
+    expect(readRecords(backup)).toEqual([
+      expect.objectContaining({
+        event: "refresh_FAILED",
+        code: "invalid_grant",
+        unknownLegacyField: "kept-verbatim",
+      }),
       expect.objectContaining({
         event: "refresh_success",
         newRefreshFingerprint: "0123456789ab",
       }),
     ]);
-    expect(fs.readFileSync(backup, "utf8")).not.toContain("must-not-survive");
+  });
+
+  it("rotates a within-cap log without rewriting a byte of it", () => {
+    const active = path.join(stateDir, "oauth-debug.log");
+    const backup = path.join(stateDir, "oauth-debug.1.log");
+    const original = `${JSON.stringify({
+      ts: "2026-08-18T12:00:00.000Z",
+      event: "refresh_FAILED",
+      provider: "anthropic",
+      rawProviderBody: "written by an older build",
+    })}\n`;
+    const filler = "x".repeat(OAUTH_DIAGNOSTIC_LOG_MAX_BYTES - original.length - 1);
+    fs.writeFileSync(active, `${original}${filler}\n`);
+
+    writeOAuthDiagnosticEvent("refresh_attempt", { source: "reactive_refresh" });
+
+    // Byte-identical: a rename cannot lose a field, and nothing was re-parsed.
+    expect(fs.readFileSync(backup, "utf8")).toBe(`${original}${filler}\n`);
+  });
+
+  it("drops a rotated log once it passes the retention window", () => {
+    const active = path.join(stateDir, "oauth-debug.log");
+    const backup = path.join(stateDir, "oauth-debug.1.log");
+    fs.writeFileSync(active, "");
+    fs.writeFileSync(backup, "long expired\n");
+    const expired = Date.now() - 15 * 24 * 60 * 60_000;
+    fs.utimesSync(backup, expired / 1000, expired / 1000);
+
+    writeOAuthDiagnosticEvent("refresh_attempt", { source: "reactive_refresh" });
+
+    expect(fs.existsSync(backup)).toBe(false);
+    expect(fs.existsSync(active)).toBe(true);
+  });
+
+  it("keeps a rotated log that is still inside the retention window", () => {
+    const active = path.join(stateDir, "oauth-debug.log");
+    const backup = path.join(stateDir, "oauth-debug.1.log");
+    fs.writeFileSync(active, "");
+    fs.writeFileSync(backup, "recent\n");
+    const recent = Date.now() - 13 * 24 * 60 * 60_000;
+    fs.utimesSync(backup, recent / 1000, recent / 1000);
+
+    writeOAuthDiagnosticEvent("refresh_attempt", { source: "reactive_refresh" });
+
+    expect(fs.readFileSync(backup, "utf8")).toBe("recent\n");
   });
 
   it.runIf(process.platform !== "win32")(

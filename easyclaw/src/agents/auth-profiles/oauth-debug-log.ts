@@ -7,6 +7,16 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 export const OAUTH_DIAGNOSTIC_LOG_MAX_BYTES = 8 * 1024 * 1024;
 const OAUTH_DIAGNOSTIC_WARNING_INTERVAL_MS = 5 * 60_000;
 const OAUTH_DIAGNOSTIC_FILE_MODE = 0o600;
+/**
+ * How long a rotated log is kept.
+ *
+ * Rotation preserves the previous file byte for byte, so a backup written by an
+ * older build can still contain whatever that build logged, including provider
+ * response bodies. Owner-only mode plus a bounded lifetime is the trade: long
+ * enough to investigate an incident that unfolded over days, short enough that
+ * pre-allowlist output does not sit on disk indefinitely.
+ */
+const OAUTH_DIAGNOSTIC_BACKUP_RETENTION_MS = 14 * 24 * 60 * 60_000;
 
 export type OAuthDiagnosticEventName =
   | "adopt_from_main"
@@ -245,85 +255,72 @@ function secureExistingRegularFile(filePath: string): fs.Stats | undefined {
   }
 }
 
-function sanitizeExistingDiagnosticLine(line: string): string | undefined {
+function expireStaleBackup(backup: string, backupStat: fs.Stats | undefined, now: number): boolean {
+  if (!backupStat || now - backupStat.mtimeMs <= OAUTH_DIAGNOSTIC_BACKUP_RETENTION_MS) {
+    return false;
+  }
   try {
-    const parsed = JSON.parse(line) as unknown;
-    if (parsed === null || typeof parsed !== "object") {
-      return undefined;
+    fs.unlinkSync(backup);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return true;
     }
-    const record = parsed as Record<string, unknown>;
-    const event = record.event;
-    const ts = sanitizeTimestamp(record.ts);
-    if (typeof event !== "string" || !EVENT_NAMES.has(event as OAuthDiagnosticEventName) || !ts) {
-      return undefined;
-    }
-    return `${JSON.stringify({
-      ts,
-      event,
-      ...sanitizeDiagnosticFields(record as OAuthDiagnosticFields),
-    })}\n`;
-  } catch {
-    return undefined;
+    throw error;
   }
 }
 
-function readBoundedSanitizedTail(filePath: string, fileSize: number): string {
-  const readBytes = Math.min(fileSize, OAUTH_DIAGNOSTIC_LOG_MAX_BYTES);
-  if (readBytes <= 0) {
-    return "";
-  }
-  const start = fileSize - readBytes;
-  const buffer = Buffer.allocUnsafe(readBytes);
-  const fd = fs.openSync(filePath, "r");
+/** Copy the trailing whole lines of an oversized file, byte for byte. */
+function copyBoundedTail(source: string, sourceSize: number, destination: string): void {
+  const buffer = Buffer.allocUnsafe(OAUTH_DIAGNOSTIC_LOG_MAX_BYTES);
+  const fd = fs.openSync(source, "r");
   let bytesRead = 0;
   try {
-    bytesRead = fs.readSync(fd, buffer, 0, readBytes, start);
+    bytesRead = fs.readSync(
+      fd,
+      buffer,
+      0,
+      OAUTH_DIAGNOSTIC_LOG_MAX_BYTES,
+      sourceSize - OAUTH_DIAGNOSTIC_LOG_MAX_BYTES,
+    );
   } finally {
     fs.closeSync(fd);
   }
-  let tail = buffer.subarray(0, bytesRead).toString("utf8");
-  if (start > 0) {
-    const firstLineEnd = tail.indexOf("\n");
-    if (firstLineEnd < 0) {
-      return "";
-    }
-    tail = tail.slice(firstLineEnd + 1);
-  }
-
-  const retained: string[] = [];
-  let retainedBytes = 0;
-  const lines = tail.split("\n");
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index]?.trim();
-    if (!line) {
-      continue;
-    }
-    const sanitized = sanitizeExistingDiagnosticLine(line);
-    if (!sanitized) {
-      continue;
-    }
-    const bytes = Buffer.byteLength(sanitized, "utf8");
-    if (retainedBytes + bytes > OAUTH_DIAGNOSTIC_LOG_MAX_BYTES) {
-      break;
-    }
-    retained.unshift(sanitized);
-    retainedBytes += bytes;
-  }
-  return retained.join("");
-}
-
-function rewriteAsBoundedSanitizedBackup(params: {
-  source: string;
-  sourceSize: number;
-  backup: string;
-}): void {
-  const retained = readBoundedSanitizedTail(params.source, params.sourceSize);
-  fs.writeFileSync(params.backup, retained, {
-    encoding: "utf8",
+  // The read starts mid-file, so drop the leading partial line.
+  const tail = buffer.subarray(0, bytesRead);
+  const firstBreak = tail.indexOf(0x0a);
+  fs.writeFileSync(destination, firstBreak < 0 ? Buffer.alloc(0) : tail.subarray(firstBreak + 1), {
     flag: "w",
     mode: OAUTH_DIAGNOSTIC_FILE_MODE,
   });
-  fs.chmodSync(params.backup, OAUTH_DIAGNOSTIC_FILE_MODE);
+  fs.chmodSync(destination, OAUTH_DIAGNOSTIC_FILE_MODE);
+}
+
+/**
+ * Rotate the active log into the backup slot, preserving its bytes.
+ *
+ * An earlier design rewrote the outgoing log through this module's allowlist.
+ * That silently destroyed history: the previous writer emitted free-form
+ * objects, so every field whose name this allowlist does not know -- including
+ * the failure `code` and the refresh fingerprints -- was dropped on the way
+ * out. The evidence needed to explain a credential death was gone exactly when
+ * someone went looking for it.
+ *
+ * Rotation is now byte-level only. A file already within the cap is renamed, so
+ * nothing is read or rewritten at all; an oversized one (written by a build
+ * with no cap) is trimmed to its last whole lines. Either way a retained line
+ * keeps every field it was written with. Redaction stays where it belongs, at
+ * write time, and the retention window bounds how long pre-allowlist output
+ * survives.
+ */
+function rotateActiveLog(active: string, activeSize: number, backup: string): void {
+  if (activeSize > OAUTH_DIAGNOSTIC_LOG_MAX_BYTES) {
+    copyBoundedTail(active, activeSize, backup);
+    fs.unlinkSync(active);
+    return;
+  }
+  fs.renameSync(active, backup);
+  fs.chmodSync(backup, OAUTH_DIAGNOSTIC_FILE_MODE);
 }
 
 function appendDiagnosticLine(line: string): void {
@@ -331,20 +328,12 @@ function appendDiagnosticLine(line: string): void {
   fs.mkdirSync(path.dirname(active), { recursive: true, mode: 0o700 });
   const activeStat = secureExistingRegularFile(active);
   const backupStat = secureExistingRegularFile(backup);
+  // Reaping on write is enough: a backup nothing rotates over is also a backup
+  // nothing is appending to, so it cannot grow while it waits to expire.
+  expireStaleBackup(backup, backupStat, Date.now());
   const bytes = Buffer.byteLength(line, "utf8");
   if (activeStat && activeStat.size + bytes > OAUTH_DIAGNOSTIC_LOG_MAX_BYTES) {
-    rewriteAsBoundedSanitizedBackup({
-      source: active,
-      sourceSize: activeStat.size,
-      backup,
-    });
-    fs.unlinkSync(active);
-  } else if (backupStat && backupStat.size > OAUTH_DIAGNOSTIC_LOG_MAX_BYTES) {
-    rewriteAsBoundedSanitizedBackup({
-      source: backup,
-      sourceSize: backupStat.size,
-      backup,
-    });
+    rotateActiveLog(active, activeStat.size, backup);
   }
   fs.appendFileSync(active, line, {
     encoding: "utf8",
