@@ -130,6 +130,19 @@ function emitJsonPayload(params: {
   return true;
 }
 
+/**
+ * Writes without an explicit baseline, and is safe only incidentally: every
+ * caller derives its candidate from `requireValidConfig`, whose read registers
+ * provenance, and `applyAgentBindings`/`removeAgentBindings` return root
+ * spreads that preserve it. Change either of those to clone and every binding
+ * write here starts failing closed (#439).
+ *
+ * Do NOT "fix" that by reading a baseline here. The candidate came from an
+ * EARLIER read, so a baseline taken at write time would accept whatever is on
+ * disk by now -- silently defeating the compare-and-swap this whole transaction
+ * exists to provide. The correct hardening is to thread each caller's own read,
+ * which means changing `requireValidConfig`.
+ */
 async function writeBindingConfigOrReportConflict(params: {
   config: Parameters<typeof writeConfigFile>[0];
   runtime: RuntimeEnv;

@@ -459,6 +459,9 @@ export async function fixSecurityFootguns(opts?: {
 
     if (changes.length > 0) {
       try {
+        // `writeOptions` is load-bearing, not decoration: `applyConfigFixes`
+        // clones, so the candidate carries no read provenance of its own and
+        // dropping this argument makes the writer refuse every repair (#439).
         await io.writeConfigFile(fixed.cfg, writeOptions);
         configWritten = true;
       } catch (err) {

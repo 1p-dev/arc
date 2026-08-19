@@ -356,6 +356,9 @@ export async function reconcileContainerConfigBeforePluginDiscovery(params: {
     if (!applied) return { changed: false, changes: [], reason: "not-container" };
     if (applied.changes.length === 0) return { changed: false, changes: [] };
     try {
+      // `read.writeOptions` is load-bearing: `applyContainerConfigBootstrap`
+      // works on a clone, so the candidate has no read provenance of its own
+      // and dropping this argument makes the writer refuse the write (#439).
       await writeConfigFile(applied.config, read.writeOptions);
       params.logger.info(
         `gateway: reconciled container config:\n${applied.changes.map((entry) => `- ${entry}`).join("\n")}`,
