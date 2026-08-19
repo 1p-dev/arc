@@ -1174,14 +1174,20 @@ const ConnectionStatusCard = ({ text, data }: { text: string; data?: Record<stri
       : "updated";
   const connected = status === "connected";
   const waiting = status === "pending" || status === "waiting" || status === "authorising";
-  const failed = CONNECTION_FAILURE_STATUSES.has(status);
+  // "restarted": the gateway's liveness watchdog killed and relaunched it
+  // (#468). Styled as a failure, worded as what happened -- "connection
+  // failed" would send the operator looking at the network.
+  const restarted = status === "restarted";
+  const failed = restarted || CONNECTION_FAILURE_STATUSES.has(status);
   const headline = connected
     ? `${provider} connected`
     : waiting
       ? `Connecting ${provider}`
-      : failed
-        ? `${provider} connection failed`
-        : `${provider} connection updated`;
+      : restarted
+        ? `${provider} restarted itself`
+        : failed
+          ? `${provider} connection failed`
+          : `${provider} connection updated`;
   const showDetail = text.trim().toLowerCase() !== headline.toLowerCase();
 
   return (

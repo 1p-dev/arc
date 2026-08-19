@@ -24,6 +24,10 @@ import { GatewayLockError } from "../../infra/gateway-lock.js";
 import { formatPortDiagnostics, inspectPortUsage } from "../../infra/ports.js";
 import { cleanStaleGatewayProcessesSync } from "../../infra/restart-stale-pids.js";
 import { detectRespawnSupervisor } from "../../infra/supervisor-markers.js";
+import {
+  scheduleWatchdogDrillIfRequested,
+  startSystemdWatchdog,
+} from "../../infra/systemd-watchdog.js";
 import { setConsoleSubsystemFilter, setConsoleTimestampPrefix } from "../../logging/console.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { defaultRuntime } from "../../runtime.js";
@@ -455,6 +459,11 @@ async function runGatewayCommand(opts: GatewayRunOpts) {
 
   try {
     const supervisor = detectRespawnSupervisor(process.env);
+    // Liveness watchdog (#468): armed here, once per process, outside the
+    // restart loop so in-process restarts never stack timers and a drain keeps
+    // beating until exit. No-op unless systemd handed us WATCHDOG_USEC.
+    const watchdog = startSystemdWatchdog();
+    scheduleWatchdogDrillIfRequested(process.env, watchdog !== null);
     while (true) {
       try {
         await startLoop();
