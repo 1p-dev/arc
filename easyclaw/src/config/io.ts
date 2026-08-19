@@ -2763,6 +2763,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     loadConfig,
     readConfigFileSnapshot,
     readConfigFileSnapshotForWrite,
+    readConfigSourceIdentityNow,
     readGatewayBootConfigSnapshot,
     writeRawConfigStructuralTransaction,
     writeConfigFile,
@@ -3074,6 +3075,11 @@ export async function writeConfigFile(
   options: ConfigWriteOptions = {},
 ): Promise<void> {
   const io = createConfigIO();
+  /** Is there a persisted source a candidate could be stale against? */
+  const hasPersistedConfigSource = (): boolean => {
+    const identity = io.readConfigSourceIdentityNow();
+    return identity.exists || identity.agentFilesPresent || identity.includes.length > 0;
+  };
   let persistedReceipt: ConfigRefreshRetryReceipt | null = null;
   try {
     await withConfigWriteLease(
@@ -3123,10 +3129,17 @@ export async function writeConfigFile(
             expectedConfigSource =
               resolveConfigWriteBaseline({ canonicalPath, candidate: cfg }) ?? undefined;
           }
-          if (!expectedConfigSource && hadBothSnapshots) {
+          if (!expectedConfigSource && hadBothSnapshots && hasPersistedConfigSource()) {
             // Runtime projection is a shape conversion, not write authority.
             // Letting its ambient source snapshot supply the baseline would
             // authorize any unrelated naked object passed to this wrapper.
+            //
+            // Scoped to a source that actually exists, using the same predicate
+            // the commit path applies. A first create has nothing to be stale
+            // against, and refusing it strands a gateway that holds a runtime
+            // snapshot but has no config file yet -- the reload this message
+            // asks for reads the same absent file and fails identically, so no
+            // retry can ever succeed (#450).
             throw new ConfigWriteConflictError(
               "Config write candidate has no source baseline; reload the config and retry.",
             );

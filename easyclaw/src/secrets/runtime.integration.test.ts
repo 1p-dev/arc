@@ -249,6 +249,40 @@ describe("secrets runtime snapshot integration", () => {
     });
   });
 
+  it("creates the config when a snapshot is active but no file exists yet", async () => {
+    // A booted gateway always holds a runtime snapshot. When it has no config
+    // file yet -- a fresh instance, or one whose config was never written --
+    // the first write is a create, not a stale overwrite. Refusing it strands
+    // the instance, because the reload the conflict message asks for reads the
+    // same absent file and fails identically, so no retry can succeed (#450).
+    await withTempHome("openclaw-secrets-runtime-first-create-", async (home) => {
+      const configPath = path.join(home, ".openclaw", "openclaw.json");
+      await fs.mkdir(path.dirname(configPath), { recursive: true });
+      await expect(fs.stat(configPath)).rejects.toThrow();
+
+      // Reading a config that does not exist yields no write provenance to
+      // inherit, so the activated snapshot carries none either -- the state a
+      // real gateway boots into when it has no config file. structuredClone
+      // reproduces that here without depending on which boot step drops it.
+      activateSecretsRuntimeSnapshot(
+        await prepareSecretsRuntimeSnapshot({
+          config: structuredClone(loadConfig()),
+          agentDirs: [],
+          loadAuthStore: () => ({ version: 1, profiles: {} }),
+        }),
+      );
+
+      await writeConfigFile(
+        structuredClone({ ...loadConfig(), gateway: { auth: { mode: "token" } } }),
+      );
+
+      const persisted = JSON.parse(await fs.readFile(configPath, "utf-8")) as {
+        gateway?: { auth?: { mode?: string } };
+      };
+      expect(persisted.gateway?.auth?.mode).toBe("token");
+    });
+  });
+
   it("hands the reloader a channel-only diff for a channel-only write", async () => {
     // The gateway's channel hot-reload path declines as soon as ONE changed
     // path falls outside `channels.` and falls back to a full restart, so what
