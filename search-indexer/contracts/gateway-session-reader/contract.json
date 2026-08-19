@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "title": "Gateway session-reader HTTP contract",
+  "producer": "easyclaw/src/gateway/sessions-history-http.ts",
+  "consumer": "search-indexer/src/gateway-client.ts",
+  "readme": "./README.md",
+  "endpoints": {
+    "catalog": {
+      "request": "GET /sessions/catalog?limit=<n>[&cursor=<c>][&sessionKey=<k>] (Authorization: Bearer <history.read key>)",
+      "notes": "nextCursor is present only while more pages remain. An exact sessionKey lookup returns zero or one row and never a cursor.",
+      "shape": {
+        "$": {
+          "mode": "exact",
+          "required": { "sessions": "array" },
+          "optional": { "nextCursor": "string" }
+        },
+        "$.sessions[]": {
+          "mode": "exact",
+          "required": {
+            "sessionKey": "string",
+            "sessionId": "string",
+            "updatedAt": "number",
+            "rev": "string",
+            "lineage": "string|null",
+            "title": "string|null",
+            "excluded": "boolean"
+          }
+        }
+      },
+      "sample": {
+        "sessions": [
+          {
+            "sessionKey": "agent:main:main",
+            "sessionId": "sess-main",
+            "updatedAt": 1787144807698,
+            "rev": "575:1787144807704849519:1787144807704849519:1787144807700472079:2096:447165:",
+            "lineage": null,
+            "title": null,
+            "excluded": false
+          }
+        ]
+      }
+    },
+
+    "history": {
+      "request": "GET /sessions/:sessionKey/history?after=<seq>&limit=<n> (Authorization: Bearer <history.read key>)",
+      "notes": "items and messages carry the same array; the indexer reads items. Transcript item bodies are producer-owned and evolve freely, so only the fields the indexer consumes are pinned (mode \"required\"). The __openclaw locator is the durable contract: id, seq and epoch-ms ts always, turnNo once the session is turn-stamped.",
+      "shape": {
+        "$": {
+          "mode": "exact",
+          "required": {
+            "sessionKey": "string",
+            "items": "array",
+            "messages": "array",
+            "hasMore": "boolean",
+            "rev": "string",
+            "lineage": "string|null",
+            "totalCount": "number",
+            "latestSeq": "number"
+          },
+          "optional": { "nextCursor": "string", "resolvedEntryId": "string" }
+        },
+        "$.items[]": {
+          "mode": "required",
+          "required": { "role": "string", "content": "string|array", "__openclaw": "object" }
+        },
+        "$.items[].__openclaw": {
+          "mode": "required",
+          "required": { "id": "string", "seq": "integer", "ts": "number" },
+          "optional": { "turnNo": "integer" }
+        }
+      },
+      "sample": {
+        "sessionKey": "agent:main:main",
+        "items": [
+          {
+            "role": "assistant",
+            "content": [{ "type": "text", "text": "contract probe body" }],
+            "api": "openai-responses",
+            "provider": "openclaw",
+            "model": "delivery-mirror",
+            "stopReason": "stop",
+            "timestamp": 1787144807702,
+            "__openclaw": { "id": "015393fd", "seq": 1, "ts": 1787144807704 }
+          }
+        ],
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [{ "type": "text", "text": "contract probe body" }],
+            "api": "openai-responses",
+            "provider": "openclaw",
+            "model": "delivery-mirror",
+            "stopReason": "stop",
+            "timestamp": 1787144807702,
+            "__openclaw": { "id": "015393fd", "seq": 1, "ts": 1787144807704 }
+          }
+        ],
+        "hasMore": false,
+        "rev": "575:1787144807704849519:1787144807704849519:1787144807700472079:2096:447165:599b42dc8bc3d08ea5164e924a5d0a0b23150fb38b1ba48a1286a44a834f1653",
+        "lineage": "3a526f62-53f7-4698-af8c-97459310842a",
+        "totalCount": 1,
+        "latestSeq": 1
+      }
+    },
+
+    "reports": {
+      "request": "GET /sessions/:sessionKey/reports (Authorization: Bearer <history.read key>)",
+      "notes": "Rows mirror the gateway's CompactionReportRecord verbatim. Reports are derived from native Pi type:\"compaction\" transcript entries, so there is no report entry id and every covered-range field is nullable: a detail-less compaction yields an all-null range. The indexer maps a null firstTurnNo/lastTurnNo to an omitted key, so nulls here are load-bearing.",
+      "shape": {
+        "$": {
+          "mode": "exact",
+          "required": {
+            "sessionKey": "string",
+            "reports": "array",
+            "eventuallyConsistent": "true"
+          }
+        },
+        "$.reports[]": {
+          "mode": "exact",
+          "required": {
+            "sessionKey": "string",
+            "operationId": "string",
+            "compactionEntryId": "string",
+            "coveredRange": "object",
+            "report": "string",
+            "createdAt": "string"
+          }
+        },
+        "$.reports[].coveredRange": {
+          "mode": "exact",
+          "required": {
+            "firstEntryId": "string|null",
+            "lastEntryId": "string|null",
+            "firstTurnNo": "integer|null",
+            "lastTurnNo": "integer|null",
+            "fromTs": "number|null",
+            "toTs": "number|null"
+          }
+        }
+      },
+      "sample": {
+        "sessionKey": "agent:main:main",
+        "reports": [
+          {
+            "sessionKey": "agent:main:main",
+            "operationId": "operation-2",
+            "compactionEntryId": "compaction-entry-2",
+            "report": "A detail-less report",
+            "createdAt": "2026-08-02T11:00:00.000Z",
+            "coveredRange": {
+              "firstEntryId": null,
+              "lastEntryId": null,
+              "firstTurnNo": null,
+              "lastTurnNo": null,
+              "fromTs": null,
+              "toTs": null
+            }
+          },
+          {
+            "sessionKey": "agent:main:main",
+            "operationId": "operation-1",
+            "compactionEntryId": "compaction-entry-1",
+            "report": "The compacted report",
+            "createdAt": "2026-08-02T10:00:00.000Z",
+            "coveredRange": {
+              "firstEntryId": "entry-1",
+              "lastEntryId": "entry-4",
+              "firstTurnNo": 1,
+              "lastTurnNo": 2,
+              "fromTs": 1754130001000,
+              "toTs": 1754130004000
+            }
+          }
+        ],
+        "eventuallyConsistent": true
+      }
+    }
+  }
+}

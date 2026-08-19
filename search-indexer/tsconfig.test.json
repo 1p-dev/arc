@@ -1,0 +1,13 @@
+{
+  // Type-checks everything, tests included. tsconfig.json deliberately excludes
+  // tests so the Docker image (which copies only tsconfig.json and src/) never
+  // compiles a file that imports the shared wire contract from tests/contracts/.
+  // Vitest transpiles without type-checking, so without this config the test
+  // files would have no type coverage at all. Run via `npm run typecheck`.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": []
+}

@@ -8,6 +8,8 @@
     "dev": "tsx src/index.ts",
     "profile:search": "node scripts/profile-search.mjs",
     "start": "node --expose-gc dist/index.js",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test:contract": "vitest run src/__tests__/gateway-reader-contract.test.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "node scripts/e2e-local.mjs"

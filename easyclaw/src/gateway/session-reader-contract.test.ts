@@ -1,0 +1,208 @@
+/**
+ * Producer half of the gateway session-reader contract.
+ *
+ * The search indexer is a separate service that mirrors this HTTP surface's
+ * wire shape in its own parser. On 2026-08-04 the gateway re-sourced compaction
+ * reports from native entries, dropped `reportEntryId`, and every gateway-side
+ * caller kept working while the indexer's parser threw on every session that
+ * had a report — silently disabling full reindex for twelve days. Nothing
+ * failed, because the indexer's fixtures still described the retired shape and
+ * this suite only ever asserted subsets with `toMatchObject`.
+ *
+ * So this test asserts the shape EXACTLY, against a contract file the consumer
+ * suite reads too. If you change what these endpoints emit, this test fails:
+ * update search-indexer/contracts/gateway-session-reader/contract.json, and the
+ * search-indexer contract test will then tell you whether its parser needs to
+ * move with you. Do not relax an `exact` node to make this pass.
+ */
+import { readFileSync } from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, test } from "vitest";
+import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
+import { closeEasyDb, getEasyDb } from "../easy-db/database.js";
+import { createApiKey } from "./api-keys-store.js";
+import { testState } from "./test-helpers.mocks.js";
+import {
+  createGatewaySuiteHarness,
+  installGatewayTestHooks,
+  writeSessionStore,
+} from "./test-helpers.server.js";
+// The contract lives with the consumer (it is consumer-driven, and the
+// search-indexer image builds from its own package directory). The checker is
+// shared with search-indexer/src/__tests__/gateway-reader-contract.test.ts
+// so the two services cannot drift in how they read the contract.
+import { checkShape } from "../../../search-indexer/contracts/gateway-session-reader/check-shape.mjs";
+
+installGatewayTestHooks();
+
+const CONTRACT_DIR = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "..",
+  "search-indexer",
+  "contracts",
+  "gateway-session-reader",
+);
+
+type EndpointContract = {
+  shape: Record<string, unknown>;
+  sample: unknown;
+};
+
+const contract = JSON.parse(
+  readFileSync(path.join(CONTRACT_DIR, "contract.json"), "utf8"),
+) as { endpoints: Record<string, EndpointContract> };
+
+const SESSION_KEY = "agent:main:main";
+const cleanupDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    cleanupDirs.splice(0).map((dir) => fsp.rm(dir, { recursive: true, force: true })),
+  );
+});
+
+function historyReadHeader(): Record<string, string> {
+  const { token } = createApiKey({
+    name: `contract-history-read-${Date.now()}`,
+    scopes: ["history.read"],
+  });
+  return { Authorization: `Bearer ${token}` };
+}
+
+/**
+ * Seed one session with a transcript message and two compaction reports: one
+ * fully detailed, one detail-less. The detail-less row is the case that proves
+ * every covered-range field really is nullable on the wire.
+ */
+async function seedReaderFixture(): Promise<void> {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "session-reader-contract-"));
+  cleanupDirs.push(dir);
+  const storePath = path.join(dir, "sessions.json");
+  testState.sessionStorePath = storePath;
+  await writeSessionStore({
+    entries: { main: { sessionId: "sess-main", updatedAt: Date.now() } },
+    storePath,
+  });
+  const appended = await appendAssistantMessageToSessionTranscript({
+    sessionKey: SESSION_KEY,
+    text: "contract probe body",
+    storePath,
+  });
+  expect(appended.ok).toBe(true);
+}
+
+function seedReports(): void {
+  const insert = getEasyDb().prepare(
+    `INSERT INTO compaction_reports
+       (sessionKey, operationId, reportEntryId, compactionEntryId, firstEntryId,
+        lastEntryId, firstTurnNo, lastTurnNo, fromTs, toTs, report, createdAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  insert.run(
+    SESSION_KEY,
+    "operation-1",
+    null,
+    "compaction-entry-1",
+    "entry-1",
+    "entry-4",
+    1,
+    2,
+    1_754_130_001_000,
+    1_754_130_004_000,
+    "The compacted report",
+    "2026-08-02T10:00:00.000Z",
+  );
+  insert.run(
+    SESSION_KEY,
+    "operation-2",
+    null,
+    "compaction-entry-2",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    "A detail-less report",
+    "2026-08-02T11:00:00.000Z",
+  );
+}
+
+describe("gateway session-reader wire contract", () => {
+  test("catalog, history and reports match the shape the search indexer parses", async () => {
+    await seedReaderFixture();
+    // The harness reset unlinks the state dir between tests, so a cached
+    // getEasyDb() handle would point at a deleted inode and the seeded reports
+    // would be invisible to the server. Drop it, start the gateway, then seed.
+    closeEasyDb();
+    const harness = await createGatewaySuiteHarness();
+    seedReports();
+
+    try {
+      const headers = historyReadHeader();
+      const base = `http://127.0.0.1:${harness.port}`;
+      const encoded = encodeURIComponent(SESSION_KEY);
+
+      const responses: Record<string, unknown> = {};
+      for (const [name, url] of [
+        ["catalog", `${base}/sessions/catalog?limit=5`],
+        ["history", `${base}/sessions/${encoded}/history?after=0&limit=10`],
+        ["reports", `${base}/sessions/${encoded}/reports`],
+      ] as const) {
+        const response = await fetch(url, { headers });
+        expect(response.status, `${name} endpoint status`).toBe(200);
+        responses[name] = await response.json();
+      }
+
+      // Prove the fixture is exercising the surfaces, not empty envelopes.
+      expect((responses.catalog as { sessions: unknown[] }).sessions.length).toBeGreaterThan(0);
+      expect((responses.history as { items: unknown[] }).items.length).toBeGreaterThan(0);
+      expect((responses.reports as { reports: unknown[] }).reports).toHaveLength(2);
+
+      for (const [name, endpoint] of Object.entries(contract.endpoints)) {
+        const violations = checkShape(responses[name], endpoint.shape);
+        expect(
+          violations,
+          `live /${name} response broke the session-reader contract:\n  ${violations.join(
+            "\n  ",
+          )}\n\nUpdate search-indexer/contracts/gateway-session-reader/contract.json, then run the ` +
+            `search-indexer contract test to see whether its parser must change too.`,
+        ).toEqual([]);
+      }
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("the recorded samples still satisfy the contract they were captured under", () => {
+    // Guards the contract file itself: a shape edit that its own samples no
+    // longer satisfy is a typo, and would otherwise only surface as a confusing
+    // failure in the consumer suite.
+    for (const [name, endpoint] of Object.entries(contract.endpoints)) {
+      expect(checkShape(endpoint.sample, endpoint.shape), `${name} sample`).toEqual([]);
+    }
+  });
+
+  test("an exact node rejects a field the gateway silently stops sending", () => {
+    // The 2026-08-04 regression in miniature: drop a key the consumer needs and
+    // the contract must notice. If this ever passes with an empty violation
+    // list, the checker has stopped guarding anything.
+    const reports = contract.endpoints.reports;
+    const mutated = JSON.parse(JSON.stringify(reports.sample)) as {
+      reports: Array<Record<string, unknown>>;
+    };
+    for (const row of mutated.reports) delete row.compactionEntryId;
+    expect(checkShape(mutated, reports.shape).join("\n")).toContain("compactionEntryId");
+
+    const added = JSON.parse(JSON.stringify(reports.sample)) as {
+      reports: Array<Record<string, unknown>>;
+    };
+    for (const row of added.reports) row.reportEntryId = "report-entry-1";
+    expect(checkShape(added, reports.shape).join("\n")).toContain("undeclared key");
+  });
+});
