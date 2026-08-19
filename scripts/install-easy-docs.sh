@@ -23,11 +23,13 @@ Options:
   --prefix <dir>        Install root (default: /opt/easy-docs)
   --bin-dir <dir>       Where the two wrappers are linked (default: /usr/local/bin)
   --gateway-user <user> User whose PATH is checked at the end (default: SUDO_USER)
+  --skip-render-deps    Do not apt-install the system render packages
   --skip-verify         Install without running doctor and the smoke test
   -h, --help            Show this help
 
-Installs the node CLI with `npm ci --omit=dev`, builds an isolated Python venv
-from requirements.txt, and links `easy-docs` and `markitdown` onto PATH. The
+Installs the system render packages, the node CLI with `npm ci --omit=dev`, and
+an isolated Python venv from requirements.txt, then links `easy-docs` and
+`markitdown` onto PATH. The
 venv is isolated on purpose: runtime customer packages must not be able to
 shadow these pinned document dependencies.
 
@@ -41,6 +43,7 @@ PREFIX="/opt/easy-docs"
 BIN_DIR="/usr/local/bin"
 GATEWAY_USER="${SUDO_USER:-}"
 SKIP_VERIFY=0
+SKIP_RENDER_DEPS=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -56,6 +59,8 @@ while [[ $# -gt 0 ]]; do
     --gateway-user)
       [[ $# -ge 2 ]] || fail '--gateway-user requires a value'
       GATEWAY_USER="$2"; shift 2 ;;
+    --skip-render-deps)
+      SKIP_RENDER_DEPS=1; shift ;;
     --skip-verify)
       SKIP_VERIFY=1; shift ;;
     -h|--help)
@@ -99,6 +104,50 @@ mkdir -p "$PREFIX"
 # .venv must never come from the source tree: a developer checkout carries a
 # host-specific node_modules, and copying it over would defeat `npm ci` and can
 # drag in broken symlinks. The Dockerfile gets this for free from .dockerignore.
+# The exact document-render set from the Dockerfile's document-runtime stage.
+# Bare metal matches the image list for list: an ad-hoc subset is how the two
+# drift, and `easy-docs doctor` gates the image build on precisely these being
+# present. Deliberately NOT included: python-is-python3, which is free in a
+# container and repoints `python` system-wide on a live host, for every user and
+# every unrelated service. The venv already makes easy-docs immune to it.
+RENDER_PACKAGES=(
+  # PDF extraction, validation, transformation and OCR
+  poppler-utils qpdf ocrmypdf tesseract-ocr tesseract-ocr-eng img2pdf
+  # Office/PDF rendering and document conversion
+  libreoffice-impress libreoffice-draw pandoc weasyprint imagemagick
+  # Broad, metrically compatible font coverage for customer documents
+  fontconfig fonts-dejavu-core fonts-liberation2
+  fonts-crosextra-carlito fonts-crosextra-caladea
+  fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+)
+
+install_render_packages() {
+  if [[ "$SKIP_RENDER_DEPS" -eq 1 ]]; then
+    log 'skipping system render packages by request'
+    return 0
+  fi
+  if ! command -v apt-get >/dev/null 2>&1; then
+    log 'WARNING: apt-get not found; install the render packages by hand'
+    return 0
+  fi
+  # Only touch apt when something is actually absent, so a re-run is cheap and
+  # does not upgrade unrelated packages on a live host.
+  local missing=()
+  local pkg
+  for pkg in "${RENDER_PACKAGES[@]}"; do
+    dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q '^install ok installed$' || missing+=("$pkg")
+  done
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    log 'system render packages already present'
+    return 0
+  fi
+  log "installing ${#missing[@]} system render packages: ${missing[*]}"
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+}
+
+install_render_packages
+
 log 'syncing sources'
 if command -v rsync >/dev/null 2>&1; then
   rsync -a --delete \
