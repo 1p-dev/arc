@@ -255,7 +255,15 @@ cmd_agent_create() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --admin)         make_admin=1; shift ;;
+      # Accepted no-ops. Registration moved into the plugin, which writes
+      # openclaw.json itself, so the display name, emoji and tool profile are
+      # no longer this script's business. The plugin still SENDS them, and a
+      # host running an older script still USES them, so both directions keep
+      # working only if we swallow them here rather than reject them.
       --no-register)   shift ;;
+      --name)          shift 2 ;;
+      --emoji)         shift 2 ;;
+      --tool-profile)  shift 2 ;;
       --config)        config_path="$2"; shift 2 ;;
       *) die "unknown flag: $1" ;;
     esac
