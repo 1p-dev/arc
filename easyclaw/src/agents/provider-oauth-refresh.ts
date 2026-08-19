@@ -1,4 +1,5 @@
 import { refreshProviderOAuthCredentialWithPlugin } from "../plugins/provider-runtime.runtime.js";
+import { refreshAnthropicTokens } from "./anthropic-oauth-refresh.js";
 import type { OAuthRefreshUpdate } from "./auth-profiles/profiles.js";
 import type { ResolvedOAuthCredential } from "./auth-profiles/types.js";
 import { refreshChutesTokens } from "./chutes-oauth.js";
@@ -31,6 +32,16 @@ export async function exchangeProviderOAuthCredential(params: {
   });
   if (pluginRefreshed) {
     return pluginRefreshed;
+  }
+
+  // Anthropic exchanges at our own seam (#452): the classifier needs the
+  // endpoint's status and error code, and owning the request is what removed
+  // the dependency on the pi-ai dist patch for this provider.
+  if (credential.provider === "anthropic") {
+    return await refreshAnthropicTokens({
+      credential,
+      ...(params.signal ? { signal: params.signal } : {}),
+    });
   }
 
   if (credential.provider === "chutes") {
