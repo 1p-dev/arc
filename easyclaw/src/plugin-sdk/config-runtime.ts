@@ -1,6 +1,14 @@
 // Shared config/runtime boundary for plugins that need config loading,
 // config writes, or session-store helpers without importing src internals.
 
+// Channel timeout defaults documented by core's schema help. Exposed here so
+// the owning extension takes the same values core does, rather than each
+// keeping a copy.
+export {
+  DISCORD_DEFAULT_INBOUND_WORKER_TIMEOUT_MS,
+  DISCORD_DEFAULT_LISTENER_TIMEOUT_MS,
+} from "../config/discord-timeout-defaults.js";
+
 export {
   getRuntimeConfigSnapshot,
   loadConfig,

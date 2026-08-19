@@ -1,7 +1,15 @@
-const MAX_DISCORD_TIMEOUT_MS = 2_147_483_647;
+import {
+  DISCORD_DEFAULT_INBOUND_WORKER_TIMEOUT_MS,
+  DISCORD_DEFAULT_LISTENER_TIMEOUT_MS,
+} from "openclaw/plugin-sdk/config-runtime";
 
-export const DISCORD_DEFAULT_LISTENER_TIMEOUT_MS = 120_000;
-export const DISCORD_DEFAULT_INBOUND_WORKER_TIMEOUT_MS = 30 * 60_000;
+// The defaults live in core (src/config/discord-timeout-defaults.ts) because
+// core's schema help documents them, and core may not import an extension.
+// Re-exported so this module stays the one place the monitor reads them from.
+export { DISCORD_DEFAULT_INBOUND_WORKER_TIMEOUT_MS, DISCORD_DEFAULT_LISTENER_TIMEOUT_MS };
+
+// The protocol limit and clamping stay here: they are discord's, not config's.
+const MAX_DISCORD_TIMEOUT_MS = 2_147_483_647;
 
 function clampDiscordTimeoutMs(timeoutMs: number, minimumMs: number): number {
   return Math.max(minimumMs, Math.min(Math.floor(timeoutMs), MAX_DISCORD_TIMEOUT_MS));
