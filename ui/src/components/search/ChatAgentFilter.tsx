@@ -38,13 +38,13 @@ export function ChatAgentFilter({ value, onChange, allProjects = false, classNam
   if (options.length === 0) return null;
 
   return (
-    <div className={`ml-3 flex items-center gap-1.5 rounded-full bg-foreground px-1 py-0.5 shrink-0 ${className}`}>
-      <Bot className="w-3 h-3 text-background ml-1.5" />
+    <div className={`ml-3 flex items-center gap-1.5 rounded-full border border-input bg-background px-1 py-0.5 shrink-0 ${className}`}>
+      <Bot className="w-3 h-3 text-muted-foreground ml-1.5" />
       <select
         aria-label="Filter chats by agent"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="px-1 py-0.5 text-xs font-medium rounded-full bg-transparent text-background border-none outline-none cursor-pointer"
+        className="px-1 py-0.5 text-xs font-medium rounded-full bg-transparent text-foreground border-none outline-none cursor-pointer"
       >
         <option value="">All agents</option>
         {options.map((agent) => (
