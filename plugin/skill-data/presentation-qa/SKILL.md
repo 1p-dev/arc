@@ -20,6 +20,8 @@ easy-docs pptx render deck.pptx rendered-slides/
 easy-docs pptx montage deck.pptx overview.png
 ```
 
+Where `easy-docs` is not on PATH, convert the deck with `soffice --headless --convert-to pdf` and run the checks against that PDF; if LibreOffice is also absent, say which checks you could not run rather than reporting the deck as passed.
+
 Inspect the full montage, then every dense slide at full resolution. Check:
 
 - no clipped, overflowing, overlapping or off-canvas objects;

@@ -23,6 +23,8 @@ easy-docs pdf watermark input.pdf watermark.pdf output.pdf
 qpdf --check output.pdf
 ```
 
+Where `easy-docs` is not on PATH, `qpdf` and Ghostscript cover merge, split, rotate and overlay between them, and `pdfinfo` confirms the result. Its absence limits which operations are deterministic; it does not mean PDF editing is unavailable on the host.
+
 Prefer changing and re-exporting the editable source when one exists. PDF text is positioned drawing data, not a word-processing model; arbitrary reflow edits to an exported file are often destructive. An optional specialist tool may be installed into the persistent tool area for model-driven local edits, but its output still requires the same QA.
 
 A white rectangle or overlay is not secure redaction: hidden text can remain selectable or recoverable. For sensitive redaction, remove the underlying objects with a suitable specialist tool or rasterise the affected pages and rebuild them, then verify extraction no longer contains the material.

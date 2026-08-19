@@ -24,6 +24,8 @@ Fill by field name from a JSON object and write a new PDF:
 easy-docs pdf fill form.pdf values.json completed.pdf
 ```
 
+Where `easy-docs` is not on PATH, read and fill fields with whatever form-capable tool the host has (`pdftk`, or Python `pypdf`); with none available, fall through to the positioned-overlay route below and say the form was completed by overlay rather than by field, since the values will not be machine-readable.
+
 A page that looks like a form may contain no interactive fields. In that case, create a precisely positioned overlay PDF and use `easy-docs pdf overlay`, or rebuild from the editable source. Do not guess coordinates without rendering the page.
 
 Field values and visible appearances can diverge between viewers. Render the completed file with `easy-docs pdf render`, inspect it, and retain a flattened delivery copy when interoperability matters. Keep an unflattened copy if later editing is required.
