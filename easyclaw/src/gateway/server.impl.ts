@@ -112,6 +112,11 @@ import { registerScheduledTaskProjectEntityPresenceCheck } from "../projects/sch
 import type { RuntimeEnv } from "../runtime.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
 import {
+  collectCredentialDegradation,
+  emitCredentialDegradation,
+  isCredentialDegradationWarning,
+} from "../secrets/degradation-events.js";
+import {
   GATEWAY_AUTH_SURFACE_PATHS,
   evaluateGatewayAuthSurfaceStates,
 } from "../secrets/runtime-gateway-auth-surfaces.js";
@@ -161,6 +166,7 @@ import {
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
+import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
 import {
   installResourceDiskNotices,
   installResourceGovernorNotices,
@@ -778,15 +784,26 @@ async function startOwnedGatewayServer(
             }
           }
         }
-        const credentialWarnings = prepared.warnings.filter(
-          (warning) =>
-            warning.code === "CHANNEL_SECRET_UNRESOLVED_DISABLED" ||
-            warning.code === "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED" ||
-            warning.code === "NATIVE_VAULT_REF_UNRESOLVED_DISABLED" ||
-            warning.code === "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK" ||
-            warning.code === "WEB_FETCH_FIRECRAWL_KEY_UNRESOLVED_NO_FALLBACK" ||
-            warning.code === "SECRET_UNRESOLVED_DISABLED",
-        );
+        const credentialWarnings = prepared.warnings.filter(isCredentialDegradationWarning);
+        // #442: a configured consumer that cannot start is announced once per
+        // activation (startup: all of them; reload: only newly degraded ones).
+        // The gateway writes a durable main-session card and the plugin pages
+        // the operator, both off this one event. Never lets a delivery fault
+        // reach activation.
+        if (params.reason === "startup" || params.reason === "reload") {
+          try {
+            const degradation = collectCredentialDegradation({
+              warnings: prepared.warnings,
+              reason: params.reason,
+              atMs: Date.now(),
+            });
+            if (degradation) {
+              emitCredentialDegradation(degradation);
+            }
+          } catch (error) {
+            logSecrets.warn(`credential degradation announcement failed: ${String(error)}`);
+          }
+        }
         if (credentialWarnings.length > 0) {
           if (secretsDegradedMode === null && params.reason !== "startup") {
             emitSecretsStateEvent(
@@ -1411,6 +1428,9 @@ async function startOwnedGatewayServer(
 
   const resourcePressureUnsub = minimalTestGateway ? null : installResourcePressureNotices();
   const resourceDiskUnsub = minimalTestGateway ? null : installResourceDiskNotices();
+  const credentialDegradationUnsub = minimalTestGateway
+    ? null
+    : installCredentialDegradationNotices();
   if (!minimalTestGateway) {
     // Eager skill-catalog init: validates every source signature against the
     // persisted snapshot at BOOT, so a deploy-changed tree bumps the session
@@ -2233,6 +2253,7 @@ async function startOwnedGatewayServer(
     heartbeatUnsub,
     resourcePressureUnsub,
     resourceDiskUnsub,
+    credentialDegradationUnsub,
     governorNoticesUnsub,
     governorPostureUnsub,
     transcriptUnsub,

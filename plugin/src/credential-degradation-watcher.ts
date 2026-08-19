@@ -1,0 +1,95 @@
+// Credential degradation watcher (#442). The gateway announces consumers it
+// had to disable because their credential did not resolve (a vault item that
+// is unavailable, a channel or provider secret that does not resolve). Before
+// this, the only trace was a gateway log line; the operator found out when
+// their bots stopped answering (#441, 2026-08-19).
+//
+// This turns each announcement into one critical operator notification. The
+// in-app row is inserted before any external channel is tried, and every
+// external send is caught individually, so a Telegram account that is itself
+// the broken consumer cannot block the web UI notification -- which is the
+// operator's requirement for this alert.
+//
+// Fail-open: the SDK seam is imported dynamically and feature-detected, so a
+// plugin deployed against an older gateway simply logs once and does nothing.
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { CredentialDegradationEvent } from "openclaw/plugin-sdk/vault";
+import { askOperator, cancelOperatorRequest, type OperatorRequestSource } from "./operatorChannel.js";
+
+const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };
+
+export function formatCredentialDegradationAlert(event: CredentialDegradationEvent): string {
+  const when = event.reason === "startup" ? "at start-up" : "after a configuration reload";
+  const lines = event.consumers.map(
+    (consumer) => `- ${consumer.path}: ${consumer.message.trim()}`,
+  );
+  const count = event.consumers.length;
+  const lead =
+    count === 1
+      ? `A configured credential did not resolve ${when}, so its consumer is disabled and will not respond until it is restored.`
+      : `${count} configured credentials did not resolve ${when}, so their consumers are disabled and will not respond until they are restored.`;
+  return `🔑 ${lead}\n${lines.join("\n")}\nCheck the vault item or secret at each path, then reload the config or restart the gateway.`;
+}
+
+async function notifyOnly(question: string): Promise<void> {
+  const result = await askOperator({
+    question,
+    source: SOURCE,
+    urgency: "critical",
+    expectReply: false,
+  });
+  await cancelOperatorRequest({ requestId: result.requestId, reason: "notify_only" });
+}
+
+export async function handleCredentialDegradation(
+  api: OpenClawPluginApi,
+  event: CredentialDegradationEvent,
+): Promise<void> {
+  if (!event || !Array.isArray(event.consumers) || event.consumers.length === 0) {
+    return;
+  }
+  try {
+    await notifyOnly(formatCredentialDegradationAlert(event));
+  } catch (err) {
+    api.logger.warn(`credential degradation alert delivery failed: ${String(err)}`);
+  }
+}
+
+export function startCredentialDegradationWatcher(api: OpenClawPluginApi): void {
+  const g = globalThis as Record<string, unknown>;
+  if (g.__credentialDegradationWatcherStarted) {
+    return;
+  }
+  g.__credentialDegradationWatcherStarted = true;
+  void import("openclaw/plugin-sdk/vault")
+    .then((seam) => {
+      const subscribe = (
+        seam as {
+          onCredentialDegradation?: (
+            cb: (event: CredentialDegradationEvent) => void,
+            opts?: { replayStartup?: boolean },
+          ) => () => void;
+        }
+      ).onCredentialDegradation;
+      if (typeof subscribe !== "function") {
+        api.logger.warn(
+          "credential degradation seam unavailable (older gateway?): alerts disabled",
+        );
+        return;
+      }
+      // replayStartup: plugins load after the startup secrets activation, so
+      // the retained startup event is delivered here on subscribe.
+      subscribe(
+        (event) => {
+          void handleCredentialDegradation(api, event);
+        },
+        { replayStartup: true },
+      );
+    })
+    .catch((err: unknown) => {
+      g.__credentialDegradationWatcherStarted = false;
+      api.logger.warn(
+        `credential degradation seam unavailable (older gateway?): alerts disabled: ${String(err)}`,
+      );
+    });
+}

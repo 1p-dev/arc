@@ -170,3 +170,15 @@ export type {
   VaultUseProtocol,
   VaultUseSession,
 } from "../vault/types.js";
+// Credential degradation (#442): the secrets runtime announces consumers it
+// had to disable because their credential (vault item, channel or provider
+// secret) did not resolve. Plugins subscribe to page the operator. State is a
+// globalThis singleton shared with the gateway chunks; `replayStartup` hands a
+// late subscriber this boot's retained startup event. Feature-detect at
+// runtime: older gateways ship this subpath without these exports.
+export {
+  getStartupCredentialDegradation,
+  onCredentialDegradation,
+  type CredentialDegradationEvent,
+  type DegradedCredentialConsumer,
+} from "../secrets/degradation-events.js";
