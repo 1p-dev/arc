@@ -104,9 +104,15 @@ export type SessionThreadBindingsConfig = {
 
 export type SessionConfig = {
   scope?: SessionScope;
-  /** DM session scoping (default: "main"). */
+  /**
+   * @deprecated Retained for configuration compatibility and ignored. Direct-message
+   * sessions are always scoped to the sender (#437), so no value changes routing.
+   */
   dmScope?: DmScope;
-  /** Map platform-prefixed identities (e.g. "telegram:123") to canonical DM peers. */
+  /**
+   * @deprecated Retained for configuration compatibility and ignored by routing.
+   * Linked identities can no longer merge direct-message senders (#437).
+   */
   identityLinks?: Record<string, string[]>;
   resetTriggers?: string[];
   idleMinutes?: number;

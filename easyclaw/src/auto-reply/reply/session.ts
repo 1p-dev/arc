@@ -338,7 +338,6 @@ export async function initSessionState(params: {
     ? { [sessionKey]: currentEntry }
     : {};
   const retiredLegacyMainDelivery = maybeRetireLegacyMainDeliveryRoute({
-    sessionCfg,
     sessionKey,
     storePath,
     agentId,

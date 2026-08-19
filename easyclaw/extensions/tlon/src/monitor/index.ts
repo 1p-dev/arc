@@ -426,7 +426,9 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
       },
     });
 
-    // Warn if multiple users share a DM session (insecure dmScope configuration)
+    // Tripwire: since #437 every direct sender is keyed separately and unconditionally,
+    // so two ships landing on one session key means the routing invariant has broken.
+    // This is an observed defect, not a configuration choice, and has no operator fix.
     if (!isGroup) {
       const sessionKey = route.sessionKey;
       if (!dmSendersBySession.has(sessionKey)) {
@@ -436,8 +438,9 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
       if (senders.size > 0 && !senders.has(senderShip)) {
         // Log warning
         runtime.log?.(
-          `[tlon] ⚠️ SECURITY: Multiple users sharing DM session. ` +
-            `Configure "session.dmScope: per-channel-peer" in OpenClaw config.`,
+          `[tlon] ⚠️ SECURITY: Multiple ships resolved to one DM session key ` +
+            `(${sessionKey}). Direct sessions are always per-sender, so this is a ` +
+            `routing defect: please report it. No configuration change fixes it.`,
         );
 
         // Notify owner via DM (once per monitor session)
@@ -446,9 +449,9 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
           const warningMsg =
             `⚠️ Security Warning: Multiple users are sharing a DM session with this bot. ` +
             `This can leak conversation context between users.\n\n` +
-            `Fix: Add to your OpenClaw config:\n` +
-            `session:\n  dmScope: "per-channel-peer"\n\n` +
-            `Docs: https://docs.openclaw.ai/concepts/session#secure-dm-mode`;
+            `Direct-message sessions are always isolated per sender, so this should ` +
+            `not be possible and there is no setting to change. Please report it ` +
+            `with the affected ships and the time this happened.`;
 
           // Send async, don't block message processing
           sendDm({

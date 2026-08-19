@@ -575,6 +575,8 @@ const FINAL_BACKLOG_TARGET_KEYS = [
   "ui.seamColor",
 ] as const;
 
+const RETIRED_DM_ROUTING_KEYS = ["session.dmScope", "session.identityLinks"] as const;
+
 describe("config help copy quality", () => {
   function expectOperationalGuidance(
     keys: readonly string[],
@@ -835,5 +837,31 @@ describe("config help copy quality", () => {
     expect(/deprecated/i.test(compactionModel)).toBe(true);
     expect(/ignored/i.test(compactionModel)).toBe(true);
     expect(/active candidate/i.test(compactionModel)).toBe(true);
+  });
+
+  /**
+   * #437 made direct-message sessions per-sender unconditionally, which left these
+   * two keys accepted but inert. They stay in the schema so existing tenant configs
+   * keep loading, so the help copy is the only thing telling an operator the truth.
+   */
+  it("documents the retired DM routing keys as deprecated and ignored", () => {
+    for (const key of RETIRED_DM_ROUTING_KEYS) {
+      const help = FIELD_HELP[key];
+      expect(help, `missing help for ${key}`).toBeDefined();
+      expect(/deprecated/i.test(help), `${key} help must say it is deprecated`).toBe(true);
+      expect(/ignored/i.test(help), `${key} help must say it is ignored`).toBe(true);
+      expect(
+        /deprecated/i.test(FIELD_LABELS[key] ?? ""),
+        `${key} label must flag the deprecation`,
+      ).toBe(true);
+    }
+  });
+
+  it("never explains another field in terms of the inert dmScope", () => {
+    const offenders = Object.entries(FIELD_HELP)
+      .filter(([key]) => !RETIRED_DM_ROUTING_KEYS.includes(key as never))
+      .filter(([, help]) => /dmScope/i.test(help))
+      .map(([key]) => key);
+    expect(offenders).toEqual([]);
   });
 });

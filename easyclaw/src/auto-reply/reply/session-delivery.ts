@@ -147,7 +147,6 @@ export function resolveLastToRaw(params: {
 }
 
 export function maybeRetireLegacyMainDeliveryRoute(params: {
-  sessionCfg: { dmScope?: string } | undefined;
   sessionKey: string;
   /** Store path for an O(1) point read of the canonical-main key (not a map). */
   storePath: string;

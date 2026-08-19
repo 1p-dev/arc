@@ -1121,9 +1121,9 @@ export const FIELD_HELP: Record<string, string> = {
   "session.scope":
     'Sets base session grouping strategy: "per-sender" isolates by sender and "global" shares one session per channel context. Keep "per-sender" for safer multi-user behavior unless deliberate shared context is required.',
   "session.dmScope":
-    'DM session scoping: "main" keeps continuity, while "per-peer", "per-channel-peer", and "per-account-channel-peer" increase isolation. Use isolated modes for shared inboxes or multi-account deployments.',
+    "Deprecated and ignored. Every direct message is scoped to its sender unconditionally, so no value here changes routing and all modes behave identically. The key is still accepted so existing configs keep loading.",
   "session.identityLinks":
-    "Maps canonical identities to provider-prefixed peer IDs so equivalent users resolve to one DM thread (example: telegram:123456). Use this when the same human appears across multiple channels or accounts.",
+    "Deprecated and ignored by routing. Linked identities can no longer merge two senders into one DM thread, because per-sender isolation is unconditional. The key is still accepted so existing configs keep loading.",
   "session.resetTriggers":
     "Lists message triggers that force a session reset when matched in inbound content. Use sparingly for explicit reset phrases so context is not dropped unexpectedly during normal conversation.",
   "session.idleMinutes":
@@ -1157,7 +1157,7 @@ export const FIELD_HELP: Record<string, string> = {
   "session.parentForkMaxTokens":
     "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, OpenClaw starts a fresh thread session instead of forking; set 0 to disable this protection.",
   "session.mainKey":
-    'Overrides the canonical main session key used for continuity when dmScope or routing logic points to "main". Use a stable value only if you intentionally need custom session anchoring.',
+    "Overrides the canonical main session key used for continuity when routing resolves to the agent's main session. Use a stable value only if you intentionally need custom session anchoring.",
   "session.sendPolicy":
     "Controls cross-session send permissions using allow/deny rules evaluated against channel, chatType, and key prefixes. Use this to fence where session tools can deliver messages in complex environments.",
   "session.sendPolicy.default":

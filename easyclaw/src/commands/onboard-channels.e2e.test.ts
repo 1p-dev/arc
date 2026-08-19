@@ -367,7 +367,11 @@ describe("setupChannels", () => {
     expect(reloadChannelSetupPluginRegistry).not.toHaveBeenCalled();
   });
 
-  it("shows explicit dmScope config command in channel primer", async () => {
+  /**
+   * The primer must not hand the operator a command that does nothing: `config set
+   * session.dmScope` has been inert since #437.
+   */
+  it("never advertises the inert dmScope command in the channel primer", async () => {
     const note = vi.fn(async (_message?: string, _title?: string) => {});
     const select = vi.fn(async () => "__done__");
     const { multiselect, text } = createUnexpectedPromptGuards();
@@ -381,12 +385,11 @@ describe("setupChannels", () => {
 
     await runSetupChannels({} as OpenClawConfig, prompter);
 
-    const sawPrimer = note.mock.calls.some(
-      ([message, title]) =>
-        title === "How channels work" &&
-        String(message).includes('config set session.dmScope "per-channel-peer"'),
-    );
-    expect(sawPrimer).toBe(true);
+    const primers = note.mock.calls.filter(([, title]) => title === "How channels work");
+    expect(primers.length).toBeGreaterThan(0);
+    for (const [message] of primers) {
+      expect(String(message)).not.toContain("session.dmScope");
+    }
     expect(multiselect).not.toHaveBeenCalled();
   });
 

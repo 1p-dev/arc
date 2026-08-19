@@ -125,8 +125,15 @@ export function buildAgentPeerSessionKey(params: {
   accountId?: string | null;
   peerKind?: ChatType | null;
   peerId?: string | null;
+  /**
+   * @deprecated Accepted for compatibility and ignored. Linked identities cannot merge
+   * two direct senders into one session (#437).
+   */
   identityLinks?: Record<string, string[]>;
-  /** DM session scope. */
+  /**
+   * @deprecated Accepted for compatibility and ignored. A nonblank direct peer always
+   * produces the account-scoped per-sender key, whatever the scope says (#437).
+   */
   dmScope?: "main" | "per-peer" | "per-channel-peer" | "per-account-channel-peer";
 }): string {
   const peerKind = params.peerKind ?? "direct";

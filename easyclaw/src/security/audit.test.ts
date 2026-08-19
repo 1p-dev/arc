@@ -2107,7 +2107,12 @@ description: test skill
     );
   });
 
-  it("warns when multiple DM senders share the main session", async () => {
+  /**
+   * Retired with #437/#448: per-sender isolation is unconditional, so a multi-user
+   * DM surface with `dmScope: "main"` is no longer a finding and the old
+   * `config set session.dmScope` remediation does nothing.
+   */
+  it("never raises the retired shared-main-session finding", async () => {
     const cfg: OpenClawConfig = {
       session: { dmScope: "main" },
       channels: { whatsapp: { enabled: true } },
@@ -2148,15 +2153,14 @@ description: test skill
       plugins,
     });
 
-    expect(res.findings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          checkId: "channels.whatsapp.dm.scope_main_multiuser",
-          severity: "warn",
-          remediation: expect.stringContaining('config set session.dmScope "per-channel-peer"'),
-        }),
-      ]),
+    expect(res.findings.map((finding) => finding.checkId)).not.toContain(
+      "channels.whatsapp.dm.scope_main_multiuser",
     );
+    expect(
+      res.findings.some((finding) =>
+        `${finding.detail ?? ""}${finding.remediation ?? ""}`.includes("session.dmScope"),
+      ),
+    ).toBe(false);
   });
 
   it("evaluates Discord native command allowlist findings", async () => {

@@ -108,8 +108,9 @@ export function buildAgentSessionKey(params: {
   channel: string;
   accountId?: string | null;
   peer?: RoutePeer | null;
-  /** DM session scope. */
+  /** @deprecated Accepted for compatibility and ignored: direct keys are always per-sender. */
   dmScope?: "main" | "per-peer" | "per-channel-peer" | "per-account-channel-peer";
+  /** @deprecated Accepted for compatibility and ignored: linked identities cannot merge senders. */
   identityLinks?: Record<string, string[]>;
 }): string {
   const channel = normalizeToken(params.channel) || "unknown";
@@ -596,9 +597,8 @@ function buildResolvedRouteCacheKey(params: {
   guildId: string;
   teamId: string;
   memberRoleIds: string[];
-  dmScope: string;
 }): string {
-  return `${params.channel}\t${params.accountId}\t${formatRouteCachePeer(params.peer)}\t${formatRouteCachePeer(params.parentPeer)}\t${params.guildId || "-"}\t${params.teamId || "-"}\t${formatRoleIdsCacheKey(params.memberRoleIds)}\t${params.dmScope}`;
+  return `${params.channel}\t${params.accountId}\t${formatRouteCachePeer(params.peer)}\t${formatRouteCachePeer(params.parentPeer)}\t${params.guildId || "-"}\t${params.teamId || "-"}\t${formatRoleIdsCacheKey(params.memberRoleIds)}`;
 }
 
 function hasGuildConstraint(match: NormalizedBindingMatch): boolean {
@@ -668,8 +668,6 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
   const teamId = normalizeId(input.teamId);
   const memberRoleIds = input.memberRoleIds ?? [];
   const memberRoleIdSet = new Set(memberRoleIds);
-  const dmScope = input.cfg.session?.dmScope ?? "main";
-  const identityLinks = input.cfg.session?.identityLinks;
   const shouldLogDebug = shouldLogVerbose();
   const parentPeer = input.parentPeer
     ? {
@@ -678,8 +676,7 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
       }
     : null;
 
-  const routeCache =
-    !shouldLogDebug && !identityLinks ? resolveRouteCacheForConfig(input.cfg) : null;
+  const routeCache = !shouldLogDebug ? resolveRouteCacheForConfig(input.cfg) : null;
   const routeCacheKey = routeCache
     ? buildResolvedRouteCacheKey({
         channel,
@@ -689,7 +686,6 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
         guildId,
         teamId,
         memberRoleIds,
-        dmScope,
       })
     : "";
   if (routeCache && routeCacheKey) {
@@ -716,8 +712,6 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
       channel,
       accountId,
       peer,
-      dmScope,
-      identityLinks,
     }).toLowerCase();
     const mainSessionKey = buildAgentMainSessionKey({
       agentId: resolvedAgentId,

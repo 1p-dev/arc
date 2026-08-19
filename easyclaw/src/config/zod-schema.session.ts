@@ -26,6 +26,7 @@ export const SessionSendPolicySchema = createAllowDenyChannelRulesSchema();
 export const SessionSchema = z
   .object({
     scope: z.union([z.literal("per-sender"), z.literal("global")]).optional(),
+    /** @deprecated Retained for configuration compatibility and ignored. */
     dmScope: z
       .union([
         z.literal("main"),
@@ -33,8 +34,10 @@ export const SessionSchema = z
         z.literal("per-channel-peer"),
         z.literal("per-account-channel-peer"),
       ])
-      .optional(),
-    identityLinks: z.record(z.string(), z.array(z.string())).optional(),
+      .optional()
+      .meta({ deprecated: true }),
+    /** @deprecated Retained for configuration compatibility and ignored by routing. */
+    identityLinks: z.record(z.string(), z.array(z.string())).optional().meta({ deprecated: true }),
     resetTriggers: z.array(z.string()).optional(),
     idleMinutes: z.number().int().positive().optional(),
     reset: SessionResetConfigSchema.optional(),

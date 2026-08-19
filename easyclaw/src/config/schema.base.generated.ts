@@ -9317,6 +9317,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             ],
           },
           dmScope: {
+            deprecated: true,
             anyOf: [
               {
                 type: "string",
@@ -9337,6 +9338,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             ],
           },
           identityLinks: {
+            deprecated: true,
             type: "object",
             propertyNames: {
               type: "string",
@@ -15493,13 +15495,13 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["storage"],
     },
     "session.dmScope": {
-      label: "DM Session Scope",
-      help: 'DM session scoping: "main" keeps continuity, while "per-peer", "per-channel-peer", and "per-account-channel-peer" increase isolation. Use isolated modes for shared inboxes or multi-account deployments.',
+      label: "DM Session Scope (Deprecated, Ignored)",
+      help: "Deprecated and ignored. Every direct message is scoped to its sender unconditionally, so no value here changes routing and all modes behave identically. The key is still accepted so existing configs keep loading.",
       tags: ["storage"],
     },
     "session.identityLinks": {
-      label: "Session Identity Links",
-      help: "Maps canonical identities to provider-prefixed peer IDs so equivalent users resolve to one DM thread (example: telegram:123456). Use this when the same human appears across multiple channels or accounts.",
+      label: "Session Identity Links (Deprecated, Ignored)",
+      help: "Deprecated and ignored by routing. Linked identities can no longer merge two senders into one DM thread, because per-sender isolation is unconditional. The key is still accepted so existing configs keep loading.",
       tags: ["storage"],
     },
     "session.resetTriggers": {
@@ -15584,7 +15586,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "session.mainKey": {
       label: "Session Main Key",
-      help: 'Overrides the canonical main session key used for continuity when dmScope or routing logic points to "main". Use a stable value only if you intentionally need custom session anchoring.',
+      help: "Overrides the canonical main session key used for continuity when routing resolves to the agent's main session. Use a stable value only if you intentionally need custom session anchoring.",
       tags: ["storage"],
     },
     "session.sendPolicy": {
