@@ -2401,47 +2401,61 @@ export default function Layout() {
           {!isMobile && !offlineReadingMode && !isAdminSurface ? <Sidebar /> : null}
           <div className="flex-1 flex flex-col min-w-0 relative">
         {isOnSearch && (
-          <div className="shrink-0 border-b border-border bg-card z-20 flex items-center justify-center px-6 py-2 overflow-x-auto scrollbar-none">
-            <div className="flex gap-1.5 shrink-0">
-              {(
-                [
-                  { key: "", label: "All" },
-                  { key: "jobs", label: "Jobs" },
-                  { key: "sessions", label: "Chats" },
-                  { key: "files", label: "Files" },
-                ] as const
-              ).map((s) => {
-                const isActive = searchScope === s.key;
-                return (
-                  <button
-                    key={s.key}
-                    onClick={() => {
-                      const next = new URLSearchParams(location.search);
-                      if (s.key) next.set("scope", s.key); else next.delete("scope");
-                      navigate(`/search?${next.toString()}`, { replace: true });
-                    }}
-                    className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
-                      isActive
-                        ? "bg-foreground text-background"
-                        : "bg-muted text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                );
-              })}
+          <div className="shrink-0 border-b border-border bg-card z-20 py-2 overflow-x-auto scrollbar-none">
+            {/* The agent filter used to sit inline after the tabs, so its
+                width (which changes with the selected agent's name, and
+                whether it's shown at all) shifted the whole centred tab
+                group sideways. Above the mobile breakpoint it's pinned to
+                the right instead -- matching the reading measure the
+                results below use (max-w-3xl + the same px-6) so its right
+                edge lines up with theirs -- leaving the tabs centred no
+                matter what the filter is doing. Below that breakpoint
+                there isn't room to pin it without overlapping the tabs, so
+                it stays inline and the row scrolls horizontally instead,
+                same as before. */}
+            <div className="relative max-w-3xl mx-auto flex items-center justify-center px-6">
+              <div className="flex gap-1.5 shrink-0">
+                {(
+                  [
+                    { key: "", label: "All" },
+                    { key: "sessions", label: "Chats" },
+                    { key: "jobs", label: "Jobs" },
+                    { key: "files", label: "Files" },
+                  ] as const
+                ).map((s) => {
+                  const isActive = searchScope === s.key;
+                  return (
+                    <button
+                      key={s.key}
+                      onClick={() => {
+                        const next = new URLSearchParams(location.search);
+                        if (s.key) next.set("scope", s.key); else next.delete("scope");
+                        navigate(`/search?${next.toString()}`, { replace: true });
+                      }}
+                      className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
+                        isActive
+                          ? "bg-foreground text-background"
+                          : "bg-muted text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {projectScopeReady && searchScope === "sessions" && (
+                <ChatAgentFilter
+                  className="md:absolute md:right-6 md:top-1/2 md:-translate-y-1/2"
+                  value={new URLSearchParams(location.search).get("agent") ?? ""}
+                  allProjects={searchAllProjects}
+                  onChange={(agentId) => {
+                    const next = new URLSearchParams(location.search);
+                    next.set("agent", agentId);
+                    navigate(`/search?${next.toString()}`, { replace: true });
+                  }}
+                />
+              )}
             </div>
-            {projectScopeReady && searchScope === "sessions" && (
-              <ChatAgentFilter
-                value={new URLSearchParams(location.search).get("agent") ?? ""}
-                allProjects={searchAllProjects}
-                onChange={(agentId) => {
-                  const next = new URLSearchParams(location.search);
-                  next.set("agent", agentId);
-                  navigate(`/search?${next.toString()}`, { replace: true });
-                }}
-              />
-            )}
           </div>
         )}
         <main

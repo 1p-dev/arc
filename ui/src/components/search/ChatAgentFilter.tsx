@@ -10,6 +10,8 @@ interface ChatAgentFilterProps {
   onChange: (agentId: string) => void;
   /** Instance-wide roster, matching the All-projects switch beside it. */
   allProjects?: boolean;
+  /** Extra classes on the root pill -- e.g. to pin it apart from the scope tabs. */
+  className?: string;
 }
 
 /**
@@ -22,7 +24,7 @@ interface ChatAgentFilterProps {
  * link or a Project switch stays visible and clearable rather than becoming a
  * silent scope with no control to undo it.
  */
-export function ChatAgentFilter({ value, onChange, allProjects = false }: ChatAgentFilterProps) {
+export function ChatAgentFilter({ value, onChange, allProjects = false, className = "" }: ChatAgentFilterProps) {
   const roster = useAgentList();
   const scoped = useProjectScopedAgents(roster);
   const agents = allProjects ? roster : scoped;
@@ -36,7 +38,7 @@ export function ChatAgentFilter({ value, onChange, allProjects = false }: ChatAg
   if (options.length === 0) return null;
 
   return (
-    <div className="ml-3 flex items-center gap-1.5 rounded-full bg-foreground px-1 py-0.5">
+    <div className={`ml-3 flex items-center gap-1.5 rounded-full bg-foreground px-1 py-0.5 shrink-0 ${className}`}>
       <Bot className="w-3 h-3 text-background ml-1.5" />
       <select
         aria-label="Filter chats by agent"
