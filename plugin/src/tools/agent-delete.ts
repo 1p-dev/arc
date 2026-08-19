@@ -32,6 +32,7 @@ import * as path from "path";
 import { composeAgentsIntoConfig, readAgentEntryFile } from "../config-write.js";
 import { getConfigPath, statePath } from "../openclaw-paths.js";
 import { isCoreAgentId } from "../agent-provision.js";
+import { partitionBindingsForDeletedAgent } from "openclaw/plugin-sdk/config-runtime";
 import { isAgentSandboxed } from "../agent-sandbox.js";
 import { listMemorySystems } from "../memory-systems.js";
 import { teardownAgentRegistration } from "../agent-delete-core.js";
@@ -64,14 +65,34 @@ function findAgentEntry(config: Record<string, any> | undefined, agentId: string
   return list.find((a: any) => a?.id === agentId);
 }
 
-/** Channel bindings routed at this agent — they fail closed (dropped) after
- *  deletion, i.e. those chats go silently dead until re-bound. */
-function bindingsForAgent(config: Record<string, any> | undefined, agentId: string): string[] {
-  const bindings = config?.bindings;
-  if (!Array.isArray(bindings)) return [];
-  return bindings
-    .filter((b: any) => b?.agentId === agentId)
-    .map((b: any) => [b?.channel, b?.scope?.kind ?? b?.scope, b?.scope?.id].filter(Boolean).join(":") || "binding");
+/**
+ * What deletion will remove from `bindings`, named so the operator can see
+ * WHICH routes rather than a count.
+ *
+ * Uses the same partition the teardown applies, so the preview cannot promise
+ * something different from what happens. The previous version read `b.channel`
+ * and `b.scope` against a shape that is `{agentId, match:{channel, accountId,
+ * peer}}`, so every field came back undefined and it printed the literal string
+ * "binding"; and it filtered on `agentId`, which delivery pins do not carry, so
+ * pins were not listed at all.
+ */
+function bindingsForAgent(
+  config: Record<string, any> | undefined,
+  agentId: string,
+): { routes: string[]; pins: string[] } {
+  const partition = partitionBindingsForDeletedAgent(config?.bindings, agentId);
+  return {
+    routes: partition.removedRoutes.map((b: any) => {
+      const m = b?.match ?? {};
+      return [m.channel, m.accountId, m.peer?.id].filter(Boolean).join("/") || "route binding";
+    }),
+    // A pin names a session and a destination; both matter to an operator
+    // deciding whether they still need it.
+    pins: partition.removedPins.map((b: any) => {
+      const d = b?.destination ?? {};
+      return `${b?.sessionKey} -> ${[d.channel, d.accountId, d.to].filter(Boolean).join("/")}`;
+    }),
+  };
 }
 
 /** Cron jobs pinned to this agent fail closed after deletion until the operator
@@ -165,14 +186,16 @@ export function createAgentDeleteTool() {
       const sandboxed = isAgentSandboxed(agentId);
       const workspace = typeof entry.workspace === "string" ? entry.workspace : undefined;
       const leftBehind = describeLeftovers(agentId, workspace);
-      const deadBindings = bindingsForAgent(config, agentId);
+      const { routes: deadBindings, pins: removedPins } = bindingsForAgent(config, agentId);
       const orphanCron = cronJobsForAgent(agentId);
       const breakage = {
-        channel_bindings_go_dead: deadBindings,
+        channel_routes_removed: deadBindings,
+        delivery_pins_removed: removedPins,
         cron_jobs_blocked_until_repointed: orphanCron,
       };
       const breakageNote =
-        (deadBindings.length ? ` ${deadBindings.length} channel binding(s) will go DEAD (fail closed) until re-bound: ${deadBindings.join(", ")}.` : "") +
+        (deadBindings.length ? ` ${deadBindings.length} channel route(s) will be REMOVED, so that traffic stops reaching any agent until re-bound: ${deadBindings.join(", ")}.` : "") +
+        (removedPins.length ? ` ${removedPins.length} delivery pin(s) will be removed: ${removedPins.join(", ")}.` : "") +
         (orphanCron.length ? ` ${orphanCron.length} cron job(s) will fail closed until deleted/repointed: ${orphanCron.join(", ")}.` : "");
       const teamNote =
         " If this instance runs teams, remove the agent from its team via the team-management skill (roster in the owning team skill; this tool does not edit skills).";

@@ -4,7 +4,11 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
-import { isDeliveryBinding, listRouteBindings } from "../config/bindings.js";
+import {
+  isDeliveryBinding,
+  listRouteBindings,
+  partitionBindingsForDeletedAgent,
+} from "../config/bindings.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 
@@ -156,7 +160,14 @@ export function pruneAgentConfig(
   agentId: string,
 ): {
   config: OpenClawConfig;
+  /** Route/ACP bindings that named this agent. */
   removedBindings: number;
+  /**
+   * Delivery pins whose session belonged to this agent. Counted separately from
+   * `removedBindings`: the two kinds behave differently once the agent is gone,
+   * and "removed 2 bindings" should not hide which was which.
+   */
+  removedPins: number;
   removedAllow: number;
 } {
   const id = normalizeAgentId(agentId);
@@ -164,17 +175,12 @@ export function pruneAgentConfig(
   const nextAgentsList = agents.filter((entry) => normalizeAgentId(entry.id) !== id);
   const nextAgents = nextAgentsList.length > 0 ? nextAgentsList : undefined;
 
-  const bindings = cfg.bindings ?? [];
-  const filteredBindings = bindings.filter((binding) => {
-    // A delivery binding names a session, not an agent, so `agentId` is absent and
-    // would normalise to the default id -- dropping it whenever the default agent
-    // was removed. Match on the session it pins instead, which also stops an agent
-    // recreated under the same id inheriting an old destination.
-    if (isDeliveryBinding(binding)) {
-      return resolveAgentIdFromSessionKey(binding.sessionKey) !== id;
-    }
-    return normalizeAgentId(binding.agentId) !== id;
-  });
+  // Shared with the plugin's `agent_delete` teardown through
+  // `plugin-sdk/config-runtime`. The two delete paths disagreed until
+  // 2026-08-19 -- this one filtered, the tool removed nothing -- so the rule
+  // lives in one place rather than in two filters kept aligned by discipline.
+  const partition = partitionBindingsForDeletedAgent(cfg.bindings, id);
+  const filteredBindings = partition.kept;
 
   const allow = cfg.tools?.agentToAgent?.allow ?? [];
   const filteredAllow = allow.filter((entry) => entry !== id);
@@ -201,7 +207,8 @@ export function pruneAgentConfig(
       bindings: filteredBindings.length > 0 ? filteredBindings : undefined,
       tools: nextTools,
     },
-    removedBindings: bindings.length - filteredBindings.length,
+    removedBindings: partition.removedRoutes.length,
+    removedPins: partition.removedPins.length,
     removedAllow: allow.length - filteredAllow.length,
   };
 }

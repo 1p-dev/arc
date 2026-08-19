@@ -204,9 +204,22 @@ describe("agent_delete confirm lock", () => {
       JSON.stringify(
         {
           agents: { list: [] },
+          // Real binding shape: {agentId, match:{channel, accountId, peer}}.
+          // This fixture used to carry an invented {channel, scope:{kind,id}}
+          // shape, which is why the preview's matching reader looked correct
+          // and printed the literal string "binding" against real config.
           bindings: [
-            { channel: "telegram", agentId: "scratch-impact", scope: { kind: "chat", id: "123" } },
-            { channel: "whatsapp", agentId: "someone-else" },
+            {
+              type: "route",
+              agentId: "scratch-impact",
+              match: { channel: "telegram", accountId: "acct", peer: { kind: "direct", id: "123" } },
+            },
+            { type: "route", agentId: "someone-else", match: { channel: "whatsapp" } },
+            {
+              type: "delivery",
+              sessionKey: "agent:scratch-impact:main",
+              destination: { channel: "telegram", accountId: "acct", to: "123" },
+            },
           ],
         },
         null,
@@ -226,7 +239,13 @@ describe("agent_delete confirm lock", () => {
     );
 
     const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-impact" }));
-    expect(res.breaks.channel_bindings_go_dead).toEqual(["telegram:chat:123"]);
+    // Named routes, not a count of the string "binding".
+    expect(res.breaks.channel_routes_removed).toEqual(["telegram/acct/123"]);
+    // Pins were previously not reported at all: the reader filtered on an
+    // `agentId` that a delivery binding does not carry.
+    expect(res.breaks.delivery_pins_removed).toEqual([
+      "agent:scratch-impact:main -> telegram/acct/123",
+    ]);
     expect(res.breaks.cron_jobs_blocked_until_repointed).toEqual(["hourly-digest"]);
 
     // reset config for later tests

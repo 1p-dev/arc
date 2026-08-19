@@ -9,6 +9,14 @@ export {
   DISCORD_DEFAULT_LISTENER_TIMEOUT_MS,
 } from "../config/discord-timeout-defaults.js";
 
+// Agent deletion has two entry points -- the CLI and the plugin's
+// `agent_delete` tool -- and they disagreed about bindings until 2026-08-19.
+// Exported here so the plugin shares the rule rather than keeping a copy.
+export {
+  partitionBindingsForDeletedAgent,
+  type AgentBindingPartition,
+} from "../config/bindings.js";
+
 export {
   getRuntimeConfigSnapshot,
   loadConfig,

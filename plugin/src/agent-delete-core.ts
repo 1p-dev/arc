@@ -16,6 +16,7 @@ import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
 import { getWorkspacesDir, statePath } from "./openclaw-paths.js";
+import { partitionBindingsForDeletedAgent } from "openclaw/plugin-sdk/config-runtime";
 import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
 import { deleteLinksForEntity } from "./projects.js";
 import { ENGRAM_AGENT_ID } from "./system-agent-policy.js";
@@ -81,6 +82,8 @@ export async function teardownAgentRegistration(params: {
   let committedAgentEntry: Record<string, any> | null = null;
   let pruneSkipReason: "concurrent_create" | "missing" | null = null;
   try {
+    let removedRouteBindings = 0;
+    let removedDeliveryPins = 0;
     const pruneOutcome = await mutateConfigFile(
       (fresh) => {
         const list = Array.isArray(fresh?.agents?.list) ? fresh.agents.list : [];
@@ -102,6 +105,19 @@ export async function teardownAgentRegistration(params: {
           }
           committedAgentEntry = structuredClone(freshEntry);
           list.splice(entryIndex, 1);
+
+          // Bindings, through the SAME rule the CLI uses. Until 2026-08-19 this
+          // path removed none, while describing itself as the only sanctioned
+          // way to delete an agent -- so a deleted agent's routes and delivery
+          // pins survived in config, and a later agent recreated under the same
+          // id inherited them silently. `partitionBindingsForDeletedAgent`
+          // carries the reasoning, including why pins match on their session.
+          const partition = partitionBindingsForDeletedAgent(fresh.bindings, agentId);
+          removedRouteBindings = partition.removedRoutes.length;
+          removedDeliveryPins = partition.removedPins.length;
+          if (removedRouteBindings > 0 || removedDeliveryPins > 0) {
+            fresh.bindings = partition.kept.length > 0 ? partition.kept : undefined;
+          }
         }
         return committedAgentEntry ?? true;
       },
