@@ -598,6 +598,8 @@ export function AgentRuntimeProvider({
   const autoSendConsumedRef = useRef(false);
   const messagesLenRef = useRef(messages.length);
   messagesLenRef.current = messages.length;
+  const queuedCountRef = useRef(queuedCount);
+  queuedCountRef.current = queuedCount;
   const runAutoSend = useCallback(() => {
     if (readOnly || !autoSendMessage) return;
     if (typeof autoSendMessage === "string") {
@@ -634,7 +636,12 @@ export function AgentRuntimeProvider({
     if (!autoSendMessage || autoSendConsumedRef.current) return;
     if (!(typeof autoSendMessage === "object" && autoSendMessage.onlyWhenEmpty)) return;
     if (isLoadingHistory) return;
-    if (messagesLenRef.current > 0) {
+    // "Empty" must count the browser outbox, not just delivered rows. A queued
+    // or undelivered kickoff never enters the timeline, so a transcript-only
+    // test reads the chat as empty and re-sends the same prompt on every
+    // reload, stacking one queue row per reload against a chat that has not
+    // started. A pending row means this prompt is already on its way.
+    if (messagesLenRef.current > 0 || queuedCountRef.current > 0) {
       autoSendConsumedRef.current = true;
       return;
     }

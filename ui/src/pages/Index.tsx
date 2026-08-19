@@ -5,6 +5,7 @@ import { useChatRuntimeKey } from "@/hooks/useChatRuntimeKey";
 
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import {
+  consumeChatKickoffState,
   resolveChatKickoffAutoSend,
   type ChatKickoffState,
 } from "@/lib/chatKickoff";
@@ -1285,10 +1286,45 @@ export default function Dashboard() {
   // session. `onlyWhenEmpty` makes a reload of the same URL resume rather than
   // re-send. Gated purely on the presence of `kickoff` state — only
   // navigateToChatKickoff sets it, so a normal session open never triggers it.
-  const kickoffAutoSend = useMemo(
-    () => resolveChatKickoffAutoSend(location.state as ChatKickoffState | null),
-    [location.state],
-  );
+  // Latched per path, because the effect below strips `kickoff` from history
+  // state as soon as it is read. Returning the SAME object afterwards keeps
+  // `autoSendMessage` referentially stable: the provider's auto-send effect
+  // deps include it, so a changed identity would run the cleanup and clear the
+  // armed 150ms timer, silently dropping the very send we are trying to make.
+  const latchedKickoffRef = useRef<{
+    path: string;
+    value: ReturnType<typeof resolveChatKickoffAutoSend>;
+  } | null>(null);
+  const kickoffAutoSend = useMemo(() => {
+    const resolved = resolveChatKickoffAutoSend(location.state as ChatKickoffState | null);
+    if (resolved) {
+      latchedKickoffRef.current = { path: location.pathname, value: resolved };
+      return resolved;
+    }
+    if (latchedKickoffRef.current?.path === location.pathname) {
+      return latchedKickoffRef.current.value;
+    }
+    return undefined;
+  }, [location.state, location.pathname]);
+
+  // Consume the kickoff state once it has been latched. `location.state` is
+  // `history.state`, which SURVIVES a reload, and the kickoff URL is already
+  // the final session path (chatKickoff pins the session key up front so the
+  // chat doesn't remount and drop the send), so nothing ever navigates away to
+  // shed it. Left in place, every reload of that URL re-fires the prompt --
+  // one extra queue row per reload against a chat that has not started. The
+  // older "reloads are clean once the URL flips to the session path" reasoning
+  // stopped holding when the kickoff started landing on that path directly.
+  // Replace the entry with the same URL minus `kickoff`, keeping any other
+  // state a caller put there.
+  useEffect(() => {
+    const next = consumeChatKickoffState(location.state as ChatKickoffState | null);
+    if (next === undefined) return;
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: next,
+    });
+  }, [location.state, location.pathname, location.search, location.hash, navigate]);
 
   // First-meeting (welcome) auto-send. A forged agent that shipped a
   // welcome-pek.md gets a fixed session path `agent:<id>:aa:welcome` (the

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  consumeChatKickoffState,
   createChatKickoffSessionKey,
   navigateToChatKickoff,
   resolveChatKickoffAutoSend,
@@ -61,5 +62,31 @@ describe("chat kickoff navigation", () => {
       displayText: "Open this alert.",
       onlyWhenEmpty: true,
     });
+  });
+});
+
+describe("consuming kickoff router state", () => {
+  // location.state is history.state: it survives a reload, and a kickoff lands
+  // directly on its final session path, so nothing navigates away to shed it.
+  // Left in place it re-sends the prompt on every reload.
+  it("clears the entry when the kickoff was all it carried", () => {
+    expect(consumeChatKickoffState({ kickoff: { text: "Open this alert." } })).toBeNull();
+  });
+
+  it("keeps other router state a caller put alongside the kickoff", () => {
+    const state = {
+      kickoff: { text: "Open this alert." },
+      from: "/jobs?view=active",
+    } as never;
+
+    expect(consumeChatKickoffState(state)).toEqual({ from: "/jobs?view=active" });
+  });
+
+  it("reports nothing to consume when no kickoff is present", () => {
+    // undefined, not null: the caller skips the history rewrite entirely
+    // rather than replacing the entry on every ordinary chat open.
+    expect(consumeChatKickoffState(null)).toBeUndefined();
+    expect(consumeChatKickoffState(undefined)).toBeUndefined();
+    expect(consumeChatKickoffState({ from: "/jobs" } as never)).toBeUndefined();
   });
 });

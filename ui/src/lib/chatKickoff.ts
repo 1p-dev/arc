@@ -47,6 +47,24 @@ export function createChatKickoffSessionKey(agentId?: string): string {
   return `agent:${agent}:aa:${crypto.randomUUID()}`;
 }
 
+/**
+ * The router state to leave behind once a kickoff has been read, or null when
+ * nothing else was riding along.
+ *
+ * `location.state` is `history.state`: it survives a reload, and a kickoff
+ * lands directly on its final session path, so nothing ever navigates away to
+ * shed it. Left in place it re-fires the prompt on every reload. Returns
+ * `undefined` when there is no kickoff to consume, so callers can skip the
+ * history rewrite entirely.
+ */
+export function consumeChatKickoffState(
+  state: ChatKickoffState | null | undefined,
+): Record<string, unknown> | null | undefined {
+  if (!state?.kickoff) return undefined;
+  const { kickoff: _consumed, ...rest } = state as Record<string, unknown> & ChatKickoffState;
+  return Object.keys(rest).length > 0 ? rest : null;
+}
+
 /** Resolve router state into the one-shot configuration consumed by chat. */
 export function resolveChatKickoffAutoSend(
   state: ChatKickoffState | null | undefined,
