@@ -8,6 +8,74 @@ import {
   resolveInboundLastRouteSessionKey,
 } from "./resolve-route.js";
 
+function resolveDirectMessageRoute(params: { peerId: string; cfg?: OpenClawConfig }) {
+  return resolveAgentRoute({
+    cfg: params.cfg ?? {},
+    channel: "telegram",
+    accountId: "bot-a",
+    peer: { kind: "direct", id: params.peerId },
+  });
+}
+
+describe("direct-message sender session isolation (#437)", () => {
+  test.each([
+    ["absent dmScope", {}],
+    ["explicit dmScope=main", { session: { dmScope: "main" as const } }],
+  ])("isolates two identified senders with %s", (_label, cfg) => {
+    const first = resolveDirectMessageRoute({ cfg, peerId: "sender-a" });
+    const second = resolveDirectMessageRoute({ cfg, peerId: "sender-b" });
+
+    expect(first.sessionKey).toBe("agent:main:telegram:bot-a:direct:sender-a");
+    expect(second.sessionKey).toBe("agent:main:telegram:bot-a:direct:sender-b");
+  });
+
+  test("returns the same key for repeated messages from one identified sender", () => {
+    expect(resolveDirectMessageRoute({ peerId: "sender-a" }).sessionKey).toBe(
+      resolveDirectMessageRoute({ peerId: "sender-a" }).sessionKey,
+    );
+  });
+
+  test("does not let identityLinks merge distinct sender authorities", () => {
+    const cfg: OpenClawConfig = {
+      session: {
+        dmScope: "per-account-channel-peer",
+        identityLinks: {
+          sharedContact: ["telegram:sender-a", "telegram:sender-b"],
+        },
+      },
+    };
+    const first = resolveDirectMessageRoute({ cfg, peerId: "sender-a" });
+    const second = resolveDirectMessageRoute({ cfg, peerId: "sender-b" });
+
+    expect(first.sessionKey).not.toBe(second.sessionKey);
+  });
+
+  test("isolates blank direct peers but preserves peerless non-ingress main", () => {
+    const blankA = resolveAgentRoute({
+      cfg: {},
+      channel: "telegram",
+      accountId: "bot-a",
+      peer: { kind: "direct", id: "" },
+    });
+    const blankB = resolveAgentRoute({
+      cfg: {},
+      channel: "telegram",
+      accountId: "bot-a",
+      peer: { kind: "direct", id: "" },
+    });
+    const peerless = resolveAgentRoute({
+      cfg: {},
+      channel: "telegram",
+      accountId: "bot-a",
+    });
+
+    expect(blankA.sessionKey).not.toBe(blankB.sessionKey);
+    expect(blankA.sessionKey).not.toBe(blankA.mainSessionKey);
+    expect(blankA.sessionKey).toMatch(/^agent:main:telegram:bot-a:direct:unidentified-[0-9a-f-]+$/);
+    expect(peerless.sessionKey).toBe("agent:main:main");
+  });
+});
+
 describe("resolveAgentRoute", () => {
   const resolveDiscordGuildRoute = (cfg: OpenClawConfig) =>
     resolveAgentRoute({
@@ -28,22 +96,36 @@ describe("resolveAgentRoute", () => {
     });
     expect(route.agentId).toBe("main");
     expect(route.accountId).toBe("default");
-    expect(route.sessionKey).toBe("agent:main:main");
-    expect(route.lastRoutePolicy).toBe("main");
+    // The agent falls back to main; the SESSION does not. An unconfigured
+    // install still isolates DMs per sender, or two strangers messaging the
+    // same number would read each other's conversation.
+    expect(route.sessionKey).toBe("agent:main:whatsapp:default:direct:+15551234567");
+    expect(route.lastRoutePolicy).toBe("session");
     expect(route.matchedBy).toBe("default");
   });
 
-  test("dmScope controls direct-message session key isolation", () => {
+  test("a second sender on the same account never joins the first sender's session", () => {
+    const cfg: OpenClawConfig = {};
+    const keyFor = (peerId: string) =>
+      resolveAgentRoute({
+        cfg,
+        channel: "whatsapp",
+        accountId: "biz",
+        peer: { kind: "direct", id: peerId },
+      }).sessionKey;
+    expect(keyFor("+15551110000")).not.toBe(keyFor("+15552220000"));
+  });
+
+  test("dmScope cannot weaken direct-message session key isolation", () => {
     const cases = [
-      { dmScope: "per-peer" as const, expected: "agent:main:direct:+15551234567" },
-      {
-        dmScope: "per-channel-peer" as const,
-        expected: "agent:main:whatsapp:direct:+15551234567",
-      },
+      "main" as const,
+      "per-peer" as const,
+      "per-channel-peer" as const,
+      "per-account-channel-peer" as const,
     ];
-    for (const testCase of cases) {
+    for (const dmScope of cases) {
       const cfg: OpenClawConfig = {
-        session: { dmScope: testCase.dmScope },
+        session: { dmScope },
       };
       const route = resolveAgentRoute({
         cfg,
@@ -51,9 +133,21 @@ describe("resolveAgentRoute", () => {
         accountId: null,
         peer: { kind: "direct", id: "+15551234567" },
       });
-      expect(route.sessionKey).toBe(testCase.expected);
+      expect(route.sessionKey).toBe("agent:main:whatsapp:default:direct:+15551234567");
       expect(route.lastRoutePolicy).toBe("session");
     }
+  });
+
+  test("dmScope main remains accepted but cannot merge inbound senders", () => {
+    const cfg: OpenClawConfig = { session: { dmScope: "main" } };
+    const route = resolveAgentRoute({
+      cfg,
+      channel: "whatsapp",
+      accountId: null,
+      peer: { kind: "direct", id: "+15551234567" },
+    });
+    expect(route.sessionKey).not.toBe(route.mainSessionKey);
+    expect(route.lastRoutePolicy).toBe("session");
   });
 
   test("resolveInboundLastRouteSessionKey follows route policy", () => {
@@ -93,19 +187,17 @@ describe("resolveAgentRoute", () => {
     ).toBe("session");
   });
 
-  test("identityLinks applies to direct-message scopes", () => {
+  test("identityLinks do not replace direct-message sender authority", () => {
     const cases = [
       {
         dmScope: "per-peer" as const,
         channel: "telegram",
         peerId: "111111111",
-        expected: "agent:main:direct:alice",
       },
       {
         dmScope: "per-channel-peer" as const,
         channel: "discord",
         peerId: "222222222222222222",
-        expected: "agent:main:discord:direct:alice",
       },
     ];
     for (const testCase of cases) {
@@ -123,7 +215,9 @@ describe("resolveAgentRoute", () => {
         accountId: null,
         peer: { kind: "direct", id: testCase.peerId },
       });
-      expect(route.sessionKey).toBe(testCase.expected);
+      expect(route.sessionKey).toBe(
+        `agent:main:${testCase.channel}:default:direct:${testCase.peerId}`,
+      );
     }
   });
 
@@ -151,7 +245,7 @@ describe("resolveAgentRoute", () => {
       peer: { kind: "direct", id: "+1000" },
     });
     expect(route.agentId).toBe("a");
-    expect(route.sessionKey).toBe("agent:a:main");
+    expect(route.sessionKey).toBe("agent:a:whatsapp:biz:direct:+1000");
     expect(route.matchedBy).toBe("binding.peer");
   });
 
@@ -405,7 +499,7 @@ describe("resolveAgentRoute", () => {
       peer: { kind: "direct", id: "+1000" },
     });
     expect(route.agentId).toBe("home");
-    expect(route.sessionKey).toBe("agent:home:main");
+    expect(route.sessionKey).toBe("agent:home:whatsapp:biz:direct:+1000");
   });
 });
 

@@ -2,7 +2,11 @@ import type { OpenClawConfig } from "../../config/config.js";
 import type { ConversationRef } from "../../infra/outbound/session-binding-service.js";
 import type { ResolvedAgentRoute } from "../../routing/resolve-route.js";
 import { deriveLastRoutePolicy } from "../../routing/resolve-route.js";
-import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import {
+  buildAgentMainSessionKey,
+  normalizeAgentId,
+  resolveAgentIdFromSessionKey,
+} from "../../routing/session-key.js";
 import { resolveConfiguredBinding } from "./binding-registry.js";
 import { ensureConfiguredBindingTargetReady } from "./binding-targets.js";
 import type { ConfiguredBindingResolution } from "./binding-types.js";
@@ -66,21 +70,44 @@ export function resolveConfiguredBindingRoute(
   }
   const boundAgentId =
     resolveAgentIdFromSessionKey(boundSessionKey) || bindingResolution.statefulTarget.agentId;
+  const isDirectRoute = isAccountScopedDirectSessionKey(params.route.sessionKey);
+  const effectiveSessionKey = isDirectRoute
+    ? rebindDirectMessageSessionKey(params.route.sessionKey, boundAgentId)
+    : boundSessionKey;
+  const effectiveMainSessionKey = isDirectRoute
+    ? buildAgentMainSessionKey({ agentId: boundAgentId })
+    : params.route.mainSessionKey;
   return {
     bindingResolution,
     boundSessionKey,
     boundAgentId,
     route: {
       ...params.route,
-      sessionKey: boundSessionKey,
+      sessionKey: effectiveSessionKey,
+      mainSessionKey: effectiveMainSessionKey,
       agentId: boundAgentId,
       lastRoutePolicy: deriveLastRoutePolicy({
-        sessionKey: boundSessionKey,
-        mainSessionKey: params.route.mainSessionKey,
+        sessionKey: effectiveSessionKey,
+        mainSessionKey: effectiveMainSessionKey,
       }),
       matchedBy: "binding.channel",
     },
   };
+}
+
+function isAccountScopedDirectSessionKey(sessionKey: string): boolean {
+  const parts = sessionKey.split(":");
+  return (
+    parts[0]?.toLowerCase() === "agent" &&
+    Boolean(parts[2]?.trim()) &&
+    Boolean(parts[3]?.trim()) &&
+    parts[4]?.toLowerCase() === "direct" &&
+    Boolean(parts[5]?.trim())
+  );
+}
+
+function rebindDirectMessageSessionKey(sessionKey: string, agentId: string): string {
+  return `agent:${normalizeAgentId(agentId)}:${sessionKey.split(":").slice(2).join(":")}`;
 }
 
 export async function ensureConfiguredBindingRouteReady(params: {

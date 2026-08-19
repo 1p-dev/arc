@@ -704,13 +704,17 @@ export const registerTelegramNativeCommands = ({
             groupConfig,
             topicConfig,
           });
-          const { sessionKey: commandSessionKey, commandTargetSessionKey } =
-            resolveNativeCommandSessionTargets({
-              agentId: route.agentId,
-              sessionPrefix: "telegram:slash",
-              userId: String(senderId || chatId),
-              targetSessionKey: sessionKey,
-            });
+          const { sessionKey: commandSessionKey, commandTargetSessionKey } = isGroup
+            ? resolveNativeCommandSessionTargets({
+                agentId: route.agentId,
+                sessionPrefix: "telegram:slash",
+                userId: String(senderId || chatId),
+                targetSessionKey: sessionKey,
+              })
+            : {
+                sessionKey: `${sessionKey}:command:native`,
+                commandTargetSessionKey: sessionKey,
+              };
           const deliveryBaseOptions = buildCommandDeliveryBaseOptions({
             chatId,
             accountId: route.accountId,

@@ -68,7 +68,7 @@ function buildPeerId(source: EventSource): string {
   if (source.type === "user" && source.userId) {
     return source.userId;
   }
-  return "unknown";
+  return source.type === "user" ? "" : "unknown";
 }
 
 function resolveLineInboundRoute(params: {
@@ -329,12 +329,14 @@ async function finalizeLineInboundContext(params: {
     ctx: ctxPayload,
     updateLastRoute: !params.source.isGroup
       ? {
-          sessionKey: params.route.mainSessionKey,
+          sessionKey: params.route.sessionKey,
           channel: "line",
           to: params.source.userId ?? params.source.peerId,
           accountId: params.route.accountId,
           mainDmOwnerPin:
-            pinnedMainDmOwner && params.source.userId
+            params.route.sessionKey === params.route.mainSessionKey &&
+            pinnedMainDmOwner &&
+            params.source.userId
               ? {
                   ownerRecipient: pinnedMainDmOwner,
                   senderRecipient: params.source.userId,

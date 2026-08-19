@@ -35,7 +35,6 @@ import {
   resolveAgentRoute,
   type RoutePeer,
 } from "../../routing/resolve-route.js";
-import { DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import { resolveThreadSessionKeys } from "../../routing/session-key.js";
 import type { ResolvedMessagingTarget } from "./target-resolver.js";
 
@@ -129,8 +128,6 @@ function buildBaseSessionKey(params: {
     channel: params.channel,
     accountId: params.accountId,
     peer: params.peer,
-    dmScope: params.cfg.session?.dmScope ?? "main",
-    identityLinks: params.cfg.session?.identityLinks,
   });
 }
 
@@ -919,6 +916,7 @@ function resolveFallbackSession(
     cfg: params.cfg,
     agentId: params.agentId,
     channel: params.channel,
+    accountId: params.accountId,
     peer,
   });
   const chatType = peerKind === "direct" ? "direct" : peerKind === "channel" ? "channel" : "group";
@@ -983,26 +981,7 @@ export async function resolveOutboundSessionRoute(
     accountId: params.accountId,
     peer: route.peer,
   });
-  let canonicalBaseSessionKey = inboundRoute.sessionKey;
-
-  // Telegram deliberately isolates named-account DMs when no explicit route
-  // binding exists. Mirror the inbound special case so proactive messages do
-  // not land in agent:main:main while the reply lands in an account peer key.
-  if (
-    params.channel === "telegram" &&
-    route.chatType === "direct" &&
-    inboundRoute.accountId !== DEFAULT_ACCOUNT_ID &&
-    inboundRoute.matchedBy === "default"
-  ) {
-    canonicalBaseSessionKey = buildAgentSessionKey({
-      agentId: inboundRoute.agentId,
-      channel: "telegram",
-      accountId: inboundRoute.accountId,
-      peer: route.peer,
-      dmScope: "per-account-channel-peer",
-      identityLinks: params.cfg.session?.identityLinks,
-    }).toLowerCase();
-  }
+  const canonicalBaseSessionKey = inboundRoute.sessionKey;
 
   const threadSuffix = route.sessionKey.startsWith(route.baseSessionKey)
     ? route.sessionKey.slice(route.baseSessionKey.length)

@@ -1,5 +1,6 @@
+import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import { describe, expect, it } from "vitest";
-import { isSenderAllowed } from "./monitor.js";
+import { isSenderAllowed, resolveGoogleChatRoutePeer } from "./monitor.js";
 
 describe("isSenderAllowed", () => {
   it("matches raw email entries only when dangerous name matching is enabled", () => {
@@ -21,5 +22,49 @@ describe("isSenderAllowed", () => {
     expect(isSenderAllowed("users/123", "jane@example.com", ["other@example.com"], true)).toBe(
       false,
     );
+  });
+});
+
+describe("resolveGoogleChatRoutePeer", () => {
+  const resolveRoute = (params: { spaceId: string; senderId?: string }) =>
+    resolveAgentRoute({
+      cfg: {},
+      channel: "googlechat",
+      accountId: "default",
+      peer: resolveGoogleChatRoutePeer({
+        isGroup: false,
+        spaceId: params.spaceId,
+        senderId: params.senderId,
+      }),
+    });
+
+  it("uses the provider user resource rather than the DM space", () => {
+    const first = resolveRoute({ spaceId: "spaces/one", senderId: "users/alice" });
+    const movedSpace = resolveRoute({ spaceId: "spaces/two", senderId: "users/alice" });
+    const second = resolveRoute({ spaceId: "spaces/one", senderId: "users/bob" });
+
+    expect(first.sessionKey).toBe("agent:main:googlechat:default:direct:users/alice");
+    expect(movedSpace.sessionKey).toBe(first.sessionKey);
+    expect(second.sessionKey).toBe("agent:main:googlechat:default:direct:users/bob");
+  });
+
+  it("uses a fresh unidentified peer whenever Google Chat omits the sender", () => {
+    const first = resolveRoute({ spaceId: "spaces/one" });
+    const second = resolveRoute({ spaceId: "spaces/one" });
+
+    expect(first.sessionKey).toMatch(
+      /^agent:main:googlechat:default:direct:unidentified-[0-9a-f-]{36}$/,
+    );
+    expect(second.sessionKey).not.toBe(first.sessionKey);
+  });
+
+  it("preserves group routing by space", () => {
+    expect(
+      resolveGoogleChatRoutePeer({
+        isGroup: true,
+        spaceId: "spaces/group",
+        senderId: "users/alice",
+      }),
+    ).toEqual({ kind: "group", id: "spaces/group" });
   });
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { ChatType } from "../channels/chat-type.js";
 import { normalizeChatType } from "../channels/chat-type.js";
@@ -119,7 +120,7 @@ export function buildAgentSessionKey(params: {
     channel,
     accountId: params.accountId,
     peerKind: peer?.kind ?? "direct",
-    peerId: peer ? normalizeId(peer.id) || "unknown" : null,
+    peerId: peer ? normalizeId(peer.id) : null,
     dmScope: params.dmScope,
     identityLinks: params.identityLinks,
   });
@@ -653,12 +654,16 @@ function matchesBindingScope(match: NormalizedBindingMatch, scope: BindingScope)
 export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentRoute {
   const channel = normalizeToken(input.channel);
   const accountId = normalizeAccountId(input.accountId);
-  const peer = input.peer
+  const normalizedPeer = input.peer
     ? {
         kind: normalizeChatType(input.peer.kind) ?? input.peer.kind,
         id: normalizeId(input.peer.id),
       }
     : null;
+  const peer =
+    normalizedPeer?.kind === "direct" && !normalizedPeer.id
+      ? { ...normalizedPeer, id: `unidentified-${randomUUID()}` }
+      : normalizedPeer;
   const guildId = normalizeId(input.guildId);
   const teamId = normalizeId(input.teamId);
   const memberRoleIds = input.memberRoleIds ?? [];

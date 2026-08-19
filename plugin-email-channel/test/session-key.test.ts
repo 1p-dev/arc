@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSessionKey, derivePeer } from "../src/route/session-key.js";
+import { derivePeer } from "../src/route/session-key.js";
 import type { NormalisedInboundEmail, ResolvedEmailAccount } from "../src/types.js";
 
 function account(overrides: Partial<ResolvedEmailAccount> = {}): ResolvedEmailAccount {
@@ -85,60 +85,45 @@ describe("derivePeer", () => {
     if (p.kind === "dm") expect(p.id).toBe("alice+work@customer.com");
   });
 
-  it("reply with References → thread by root", () => {
-    const p = derivePeer(
-      msg({
-        messageId: "reply@h",
-        threadRoot: "root@h",
-        references: ["root@h"],
-        inReplyTo: "root@h",
-      }),
+  it("keeps different senders separate inside the same thread and list", () => {
+    const shared = {
+      messageId: "reply@h",
+      threadRoot: "root@h",
+      references: ["root@h"],
+      inReplyTo: "root@h",
+      headers: { "list-id": "<list.example.com>" },
+    };
+    const alice = derivePeer(
+      msg({ ...shared, from: { address: "alice@example.com", name: null } }),
       account(),
     );
-    expect(p.kind).toBe("thread");
-    if (p.kind === "thread") {
-      expect(p.id).toBe("root@h");
-      expect(p.root).toBe("root@h");
-    }
-  });
-
-  it("List-Id present → list peer (beats DM)", () => {
-    const p = derivePeer(msg({ headers: { "list-id": "support.example.com <sup.list.example.com>" } }), account());
-    expect(p.kind).toBe("list");
-    if (p.kind === "list") expect(p.id).toBe("sup.list.example.com");
-  });
-
-  it("List-Id present → list peer (beats thread)", () => {
-    const p = derivePeer(
-      msg({
-        messageId: "reply@h",
-        threadRoot: "root@h",
-        references: ["root@h"],
-        inReplyTo: "root@h",
-        headers: { "list-id": "<list.example.com>" },
-      }),
+    const bob = derivePeer(
+      msg({ ...shared, from: { address: "bob@example.com", name: null } }),
       account(),
     );
-    expect(p.kind).toBe("list");
-  });
-});
-
-describe("buildSessionKey", () => {
-  it("formats DM key", () => {
-    expect(
-      buildSessionKey({ kind: "dm", id: "alice@customer.com", address: "alice@customer.com" }, { agentId: "main" }),
-    ).toBe("agent:main:email:dm:alice@customer.com");
+    expect(alice).toEqual({ kind: "dm", id: "alice@example.com", address: "alice@example.com" });
+    expect(bob).toEqual({ kind: "dm", id: "bob@example.com", address: "bob@example.com" });
   });
 
-  it("formats thread key", () => {
-    expect(
-      buildSessionKey({ kind: "thread", id: "root@h", root: "root@h" }, { agentId: "support" }),
-    ).toBe("agent:support:email:thread:root@h");
-  });
-
-  it("formats list key", () => {
-    expect(buildSessionKey({ kind: "list", id: "list.example.com" }, { agentId: "main" })).toBe(
-      "agent:main:email:list:list.example.com",
+  it("keeps the same sender stable independently of authentication assurance", () => {
+    const passing = derivePeer(msg({}), account());
+    const failing = derivePeer(
+      msg({ authResults: { spf: "fail", dkim: "fail", dmarc: "fail" } }),
+      account(),
     );
+    expect(passing.id).toBe("alice@customer.com");
+    expect(failing).toEqual(passing);
+  });
+
+  it("gives each missing-From dispatch a fresh unidentified peer", () => {
+    const missing = msg({
+      from: { address: "", name: null },
+    });
+    const first = derivePeer(missing, account());
+    const second = derivePeer(missing, account());
+    expect(first.id).toMatch(/^unidentified-[0-9a-f-]+$/);
+    expect(second.id).toMatch(/^unidentified-[0-9a-f-]+$/);
+    expect(first.id).not.toBe(second.id);
+    expect(first.address).toBe("");
   });
 });

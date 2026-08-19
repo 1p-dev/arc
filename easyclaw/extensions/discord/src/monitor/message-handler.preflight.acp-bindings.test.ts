@@ -1,3 +1,4 @@
+import { ChannelType } from "@buape/carbon";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ensureConfiguredBindingRouteReadyMock = vi.hoisted(() => vi.fn());
@@ -26,6 +27,7 @@ import {
 
 const GUILD_ID = "guild-1";
 const CHANNEL_ID = "channel-1";
+const DM_CHANNEL_ID = "dm-channel-1";
 
 function createConfiguredDiscordBinding() {
   return {
@@ -166,6 +168,39 @@ function createBasePreflightParams(overrides?: Record<string, unknown>) {
   } satisfies Parameters<typeof preflightDiscordMessage>[0];
 }
 
+function createDirectPreflightParams(params: { authorId: string; messageId: string }) {
+  const message = createDiscordMessage({
+    id: params.messageId,
+    channelId: DM_CHANNEL_ID,
+    content: "hello",
+    author: {
+      id: params.authorId,
+      bot: false,
+      username: params.authorId,
+    },
+  });
+  return createDiscordPreflightArgs({
+    cfg: DEFAULT_PREFLIGHT_CFG,
+    discordConfig: {
+      allowBots: true,
+      dmPolicy: "open",
+    } as NonNullable<
+      import("../../../../src/config/config.js").OpenClawConfig["channels"]
+    >["discord"],
+    data: {
+      channel_id: DM_CHANNEL_ID,
+      author: message.author,
+      message,
+    } as Parameters<typeof preflightDiscordMessage>[0]["data"],
+    client: {
+      fetchChannel: async () => ({
+        id: DM_CHANNEL_ID,
+        type: ChannelType.DM,
+      }),
+    } as unknown as Parameters<typeof preflightDiscordMessage>[0]["client"],
+  });
+}
+
 describe("preflightDiscordMessage configured ACP bindings", () => {
   beforeEach(() => {
     sessionBindingTesting.resetSessionBindingAdaptersForTests();
@@ -219,6 +254,45 @@ describe("preflightDiscordMessage configured ACP bindings", () => {
     expect(resolveConfiguredBindingRouteMock).toHaveBeenCalledTimes(1);
     expect(ensureConfiguredBindingRouteReadyMock).toHaveBeenCalledTimes(1);
     expect(result?.boundSessionKey).toBe("agent:codex:acp:binding:discord:default:abc123");
+  });
+
+  it("keeps configured ACP direct messages isolated by sender", async () => {
+    resolveConfiguredBindingRouteMock.mockImplementation((paramsUnknown: unknown) => {
+      const params = paramsUnknown as {
+        route: {
+          agentId: string;
+          sessionKey: string;
+          mainSessionKey: string;
+        };
+      };
+      return {
+        ...createConfiguredDiscordRoute(),
+        route: {
+          ...params.route,
+          agentId: "codex",
+          sessionKey: params.route.sessionKey.replace(/^agent:[^:]+:/, "agent:codex:"),
+          mainSessionKey: "agent:codex:main",
+          matchedBy: "binding.channel",
+        },
+      };
+    });
+
+    const first = await preflightDiscordMessage(
+      createDirectPreflightParams({ authorId: "user-1", messageId: "m-dm-1" }),
+    );
+    const second = await preflightDiscordMessage(
+      createDirectPreflightParams({ authorId: "user-2", messageId: "m-dm-2" }),
+    );
+
+    expect(first?.threadBinding?.targetSessionKey).toBe(
+      "agent:codex:acp:binding:discord:default:abc123",
+    );
+    expect(second?.threadBinding?.targetSessionKey).toBe(
+      "agent:codex:acp:binding:discord:default:abc123",
+    );
+    expect(first?.boundSessionKey).toBe("agent:codex:discord:default:direct:user-1");
+    expect(second?.boundSessionKey).toBe("agent:codex:discord:default:direct:user-2");
+    expect(first?.route.sessionKey).not.toBe(second?.route.sessionKey);
   });
 
   it("accepts plain messages in configured ACP-bound channels without a mention", async () => {

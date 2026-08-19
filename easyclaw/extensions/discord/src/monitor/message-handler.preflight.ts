@@ -488,15 +488,17 @@ export async function preflightDiscordMessage(
     logVerbose(`discord: drop bound-thread webhook echo message ${message.id}`);
     return null;
   }
-  const boundSessionKey = isPluginOwnedSessionBindingRecord(threadBinding)
+  const requestedBoundSessionKey = isPluginOwnedSessionBindingRecord(threadBinding)
     ? ""
     : threadBinding?.targetSessionKey?.trim();
   const effectiveRoute = resolveDiscordEffectiveRoute({
     route,
-    boundSessionKey,
+    isDirectMessage,
+    boundSessionKey: requestedBoundSessionKey,
     configuredRoute,
     matchedBy: "binding.channel",
   });
+  const boundSessionKey = requestedBoundSessionKey ? effectiveRoute.sessionKey : undefined;
   const boundAgentId = boundSessionKey ? effectiveRoute.agentId : undefined;
   const isBoundThreadSession = Boolean(threadBinding && earlyThreadChannel);
   const bypassMentionRequirement = isBoundThreadSession || Boolean(configuredBinding);
@@ -917,7 +919,7 @@ export async function preflightDiscordMessage(
     wasMentioned,
     route: effectiveRoute,
     threadBinding,
-    boundSessionKey: boundSessionKey || undefined,
+    boundSessionKey,
     boundAgentId,
     guildInfo,
     guildSlug,

@@ -131,31 +131,11 @@ export function buildAgentPeerSessionKey(params: {
 }): string {
   const peerKind = params.peerKind ?? "direct";
   if (peerKind === "direct") {
-    const dmScope = params.dmScope ?? "main";
-    let peerId = (params.peerId ?? "").trim();
-    const linkedPeerId =
-      dmScope === "main"
-        ? null
-        : resolveLinkedPeerId({
-            identityLinks: params.identityLinks,
-            channel: params.channel,
-            peerId,
-          });
-    if (linkedPeerId) {
-      peerId = linkedPeerId;
-    }
-    peerId = peerId.toLowerCase();
-    if (dmScope === "per-account-channel-peer" && peerId) {
+    const peerId = (params.peerId ?? "").trim().toLowerCase();
+    if (peerId) {
       const channel = (params.channel ?? "").trim().toLowerCase() || "unknown";
       const accountId = normalizeAccountId(params.accountId);
       return `agent:${normalizeAgentId(params.agentId)}:${channel}:${accountId}:direct:${peerId}`;
-    }
-    if (dmScope === "per-channel-peer" && peerId) {
-      const channel = (params.channel ?? "").trim().toLowerCase() || "unknown";
-      return `agent:${normalizeAgentId(params.agentId)}:${channel}:direct:${peerId}`;
-    }
-    if (dmScope === "per-peer" && peerId) {
-      return `agent:${normalizeAgentId(params.agentId)}:direct:${peerId}`;
     }
     return buildAgentMainSessionKey({
       agentId: params.agentId,
@@ -165,52 +145,6 @@ export function buildAgentPeerSessionKey(params: {
   const channel = (params.channel ?? "").trim().toLowerCase() || "unknown";
   const peerId = ((params.peerId ?? "").trim() || "unknown").toLowerCase();
   return `agent:${normalizeAgentId(params.agentId)}:${channel}:${peerKind}:${peerId}`;
-}
-
-function resolveLinkedPeerId(params: {
-  identityLinks?: Record<string, string[]>;
-  channel: string;
-  peerId: string;
-}): string | null {
-  const identityLinks = params.identityLinks;
-  if (!identityLinks) {
-    return null;
-  }
-  const peerId = params.peerId.trim();
-  if (!peerId) {
-    return null;
-  }
-  const candidates = new Set<string>();
-  const rawCandidate = normalizeToken(peerId);
-  if (rawCandidate) {
-    candidates.add(rawCandidate);
-  }
-  const channel = normalizeToken(params.channel);
-  if (channel) {
-    const scopedCandidate = normalizeToken(`${channel}:${peerId}`);
-    if (scopedCandidate) {
-      candidates.add(scopedCandidate);
-    }
-  }
-  if (candidates.size === 0) {
-    return null;
-  }
-  for (const [canonical, ids] of Object.entries(identityLinks)) {
-    const canonicalName = canonical.trim();
-    if (!canonicalName) {
-      continue;
-    }
-    if (!Array.isArray(ids)) {
-      continue;
-    }
-    for (const id of ids) {
-      const normalized = normalizeToken(id);
-      if (normalized && candidates.has(normalized)) {
-        return canonicalName;
-      }
-    }
-  }
-  return null;
 }
 
 export function buildGroupHistoryKey(params: {

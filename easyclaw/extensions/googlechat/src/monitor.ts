@@ -32,6 +32,17 @@ import type { GoogleChatAttachment, GoogleChatEvent } from "./types.js";
 export type { GoogleChatMonitorOptions, GoogleChatRuntimeEnv } from "./monitor-types.js";
 export { isSenderAllowed };
 
+export function resolveGoogleChatRoutePeer(params: {
+  isGroup: boolean;
+  spaceId: string;
+  senderId?: string | null;
+}): { kind: "group" | "direct"; id: string } {
+  if (params.isGroup) {
+    return { kind: "group", id: params.spaceId };
+  }
+  return { kind: "direct", id: params.senderId?.trim() ?? "" };
+}
+
 const webhookTargets = new Map<string, WebhookTarget[]>();
 const webhookInFlightLimiter = createWebhookInFlightLimiter();
 const googleChatWebhookRequestHandler = createGoogleChatWebhookRequestHandler({
@@ -205,10 +216,7 @@ async function processMessageWithPipeline(params: {
     cfg: config,
     channel: "googlechat",
     accountId: account.accountId,
-    peer: {
-      kind: isGroup ? ("group" as const) : ("direct" as const),
-      id: spaceId,
-    },
+    peer: resolveGoogleChatRoutePeer({ isGroup, spaceId, senderId }),
     runtime: core.channel,
     sessionStore: config.session?.store,
   });

@@ -129,7 +129,9 @@ vi.mock("../../../src/pairing/pairing-store.js", async (importOriginal) => ({
   readChannelAllowFromStore: vi.fn(async () => []),
 }));
 vi.mock("../../../src/infra/outbound/session-binding-service.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/infra/outbound/session-binding-service.js")>()),
+  ...(await importOriginal<
+    typeof import("../../../src/infra/outbound/session-binding-service.js")
+  >()),
   getSessionBindingService: () => ({
     bind: vi.fn(),
     getCapabilities: vi.fn(),
@@ -427,7 +429,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     )[0]?.[0];
     expect(call?.ctx?.OriginatingChannel).toBe("telegram");
     expect(call?.ctx?.Provider).toBe("telegram");
-    expect(call?.sessionKey).toBe("agent:main:telegram:slash:200");
+    expect(call?.sessionKey).toBe("agent:main:telegram:default:direct:200:command:native");
   });
 
   it("awaits session metadata persistence before dispatch", async () => {

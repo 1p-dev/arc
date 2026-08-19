@@ -141,6 +141,41 @@ describe("getDmHistoryLimitFromSessionKey", () => {
     } as OpenClawConfig;
     expect(getDmHistoryLimitFromSessionKey("telegram:dm:123", config)).toBe(5);
   });
+  it("reads the recipient from an account-scoped direct key", () => {
+    const config = {
+      channels: {
+        telegram: {
+          dmHistoryLimit: 15,
+          dms: { "sender-1": { historyLimit: 4 } },
+        },
+      },
+    } as OpenClawConfig;
+
+    expect(
+      getDmHistoryLimitFromSessionKey(
+        "agent:main:telegram:bot-a:direct:sender-1:thread:99",
+        config,
+      ),
+    ).toBe(4);
+  });
+  it("rejects unidentified direct peers", () => {
+    const config = {
+      channels: { telegram: { dmHistoryLimit: 15 } },
+    } as OpenClawConfig;
+
+    expect(
+      getDmHistoryLimitFromSessionKey(
+        "agent:main:telegram:bot-a:direct:unidentified-event-1",
+        config,
+      ),
+    ).toBeUndefined();
+    expect(
+      getDmHistoryLimitFromSessionKey(
+        "agent:main:telegram:bot-a:DIRECT:UNIDENTIFIED-event-2",
+        config,
+      ),
+    ).toBeUndefined();
+  });
   it("returns historyLimit for channel sessions for all providers", () => {
     const providers = [
       "telegram",

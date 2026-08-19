@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildAgentSessionKey } from "./resolve-route.js";
 
 describe("Discord Session Key Continuity", () => {
@@ -24,7 +24,7 @@ describe("Discord Session Key Continuity", () => {
       dmScope: "main",
     });
 
-    expect(dmKey).toBe("agent:main:main");
+    expect(dmKey).toBe("agent:main:discord:default:direct:user123");
     expect(groupKey).toBe("agent:main:discord:channel:channel456");
     expect(dmKey).not.toBe(groupKey);
   });
@@ -47,7 +47,7 @@ describe("Discord Session Key Continuity", () => {
       dmScope: "per-peer",
     });
 
-    expect(dmKey).toBe("agent:main:direct:user123");
+    expect(dmKey).toBe("agent:main:discord:default:direct:user123");
     expect(groupKey).toBe("agent:main:discord:channel:channel456");
     expect(dmKey).not.toBe(groupKey);
   });

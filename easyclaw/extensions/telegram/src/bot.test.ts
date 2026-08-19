@@ -1530,7 +1530,9 @@ describe("createTelegramBot", () => {
 
     expect(replySpy).toHaveBeenCalledTimes(1);
     const payload = replySpy.mock.calls[0][0];
-    expect(payload.CommandTargetSessionKey).toBe("agent:main:main:thread:12345:99");
+    expect(payload.CommandTargetSessionKey).toBe(
+      "agent:main:telegram:default:direct:12345:thread:12345:99",
+    );
   });
 
   it("allows native DM commands for paired users", async () => {
@@ -1661,6 +1663,51 @@ describe("createTelegramBot", () => {
         contextKey: expect.stringContaining("telegram:reaction:add:1234:42:9"),
       }),
     );
+  });
+
+  it("routes direct reactions by provider sender and isolates every missing sender event", async () => {
+    onSpy.mockClear();
+    enqueueSystemEventSpy.mockClear();
+    loadConfig.mockReturnValue({
+      channels: {
+        telegram: { dmPolicy: "open", reactionNotifications: "all" },
+      },
+    });
+
+    createTelegramBot({ token: "tok" });
+    const handler = getOnHandler("message_reaction") as (
+      ctx: Record<string, unknown>,
+    ) => Promise<void>;
+    const dispatch = async (params: { messageId: number; userId?: number }) => {
+      await handler({
+        update: { update_id: params.messageId },
+        messageReaction: {
+          chat: { id: 1234, type: "private" },
+          message_id: params.messageId,
+          user: params.userId ? { id: params.userId, first_name: "User" } : undefined,
+          date: 1736380800 + params.messageId,
+          old_reaction: [],
+          new_reaction: [{ type: "emoji", emoji: "👍" }],
+        },
+      });
+      const options = enqueueSystemEventSpy.mock.calls.at(-1)?.[1] as
+        | { sessionKey?: string }
+        | undefined;
+      return options?.sessionKey;
+    };
+
+    const first = await dispatch({ messageId: 50, userId: 9 });
+    const second = await dispatch({ messageId: 51, userId: 10 });
+    const firstAgain = await dispatch({ messageId: 52, userId: 9 });
+    expect(first).toBe(firstAgain);
+    expect(second).not.toBe(first);
+
+    const missing = await dispatch({ messageId: 60 });
+    const missingAgain = await dispatch({ messageId: 61 });
+    const missingNext = await dispatch({ messageId: 62 });
+    expect(missing).toMatch(/^agent:main:telegram:default:direct:unidentified-[0-9a-f-]{36}$/);
+    expect(missingAgain).not.toBe(missing);
+    expect(missingNext).not.toBe(missing);
   });
 
   it.each([

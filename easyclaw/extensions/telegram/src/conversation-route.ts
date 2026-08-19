@@ -12,7 +12,6 @@ import {
 } from "openclaw/plugin-sdk/routing";
 import {
   buildAgentMainSessionKey,
-  DEFAULT_ACCOUNT_ID,
   resolveAgentIdFromSessionKey,
   sanitizeAgentId,
 } from "openclaw/plugin-sdk/routing";
@@ -37,12 +36,12 @@ export function resolveTelegramConversationRoute(params: {
   configuredBinding: ConfiguredBindingRouteResult["bindingResolution"];
   configuredBindingSessionKey: string;
 } {
+  const senderId = String(params.senderId ?? "").trim();
   const peerId = params.isGroup
     ? buildTelegramGroupPeerId(params.chatId, params.resolvedThreadId)
-    : resolveTelegramDirectPeerId({
-        chatId: params.chatId,
-        senderId: params.senderId,
-      });
+    : senderId
+      ? resolveTelegramDirectPeerId({ chatId: params.chatId, senderId })
+      : `unidentified-${crypto.randomUUID()}`;
   const parentPeer = buildTelegramParentPeer({
     isGroup: params.isGroup,
     resolvedThreadId: params.resolvedThreadId,
@@ -64,32 +63,25 @@ export function resolveTelegramConversationRoute(params: {
     // Preserve the configured topic agent ID so topic-bound sessions stay stable
     // even when that agent is not present in the current config snapshot.
     const topicAgentId = sanitizeAgentId(rawTopicAgentId);
+    const topicSessionKey = buildAgentSessionKey({
+      agentId: topicAgentId,
+      channel: "telegram",
+      accountId: params.accountId,
+      peer: { kind: params.isGroup ? "group" : "direct", id: peerId },
+      dmScope: params.cfg.session?.dmScope,
+      identityLinks: params.cfg.session?.identityLinks,
+    }).toLowerCase();
+    const topicMainSessionKey = buildAgentMainSessionKey({
+      agentId: topicAgentId,
+    }).toLowerCase();
     route = {
       ...route,
       agentId: topicAgentId,
-      sessionKey: buildAgentSessionKey({
-        agentId: topicAgentId,
-        channel: "telegram",
-        accountId: params.accountId,
-        peer: { kind: params.isGroup ? "group" : "direct", id: peerId },
-        dmScope: params.cfg.session?.dmScope,
-        identityLinks: params.cfg.session?.identityLinks,
-      }).toLowerCase(),
-      mainSessionKey: buildAgentMainSessionKey({
-        agentId: topicAgentId,
-      }).toLowerCase(),
+      sessionKey: topicSessionKey,
+      mainSessionKey: topicMainSessionKey,
       lastRoutePolicy: deriveLastRoutePolicy({
-        sessionKey: buildAgentSessionKey({
-          agentId: topicAgentId,
-          channel: "telegram",
-          accountId: params.accountId,
-          peer: { kind: params.isGroup ? "group" : "direct", id: peerId },
-          dmScope: params.cfg.session?.dmScope,
-          identityLinks: params.cfg.session?.identityLinks,
-        }).toLowerCase(),
-        mainSessionKey: buildAgentMainSessionKey({
-          agentId: topicAgentId,
-        }).toLowerCase(),
+        sessionKey: topicSessionKey,
+        mainSessionKey: topicMainSessionKey,
       }),
     };
     logVerbose(
@@ -126,12 +118,23 @@ export function resolveTelegramConversationRoute(params: {
     const boundSessionKey = threadBinding?.targetSessionKey?.trim();
     if (threadBinding && boundSessionKey) {
       if (!isPluginOwnedSessionBindingRecord(threadBinding)) {
+        const boundAgentId = resolveAgentIdFromSessionKey(boundSessionKey);
+        const effectiveSessionKey = params.isGroup
+          ? boundSessionKey
+          : buildAgentSessionKey({
+              agentId: boundAgentId,
+              channel: "telegram",
+              accountId: params.accountId,
+              peer: { kind: "direct", id: peerId },
+              dmScope: params.cfg.session?.dmScope,
+              identityLinks: params.cfg.session?.identityLinks,
+            }).toLowerCase();
         route = {
           ...route,
-          sessionKey: boundSessionKey,
-          agentId: resolveAgentIdFromSessionKey(boundSessionKey),
+          sessionKey: effectiveSessionKey,
+          agentId: boundAgentId,
           lastRoutePolicy: deriveLastRoutePolicy({
-            sessionKey: boundSessionKey,
+            sessionKey: effectiveSessionKey,
             mainSessionKey: route.mainSessionKey,
           }),
           matchedBy: "binding.channel",
@@ -165,23 +168,5 @@ export function resolveTelegramConversationBaseSessionKey(params: {
   isGroup: boolean;
   senderId?: string | number | null;
 }): string {
-  const isNamedAccountFallback =
-    params.route.accountId !== DEFAULT_ACCOUNT_ID && params.route.matchedBy === "default";
-  if (!isNamedAccountFallback || params.isGroup) {
-    return params.route.sessionKey;
-  }
-  return buildAgentSessionKey({
-    agentId: params.route.agentId,
-    channel: "telegram",
-    accountId: params.route.accountId,
-    peer: {
-      kind: "direct",
-      id: resolveTelegramDirectPeerId({
-        chatId: params.chatId,
-        senderId: params.senderId,
-      }),
-    },
-    dmScope: "per-account-channel-peer",
-    identityLinks: params.cfg.session?.identityLinks,
-  }).toLowerCase();
+  return params.route.sessionKey;
 }

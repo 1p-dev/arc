@@ -5,7 +5,19 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { setDefaultChannelPluginRegistryForTests } from "../../commands/channel-test-helpers.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { getSessionEntry, resolveStorePath, saveSessionStore } from "../../config/sessions.js";
+import { resolveAgentRoute } from "../../routing/resolve-route.js";
+import { buildAgentPeerSessionKey } from "../../routing/session-key.js";
 import { ensureOutboundSessionEntry, resolveOutboundSessionRoute } from "./outbound-session.js";
+
+function canonicalDirectKey(channel: string, peerId: string, accountId?: string): string {
+  return buildAgentPeerSessionKey({
+    agentId: "main",
+    channel,
+    accountId,
+    peerKind: "direct",
+    peerId,
+  });
+}
 
 describe("resolveOutboundSessionRoute", () => {
   beforeEach(() => {
@@ -115,7 +127,7 @@ describe("resolveOutboundSessionRoute", () => {
         channel: "telegram",
         target: "123456789:topic:99",
         expected: {
-          sessionKey: "agent:main:telegram:direct:123456789:thread:99",
+          sessionKey: `${canonicalDirectKey("telegram", "123456789")}:thread:99`,
           from: "telegram:123456789:topic:99",
           to: "telegram:123456789",
           threadId: 99,
@@ -128,7 +140,7 @@ describe("resolveOutboundSessionRoute", () => {
         channel: "telegram",
         target: "@alice",
         expected: {
-          sessionKey: "agent:main:telegram:direct:@alice",
+          sessionKey: canonicalDirectKey("telegram", "@alice"),
           chatType: "direct",
         },
       },
@@ -139,7 +151,7 @@ describe("resolveOutboundSessionRoute", () => {
         target: "12345",
         threadId: "12345:99",
         expected: {
-          sessionKey: "agent:main:telegram:direct:12345:thread:99",
+          sessionKey: `${canonicalDirectKey("telegram", "12345")}:thread:99`,
           from: "telegram:12345:topic:99",
           to: "telegram:12345",
           threadId: 99,
@@ -152,7 +164,7 @@ describe("resolveOutboundSessionRoute", () => {
         channel: "discord",
         target: "user:123",
         expected: {
-          sessionKey: "agent:main:direct:alice",
+          sessionKey: canonicalDirectKey("discord", "123"),
         },
       },
       {
@@ -183,7 +195,7 @@ describe("resolveOutboundSessionRoute", () => {
         channel: "zalo",
         target: "zl:123456",
         expected: {
-          sessionKey: "agent:main:zalo:direct:123456",
+          sessionKey: canonicalDirectKey("zalo", "123456"),
           from: "zalo:123456",
           to: "zalo:123456",
           chatType: "direct",
@@ -195,7 +207,7 @@ describe("resolveOutboundSessionRoute", () => {
         channel: "zalouser",
         target: "123456",
         expected: {
-          sessionKey: "agent:main:zalouser:direct:123456",
+          sessionKey: canonicalDirectKey("zalouser", "123456"),
           chatType: "direct",
         },
       },
@@ -205,7 +217,7 @@ describe("resolveOutboundSessionRoute", () => {
         channel: "nostr",
         target: "nostr:npub1example",
         expected: {
-          sessionKey: "agent:main:nostr:direct:npub1example",
+          sessionKey: canonicalDirectKey("nostr", "npub1example"),
           from: "nostr:npub1example",
           to: "nostr:npub1example",
           chatType: "direct",
@@ -251,7 +263,7 @@ describe("resolveOutboundSessionRoute", () => {
         channel: "feishu",
         target: "dm:oc_dm_chat",
         expected: {
-          sessionKey: "agent:main:feishu:direct:oc_dm_chat",
+          sessionKey: canonicalDirectKey("feishu", "oc_dm_chat"),
           from: "feishu:oc_dm_chat",
           to: "oc_dm_chat",
           chatType: "direct",
@@ -263,7 +275,7 @@ describe("resolveOutboundSessionRoute", () => {
         channel: "feishu",
         target: "oc_ambiguous_chat",
         expected: {
-          sessionKey: "agent:main:feishu:direct:oc_ambiguous_chat",
+          sessionKey: canonicalDirectKey("feishu", "oc_ambiguous_chat"),
           from: "feishu:oc_ambiguous_chat",
           to: "oc_ambiguous_chat",
           chatType: "direct",
@@ -310,7 +322,7 @@ describe("resolveOutboundSessionRoute", () => {
     });
 
     expect(route).toMatchObject({
-      sessionKey: "agent:main:discord:direct:123",
+      sessionKey: canonicalDirectKey("discord", "123"),
       from: "discord:123",
       to: "user:123",
       chatType: "direct",
@@ -332,29 +344,58 @@ describe("resolveOutboundSessionRoute", () => {
     });
 
     expect(route).toMatchObject({
-      sessionKey: `agent:main:mattermost:direct:${userId}`,
+      sessionKey: canonicalDirectKey("mattermost", userId),
       from: `mattermost:${userId}`,
       to: `user:${userId}`,
       chatType: "direct",
     });
   });
 
-  it("aligns a named Telegram account DM with its canonical inbound session", async () => {
-    const route = await resolveOutboundSessionRoute({
-      cfg: {} as OpenClawConfig,
-      channel: "telegram",
-      accountId: "main",
-      agentId: "main",
-      target: "123456789",
-    });
+  it.each([
+    ["unset dmScope", {} as OpenClawConfig],
+    ["explicit main dmScope", { session: { dmScope: "main" } } as OpenClawConfig],
+  ])(
+    "aligns account-scoped proactive DMs with canonical inbound routing (%s)",
+    async (_name, cfg) => {
+      const first = await resolveOutboundSessionRoute({
+        cfg,
+        channel: "telegram",
+        accountId: "Bot-A",
+        agentId: "main",
+        target: "123456789",
+      });
+      const repeat = await resolveOutboundSessionRoute({
+        cfg,
+        channel: "telegram",
+        accountId: "Bot-A",
+        agentId: "main",
+        target: "123456789",
+      });
+      const second = await resolveOutboundSessionRoute({
+        cfg,
+        channel: "telegram",
+        accountId: "Bot-A",
+        agentId: "main",
+        target: "987654321",
+      });
+      const inbound = resolveAgentRoute({
+        cfg,
+        channel: "telegram",
+        accountId: "Bot-A",
+        peer: { kind: "direct", id: "123456789" },
+      });
 
-    expect(route).toMatchObject({
-      agentId: "main",
-      sessionKey: "agent:main:telegram:main:direct:123456789",
-      baseSessionKey: "agent:main:telegram:main:direct:123456789",
-      chatType: "direct",
-    });
-  });
+      expect(first).toMatchObject({
+        agentId: "main",
+        sessionKey: inbound.sessionKey,
+        baseSessionKey: inbound.sessionKey,
+        chatType: "direct",
+      });
+      expect(repeat?.sessionKey).toBe(first?.sessionKey);
+      expect(second?.sessionKey).not.toBe(first?.sessionKey);
+      expect(first?.sessionKey).toBe("agent:main:telegram:bot-a:direct:123456789");
+    },
+  );
 
   it("gives a project-assignment placeholder a transcript identity", async () => {
     const sessionKey = `agent:main:telegram:main:direct:${crypto.randomUUID()}`;

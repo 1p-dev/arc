@@ -88,6 +88,18 @@ type ZaloUpdateProcessingParams = ZaloProcessingContext & {
   update: ZaloUpdate;
   mediaMaxMb: number;
 };
+
+function resolveZaloRoutePeer(params: {
+  isGroup: boolean;
+  chatId: string | number;
+  senderId?: string | number | null;
+}): { kind: "group" | "direct"; id: string } {
+  const chatId = String(params.chatId).trim();
+  if (params.isGroup) {
+    return { kind: "group", id: chatId };
+  }
+  return { kind: "direct", id: String(params.senderId ?? "").trim() };
+}
 type ZaloMessagePipelineParams = ZaloProcessingContext & {
   message: ZaloMessage;
   text?: string;
@@ -337,7 +349,7 @@ async function processMessageWithPipeline(params: ZaloMessagePipelineParams): Pr
 
   const isGroup = chat.chat_type === "GROUP";
   const chatId = chat.id;
-  const senderId = from.id;
+  const senderId = String(from.id ?? "").trim();
   const senderName = from.display_name ?? from.name;
 
   const dmPolicy = account.config.dmPolicy ?? "pairing";
@@ -440,10 +452,7 @@ async function processMessageWithPipeline(params: ZaloMessagePipelineParams): Pr
     cfg: config,
     channel: "zalo",
     accountId: account.accountId,
-    peer: {
-      kind: isGroup ? ("group" as const) : ("direct" as const),
-      id: chatId,
-    },
+    peer: resolveZaloRoutePeer({ isGroup, chatId, senderId }),
     runtime: core.channel,
     sessionStore: config.session?.store,
   });
@@ -758,5 +767,6 @@ export async function monitorZaloProvider(options: ZaloMonitorOptions): Promise<
 
 export const __testing = {
   evaluateZaloGroupAccess,
+  resolveZaloRoutePeer,
   resolveZaloRuntimeGroupPolicy,
 };

@@ -20,7 +20,6 @@
 
 import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 import type { AcceptedInbound, AutoReplyOutcome } from "./inbound/pipeline.js";
-import { buildSessionKey } from "./route/session-key.js";
 import type { NormalisedInboundEmail } from "./types.js";
 
 /** No-op dispatcher (same shape used by feishu's observer-agent path). */
@@ -96,9 +95,8 @@ export async function dispatchAcceptedEmail(params: {
   const fromAddress = email.from.address || "";
   const toAddress = email.to[0]?.address || "";
 
-  // Resolve account and peer bindings through the gateway before building
-  // the email-specific session key. The pipeline deliberately has no access
-  // to the live gateway config.
+  // Resolve bindings and the canonical sender-isolated session key through
+  // the gateway. The pipeline deliberately has no access to live config.
   const route = runtime.channel.routing.resolveAgentRoute({
     cfg,
     channel: "email",
@@ -110,10 +108,6 @@ export async function dispatchAcceptedEmail(params: {
       `email route rejected for account=${accountId}: matched binding agent is unavailable`,
     );
   }
-
-  // Keep email's DM/thread/list conversation semantics while using the
-  // agent selected by the platform binding resolver.
-  const sessionKey = buildSessionKey(outcome.peer, { agentId: route.agentId });
 
   const agentBody = composeAgentBody(email);
 
@@ -130,7 +124,7 @@ export async function dispatchAcceptedEmail(params: {
     Subject: email.subject || "",
     From: fromAddress,
     To: toAddress,
-    SessionKey: sessionKey,
+    SessionKey: route.sessionKey,
     AccountId: route.accountId,
     ChatType: "direct" as const,
     SenderId: fromAddress,

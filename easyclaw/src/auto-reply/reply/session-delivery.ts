@@ -40,18 +40,9 @@ function isMainSessionKey(sessionKey?: string): boolean {
 }
 
 const DIRECT_SESSION_MARKERS = new Set(["direct", "dm"]);
-const THREAD_SESSION_MARKERS = new Set(["thread", "topic"]);
 
-function hasStrictDirectSessionTail(parts: string[], markerIndex: number): boolean {
-  const peerId = parts[markerIndex + 1]?.trim();
-  if (!peerId) {
-    return false;
-  }
-  const tail = parts.slice(markerIndex + 2);
-  if (tail.length === 0) {
-    return true;
-  }
-  return tail.length === 2 && THREAD_SESSION_MARKERS.has(tail[0] ?? "") && Boolean(tail[1]?.trim());
+function hasDirectSessionTail(parts: string[], markerIndex: number): boolean {
+  return parts.slice(markerIndex + 1).some((part) => Boolean(part.trim()));
 }
 
 function isDirectSessionKey(sessionKey?: string): boolean {
@@ -65,17 +56,17 @@ function isDirectSessionKey(sessionKey?: string): boolean {
     return false;
   }
   if (DIRECT_SESSION_MARKERS.has(parts[0] ?? "")) {
-    return hasStrictDirectSessionTail(parts, 0);
+    return hasDirectSessionTail(parts, 0);
   }
   const channel = normalizeMessageChannel(parts[0]);
   if (!channel || !isDeliverableMessageChannel(channel)) {
     return false;
   }
   if (DIRECT_SESSION_MARKERS.has(parts[1] ?? "")) {
-    return hasStrictDirectSessionTail(parts, 1);
+    return hasDirectSessionTail(parts, 1);
   }
   return Boolean(parts[1]?.trim()) && DIRECT_SESSION_MARKERS.has(parts[2] ?? "")
-    ? hasStrictDirectSessionTail(parts, 2)
+    ? hasDirectSessionTail(parts, 2)
     : false;
 }
 
@@ -165,8 +156,7 @@ export function maybeRetireLegacyMainDeliveryRoute(params: {
   isGroup: boolean;
   ctx: MsgContext;
 }): LegacyMainDeliveryRetirement | undefined {
-  const dmScope = params.sessionCfg?.dmScope ?? "main";
-  if (dmScope === "main" || params.isGroup) {
+  if (params.isGroup || !isDirectSessionKey(params.sessionKey)) {
     return undefined;
   }
   const canonicalMainSessionKey = buildAgentMainSessionKey({

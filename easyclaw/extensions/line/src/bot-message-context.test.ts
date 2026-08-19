@@ -221,6 +221,69 @@ describe("buildLineMessageContext", () => {
     expect(context?.ctxPayload.CommandAuthorized).toBe(true);
   });
 
+  it("isolates direct sessions by provider user id and receiving account", async () => {
+    const first = await buildLineMessageContext({
+      event: createMessageEvent({ type: "user", userId: "user-a" }),
+      allMedia: [],
+      cfg,
+      account,
+      commandAuthorized: true,
+    });
+    const firstAgain = await buildLineMessageContext({
+      event: createMessageEvent(
+        { type: "user", userId: "user-a" },
+        { message: { id: "2", type: "text", text: "again", quoteToken: "quote-token" } },
+      ),
+      allMedia: [],
+      cfg,
+      account,
+      commandAuthorized: true,
+    });
+    const second = await buildLineMessageContext({
+      event: createMessageEvent({ type: "user", userId: "user-b" }),
+      allMedia: [],
+      cfg,
+      account,
+      commandAuthorized: true,
+    });
+    const otherAccount = await buildLineMessageContext({
+      event: createMessageEvent({ type: "user", userId: "user-a" }),
+      allMedia: [],
+      cfg,
+      account: { ...account, accountId: "work" },
+      commandAuthorized: true,
+    });
+
+    expect(first?.route.sessionKey).toBe("agent:main:line:default:direct:user-a");
+    expect(firstAgain?.route.sessionKey).toBe(first?.route.sessionKey);
+    expect(second?.route.sessionKey).toBe("agent:main:line:default:direct:user-b");
+    expect(otherAccount?.route.sessionKey).toBe("agent:main:line:work:direct:user-a");
+  });
+
+  it("uses a fresh unidentified peer whenever LINE omits the direct sender", async () => {
+    const missingSource = { type: "user" } as MessageEvent["source"];
+    const buildMissing = async (messageId: string) =>
+      await buildLineMessageContext({
+        event: createMessageEvent(missingSource, {
+          message: { id: messageId, type: "text", text: "hello", quoteToken: "quote-token" },
+        }),
+        allMedia: [],
+        cfg,
+        account,
+        commandAuthorized: true,
+      });
+
+    const first = await buildMissing("missing-1");
+    const second = await buildMissing("missing-1");
+    const third = await buildMissing("missing-2");
+    expect(first?.route.sessionKey).toMatch(
+      /^agent:main:line:default:direct:unidentified-[0-9a-f-]{36}$/,
+    );
+    expect(second?.route.sessionKey).not.toBe(first?.route.sessionKey);
+    expect(third?.route.sessionKey).not.toBe(first?.route.sessionKey);
+    expect(first?.route.sessionKey).not.toContain(":unknown");
+  });
+
   it("group peer binding matches raw groupId without prefix (#21907)", async () => {
     const groupId = "Cc7e3bece1234567890abcdef"; // pragma: allowlist secret
     const bindingCfg: OpenClawConfig = {

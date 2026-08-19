@@ -729,13 +729,16 @@ async function dispatchDiscordCommandInteraction(params: {
     }
   }
   const configuredBoundSessionKey = configuredRoute?.boundSessionKey?.trim() || undefined;
-  const boundSessionKey = threadBinding?.targetSessionKey?.trim() || configuredBoundSessionKey;
+  const requestedBoundSessionKey =
+    threadBinding?.targetSessionKey?.trim() || configuredBoundSessionKey;
   const effectiveRoute = resolveDiscordEffectiveRoute({
     route,
-    boundSessionKey,
+    isDirectMessage,
+    boundSessionKey: requestedBoundSessionKey,
     configuredRoute,
     matchedBy: configuredBinding ? "binding.channel" : undefined,
   });
+  const boundSessionKey = requestedBoundSessionKey ? effectiveRoute.sessionKey : undefined;
   const { sessionKey, commandTargetSessionKey } = resolveNativeCommandSessionTargets({
     agentId: effectiveRoute.agentId,
     sessionPrefix,

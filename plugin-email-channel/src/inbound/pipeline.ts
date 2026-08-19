@@ -2,7 +2,7 @@
 //
 // Drives raw bytes through the full inbound sequence:
 //   normalise → bounce classifier (early-exits to operator inbox for bounces)
-//     → dedupe → security → filter → session-key derivation → accepted envelope.
+//     → dedupe → security → filter → sender-peer derivation → accepted envelope.
 //
 // Contract:
 // - Bounces NEVER reach the agent. They're emitted as OperatorAlert and the
@@ -10,8 +10,8 @@
 //   can mark any linked task as failed.
 // - Filter and security rejects ALSO emit operator alerts for visibility
 //   but never silently drop (SPEC decision 5: no silent drops).
-// - Accepted messages return a ready-to-dispatch envelope with session key
-//   and peer so the channel layer can hand them into openclaw's existing
+// - Accepted messages return a ready-to-dispatch envelope with a sender peer
+//   so the channel layer can hand them into openclaw's existing
 //   debounce + route-resolution + queue pipeline.
 
 import { classifyBounce } from "./bounce-classifier.js";
@@ -19,7 +19,7 @@ import { DedupeCache, hashBody } from "./dedupe.js";
 import { runFilters, type RateLimiter } from "./filtering.js";
 import { normaliseInbound, type RawInboundSource } from "./normalise.js";
 import { canonicaliseSenders } from "../security/sender-canonical.js";
-import { buildSessionKey, derivePeer, type SessionPeer } from "../route/session-key.js";
+import { derivePeer, type SessionPeer } from "../route/session-key.js";
 import type { NormalisedInboundEmail, ResolvedEmailAccount } from "../types.js";
 import type { OperatorAlertEmitter } from "../operator-alerts.js";
 
@@ -27,7 +27,6 @@ export type AcceptedInbound = {
   outcome: "accept";
   message: NormalisedInboundEmail;
   peer: SessionPeer;
-  sessionKey: string;
 };
 
 export type RejectedInbound = {
@@ -48,7 +47,6 @@ export type AutoReplyOutcome = {
   outcome: "autoreply";
   message: NormalisedInboundEmail;
   peer: SessionPeer;
-  sessionKey: string;
 };
 
 export type InboundOutcome =
@@ -59,7 +57,6 @@ export type InboundOutcome =
 
 export type PipelineContext = {
   account: ResolvedEmailAccount;
-  agentId: string;
   dedupe: DedupeCache;
   rateLimiter: RateLimiter;
   alerts: OperatorAlertEmitter;
@@ -158,9 +155,8 @@ export async function processMessage(
     };
   }
 
-  // 4. Route to session key.
+  // 4. Project sender authority. The gateway route owns the session key.
   const peer = derivePeer(message, ctx.account);
-  const sessionKey = buildSessionKey(peer, { agentId: ctx.agentId });
 
   // Surface auth-result outcomes so listeners (operator log, dashboards,
   // flows) can see DMARC/SPF/DKIM without re-parsing headers. We log
@@ -173,8 +169,8 @@ export async function processMessage(
   // 5. Auto-reply classification is informational — still routed, callers
   // may choose to elide agent run for autoreplies.
   if (bounce.kind === "autoreply") {
-    return { outcome: "autoreply", message, peer, sessionKey };
+    return { outcome: "autoreply", message, peer };
   }
 
-  return { outcome: "accept", message, peer, sessionKey };
+  return { outcome: "accept", message, peer };
 }

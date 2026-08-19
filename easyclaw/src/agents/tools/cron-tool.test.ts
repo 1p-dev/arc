@@ -447,6 +447,35 @@ describe("cron tool", () => {
     });
   });
 
+  it("infers an account-scoped direct recipient for announce delivery", async () => {
+    expect(
+      await executeAddAndReadDelivery({
+        callId: "call-canonical-direct",
+        agentSessionKey: "agent:main:telegram:bot-a:direct:recipient-1:thread:99",
+      }),
+    ).toEqual({
+      mode: "announce",
+      channel: "telegram",
+      to: "recipient-1",
+    });
+  });
+
+  it("does not infer an unidentified direct peer as a recipient", async () => {
+    await expect(
+      executeAddAndReadDelivery({
+        callId: "call-unidentified-direct",
+        agentSessionKey: "agent:main:telegram:bot-a:direct:unidentified-event-1",
+      }),
+    ).resolves.toEqual({ mode: "announce" });
+    callGatewayMock.mockClear();
+    await expect(
+      executeAddAndReadDelivery({
+        callId: "call-uppercase-unidentified-direct",
+        agentSessionKey: "agent:main:telegram:bot-a:DIRECT:UNIDENTIFIED-event-2",
+      }),
+    ).resolves.toEqual({ mode: "announce" });
+  });
+
   // ── Flat-params recovery (issue #11310) ──────────────────────────────
 
   it("recovers flat params when job is missing", async () => {

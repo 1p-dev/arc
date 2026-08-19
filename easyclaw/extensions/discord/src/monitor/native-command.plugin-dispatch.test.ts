@@ -470,7 +470,7 @@ describe("Discord native plugin command dispatch", () => {
     expect(ensureConfiguredBindingRouteReadyMock).not.toHaveBeenCalled();
   });
 
-  it("routes Discord DM native slash commands through configured ACP bindings", async () => {
+  it("keeps Discord DM native slash commands on the configured agent's sender session", async () => {
     const channelId = "dm-1";
     const cfg = {
       commands: {
@@ -504,7 +504,7 @@ describe("Discord native plugin command dispatch", () => {
     await expectBoundStatusCommandDispatch({
       cfg,
       interaction,
-      expectedPattern: /^agent:codex:acp:binding:discord:default:/,
+      expectedPattern: /^agent:codex:discord:default:direct:owner$/,
     });
   });
 

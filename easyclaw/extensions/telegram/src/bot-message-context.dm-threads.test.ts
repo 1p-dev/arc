@@ -34,10 +34,12 @@ describe("buildTelegramMessageContext dm thread sessions", () => {
 
     expect(ctx).not.toBeNull();
     expect(ctx?.ctxPayload?.MessageThreadId).toBe(42);
-    expect(ctx?.ctxPayload?.SessionKey).toBe("agent:main:main:thread:1234:42");
+    expect(ctx?.ctxPayload?.SessionKey).toBe(
+      "agent:main:telegram:default:direct:42:thread:1234:42",
+    );
   });
 
-  it("keeps legacy dm session key when no thread id", async () => {
+  it("uses a stable sender-specific session when no thread id", async () => {
     const ctx = await buildContext({
       message_id: 2,
       chat: { id: 1234, type: "private" },
@@ -48,7 +50,38 @@ describe("buildTelegramMessageContext dm thread sessions", () => {
 
     expect(ctx).not.toBeNull();
     expect(ctx?.ctxPayload?.MessageThreadId).toBeUndefined();
-    expect(ctx?.ctxPayload?.SessionKey).toBe("agent:main:main");
+    expect(ctx?.ctxPayload?.SessionKey).toBe("agent:main:telegram:default:direct:42");
+  });
+
+  it("uses a fresh unidentified peer whenever Telegram omits the sender", async () => {
+    const first = await buildContext({
+      message_id: 20,
+      chat: { id: 1234, type: "private" },
+      date: 1700000001,
+      text: "hello",
+      from: undefined,
+    });
+    const second = await buildContext({
+      message_id: 20,
+      chat: { id: 1234, type: "private" },
+      date: 1700000001,
+      text: "hello",
+      from: undefined,
+    });
+    const third = await buildContext({
+      message_id: 21,
+      chat: { id: 1234, type: "private" },
+      date: 1700000002,
+      text: "hello again",
+      from: undefined,
+    });
+
+    expect(first?.ctxPayload?.SessionKey).toMatch(
+      /^agent:main:telegram:default:direct:unidentified-[0-9a-f-]{36}$/,
+    );
+    expect(second?.ctxPayload?.SessionKey).not.toBe(first?.ctxPayload?.SessionKey);
+    expect(third?.ctxPayload?.SessionKey).not.toBe(first?.ctxPayload?.SessionKey);
+    expect(first?.ctxPayload?.SessionKey).not.toContain(":unknown");
   });
 });
 
@@ -153,7 +186,17 @@ describe("buildTelegramMessageContext direct peer routing", () => {
       },
     });
 
-    expect(first?.ctxPayload?.SessionKey).toBe("agent:main:telegram:direct:123456789");
-    expect(second?.ctxPayload?.SessionKey).toBe("agent:main:telegram:direct:987654321");
+    expect(first?.ctxPayload?.SessionKey).toBe("agent:main:telegram:default:direct:123456789");
+    expect(second?.ctxPayload?.SessionKey).toBe("agent:main:telegram:default:direct:987654321");
+
+    const firstAgain = await buildTelegramMessageContextForTest({
+      cfg: runtimeCfg,
+      message: {
+        ...baseMessage,
+        message_id: 3,
+        from: { id: 123456789, first_name: "Alice" },
+      },
+    });
+    expect(firstAgain?.ctxPayload?.SessionKey).toBe(first?.ctxPayload?.SessionKey);
   });
 });

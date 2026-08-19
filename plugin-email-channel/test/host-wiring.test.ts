@@ -9,8 +9,10 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 import { EmailChannelRuntime, type AcceptedEmailDispatcher } from "../src/host-wiring.js";
 import { InMemoryAlertEmitter } from "../src/operator-alerts.js";
+import { setEmailRuntime } from "../src/runtime.js";
 import { InMemoryThreadStore } from "../src/thread-store.js";
 import type { ImapClient, ImapClientFactory } from "../src/inbound/imap-monitor.js";
 import type { SmtpSendInput, SmtpSendResult, SmtpTransport } from "../src/outbound/smtp-adapter.js";
@@ -173,9 +175,9 @@ describe("EmailChannelRuntime — end-to-end", () => {
 
   it("ingests inbound bytes through the pipeline and dispatches accepted messages", async () => {
     await withEnv("pw", async () => {
-      const dispatched: Array<{ sessionKey: string; outcome: string }> = [];
+      const dispatched: Array<{ senderId: string; outcome: string }> = [];
       const dispatch: AcceptedEmailDispatcher = async (o) => {
-        dispatched.push({ sessionKey: o.sessionKey, outcome: o.outcome });
+        dispatched.push({ senderId: o.peer.id, outcome: o.outcome });
       };
       const rt = new EmailChannelRuntime({
         channelConfig: baseConfig(),
@@ -195,9 +197,38 @@ describe("EmailChannelRuntime — end-to-end", () => {
 
       expect(outcome.outcome).toBe("accept");
       if (outcome.outcome === "accept") {
-        expect(outcome.sessionKey).toBe("agent:main:email:dm:alice@customer.com");
+        expect(outcome.peer).toMatchObject({ kind: "dm", id: "alice@customer.com" });
       }
-      expect(dispatched).toEqual([{ sessionKey: "agent:main:email:dm:alice@customer.com", outcome: "accept" }]);
+      expect(dispatched).toEqual([{ senderId: "alice@customer.com", outcome: "accept" }]);
+    });
+  });
+
+  it("uses the central builder for outbound sender continuity and account scope", async () => {
+    await withEnv("pw", async () => {
+      const buildAgentSessionKey = vi.fn(() => "central-email-key");
+      setEmailRuntime({
+        channel: { routing: { buildAgentSessionKey } },
+      } as unknown as PluginRuntime);
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        dispatch: async () => {},
+        imapClientFactory: () => new FakeImap(),
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-outbound-key-")),
+      });
+      await rt.start();
+      expect(rt.sessionKeyForOutbound("support", "Alice+case@Example.com")).toBe("central-email-key");
+      expect(buildAgentSessionKey).toHaveBeenCalledWith({
+        agentId: "main",
+        channel: "email",
+        accountId: "support",
+        peer: { kind: "direct", id: "alice@example.com" },
+        dmScope: "per-account-channel-peer",
+      });
+      await rt.stop();
     });
   });
 
@@ -281,7 +312,7 @@ describe("EmailChannelRuntime — end-to-end", () => {
 
   it("monitor path delivers accepted messages through dispatch", async () => {
     await withEnv("pw", async () => {
-      const dispatched: Array<{ sessionKey: string }> = [];
+      const dispatched: Array<{ senderId: string }> = [];
       const fake = new FakeImap();
       fake.queue([
         { uid: 1, raw: `From: alice@customer.com\nTo: s@x.com\nMessage-ID: <a@h>\nSubject: a\n\nbody a` },
@@ -294,7 +325,7 @@ describe("EmailChannelRuntime — end-to-end", () => {
         agentIdFor: () => "main",
         alerts: new InMemoryAlertEmitter(),
         dispatch: async (o) => {
-          dispatched.push({ sessionKey: o.sessionKey });
+          dispatched.push({ senderId: o.peer.id });
         },
         transportFor: () => fakeTransport(),
         threadStoreFor: () => new InMemoryThreadStore(),
@@ -313,10 +344,7 @@ describe("EmailChannelRuntime — end-to-end", () => {
       }
       await rt.stop();
 
-      expect(dispatched.map((d) => d.sessionKey)).toEqual([
-        "agent:main:email:dm:alice@customer.com",
-        "agent:main:email:dm:bob@customer.com",
-      ]);
+      expect(dispatched.map((d) => d.senderId)).toEqual(["alice@customer.com", "bob@customer.com"]);
     });
   });
 

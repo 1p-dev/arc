@@ -71,7 +71,6 @@ function baseMsg(overrides: Partial<NormalisedInboundEmail> = {}): NormalisedInb
 function ctx(account: ResolvedEmailAccount = baseAccount()): PipelineContext {
   return {
     account,
-    agentId: "main",
     dedupe: new DedupeCache(100),
     rateLimiter: new RateLimiter(undefined, undefined),
     alerts: new InMemoryAlertEmitter(),
@@ -79,13 +78,17 @@ function ctx(account: ResolvedEmailAccount = baseAccount()): PipelineContext {
 }
 
 describe("runInboundPipeline — end-to-end over raw bytes", () => {
-  it("accepts a clean DM and derives the session key", async () => {
+  it("accepts a clean DM and derives the sender peer", async () => {
     const raw = `From: alice@customer.com\nTo: support@example.com\nSubject: Hi\nMessage-ID: <fresh@h>\n\nhello`;
     const c = ctx();
     const result = await runInboundPipeline(c, { source: "imap", accountId: "support", raw });
     expect(result.outcome).toBe("accept");
     if (result.outcome === "accept") {
-      expect(result.sessionKey).toBe("agent:main:email:dm:alice@customer.com");
+      expect(result.peer).toEqual({
+        kind: "dm",
+        id: "alice@customer.com",
+        address: "alice@customer.com",
+      });
     }
   });
 });
@@ -164,7 +167,7 @@ describe("processMessage", () => {
     expect(alerts[0]!.reason).toContain("delivery failed");
   });
 
-  it("auto-reply routes with session key but marked autoreply", async () => {
+  it("auto-reply carries the sender peer but remains marked autoreply", async () => {
     const c = ctx();
     const r = await processMessage(
       c,
@@ -174,7 +177,7 @@ describe("processMessage", () => {
     );
     expect(r.outcome).toBe("autoreply");
     if (r.outcome === "autoreply") {
-      expect(r.sessionKey).toBe("agent:main:email:dm:alice@customer.com");
+      expect(r.peer).toMatchObject({ kind: "dm", id: "alice@customer.com" });
     }
   });
 

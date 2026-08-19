@@ -71,6 +71,7 @@ export function resolveDiscordBoundConversationRoute(params: {
   });
   return resolveDiscordEffectiveRoute({
     route,
+    isDirectMessage: params.isDirectMessage,
     boundSessionKey: params.boundSessionKey,
     configuredRoute: params.configuredRoute,
     matchedBy: params.matchedBy,
@@ -79,10 +80,14 @@ export function resolveDiscordBoundConversationRoute(params: {
 
 export function resolveDiscordEffectiveRoute(params: {
   route: ResolvedAgentRoute;
+  isDirectMessage?: boolean;
   boundSessionKey?: string | null;
   configuredRoute?: { route: ResolvedAgentRoute } | null;
   matchedBy?: ResolvedAgentRoute["matchedBy"];
 }): ResolvedAgentRoute {
+  if (params.isDirectMessage && params.configuredRoute) {
+    return params.configuredRoute.route;
+  }
   const boundSessionKey = params.boundSessionKey?.trim();
   if (!boundSessionKey) {
     return params.configuredRoute?.route ?? params.route;

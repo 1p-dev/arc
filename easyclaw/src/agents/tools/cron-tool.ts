@@ -299,7 +299,11 @@ function inferDeliveryFromSessionKey(agentSessionKey?: string): CronDelivery | n
   // Threaded sessions append :thread:<id>, which we strip so delivery targets the parent peer.
   // NOTE: Telegram forum topics encode as <chatId>:topic:<topicId> and should be preserved.
   const markerIndex = parts.findIndex(
-    (part) => part === "direct" || part === "dm" || part === "group" || part === "channel",
+    (part) =>
+      part.toLowerCase() === "direct" ||
+      part.toLowerCase() === "dm" ||
+      part.toLowerCase() === "group" ||
+      part.toLowerCase() === "channel",
   );
   if (markerIndex === -1) {
     return null;
@@ -309,6 +313,13 @@ function inferDeliveryFromSessionKey(agentSessionKey?: string): CronDelivery | n
     .join(":")
     .trim();
   if (!peerId) {
+    return null;
+  }
+  const marker = parts[markerIndex]?.toLowerCase();
+  if (
+    (marker === "direct" || marker === "dm") &&
+    peerId.toLowerCase().startsWith("unidentified-")
+  ) {
     return null;
   }
 

@@ -12,6 +12,7 @@ import {
   registerSessionBindingAdapter,
 } from "../../infra/outbound/session-binding-service.js";
 import { enqueueSystemEvent, resetSystemEventsForTest } from "../../infra/system-events.js";
+import { buildAgentPeerSessionKey } from "../../routing/session-key.js";
 import { drainFormattedSystemEvents } from "./session-updates.js";
 import { persistSessionUsageUpdate } from "./session-usage.js";
 import { initSessionState } from "./session.js";
@@ -1997,9 +1998,16 @@ describe("initSessionState stale threadId fallback", () => {
   });
 });
 
-describe("initSessionState dmScope delivery migration", () => {
-  it("retires stale main-session delivery route when dmScope uses per-channel DM keys", async () => {
+describe("initSessionState canonical direct delivery migration", () => {
+  it("retires a matching stale main route even when dmScope is explicitly main", async () => {
     const storePath = await createStorePath("dm-scope-retire-main-route-");
+    const sessionKey = buildAgentPeerSessionKey({
+      agentId: "main",
+      channel: "telegram",
+      accountId: "default",
+      peerKind: "direct",
+      peerId: "6101296751",
+    });
     await writeSessionStoreFast(storePath, {
       "agent:main:main": {
         sessionId: "legacy-main",
@@ -2015,13 +2023,13 @@ describe("initSessionState dmScope delivery migration", () => {
       },
     });
     const cfg = {
-      session: { store: storePath, dmScope: "per-channel-peer" },
+      session: { store: storePath, dmScope: "main" },
     } as OpenClawConfig;
 
     const result = await initSessionState({
       ctx: {
         Body: "hello",
-        SessionKey: "agent:main:telegram:direct:6101296751",
+        SessionKey: sessionKey,
         OriginatingChannel: "telegram",
         OriginatingTo: "6101296751",
         AccountId: "default",
@@ -2030,19 +2038,71 @@ describe("initSessionState dmScope delivery migration", () => {
       commandAuthorized: true,
     });
 
-    expect(result.sessionKey).toBe("agent:main:telegram:direct:6101296751");
+    expect(result.sessionKey).toBe(sessionKey);
     const persisted = loadSessionStore(storePath);
     expect(persisted["agent:main:main"]?.sessionId).toBe("legacy-main");
     expect(persisted["agent:main:main"]?.deliveryContext).toBeUndefined();
     expect(persisted["agent:main:main"]?.lastChannel).toBeUndefined();
     expect(persisted["agent:main:main"]?.lastTo).toBeUndefined();
-    expect(persisted["agent:main:telegram:direct:6101296751"]?.deliveryContext?.to).toBe(
-      "6101296751",
-    );
+    expect(persisted[sessionKey]?.deliveryContext?.to).toBe("6101296751");
+  });
+
+  it("retires a matching stale main route when the direct peer ID contains colons", async () => {
+    const storePath = await createStorePath("direct-colon-peer-retire-main-route-");
+    const rawPeerId = "opaque:recipient";
+    const sessionKey = buildAgentPeerSessionKey({
+      agentId: "main",
+      channel: "telegram",
+      accountId: "default",
+      peerKind: "direct",
+      peerId: rawPeerId,
+    });
+    await writeSessionStoreFast(storePath, {
+      "agent:main:main": {
+        sessionId: "legacy-main",
+        updatedAt: Date.now(),
+        lastChannel: "telegram",
+        lastTo: rawPeerId,
+        lastAccountId: "default",
+        deliveryContext: {
+          channel: "telegram",
+          to: rawPeerId,
+          accountId: "default",
+        },
+      },
+    });
+    const cfg = {
+      session: { store: storePath, dmScope: "main" },
+    } as OpenClawConfig;
+
+    await initSessionState({
+      ctx: {
+        Body: "hello",
+        SessionKey: sessionKey,
+        OriginatingChannel: "telegram",
+        OriginatingTo: rawPeerId,
+        AccountId: "default",
+      },
+      cfg,
+      commandAuthorized: true,
+    });
+
+    const persisted = loadSessionStore(storePath);
+    expect(persisted["agent:main:main"]?.deliveryContext).toBeUndefined();
+    expect(persisted["agent:main:main"]?.lastChannel).toBeUndefined();
+    expect(persisted["agent:main:main"]?.lastTo).toBeUndefined();
+    expect(persisted[sessionKey]?.deliveryContext?.to).toBe(rawPeerId);
   });
 
   it("keeps legacy main-session delivery route when current DM target does not match", async () => {
     const storePath = await createStorePath("dm-scope-keep-main-route-");
+    const sessionKey = buildAgentPeerSessionKey({
+      agentId: "main",
+      channel: "telegram",
+      accountId: "default",
+      peerKind: "direct",
+      peerId: "6101296751",
+    });
     await writeSessionStoreFast(storePath, {
       "agent:main:main": {
         sessionId: "legacy-main",
@@ -2058,13 +2118,13 @@ describe("initSessionState dmScope delivery migration", () => {
       },
     });
     const cfg = {
-      session: { store: storePath, dmScope: "per-channel-peer" },
+      session: { store: storePath, dmScope: "main" },
     } as OpenClawConfig;
 
     await initSessionState({
       ctx: {
         Body: "hello",
-        SessionKey: "agent:main:telegram:direct:6101296751",
+        SessionKey: sessionKey,
         OriginatingChannel: "telegram",
         OriginatingTo: "6101296751",
         AccountId: "default",

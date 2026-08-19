@@ -50,15 +50,26 @@ export function getHistoryLimitFromSessionKey(
 
   const parts = sessionKey.split(":").filter(Boolean);
   const providerParts = parts.length >= 3 && parts[0] === "agent" ? parts.slice(2) : parts;
-
   const provider = providerParts[0]?.toLowerCase();
   if (!provider) {
     return undefined;
   }
 
-  const kind = providerParts[1]?.toLowerCase();
-  const userIdRaw = providerParts.slice(2).join(":");
-  const userId = stripThreadSuffix(userIdRaw);
+  const directMarkerIndex =
+    [1, 2].find((index) => {
+      const marker = providerParts[index]?.toLowerCase();
+      return marker === "direct" || marker === "dm";
+    }) ?? -1;
+  const kind =
+    directMarkerIndex >= 0
+      ? providerParts[directMarkerIndex]?.toLowerCase()
+      : providerParts[1]?.toLowerCase();
+  const userId = stripThreadSuffix(
+    providerParts.slice(directMarkerIndex >= 0 ? directMarkerIndex + 1 : 2).join(":"),
+  );
+  if ((kind === "direct" || kind === "dm") && userId.toLowerCase().startsWith("unidentified-")) {
+    return undefined;
+  }
 
   const resolveProviderConfig = (
     cfg: OpenClawConfig | undefined,

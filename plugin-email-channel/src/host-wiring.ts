@@ -22,7 +22,6 @@
 // the same contract: bounces surface to the operator, every reject is visible.
 
 import { normaliseAddress, resolveAccount, resolveDefaultAccountId } from "./accounts.js";
-import { buildSessionKey } from "./route/session-key.js";
 import {
   ImapMonitor,
   type ImapClientFactory,
@@ -285,7 +284,13 @@ export class EmailChannelRuntime {
       preserveSubaddress: rt.account.preserveSubaddress ?? false,
     });
     const agentId = this.opts.agentIdFor(accountId, { kind: "dm", id: rt.account.address });
-    return buildSessionKey({ kind: "dm", id: addr, address: addr }, { agentId });
+    return getEmailRuntime().channel.routing.buildAgentSessionKey({
+      agentId,
+      channel: "email",
+      accountId,
+      peer: { kind: "direct", id: addr },
+      dmScope: "per-account-channel-peer",
+    });
   }
 
   /** For tests / integration: feed raw bytes directly into the pipeline. */
@@ -356,7 +361,6 @@ export class EmailChannelRuntime {
 
     const pipeline: PipelineContext = {
       account,
-      agentId: this.opts.agentIdFor(accountId, { kind: "dm", id: account.address }),
       dedupe: new DedupeCache(10_000),
       rateLimiter: new RateLimiter(
         account.filters.rateLimit.perSender,
