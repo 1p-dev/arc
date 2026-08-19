@@ -61,6 +61,19 @@ describe("credential degradation notices (#442)", () => {
     );
   });
 
+  it("names the path once even though the secrets warning begins with it", () => {
+    const text = formatCredentialDegradationNotice(
+      {
+        path: "channels.slack.botToken",
+        code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
+        message: "channels.slack.botToken: native Easy Vault item is unavailable",
+      },
+      "reload",
+    );
+    expect(text.split("channels.slack.botToken")).toHaveLength(2);
+    expect(text).toContain("(native Easy Vault item is unavailable)");
+  });
+
   it("appends one connection-status card per consumer on the main session", () => {
     const append = vi.fn((_params: Record<string, unknown>) => ({ ok: true }));
     const unsub = installCredentialDegradationNotices({

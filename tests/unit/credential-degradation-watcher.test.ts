@@ -70,6 +70,21 @@ describe("credential degradation watcher (#442)", () => {
     expect((api as { logger: { warn: ReturnType<typeof vi.fn> } }).logger.warn).toHaveBeenCalled();
   });
 
+  it("names each path once even when the warning message begins with it", () => {
+    const text = formatCredentialDegradationAlert({
+      ...event,
+      consumers: [
+        {
+          path: "channels.slack.botToken",
+          code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
+          message: "channels.slack.botToken: native Easy Vault item is unavailable",
+        },
+      ],
+    });
+    expect(text.split("channels.slack.botToken")).toHaveLength(2);
+    expect(text).toContain("- channels.slack.botToken: native Easy Vault item is unavailable");
+  });
+
   it("words single and multiple consumers differently and names the phase", () => {
     const one = formatCredentialDegradationAlert({ ...event, consumers: [event.consumers[0]!] });
     expect(one).toContain("A configured credential did not resolve at start-up");

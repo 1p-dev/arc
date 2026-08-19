@@ -20,9 +20,13 @@ const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };
 
 export function formatCredentialDegradationAlert(event: CredentialDegradationEvent): string {
   const when = event.reason === "startup" ? "at start-up" : "after a configuration reload";
-  const lines = event.consumers.map(
-    (consumer) => `- ${consumer.path}: ${consumer.message.trim()}`,
-  );
+  const lines = event.consumers.map((consumer) => {
+    // The secrets warning begins with its own path; name it once.
+    const message = consumer.message.trim();
+    const prefix = `${consumer.path}:`;
+    const detail = message.startsWith(prefix) ? message.slice(prefix.length).trim() : message;
+    return `- ${consumer.path}: ${detail}`;
+  });
   const count = event.consumers.length;
   const lead =
     count === 1

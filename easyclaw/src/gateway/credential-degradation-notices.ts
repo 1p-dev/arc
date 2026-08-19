@@ -81,15 +81,23 @@ export function describeCredentialConsumer(path: string): string {
   return head.map(titleCase).join(" ");
 }
 
+/** The secrets warning message begins with its own path; drop it, the notice names the path once. */
+export function stripLeadingPath(message: string, path: string): string {
+  const trimmed = message.trim();
+  const prefix = `${path}:`;
+  return trimmed.startsWith(prefix) ? trimmed.slice(prefix.length).trim() : trimmed;
+}
+
 export function formatCredentialDegradationNotice(
   consumer: DegradedCredentialConsumer,
   reason: CredentialDegradationEvent["reason"],
 ): string {
   const when = reason === "startup" ? "at start-up" : "after a configuration reload";
   const label = describeCredentialConsumer(consumer.path);
+  const detail = stripLeadingPath(consumer.message, consumer.path);
   return (
     `${label} is configured but could not start ${when}: its credential at ` +
-    `${consumer.path} did not resolve (${consumer.message.trim()}). ` +
+    `${consumer.path} did not resolve (${detail}). ` +
     "It stays disabled until the credential is restored."
   );
 }
