@@ -4,6 +4,7 @@ import { RecentChatsList } from "./RecentChatsList";
 import { RecentJobsList } from "./RecentJobsList";
 import { MemorySleepFaults } from "./MemorySleepFaults";
 import { EngramCoordinatorAlert } from "./EngramCoordinatorAlert";
+import { DeadProviderAlert } from "./DeadProviderAlert";
 import { useAutomationsFeed } from "@/hooks/useAutomationsFeed";
 import { useProject } from "@/contexts/ProjectContext";
 
@@ -36,6 +37,7 @@ export function DashboardHome() {
   return (
     <div className="w-full space-y-8 px-[var(--page-gutter)] pb-8">
       <DashboardStatusRow feed={automations} />
+      <DeadProviderAlert />
       <EngramCoordinatorAlert />
       <MemorySleepFaults />
       <AgentRow />
