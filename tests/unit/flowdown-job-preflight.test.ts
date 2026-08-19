@@ -1521,6 +1521,56 @@ Do it.
     expect(runBuild).not.toHaveBeenCalled();
   });
 
+  it("names a stage reserved under another source revision as stale, not as a bad caller", async () => {
+    const source = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nReturn the first decision.\n";
+    const fixture = createSignedFlow({ source });
+    const running = await createRunningFlowdownJob(fixture.workflow, "stale-stage-revision");
+    const taskId = "34000000-0000-4000-8000-000000000001";
+    const workerSessionKey = "agent:flowdown-compiler:subagent:stale-stage-worker";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: taskId,
+      title: "Compile the sealed source",
+    });
+    // A stage held from an earlier revision of the same flow.
+    expect(reserveFlowdownCompileDispatch({
+      jobId: running.jobId,
+      stage: "compiler",
+      taskId,
+      sourceHash: "d".repeat(64),
+      planHash: "e".repeat(64),
+    })).toMatchObject({ ok: true });
+    recordWorkerSpawn({
+      jobId: running.jobId,
+      runId: running.runId,
+      taskId,
+      agentId: "flowdown-compiler",
+      workerSessionKey,
+      coordinatorSessionKey: running.coordinatorSessionKey,
+    });
+
+    const runBuild = vi.fn(async (): Promise<never> => {
+      throw new Error("a stale stage must never reach build acceptance");
+    });
+    expect(await createFlowBuildTool(
+      workerSessionKey,
+      "flowdown-compiler",
+      runBuild,
+    ).execute("stale-stage-build", {
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: fixture.flowPath,
+      artifact: { command: "node", args: ["artifact.mjs"] },
+      smokeRuns: [{ name: "main branch", input: {}, tape: [] }],
+      project_id: setup.project.id,
+    })).toMatchObject({
+      status: "error",
+      error: "flowdown_build_stage_stale",
+    });
+    expect(runBuild).not.toHaveBeenCalled();
+  });
+
   it("refreshes an active Flowdown seal through job_provide_input", async () => {
     const source = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nReturn the first decision.\n";
     const original = createSignedFlow({ source });
