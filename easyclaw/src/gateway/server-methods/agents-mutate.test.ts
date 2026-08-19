@@ -82,7 +82,11 @@ vi.mock("../../browser/trash.js", () => ({
   movePathToTrash: mocks.movePathToTrash,
 }));
 
-vi.mock("../../utils.js", () => ({
+// Spread the original: a closed factory here breaks the moment anything newly
+// reachable from this module imports another `utils.js` export (#439 added a
+// config read that reaches `resolveConfigDir`).
+vi.mock("../../utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils.js")>()),
   resolveUserPath: (p: string) => `/resolved${p.startsWith("/") ? "" : "/"}${p}`,
 }));
 

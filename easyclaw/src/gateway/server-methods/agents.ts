@@ -22,7 +22,12 @@ import {
   listAgentEntries,
   pruneAgentConfig,
 } from "../../commands/agents.config.js";
-import { isConfigWriteConflictError, loadConfig, writeConfigFile } from "../../config/config.js";
+import {
+  isConfigWriteConflictError,
+  loadConfig,
+  readConfigFileSnapshotForWrite,
+  writeConfigFile,
+} from "../../config/config.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
@@ -631,7 +636,12 @@ export const agentsHandlers: GatewayRequestHandlers = {
       ...(avatar ? { avatar } : {}),
     });
 
-    await writeConfigFile(nextConfig);
+    // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
+    // during boot and carries no read provenance -- so spreading it into
+    // `applyAgentConfig` preserves nothing and the writer refuses the result.
+    // Take the baseline from the file itself (#439).
+    const { writeOptions } = await readConfigFileSnapshotForWrite();
+    await writeConfigFile(nextConfig, writeOptions);
 
     if (workspaceDir) {
       const skipBootstrap = Boolean(nextConfig.agents?.defaults?.skipBootstrap);
