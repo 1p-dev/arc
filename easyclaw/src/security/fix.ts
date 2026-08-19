@@ -428,7 +428,11 @@ export async function fixSecurityFootguns(opts?: {
   const errors: string[] = [];
 
   const io = createConfigIO({ env, configPath });
-  const snap = await io.readConfigFileSnapshot();
+  // Read through the write seam: `applyConfigFixes` structuredClones the config
+  // before editing it, which drops the read provenance the writer looks for, so
+  // the repair has to carry this baseline back or it is refused as an untracked
+  // candidate and no fix can ever persist (#439).
+  const { snapshot: snap, writeOptions } = await io.readConfigFileSnapshotForWrite();
   if (!snap.valid) {
     errors.push(...snap.issues.map((i) => `${i.path}: ${i.message}`));
   }
@@ -455,7 +459,7 @@ export async function fixSecurityFootguns(opts?: {
 
     if (changes.length > 0) {
       try {
-        await io.writeConfigFile(fixed.cfg);
+        await io.writeConfigFile(fixed.cfg, writeOptions);
         configWritten = true;
       } catch (err) {
         errors.push(`writeConfigFile failed: ${String(err)}`);

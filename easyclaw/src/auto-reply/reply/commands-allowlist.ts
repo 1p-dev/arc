@@ -3,7 +3,7 @@ import type { ChannelId } from "../../channels/plugins/types.js";
 import { normalizeChannelId } from "../../channels/registry.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
-  readConfigFileSnapshot,
+  readConfigFileSnapshotForWrite,
   validateConfigObjectWithPlugins,
   writeConfigFile,
 } from "../../config/config.js";
@@ -411,7 +411,10 @@ export const handleAllowlistCommand: CommandHandler = async (params, allowTextCo
       };
     }
 
-    const snapshot = await readConfigFileSnapshot();
+    // The edit runs on a structuredClone and persists the Zod-validated result;
+    // both drop the read provenance the writer looks for, so this baseline has
+    // to travel to the write or /allowlist is refused as untracked (#439).
+    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
     if (!snapshot.valid || !snapshot.parsed || typeof snapshot.parsed !== "object") {
       return {
         shouldContinue: false,
@@ -468,7 +471,7 @@ export const handleAllowlistCommand: CommandHandler = async (params, allowTextCo
           reply: { text: `⚠️ Config invalid after update (${issue.path}: ${issue.message}).` },
         };
       }
-      await writeConfigFile(validated.config);
+      await writeConfigFile(validated.config, writeOptions);
     }
 
     if (!configChanged && !shouldTouchStore) {

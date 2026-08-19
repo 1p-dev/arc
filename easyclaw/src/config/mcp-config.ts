@@ -1,4 +1,4 @@
-import { readConfigFileSnapshot, writeConfigFile } from "./io.js";
+import { readConfigFileSnapshot, readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import type { OpenClawConfig } from "./types.openclaw.js";
 import { validateConfigObjectWithPlugins } from "./validation.js";
 
@@ -33,6 +33,38 @@ export function normalizeConfiguredMcpServers(value: unknown): ConfigMcpServers 
   );
 }
 
+/**
+ * The baseline a write must carry. `validateConfigObjectWithPlugins` returns a
+ * fresh Zod-parsed object, which drops the read provenance the config writer
+ * looks for, so every MCP write has to thread this through explicitly or it is
+ * refused as an untracked candidate (#439).
+ */
+type ConfigWriteBaseline = Awaited<
+  ReturnType<typeof readConfigFileSnapshotForWrite>
+>["writeOptions"];
+
+type ConfigMcpWriteLoad =
+  | (Extract<ConfigMcpReadResult, { ok: true }> & { writeOptions: ConfigWriteBaseline })
+  | Extract<ConfigMcpReadResult, { ok: false }>;
+
+async function loadMcpConfigForWrite(): Promise<ConfigMcpWriteLoad> {
+  const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
+  if (!snapshot.valid) {
+    return {
+      ok: false,
+      path: snapshot.path,
+      error: "Config file is invalid; fix it before using MCP config commands.",
+    };
+  }
+  return {
+    ok: true,
+    path: snapshot.path,
+    config: structuredClone(snapshot.resolved),
+    mcpServers: normalizeConfiguredMcpServers(snapshot.resolved.mcp?.servers),
+    writeOptions,
+  };
+}
+
 export async function listConfiguredMcpServers(): Promise<ConfigMcpReadResult> {
   const snapshot = await readConfigFileSnapshot();
   if (!snapshot.valid) {
@@ -62,7 +94,7 @@ export async function setConfiguredMcpServer(params: {
     return { ok: false, path: "", error: "MCP server config must be a JSON object." };
   }
 
-  const loaded = await listConfiguredMcpServers();
+  const loaded = await loadMcpConfigForWrite();
   if (!loaded.ok) {
     return loaded;
   }
@@ -84,7 +116,7 @@ export async function setConfiguredMcpServer(params: {
       error: `Config invalid after MCP set (${issue.path}: ${issue.message}).`,
     };
   }
-  await writeConfigFile(validated.config);
+  await writeConfigFile(validated.config, loaded.writeOptions);
   return {
     ok: true,
     path: loaded.path,
@@ -101,7 +133,7 @@ export async function unsetConfiguredMcpServer(params: {
     return { ok: false, path: "", error: "MCP server name is required." };
   }
 
-  const loaded = await listConfiguredMcpServers();
+  const loaded = await loadMcpConfigForWrite();
   if (!loaded.ok) {
     return loaded;
   }
@@ -139,7 +171,7 @@ export async function unsetConfiguredMcpServer(params: {
       error: `Config invalid after MCP unset (${issue.path}: ${issue.message}).`,
     };
   }
-  await writeConfigFile(validated.config);
+  await writeConfigFile(validated.config, loaded.writeOptions);
   return {
     ok: true,
     path: loaded.path,

@@ -8,7 +8,7 @@ import {
 } from "../../cli/plugins-command-helpers.js";
 import { persistPluginInstall } from "../../cli/plugins-install-persist.js";
 import {
-  readConfigFileSnapshot,
+  readConfigFileSnapshotForWrite,
   validateConfigObjectWithPlugins,
   writeConfigFile,
 } from "../../config/config.js";
@@ -278,10 +278,14 @@ async function loadPluginCommandState(workspaceDir: string): Promise<
       path: string;
       config: OpenClawConfig;
       report: PluginStatusReport;
+      writeOptions: Awaited<ReturnType<typeof readConfigFileSnapshotForWrite>>["writeOptions"];
     }
   | { ok: false; path: string; error: string }
 > {
-  const snapshot = await readConfigFileSnapshot();
+  // The toggle persists a Zod-validated object built from a structuredClone, and
+  // both drop the read provenance the writer looks for, so this baseline has to
+  // reach the write or /plugins is refused as untracked (#439).
+  const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
   if (!snapshot.valid) {
     return {
       ok: false,
@@ -295,6 +299,7 @@ async function loadPluginCommandState(workspaceDir: string): Promise<
     path: snapshot.path,
     config,
     report: buildPluginStatusReport({ config, workspaceDir }),
+    writeOptions,
   };
 }
 
@@ -435,7 +440,7 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
       },
     };
   }
-  await writeConfigFile(validated.config);
+  await writeConfigFile(validated.config, loaded.writeOptions);
 
   return {
     shouldContinue: false,

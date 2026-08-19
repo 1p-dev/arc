@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const {
   readConfigFileSnapshotMock,
+  readConfigFileSnapshotForWriteMock,
   validateConfigObjectWithPluginsMock,
   writeConfigFileMock,
   buildPluginStatusReportMock,
 } = vi.hoisted(() => ({
   readConfigFileSnapshotMock: vi.fn(),
+  readConfigFileSnapshotForWriteMock: vi.fn(),
   validateConfigObjectWithPluginsMock: vi.fn(),
   writeConfigFileMock: vi.fn(),
   buildPluginStatusReportMock: vi.fn(),
@@ -18,6 +20,7 @@ vi.mock("../../config/config.js", async () => {
   return {
     ...actual,
     readConfigFileSnapshot: readConfigFileSnapshotMock,
+    readConfigFileSnapshotForWrite: readConfigFileSnapshotForWriteMock,
     validateConfigObjectWithPlugins: validateConfigObjectWithPluginsMock,
     writeConfigFile: writeConfigFileMock,
   };
@@ -31,6 +34,10 @@ vi.mock("../../plugins/status.js", async () => {
     buildPluginStatusReport: buildPluginStatusReportMock,
   };
 });
+
+/** Stands in for the baseline `readConfigFileSnapshotForWrite` returns; the
+ * toggle must hand it back to the writer or the write is refused (#439). */
+const TEST_WRITE_OPTIONS = { expectedConfigPath: "/tmp/openclaw.json" };
 
 import { handleCommands } from "./commands-core.js";
 import { buildCommandTestParams } from "./commands.test-harness.js";
@@ -50,6 +57,7 @@ function buildCfg() {
 describe("handleCommands /plugins toggle", () => {
   afterEach(() => {
     readConfigFileSnapshotMock.mockReset();
+    readConfigFileSnapshotForWriteMock.mockReset();
     validateConfigObjectWithPluginsMock.mockReset();
     writeConfigFileMock.mockReset();
     buildPluginStatusReportMock.mockReset();
@@ -57,11 +65,9 @@ describe("handleCommands /plugins toggle", () => {
 
   it("enables a discovered plugin", async () => {
     const config = buildCfg();
-    readConfigFileSnapshotMock.mockResolvedValue({
-      valid: true,
-      path: "/tmp/openclaw.json",
-      resolved: config,
-    });
+    const snapshot = { valid: true, path: "/tmp/openclaw.json", resolved: config };
+    readConfigFileSnapshotMock.mockResolvedValue(snapshot);
+    readConfigFileSnapshotForWriteMock.mockResolvedValue({ snapshot, writeOptions: TEST_WRITE_OPTIONS });
     buildPluginStatusReportMock.mockReturnValue({
       workspaceDir: "/tmp/workspace",
       plugins: [
@@ -100,7 +106,7 @@ describe("handleCommands /plugins toggle", () => {
 
     const result = await handleCommands(params);
     expect(result.reply?.text).toContain('Plugin "superpowers" enabled');
-    expect(writeConfigFileMock).toHaveBeenCalledWith(
+    expect(writeConfigFileMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         plugins: expect.objectContaining({
           entries: expect.objectContaining({
@@ -108,16 +114,15 @@ describe("handleCommands /plugins toggle", () => {
           }),
         }),
       }),
+      TEST_WRITE_OPTIONS,
     );
   });
 
   it("disables a discovered plugin", async () => {
     const config = buildCfg();
-    readConfigFileSnapshotMock.mockResolvedValue({
-      valid: true,
-      path: "/tmp/openclaw.json",
-      resolved: config,
-    });
+    const snapshot = { valid: true, path: "/tmp/openclaw.json", resolved: config };
+    readConfigFileSnapshotMock.mockResolvedValue(snapshot);
+    readConfigFileSnapshotForWriteMock.mockResolvedValue({ snapshot, writeOptions: TEST_WRITE_OPTIONS });
     buildPluginStatusReportMock.mockReturnValue({
       workspaceDir: "/tmp/workspace",
       plugins: [
@@ -156,7 +161,7 @@ describe("handleCommands /plugins toggle", () => {
 
     const result = await handleCommands(params);
     expect(result.reply?.text).toContain('Plugin "superpowers" disabled');
-    expect(writeConfigFileMock).toHaveBeenCalledWith(
+    expect(writeConfigFileMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         plugins: expect.objectContaining({
           entries: expect.objectContaining({
@@ -164,6 +169,7 @@ describe("handleCommands /plugins toggle", () => {
           }),
         }),
       }),
+      TEST_WRITE_OPTIONS,
     );
   });
 });

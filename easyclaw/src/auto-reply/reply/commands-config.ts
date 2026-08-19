@@ -7,7 +7,7 @@ import {
   unsetConfigValueAtPath,
 } from "../../config/config-paths.js";
 import {
-  readConfigFileSnapshot,
+  readConfigFileSnapshotForWrite,
   validateConfigObjectWithPlugins,
   writeConfigFile,
 } from "../../config/config.js";
@@ -98,7 +98,11 @@ export const handleConfigCommand: CommandHandler = async (params, allowTextComma
     }
   }
 
-  const snapshot = await readConfigFileSnapshot();
+  // `/config` edits a structuredClone of the parsed config and persists the
+  // Zod-validated result; both drop the read provenance the writer looks for,
+  // so the baseline from this read has to travel with every write below or the
+  // command is refused as an untracked candidate (#439).
+  const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
   if (!snapshot.valid || !snapshot.parsed || typeof snapshot.parsed !== "object") {
     return {
       shouldContinue: false,
@@ -153,7 +157,7 @@ export const handleConfigCommand: CommandHandler = async (params, allowTextComma
         },
       };
     }
-    await writeConfigFile(validated.config);
+    await writeConfigFile(validated.config, writeOptions);
     return {
       shouldContinue: false,
       reply: { text: `⚙️ Config updated: ${configCommand.path} removed.` },
@@ -172,7 +176,7 @@ export const handleConfigCommand: CommandHandler = async (params, allowTextComma
         },
       };
     }
-    await writeConfigFile(validated.config);
+    await writeConfigFile(validated.config, writeOptions);
     const valueLabel =
       typeof configCommand.value === "string"
         ? `"${configCommand.value}"`
