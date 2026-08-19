@@ -7,8 +7,10 @@ import {
   clearConfigCache,
   loadConfig,
   type OpenClawConfig,
+  readConfigFileSnapshotForWrite,
   writeConfigFile,
 } from "../config/config.js";
+import { diffConfigPaths } from "../gateway/config-reload.js";
 import { withTempHome } from "../config/home-env.test-harness.js";
 import {
   activateSecretsRuntimeSnapshot,
@@ -29,6 +31,20 @@ const allowInsecureTempSecretFile = process.platform === "win32";
 
 function asConfig(value: unknown): OpenClawConfig {
   return value as OpenClawConfig;
+}
+
+/**
+ * Production writers reach `writeConfigFile` holding the baseline returned by
+ * `readConfigFileSnapshotForWrite`. While a runtime snapshot is active the
+ * writer refuses an untracked candidate outright: a runtime projection is a
+ * shape conversion, not write authority, so letting it supply the baseline
+ * would bless any unrelated object handed to the wrapper (#439). These
+ * fixtures therefore establish the same provenance a real caller has instead
+ * of writing naked literals.
+ */
+async function writeConfigAsCaller(next: OpenClawConfig): Promise<void> {
+  const { writeOptions } = await readConfigFileSnapshotForWrite();
+  await writeConfigFile(next, writeOptions);
 }
 
 function loadAuthStoreWithProfiles(profiles: AuthProfileStore["profiles"]): AuthProfileStore {
@@ -148,7 +164,7 @@ describe("secrets runtime snapshot integration", () => {
         key: "sk-file-runtime",
       });
 
-      await writeConfigFile({
+      await writeConfigAsCaller({
         ...loadConfig(),
         gateway: { auth: { mode: "token" } },
       });
@@ -174,16 +190,30 @@ describe("secrets runtime snapshot integration", () => {
           }),
         );
       };
-      const configRefresh = vi.fn(async () => true);
+      const configRefresh =
+        vi.fn<
+          (params: {
+            previousSourceConfig: OpenClawConfig;
+            sourceConfig: OpenClawConfig;
+          }) => Promise<boolean>
+        >(async () => true);
+      // The handler receives the config as committed, so it also carries the
+      // writer's `meta` stamp and the defaults validation filled in. Assert the
+      // caller's own change reached the handler rather than pinning the exact
+      // document, which would just re-encode today's bookkeeping.
+      const expectRefreshedWith = (previous: OpenClawConfig, written: OpenClawConfig) => {
+        expect(configRefresh).toHaveBeenCalledTimes(1);
+        const call = configRefresh.mock.calls[0]?.[0];
+        expect(call).toBeDefined();
+        expect(call?.previousSourceConfig).toEqual(previous);
+        expect(call?.sourceConfig).toMatchObject(written);
+      };
 
       await activate();
       setSecretsRuntimeConfigRefreshHandler(configRefresh);
       const channelConfig = asConfig({ channels: { slack: { enabled: true } } });
-      await writeConfigFile(channelConfig);
-      expect(configRefresh).toHaveBeenCalledWith({
-        previousSourceConfig: initialConfig,
-        sourceConfig: channelConfig,
-      });
+      await writeConfigAsCaller(channelConfig);
+      expectRefreshedWith(initialConfig, channelConfig);
 
       configRefresh.mockClear();
       await activate();
@@ -199,11 +229,8 @@ describe("secrets runtime snapshot integration", () => {
           },
         },
       });
-      await writeConfigFile(providerConfig);
-      expect(configRefresh).toHaveBeenCalledWith({
-        previousSourceConfig: initialConfig,
-        sourceConfig: providerConfig,
-      });
+      await writeConfigAsCaller(providerConfig);
+      expectRefreshedWith(initialConfig, providerConfig);
 
       configRefresh.mockClear();
       await activate();
@@ -211,17 +238,59 @@ describe("secrets runtime snapshot integration", () => {
         channels: { slack: { enabled: true } },
         models: { mode: "merge" },
       });
-      await writeConfigFile(mixedConfig);
-      expect(configRefresh).toHaveBeenCalledWith({
-        previousSourceConfig: initialConfig,
-        sourceConfig: mixedConfig,
-      });
+      await writeConfigAsCaller(mixedConfig);
+      expectRefreshedWith(initialConfig, mixedConfig);
 
       configRefresh.mockClear();
       clearSecretsRuntimeSnapshot();
       await activate();
-      await writeConfigFile(asConfig({ channels: { slack: { enabled: true } } }));
+      await writeConfigAsCaller(asConfig({ channels: { slack: { enabled: true } } }));
       expect(configRefresh).not.toHaveBeenCalled();
+    });
+  });
+
+  it("hands the reloader a channel-only diff for a channel-only write", async () => {
+    // The gateway's channel hot-reload path declines as soon as ONE changed
+    // path falls outside `channels.` and falls back to a full restart, so what
+    // this handler receives decides restart-vs-hot-reload for every channel
+    // edit an operator makes.
+    await withTempHome("openclaw-secrets-runtime-reload-diff-", async () => {
+      const seed = asConfig({ channels: { slack: { enabled: true } } });
+      await writeConfigAsCaller(seed);
+
+      const activateFrom = async (config: OpenClawConfig) => {
+        activateSecretsRuntimeSnapshot(
+          await prepareSecretsRuntimeSnapshot({
+            config,
+            agentDirs: [],
+            loadAuthStore: () => ({ version: 1, profiles: {} }),
+          }),
+        );
+      };
+      await activateFrom(loadConfig());
+
+      // Settle onto the shape a committed write produces, the way the gateway
+      // re-activates from the config it was handed after each reload. From here
+      // on both sides of the comparison are the same shape, so only genuine
+      // edits can differ.
+      await writeConfigAsCaller({ ...loadConfig(), channels: { slack: { enabled: true } } });
+      await activateFrom(getActiveSecretsRuntimeSnapshot()?.sourceConfig ?? loadConfig());
+
+      const seen: { previousSourceConfig: OpenClawConfig; sourceConfig: OpenClawConfig }[] = [];
+      setSecretsRuntimeConfigRefreshHandler(async (params) => {
+        seen.push(params);
+        return true;
+      });
+
+      await writeConfigAsCaller({
+        ...loadConfig(),
+        channels: { slack: { enabled: false } },
+      });
+
+      expect(seen).toHaveLength(1);
+      const changed = diffConfigPaths(seen[0]!.previousSourceConfig, seen[0]!.sourceConfig);
+      expect(changed).not.toHaveLength(0);
+      expect(changed.filter((p) => p !== "channels" && !p.startsWith("channels."))).toEqual([]);
     });
   });
 
@@ -304,7 +373,7 @@ describe("secrets runtime snapshot integration", () => {
       activateSecretsRuntimeSnapshot(prepared);
 
       await expect(
-        writeConfigFile({
+        writeConfigAsCaller({
           ...loadConfig(),
           gateway: { auth: { mode: "token" } },
         }),
@@ -352,7 +421,7 @@ describe("secrets runtime snapshot integration", () => {
 
       activateSecretsRuntimeSnapshot(prepared);
 
-      await writeConfigFile({
+      await writeConfigAsCaller({
         ...loadConfig(),
         plugins: {
           entries: {
@@ -470,7 +539,7 @@ describe("secrets runtime snapshot integration", () => {
       activateSecretsRuntimeSnapshot(prepared);
       expect(ensureAuthProfileStore(opsAgentDir).profiles["anthropic:ops"]).toBeUndefined();
 
-      await writeConfigFile({
+      await writeConfigAsCaller({
         agents: {
           list: [{ id: "ops", agentDir: opsAgentDir }],
         },

@@ -28,6 +28,17 @@ export function diffConfigPaths(prev: unknown, next: unknown, prefix = ""): stri
     const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
     const paths: string[] = [];
     for (const key of keys) {
+      // Top-level `meta` is bookkeeping -- `lastTouchedAt` and
+      // `lastTouchedVersion` are stamped by the writer on every single write
+      // and describe nothing the gateway runs. Letting it count as a changed
+      // path means no two consecutive configs are ever channel-only, which
+      // silently converts every channel hot reload into a full gateway restart
+      // and makes an otherwise no-op patch look like a real edit (#449).
+      // Only the root key is skipped: a nested `meta` belongs to whatever
+      // config section declares it.
+      if (prefix === "" && key === "meta") {
+        continue;
+      }
       const prevValue = prev[key];
       const nextValue = next[key];
       if (prevValue === undefined && nextValue === undefined) {
