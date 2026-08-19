@@ -512,7 +512,7 @@ function restoreOriginalValueOrThrow(params: {
  * ref survived a config.get -> config.set round-trip depended on its parent
  * key happening to contain `apiKey`/`password`/`secret`; every `*token` ref
  * came back still redacted and was persisted as a pointer to nothing
- * (issue #441, 2026-08-19). Recognise the ref by shape instead, and restore
+ * (issue #441, 2026-08-19). Recognize the ref by shape instead, and restore
  * its id from the original at the same path, or throw like any other
  * sentinel with nothing to restore from.
  */
