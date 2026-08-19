@@ -38,7 +38,7 @@ describe("approved alias targets still return what they were approved for", () =
   it("covers every name in the allowlist", () => {
     // A new allowlist entry must arrive with its shape pinned here too,
     // otherwise this file quietly stops covering the thing it exists for.
-    expect([...ALIAS_TARGET_ALLOWLIST].toSorted()).toEqual(["env_info", "list_flows"]);
+    expect([...ALIAS_TARGET_ALLOWLIST].toSorted()).toEqual(["env_info"]);
   });
 
   it("env_info returns exactly the approved instance facts", () => {
@@ -57,20 +57,4 @@ describe("approved alias targets still return what they were approved for", () =
     // stale even though the name and the field list are unchanged.
   });
 
-  it("list_flows returns exactly the approved catalogue fields", () => {
-    const source = read("plugin/src/tools/flow-admin.ts");
-    const slim = returnedKeys(source, "function slim(f: FlowSummary) {", "\n}");
-    expect(slim.toSorted()).toEqual([
-      "declaredTriggerCount",
-      "description",
-      "name",
-      "path",
-      "stepCount",
-      "workspaceId",
-      "workspaceName",
-    ]);
-    // `path` and `workspaceName` describe this instance's internal layout, so
-    // widening this shape is a decision about what a member of the public may
-    // see, not a refactor.
-  });
 });

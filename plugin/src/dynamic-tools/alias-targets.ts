@@ -58,9 +58,6 @@ export const ALIAS_TARGET_ALLOWLIST: ReadonlySet<string> = new Set([
   // Hardcoded non-secret instance facts (public URL, domain, build). No args,
   // instance-global, strict output allowlist enforced by the tool itself.
   "env_info",
-  // Read-only flow catalogue for this instance. Instance-global; no
-  // per-caller pivot.
-  "list_flows",
 ]);
 
 /**

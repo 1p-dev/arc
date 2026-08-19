@@ -21,7 +21,7 @@ describe("alias target allowlist", () => {
     // Adding here is an explicit operator decision. State in the source WHY the
     // new target meets all three criteria, and remember the result is handed to
     // whoever is talking to a public bot.
-    expect([...ALIAS_TARGET_ALLOWLIST].toSorted()).toEqual(["env_info", "list_flows"]);
+    expect([...ALIAS_TARGET_ALLOWLIST].toSorted()).toEqual(["env_info"]);
   });
 
   it("rejects everything not named, with a reason", () => {
