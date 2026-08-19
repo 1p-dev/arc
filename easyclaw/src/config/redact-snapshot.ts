@@ -504,6 +504,44 @@ function restoreOriginalValueOrThrow(params: {
   throw new RedactionError(params.path);
 }
 
+/**
+ * Mirror of {@link redactSecretRefId}. Redaction keeps a secret reference's
+ * shape and replaces only its `id` with the sentinel, so the sentinel sits at
+ * `<path>.id` -- a path the key-name patterns do not see (`/token$/` is
+ * end-anchored; `botToken.id` does not match). Before this existed, whether a
+ * ref survived a config.get -> config.set round-trip depended on its parent
+ * key happening to contain `apiKey`/`password`/`secret`; every `*token` ref
+ * came back still redacted and was persisted as a pointer to nothing
+ * (issue #441, 2026-08-19). Recognise the ref by shape instead, and restore
+ * its id from the original at the same path, or throw like any other
+ * sentinel with nothing to restore from.
+ */
+function restoreSecretRefIdOrThrow(params: {
+  incoming: Record<string, unknown>;
+  original: unknown;
+  path: string;
+}): Record<string, unknown> {
+  const original = toObjectRecord(params.original);
+  const originalId = original.id;
+  if (typeof originalId !== "string" || originalId === REDACTED_SENTINEL) {
+    if (!suppressRestoreWarnings) {
+      log.warn(`Cannot un-redact secret reference ${params.path} as it has no stored id`);
+    }
+    throw new RedactionError(params.path);
+  }
+  return { ...params.incoming, id: originalId };
+}
+
+function isRedactedSecretRef(value: unknown): value is Record<string, unknown> & { id: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    isSecretRefShape(value as Record<string, unknown>) &&
+    (value as Record<string, unknown>).id === REDACTED_SENTINEL
+  );
+}
+
 function mapRedactedArray(params: {
   incoming: unknown[];
   original: unknown;
@@ -615,6 +653,9 @@ function restoreRedactedValuesWithLookup(
   if (shouldPassThroughRestoreValue(incoming)) {
     return incoming;
   }
+  if (isRedactedSecretRef(incoming)) {
+    return restoreSecretRefIdOrThrow({ incoming, original, path: prefix });
+  }
 
   const arrayContext = toRestoreArrayContext(incoming, prefix);
   if (arrayContext) {
@@ -692,6 +733,9 @@ function restoreRedactedValuesGuessing(
 ): unknown {
   if (shouldPassThroughRestoreValue(incoming)) {
     return incoming;
+  }
+  if (isRedactedSecretRef(incoming)) {
+    return restoreSecretRefIdOrThrow({ incoming, original, path: prefix });
   }
 
   const arrayContext = toRestoreArrayContext(incoming, prefix);

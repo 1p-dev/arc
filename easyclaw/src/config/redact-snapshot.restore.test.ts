@@ -260,4 +260,92 @@ describe("restoreRedactedValues", () => {
     expect(result.channels.slack.accounts[0].botToken).toBe("original-token-first-account");
     expect(result.channels.slack.accounts[1].botToken).toBe("user-provided-new-token-value");
   });
+
+  // Issue #441 (2026-08-19). config.get redacts a secret reference by replacing
+  // its `id` with the sentinel (`redactSecretRefId`). The restore side had no
+  // matching rule: a ref's sentinel sits at `<path>.id`, so whether it came
+  // back depended on the *parent* path happening to match a substring pattern
+  // (`/api.?key/`, `/password/`, `/secret/`). `/token$/` is end-anchored, so
+  // every `*token` ref stayed redacted and was written to disk as a pointer to
+  // nothing. On mai that cost both Telegram bot tokens, both Slack tokens and
+  // the gateway auth token, while every apiKey ref survived. The restore must
+  // mirror the redaction: a ref-shaped node carrying the sentinel gets its id
+  // back from the original at the same path, whatever the parent is called.
+  describe("secret references (issue #441)", () => {
+    const ref = (id: string) => ({ source: "vault", provider: "easy", id });
+    const hints: ConfigUiHints = {
+      "channels.telegram.accounts.*.botToken": { sensitive: true },
+      "channels.slack.botToken": { sensitive: true },
+      "channels.slack.appToken": { sensitive: true },
+      "gateway.auth.token": { sensitive: true },
+      "talk.apiKey": { sensitive: true },
+    };
+    const original = {
+      channels: {
+        telegram: { accounts: { main: { botToken: ref("tg-main-id") } } },
+        slack: { botToken: ref("slack-bot-id"), appToken: ref("slack-app-id") },
+      },
+      gateway: { auth: { token: ref("gateway-token-id") } },
+      talk: { apiKey: ref("talk-key-id") },
+    };
+
+    it("restores every redacted ref id, token-named paths included", () => {
+      const snapshot = makeSnapshot(original);
+      const redacted = redactConfigSnapshot(snapshot, hints).config as unknown as typeof original;
+      // Precondition: the snapshot handed out really is redacted at the id.
+      expect(redacted.channels.telegram.accounts.main.botToken.id).toBe(REDACTED_SENTINEL);
+      expect(redacted.gateway.auth.token.id).toBe(REDACTED_SENTINEL);
+
+      const result = restoreRedactedValues(redacted, original, hints);
+      expect(result.channels.telegram.accounts.main.botToken).toEqual(ref("tg-main-id"));
+      expect(result.channels.slack.botToken).toEqual(ref("slack-bot-id"));
+      expect(result.channels.slack.appToken).toEqual(ref("slack-app-id"));
+      expect(result.gateway.auth.token).toEqual(ref("gateway-token-id"));
+      expect(result.talk.apiKey).toEqual(ref("talk-key-id"));
+      expect(JSON.stringify(result)).not.toContain(REDACTED_SENTINEL);
+    });
+
+    it("restores ref ids without uiHints (guessing path)", () => {
+      const incoming = structuredClone(original) as Record<string, unknown>;
+      (incoming as typeof original).channels.slack.botToken.id = REDACTED_SENTINEL;
+      (incoming as typeof original).gateway.auth.token.id = REDACTED_SENTINEL;
+      const result = restoreRedactedValues(incoming, original);
+      expect(result.channels.slack.botToken.id).toBe("slack-bot-id");
+      expect(result.gateway.auth.token.id).toBe("gateway-token-id");
+    });
+
+    it("restores ref ids inside arrays", () => {
+      const arrayHints: ConfigUiHints = { "channels.slack.accounts[].botToken": { sensitive: true } };
+      const arrayOriginal = {
+        channels: { slack: { accounts: [{ botToken: ref("first-id") }, { botToken: ref("second-id") }] } },
+      };
+      const incoming = structuredClone(arrayOriginal);
+      incoming.channels.slack.accounts[0].botToken.id = REDACTED_SENTINEL;
+      incoming.channels.slack.accounts[1].botToken.id = REDACTED_SENTINEL;
+      const result = restoreRedactedValues(incoming, arrayOriginal, arrayHints);
+      expect(result.channels.slack.accounts[0].botToken.id).toBe("first-id");
+      expect(result.channels.slack.accounts[1].botToken.id).toBe("second-id");
+    });
+
+    it("keeps a ref the caller deliberately rotated to a new id", () => {
+      const incoming = structuredClone(original);
+      incoming.channels.slack.botToken = ref("rotated-id");
+      incoming.gateway.auth.token.id = REDACTED_SENTINEL;
+      const result = restoreRedactedValues(incoming, original, hints);
+      expect(result.channels.slack.botToken.id).toBe("rotated-id");
+      expect(result.gateway.auth.token.id).toBe("gateway-token-id");
+    });
+
+    it("refuses a redacted ref that has nothing to restore from", () => {
+      // A sentinel id with no stored ref at that path can only come from a
+      // redacted snapshot of some other config; persisting it would leave the
+      // secret unreachable. Same verdict as a plain sentinel with no original.
+      const incoming = {
+        channels: { slack: { botToken: ref(REDACTED_SENTINEL) } },
+      };
+      const result = restoreRedactedValues_orig(incoming, { channels: { slack: {} } }, hints);
+      expect(result.ok).toBe(false);
+      expect(result.humanReadableMessage).toContain("channels.slack.botToken");
+    });
+  });
 });
