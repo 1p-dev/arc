@@ -52,6 +52,78 @@ describe("ProviderUsageOrchestrator", () => {
     },
   );
 
+  // A background refresh is not awaited by `load` once an account has any
+  // observation, so let the in-flight read settle before reading state back.
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  it("comes back quickly while a new account has never produced a reading", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:new");
+    // A just-connected account whose reader needs data that has not landed yet.
+    const read = vi.fn(async () => ({
+      ...snapshot(auth, 0),
+      windows: [],
+      error: "account not ready",
+    }));
+
+    const first = await orchestrator.load({ auths: [auth], now: start, read });
+    expect(first.providers[0]).toMatchObject({ stale: true });
+    // Not the five-minute anthropic floor: the operator just connected this.
+    expect(first.providers[0]?.nextRefreshAt).toBe(start + 15_000);
+
+    await orchestrator.load({ auths: [auth], now: start + 15_000, read });
+    await settle();
+    const second = await orchestrator.load({ auths: [auth], now: start + 15_000, read });
+    expect(second.providers[0]?.nextRefreshAt).toBe(start + 30_000);
+
+    await orchestrator.load({ auths: [auth], now: start + 30_000, read });
+    await settle();
+    const third = await orchestrator.load({ auths: [auth], now: start + 30_000, read });
+
+    // Budget spent: fall back to the provider floor so this cannot become a loop.
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(third.providers[0]?.nextRefreshAt).toBe(start + 30_000 + 5 * minute);
+  });
+
+  it("uses the normal floor once an account has ever succeeded", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:established");
+    let fail = false;
+    const read = vi.fn(async () =>
+      fail ? { ...snapshot(auth, 0), windows: [], error: "transient" } : snapshot(auth, 10),
+    );
+
+    await orchestrator.load({ auths: [auth], now: start, read });
+    fail = true;
+    const after = await orchestrator.load({
+      auths: [auth],
+      now: start + 11 * minute,
+      read,
+      force: true,
+    });
+
+    // A working account that hiccups is not a first read, so no fast retry.
+    expect(after.providers[0]?.nextRefreshAt).toBe(start + 11 * minute + 5 * minute);
+  });
+
+  it("lets a provider-supplied retryAt outlast the fast first-read retry", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:backoff");
+    const retryAt = start + 42 * minute;
+    const read = vi.fn(async () => ({
+      ...snapshot(auth, 0),
+      windows: [],
+      error: "slow down",
+      refreshIssue: { message: "slow down", observedAt: start, retryAt },
+    }));
+
+    const summary = await orchestrator.load({ auths: [auth], now: start, read });
+
+    expect(summary.providers[0]?.nextRefreshAt).toBe(retryAt);
+  });
+
   it("keeps same-provider accounts separate", async () => {
     const orchestrator = new ProviderUsageOrchestrator();
     const first = anthropic("anthropic:first");

@@ -38,7 +38,10 @@ afterEach(() => vi.useRealTimers());
 
 describe("provider health cache", () => {
   it("deduplicates dashboard and Settings reads within the cache window", async () => {
-    const summary: ProviderHealthSummary = { updatedAt: Date.now(), issues: [] };
+    const summary: ProviderHealthSummary = {
+      updatedAt: Date.now(),
+      issues: [],
+    };
     const gw = gateway(summary);
 
     await expect(loadProviderHealth(gw)).resolves.toBe(summary);
@@ -51,7 +54,10 @@ describe("provider health cache", () => {
   it("does not let an invalidated in-flight health read replace the fresh result", async () => {
     const stale = deferred<{ ok: true; payload: ProviderHealthSummary }>();
     const fresh = deferred<{ ok: true; payload: ProviderHealthSummary }>();
-    const request = vi.fn().mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise);
+    const request = vi
+      .fn()
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise);
     const gw = { status: "connected", request } as unknown as GatewayClient;
     const staleSummary: ProviderHealthSummary = {
       updatedAt: 1,
@@ -79,15 +85,27 @@ describe("provider usage cache", () => {
   it("supersedes an in-flight read when credentials change", async () => {
     const stale = deferred<{ ok: true; payload: ProviderUsageSummary }>();
     const fresh = deferred<{ ok: true; payload: ProviderUsageSummary }>();
-    const request = vi.fn().mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise);
+    const request = vi
+      .fn()
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise);
     const gw = { status: "connected", request } as unknown as GatewayClient;
     const staleSummary: ProviderUsageSummary = {
       updatedAt: 1,
-      providers: [{ provider: "openai-codex", displayName: "ChatGPT", windows: [], error: "Signed out" }],
+      providers: [
+        {
+          provider: "openai-codex",
+          displayName: "ChatGPT",
+          windows: [],
+          error: "Signed out",
+        },
+      ],
     };
     const freshSummary: ProviderUsageSummary = {
       updatedAt: 2,
-      providers: [{ provider: "openai-codex", displayName: "ChatGPT", windows: [] }],
+      providers: [
+        { provider: "openai-codex", displayName: "ChatGPT", windows: [] },
+      ],
     };
 
     const staleLoad = loadProviderUsage(gw, { force: true });
@@ -106,11 +124,17 @@ describe("provider usage cache", () => {
     vi.useFakeTimers();
     const summary: ProviderUsageSummary = {
       updatedAt: 2,
-      providers: [{ provider: "anthropic", displayName: "Claude", windows: [] }],
+      providers: [
+        { provider: "anthropic", displayName: "Claude", windows: [] },
+      ],
     };
     const request = vi.fn(async () => ({ ok: true, payload: summary }));
     const onStatus = vi.fn(() => () => {});
-    const gw = { status: "connected", request, onStatus } as unknown as GatewayClient;
+    const gw = {
+      status: "connected",
+      request,
+      onStatus,
+    } as unknown as GatewayClient;
     const store = getProviderUsageStore(gw);
     const firstConsumer = vi.fn();
     const secondConsumer = vi.fn();
@@ -208,11 +232,19 @@ describe("provider usage freshness", () => {
 
   it("formats updated, refreshing and retrying states", () => {
     expect(
-      formatProviderUsageFreshness({ ...provider, lastSuccessAt: now - 65_000 }, undefined, now),
+      formatProviderUsageFreshness(
+        { ...provider, lastSuccessAt: now - 65_000 },
+        undefined,
+        now,
+      ),
     ).toBe("Updated 1m ago");
     expect(
-      formatProviderUsageFreshness({ ...provider, refreshing: true }, undefined, now),
-    ).toBe("Refreshing");
+      formatProviderUsageFreshness(
+        { ...provider, lastSuccessAt: now - 65_000, refreshing: true },
+        undefined,
+        now,
+      ),
+    ).toBe("Updated 1m ago · refreshing");
     expect(
       formatProviderUsageFreshness(
         {
@@ -228,8 +260,54 @@ describe("provider usage freshness", () => {
     ).toBe("Updated 1m ago · retrying in 3m");
   });
 
+  it("does not call a never-read account refreshing or retrying", () => {
+    // A freshly connected provider has nothing to refresh and nothing to retry;
+    // both words read as a fault on an account the operator just added.
+    expect(
+      formatProviderUsageFreshness(
+        { ...provider, refreshing: true },
+        undefined,
+        now,
+      ),
+    ).toBe("Fetching usage");
+    expect(
+      formatProviderUsageFreshness(
+        {
+          ...provider,
+          stale: true,
+          nextRefreshAt: now + 185_000,
+          refreshIssue: failedRefresh,
+        },
+        undefined,
+        now,
+      ),
+    ).toBe("No usage yet · retrying in 3m");
+  });
+
+  it("still says nothing when a permanent auth failure owns the account", () => {
+    expect(
+      formatProviderUsageFreshness(
+        {
+          ...provider,
+          stale: true,
+          refreshIssue: {
+            ...failedRefresh,
+            issue: { ...issue, reason: "auth_permanent" },
+          },
+        },
+        undefined,
+        now,
+      ),
+    ).toBeNull();
+  });
+
   it("keeps transient refresh failures separate from permanent account auth", () => {
-    expect(providerUsageIndicatesSignedOut({ ...provider, refreshIssue: failedRefresh })).toBe(false);
+    expect(
+      providerUsageIndicatesSignedOut({
+        ...provider,
+        refreshIssue: failedRefresh,
+      }),
+    ).toBe(false);
     expect(
       providerUsageIndicatesSignedOut({
         ...provider,
@@ -265,9 +343,18 @@ describe("provider usage freshness", () => {
         provider: "minimax-portal",
       }),
     ).toBe(true);
-    expect(providerHealthIndicatesSignedOut({ ...terminal, source: "cooldown" })).toBe(false);
-    expect(providerHealthIndicatesSignedOut({ ...terminal, credentialType: "api_key" })).toBe(false);
-    expect(providerHealthIndicatesSignedOut({ ...terminal, reason: "rate_limit" })).toBe(false);
+    expect(
+      providerHealthIndicatesSignedOut({ ...terminal, source: "cooldown" }),
+    ).toBe(false);
+    expect(
+      providerHealthIndicatesSignedOut({
+        ...terminal,
+        credentialType: "api_key",
+      }),
+    ).toBe(false);
+    expect(
+      providerHealthIndicatesSignedOut({ ...terminal, reason: "rate_limit" }),
+    ).toBe(false);
     expect(providerHealthIndicatesSignedOut(undefined)).toBe(false);
   });
 });

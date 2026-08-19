@@ -9,6 +9,18 @@ import type {
 
 const MINUTE_MS = 60_000;
 const MAX_BACKOFF_MS = 60 * MINUTE_MS;
+/**
+ * A just-connected account often fails its first usage read because data the
+ * reader needs (account identity, entitlements) lands moments after the
+ * credential does. Serving that account the full per-provider floor means the
+ * operator opens the page they just connected and finds nothing for minutes.
+ *
+ * These retries are deliberately few and only ever apply before the first
+ * successful reading: a provider that is genuinely unable to report usage falls
+ * back to the normal floor after them, so this can never become a retry loop.
+ */
+const FIRST_READ_RETRY_DELAY_MS = 15_000;
+const FIRST_READ_FAST_RETRIES = 2;
 const DEFAULT_PROVIDER_CONCURRENCY = 2;
 const DEFAULT_USAGE_POLICY: ProviderUsagePolicy = {
   enabled: true,
@@ -121,6 +133,8 @@ type AccountState = {
   lastSuccessAt?: number;
   nextRefreshAt: number;
   rateLimitFailures: number;
+  /** Failed reads before this account ever produced one, capped by the fast-retry budget. */
+  firstReadFailures: number;
   refreshIssue?: ProviderUsageRefreshIssue;
 };
 
@@ -322,6 +336,7 @@ export class ProviderUsageOrchestrator {
           invalidated: false,
           nextRefreshAt: options.now,
           rateLimitFailures: 0,
+          firstReadFailures: 0,
         };
         this.states.set(key, state);
       } else {
@@ -432,6 +447,7 @@ export class ProviderUsageOrchestrator {
       state.lastSuccessAt = now;
       state.refreshIssue = undefined;
       state.rateLimitFailures = 0;
+      state.firstReadFailures = 0;
       state.nextRefreshAt = now + policy.normalIntervalMs;
       return;
     }
@@ -449,6 +465,13 @@ export class ProviderUsageOrchestrator {
         now + adaptiveBackoff,
         refreshIssue.retryAt ?? 0,
       );
+    } else if (!state.lastSuccessful && state.firstReadFailures < FIRST_READ_FAST_RETRIES) {
+      // Still waiting on the very first reading: come back soon rather than
+      // leaving a freshly connected account blank for the whole floor. A
+      // provider-supplied retryAt still wins, so this never overrides a
+      // provider asking to be left alone.
+      state.firstReadFailures += 1;
+      state.nextRefreshAt = Math.max(now + FIRST_READ_RETRY_DELAY_MS, refreshIssue.retryAt ?? 0);
     } else {
       state.nextRefreshAt = Math.max(now + policy.minimumIntervalMs, refreshIssue.retryAt ?? 0);
     }

@@ -104,7 +104,9 @@ export type ProviderUsageSummary = {
   providers: ProviderUsageSnapshot[];
 };
 
-export function formatProviderUsageBalance(balance: ProviderUsageBalance): string {
+export function formatProviderUsageBalance(
+  balance: ProviderUsageBalance,
+): string {
   const amount = Number(balance.amount);
   const currency = balance.currency.trim().toUpperCase();
   if (!Number.isFinite(amount) || !currency) {
@@ -164,7 +166,9 @@ export type ProviderUsageExternalStore = {
 };
 
 function isDocumentVisible(): boolean {
-  return typeof document === "undefined" || document.visibilityState === "visible";
+  return (
+    typeof document === "undefined" || document.visibilityState === "visible"
+  );
 }
 
 function refreshErrorMessage(value: unknown): string {
@@ -235,7 +239,11 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
       } else {
         this.stopPolling();
         this.clearFollowUp();
-        this.publish({ loading: false, refreshing: false, error: error ?? null });
+        this.publish({
+          loading: false,
+          refreshing: false,
+          error: error ?? null,
+        });
       }
     });
     if (typeof document !== "undefined") {
@@ -272,7 +280,11 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
   };
 
   private startPolling(): void {
-    if (this.pollTimer !== null || !isDocumentVisible() || this.gw.status !== "connected") {
+    if (
+      this.pollTimer !== null ||
+      !isDocumentVisible() ||
+      this.gw.status !== "connected"
+    ) {
       return;
     }
     this.pollTimer = setInterval(() => {
@@ -296,7 +308,11 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
 
   private scheduleFollowUp(data: ProviderUsageSummary): void {
     this.clearFollowUp();
-    if (this.listeners.size === 0 || !isDocumentVisible() || this.gw.status !== "connected") {
+    if (
+      this.listeners.size === 0 ||
+      !isDocumentVisible() ||
+      this.gw.status !== "connected"
+    ) {
       return;
     }
 
@@ -311,7 +327,10 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
     const refreshing = data.providers.filter((provider) => provider.refreshing);
     if (refreshing.length > 0) {
       const followUpKey = refreshing
-        .map((provider) => `${provider.profileId ?? provider.provider}:${provider.observedAt ?? 0}`)
+        .map(
+          (provider) =>
+            `${provider.profileId ?? provider.provider}:${provider.observedAt ?? 0}`,
+        )
         .join("|");
       if (followUpKey !== this.lastRefreshingFollowUpKey) {
         this.lastRefreshingFollowUpKey = followUpKey;
@@ -324,11 +343,17 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
     const now = Date.now();
     const nextRefreshAt = data.providers
       .filter((provider) => provider.stale || provider.refreshIssue)
-      .map((provider) => provider.nextRefreshAt ?? provider.refreshIssue?.retryAt ?? 0)
+      .map(
+        (provider) =>
+          provider.nextRefreshAt ?? provider.refreshIssue?.retryAt ?? 0,
+      )
       .filter((at) => at > now + 250)
       .sort((a, b) => a - b)[0];
     if (nextRefreshAt) {
-      delay = Math.min(delay ?? Number.POSITIVE_INFINITY, nextRefreshAt - now + 100);
+      delay = Math.min(
+        delay ?? Number.POSITIVE_INFINITY,
+        nextRefreshAt - now + 100,
+      );
     }
 
     if (delay == null || !Number.isFinite(delay)) return;
@@ -339,7 +364,10 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
     }, delay);
   }
 
-  private request(force: boolean, bypassCache: boolean): Promise<ProviderUsageSummary | null> {
+  private request(
+    force: boolean,
+    bypassCache: boolean,
+  ): Promise<ProviderUsageSummary | null> {
     if (this.gw.status !== "connected") {
       this.publish({ loading: false, refreshing: false });
       return Promise.resolve(null);
@@ -347,7 +375,9 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
 
     const cached = this.snapshot.data;
     const needsFollowUp =
-      cached?.providers.some((provider) => provider.refreshing || provider.stale) ?? false;
+      cached?.providers.some(
+        (provider) => provider.refreshing || provider.stale,
+      ) ?? false;
     if (
       !force &&
       !bypassCache &&
@@ -418,7 +448,9 @@ const providerUsageStores = new WeakMap<GatewayClient, ProviderUsageStore>();
 const allProviderUsageStores = new Set<ProviderUsageStore>();
 let lastProviderUsageStore: ProviderUsageStore | null = null;
 
-export function getProviderUsageStore(gw: GatewayClient): ProviderUsageExternalStore {
+export function getProviderUsageStore(
+  gw: GatewayClient,
+): ProviderUsageExternalStore {
   let store = providerUsageStores.get(gw);
   if (!store) {
     store = new ProviderUsageStore(gw);
@@ -466,12 +498,16 @@ export function providerUsageAccountIssue(
 ): ProviderIssue | null {
   if (provider.refreshIssue) {
     const issue = provider.refreshIssue.issue;
-    return issue?.reason === "auth" || issue?.reason === "auth_permanent" ? issue : null;
+    return issue?.reason === "auth" || issue?.reason === "auth_permanent"
+      ? issue
+      : null;
   }
   return provider.issue ?? null;
 }
 
-export function providerUsageIndicatesSignedOut(provider: ProviderUsageSnapshot): boolean {
+export function providerUsageIndicatesSignedOut(
+  provider: ProviderUsageSnapshot,
+): boolean {
   if (provider.refreshIssue) {
     const reason = provider.refreshIssue.issue?.reason;
     return reason === "auth" || reason === "auth_permanent";
@@ -489,8 +525,8 @@ export function providerHealthIndicatesSignedOut(
 ): boolean {
   return Boolean(
     issue?.source === "oauth_refresh" &&
-      issue.credentialType === "oauth" &&
-      (issue.reason === "auth" || issue.reason === "auth_permanent"),
+    issue.credentialType === "oauth" &&
+    (issue.reason === "auth" || issue.reason === "auth_permanent"),
   );
 }
 
@@ -523,7 +559,13 @@ export function formatProviderUsageFreshness(
     updatedAt && Number.isFinite(updatedAt)
       ? `Updated ${compactDuration(now - updatedAt)} ago`
       : null;
-  if (provider.refreshing) return updated ? `${updated} · refreshing` : "Refreshing";
+  // `updated` is null exactly when no successful reading has ever arrived. A
+  // provider in that state has nothing to refresh and nothing to retry -- both
+  // words describe something that used to work, so on a freshly connected
+  // account they read as a fault. Say plainly that the first reading is still
+  // outstanding, and keep the schedule alongside it rather than hiding it.
+  if (provider.refreshing)
+    return updated ? `${updated} · refreshing` : "Fetching usage";
   const reason = provider.refreshIssue?.issue?.reason;
   const permanentAuthFailure = reason === "auth" || reason === "auth_permanent";
   if ((provider.stale || provider.refreshIssue) && !permanentAuthFailure) {
@@ -533,7 +575,7 @@ export function formatProviderUsageFreshness(
       : retryAt <= now
         ? "retrying now"
         : `retrying in ${compactDuration(retryAt - now)}`;
-    return updated ? `${updated} · ${retrying}` : `${retrying[0].toUpperCase()}${retrying.slice(1)}`;
+    return updated ? `${updated} · ${retrying}` : `No usage yet · ${retrying}`;
   }
   return updated;
 }
@@ -549,7 +591,9 @@ export async function loadProviderCooldowns(
   if (gw.status !== "connected") return [];
   const res = await gw.request("cooldowns.list", {});
   if (!res || !("ok" in res) || !res.ok || !res.payload) return [];
-  return (res.payload as { cooldowns?: ProviderAccountCooldown[] }).cooldowns ?? [];
+  return (
+    (res.payload as { cooldowns?: ProviderAccountCooldown[] }).cooldowns ?? []
+  );
 }
 
 /** Index active cooldowns by profileId, dropping any already expired. */
@@ -567,7 +611,10 @@ export function indexAccountCooldowns(
 /** Lift the cooldown for ONE account. Always send `profileId`: passing it as
  *  `provider` would fall into the clear-by-provider branch and wipe EVERY
  *  account of that provider, not the one the operator clicked. */
-export async function clearAccountCooldown(gw: GatewayClient, profileId: string): Promise<void> {
+export async function clearAccountCooldown(
+  gw: GatewayClient,
+  profileId: string,
+): Promise<void> {
   await gw.request("cooldowns.clear", { profileId });
 }
 
@@ -577,7 +624,10 @@ export async function clearAccountCooldown(gw: GatewayClient, profileId: string)
 // not produce duplicate reads when they mount together.
 
 const PROVIDER_HEALTH_CACHE_TTL_MS = 15_000;
-let providerHealthCache: { data: ProviderHealthSummary; fetchedAt: number } | null = null;
+let providerHealthCache: {
+  data: ProviderHealthSummary;
+  fetchedAt: number;
+} | null = null;
 let providerHealthInflight: Promise<ProviderHealthSummary | null> | null = null;
 let providerHealthEpoch = 0;
 
