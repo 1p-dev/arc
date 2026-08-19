@@ -148,8 +148,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const interactionScopeKey = projectScopeReady
     ? `${sidebarAllProjects ? "all-projects" : `project:${lastProjectId}`}::${allProjectOrganisation ? "all-folders" : "project-folders"}::${projectOrganisation ? "organised" : "flat"}::${projectSelectedAgentId ?? "all-agents"}::${unreadOnly ? "unread" : "all"}`
     : "__pending__";
+  // Same rule as `useChatSelectionGestures`: a scope change drops a selection
+  // that no longer applies, but never mid-action -- closing the delete dialog
+  // takes the progress and Cancel controls away from work that keeps running.
   const [dragScopeKey, setDragScopeKey] = useState(interactionScopeKey);
-  if (dragScopeKey !== interactionScopeKey) {
+  if (dragScopeKey !== interactionScopeKey && selectionBusyAction === null) {
     setDragScopeKey(interactionScopeKey);
     setSelectedKeys(new Set());
     setSelectionMode(false);
@@ -349,7 +352,20 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     const activeRow = [...sessions, ...pinnedSessions].find(
       (session) => session.key.toLowerCase() === activeKey,
     );
-    return activeRow ? folders.folderOf(activeRow.key, activeRow.projectId) : null;
+    if (activeRow) return folders.folderOf(activeRow.key, activeRow.projectId);
+    // The open chat's row is usually NOT loaded: the gateway keeps foldered
+    // chats out of Recent, only the first ten folders prefetch, and a collapsed
+    // folder never pages in. Requiring a row therefore lost the "this folder
+    // holds the chat you are reading" highlight for everything below the tenth
+    // folder. The assignment map still knows, and in All projects its value
+    // already carries the owning project.
+    const assignedKey = Object.keys(folders.assign).find(
+      (sessionKey) => sessionKey.toLowerCase() === activeKey,
+    );
+    const folderId = assignedKey ? folders.assign[assignedKey] : null;
+    return folderId && folders.folders.some((folder) => folder.id === folderId)
+      ? folderId
+      : null;
   }, [activeKey, folders, pinnedSessions, sessions]);
 
   const visiblePins = useMemo(

@@ -65,7 +65,7 @@ describe("listAgentSkills", () => {
       { initialProps: { enabled: true, projectId: "project-a" as string | undefined } },
     );
 
-    expect(result.current).toBeNull();
+    expect(result.current.skills).toBeNull();
     await waitFor(() => expect(resolvers.has("project-a")).toBe(true));
     await act(async () => {
       resolvers.get("project-a")?.({
@@ -73,14 +73,14 @@ describe("listAgentSkills", () => {
         payload: { skills: [{ name: "Project A skill" }] },
       });
     });
-    expect(result.current).toEqual([expect.objectContaining({ name: "Project A skill" })]);
+    expect(result.current.skills).toEqual([expect.objectContaining({ name: "Project A skill" })]);
 
     rerender({ enabled: false, projectId: undefined });
-    expect(result.current).toBeNull();
+    expect(result.current.skills).toBeNull();
     expect(gateway.request).toHaveBeenCalledTimes(1);
 
     rerender({ enabled: true, projectId: undefined });
-    expect(result.current).toBeNull();
+    expect(result.current.skills).toBeNull();
     await waitFor(() => expect(resolvers.has("global")).toBe(true));
     expect(gateway.request).toHaveBeenLastCalledWith("skills.status", {
       agentId: "writer",
@@ -91,10 +91,10 @@ describe("listAgentSkills", () => {
         payload: { skills: [{ name: "Global skill" }] },
       });
     });
-    expect(result.current).toEqual([expect.objectContaining({ name: "Global skill" })]);
+    expect(result.current.skills).toEqual([expect.objectContaining({ name: "Global skill" })]);
 
     rerender({ enabled: true, projectId: "project-b" });
-    expect(result.current).toBeNull();
+    expect(result.current.skills).toBeNull();
     await waitFor(() => expect(resolvers.has("project-b")).toBe(true));
     expect(gateway.request).toHaveBeenLastCalledWith("skills.status", {
       agentId: "writer",
@@ -106,7 +106,7 @@ describe("listAgentSkills", () => {
         payload: { skills: [{ name: "Project B skill" }] },
       });
     });
-    expect(result.current).toEqual([expect.objectContaining({ name: "Project B skill" })]);
+    expect(result.current.skills).toEqual([expect.objectContaining({ name: "Project B skill" })]);
   });
 
   it("loads the unscoped skill list in Projects-disabled legacy mode", async () => {
@@ -126,12 +126,32 @@ describe("listAgentSkills", () => {
       ));
 
     await waitFor(() =>
-      expect(result.current).toEqual([
+      expect(result.current.skills).toEqual([
         expect.objectContaining({ name: "Legacy global skill" }),
       ]),
     );
+    expect(result.current.failed).toBe(false);
     expect(gateway.request).toHaveBeenCalledWith("skills.status", {
       agentId: "writer",
     });
+  });
+
+  // A broken lookup must stay distinguishable from an agent that genuinely has
+  // no skills, or the Skills tab renders an empty roster over an error.
+  it("reports a failed lookup instead of an empty roster", async () => {
+    const gateway = {
+      request: vi.fn().mockRejectedValue(new Error("gateway exploded")),
+    };
+    const { result } = renderHook(() =>
+      useScopedAgentSkillList(
+        gateway as never,
+        "writer",
+        "project-a",
+        true,
+        "select",
+      ));
+
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.skills).toBeNull();
   });
 });

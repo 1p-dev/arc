@@ -108,20 +108,25 @@ export async function listAgentSkills(
   return (response.payload as { skills?: SkillEntry[] }).skills ?? [];
 }
 
-/** Resolve one agent's skills without exposing rows from a previous project scope. */
+/**
+ * Resolve one agent's skills without exposing rows from a previous project
+ * scope. `skills` is null until the current scope answers; `failed` separates
+ * "the lookup broke" from "this agent has no skills", so a caller can fall back
+ * instead of rendering an empty roster over an error.
+ */
 export function useScopedAgentSkillList(
   gateway: GatewayClient,
   agentId: string,
   projectId: string | undefined,
   enabled: boolean,
   refreshKey: string,
-): SkillEntry[] | null {
+): { skills: SkillEntry[] | null; failed: boolean } {
   const scopeKey = enabled
     ? JSON.stringify([agentId, projectId ?? null])
     : null;
   const [result, setResult] = useState<{
     scopeKey: string;
-    skills: SkillEntry[];
+    skills: SkillEntry[] | null;
   } | null>(null);
 
   if (!enabled && result !== null) setResult(null);
@@ -134,16 +139,18 @@ export function useScopedAgentSkillList(
         if (!cancelled) setResult({ scopeKey, skills });
       })
       .catch(() => {
-        if (!cancelled) setResult({ scopeKey, skills: [] });
+        if (!cancelled) setResult({ scopeKey, skills: null });
       });
     return () => {
       cancelled = true;
     };
   }, [agentId, gateway, projectId, refreshKey, scopeKey]);
 
-  return scopeKey !== null && result?.scopeKey === scopeKey
-    ? result.skills
-    : null;
+  const settled = scopeKey !== null && result?.scopeKey === scopeKey;
+  return {
+    skills: settled ? result.skills : null,
+    failed: settled && result.skills === null,
+  };
 }
 
 // ---------------------------------------------------------------------------

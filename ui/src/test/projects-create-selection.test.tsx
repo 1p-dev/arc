@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   assignInitialSessionProject: vi.fn(),
   refreshProjects: vi.fn(),
   setProjectPinned: vi.fn(),
+  setAllProjects: vi.fn(),
   projects: [] as Array<Record<string, unknown>>,
   pinnedProjectIds: new Set<string>(),
   gateway: { status: "connected" },
@@ -43,6 +44,12 @@ vi.mock("react-router-dom", async () => {
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     enabled: true,
+    scope: { kind: "project", projectId: project.id },
+    ready: true,
+    allProjects: false,
+    scopeProjectId: project.id,
+    requireProjectId: () => project.id,
+    lastProjectId: project.id,
     projects: state.projects,
     selectedProject: project,
     selectedProjectId: project.id,
@@ -50,6 +57,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
     canPinProjects: true,
     setProjectPinned: state.setProjectPinned,
     setSelectedProjectId: state.selectProject,
+    setAllProjects: state.setAllProjects,
   }),
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));

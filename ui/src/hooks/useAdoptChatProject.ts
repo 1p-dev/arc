@@ -25,7 +25,7 @@ export function useAdoptChatProject(sessionKey: string | null): void {
     allProjects,
     loading,
     projects,
-    selectedProjectId,
+    lastProjectId,
     setSelectedProjectId,
   } = useProject();
   const adoptedRef = useRef<string | null>(null);
@@ -44,7 +44,7 @@ export function useAdoptChatProject(sessionKey: string | null): void {
         // One attempt per opened chat, whatever the row turned out to hold.
         adoptedRef.current = sessionKey;
         const projectId = entry?.projectId;
-        if (!projectId || projectId === selectedProjectId) return;
+        if (!projectId || projectId === lastProjectId) return;
         // A project that was deleted, or that this operator cannot see, leaves
         // the current selection alone rather than emptying the header.
         if (!projects.some((project) => project.id === projectId)) return;
@@ -63,7 +63,7 @@ export function useAdoptChatProject(sessionKey: string | null): void {
     gateway,
     loading,
     projects,
-    selectedProjectId,
+    lastProjectId,
     sessionKey,
     setSelectedProjectId,
   ]);

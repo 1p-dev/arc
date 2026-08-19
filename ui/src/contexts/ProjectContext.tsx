@@ -70,8 +70,6 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const enabled = features?.methods.includes("project.list") === true;
   const canPinProjects = features?.methods.includes("project.pin.set") === true;
   const snapshot = useMonitor(projectsMonitor);
-  const [projectsFreshForConnection, setProjectsFreshForConnection] =
-    useState(false);
   const routeSeed = projectScopeRouteSeed(location.pathname, location.search);
   const routeSeedKey = projectScopeRouteSeedToken(location.pathname, routeSeed);
   const blankChatLocationKey = isNewChatPath(location.pathname)
@@ -145,8 +143,11 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     setSelectionState(currentSelectionState);
   }
 
-  const projectsSnapshotReady =
-    projectsFreshForConnection && snapshot.data !== null;
+  // Data is withheld only until the first successful `project.list`. It is
+  // deliberately NOT re-withheld on reconnect: the monitor keeps the last list
+  // across a blip, and blanking it there emptied `projects`, which made the
+  // header selector (and `selectedProject`) vanish on every dropped socket.
+  const projectsSnapshotReady = snapshot.data !== null;
   const projects = useMemo(
     () =>
       enabled && projectsSnapshotReady ? (snapshot.data?.projects ?? []) : [],
@@ -174,8 +175,47 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     lastProjectId: currentSelectionState.lastProjectId,
     defaultProjectId: DEFAULT_PROJECT_ID,
   });
-  const { scope, lastProjectId } = resolution;
+
+  // `unresolved` means "the operator's scope is not known yet", which is true
+  // exactly once: before the first resolution. A dropped connection does not
+  // un-decide a selection the operator already made, and the gateway clears
+  // `features` on every disconnect, so resolving from scratch on each blip
+  // would re-enter `unresolved` for the whole reconnect window. Everything
+  // gated on `ready` -- the chat surface route guard, seven page bodies, the
+  // sidebar's pinned/folder chrome and every project action guard -- would
+  // unmount and lose its state each time. So once a scope is known it stays
+  // known, and only the project DATA is withheld until it is fresh for this
+  // connection (`projectsSnapshotReady` above): a reconnect must never paint
+  // another instance's projects, and stale ids are re-validated and corrected
+  // by `resolveProjectScope` as soon as the new list lands.
+  const [scopeEverResolved, setScopeEverResolved] = useState(false);
+  const holdLastKnownScope =
+    resolution.scope.kind === "unresolved" && scopeEverResolved;
+  const resolvedScope: ProjectScope = holdLastKnownScope
+    ? currentSelectionState.desiredScope
+    : resolution.scope;
+  const lastProjectId = holdLastKnownScope
+    ? currentSelectionState.lastProjectId
+    : resolution.lastProjectId;
+  // `resolveProjectScope` builds a fresh object per call, so an unmemoised
+  // scope is a new identity on every provider render: it re-ran the persist
+  // effect (two synchronous localStorage writes per render) and rebuilt the
+  // context value, re-rendering every `useProject()` consumer in the app.
+  // Rebuild it only when the scope itself actually changes.
+  const scopeKind = resolvedScope.kind;
+  const scopeProjectIdValue =
+    resolvedScope.kind === "project" ? resolvedScope.projectId : null;
+  const scope = useMemo<ProjectScope>(
+    () =>
+      scopeProjectIdValue !== null
+        ? { kind: "project", projectId: scopeProjectIdValue }
+        : scopeKind === "allProjects"
+          ? { kind: "allProjects" }
+          : { kind: "unresolved" },
+    [scopeKind, scopeProjectIdValue],
+  );
   const ready = scope.kind !== "unresolved";
+  if (ready && !scopeEverResolved) setScopeEverResolved(true);
 
   if (
     ready &&
@@ -192,21 +232,6 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     };
     setSelectionState(currentSelectionState);
   }
-
-  useEffect(() => {
-    const stopStatus = gateway.onStatus(() => {
-      setProjectsFreshForConnection(false);
-    });
-    const stopChange = projectsMonitor.on("change", () => {
-      if (gateway.status === "connected") {
-        setProjectsFreshForConnection(true);
-      }
-    });
-    return () => {
-      stopStatus();
-      stopChange();
-    };
-  }, [gateway]);
 
   useEffect(() => {
     if (!enabled) return;

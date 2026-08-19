@@ -17,6 +17,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Home, MessageSquare, MoreVertical, Settings, Zap } from "lucide-react";
 import { isAdminPath } from "@/lib/admin-routes";
 import { useHaptic } from "@/hooks/use-haptic";
+import { useProject } from "@/contexts/ProjectContext";
 import { useSession } from "@/contexts/SessionContext";
 
 type TabKey = "chat" | "dashboard" | "automations" | "admin";
@@ -84,6 +85,7 @@ export default function BottomTabBar({
   const location = useLocation();
   const haptic = useHaptic();
   const { resetChat } = useSession();
+  const { enabled: projectsEnabled, allProjects } = useProject();
 
   const inAdmin = isAdminPath(location.pathname);
   // Inside Admin the fourth slot stops being "go to Admin" -- you are already
@@ -108,13 +110,21 @@ export default function BottomTabBar({
         return;
       }
       if (tab.route === "/") {
+        // A blank chat route restores a concrete project, so in All projects
+        // this tab would quietly drop the operator out of the mode. The desktop
+        // hides New chat there and sends project-bound routes to the dashboard;
+        // this is the same rule for the one mobile entry point.
+        if (projectsEnabled && allProjects) {
+          navigate("/dashboard");
+          return;
+        }
         // "Chat" tab resets the active session so tapping it from inside a
         // thread sends the user back to the home/new-chat state.
         resetChat();
       }
       navigate(tab.route);
     },
-    [haptic, inAdmin, navigate, onOpenMenu, resetChat],
+    [allProjects, haptic, inAdmin, navigate, onOpenMenu, projectsEnabled, resetChat],
   );
 
   // 4 tabs → each pill occupies 25% of the bar's width.

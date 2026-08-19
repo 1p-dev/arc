@@ -2496,8 +2496,17 @@ function MarkdownCard({
 
 export function FilesTab({ detail }: { detail: MemorySystemDetail }) {
   const api = useJobsApi();
-  const { ready: projectScopeReady, scopeProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    ready: projectScopeReady,
+    scopeProjectId,
+    lastProjectId,
+  } = useProject();
   const projectScopeKey = projectScopeReady ? scopeProjectId ?? "all-projects" : "pending";
+  // Remotes filter on project ACCESS: a missing id drops every
+  // connection-backed remote instead of widening, so with Projects disabled
+  // name the project they were created under rather than sending nothing.
+  const remoteScopeProjectId = projectsEnabled ? scopeProjectId : lastProjectId;
   const explorerRef = useRef<WorkspaceExplorerHandle>(null);
   const [resolved, setResolved] = useState<{
     workspaceId: string;
@@ -2519,7 +2528,7 @@ export function FilesTab({ detail }: { detail: MemorySystemDetail }) {
       try {
         const [workspaces, remotes] = await Promise.all([
           api.listNamedWorkspaces(),
-          api.listRemotes(undefined, scopeProjectId),
+          api.listRemotes(undefined, remoteScopeProjectId),
         ]);
         const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
         const wsPath = norm(detail.workspace_path);
@@ -2561,7 +2570,7 @@ export function FilesTab({ detail }: { detail: MemorySystemDetail }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [api, detail.workspace_path, detail.system_root, projectScopeKey, projectScopeReady, scopeProjectId]);
+  }, [api, detail.workspace_path, detail.system_root, projectScopeKey, projectScopeReady, remoteScopeProjectId]);
 
   if (!projectScopeReady || loadedScopeKey !== projectScopeKey || loading) {
     return (

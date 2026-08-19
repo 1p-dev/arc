@@ -42,7 +42,16 @@ export function chatFolderKey(ref: ChatFolderRef): string {
   return JSON.stringify([ref.projectId, ref.folderId]);
 }
 
+const COMPOSITE_KEY_PREFIX = "[".charCodeAt(0);
+
 export function chatFolderRef(key: string): ChatFolderRef | null {
+  // Single-project folder ids are raw hex, never composite keys, so handing
+  // them to JSON.parse means constructing and catching a SyntaxError on the
+  // default path. `FolderTree` compares owners across every folder pair, which
+  // calls this O(folders^2) times per render -- roughly 3,200 throwing parses
+  // (~18ms, a dropped frame) for a 40-folder tree. A composite key is always a
+  // JSON array, so one charCode check settles it before any of that.
+  if (key.charCodeAt(0) !== COMPOSITE_KEY_PREFIX) return null;
   try {
     const value = JSON.parse(key) as unknown;
     if (

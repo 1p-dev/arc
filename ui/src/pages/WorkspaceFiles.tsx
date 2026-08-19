@@ -175,7 +175,14 @@ export default function WorkspaceFiles() {
     enabled: projectsEnabled,
     ready: projectScopeReady,
     scopeProjectId,
+    lastProjectId,
   } = useProject();
+  // Remotes are filtered by project ACCESS, not by view scope: the gateway
+  // drops every connection-backed remote when no project is named. With
+  // Projects disabled there is no scope to send, so name the concrete project
+  // those remotes were created under, exactly as this page did before the
+  // global scope landed. Otherwise cloud storage silently vanishes here.
+  const remoteScopeProjectId = projectsEnabled ? scopeProjectId : lastProjectId;
   const projectScopeKey = projectScopeReady ? scopeProjectId ?? "all-projects" : "pending";
   const workspaceRequestKey = `${projectScopeKey}\u0000workspace:${workspaceId ?? ""}`;
   const { status } = useGatewayStatus();
@@ -211,7 +218,7 @@ export default function WorkspaceFiles() {
     try {
       const [d, rm] = await Promise.all([
         api.getNamedWorkspace(workspaceId),
-        api.listRemotes(undefined, scopeProjectId),
+        api.listRemotes(undefined, remoteScopeProjectId),
       ]);
       if (activeScopeKeyRef.current !== requestedScopeKey) return;
       setDetail(d);
@@ -227,7 +234,7 @@ export default function WorkspaceFiles() {
     } finally {
       if (activeScopeKeyRef.current === requestedScopeKey) setLoading(false);
     }
-  }, [api, projectScopeReady, scopeProjectId, workspaceId, workspaceRequestKey]);
+  }, [api, projectScopeReady, remoteScopeProjectId, workspaceId, workspaceRequestKey]);
 
   useEffect(() => {
     if (status === "connected") void loadDetail();

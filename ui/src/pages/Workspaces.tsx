@@ -463,7 +463,13 @@ export default function Workspaces() {
     ready: projectScopeReady,
     allProjects,
     scopeProjectId,
+    lastProjectId,
   } = useProject();
+  // Remotes filter on project ACCESS, so a missing id drops every
+  // connection-backed remote rather than widening. With Projects disabled,
+  // name the project they were created under (what this page sent before the
+  // global scope landed) instead of sending nothing.
+  const remoteScopeProjectId = projectsEnabled ? scopeProjectId : lastProjectId;
   const createGuard = useProjectActionGuard("create");
   const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("workspace");
   const { membership: agentProjectLinks, ready: agentProjectLinksReady } = useProjectLinksState("agent");
@@ -496,7 +502,7 @@ export default function Workspaces() {
     try {
       const [ws, rm, rclone] = await Promise.all([
         api.listNamedWorkspaces(),
-        api.listRemotes(undefined, scopeProjectId),
+        api.listRemotes(undefined, remoteScopeProjectId),
         api.getRcloneStatus(),
       ]);
       if (activeScopeKeyRef.current !== requestedScopeKey) return;
@@ -518,7 +524,7 @@ export default function Workspaces() {
     } finally {
       if (activeScopeKeyRef.current === requestedScopeKey) setLoading(false);
     }
-  }, [api, projectScopeKey, projectScopeReady, scopeProjectId]);
+  }, [api, projectScopeKey, projectScopeReady, remoteScopeProjectId]);
 
   useEffect(() => {
     if (status === "connected") void load();

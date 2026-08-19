@@ -31,7 +31,7 @@ function Probe({ sessionKey }: { sessionKey: string | null }) {
 }
 
 function setSelected(projectId: string) {
-  state.project = { ...state.project, selectedProjectId: projectId };
+  state.project = { ...state.project, selectedProjectId: projectId, lastProjectId: projectId };
 }
 
 beforeEach(() => {
@@ -47,6 +47,7 @@ beforeEach(() => {
     loading: false,
     projects: [{ id: "project-alpha" }, { id: "project-beta" }],
     selectedProjectId: "project-beta",
+    lastProjectId: "project-beta",
     setSelectedProjectId: vi.fn((projectId: string) => setSelected(projectId)),
   };
 });

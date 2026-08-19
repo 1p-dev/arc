@@ -17,7 +17,16 @@ vi.mock("@/gateway/hooks", () => ({
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ selectedProjectId: "test-project" }),
+  useProject: () => ({
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    scope: { kind: "project", projectId: "test-project" },
+    scopeProjectId: "test-project",
+    requireProjectId: () => "test-project",
+    lastProjectId: "test-project",
+    selectedProjectId: "test-project",
+  }),
 }));
 
 beforeEach(() => {

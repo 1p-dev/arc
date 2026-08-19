@@ -53,7 +53,7 @@ export default function AdminSidebar({
   });
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
-  const { enabled: projectsEnabled } = useProject();
+  const { enabled: projectsEnabled, allProjects } = useProject();
 
   const tree = useMemo(
     () => filterNavTree(ADMIN_NAV, {
@@ -145,7 +145,9 @@ export default function AdminSidebar({
         }`}
       >
         <Link
-          to="/"
+          // `/` restores a concrete project, which would silently drop the
+          // operator out of All projects on the way back from Admin.
+          to={projectsEnabled && allProjects ? "/dashboard" : "/"}
           onClick={() => onNavigate?.()}
           aria-label="Back to Easy"
           title="Back to Easy"

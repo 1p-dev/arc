@@ -5,7 +5,7 @@ import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_
 import { GatewayContext } from "@/gateway/store";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { chatFolderKey, type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
-import { PINNED_FETCH_LIMIT, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
+import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
 export function useSidebarSessions(
   agents: { id: string }[],
   filterAgentId: string | null | undefined,
@@ -148,7 +148,15 @@ export function useSidebarSessions(
         if (!response.ok || !response.payload) return response;
         const page = (response.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [];
         sessions.push(...page);
-        if (!loadAllPinned || page.length < PINNED_FETCH_LIMIT) {
+        if (
+          !loadAllPinned
+          || page.length < PINNED_FETCH_LIMIT
+          // Every project's pins arrive through this one serial pager in All
+          // projects, and it re-runs on each poll, reconnect and session-index
+          // event. Expanded pins are a browsing aid, not an export: stop at a
+          // sane ceiling rather than walking an instance-wide pin list.
+          || sessions.length >= PINNED_FETCH_MAX
+        ) {
           return { ok: true, payload: { sessions } };
         }
         offset += page.length;

@@ -46,6 +46,10 @@ vi.mock("@/hooks/useAgentUsage", () => ({
 }));
 vi.mock("@/hooks/useProjectLinks", () => ({
   useProjectScopedAgents: (agents: Array<Record<string, unknown>>) => agents,
+  useProjectScopedAgentsState: (agents: Array<Record<string, unknown>>) => ({
+    agents,
+    ready: true,
+  }),
 }));
 vi.mock("@/gateway/jobsApi", () => ({
   useProviderHealth: () => state.providerHealth,

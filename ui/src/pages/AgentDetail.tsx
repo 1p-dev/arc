@@ -14,7 +14,7 @@ import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { modelListsEqual } from "@/components/model-routing";
 import { findAgentRule, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
-import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, useScopedAgentSkillList } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, useScopedAgentSkillList, useSkillList } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { isNanoSkill } from "@/monitors/skills";
@@ -1030,14 +1030,21 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
 
   // The selected project changes which project-owned skills are effective. Keep
   // the payload keyed so a previous project's rows never paint under a new scope.
-  const agentSkills = useScopedAgentSkillList(
+  const { skills: agentSkills, failed: agentSkillsFailed } = useScopedAgentSkillList(
     gw,
     agentId,
     projectId,
     projectScopeReady && gwStatus === "connected",
     subTab,
   );
-  const effectiveSkills = useMemo(() => agentSkills ?? [], [agentSkills]);
+  // A broken `skills.status` is not an empty roster. Fall back to the instance
+  // list when the scoped lookup fails, as this tab did before it was scoped --
+  // otherwise an error renders as "this agent has no skills".
+  const skills = useSkillList();
+  const effectiveSkills = useMemo(
+    () => agentSkills ?? (agentSkillsFailed ? skills : []),
+    [agentSkills, agentSkillsFailed, skills],
+  );
 
   // Categorise and filter skills
   const categorised = useMemo(() => {

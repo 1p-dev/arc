@@ -415,6 +415,11 @@ export default function WorkspaceSelector() {
     lastProjectId,
     requireProjectId,
   } = useProject();
+  // Remotes filter on project ACCESS, so a missing id drops every
+  // connection-backed remote rather than widening. With Projects disabled,
+  // name the project they were created under (what this page sent before the
+  // global scope landed) instead of sending nothing.
+  const remoteScopeProjectId = projectsEnabled ? scopeProjectId : lastProjectId;
   const projectActionGuard = useProjectActionGuard();
   const createProjectGuard = useProjectActionGuard("create");
   const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("workspace");
@@ -468,7 +473,7 @@ export default function WorkspaceSelector() {
     try {
       const [wsRaw, rm] = await Promise.all([
         api.listNamedWorkspaces(),
-        api.listRemotes(undefined, scopeProjectId),
+        api.listRemotes(undefined, remoteScopeProjectId),
       ]);
       // Hide the system Notes workspace from the workspace selector -- it's
       // managed by the Notes UI surface (drawer + stickers), not here.
@@ -499,7 +504,7 @@ export default function WorkspaceSelector() {
     } finally {
       if (activeScopeKeyRef.current === requestedScopeKey) setLoading(false);
     }
-  }, [api, projectScopeKey, projectScopeReady, scopeProjectId]);
+  }, [api, projectScopeKey, projectScopeReady, remoteScopeProjectId]);
 
   useEffect(() => {
     if (status === "connected") {

@@ -16,6 +16,20 @@ vi.mock("@/contexts/SessionContext", () => ({
   useSession: () => ({ resetChat: vi.fn() }),
 }));
 
+// The Chat tab reads the project scope so it does not drop the operator out of
+// All projects; this harness renders the bar without the provider.
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    scope: { kind: "project", projectId: "project-a" },
+    scopeProjectId: "project-a",
+    requireProjectId: () => "project-a",
+    lastProjectId: "project-a",
+  }),
+}));
+
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
   readonly pointerType: string;

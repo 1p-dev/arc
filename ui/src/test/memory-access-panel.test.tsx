@@ -13,8 +13,10 @@ const state = vi.hoisted(() => ({
     listRemotes: vi.fn(),
   },
   project: {
+    enabled: true,
     ready: true,
     scopeProjectId: "project-a" as string | undefined,
+    lastProjectId: "project-a",
   },
 }));
 
@@ -38,6 +40,7 @@ vi.mock("sonner", () => ({
 
 import { GatewayContext } from "@/gateway/store";
 import { memorySystemMatchesProject } from "@/lib/memory-scope";
+import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 import { FilesTab, MemoryAccessPanel } from "@/pages/Memories";
 
 const legacyAccess = {
@@ -56,8 +59,12 @@ beforeEach(() => {
     async (_gateway, _slug, access: { enabled: boolean; linkPolicy: string }) =>
       access,
   );
-  state.project.ready = true;
-  state.project.scopeProjectId = "project-a";
+  state.project = {
+    enabled: true,
+    ready: true,
+    scopeProjectId: "project-a",
+    lastProjectId: "project-a",
+  };
   state.jobsApi.getNamedWorkspace.mockReset();
   state.jobsApi.listNamedWorkspaces.mockReset();
   state.jobsApi.listRemotes.mockReset();
@@ -167,5 +174,35 @@ describe("Memory files project scope", () => {
     expect(await screen.findByText(/No registered workspace matches \/missing\/workspace/)).toBeInTheDocument();
     expect(screen.queryByText("Loading files…")).not.toBeInTheDocument();
     expect(state.jobsApi.listRemotes).toHaveBeenCalledWith(undefined, "project-a");
+  });
+
+  // Remotes are filtered by project ACCESS, so an absent id returns no
+  // connection-backed remote at all rather than every one. A Projects-disabled
+  // gateway has no scope to send, and sending nothing hid the operator's cloud
+  // storage on this tab.
+  it("names the concrete project for remotes when Projects are disabled", async () => {
+    state.project = {
+      enabled: false,
+      ready: true,
+      scopeProjectId: undefined,
+      lastProjectId: DEFAULT_PROJECT_ID,
+    };
+    state.jobsApi.listNamedWorkspaces.mockResolvedValue([]);
+    state.jobsApi.listRemotes.mockResolvedValue([]);
+
+    render(
+      <FilesTab
+        detail={{
+          workspace_path: "/missing/workspace",
+          system_root: "/missing/workspace/memory",
+        } as never}
+      />,
+    );
+
+    await screen.findByText(/No registered workspace matches \/missing\/workspace/);
+    expect(state.jobsApi.listRemotes).toHaveBeenCalledWith(
+      undefined,
+      DEFAULT_PROJECT_ID,
+    );
   });
 });

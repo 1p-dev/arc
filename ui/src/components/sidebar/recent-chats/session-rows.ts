@@ -43,6 +43,12 @@ export function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
 
 export const SIDEBAR_SESSIONS_LIMIT = 100;
 export const PINNED_FETCH_LIMIT = 200;
+/**
+ * Ceiling for the expanded-pins pager. It walks pages serially and re-runs on
+ * every poll, reconnect and session-index event, and in All projects it covers
+ * every project at once -- so it needs a stop, not just a page size.
+ */
+export const PINNED_FETCH_MAX = 1_000;
 export const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
 export type SidebarSession = TaggedSessionRow & { sessionId?: string; projectId: string; isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null };

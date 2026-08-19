@@ -888,7 +888,7 @@ export default function Dashboard() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
-  const { selectedProjectId, selectedProject } = useProject();
+  const { lastProjectId, selectedProject } = useProject();
   const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
   const isForgeBootstrap = searchParams.get("forge") === "gallery";
@@ -1345,7 +1345,7 @@ export default function Dashboard() {
     // selected project; persisted chats keep their stable session identity.
     sessionKey: sessionKeyFromPath,
     agentId: effectiveAgentId,
-    projectId: selectedProjectId,
+    projectId: lastProjectId,
   });
 
   const handleAgentSelect = (index: number) => {

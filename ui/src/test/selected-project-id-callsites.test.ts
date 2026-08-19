@@ -15,8 +15,6 @@ const APPROVED_SELECTED_PROJECT_ID_READERS = [
   "components/settings/VaultAccessPanels.tsx",
   "components/settings/VaultItemDetails.tsx",
   "components/settings/VaultSection.tsx",
-  "hooks/useAdoptChatProject.ts",
-  "pages/Index.tsx",
   "pages/backups/ProjectScopePicker.tsx",
 ] as const;
 

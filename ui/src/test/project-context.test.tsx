@@ -211,7 +211,13 @@ describe("ProjectProvider", () => {
     expect(result.current.loading).toBe(true);
   });
 
-  it("hides stale project data until project.list completes for the reconnected gateway", () => {
+  // A dropped socket must not un-decide a scope the operator already chose.
+  // `unresolved` is a boot state: everything gated on `ready` (the chat-surface
+  // route guard, seven page bodies, the sidebar's pinned/folder chrome, every
+  // project action guard) unmounts and loses its state when it re-appears, and
+  // the gateway clears `features` on every disconnect, so re-resolving from
+  // scratch tore the app down on each blip.
+  it("keeps the resolved scope and its project list across a reconnect", () => {
     const consumeScope = vi.fn();
     const { result, rerender } = renderHook(() => {
       const project = useProject();
@@ -229,9 +235,13 @@ describe("ProjectProvider", () => {
       for (const handler of state.statusHandlers) handler("disconnected");
     });
     rerender();
-    expect(result.current.scope).toEqual({ kind: "unresolved" });
-    expect(result.current.projects).toEqual([]);
-    expect(consumeScope).not.toHaveBeenCalled();
+    // Held, not re-resolved: `features` is null here, which is what used to
+    // reset the scope to `unresolved` and tear every consumer down.
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: DEFAULT_PROJECT_ID,
+    });
+    expect(result.current.ready).toBe(true);
 
     state.autoPublishOnStart = false;
     act(() => {
@@ -243,11 +253,12 @@ describe("ProjectProvider", () => {
       for (const handler of state.statusHandlers) handler("connected");
     });
     rerender();
-    expect(result.current.scope).toEqual({ kind: "unresolved" });
-    expect(result.current.ready).toBe(false);
-    expect(result.current.projects).toEqual([]);
-    expect(result.current.pinnedProjectIds).toEqual(new Set());
-    expect(consumeScope).not.toHaveBeenCalled();
+    expect(result.current.ready).toBe(true);
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: DEFAULT_PROJECT_ID,
+    });
+    expect(result.current.projects).toEqual(PROJECTS);
 
     act(() => {
       state.snapshot = {
@@ -259,10 +270,55 @@ describe("ProjectProvider", () => {
     });
     expect(result.current.ready).toBe(true);
     expect(result.current.projects).toEqual(PROJECTS);
-    expect(consumeScope).toHaveBeenCalledWith(
-      DEFAULT_PROJECT_ID,
-      PROJECTS,
-    );
+    expect(result.current.pinnedProjectIds).toEqual(new Set([SECOND_ID]));
+    expect(consumeScope).toHaveBeenCalledWith(DEFAULT_PROJECT_ID, PROJECTS);
+  });
+
+  // The scope survives a blip, but a selection that no longer exists on the
+  // instance still has to be corrected once the fresh list lands.
+  it("re-validates the held scope when the reconnected list drops it", () => {
+    localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
+    localStorage.setItem(PROJECT_SCOPE_STORAGE_KEY, SECOND_ID);
+    const { result, rerender } = renderHook(() => useProject(), { wrapper });
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: SECOND_ID,
+    });
+
+    state.autoPublishOnStart = false;
+    act(() => {
+      state.gateway.status = "disconnected";
+      state.features = null;
+      for (const handler of state.statusHandlers) handler("disconnected");
+    });
+    rerender();
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: SECOND_ID,
+    });
+
+    act(() => {
+      state.gateway.status = "connected";
+      state.features = {
+        methods: ["project.list", "project.pin.set"],
+        events: [],
+      };
+      for (const handler of state.statusHandlers) handler("connected");
+      state.snapshot = {
+        data: {
+          projects: PROJECTS.filter((project) => project.id !== SECOND_ID),
+          pinnedProjectIds: [],
+        },
+        loading: false,
+        error: null,
+      };
+      for (const handler of state.projectChangeHandlers) handler();
+    });
+    rerender();
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: DEFAULT_PROJECT_ID,
+    });
   });
 
   it("restores the explicit all-projects sentinel on reload", () => {

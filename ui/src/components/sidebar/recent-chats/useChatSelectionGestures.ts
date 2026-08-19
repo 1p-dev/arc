@@ -77,9 +77,14 @@ export function useChatSelectionGestures({
     setDraggedChatKeys([]);
     setDeleteSelectionOpen(false);
   }, [setDeleteSelectionOpen, setDraggedChatKeys, setSelectedKeys, setSelectionMode]);
+  // A scope change drops a selection that no longer applies -- but not while a
+  // bulk action is mid-flight. `clearSelection` closes the delete dialog, which
+  // is where the progress and the Cancel control live, so clearing under a
+  // running hide/move/delete strands the operator with no way to stop work that
+  // keeps going. The busy action owns the selection until it finishes.
   if (selectionScopeRef.current !== scopeIdentity) {
     selectionScopeRef.current = scopeIdentity;
-    clearSelection();
+    if (selectionBusyAction === null) clearSelection();
   }
 
   const setChatSelected = useCallback((sessionKey: string, selected: boolean) => {
