@@ -347,10 +347,13 @@ describe("consolidated header status", () => {
   });
 
   it("keeps degraded provider tiles red independently of notification state", () => {
-    expect(providerStatusTabClassName(true)).toContain("text-destructive");
-    expect(providerStatusTabClassName(true)).toContain("ring-destructive/70");
+    // red-700, not the lighter --destructive: the dropdown's alert red matches
+    // the All-projects pill in the project selector.
+    expect(providerStatusTabClassName(true)).toContain("text-red-700");
+    expect(providerStatusTabClassName(true)).toContain("ring-red-700/70");
+    expect(providerStatusTabClassName(true)).toContain("dark:text-red-400");
     expect(providerStatusTabClassName(false)).toContain("ring-border/40");
-    expect(providerStatusTabClassName(false)).not.toContain("text-destructive");
+    expect(providerStatusTabClassName(false)).not.toContain("text-red-700");
   });
 
   it("formats the original compact meter values for provider tabs", () => {

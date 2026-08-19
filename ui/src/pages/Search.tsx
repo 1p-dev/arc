@@ -1348,6 +1348,7 @@ function ChatHistoryList({
   onOpenSession: (key: string) => void;
 }) {
   const { sessions, totalCount, loading, loadingMore, hasMore, loadMore } = infiniteSessions;
+  const showSkeleton = useDelayedTrue(loading, 400);
 
   const flatItems = useMemo(() => buildFlatList(sessions), [sessions]);
 
@@ -1374,22 +1375,29 @@ function ChatHistoryList({
   }, [lastItem, flatItems.length, hasMore, loadingMore, loadMore]);
 
   if (loading) {
+    // Switching agent clears the list and reloads, which is usually quick, so
+    // the skeleton waits the same 400ms the search skeletons do rather than
+    // shimmering for one frame on every change. The header still renders while
+    // it waits: falling through would hit the "No chats yet" branch below,
+    // which would flash a wrong answer instead of a premature skeleton.
     return (
       <PageShell padding="p-0">
         <div className="max-w-3xl mx-auto px-6 pt-4 pb-2">
           <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Chats</div>
         </div>
-        <div className="max-w-3xl mx-auto divide-y divide-border">
-          {Array.from({ length: 12 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-3 px-6 py-3">
-              <div className="flex-1 min-w-0 space-y-1.5">
-                <Skeleton className="h-3.5 w-3/5" />
-                <Skeleton className="h-3 w-4/5" />
+        {showSkeleton && (
+          <div className="max-w-3xl mx-auto divide-y divide-border">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 px-6 py-3">
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <Skeleton className="h-3.5 w-3/5" />
+                  <Skeleton className="h-3 w-4/5" />
+                </div>
+                <Skeleton className="h-3 w-10 shrink-0" />
               </div>
-              <Skeleton className="h-3 w-10 shrink-0" />
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </PageShell>
     );
   }

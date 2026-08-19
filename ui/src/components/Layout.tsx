@@ -150,6 +150,16 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
  * show one item, there is nothing on them to filter, and the box is inactive
  * there anyway.
  */
+/**
+ * Alert notices in the header's provider dropdown. They use a deeper red than
+ * the --destructive default (which is a red-500), matching the All-projects
+ * pill in the project selector -- the lighter red read as pink against the
+ * popover. Dark mode stays on red-400: a 700 there is unreadable.
+ */
+const PROVIDER_ALERT_NOTICE_CLASS =
+  "h-full rounded-md border border-red-700/30 bg-red-700/10 px-2.5 py-2 text-[11px] leading-snug "
+  + "text-red-700 dark:border-red-400/30 dark:bg-red-400/10 dark:text-red-400";
+
 const HEADER_SEARCH_PAGES: ReadonlyArray<{
   match: (path: string) => boolean;
   group: string;
@@ -1040,7 +1050,7 @@ function ProviderStatusTab({
       {showAlertNotice && (
         <div className="mx-3 mb-2 mt-2">
           {providerError || providerIssue ? (
-            <div className="h-full rounded-md border border-[hsl(var(--destructive)/0.3)] bg-[hsl(var(--destructive)/0.1)] px-2.5 py-2 text-[11px] leading-snug text-[hsl(var(--destructive))]">
+            <div className={PROVIDER_ALERT_NOTICE_CLASS}>
               <div className="flex items-start gap-2.5">
                 <X className="h-8 w-8 shrink-0 opacity-90" />
                 <div className="min-w-0">
@@ -1067,7 +1077,7 @@ function ProviderStatusTab({
               </div>
             </div>
           ) : resolvedCooldown ? (
-            <div className="h-full rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] leading-snug text-red-600 dark:text-red-400">
+            <div className={PROVIDER_ALERT_NOTICE_CLASS}>
               <div className="flex items-start gap-2.5">
                 <Snowflake className="h-8 w-8 shrink-0 opacity-90" />
                 <div className="min-w-0">
@@ -1091,7 +1101,7 @@ function ProviderStatusTab({
                         );
                       }
                     }}
-                    className="mt-1.5 inline-flex items-center rounded-md border border-red-500/40 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-red-500/15"
+                    className="mt-1.5 inline-flex items-center rounded-md border border-red-700/40 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-red-700/15 dark:border-red-400/40 dark:hover:bg-red-400/15"
                   >
                     Clear cooldown
                   </button>
@@ -1099,7 +1109,7 @@ function ProviderStatusTab({
               </div>
             </div>
           ) : alertStateKey ? (
-            <div className="h-full rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] leading-snug text-red-600 dark:text-red-400">
+            <div className={PROVIDER_ALERT_NOTICE_CLASS}>
               <div className="flex items-start gap-2.5">
                 <Activity className="h-8 w-8 shrink-0 opacity-90" />
                 <div className="min-w-0">
@@ -1468,14 +1478,14 @@ function HeaderStatusIndicator() {
                         >
                           <ProviderStatusTabLabel tab={tab} showName={false} />
                           {!tabMuted && tabAlertState ? (
-                            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
+                            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-700 dark:bg-red-400" aria-label="Alert" />
                           ) : null}
                         </TabsTrigger>
                         <div className="flex h-3.5 items-center justify-center" aria-hidden>
                           <ChevronDown
                             className={`h-3.5 w-3.5 transition-opacity ${
                               activeTab === tab.value
-                                ? `${tabAlertState ? "text-destructive" : "text-primary"} opacity-100`
+                                ? `${tabAlertState ? "text-red-700 dark:text-red-400" : "text-primary"} opacity-100`
                                 : "opacity-0"
                             }`}
                           />
