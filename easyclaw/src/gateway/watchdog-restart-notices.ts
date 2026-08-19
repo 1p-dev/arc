@@ -6,7 +6,7 @@ import {
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { appendSystemEntry } from "./system-entry.js";
 
-const log = createSubsystemLogger("gateway/watchdog");
+const log = createSubsystemLogger("gateway/liveness");
 
 // Turns a watchdog restart (#468) into the two records the operator asked for:
 // an ERROR journal line and a durable `connection-status` card on the main

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stripRedundantSubsystemPrefixForConsole } from "../logging/subsystem.js";
 import {
   consumeWatchdogRestartMarker,
   resolveSystemdWatchdogConfig,
@@ -60,6 +61,19 @@ describe("systemd watchdog config (#468)", () => {
       WATCHDOG_PID: "999999",
     });
     expect(cfg).not.toBeNull();
+  });
+});
+
+describe("systemd watchdog log lines survive the console formatter (#468)", () => {
+  it("keeps the literal 'watchdog armed:' that the install script greps for", () => {
+    // The console drops a message prefix equal to the display subsystem. With
+    // a "gateway/watchdog" logger the arm line printed as "[watchdog] armed:"
+    // on mai and the grep found nothing; the logger is "gateway/liveness".
+    const line = "watchdog armed: 120s window, 30s heartbeat (systemd-notify, NotifyAccess=all)";
+    expect(stripRedundantSubsystemPrefixForConsole(line, "liveness")).toBe(line);
+    expect(stripRedundantSubsystemPrefixForConsole(line, "watchdog")).not.toContain(
+      "watchdog armed:",
+    );
   });
 });
 

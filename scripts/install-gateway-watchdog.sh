@@ -195,7 +195,7 @@ do_restart() {
   else
     log "WARNING: no '$HEARTBEAT_MARKER' line within 90s. WatchdogUSec=$usec."
     log "If WatchdogUSec is non-zero and the gateway is not beating, systemd will kill it every ${WINDOW}s."
-    log "Run: bash $0 --uninstall && systemctl --user restart $UNIT   to back out."
+    log "Run: scripts/install-gateway-watchdog.sh --uninstall && systemctl --user restart $UNIT   to back out."
     exit 2
   fi
 }
@@ -228,7 +228,7 @@ case "$MODE" in
       do_restart
     else
       log "installed but NOT armed: the watchdog takes effect at the next restart of $UNIT."
-      log "Arm it with: systemctl --user restart $UNIT   (or re-run with --restart), then check: bash $0 --status"
+      log "Arm it with: systemctl --user restart $UNIT   (or re-run with --restart), then check: scripts/install-gateway-watchdog.sh --status"
     fi
     ;;
 esac

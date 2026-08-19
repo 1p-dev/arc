@@ -2,7 +2,12 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
-const log = createSubsystemLogger("gateway/watchdog");
+// "liveness", not "watchdog": the console formatter strips a message prefix that
+// repeats the displayed subsystem, so a "gateway/watchdog" logger would print
+// the arm line as "[watchdog] armed: ..." and the literal "watchdog armed:" the
+// install script and the operators grep for would never appear in the journal.
+// Found by the first live drill on mai.
+const log = createSubsystemLogger("gateway/liveness");
 
 /**
  * Gateway liveness watchdog for systemd hosts (#468).
