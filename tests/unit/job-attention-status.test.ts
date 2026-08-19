@@ -92,7 +92,9 @@ describe("job attention status", () => {
 
     expect(payload).toMatchObject({
       status: "ok",
-      cancelled: true,
+      // Was `cancelled: true`; job_cancel starts cancellation, it does not
+      // complete it (#461).
+      cancellation: "requested",
       cancellationTurn: "queued",
     });
     expect(deliver).toHaveBeenCalledWith(

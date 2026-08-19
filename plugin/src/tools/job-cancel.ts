@@ -20,6 +20,16 @@ import {
 } from "../job-completion-turn.js";
 import { terminationStateFromStops } from "./termination-state.js";
 
+/**
+ * Why a target was never signalled when the caller wired no way to signal it.
+ *
+ * Callers that construct `job_cancel` with neither `cancellationDeliver` nor
+ * `subagentRun` still cancel the store, but cannot tell anyone. Recording that
+ * per target is what stops `termination` reporting a delivery that never
+ * happened (#461).
+ */
+const NO_DELIVERY_SURFACE = "no stop signal sent: this caller wired no delivery surface";
+
 type SubagentRunFn = (params: {
   sessionKey: string;
   message: string;
@@ -45,8 +55,13 @@ export function createJobCancelTool(
     name: "job_cancel",
     label: "Cancel Job",
     description:
-      "Cancel an active job, mark active/planned work as cancelled, record cancellation for known workers, " +
-      "and send cooperative stop messages. Use this when the operator says stop/cancel everything. " +
+      "START cancelling an active job: mark active/planned work cancelled, record cancellation for known " +
+      "workers, and send cooperative stop messages to them and to the coordinator. " +
+      "This RETURNS BEFORE CANCELLATION HAS TAKEN EFFECT. Stopping an agent is a request, not a kill: a " +
+      "coordinator that was mid-turn keeps its tools and may take another turn after this returns, and has " +
+      "been observed creating a task seconds later. Do not report the job as stopped on the strength of this " +
+      "response. Read `termination` and `cancellationTurn`, confirm with job_status, and call job_cancel " +
+      "again if work appeared in the gap. Use this when the operator says stop/cancel everything. " +
       "Do NOT use job_close for cancellation.",
     parameters: JobCancelInput,
     async execute(_id: string, params: Record<string, unknown>) {
@@ -132,8 +147,22 @@ export function createJobCancelTool(
           continue;
         }
 
-        // Fallback for callers that wired no delivery surface.
-        if (!subagentRun) continue;
+        // No delivery surface at all. The low-disk safeguard constructs the
+        // tool exactly this way, so this branch is live in production.
+        //
+        // This used to `continue`, which dropped the target from `stopMessages`
+        // entirely -- and an EMPTY array means "there was nothing running to
+        // stop", so a cancellation that reached nobody reported `requested`,
+        // documented as "the stop signal was delivered" (#461). A worker we had
+        // no way to signal was never told: that is a failed delivery, not an
+        // absent one, and the distinction is the whole of `termination`.
+        if (!subagentRun) {
+          stopMessages.push({
+            workerSessionKey: worker.workerSessionKey,
+            error: NO_DELIVERY_SURFACE,
+          });
+          continue;
+        }
         try {
           const result = await subagentRun({
             sessionKey: worker.workerSessionKey,
@@ -182,14 +211,14 @@ export function createJobCancelTool(
       // interrupt joins the running turn and keeps its tools (measured on mai,
       // 2026-08-16). This tells the coordinator to stop; it does not disarm it.
       const coordinatorStops: Array<{ sessionKey: string; status?: string; error?: string }> = [];
+      const coordinatorSessionKeys = [
+        ...new Set(
+          runs
+            .filter((run) => activeRunIds.has(run.id) && run.coordinatorSessionKey)
+            .map((run) => run.coordinatorSessionKey as string),
+        ),
+      ];
       if (cancellationDeliver) {
-        const coordinatorSessionKeys = [
-          ...new Set(
-            runs
-              .filter((run) => activeRunIds.has(run.id) && run.coordinatorSessionKey)
-              .map((run) => run.coordinatorSessionKey as string),
-          ),
-        ];
         for (const sessionKey of coordinatorSessionKeys) {
           try {
             const receipt = await cancellationDeliver({
@@ -220,6 +249,15 @@ export function createJobCancelTool(
               error: (err as Error)?.message ?? String(err),
             });
           }
+        }
+      } else {
+        // Same reasoning as the worker fallback. A coordinator we had no way to
+        // reach was never told, and it is still mid-turn holding every tool it
+        // had -- which is exactly how a task gets created after cancellation
+        // reported success. Recording it keeps `termination` honest for the one
+        // caller that has no operator watching to issue a second cancel.
+        for (const sessionKey of coordinatorSessionKeys) {
+          coordinatorStops.push({ sessionKey, error: NO_DELIVERY_SURFACE });
         }
       }
 
@@ -266,7 +304,20 @@ export function createJobCancelTool(
 
       return json({
         status: "ok",
-        cancelled: true,
+        // What this call did, not what became true. `job_cancel` was designed
+        // to START cancellation (operator ruling, 2026-08-19) -- it writes the
+        // store and asks the running agents to stop, then returns without
+        // waiting for them.
+        //
+        // This replaces `cancelled: true`, a bare literal that named an outcome
+        // the call does not deliver. It read as "done" to every caller,
+        // including a shakedown suite that then watched the coordinator create a
+        // task seven seconds later (#461). Removing the old key rather than
+        // re-pointing it is deliberate: any surviving `if (result.cancelled)`
+        // now reads `undefined` and fails closed, rather than quietly coming to
+        // mean something else. A string also makes the value worth reading,
+        // where a boolean invites a truthiness check and nothing more.
+        cancellation: "requested",
         jobId,
         runsCancelled: activeRunIds.size,
         tasksCancelled: cancelledTaskIds.length,
@@ -276,7 +327,12 @@ export function createJobCancelTool(
         termination: terminationStateFromStops([...coordinatorStops, ...stopMessages]),
         cancellationTurn,
         stopMessages,
-        coordinatorsStopped: coordinatorStops.length,
+        // Stops that LANDED. This was the array's LENGTH, but the catch above
+        // pushes to the same array, so a coordinator whose chat was gone counted
+        // as one that stopped -- letting a single payload carry
+        // `termination: "failed"` beside `coordinatorsStopped: 1` (#461). The
+        // failed attempts are still reported, in `coordinatorStops`.
+        coordinatorsStopped: coordinatorStops.filter((stop) => stop.error === undefined).length,
         coordinatorStops,
       });
     },

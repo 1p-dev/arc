@@ -152,7 +152,12 @@ describe("cancellation reports termination honestly", () => {
 
     const payload = await cancelJob(deliver);
 
-    expect(payload.cancelled).toBe(true);
+    // `cancelled: true` became `cancellation: "requested"` under the 2026-08-19
+    // ruling that job_cancel STARTS cancellation (#461). The store is written
+    // either way; what changed is that the payload no longer claims the work
+    // stopped.
+    expect(payload.cancellation).toBe("requested");
+    expect(payload).not.toHaveProperty("cancelled");
     expect(payload.termination).toBe("failed");
   });
 

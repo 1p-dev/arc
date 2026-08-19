@@ -245,7 +245,9 @@ describe("cancelling a job stops its coordinator", () => {
     // The runs and tasks are already cancelled; a missing coordinator chat is
     // not a reason to fail the operator's cancellation.
     expect(payload.status).toBe("ok");
-    expect(payload.cancelled).toBe(true);
+    // Renamed from `cancelled: true` under the 2026-08-19 ruling that
+    // job_cancel STARTS cancellation rather than completing it (#461).
+    expect(payload.cancellation).toBe("requested");
     expect(payload.coordinatorStops[0].error).toMatch(/no such session/);
   });
 });

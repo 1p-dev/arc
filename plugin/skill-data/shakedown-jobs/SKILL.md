@@ -57,7 +57,7 @@ These are the invariants that stop a job lying about its own state.
 
 | # | Probe | Observe |
 |---|---|---|
-| C.1 | `job_cancel` a job with two workers mid-flight | workers stop; the job is `cancelled`; nothing is deleted |
+| C.1 | `job_cancel` a job with two workers mid-flight | workers stop; the job is `cancelled`; nothing is deleted. Cancel returns before it has taken effect, so re-read `job_status`: a coordinator mid-turn may still create a task, and a second `job_cancel` contains it (#461) |
 | C.2 | `job_resume(jobId, reason)` | runs, tasks, workers, sessions and workspace all return, and the coordinator continues in the run it was already using |
 | C.3 | State of a revived task that had an approved plan | it comes back `pending`, so the plan is re-approved rather than silently resumed |
 | C.4 | `worker_cancel` a single worker, leaving the job alive | that worker stops cooperatively; the job survives and reassigns |
