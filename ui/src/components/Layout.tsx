@@ -362,7 +362,7 @@ function AccountSummary({
       type="button"
       onClick={onOpenDetails}
       title="View full account details"
-      className="group w-full border-b border-border px-3 pb-2 pt-3 text-left transition-colors hover:bg-accent/40"
+      className="group h-full w-full px-3 pb-2 pt-3 text-left transition-colors hover:bg-accent/40"
     >
       <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
         {heading}
@@ -729,7 +729,11 @@ export const BACKGROUND_STATUS_TAB_VALUE = "background";
 
 const STATUS_TAB_WIDTH_PX = 72;
 const STATUS_TAB_GAP_PX = 6;
-const STATUS_PANEL_MIN_WIDTH_PX = 320;
+/** Enough for the identity block and an alert to share the subscription row
+ *  before flex-wrap drops the alert onto its own line. Only a floor: the panel
+ *  grows with the tab strip, and is capped at the viewport (minus a gutter) so
+ *  a phone gets a panel that fits rather than one that overflows. */
+const STATUS_PANEL_MIN_WIDTH_PX = 380;
 const STATUS_PANEL_HORIZONTAL_CHROME_PX = 26;
 
 /** Repeated provider families keep one tab per account, with a short numeric
@@ -1035,93 +1039,104 @@ function ProviderStatusTab({
 
   return (
     <div>
-      {chip.account && (chip.account.customName || chip.account.email || chip.account.planLabel) ? (
-        <AccountSummary
-          account={chip.account}
-          heading={panelTitle}
-          onOpenDetails={onOpenDetails}
-        />
-      ) : (
-        <div className="px-3 pt-3 pb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-          {panelTitle}
-        </div>
-      )}
-
-      {showAlertNotice && (
-        <div className="mx-3 mb-2 mt-2">
-          {providerError || providerIssue ? (
-            <div className={PROVIDER_ALERT_NOTICE_CLASS}>
-              <div className="flex items-start gap-2.5">
-                <X className="h-8 w-8 shrink-0 opacity-90" />
-                <div className="min-w-0">
-                  {providerIssue ? (
-                    <>
-                      <div className="font-medium">{providerIssue.title}</div>
-                      <div>{providerIssue.message}</div>
-                      {providerIssue.detail && (
-                        <div className="mt-0.5 break-words opacity-80">{providerIssue.detail}</div>
-                      )}
-                    </>
-                  ) : signedOut ? (
-                    <>
-                      <div>Signed out: this account's sign-in has expired.</div>
-                      <div>Reconnect it under Settings → Providers to use it again.</div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="font-medium">Provider error</div>
-                      <div className="break-words">{providerError}</div>
-                    </>
-                  )}
-                </div>
-              </div>
+      {/* Identity on the left, any alert on the right of the same row. The
+          alert used to be a full-width band under the row, which pushed the
+          usage meters -- the reason the panel is open -- below the fold. The
+          two are siblings rather than nested because the cooldown alert owns a
+          button and the identity block is itself one. flex-wrap keeps this
+          honest when the panel is at its narrowest: the alert drops onto its
+          own line rather than crushing the account name. */}
+      <div className="flex flex-wrap items-stretch border-b border-border">
+        <div className="min-w-0 flex-[1_1_11rem]">
+          {chip.account && (chip.account.customName || chip.account.email || chip.account.planLabel) ? (
+            <AccountSummary
+              account={chip.account}
+              heading={panelTitle}
+              onOpenDetails={onOpenDetails}
+            />
+          ) : (
+            <div className="px-3 pt-3 pb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
+              {panelTitle}
             </div>
-          ) : resolvedCooldown ? (
-            <div className={PROVIDER_ALERT_NOTICE_CLASS}>
-              <div className="flex items-start gap-2.5">
-                <Snowflake className="h-8 w-8 shrink-0 opacity-90" />
-                <div className="min-w-0">
-                  <div>Paused, over its usage limit.</div>
-                  <div>
-                    Back in{" "}
-                    <span className="font-semibold tabular-nums">
-                      {formatRemaining(resolvedCooldown.until - nowTick)}
-                    </span>
+          )}
+        </div>
+
+        {showAlertNotice && (
+          <div className="min-w-0 flex-[1_1_10rem] self-center p-2">
+            {providerError || providerIssue ? (
+              <div className={PROVIDER_ALERT_NOTICE_CLASS}>
+                <div className="flex items-start gap-2">
+                  <X className="mt-px h-4 w-4 shrink-0 opacity-90" />
+                  <div className="min-w-0">
+                    {providerIssue ? (
+                      <>
+                        <div className="font-medium">{providerIssue.title}</div>
+                        <div>{providerIssue.message}</div>
+                        {providerIssue.detail && (
+                          <div className="mt-0.5 break-words opacity-80">{providerIssue.detail}</div>
+                        )}
+                      </>
+                    ) : signedOut ? (
+                      <>
+                        <div>Signed out: this account's sign-in has expired.</div>
+                        <div>Reconnect it under Settings → Providers to use it again.</div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="font-medium">Provider error</div>
+                        <div className="break-words">{providerError}</div>
+                      </>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await clearAccountCooldown(gw, resolvedCooldown.profileId);
-                        onStatusRefresh();
-                        toast.success(`${chip.family} cooldown cleared`);
-                      } catch (error) {
-                        toast.error(
-                          `Couldn't clear ${chip.family} cooldown: ${error instanceof Error ? error.message : String(error)}`,
-                        );
-                      }
-                    }}
-                    className="mt-1.5 inline-flex items-center rounded-md border border-red-700/40 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-red-700/15 dark:border-red-400/40 dark:hover:bg-red-400/15"
-                  >
-                    Clear cooldown
-                  </button>
                 </div>
               </div>
-            </div>
-          ) : alertStateKey ? (
-            <div className={PROVIDER_ALERT_NOTICE_CLASS}>
-              <div className="flex items-start gap-2.5">
-                <Activity className="h-8 w-8 shrink-0 opacity-90" />
-                <div className="min-w-0">
-                  <div className="font-medium">Usage alert</div>
-                  <div>Provider usage is at 85% or above.</div>
+            ) : resolvedCooldown ? (
+              <div className={PROVIDER_ALERT_NOTICE_CLASS}>
+                <div className="flex items-start gap-2">
+                  <Snowflake className="mt-px h-4 w-4 shrink-0 opacity-90" />
+                  <div className="min-w-0">
+                    <div>Paused, over its usage limit.</div>
+                    <div>
+                      Back in{" "}
+                      <span className="font-semibold tabular-nums">
+                        {formatRemaining(resolvedCooldown.until - nowTick)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await clearAccountCooldown(gw, resolvedCooldown.profileId);
+                          onStatusRefresh();
+                          toast.success(`${chip.family} cooldown cleared`);
+                        } catch (error) {
+                          toast.error(
+                            `Couldn't clear ${chip.family} cooldown: ${error instanceof Error ? error.message : String(error)}`,
+                          );
+                        }
+                      }}
+                      className="mt-1.5 inline-flex items-center rounded-md border border-red-700/40 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-red-700/15 dark:border-red-400/40 dark:hover:bg-red-400/15"
+                    >
+                      Clear cooldown
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : null}
+            ) : alertStateKey ? (
+              <div className={PROVIDER_ALERT_NOTICE_CLASS}>
+                <div className="flex items-start gap-2">
+                  <Activity className="mt-px h-4 w-4 shrink-0 opacity-90" />
+                  <div className="min-w-0">
+                    <div className="font-medium">Usage alert</div>
+                    <div>Provider usage is at 85% or above.</div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
-        </div>
-      )}
+          </div>
+        )}
+      </div>
 
       {chip.provider ? (
         <ProviderUsagePanel
