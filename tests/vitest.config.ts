@@ -11,7 +11,15 @@ export default defineConfig({
     // saying so. Today the cwd-relative `setupFiles` below happens to abort such
     // a run first; that is an accident, not a guard, and fixing it would unmask
     // this silently.
-    exclude: [...configDefaults.exclude, "**/.local/worktrees/**"],
+    exclude: [
+      ...configDefaults.exclude,
+      "**/.local/worktrees/**",
+      // Quarantined 2026-08-19: the smoke and e2e layers were retired as
+      // old and broken (operator call). Kept in-tree rather than deleted so
+      // the passing cases can be salvaged, but excluded so a bare
+      // `vitest run` does not collect them.
+      "**/legacy/**",
+    ],
     // Load .env.test for connection config
     env: {},
     setupFiles: ["./setup.ts"],

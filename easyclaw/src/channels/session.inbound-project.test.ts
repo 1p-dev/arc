@@ -12,7 +12,12 @@ vi.mock("../projects/store.js", () => ({
 vi.mock("../config/io.js", () => ({
   getRuntimeConfigSnapshot: () => getRuntimeConfigSnapshot(),
 }));
-vi.mock("../config/sessions.js", () => ({
+// Partial: config/sessions.js is a barrel over a dozen submodules, and the
+// unit-fast lane runs --isolate=false, so a factory listing only these two
+// drops the rest for whichever sibling shares the fork. Caught by
+// test/wholesale-module-mocks.test.ts, which bans NEW closed factories here.
+vi.mock("../config/sessions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/sessions.js")>()),
   recordSessionMetaFromInbound: async () => {},
   updateLastRoute: async () => {},
 }));

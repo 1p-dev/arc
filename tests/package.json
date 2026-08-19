@@ -7,9 +7,9 @@
   "scripts": {
     "test": "vitest run",
     "test:unit": "vitest run --dir unit",
-    "test:smoke": "vitest run --dir smoke",
+    "test:smoke": "vitest run --dir legacy/smoke",
     "test:agent": "vitest run --dir agent",
-    "test:e2e": "vitest run --dir e2e",
+    "test:e2e": "vitest run --dir legacy/e2e",
     "test:watch": "vitest"
   },
   "dependencies": {
