@@ -134,6 +134,12 @@ function validateBridgeGrant(params: {
   return runtime.status === 401 && provider.status !== 401 ? provider : runtime;
 }
 
+export function getFlowRuntimeLocalBridgeHandlerForTests(
+  method: string,
+): FlowRuntimeMethodHandler | undefined {
+  return registeredHandlers.get(method);
+}
+
 export async function getFlowRuntimeLocalBridgeEndpoint(): Promise<string> {
   if (bridge) return bridge.endpoint;
   if (starting) return (await starting).endpoint;

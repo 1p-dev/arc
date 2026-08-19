@@ -29,9 +29,11 @@
 //   - rt.media.read         → media.ts
 //   - rt.asks.list          → asks.ts
 //
-// All verbs sit under the namespace flow.runtime.* on the gateway
-// (matches v3 conventions). The CLI maps shorter command names to
-// these.
+// All verbs sit under the namespace flow.runtime.* (matches v3
+// conventions). The CLI maps shorter command names to these. The six
+// names the v3 flowRuntimeGateway also registers (log, updateStatus,
+// setProgress, emitEvent, saveResult, heartbeat) register on the local
+// bridge ONLY (skipGateway) — see registerRuntimeMethod and #475.
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import {
@@ -92,7 +94,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       ...(params.data != null ? { data: params.data } : {}),
     });
     return { ok: true };
-  });
+  }, { skipGateway: true });
 
   registerRuntimeMethod(api, "flow.runtime.updateStatus", async (params) => {
     const runId = requiredString(params.runId, "runId");
@@ -102,7 +104,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       ...(params.data != null ? { data: params.data } : {}),
     });
     return { ok: true };
-  });
+  }, { skipGateway: true });
 
   registerRuntimeMethod(api, "flow.runtime.setProgress", async (params) => {
     const runId = requiredString(params.runId, "runId");
@@ -115,7 +117,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       ...(label ? { label } : {}),
     });
     return { ok: true };
-  });
+  }, { skipGateway: true });
 
   registerRuntimeMethod(api, "flow.runtime.emitEvent", async (params) => {
     const runId = requiredString(params.runId, "runId");
@@ -137,7 +139,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
     });
 
     return { ok: true };
-  });
+  }, { skipGateway: true });
 
   // -------------------------------------------------------------------
   // rt.result — terminal. Run marks completed with the payload.
@@ -168,7 +170,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       };
     });
     return { ok: true };
-  });
+  }, { skipGateway: true });
 
   // -------------------------------------------------------------------
   // rt.heartbeat — within-invocation stop-check.
@@ -185,7 +187,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
       stopRequested,
       reason: stopRequested ? (run.terminalReason ?? null) : null,
     };
-  });
+  }, { skipGateway: true });
 
   // -------------------------------------------------------------------
   // rt.await — register a wait and signal the artifact to exit.

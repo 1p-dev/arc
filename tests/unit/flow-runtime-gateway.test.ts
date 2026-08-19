@@ -14,6 +14,7 @@ import {
   validateJsonSchema,
 } from "../../plugin/src/flowRuntimeGateway.js";
 import { createFlowRuntimeGrant } from "../../plugin/src/flowRuntimeGrants.js";
+import { getFlowRuntimeLocalBridgeHandlerForTests } from "../../plugin/src/flowRuntimeLocalBridge.js";
 import { buildAcceptanceAgentFixtureEnvironment } from "../../plugin/src/runtime/flowBuildAcceptance.js";
 import { registerCoreVerbs } from "../../plugin/src/runtime/verbs.js";
 import { setFlowBuildArtifactRootForTests } from "../../plugin/src/flowBuildArtifacts.js";
@@ -405,32 +406,65 @@ describe("flow runtime gateway", () => {
 
   it("persists the terminal result through the v4 runtime adapter", async () => {
     const run = createTestRun();
-    const handlers = new Map<string, any>();
+    // The six v3-shared verbs register on the artifact bridge only
+    // (skipGateway, #475), so the v4 saveResult is fetched from there.
     registerCoreVerbs({
-      registerGatewayMethod(name: string, handler: any) {
-        handlers.set(name, handler);
-      },
+      registerGatewayMethod() {},
     } as any);
-    const handler = handlers.get("flow.runtime.saveResult");
-    let response: { ok: boolean; payload?: unknown } | null = null;
+    const handler = getFlowRuntimeLocalBridgeHandlerForTests("flow.runtime.saveResult");
+    expect(handler).toBeTypeOf("function");
 
-    await handler({
-      params: {
-        runId: run.id,
-        result: { ok: true, code: "quoted", total: 4052.16 },
-      },
-      respond(ok: boolean, payload?: unknown) {
-        response = { ok, payload };
-      },
+    const payload = await handler!({
+      runId: run.id,
+      result: { ok: true, code: "quoted", total: 4052.16 },
     });
 
-    expect(response).toEqual({ ok: true, payload: { ok: true } });
+    expect(payload).toEqual({ ok: true });
     expect(getRun(run.id)).toMatchObject({
       status: "completed",
       output: { ok: true, code: "quoted", total: 4052.16 },
     });
     expect(listEvents({ runId: run.id }).filter((event) => event.kind === "result_saved"))
       .toHaveLength(1);
+  });
+
+  it("does not re-register v3-owned flow.runtime methods on the gateway (#466, #475)", async () => {
+    const run = createTestRun();
+    const registered = new Map<string, number>();
+    const collisions: string[] = [];
+    const api = {
+      registerGatewayMethod(name: string) {
+        const count = (registered.get(name) ?? 0) + 1;
+        registered.set(name, count);
+        if (count > 1) collisions.push(name);
+      },
+      runtime: { channel: {}, subagent: {} },
+    };
+
+    // Same order as plugin/index.ts: v3 flowRuntimeGateway first, v4 verbs after.
+    registerFlowRuntimeGateway(api as any);
+    registerCoreVerbs(api as any);
+
+    // The gateway registry is first-wins and warns on duplicates (#466): the
+    // v4 copies of the six shared names must not reach it at all.
+    expect(collisions).toEqual([]);
+
+    // The artifact bridge is last-wins: the six must still be present there,
+    // serving the v4 semantics (saveResult completes the run) — the live
+    // behaviour #475 tracks, deliberately unchanged by the gateway fix.
+    for (const name of [
+      "flow.runtime.log",
+      "flow.runtime.updateStatus",
+      "flow.runtime.setProgress",
+      "flow.runtime.emitEvent",
+      "flow.runtime.saveResult",
+      "flow.runtime.heartbeat",
+    ]) {
+      expect(getFlowRuntimeLocalBridgeHandlerForTests(name)).toBeTypeOf("function");
+    }
+    const saveResult = getFlowRuntimeLocalBridgeHandlerForTests("flow.runtime.saveResult")!;
+    await saveResult({ runId: run.id, result: { done: 1 } });
+    expect(getRun(run.id)).toMatchObject({ status: "completed", output: { done: 1 } });
   });
 
   it("reports no heartbeat stop request for running runs", async () => {
