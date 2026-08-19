@@ -14,12 +14,12 @@ import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { modelListsEqual } from "@/components/model-routing";
 import { findAgentRule, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
-import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useSkillList, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, listAgentSkills } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, useScopedAgentSkillList } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { isNanoSkill } from "@/monitors/skills";
 import SkillPreviewModal from "@/components/skills/SkillPreviewModal";
-import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
+import { agentsMonitor } from "@/monitors/instances";
 import type { AgentEntry, AgentProfile, AgentsState } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
@@ -189,13 +189,13 @@ function AgentDetailContent({
   const { files } = useAgentFiles(agentId);
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   const routingApi = useRoutingApi();
-  const allSkills = useSkillList();
   const api = useJobsApi();
   const { devMode } = useDevMode();
   const {
     enabled: projectsEnabled,
+    ready: projectScopeReady,
+    scopeProjectId,
     selectedProject,
-    selectedProjectId,
   } = useProject();
   const { setSelectedAgentId } = useSession();
   const projectsTabAvailable =
@@ -632,7 +632,7 @@ function AgentDetailContent({
       )}
 
       {displayTopTab === "Skills" && (
-        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} skills={allSkills} workspaceId={agentWorkspace?.workspace.id} projectId={projectsEnabled ? selectedProjectId : undefined} projectName={selectedProject?.name} onStartImportChat={handleStartImportChat} initialSubTab={urlSubTab ?? undefined} onSubTabChange={handleSubTabChange} />
+        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} workspaceId={agentWorkspace?.workspace.id} projectId={scopeProjectId} projectName={selectedProject?.name} projectScopeReady={projectScopeReady} onStartImportChat={handleStartImportChat} initialSubTab={urlSubTab ?? undefined} onSubTabChange={handleSubTabChange} />
       )}
 
       {displayTopTab === "Info" && (
@@ -923,14 +923,14 @@ const ADVANCED_SUB_TABS: { key: AdvancedSubTab; label: string }[] = [
   { key: "dangerous", label: "Dangerous" },
 ];
 
-function SkillsTab({ agentId, agentProfile, skills, workspaceId, projectId, projectName, onStartImportChat, initialSubTab, onSubTabChange }: {
+function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName, projectScopeReady, onStartImportChat, initialSubTab, onSubTabChange }: {
   agentId: string;
   agentProfile?: AgentProfile;
   isDefault?: boolean;
-  skills: SkillEntry[];
   workspaceId?: string;
   projectId?: string;
   projectName?: string;
+  projectScopeReady: boolean;
   onStartImportChat?: (pending: PendingSession) => void;
   initialSubTab?: string;
   onSubTabChange?: (tab: string) => void;
@@ -949,13 +949,6 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, projectId, proj
     setSubTabState(tab);
     onSubTabChange?.(tab);
   }, [onSubTabChange]);
-
-  // Refresh skills data when entering the Select sub-tab
-  useEffect(() => {
-    if (subTab === "select") {
-      void skillsMonitor.refresh();
-    }
-  }, [subTab]);
 
   // Strengths (profile) state
   const [strengths, setStrengths] = useState(agentProfile?.strengths ?? "");
@@ -1035,22 +1028,16 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, projectId, proj
   const [filter, setFilter] = useState<SkillFilter>("all");
   const searchRef = useRef<HTMLInputElement>(null);
 
-  // Per-agent skill list. The global skills monitor (the `skills` prop) resolves
-  // against MAIN's workspace, so an agent's OWN workspace-installed pack skills
-  // (a forged agent's <craft>-core + branches) never appear in its tab. Fetch
-  // skills.status for THIS agent so its workspace skills show.
-  const [agentSkills, setAgentSkills] = useState<SkillEntry[] | null>(null);
-  useEffect(() => {
-    if (gwStatus !== "connected" || !agentId) return;
-    let cancelled = false;
-    void listAgentSkills(gw, agentId, projectId)
-      .then((resolvedSkills) => {
-        if (!cancelled) setAgentSkills(resolvedSkills);
-      })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [gw, gwStatus, agentId, projectId, subTab]);
-  const effectiveSkills = agentSkills ?? skills;
+  // The selected project changes which project-owned skills are effective. Keep
+  // the payload keyed so a previous project's rows never paint under a new scope.
+  const agentSkills = useScopedAgentSkillList(
+    gw,
+    agentId,
+    projectId,
+    projectScopeReady && gwStatus === "connected",
+    subTab,
+  );
+  const effectiveSkills = useMemo(() => agentSkills ?? [], [agentSkills]);
 
   // Categorise and filter skills
   const categorised = useMemo(() => {
@@ -1281,7 +1268,11 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, projectId, proj
           </div>
 
           {/* Unified skills list (flat, paginated) */}
-          {filtered.length === 0 ? (
+          {agentSkills === null ? (
+            <div className="py-8 text-center text-sm text-muted-foreground" role="status">
+              Loading skills…
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="text-sm text-muted-foreground py-8 text-center">
               {search ? `No skills match "${search}"` : "No skills to show"}
             </div>

@@ -95,8 +95,8 @@ const TRASH_ASSIST_DEF = defineAssist({
       "Choosing rows, previewing deleted chats and running project or selection bulk actions are done on the page.",
   },
   summary:
-    "Trash holds deleted chats across projects. It opens on All projects, can narrow to the project selected in " +
-    "the global header, and groups deleted chats by project. The operator can preview, restore or permanently " +
+    "Trash follows the project scope selected in the global header, including All projects, and groups deleted " +
+    "chats by project. The operator can preview, restore or permanently " +
     "delete one chat, a selection or a complete filtered project group. Restoring or deleting a parent includes " +
     "its linked child chats, and generation conflicts stop the action rather than touching a newer chat.",
   skills: ["ui-trash"],

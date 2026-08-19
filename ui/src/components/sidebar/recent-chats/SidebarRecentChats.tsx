@@ -64,10 +64,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     ready: projectScopeReady,
   } = useProject();
   const sidebarAllProjects = !projectsEnabled || allProjects;
-  const projectOrganisation = !projectsEnabled || !allProjects;
+  const projectOrganisation = projectScopeReady && (!projectsEnabled || !allProjects);
   // Sidebar chat folders are server-backed and isolated to the selected
   // project. There is deliberately no all-projects folder scope.
-  const folders = useChatFolders(chatFolderSettings.userName, lastProjectId);
+  const folders = useChatFolders(
+    chatFolderSettings.userName,
+    lastProjectId,
+    projectOrganisation,
+  );
   const folderTreeRef = useRef<FolderTreeHandle>(null);
   const beginNewFolder = () => {
     if (!folders.foldersHidden) {

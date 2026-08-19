@@ -1,8 +1,10 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const state = vi.hoisted(() => ({
   projectsEnabled: true,
@@ -21,6 +23,11 @@ const state = vi.hoisted(() => ({
   } | null,
   loadJobs: vi.fn(),
   loadStatus: vi.fn(),
+  addJob: vi.fn(),
+  updateJob: vi.fn(),
+  requireProjectId: vi.fn(),
+  registerProjectEntityCreated: vi.fn(),
+  lastProjectId: "project-one",
   hookCalls: 0,
 }));
 
@@ -50,8 +57,8 @@ vi.mock("@/hooks/useCronJobs", () => ({
       },
       loadJobs: state.loadJobs,
       loadStatus: state.loadStatus,
-      addJob: vi.fn(),
-      updateJob: vi.fn(),
+      addJob: state.addJob,
+      updateJob: state.updateJob,
       removeJob: vi.fn(),
       runJob: vi.fn(),
       loadRuns: vi.fn(),
@@ -79,6 +86,8 @@ vi.mock("@/contexts/ProjectContext", () => {
         : undefined,
       selectedProject: state.allProjects ? null : selectedProject,
       selectedProjectId: selectedProject.id,
+      lastProjectId: state.lastProjectId,
+      requireProjectId: state.requireProjectId,
       projects: [selectedProject],
       loading: false,
     }),
@@ -104,7 +113,7 @@ vi.mock("@/monitors/hooks", () => ({
 
 vi.mock("@/monitors/projects", () => ({
   reconcileProjectEntities: vi.fn(async () => undefined),
-  registerProjectEntityCreated: vi.fn(async () => undefined),
+  registerProjectEntityCreated: (...args: unknown[]) => state.registerProjectEntityCreated(...args),
   registerProjectEntityDeleted: vi.fn(async () => undefined),
 }));
 
@@ -121,11 +130,51 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({
 }));
 
 vi.mock("@/components/cron/CronJobRow", () => ({
-  default: ({ job }: { job: { name: string } }) => <div>{job.name}</div>,
+  default: ({
+    job,
+    onEdit,
+    onClone,
+    cloneDisabled,
+    cloneDisabledReason,
+  }: {
+    job: { name: string };
+    onEdit: () => void;
+    onClone: () => void;
+    cloneDisabled?: boolean;
+    cloneDisabledReason?: string | null;
+  }) => (
+    <div>
+      <span>{job.name}</span>
+      <button type="button" onClick={onEdit}>Edit {job.name}</button>
+      <button
+        type="button"
+        onClick={onClone}
+        disabled={cloneDisabled}
+        title={cloneDisabledReason ?? undefined}
+      >
+        Clone {job.name}
+      </button>
+    </div>
+  ),
 }));
 
 vi.mock("@/components/cron/FlowTriggersSection", () => ({ default: () => null }));
-vi.mock("@/components/cron/CronJobForm", () => ({ default: () => null }));
+vi.mock("@/components/cron/CronJobForm", () => ({
+  default: ({
+    onSubmit,
+    editingJob,
+  }: {
+    onSubmit: (payload: Record<string, unknown>) => Promise<void>;
+    editingJob: { id: string } | null;
+  }) => (
+    <div role="dialog" aria-label="Scheduled job form">
+      <span>{editingJob ? `Editing ${editingJob.id}` : "Creating scheduled job"}</span>
+      <button type="button" onClick={() => void onSubmit({ name: "Saved schedule" })}>
+        Submit scheduled job
+      </button>
+    </div>
+  ),
+}));
 vi.mock("@/components/cron/CronRunHistory", () => ({ default: () => null }));
 
 import CronJobs from "@/pages/CronJobs";
@@ -152,12 +201,14 @@ function PageTree({ path }: { path: string }) {
   }
 
   return (
-    <MemoryRouter initialEntries={[path]}>
-      <LocationProbe />
-      <Routes>
-        <Route path="/cron" element={<CronJobs />} />
-      </Routes>
-    </MemoryRouter>
+    <TooltipProvider delayDuration={0}>
+      <MemoryRouter initialEntries={[path]}>
+        <LocationProbe />
+        <Routes>
+          <Route path="/cron" element={<CronJobs />} />
+        </Routes>
+      </MemoryRouter>
+    </TooltipProvider>
   );
 }
 
@@ -176,6 +227,15 @@ beforeEach(() => {
   state.hookCalls = 0;
   state.loadJobs.mockReset();
   state.loadStatus.mockReset();
+  state.addJob.mockReset().mockResolvedValue(cronJob("job-created", "Saved schedule"));
+  state.updateJob.mockReset().mockResolvedValue(cronJob("job-one", "Saved schedule"));
+  state.requireProjectId.mockReset().mockImplementation(() => (
+    state.projectsEnabled && state.scopeReady && !state.allProjects
+      ? state.lastProjectId
+      : null
+  ));
+  state.registerProjectEntityCreated.mockReset().mockResolvedValue(undefined);
+  state.lastProjectId = "project-one";
   state.hookProjectIds = [];
   state.totalOverride = null;
   state.hasMore = false;
@@ -274,5 +334,75 @@ describe("CronJobs project scope", () => {
     expect(screen.queryByText("Scheduler running")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Load more (79 remaining)" }));
     expect(state.loadJobs).toHaveBeenCalledWith({ offset: 1, append: true });
+  });
+
+  it("disables create and clone in All projects while target-identified edits stay enabled", async () => {
+    state.allProjects = true;
+
+    renderPage();
+
+    const create = screen.getByRole("button", { name: "New job" });
+    expect(create).toBeDisabled();
+    fireEvent.focus(create.parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Choose a project to create one");
+
+    const clone = screen.getByRole("button", { name: "Clone Launch follow-up" });
+    expect(clone).toBeDisabled();
+    expect(clone).toHaveAttribute("title", "Choose a project to create one");
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Launch follow-up" }));
+    expect(screen.getByText("Editing job-one")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Submit scheduled job" }));
+
+    await waitFor(() => expect(state.updateJob).toHaveBeenCalledWith("job-one", {
+      name: "Saved schedule",
+    }));
+    expect(state.addJob).not.toHaveBeenCalled();
+  });
+
+  it("hard-stops a create submit after the scope changes to All or unresolved", () => {
+    const view = renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "New job" }));
+    expect(screen.getByRole("dialog", { name: "Scheduled job form" })).toBeInTheDocument();
+
+    state.allProjects = true;
+    view.rerenderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Submit scheduled job" }));
+    expect(state.requireProjectId).toHaveReturnedWith(null);
+    expect(state.addJob).not.toHaveBeenCalled();
+
+    state.allProjects = false;
+    state.scopeReady = false;
+    view.rerenderPage();
+    expect(screen.queryByRole("dialog", { name: "Scheduled job form" })).not.toBeInTheDocument();
+    expect(state.addJob).not.toHaveBeenCalled();
+  });
+
+  it("creates with the required concrete project and preserves Projects-disabled legacy creation", async () => {
+    const concrete = renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "New job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit scheduled job" }));
+
+    await waitFor(() => expect(state.registerProjectEntityCreated).toHaveBeenCalledWith(
+      expect.anything(),
+      "scheduled_task",
+      "job-created",
+      ["project-one"],
+    ));
+    expect(state.requireProjectId).toHaveBeenCalled();
+    concrete.unmount();
+
+    state.projectsEnabled = false;
+    state.allProjects = true;
+    state.requireProjectId.mockClear();
+    state.addJob.mockClear();
+    state.registerProjectEntityCreated.mockClear();
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "New job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit scheduled job" }));
+
+    await waitFor(() => expect(state.addJob).toHaveBeenCalledWith({ name: "Saved schedule" }));
+    expect(state.requireProjectId).not.toHaveBeenCalled();
+    expect(state.registerProjectEntityCreated).not.toHaveBeenCalled();
   });
 });

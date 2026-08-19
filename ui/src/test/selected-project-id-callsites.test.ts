@@ -11,27 +11,24 @@ const EXCLUDED_FILES = new Set([
 
 const APPROVED_SELECTED_PROJECT_ID_READERS = [
   "components/OperatorInbox.tsx",
-  "components/agent-memory/AgentMemoryAccess.tsx",
-  "components/assistant-ui/thread/ChatHeaderControls.tsx",
   "components/assistant-ui/thread/activity.tsx",
   "components/flowdown/useFlowdownLintAndCaps.ts",
   "components/settings/VaultAccessPanels.tsx",
   "components/settings/VaultItemDetails.tsx",
   "components/settings/VaultSection.tsx",
   "hooks/useAdoptChatProject.ts",
-  "hooks/useProjectAwareNavigate.ts",
-  "pages/AgentDetail.tsx",
-  "pages/CronJobs.tsx",
   "pages/Index.tsx",
   "pages/backups/ProjectScopePicker.tsx",
 ] as const;
 
 const PROJECT_SCOPE_READERS = [
+  "components/agent-memory/AgentMemoryAccess.tsx",
   "components/dashboard/DashboardHome.tsx",
   "components/dashboard/RecentChatsList.tsx",
   "components/dashboard/RecentMessagesList.tsx",
   "components/sessions/raw-sessions.tsx",
   "pages/Activity.tsx",
+  "pages/AgentDetail.tsx",
   "pages/Contacts.tsx",
   "pages/Memories.tsx",
   "pages/Trash.tsx",

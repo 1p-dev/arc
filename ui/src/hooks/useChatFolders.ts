@@ -393,92 +393,119 @@ export interface UseChatFolders extends ChatFoldersState {
   folderOf: (sessionKey: string) => string | null;
 }
 
-export function useChatFolders(user: string | undefined, projectId: string): UseChatFolders {
+export function useChatFolders(
+  user: string | undefined,
+  projectId: string,
+  enabled = true,
+): UseChatFolders {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   const scopedPreferenceKey = preferenceKey(projectId);
-  const activePreferenceKeyRef = useRef(scopedPreferenceKey);
-  activePreferenceKeyRef.current = scopedPreferenceKey;
+  const activePreferenceKey = enabled ? scopedPreferenceKey : null;
+  const activePreferenceKeyRef = useRef<string | null>(activePreferenceKey);
+  activePreferenceKeyRef.current = activePreferenceKey;
   const [scopedState, setScopedState] = useState(() => ({
-    preferenceKey: scopedPreferenceKey,
-    value: loadCache(user, projectId),
+    preferenceKey: activePreferenceKey,
+    value: enabled ? loadCache(user, projectId) : EMPTY,
   }));
   const loadedPreferenceRef = useRef<string | null>(null);
+  const previousEnabledRef = useRef(enabled);
   const previousStatusRef = useRef(status);
-  // Set by the first local mutation. The server load must not clobber a change
-  // the user made while it was still in flight.
-  const dirtyPreferencesRef = useRef(new Set<string>());
+  // A server load may replace changes made before it started, but never a
+  // local change made while that particular load was still in flight.
+  const preferenceMutationGenerationRef = useRef(new Map<string, number>());
 
   // Several UI surfaces can edit the same project organisation state (the
   // sidebar and the open chat's actions menu). localStorage does not emit a
   // storage event in the tab that wrote it, so mirror local mutations explicitly
   // to every mounted hook instance.
   useEffect(() => {
+    if (!enabled) return;
     const handleChange = (event: Event) => {
       const detail = (event as CustomEvent<{
         preferenceKey: string;
         value: ChatFoldersState;
       }>).detail;
       if (!detail || detail.preferenceKey !== scopedPreferenceKey) return;
-      dirtyPreferencesRef.current.add(scopedPreferenceKey);
+      preferenceMutationGenerationRef.current.set(
+        scopedPreferenceKey,
+        (preferenceMutationGenerationRef.current.get(scopedPreferenceKey) ?? 0) + 1,
+      );
       setScopedState((current) => current.preferenceKey === scopedPreferenceKey
         ? { ...current, value: detail.value }
         : current);
     };
     window.addEventListener(CHANGE_EVENT, handleChange);
     return () => window.removeEventListener(CHANGE_EVENT, handleChange);
-  }, [scopedPreferenceKey]);
+  }, [enabled, scopedPreferenceKey]);
 
   // Agent tools and other connected clients write the same easy.db preference.
   // Adopt the server's changed key directly so the open sidebar updates without
   // polling or reloading the full preference bucket.
-  useEffect(() => gateway.on("ui.prefs.updated", (raw: unknown) => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
-    const event = raw as { prefs?: unknown; sourceId?: unknown };
-    const prefs = event.prefs;
-    if (!prefs || typeof prefs !== "object" || Array.isArray(prefs)) return;
-    patchCachedUiPrefs(gateway, prefs as Record<string, unknown>);
-    if (event.sourceId === UI_PREFS_SOURCE_ID) return;
-    if (!(scopedPreferenceKey in prefs)) return;
-    const remote = (prefs as Record<string, unknown>)[scopedPreferenceKey];
-    const next = remote && typeof remote === "object" ? coerce(remote) : EMPTY;
-    setScopedState((current) => current.preferenceKey === scopedPreferenceKey
-      ? { ...current, value: next }
-      : current);
-    try {
-      localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
-    } catch { /* ignore */ }
-  }), [gateway, projectId, scopedPreferenceKey, user]);
+  useEffect(() => {
+    if (!enabled) return;
+    return gateway.on("ui.prefs.updated", (raw: unknown) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+      const event = raw as { prefs?: unknown; sourceId?: unknown };
+      const prefs = event.prefs;
+      if (!prefs || typeof prefs !== "object" || Array.isArray(prefs)) return;
+      patchCachedUiPrefs(gateway, prefs as Record<string, unknown>);
+      if (event.sourceId === UI_PREFS_SOURCE_ID) return;
+      if (!(scopedPreferenceKey in prefs)) return;
+      const remote = (prefs as Record<string, unknown>)[scopedPreferenceKey];
+      const next = remote && typeof remote === "object" ? coerce(remote) : EMPTY;
+      setScopedState((current) => current.preferenceKey === scopedPreferenceKey
+        ? { ...current, value: next }
+        : current);
+      try {
+        localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
+      } catch { /* ignore */ }
+    });
+  }, [enabled, gateway, projectId, scopedPreferenceKey, user]);
 
   // Project changes must replace folder state in the same render. Keeping the
   // scope beside the value prevents a frame of the previous project's folders.
-  if (scopedState.preferenceKey !== scopedPreferenceKey) {
+  if (scopedState.preferenceKey !== activePreferenceKey) {
     setScopedState({
-      preferenceKey: scopedPreferenceKey,
-      value: loadCache(user, projectId),
+      preferenceKey: activePreferenceKey,
+      value: enabled ? loadCache(user, projectId) : EMPTY,
     });
   }
-  const state = scopedState.preferenceKey === scopedPreferenceKey
+  const state = scopedState.preferenceKey === activePreferenceKey
     ? scopedState.value
     : EMPTY;
 
   // Pull the authoritative copy once connected. If the server has none yet but
   // this browser has cached folders, migrate the cache up so nothing is lost.
   useEffect(() => {
+    const previousEnabled = previousEnabledRef.current;
+    previousEnabledRef.current = enabled;
     const previousStatus = previousStatusRef.current;
     previousStatusRef.current = status;
+    if (!enabled) {
+      loadedPreferenceRef.current = null;
+      return;
+    }
     if (status !== "connected") return;
+    const resumed = !previousEnabled;
     const reconnected = previousStatus !== "connected";
-    if (loadedPreferenceRef.current === scopedPreferenceKey && !reconnected) return;
-    if (reconnected) invalidateUiPrefsCache(gateway);
+    const force = resumed || reconnected;
+    if (loadedPreferenceRef.current === scopedPreferenceKey && !force) return;
+    if (force) invalidateUiPrefsCache(gateway);
+    const loadMutationGeneration = preferenceMutationGenerationRef.current.get(
+      scopedPreferenceKey,
+    ) ?? 0;
     let cancelled = false;
-    loadUiPrefs(gateway, { force: reconnected })
+    loadUiPrefs(gateway, { force })
       .then((prefs) => {
         if (cancelled || activePreferenceKeyRef.current !== scopedPreferenceKey) return;
         loadedPreferenceRef.current = scopedPreferenceKey;
         const remote = prefs[scopedPreferenceKey];
         if (remote && typeof remote === "object") {
-          if (dirtyPreferencesRef.current.has(scopedPreferenceKey)) return;
+          if (
+            (preferenceMutationGenerationRef.current.get(scopedPreferenceKey) ?? 0)
+            !== loadMutationGeneration
+          ) return;
           const next = coerce(remote);
           setScopedState((current) => current.preferenceKey === scopedPreferenceKey
             ? { ...current, value: next }
@@ -503,14 +530,18 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
         }
       });
     return () => { cancelled = true; };
-  }, [gateway, projectId, scopedPreferenceKey, status, user]);
+  }, [enabled, gateway, projectId, scopedPreferenceKey, status, user]);
 
   // Single write path: every mutator builds the next state and calls persist
   // exactly once, so two mutations in one tick cannot race. Both writes are
   // best-effort -- a failure degrades to local-only and never throws into render.
   const persist = useCallback(
     (next: ChatFoldersState) => {
-      dirtyPreferencesRef.current.add(scopedPreferenceKey);
+      if (!enabled) return;
+      preferenceMutationGenerationRef.current.set(
+        scopedPreferenceKey,
+        (preferenceMutationGenerationRef.current.get(scopedPreferenceKey) ?? 0) + 1,
+      );
       setScopedState((current) => current.preferenceKey === scopedPreferenceKey
         ? { ...current, value: next }
         : current);
@@ -528,7 +559,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
         }).catch(() => {});
       } catch { /* ignore */ }
     },
-    [gateway, projectId, scopedPreferenceKey, user],
+    [enabled, gateway, projectId, scopedPreferenceKey, user],
   );
 
   const createFolder = useCallback(
@@ -537,6 +568,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
       assignSessionKeys?: string | readonly string[],
       parentId?: string | null,
     ): string | null => {
+      if (!enabled) return null;
       const uniqueName = uniqueFolderName(state.folders, name);
       if (!uniqueName) return null;
       const id = newId();
@@ -557,7 +589,7 @@ export function useChatFolders(user: string | undefined, projectId: string): Use
       });
       return id;
     },
-    [state, persist],
+    [enabled, state, persist],
   );
 
   const renameFolder = useCallback(

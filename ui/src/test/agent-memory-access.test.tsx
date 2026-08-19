@@ -2,7 +2,21 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  project: {
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    scopeProjectId: "project-a" as string | undefined,
+    selectedProject: { id: "project-a", name: "Client Launch" } as {
+      id: string;
+      name: string;
+    } | null,
+  },
+  inspect: vi.fn(),
+}));
 
 const systems = [
   {
@@ -52,34 +66,33 @@ vi.mock("@/monitors/hooks", () => ({
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({
-    enabled: true,
-    selectedProjectId: "project-a",
-    selectedProject: { id: "project-a", name: "Client Launch" },
-  }),
+  useProject: () => state.project,
 }));
 
 vi.mock("@/gateway/contextConnectionsApi", () => ({
-  useContextConnectionsInspect: () => ({
-    data: {
-      pages: [
-        {
-          total: 1,
-          items: [
-            {
-              entityType: "memory",
-              id: "shared-research",
-              name: "Shared Research",
-              linked: true,
-              linkPolicy: "manage",
-            },
-          ],
-        },
-      ],
-    },
-    isPending: false,
-    isError: false,
-  }),
+  useContextConnectionsInspect: (request: unknown, options: unknown) => {
+    state.inspect(request, options);
+    return {
+      data: {
+        pages: [
+          {
+            total: 1,
+            items: [
+              {
+                entityType: "memory",
+                id: "shared-research",
+                name: "Shared Research",
+                linked: true,
+                linkPolicy: "manage",
+              },
+            ],
+          },
+        ],
+      },
+      isPending: false,
+      isError: false,
+    };
+  },
 }));
 
 import { AgentMemoryAccess } from "@/components/agent-memory/AgentMemoryAccess";
@@ -90,6 +103,15 @@ function LocationProbe() {
 }
 
 describe("AgentMemoryAccess", () => {
+  beforeEach(() => {
+    state.project.enabled = true;
+    state.project.ready = true;
+    state.project.allProjects = false;
+    state.project.scopeProjectId = "project-a";
+    state.project.selectedProject = { id: "project-a", name: "Client Launch" };
+    state.inspect.mockClear();
+  });
+
   it("summarises primary, project and legacy memory without edit controls", () => {
     render(
       <MemoryRouter>
@@ -114,6 +136,72 @@ describe("AgentMemoryAccess", () => {
     );
     expect(screen.getByLabelText("Current route")).toHaveTextContent(
       "/project/knowledge",
+    );
+    expect(state.inspect).toHaveBeenCalledWith(
+      expect.objectContaining({ project: "project-a" }),
+      { enabled: true },
+    );
+  });
+
+  it("does not expose the hidden last project's knowledge in All projects", () => {
+    state.project.allProjects = true;
+    state.project.scopeProjectId = undefined;
+    state.project.selectedProject = null;
+
+    render(
+      <MemoryRouter>
+        <AgentMemoryAccess agentId="writer" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Writer Memory")).toBeInTheDocument();
+    expect(screen.getByText("Global Handbook")).toBeInTheDocument();
+    expect(screen.queryByText("Project knowledge")).not.toBeInTheDocument();
+    expect(screen.queryByText("Shared Research")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Project Knowledge" })).not.toBeInTheDocument();
+    expect(state.inspect).toHaveBeenCalledWith(
+      expect.objectContaining({ project: "" }),
+      { enabled: false },
+    );
+  });
+
+  it("does not query or paint project knowledge while scope is unresolved", () => {
+    state.project.enabled = false;
+    state.project.ready = false;
+    state.project.scopeProjectId = undefined;
+    state.project.selectedProject = null;
+
+    render(
+      <MemoryRouter>
+        <AgentMemoryAccess agentId="writer" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText("Project knowledge")).not.toBeInTheDocument();
+    expect(screen.queryByText("Projects are not available on this gateway.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Shared Research")).not.toBeInTheDocument();
+    expect(state.inspect).toHaveBeenCalledWith(
+      expect.objectContaining({ project: "" }),
+      { enabled: false },
+    );
+  });
+
+  it("retains the legacy Projects-disabled explanation without a project query", () => {
+    state.project.enabled = false;
+    state.project.scopeProjectId = undefined;
+    state.project.selectedProject = null;
+
+    render(
+      <MemoryRouter>
+        <AgentMemoryAccess agentId="writer" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Projects are not available on this gateway.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Project Knowledge" })).not.toBeInTheDocument();
+    expect(state.inspect).toHaveBeenCalledWith(
+      expect.objectContaining({ project: "" }),
+      { enabled: false },
     );
   });
 });

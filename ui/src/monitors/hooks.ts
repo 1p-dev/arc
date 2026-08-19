@@ -108,6 +108,44 @@ export async function listAgentSkills(
   return (response.payload as { skills?: SkillEntry[] }).skills ?? [];
 }
 
+/** Resolve one agent's skills without exposing rows from a previous project scope. */
+export function useScopedAgentSkillList(
+  gateway: GatewayClient,
+  agentId: string,
+  projectId: string | undefined,
+  enabled: boolean,
+  refreshKey: string,
+): SkillEntry[] | null {
+  const scopeKey = enabled
+    ? JSON.stringify([agentId, projectId ?? null])
+    : null;
+  const [result, setResult] = useState<{
+    scopeKey: string;
+    skills: SkillEntry[];
+  } | null>(null);
+
+  if (!enabled && result !== null) setResult(null);
+
+  useEffect(() => {
+    if (scopeKey === null) return;
+    let cancelled = false;
+    void listAgentSkills(gateway, agentId, projectId)
+      .then((skills) => {
+        if (!cancelled) setResult({ scopeKey, skills });
+      })
+      .catch(() => {
+        if (!cancelled) setResult({ scopeKey, skills: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId, gateway, projectId, refreshKey, scopeKey]);
+
+  return scopeKey !== null && result?.scopeKey === scopeKey
+    ? result.skills
+    : null;
+}
+
 // ---------------------------------------------------------------------------
 // Memory systems convenience hooks
 // ---------------------------------------------------------------------------

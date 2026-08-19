@@ -26,12 +26,13 @@ import {
 class MockGatewayClient {
   status = "connected";
   error: string | null = null;
+  prefs: Record<string, unknown> = {};
   eventHandlers = new Map<string, Set<(payload: unknown) => void>>();
 
   request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
     // No server copy, so the hook stays on local state; ui.prefs.set is the
     // write-through we assert on.
-    if (method === "ui.prefs.get") return { ok: true, payload: { prefs: {} } };
+    if (method === "ui.prefs.get") return { ok: true, payload: { prefs: this.prefs } };
     return { ok: true, payload: {} };
   });
 
@@ -92,8 +93,14 @@ function wrapperFor(gateway: MockGatewayClient) {
   };
 }
 
-function renderFolders(gateway = new MockGatewayClient(), projectId = "project-a") {
-  return renderHook(() => useChatFolders("tester", projectId), { wrapper: wrapperFor(gateway) });
+function renderFolders(
+  gateway = new MockGatewayClient(),
+  projectId = "project-a",
+  enabled = true,
+) {
+  return renderHook(() => useChatFolders("tester", projectId, enabled), {
+    wrapper: wrapperFor(gateway),
+  });
 }
 
 function fireDragAt(
@@ -114,6 +121,81 @@ describe("useChatFolders", () => {
     localStorage.clear();
     vi.stubGlobal("PointerEvent", MouseEvent);
     vi.stubGlobal("DOMRect", DOMRectMock);
+  });
+
+  it("does not load, subscribe to, or mutate project folder preferences while disabled", async () => {
+    const gateway = new MockGatewayClient();
+    localStorage.setItem("chat-folders:tester:project-a", JSON.stringify({
+      folders: [{ id: "hidden", name: "Hidden project folder", parentId: null }],
+      assign: {},
+      pinnedOrder: [],
+      pinnedMode: "default",
+      foldersHidden: false,
+    }));
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useChatFolders("tester", "project-a", enabled),
+      {
+        initialProps: { enabled: false },
+        wrapper: wrapperFor(gateway),
+      },
+    );
+
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.folders).toEqual([]);
+    expect(result.current.createFolder("Hidden")).toBeNull();
+    expect(gateway.request).not.toHaveBeenCalled();
+    expect(gateway.eventHandlers.get("ui.prefs.updated")?.size ?? 0).toBe(0);
+
+    gateway.prefs = {
+      "chatFolders:project-a": {
+        folders: [{ id: "initial", name: "Initial server folder", parentId: null }],
+        assign: {},
+        pinnedOrder: [],
+        pinnedMode: "default",
+        foldersHidden: false,
+      },
+    };
+    rerender({ enabled: true });
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith("ui.prefs.get", {});
+      expect(result.current.folders.map((folder) => folder.name)).toEqual([
+        "Initial server folder",
+      ]);
+    });
+    expect(gateway.eventHandlers.get("ui.prefs.updated")?.size).toBe(1);
+    act(() => {
+      result.current.createFolder("Local before hiding");
+    });
+    expect(result.current.folders.map((folder) => folder.name)).toEqual([
+      "Initial server folder",
+      "Local before hiding",
+    ]);
+
+    rerender({ enabled: false });
+    expect(result.current.folders).toEqual([]);
+    expect(gateway.eventHandlers.get("ui.prefs.updated")?.size ?? 0).toBe(0);
+
+    const getCallsBeforeResume = gateway.request.mock.calls.filter(
+      ([method]) => method === "ui.prefs.get",
+    ).length;
+    gateway.prefs = {
+      "chatFolders:project-a": {
+        folders: [{ id: "updated", name: "Updated while hidden", parentId: null }],
+        assign: {},
+        pinnedOrder: [],
+        pinnedMode: "default",
+        foldersHidden: false,
+      },
+    };
+    rerender({ enabled: true });
+    await waitFor(() => {
+      expect(gateway.request.mock.calls.filter(
+        ([method]) => method === "ui.prefs.get",
+      )).toHaveLength(getCallsBeforeResume + 1);
+      expect(result.current.folders.map((folder) => folder.name)).toEqual([
+        "Updated while hidden",
+      ]);
+    });
   });
 
   it("creates a folder and assigns the chat atomically (no clobber, no disappear)", async () => {
@@ -544,25 +626,39 @@ describe("useChatFolders", () => {
 
   it("adopts the server copy on connect and does not clobber a pending local change", async () => {
     const gateway = new MockGatewayClient();
-    gateway.request = vi.fn(async (method: string) => {
+    let resolvePrefs!: (response: {
+      ok: true;
+      payload: { prefs: Record<string, unknown> };
+    }) => void;
+    gateway.request = vi.fn((method: string) => {
       if (method === "ui.prefs.get") {
-        return {
-          ok: true,
-          payload: {
-            prefs: {
-              "chatFolders:project-a": {
-                folders: [{ id: "srv", name: "FromServer" }],
-                assign: {},
-              },
-            },
-          },
-        };
+        return new Promise((resolve) => { resolvePrefs = resolve; });
       }
-      return { ok: true, payload: {} };
+      return Promise.resolve({ ok: true, payload: {} });
     });
 
     const { result } = renderFolders(gateway);
-    await waitFor(() => expect(result.current.folders.map((f) => f.name)).toEqual(["FromServer"]));
+    act(() => {
+      result.current.createFolder("Local while loading");
+    });
+    await act(async () => {
+      resolvePrefs({
+        ok: true,
+        payload: {
+          prefs: {
+            "chatFolders:project-a": {
+              folders: [{ id: "srv", name: "FromServer" }],
+              assign: {},
+            },
+          },
+        },
+      });
+      await Promise.resolve();
+    });
+
+    expect(result.current.folders.map((folder) => folder.name)).toEqual([
+      "Local while loading",
+    ]);
   });
 
   it("discards a malformed persisted blob instead of rendering it", async () => {

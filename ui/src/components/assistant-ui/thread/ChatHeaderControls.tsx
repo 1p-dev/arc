@@ -98,9 +98,12 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
   const {
     enabled: projectsEnabled,
     projects,
-    selectedProjectId,
+    allProjects,
+    lastProjectId,
+    ready: projectScopeReady,
   } = useProject();
-  const folders = useChatFolders(settings.userName, selectedProjectId);
+  const projectOrganisation = projectScopeReady && (!projectsEnabled || !allProjects);
+  const folders = useChatFolders(settings.userName, lastProjectId, projectOrganisation);
   const { showInline, toggle: toggleSubagentChats } = useSubagentInline();
   const group = useSessionGroup(sessionKey);
   const meta = useSessionIndexEntry(sessionKey);
@@ -153,8 +156,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
   const archived = meta?.isArchived === true;
   const currentFolderId = folders.folderOf(sessionKey);
   const destinationProjects = useMemo(
-    () => projects.filter((project) => project.id !== selectedProjectId),
-    [projects, selectedProjectId],
+    () => projects.filter((project) => project.id !== lastProjectId),
+    [lastProjectId, projects],
   );
   const activeKey = group?.activeKey;
   const participatingAgentCount = useMemo(() => {
@@ -411,13 +414,15 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
             }
             Fork
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={pinBusy} onSelect={() => void handlePin()}>
-            {pinBusy
-              ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              : <Pin className={`mr-2 h-4 w-4 ${pinned ? "fill-current" : ""}`} />
-            }
-            {pinned ? "Unpin" : "Pin"}
-          </DropdownMenuItem>
+          {projectOrganisation && (
+            <DropdownMenuItem disabled={pinBusy} onSelect={() => void handlePin()}>
+              {pinBusy
+                ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                : <Pin className={`mr-2 h-4 w-4 ${pinned ? "fill-current" : ""}`} />
+              }
+              {pinned ? "Unpin" : "Pin"}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem disabled={archiveBusy} onSelect={() => void handleArchive()}>
             {archiveBusy
               ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -428,24 +433,26 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
             {archived ? "Unhide" : "Hide from sidebar"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <Folder className="mr-2 h-4 w-4" />
-              Move to folder…
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent
-              arrow
-              className="z-[70] w-72 max-w-[calc(100vw-1rem)] p-0"
-            >
-              <FolderPickerPanel
-                folders={folders.folders}
-                value={currentFolderId}
-                onChange={(folderId) => folders.assignChat(sessionKey, folderId)}
-                onCreate={(name) => folders.createFolder(name, sessionKey)}
-                onRequestClose={() => setActionsOpen(false)}
-              />
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+          {projectOrganisation && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <Folder className="mr-2 h-4 w-4" />
+                Move to folder…
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent
+                arrow
+                className="z-[70] w-72 max-w-[calc(100vw-1rem)] p-0"
+              >
+                <FolderPickerPanel
+                  folders={folders.folders}
+                  value={currentFolderId}
+                  onChange={(folderId) => folders.assignChat(sessionKey, folderId)}
+                  onCreate={(name) => folders.createFolder(name, sessionKey)}
+                  onRequestClose={() => setActionsOpen(false)}
+                />
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
           <DropdownMenuSub>
             <DropdownMenuSubTrigger
               disabled={!projectsEnabled || projectBusy || destinationProjects.length === 0}

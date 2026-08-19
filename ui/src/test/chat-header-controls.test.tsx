@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
     setFoldersHidden: vi.fn(),
   },
   forkSession: vi.fn(),
+  folderHook: vi.fn(),
   gateway: { status: "connected", request: vi.fn() },
   group: {
     rootKey: "agent:researcher:thread-1",
@@ -44,6 +45,12 @@ const state = vi.hoisted(() => ({
     { id: "project-a", name: "Project A" },
     { id: "project-b", name: "Project B" },
   ],
+  projectScope: {
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    lastProjectId: "project-a",
+  },
   setChatTitle: vi.fn(),
   showInline: false,
   toggleSubagentChats: vi.fn(),
@@ -69,9 +76,8 @@ vi.mock("@/contexts/SubagentInlineContext", () => ({
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
-    enabled: true,
+    ...state.projectScope,
     projects: state.projects,
-    selectedProjectId: "project-a",
     pinnedProjectIds: new Set<string>(),
   }),
 }));
@@ -81,7 +87,10 @@ vi.mock("@/contexts/SiteSettingsContext", () => ({
 }));
 
 vi.mock("@/hooks/useChatFolders", () => ({
-  useChatFolders: () => state.folders,
+  useChatFolders: (...args: unknown[]) => {
+    state.folderHook(...args);
+    return state.folders;
+  },
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -151,6 +160,12 @@ beforeEach(() => {
   state.archived = false;
   state.chatTitle = "Roadmap review";
   state.showInline = false;
+  state.projectScope = {
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    lastProjectId: "project-a",
+  };
   state.group = {
     rootKey: SESSION_KEY,
     activeKey: SESSION_KEY,
@@ -271,6 +286,52 @@ describe("ChatHeaderControls", () => {
     expect(screen.getByRole("menuitem", { name: "Move to folder…" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Move to project…" })).toBeInTheDocument();
     expect(screen.queryByText(/Subagent chats:/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      label: "a concrete project",
+      scope: { enabled: true, ready: true, allProjects: false },
+      organised: true,
+    },
+    {
+      label: "All projects",
+      scope: { enabled: true, ready: true, allProjects: true },
+      organised: false,
+    },
+    {
+      label: "an unresolved project scope",
+      scope: { enabled: true, ready: false, allProjects: false },
+      organised: false,
+    },
+    {
+      label: "unresolved feature readiness",
+      scope: { enabled: false, ready: false, allProjects: false },
+      organised: false,
+    },
+    {
+      label: "the Projects-disabled legacy view",
+      scope: { enabled: false, ready: true, allProjects: true },
+      organised: true,
+    },
+  ])("gates project organisation actions in $label", async ({ scope, organised }) => {
+    state.projectScope = { ...state.projectScope, ...scope };
+    renderControls();
+    await waitForSessionMeta();
+
+    expect(state.folderHook).toHaveBeenCalledWith("tester", "project-a", organised);
+    await openActions();
+
+    if (organised) {
+      expect(screen.getByRole("menuitem", { name: "Pin" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "Move to folder…" })).toBeInTheDocument();
+    } else {
+      expect(screen.queryByRole("menuitem", { name: "Pin" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Unpin" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Move to folder…" })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("menuitem", { name: "Hide from sidebar" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Move to project…" })).toBeInTheDocument();
   });
 
   it.each([

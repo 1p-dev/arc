@@ -49,15 +49,24 @@ function accessSummary(entry: AccessAgentEntry | undefined): string[] {
 export function AgentMemoryAccess({ agentId }: { agentId: string }) {
   const navigate = useNavigate();
   const systems = useMemorySystemList();
-  const { enabled, selectedProject, selectedProjectId } = useProject();
+  const {
+    enabled,
+    ready,
+    allProjects,
+    scopeProjectId,
+    selectedProject,
+  } = useProject();
+  const concreteProjectReady =
+    enabled && ready && !allProjects && scopeProjectId !== undefined;
+  const projectsUnavailable = ready && !enabled;
   const projectQuery = useContextConnectionsInspect(
     {
-      project: selectedProjectId,
+      project: scopeProjectId ?? "",
       kind: "memory_spaces",
       membership: "linked",
       limit: 50,
     },
-    { enabled },
+    { enabled: concreteProjectReady },
   );
 
   const primary = useMemo(
@@ -98,8 +107,9 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
         <div className="min-w-0">
           <h3 className="text-base font-semibold">Effective memory scope</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Memory follows the agent and the selected project. Direct links
-            below are kept only for compatibility with older setups.
+            Memory follows the agent and, in a single-project view, the selected
+            project. Direct links below are kept only for compatibility with
+            older setups.
           </p>
         </div>
       </div>
@@ -147,64 +157,66 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
         )}
       </ScopeCard>
 
-      <ScopeCard
-        title="Project knowledge"
-        badge={selectedProject?.name ?? "Selected project"}
-        description="Shared Memory Spaces come from the selected project's Knowledge settings."
-        action={
-          enabled ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              onClick={() => navigate(projectKnowledgeRoute("memory-spaces"))}
-            >
-              Open Project Knowledge
-              <ArrowUpRight className="h-4 w-4" />
-            </Button>
-          ) : null
-        }
-      >
-        {!enabled ? (
-          <p className="text-sm text-muted-foreground">
-            Projects are not available on this gateway.
-          </p>
-        ) : projectQuery.isPending ? (
-          <p className="text-sm text-muted-foreground" role="status">
-            Loading project knowledge…
-          </p>
-        ) : projectQuery.isError ? (
-          <p className="text-sm text-destructive">
-            Project knowledge could not be loaded.
-          </p>
-        ) : projectMemories.length > 0 ? (
-          <div className="space-y-2">
-            {projectMemories.map((memory) => (
-              <div
-                key={memory.id}
-                className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
+      {projectsUnavailable || concreteProjectReady ? (
+        <ScopeCard
+          title="Project knowledge"
+          badge={selectedProject?.name ?? "Selected project"}
+          description="Shared Memory Spaces come from the selected project's Knowledge settings."
+          action={
+            concreteProjectReady ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => navigate(projectKnowledgeRoute("memory-spaces"))}
               >
-                <FolderKanban className="h-4 w-4 shrink-0 text-brand-icon" />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                  {memory.name}
-                </span>
-                <Badge variant="secondary">
-                  {policyLabel(memory.linkPolicy)}
-                </Badge>
-              </div>
-            ))}
-            {projectQuery.hasNextPage ? (
-              <p className="text-xs text-muted-foreground">
-                Open Project Knowledge for the full list.
-              </p>
-            ) : null}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            No shared Memory Spaces are linked to this project.
-          </p>
-        )}
-      </ScopeCard>
+                Open Project Knowledge
+                <ArrowUpRight className="h-4 w-4" />
+              </Button>
+            ) : null
+          }
+        >
+          {!enabled ? (
+            <p className="text-sm text-muted-foreground">
+              Projects are not available on this gateway.
+            </p>
+          ) : projectQuery.isPending ? (
+            <p className="text-sm text-muted-foreground" role="status">
+              Loading project knowledge…
+            </p>
+          ) : projectQuery.isError ? (
+            <p className="text-sm text-destructive">
+              Project knowledge could not be loaded.
+            </p>
+          ) : projectMemories.length > 0 ? (
+            <div className="space-y-2">
+              {projectMemories.map((memory) => (
+                <div
+                  key={memory.id}
+                  className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
+                >
+                  <FolderKanban className="h-4 w-4 shrink-0 text-brand-icon" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                    {memory.name}
+                  </span>
+                  <Badge variant="secondary">
+                    {policyLabel(memory.linkPolicy)}
+                  </Badge>
+                </div>
+              ))}
+              {projectQuery.hasNextPage ? (
+                <p className="text-xs text-muted-foreground">
+                  Open Project Knowledge for the full list.
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No shared Memory Spaces are linked to this project.
+            </p>
+          )}
+        </ScopeCard>
+      ) : null}
 
       <ScopeCard
         title="Legacy direct links"

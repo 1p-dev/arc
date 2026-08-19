@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
+import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
@@ -26,6 +27,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 import { reconcileProjectEntities, registerProjectEntityCreated, registerProjectEntityDeleted } from "@/monitors/projects";
 type View = "list" | "runs";
 
@@ -92,7 +94,10 @@ function ResolvedCronJobs() {
     selectedProject,
     allProjects,
     scopeProjectId: effectiveProjectId,
+    lastProjectId,
+    requireProjectId,
   } = projectContext;
+  const createJobGuard = useProjectActionGuard("create");
   const {
     jobs, total, hasMore, summary, loading, error, status,
     loadJobs, loadStatus, addJob, updateJob, removeJob, runJob, loadRuns,
@@ -203,6 +208,7 @@ function ResolvedCronJobs() {
 
   // Handlers
   const handleCreate = () => {
+    if (createJobGuard.disabled) return;
     setEditingJob(null);
     setCloneSource(null);
     setFormOpen(true);
@@ -215,12 +221,20 @@ function ResolvedCronJobs() {
   };
 
   const handleClone = (job: CronJob) => {
+    if (createJobGuard.disabled) return;
     setEditingJob(null);
     setCloneSource(job);
     setFormOpen(true);
   };
 
   const handleFormSubmit = async (payload: Record<string, unknown>) => {
+    const createProjectId = editingJob
+      ? null
+      : projectsEnabled
+        ? requireProjectId()
+        : lastProjectId;
+    if (!editingJob && (createJobGuard.disabled || !createProjectId)) return;
+
     setBusy(true);
     try {
       if (editingJob) {
@@ -228,12 +242,12 @@ function ResolvedCronJobs() {
         toast.success(`Updated "${payload.name ?? editingJob.name}"`);
       } else {
         const created = await addJob(payload);
-        if (projectsEnabled && created) {
+        if (projectsEnabled && created && createProjectId) {
           await registerProjectEntityCreated(
             gw,
             "scheduled_task",
             created.id,
-            [projectContext.selectedProjectId],
+            [createProjectId],
           );
         }
         toast.success(`Created "${payload.name}"`);
@@ -344,15 +358,18 @@ function ResolvedCronJobs() {
           actions={
             <>
               {view === "list" ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-8 gap-1.5 px-3 text-xs"
-                  onClick={handleCreate}
-                >
-                  <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
-                  New job
-                </Button>
+                <ProjectActionGuardTooltip reason={createJobGuard.reason}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 gap-1.5 px-3 text-xs"
+                    onClick={handleCreate}
+                    disabled={createJobGuard.disabled}
+                  >
+                    <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
+                    New job
+                  </Button>
+                </ProjectActionGuardTooltip>
               ) : null}
             </>
           }
@@ -482,16 +499,19 @@ function ResolvedCronJobs() {
                 )}
               </div>
               {!query && !hasScopedJobs && (
-                <button
-                  type="button"
-                  onClick={handleCreate}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-                >
-                  <Plus className="h-4 w-4" strokeWidth={2.5} />
-                  {projectsEnabled && !allProjects
-                    ? "Create a scheduled job"
-                    : "Create your first scheduled job"}
-                </button>
+                <ProjectActionGuardTooltip reason={createJobGuard.reason}>
+                  <button
+                    type="button"
+                    onClick={handleCreate}
+                    disabled={createJobGuard.disabled}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    <Plus className="h-4 w-4" strokeWidth={2.5} />
+                    {projectsEnabled && !allProjects
+                      ? "Create a scheduled job"
+                      : "Create your first scheduled job"}
+                  </button>
+                </ProjectActionGuardTooltip>
               )}
             </div>
           ) : (
@@ -504,6 +524,8 @@ function ResolvedCronJobs() {
                   onRun={() => handleRun(job)}
                   onEdit={() => handleEdit(job)}
                   onClone={() => handleClone(job)}
+                  cloneDisabled={createJobGuard.disabled}
+                  cloneDisabledReason={createJobGuard.reason}
                   onRequestDelete={() => setDeleteTarget(job)}
                   onShowRuns={() => handleShowRuns(job)}
                 />
@@ -554,6 +576,8 @@ function ResolvedCronJobs() {
                       onRun={() => handleRun(job)}
                       onEdit={() => handleEdit(job)}
                       onClone={() => handleClone(job)}
+                      cloneDisabled={createJobGuard.disabled}
+                      cloneDisabledReason={createJobGuard.reason}
                       onRequestDelete={() => setDeleteTarget(job)}
                       onShowRuns={() => handleShowRuns(job)}
                     />

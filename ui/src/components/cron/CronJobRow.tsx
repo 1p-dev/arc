@@ -17,6 +17,8 @@ type Props = {
   onRun: () => void;
   onEdit: () => void;
   onClone: () => void;
+  cloneDisabled?: boolean;
+  cloneDisabledReason?: string | null;
   onRequestDelete: () => void;
   onShowRuns: () => void;
 };
@@ -58,7 +60,17 @@ function StatusBadge({ job }: { job: CronJob }) {
   }
 }
 
-export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRequestDelete, onShowRuns }: Props) {
+export default function CronJobRow({
+  job,
+  onToggle,
+  onRun,
+  onEdit,
+  onClone,
+  cloneDisabled,
+  cloneDisabledReason,
+  onRequestDelete,
+  onShowRuns,
+}: Props) {
   const isRunning = !!job.state.runningAtMs;
   // Stops a context-menu-dismissing click from also opening the run history.
   const menuClosedAtRef = useRef(0);
@@ -70,7 +82,14 @@ export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRe
     ...(!isTimer
       ? [
           { key: "edit", label: "Edit", icon: Pencil, onSelect: onEdit },
-          { key: "clone", label: "Clone", icon: Copy, onSelect: onClone },
+          {
+            key: "clone",
+            label: "Clone",
+            icon: Copy,
+            onSelect: onClone,
+            disabled: cloneDisabled,
+            hint: cloneDisabledReason ?? undefined,
+          },
         ]
       : []),
     { key: "runs", label: "Run history", icon: Clock, onSelect: onShowRuns },
@@ -179,7 +198,12 @@ export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRe
           align="end"
           ariaLabel={`Actions for ${job.name}`}
           trigger={
-            <Button variant="ghost" size="icon" className="h-8 w-8">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              aria-label={`Actions for ${job.name}`}
+            >
               <MoreHorizontal className="w-4 h-4" />
             </Button>
           }
