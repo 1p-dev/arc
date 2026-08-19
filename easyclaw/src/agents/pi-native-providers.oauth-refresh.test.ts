@@ -55,6 +55,10 @@ vi.mock("@earendil-works/pi-ai/providers/xai", () => ({
   },
 }));
 
+import {
+  describeOAuthRefreshExchangeError,
+  isTerminalOAuthRefreshExchangeError,
+} from "./auth-profiles/oauth-refresh-failure.js";
 import { __testing, refreshPiOAuthCredential } from "./pi-native-providers.js";
 
 const PI_OAUTH_REFRESH_FAILURE = Symbol.for("openclaw.pi-oauth-refresh-failure.v1");
@@ -63,6 +67,7 @@ function stagedRefreshError(params: {
   stage: "pre_exchange" | "credential_exchange" | "post_exchange";
   response: "none" | "rejected" | "credential_rejected" | "invalid_success";
   status?: number;
+  oauthErrorCode?: string;
   message?: string;
 }): Error {
   const error = new Error(params.message ?? "OAuth refresh failed");
@@ -71,6 +76,7 @@ function stagedRefreshError(params: {
       stage: params.stage,
       response: params.response,
       ...(params.status === undefined ? {} : { status: params.status }),
+      ...(params.oauthErrorCode === undefined ? {} : { oauthErrorCode: params.oauthErrorCode }),
     },
   });
   return error;
@@ -255,6 +261,34 @@ describe("refreshPiOAuthCredential", () => {
     ).toBe(false);
   });
 
+  it("preserves exact provider rejection evidence on the gateway error", async () => {
+    mocks.refresh.mockRejectedValueOnce(
+      stagedRefreshError({
+        stage: "credential_exchange",
+        response: "rejected",
+        status: 400,
+        oauthErrorCode: "invalid_grant",
+      }),
+    );
+
+    const error = await refreshPiOAuthCredential("openai-codex", {
+      access: "old-codex-token",
+      refresh: "codex-refresh-token",
+      expires: Date.now() - 60_000,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      oauthRefreshCredentialRejected: true,
+      oauthRefreshStage: "credential_exchange",
+      status: 400,
+      oauthErrorCode: "invalid_grant",
+    });
+    expect(describeOAuthRefreshExchangeError(error)).toEqual({
+      code: "invalid_grant",
+      httpStatus: 400,
+    });
+  });
+
   it("does not reject GitHub credentials for a secondary models 401", async () => {
     const secondaryFailure = stagedRefreshError({
       stage: "post_exchange",
@@ -318,6 +352,143 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
       process.env.KIMI_CODE_OAUTH_HOST = originalKimiOauthHost;
     }
     vi.restoreAllMocks();
+  });
+
+  async function loadActualRefreshFlow(provider: "anthropic" | "openai-codex") {
+    if (provider === "anthropic") {
+      const { anthropicProvider } = await vi.importActual<
+        typeof import("@earendil-works/pi-ai/providers/anthropic")
+      >("@earendil-works/pi-ai/providers/anthropic");
+      return anthropicProvider().auth.oauth!;
+    }
+    const { openaiCodexProvider } = await vi.importActual<
+      typeof import("@earendil-works/pi-ai/providers/openai-codex")
+    >("@earendil-works/pi-ai/providers/openai-codex");
+    return openaiCodexProvider().auth.oauth!;
+  }
+
+  async function refreshThroughGateway(params: {
+    provider: "anthropic" | "openai-codex";
+    body: string;
+  }): Promise<unknown> {
+    const flow = await loadActualRefreshFlow(params.provider);
+    if (params.provider === "openai-codex") {
+      mocks.refresh.mockImplementationOnce(async (credential) => await flow.refresh(credential));
+    }
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(params.body, {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        }),
+    ) as typeof fetch;
+    return await refreshPiOAuthCredential(params.provider, {
+      access: `expired-${params.provider}-token`,
+      refresh: `${params.provider}-refresh-token`,
+      expires: Date.now() - 60_000,
+    }).catch((cause: unknown) => cause);
+  }
+
+  it.each([
+    {
+      provider: "anthropic" as const,
+      body: JSON.stringify({
+        type: "error",
+        error: { type: "invalid_grant", message: "Refresh token rejected" },
+      }),
+    },
+    {
+      provider: "openai-codex" as const,
+      body: JSON.stringify({
+        error: "invalid_grant",
+        error_description: "Refresh token rejected",
+      }),
+    },
+  ])("preserves an exact $provider invalid_grant response", async ({ provider, body }) => {
+    const error = await refreshThroughGateway({ provider, body });
+
+    expect(error).toMatchObject({
+      oauthRefreshCredentialRejected: true,
+      oauthRefreshStage: "credential_exchange",
+      status: 400,
+      oauthErrorCode: "invalid_grant",
+    });
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
+    expect(describeOAuthRefreshExchangeError(error)).toEqual({
+      code: "invalid_grant",
+      httpStatus: 400,
+    });
+    expect(__testing.readPiOAuthRefreshFailureMetadata((error as Error).cause)).toEqual({
+      stage: "credential_exchange",
+      response: "rejected",
+      status: 400,
+      oauthErrorCode: "invalid_grant",
+    });
+  });
+
+  it.each([
+    {
+      provider: "anthropic" as const,
+      body: JSON.stringify({ error: { message: "invalid_grant: refresh token rejected" } }),
+      shape: "nested prose",
+    },
+    {
+      provider: "anthropic" as const,
+      body: "invalid_grant: refresh token rejected",
+      shape: "plain response body",
+    },
+    {
+      provider: "openai-codex" as const,
+      body: JSON.stringify({ error: { message: "invalid_grant: refresh token rejected" } }),
+      shape: "nested prose",
+    },
+    {
+      provider: "openai-codex" as const,
+      body: "invalid_grant: refresh token rejected",
+      shape: "plain response body",
+    },
+  ])("keeps $provider $shape transient without an exact code field", async ({ provider, body }) => {
+    const error = await refreshThroughGateway({ provider, body });
+
+    expect(error).not.toHaveProperty("oauthRefreshCredentialRejected");
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
+    expect(describeOAuthRefreshExchangeError(error)).toEqual({
+      code: "provider_rejected",
+      httpStatus: 400,
+    });
+    expect(__testing.readPiOAuthRefreshFailureMetadata(error)).toEqual({
+      stage: "credential_exchange",
+      response: "rejected",
+      status: 400,
+    });
+  });
+
+  it("marks a malformed Codex 2xx consumed without retaining its access token in the error", async () => {
+    const flow = await loadActualRefreshFlow("openai-codex");
+    mocks.refresh.mockImplementationOnce(async (credential) => await flow.refresh(credential));
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({
+        access_token: "fresh-access-token-that-must-not-leak", // secret-scan-ok: synthetic redaction fixture
+        expires_in: 3600,
+      }),
+    ) as typeof fetch;
+
+    const error = await refreshPiOAuthCredential("openai-codex", {
+      access: "expired-codex-token",
+      refresh: "codex-refresh-token",
+      expires: Date.now() - 60_000,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({ oauthRefreshCredentialConsumed: true });
+    expect((error as Error).cause).toMatchObject({
+      message: "OpenAI Codex token refresh response missing fields",
+    });
+    expect(String((error as Error).cause)).not.toContain("fresh-access-token-that-must-not-leak");
+    expect(__testing.readPiOAuthRefreshFailureMetadata((error as Error).cause)).toEqual({
+      stage: "credential_exchange",
+      response: "invalid_success",
+      status: 200,
+    });
   });
 
   it("distinguishes GitHub primary credential rejection from a post-exchange models 401", async () => {

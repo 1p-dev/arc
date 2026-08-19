@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
-import { readPiOAuthRefreshFailureMetadata } from "../pi-oauth-refresh-failure.js";
+import {
+  isTerminalPiOAuthRefreshFailureMetadata,
+  readPiOAuthRefreshFailureMetadata,
+} from "../pi-oauth-refresh-failure.js";
 import type { OAuthRefreshFailureState, ResolvedOAuthCredential } from "./types.js";
 
 const OAUTH_REFRESH_BACKOFF_MS = [60_000, 5 * 60_000, 25 * 60_000, 60 * 60_000] as const;
@@ -264,9 +267,7 @@ export function isTerminalOAuthRefreshExchangeError(error: unknown): boolean {
     // Staged evidence is stronger than provider prose. Pre-exchange and
     // post-exchange failures do not prove rejection of the refresh credential,
     // even when a response body happens to contain terminal-looking words.
-    return (
-      piEvidence.stage === "credential_exchange" && piEvidence.response === "credential_rejected"
-    );
+    return isTerminalPiOAuthRefreshFailureMetadata(piEvidence);
   }
   const code = readStructuredOAuthRefreshErrorCode(error, new Set(), 0);
   return code !== undefined && TERMINAL_STRUCTURED_OAUTH_REFRESH_ERROR_CODES.has(code);
@@ -284,11 +285,13 @@ export type OAuthRefreshFailureDiagnostic = {
  * the original message/body must never be copied into durable diagnostics.
  */
 export function describeOAuthRefreshExchangeError(error: unknown): OAuthRefreshFailureDiagnostic {
-  const structuredCode = readStructuredOAuthRefreshErrorCode(error, new Set(), 0);
+  const piEvidence = readPiOAuthRefreshFailureMetadata(error);
+  const structuredCode =
+    piEvidence?.oauthErrorCode ?? readStructuredOAuthRefreshErrorCode(error, new Set(), 0);
   const parts: string[] = [];
   collectRefreshErrorText(error, parts, new Set(), 0);
   const text = parts.join("\n");
-  const httpStatus = resolveRefreshHttpStatus(error, new Set(), 0);
+  const httpStatus = piEvidence?.status ?? resolveRefreshHttpStatus(error, new Set(), 0);
 
   if (structuredCode) {
     return { code: structuredCode, ...(httpStatus ? { httpStatus } : {}) };

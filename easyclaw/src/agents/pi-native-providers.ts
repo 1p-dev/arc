@@ -1,5 +1,9 @@
 import type { Api, OAuthCredentials, Provider } from "@earendil-works/pi-ai";
-import { readPiOAuthRefreshFailureMetadata } from "./pi-oauth-refresh-failure.js";
+import {
+  isTerminalPiOAuthRefreshFailureMetadata,
+  readPiOAuthRefreshFailureMetadata,
+  type PiOAuthRefreshFailureMetadata,
+} from "./pi-oauth-refresh-failure.js";
 
 export const PI_OAUTH_PROVIDER_IDS = [
   "anthropic",
@@ -33,10 +37,20 @@ class ConsumedPiOAuthRefreshCredentialError extends Error {
 
 class RejectedPiOAuthRefreshCredentialError extends Error {
   readonly oauthRefreshCredentialRejected = true;
+  readonly oauthRefreshStage: PiOAuthRefreshFailureMetadata["stage"];
+  readonly status?: number;
+  readonly oauthErrorCode?: string;
 
-  constructor(provider: string, cause: unknown) {
+  constructor(provider: string, cause: unknown, metadata: PiOAuthRefreshFailureMetadata) {
     super(`${provider} OAuth refresh credential was rejected`, { cause });
     this.name = "RejectedPiOAuthRefreshCredentialError";
+    this.oauthRefreshStage = metadata.stage;
+    if (metadata.status !== undefined) {
+      this.status = metadata.status;
+    }
+    if (metadata.oauthErrorCode !== undefined) {
+      this.oauthErrorCode = metadata.oauthErrorCode;
+    }
   }
 }
 
@@ -73,9 +87,16 @@ function isConsumedPiOAuthRefreshError(provider: string, error: unknown): boolea
   }
 }
 
-function isRejectedPiOAuthRefreshCredential(_provider: string, error: unknown): boolean {
+function rejectedPiOAuthRefreshCredentialMetadata(
+  _provider: string,
+  error: unknown,
+): PiOAuthRefreshFailureMetadata | undefined {
   const metadata = readPiOAuthRefreshFailureMetadata(error);
-  return metadata?.stage === "credential_exchange" && metadata.response === "credential_rejected";
+  return metadata && isTerminalPiOAuthRefreshFailureMetadata(metadata) ? metadata : undefined;
+}
+
+function isRejectedPiOAuthRefreshCredential(provider: string, error: unknown): boolean {
+  return rejectedPiOAuthRefreshCredentialMetadata(provider, error) !== undefined;
 }
 
 function hasUsablePiOAuthRefreshResult(
@@ -186,8 +207,9 @@ export async function refreshPiOAuthCredential(
   try {
     refreshed = await flow.refresh({ ...credentials, type: "oauth" });
   } catch (error) {
-    if (isRejectedPiOAuthRefreshCredential(provider, error)) {
-      throw new RejectedPiOAuthRefreshCredentialError(provider, error);
+    const rejection = rejectedPiOAuthRefreshCredentialMetadata(provider, error);
+    if (rejection) {
+      throw new RejectedPiOAuthRefreshCredentialError(provider, error, rejection);
     }
     if (isConsumedPiOAuthRefreshError(provider, error)) {
       throw new ConsumedPiOAuthRefreshCredentialError(provider, error);
