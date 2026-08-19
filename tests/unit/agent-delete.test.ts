@@ -255,6 +255,68 @@ describe("agent_delete confirm lock", () => {
     );
   });
 
+  it("clears bindings through the tool, and a same-id recreation inherits nothing", async () => {
+    // THE VERIFICATION BAR. Everything else asserts the rule or the wiring;
+    // this drives the real tool and reads the config it actually persists.
+    // The original defect was invisible to every unit test precisely because
+    // none of them crossed from the tool into the config it writes.
+    writeAgentFile("rebuilt");
+    fs.writeFileSync(
+      path.join(stateDir, "openclaw.json"),
+      JSON.stringify(
+        {
+          agents: { list: [] },
+          bindings: [
+            {
+              type: "route",
+              agentId: "rebuilt",
+              match: { channel: "telegram", accountId: "acct" },
+            },
+            {
+              type: "delivery",
+              sessionKey: "agent:rebuilt:main",
+              destination: { channel: "telegram", accountId: "acct", to: "555000123" },
+            },
+            { type: "route", agentId: "bystander", match: { channel: "slack" } },
+          ],
+        },
+        null,
+        2,
+      ),
+    );
+
+    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const res = parse(
+      await createAgentDeleteTool().execute("t", { agentId: "rebuilt", confirm: "rebuilt" }),
+    );
+    expect(res.deleted).toBe(true);
+
+    // What the teardown actually handed to the writer.
+    const persisted = configRuntime.writeConfigFile.mock.calls.at(-1)?.[0] as {
+      bindings?: unknown[];
+    };
+    const remaining = persisted?.bindings ?? [];
+
+    // The deleted agent's route AND its delivery pin are gone.
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toMatchObject({ agentId: "bystander" });
+
+    // The half that proves the fix: recreate under the SAME id and nothing
+    // re-attaches. Before this change the route and the pin both survived, so
+    // a rebuilt agent silently inherited the old routing and, worse, the old
+    // delivery destination — a pin has no dead state, it simply starts working
+    // again for whoever holds the id now.
+    const inherited = remaining.filter((b: any) =>
+      b?.agentId === "rebuilt" || String(b?.sessionKey ?? "").startsWith("agent:rebuilt:"),
+    );
+    expect(inherited).toEqual([]);
+
+    fs.writeFileSync(
+      path.join(stateDir, "openclaw.json"),
+      JSON.stringify({ agents: { list: [] } }, null, 2),
+    );
+  });
+
   it("deletes registration (entry + file + tombstone + profile) when confirm matches exactly", async () => {
     const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
     const file = writeAgentFile("scratch-c");
