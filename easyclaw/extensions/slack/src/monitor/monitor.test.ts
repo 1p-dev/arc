@@ -255,7 +255,8 @@ describe("resolveSlackSystemEventSessionKey", () => {
         channelType: "im",
         senderId: "U123",
       }),
-    ).toBe("agent:ops-dm:main");
+      // The binding chooses the agent; the sender keeps the key (#437).
+    ).toBe("agent:ops-dm:slack:work:direct:u123");
   });
 });
 

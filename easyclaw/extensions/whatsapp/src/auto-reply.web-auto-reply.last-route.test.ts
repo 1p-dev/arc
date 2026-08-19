@@ -107,7 +107,14 @@ describe("web auto-reply last-route", () => {
     ({ createWebOnMessageHandler } = await import("./auto-reply/monitor/on-message.js"));
   });
 
-  it("updates last-route for direct chats without senderE164", async () => {
+  /**
+   * Inverted by #437. A direct chat is keyed by its sender, so it is never the agent
+   * main session, and the main-session last-route write is gated on it being exactly
+   * that. Writing it from a DM is the wrong-recipient bug: the main session would
+   * point at whichever sender messaged most recently, and a later reply would go to
+   * them instead of its intended destination.
+   */
+  it("never writes the main session last-route from a direct chat", async () => {
     const now = Date.now();
     const mainSessionKey = "agent:main:main";
     const store = await makeSessionStore({
@@ -129,11 +136,8 @@ describe("web auto-reply last-route", () => {
 
     await awaitBackgroundTasks(backgroundTasks);
 
-    expect(updateLastRouteInBackgroundMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        channel: "whatsapp",
-        to: "+1000",
-      }),
+    expect(updateLastRouteInBackgroundMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: mainSessionKey }),
     );
 
     await store.cleanup();

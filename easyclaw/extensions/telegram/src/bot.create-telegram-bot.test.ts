@@ -1095,7 +1095,8 @@ describe("createTelegramBot", () => {
       expect(replySpy).toHaveBeenCalledTimes(1);
       const payload = replySpy.mock.calls[0][0];
       expect(payload.AccountId).toBe("opie");
-      expect(payload.SessionKey).toBe("agent:opie:main");
+      // Account binding selects the agent; the sender keeps the key (#437).
+      expect(payload.SessionKey).toBe("agent:opie:telegram:opie:direct:999");
     });
   });
 

@@ -101,7 +101,13 @@ describe("buildTelegramMessageContext named-account DM fallback", () => {
     expect(atlas?.ctxPayload?.SessionKey).not.toBe(skynet?.ctxPayload?.SessionKey);
   });
 
-  it("keeps identity-linked peer canonicalization in the named-account fallback path", async () => {
+  /**
+   * `session.identityLinks` used to rewrite a sender's peer id to the canonical
+   * identity, which merged everyone sharing a link into one transcript. #437 removed
+   * that, and #448 documented the key as accepted-but-inert. The provider's own
+   * sender id is the only thing that may key a direct session.
+   */
+  it("does not let an identity link rewrite a named-account DM peer", async () => {
     const cfg = {
       ...baseCfg,
       session: {
@@ -124,7 +130,7 @@ describe("buildTelegramMessageContext named-account DM fallback", () => {
       },
     });
 
-    expect(ctx?.ctxPayload?.SessionKey).toBe("agent:main:telegram:atlas:direct:alice-shared");
+    expect(ctx?.ctxPayload?.SessionKey).toBe("agent:main:telegram:atlas:direct:814912386");
   });
 
   it("still drops named-account group messages without an explicit binding", async () => {
@@ -161,6 +167,8 @@ describe("buildTelegramMessageContext named-account DM fallback", () => {
       },
     });
 
-    expect(ctx?.ctxPayload?.SessionKey).toBe("agent:main:main");
+    // The default account is still keyed by sender like any other (#437); what this
+    // guards is that named-account handling does not alter the default account's key.
+    expect(ctx?.ctxPayload?.SessionKey).toBe("agent:main:telegram:default:direct:42");
   });
 });

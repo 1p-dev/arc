@@ -155,7 +155,7 @@ describe("slack prepareSlackMessage inbound contract", () => {
     });
   }
 
-  function expectMainScopedDmClassification(
+  function expectSenderScopedDmClassification(
     prepared: Awaited<ReturnType<typeof prepareSlackMessage>>,
     options?: { includeFromCheck?: boolean },
   ) {
@@ -163,7 +163,8 @@ describe("slack prepareSlackMessage inbound contract", () => {
     // oxlint-disable-next-line typescript/no-explicit-any
     expectInboundContextContract(prepared!.ctxPayload as any);
     expect(prepared!.isDirectMessage).toBe(true);
-    expect(prepared!.route.sessionKey).toBe("agent:main:main");
+    // A DM is keyed by its sender, never collapsed into the agent main session (#437).
+    expect(prepared!.route.sessionKey).toBe("agent:main:slack:default:direct:u1");
     expect(prepared!.ctxPayload.ChatType).toBe("direct");
     if (options?.includeFromCheck) {
       expect(prepared!.ctxPayload.From).toContain("slack:U1");
@@ -349,7 +350,7 @@ describe("slack prepareSlackMessage inbound contract", () => {
       }),
     );
 
-    expectMainScopedDmClassification(prepared, { includeFromCheck: true });
+    expectSenderScopedDmClassification(prepared, { includeFromCheck: true });
   });
 
   it("classifies D-prefix DMs when channel_type is missing", async () => {
@@ -362,7 +363,7 @@ describe("slack prepareSlackMessage inbound contract", () => {
       message,
     );
 
-    expectMainScopedDmClassification(prepared);
+    expectSenderScopedDmClassification(prepared);
   });
 
   it("sets MessageThreadId for top-level messages when replyToMode=all", async () => {
