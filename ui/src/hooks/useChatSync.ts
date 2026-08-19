@@ -2474,6 +2474,15 @@ function readInlineUserTurnRejection(response: {
   return null;
 }
 
+/** A rejection retries can never fix: explain it on the row, not just in a toast. */
+const UNKNOWN_AGENT_DELIVERY_ISSUE =
+  "This chat’s agent no longer exists, so the message can’t be delivered. Remove it from the queue, or start a new chat with an existing agent.";
+
+function permanentSendRejectionIssue(error: unknown): string | null {
+  const message = stringifyRunError(error, "").toLowerCase();
+  return message.includes("unknown agent id") ? UNKNOWN_AGENT_DELIVERY_ISSUE : null;
+}
+
 function recoverableSendToast(error: unknown): string {
   const message = stringifyRunError(error, "").toLowerCase();
   if (message.includes("browser outbox")) {
@@ -2921,6 +2930,10 @@ export function useChatSync(
   }, [setQueuePaused, syncPendingSends]);
 
   const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown) => {
+    // A permanent rejection (e.g. the gateway's "unknown agent id") stays on
+    // the row: a toast alone leaves "Message not sent. Kept in queue." with an
+    // endlessly failing retry and no visible reason (#477).
+    const permanentIssue = permanentSendRejectionIssue(error);
     const restored = {
       ...pending,
       status: undefined,
@@ -2931,14 +2944,14 @@ export function useChatSync(
       previewAnchorPending: undefined,
       steerTargetRunId: undefined,
       steerTargetGeneration: undefined,
-      deliveryIssue: undefined,
+      deliveryIssue: permanentIssue ?? undefined,
     };
     syncPendingSends([
       restored,
       ...pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
     ]);
     setQueuePaused(true);
-    toast.error(recoverableSendToast(error));
+    toast.error(permanentIssue ?? recoverableSendToast(error));
   }, [setQueuePaused, syncPendingSends]);
 
   const settleTimelinePreviewAnchors = useCallback((

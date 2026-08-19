@@ -40,6 +40,7 @@ class MockGatewayClient {
   messagesOpenBeforeResponse: (() => void) | null = null;
   messagesOpenFails = false;
   messagesOpenSessionPending = false;
+  agentResponse: { ok: boolean; payload?: Record<string, unknown>; error?: Record<string, unknown> } | null = null;
   agentGate: Promise<void> | null = null;
   chatSendGate: Promise<void> | null = null;
   chatSendRequestsInFlight = 0;
@@ -238,6 +239,7 @@ class MockGatewayClient {
       }
       case "agent":
         if (this.agentGate) await this.agentGate;
+        if (this.agentResponse) return this.agentResponse;
         return { ok: true, payload: { runId: "run-2" } };
       case "chat.send":
         this.chatSendRequestsInFlight += 1;
@@ -484,6 +486,37 @@ describe("useChatSync", () => {
 
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(JSON.stringify(result.current.messages).match(/visible before acceptance/g)).toHaveLength(1);
+  });
+
+  it("explains an unknown-agent rejection on the queue row itself (#477)", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.agentResponse = {
+      ok: false,
+      error: {
+        code: "INVALID_REQUEST",
+        message: 'invalid agent params: unknown agent id "ghost"',
+      },
+    };
+    const sessionKey = "agent:ghost:aa:unknown-agent-dead-end";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "ghost" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("hello ghost");
+    });
+
+    // A rejection no retry can fix must not present as a bare "Message not
+    // sent. Kept in queue." -- the row itself carries the reason.
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    expect(result.current.isQueuePaused).toBe(true);
+    const issue =
+      "This chat’s agent no longer exists, so the message can’t be delivered. Remove it from the queue, or start a new chat with an existing agent.";
+    const row = result.current.queuedMessages[0];
+    expect(row?.kind === "message" ? row.deliveryIssue : undefined).toBe(issue);
+    expect(mocks.toastError).toHaveBeenCalledWith(issue);
   });
 
   it("does not start transport when the browser outbox cannot be saved", async () => {

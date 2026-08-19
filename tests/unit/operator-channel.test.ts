@@ -29,9 +29,11 @@ import {
   findPendingOperatorRequestForReply,
   findSolePendingForChannelTarget,
   finaliseOperatorRequestAction,
+  notifyOpenChat,
   notifySiteAssist,
   recordOperatorRequestDelivery,
   releaseOperatorRequestAction,
+  setOpenChatAgentExistsReaderForTests,
   type OperatorConfig,
 } from "../../plugin/src/operatorChannel.js";
 import { createConversationReplyAdapter } from "../../plugin/src/operatorChannels/conversation.js";
@@ -49,6 +51,7 @@ afterEach(() => {
   setDbPathForTests(null);
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
+  setOpenChatAgentExistsReaderForTests(null);
   try {
     nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
   } catch { /* ignore */ }
@@ -867,5 +870,37 @@ describe("operator-channel: queries", () => {
     expect(pending).toHaveLength(1);
     expect(answered).toHaveLength(1);
     expect(all).toHaveLength(2);
+  });
+});
+
+describe("operator-channel: notifyOpenChat agent validation (#477)", () => {
+  it("refuses to mint a notification for an unknown agent id", async () => {
+    setOpenChatAgentExistsReaderForTests(() => false);
+
+    await expect(
+      notifyOpenChat({ prompt: "Say pong.", agentId: "ghost" }),
+    ).rejects.toThrow(/unknown agent id "ghost"/);
+    expect(listOperatorRequests({ status: "pending" })).toHaveLength(0);
+  });
+
+  it("mints normally for a registered agent id", async () => {
+    setOpenChatAgentExistsReaderForTests((agentId) => agentId === "helper");
+
+    const result = await notifyOpenChat({ prompt: "Say pong.", agentId: "helper" });
+    expect(result.requestId).toBeTruthy();
+    expect(listOperatorRequests({ status: "pending" })).toHaveLength(1);
+  });
+
+  it("never roster-checks the default agent", async () => {
+    // Omitted agentId and the literal "main" both mean the default agent,
+    // which the gateway accepts implicitly -- a transiently unreadable roster
+    // must not block default-agent nudges.
+    setOpenChatAgentExistsReaderForTests(() => false);
+
+    const omitted = await notifyOpenChat({ prompt: "Say pong." });
+    const literal = await notifyOpenChat({ prompt: "Say pong again.", agentId: "main" });
+    expect(omitted.requestId).toBeTruthy();
+    expect(literal.requestId).toBeTruthy();
+    expect(listOperatorRequests({ status: "pending" })).toHaveLength(2);
   });
 });

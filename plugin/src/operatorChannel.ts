@@ -14,6 +14,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import { getAgentProfile } from "./agent-registry.js";
 import { getDb, sqlParams } from "./db.js";
 import type { OperatorChannelReturnAdapter } from "./operatorChannels/contract.js";
 
@@ -745,9 +746,36 @@ async function notifyInAppAction(
  *     prompt: "Explain the new memory systems layout and how I can use it?",
  *   });
  */
+/** Test seam: overrides how notifyOpenChat checks a target agent's existence. */
+let _openChatAgentExists: ((agentId: string) => boolean) | null = null;
+
+export function setOpenChatAgentExistsReaderForTests(
+  reader: ((agentId: string) => boolean) | null,
+): void {
+  _openChatAgentExists = reader;
+}
+
+function openChatAgentExists(agentId: string): boolean {
+  if (_openChatAgentExists) return _openChatAgentExists(agentId);
+  return getAgentProfile(agentId) !== undefined;
+}
+
 export async function notifyOpenChat(
   params: NotifyOpenChatParams,
 ): Promise<NotifyInAppActionResult> {
+  // Validate the target at mint time (#477). A notification pointing at an
+  // unknown agent is a dead end for the operator: the click opens a chat
+  // whose every send the gateway rejects. Refusing here surfaces the mistake
+  // to the calling agent instead. Omitted / "main" is the gateway's implicit
+  // default and is never roster-checked, so a transiently unreadable roster
+  // cannot block default-agent nudges.
+  const target = params.agentId?.trim();
+  if (target && target !== "main" && !openChatAgentExists(target)) {
+    throw new Error(
+      `unknown agent id "${target}": the open-chat notification was not created. ` +
+      `Use a registered agent id, or omit agentId to open the main agent.`,
+    );
+  }
   return notifyInAppAction(params, {
     kind: "open_chat",
     agentId: params.agentId,
