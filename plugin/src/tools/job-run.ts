@@ -223,7 +223,7 @@ export function createJobRunTool(
               } as const;
             }
 
-            const replacement = replaceFlowdownJobWorkflow({
+            const replacement = await replaceFlowdownJobWorkflow({
               job,
               workflow: verifiedReplacementWorkflow,
               mode: "clear-stages",

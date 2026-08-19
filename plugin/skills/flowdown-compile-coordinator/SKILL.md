@@ -41,6 +41,8 @@ Do not reproduce provider, allowlist, channel-health or webhook policy checks in
 
 If the existing run was resumed with a fresh `operation:"compile"` workflow because its first build was rejected and no build was accepted, continue in this job and run. Update the canonical `plan.md` to the new source hash and amended decision, reuse the existing artifact and tests, and dispatch only the minimum stage needed to re-accept it. Do not recreate unaffected work or open another job.
 
+Resuming through `job_run` clears the job's compile stages, so the worker that held the previous stage no longer owns anything: its task is back to pending and its session is retired. Dispatch a fresh stage with `task_spawn_worker`. Do not resume the previous worker session -- it cannot accept a build, and a `flowdown_build_stage_unreserved` refusal is telling you exactly this. Only the `job_provide_input` refresh below keeps a task and session alive.
+
 If the resume reason says `job_provide_input` refreshed the active workflow, the server has retained the compiler task and worker session while unlocking its plan binding. Update `plan.md`, use `task_retry` on that failed task, then resume its recorded worker session with the operator decision. Do not spawn a replacement worker unless that session is unavailable.
 
 When the server-verified workflow has `operation:"revise"`, require the latest accepted `baseBuildId` and the refreshed source, review, capability and readiness records. This job and run have been resumed deliberately. Do not create a new job or run.

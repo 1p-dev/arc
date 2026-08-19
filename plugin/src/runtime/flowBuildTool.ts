@@ -31,6 +31,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 
+import { getTaggedLogger } from "../log.js";
+
 import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../flowdownOperatorPreflight.js";
 import {
   bindFlowdownCompilePlan,
@@ -50,6 +52,8 @@ import {
   findFlowdownRevisionResumeTarget,
   verifyFlowdownRevisionBase,
 } from "../flowdownRevision.js";
+
+const log = getTaggedLogger("flow-build");
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
@@ -179,16 +183,51 @@ async function verifyFlowdownBuildSeal(input: {
     );
   }
 
+  // Two different failures used to share one code and one message, and the
+  // message named the caller for both. A cleared stage therefore told a
+  // perfectly valid worker that its session was not recognised, which is the
+  // opposite of what the coordinator needed to hear (#458). Separate them, and
+  // say which one it is in the journal, because neither is diagnosable after
+  // the fact from the tenant's state alone.
   const compilerDispatch = getFlowdownCompileDispatch(jobId!, "compiler");
+  if (!compilerDispatch) {
+    log.info(
+      { evt: "flowdown-build-refused", job: jobId ?? undefined, session: input.sessionKey, reason: "stage_unreserved" },
+      "flow_build refused: no compile stage is reserved on this job",
+    );
+    return err(
+      "flowdown_build_stage_unreserved",
+      "This job has no reserved Flowdown compile stage, so no session can accept a build for it -- re-sealing the workflow clears the stage. Dispatch a fresh coding worker for the compile stage with task_spawn_worker; do not retry from the previous worker session. No build row or trigger change was written.",
+    );
+  }
+  if (compilerDispatch.sourceHash !== snapshot.sourceHash) {
+    log.info(
+      { evt: "flowdown-build-refused", job: jobId ?? undefined, session: input.sessionKey, reason: "stage_source_mismatch" },
+      "flow_build refused: the reserved compile stage belongs to another source revision",
+    );
+    return err(
+      "flowdown_build_stage_stale",
+      "The reserved Flowdown compile stage belongs to another source revision than the one sealed onto this job. Dispatch a fresh compile stage for the current seal. No build row or trigger change was written.",
+    );
+  }
   const worker = input.sessionKey ? getWorkerRunBySession(input.sessionKey) : null;
   if (
-    !compilerDispatch
-    || !worker
-    || compilerDispatch.sourceHash !== snapshot.sourceHash
+    !worker
     || worker.jobId !== jobId
     || worker.taskId !== compilerDispatch.taskId
     || worker.agentId !== FLOWDOWN_COMPILER_AGENT_ID
   ) {
+    log.info(
+      {
+        evt: "flowdown-build-refused",
+        job: jobId ?? undefined,
+        session: input.sessionKey,
+        reason: worker ? "caller_not_the_reserved_worker" : "caller_has_no_worker_row",
+        reservedTask: compilerDispatch.taskId,
+        callerTask: worker?.taskId ?? null,
+      },
+      "flow_build refused: the caller is not this job's reserved coding worker",
+    );
     return err(
       "flowdown_build_caller_invalid",
       "flow_build is reserved for this job's single coding-worker session. A coordinator or reasoning-planner session cannot accept a build, and no build row or trigger change was written.",

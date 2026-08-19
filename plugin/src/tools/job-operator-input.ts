@@ -340,7 +340,7 @@ export function createJobProvideInputTool(
         };
         if (job.status !== "active") job.status = "active";
         if (verifiedWorkflow) {
-          const replacement = replaceFlowdownJobWorkflow({
+          const replacement = await replaceFlowdownJobWorkflow({
             job,
             workflow: verifiedWorkflow,
             mode: "refresh-active-stage",

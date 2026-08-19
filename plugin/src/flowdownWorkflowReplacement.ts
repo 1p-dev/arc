@@ -1,7 +1,10 @@
+import type { FlowdownCompileDispatch } from "./flowdownCompileDispatchRegistry.js";
 import { clearFlowdownCompileDispatches, refreshFlowdownCompileDispatches } from "./flowdownCompileDispatchRegistry.js";
 import { consumeIssuedFlowdownJobDispatchPermit } from "./flowdownDispatchPermitRegistry.js";
 import { persistJobRecord, publishJobSaved } from "./registry.js";
+import { rollbackClaim } from "./tools/task-claim.js";
 import type { FlowdownCompileWorkflow, Job } from "./types.js";
+import { isWorkerTerminal, listWorkerRuns, markWorkerTerminal } from "./worker-ledger.js";
 
 export type FlowdownWorkflowReplacementMode = "clear-stages" | "refresh-active-stage";
 
@@ -17,18 +20,52 @@ export type FlowdownWorkflowReplacementResult =
       message: string;
     };
 
+/**
+ * Retire the tasks and worker sessions that belonged to stages we just cleared.
+ *
+ * Clearing a stage row on its own leaves the lane inconsistent: the claimed task
+ * and its running worker session survive, still believing they own a compile
+ * stage whose reservation has been deleted. That worker cannot accept a build --
+ * the seal check has no dispatch to match it against -- and the coordinator's
+ * recovery ladder prefers steering an existing session over spawning a new one,
+ * so it steers straight back into the refusal. A customer lost their one
+ * authorised acceptance retry exactly this way (#458).
+ */
+async function retireClearedFlowdownStages(
+  jobId: string,
+  cleared: FlowdownCompileDispatch[],
+): Promise<void> {
+  for (const stage of cleared) {
+    for (const worker of listWorkerRuns({ jobId, taskId: stage.taskId, includeTerminal: true })) {
+      if (isWorkerTerminal(worker.status)) continue;
+      markWorkerTerminal({
+        workerSessionKey: worker.workerSessionKey,
+        status: "cancelled",
+        error:
+          `the Flowdown ${stage.stage} stage this session held was cleared when the job's workflow was re-sealed; dispatch a fresh stage rather than resuming this session`,
+      });
+    }
+    await rollbackClaim({
+      jobId,
+      taskId: stage.taskId,
+      reason: `Flowdown ${stage.stage} stage cleared by a re-sealed workflow`,
+    });
+  }
+}
+
 /** Replace one job's verified Flowdown snapshot and its stage binding atomically. */
-export function replaceFlowdownJobWorkflow(input: {
+export async function replaceFlowdownJobWorkflow(input: {
   job: Job;
   workflow: FlowdownCompileWorkflow;
   mode: FlowdownWorkflowReplacementMode;
-}): FlowdownWorkflowReplacementResult {
+}): Promise<FlowdownWorkflowReplacementResult> {
   const previousWorkflow = input.job.team.config.workflow;
   const previousUpdatedAt = input.job.updatedAt;
   input.job.team.config.workflow = input.workflow;
   input.job.updatedAt = new Date().toISOString();
 
   let consumption: ReturnType<typeof consumeIssuedFlowdownJobDispatchPermit>;
+  let clearedStages: FlowdownCompileDispatch[] = [];
   try {
     consumption = consumeIssuedFlowdownJobDispatchPermit({
       token: input.workflow.dispatchPermit.token, // secret-scan-ok: consumes a verified admission nonce.
@@ -36,7 +73,7 @@ export function replaceFlowdownJobWorkflow(input: {
       persistJob: () => {
         persistJobRecord(input.job);
         if (input.mode === "clear-stages") {
-          clearFlowdownCompileDispatches(input.job.id);
+          clearedStages = clearFlowdownCompileDispatches(input.job.id);
         } else {
           refreshFlowdownCompileDispatches(
             input.job.id,
@@ -70,6 +107,7 @@ export function replaceFlowdownJobWorkflow(input: {
     };
   }
 
+  await retireClearedFlowdownStages(input.job.id, clearedStages);
   publishJobSaved(input.job.id);
   return { ok: true };
 }

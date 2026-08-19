@@ -78,11 +78,24 @@ export function releaseFlowdownCompileDispatch(
   ).run(...sqlParams(jobId, stage, taskId));
 }
 
-/** Start a verified correction attempt on the same job without inheriting its old stages. */
-export function clearFlowdownCompileDispatches(jobId: string): void {
-  getDb().prepare(
+/**
+ * Start a verified correction attempt on the same job without inheriting its old
+ * stages. Returns what was cleared, because a stage is not just a row: it owns a
+ * claimed task and a live worker session, and both have to be retired with it.
+ * A session left behind holds a reservation that no longer exists and cannot
+ * accept a build (#458).
+ */
+export function clearFlowdownCompileDispatches(jobId: string): FlowdownCompileDispatch[] {
+  const db = getDb();
+  const cleared = db.prepare(
+    `SELECT jobId, stage, taskId, sourceHash, planHash, reservedAt
+       FROM flow_compile_dispatches
+      WHERE jobId = ?`,
+  ).all(...sqlParams(jobId)) as FlowdownCompileDispatch[];
+  db.prepare(
     "DELETE FROM flow_compile_dispatches WHERE jobId = ?",
   ).run(...sqlParams(jobId));
+  return cleared;
 }
 
 /**

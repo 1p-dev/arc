@@ -43,6 +43,7 @@ import {
   insertTask,
   listActivities,
   listJobs,
+  listTasks,
   saveJob,
   updateTaskFields,
 } from "../../plugin/src/registry.js";
@@ -1426,6 +1427,98 @@ Do it.
       },
     });
     expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toBeNull();
+  });
+
+  it("retires the stage it clears, so a re-sealed retry cannot strand its own compiler session", async () => {
+    // #458: re-sealing a job cleared the compile-stage reservation while the
+    // compiler task stayed claimed and its worker session stayed alive. That
+    // session could then never accept a build -- the seal check had no stage to
+    // match it against -- and it was told its session was not recognised, so the
+    // customer's one authorised acceptance retry was spent on a refusal.
+    const source = "# Flow: preflight-example\n\n## Trigger\n\nManual run.\n\n## Steps\n\n### Process\n\nReturn the first decision.\n";
+    const original = createSignedFlow({ source });
+    const running = await createRunningFlowdownJob(original.workflow, "cleared-stage-retire");
+    const taskId = "33000000-0000-4000-8000-000000000001";
+    const workerSessionKey = "agent:flowdown-compiler:subagent:cleared-stage-worker";
+    await addFlowdownTask({
+      jobId: running.jobId,
+      runId: running.runId,
+      id: taskId,
+      title: "Compile the sealed source",
+    });
+    await updateTaskFields(running.jobId, taskId, {
+      status: "claimed",
+      assignedTo: "flowdown-compiler",
+      sessionKey: workerSessionKey,
+      claimedAt: new Date().toISOString(),
+    });
+    expect(reserveFlowdownCompileDispatch({
+      jobId: running.jobId,
+      stage: "compiler",
+      taskId,
+      sourceHash: original.permit.sourceHash,
+      planHash: "c".repeat(64),
+    })).toMatchObject({ ok: true });
+    recordWorkerSpawn({
+      jobId: running.jobId,
+      runId: running.runId,
+      taskId,
+      agentId: "flowdown-compiler",
+      workerSessionKey,
+      coordinatorSessionKey: running.coordinatorSessionKey,
+    });
+    getDb().prepare("UPDATE runs SET status = 'done' WHERE id = ?").run(running.runId);
+
+    const amended = createSignedFlow({
+      source: source.replace("first decision", "corrected decision"),
+    });
+    const resumed = await createJobRunTool(
+      2,
+      setup.defaultWorkspace.localPath,
+      {
+        agentId: "main",
+        sessionKey: "agent:main:aa:cleared-stage-retire",
+        projectId: setup.project.id,
+      },
+    ).execute("resume-cleared-stage", {
+      jobId: running.jobId,
+      resumeRunId: running.runId,
+      task: "Retry the sealed build after the acceptance failure.",
+      workflow: { ...amended.workflow, operation: "compile" },
+    });
+    expect(JSON.parse(String(resumed.content.at(-1)?.text))).toMatchObject({ resumed: true });
+
+    // The stage is gone, and so is everything that held it: no claimed task and
+    // no live worker left pointing at a reservation that no longer exists.
+    expect(getFlowdownCompileDispatch(running.jobId, "compiler")).toBeNull();
+    expect(getWorkerRunBySession(workerSessionKey)).toMatchObject({ status: "cancelled" });
+    expect((await listTasks(running.jobId)).find((task) => task.id === taskId)).toMatchObject({
+      status: "pending",
+      assignedTo: undefined,
+      sessionKey: undefined,
+    });
+
+    // And the refusal now names the real cause, instead of telling a valid
+    // worker that its own session was not recognised.
+    const runBuild = vi.fn(async (): Promise<never> => {
+      throw new Error("a cleared stage must never reach build acceptance");
+    });
+    expect(await createFlowBuildTool(
+      workerSessionKey,
+      "flowdown-compiler",
+      runBuild,
+    ).execute("cleared-stage-build", {
+      workspaceId: setup.defaultWorkspace.id,
+      flowName: "preflight-example",
+      flowPath: amended.flowPath,
+      artifact: { command: "node", args: ["artifact.mjs"] },
+      smokeRuns: [{ name: "main branch", input: {}, tape: [] }],
+      project_id: setup.project.id,
+    })).toMatchObject({
+      status: "error",
+      error: "flowdown_build_stage_unreserved",
+    });
+    expect(runBuild).not.toHaveBeenCalled();
   });
 
   it("refreshes an active Flowdown seal through job_provide_input", async () => {
