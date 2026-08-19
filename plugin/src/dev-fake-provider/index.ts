@@ -11,14 +11,12 @@
 // When the flag is unset it starts nothing and removes the provider entry and
 // every dev-fake-* agent it previously wrote (workspace files are left in place).
 //
-// Config writes use a verify-and-retry loop (see reconcileDevFakeConfig) so they
-// survive the other concurrent boot-time openclaw.json writers.
+// Config writes use the shared config transaction so concurrent boot writers
+// cannot erase one another's changes.
 
-import { composeAgentsIntoConfig } from "../config-write.js";
-import * as fs from "node:fs/promises";
+import { mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import * as path from "node:path";
-import { writeConfigAtomic } from "../config-atomic-write.js";
-import { getConfigPath, statePath, workspaceDir as workspaceDirFor } from "../openclaw-paths.js";
+import { statePath, workspaceDir as workspaceDirFor } from "../openclaw-paths.js";
 
 import {
   DEV_FAKE_MODELS,
@@ -61,23 +59,6 @@ interface OpenClawConfig {
   models?: { providers?: Record<string, unknown>; [k: string]: unknown };
   agents?: { list?: Array<Record<string, unknown>>; [k: string]: unknown };
   [k: string]: unknown;
-}
-
-async function readConfig(configPath: string, logger: Logger): Promise<OpenClawConfig | null> {
-  let raw: string;
-  try {
-    raw = await fs.readFile(configPath, "utf-8");
-  } catch {
-    return null; // no config yet
-  }
-  try {
-    return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as OpenClawConfig;
-  } catch (err) {
-    logger.warn(
-      `[dev-fake] could not parse ${configPath}: ${err instanceof Error ? err.message : String(err)}`,
-    );
-    return null;
-  }
 }
 
 function buildAgentEntry(model: DevFakeModel): Record<string, unknown> {
@@ -161,47 +142,60 @@ export function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean):
 /**
  * Reconcile the easy-dev-fake provider + dev-fake-* agents in openclaw.json.
  *
- * The gateway has several concurrent boot-time openclaw.json writers
- * (inject-curated-models, ensureCoreAgents, model-routing-check, ...). Each does
- * its own read-modify-write, so a writer holding a stale snapshot can land a
- * write AFTER ours and clobber our keys. A single write is not enough. We loop:
- * read fresh, apply only our keys, write, then verify the change stuck across a
- * re-read; if a concurrent writer clobbered it we re-apply. The other writers
- * each fire once per boot, so a few passes outlast them.
+ * mutateConfigFile supplies the fresh composed roster under the shared lock.
+ * The explicit revive/delete ids keep agent.json and tombstones in the same
+ * transaction as the root provider and agents-list mutation.
  */
 async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): Promise<void> {
-  const configPath = getConfigPath();
-  const MAX_PASSES = 6;
-  let wrote = false;
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const config = await readConfig(configPath, logger);
-    if (!config) return;
-    const changed = applyDevFakeMutations(config, enabled);
-    if (!changed) {
-      if (wrote) logger.info(`[dev-fake] config settled after ${pass} reconcile pass(es)`);
-      return;
-    }
-    try {
-      await writeConfigAtomic(configPath, config);
-    } catch (err) {
+  const agentFileDeleteIds: string[] = [];
+  const agentFileReviveIds = enabled ? DEV_FAKE_MODELS.map(devFakeAgentId) : [];
+  try {
+    const outcome = await mutateConfigFile(
+      (freshConfig) => {
+        const config = freshConfig as OpenClawConfig;
+        const beforeIds = new Set(
+          (config.agents?.list ?? [])
+            .map((entry) => String(entry?.id ?? ""))
+            .filter(isDevFakeAgentId),
+        );
+        const changed = applyDevFakeMutations(config, enabled);
+        if (!changed) return SKIP_WRITE;
+
+        const afterIds = new Set(
+          (config.agents?.list ?? [])
+            .map((entry) => String(entry?.id ?? ""))
+            .filter(isDevFakeAgentId),
+        );
+        agentFileDeleteIds.splice(
+          0,
+          agentFileDeleteIds.length,
+          ...[...beforeIds].filter((id) => !afterIds.has(id)),
+        );
+        return true;
+      },
+      {
+        label: "dev-fake-provider-reconcile",
+        agentFileReviveIds,
+        agentFileDeleteIds,
+      },
+    );
+    if (outcome === SKIP_WRITE) return;
+    logger.info(
+      enabled
+        ? `[dev-fake] registered provider ${DEV_FAKE_PROVIDER_ID} + ${DEV_FAKE_MODELS.length} agents (${DEV_FAKE_MODELS.map(devFakeAgentId).join(", ")})`
+        : `[dev-fake] removed provider + dev-fake agents (flag off)`,
+    );
+  } catch (err) {
+    if ((err as { persisted?: unknown } | null)?.persisted === true) {
       logger.warn(
-        `[dev-fake] failed to write ${configPath}: ${err instanceof Error ? err.message : String(err)}`,
+        `[dev-fake] config persisted but runtime refresh failed; continuing: ${err instanceof Error ? err.message : String(err)}`,
       );
       return;
     }
-    if (!wrote) {
-      wrote = true;
-      logger.info(
-        enabled
-          ? `[dev-fake] registered provider ${DEV_FAKE_PROVIDER_ID} + ${DEV_FAKE_MODELS.length} agents (${DEV_FAKE_MODELS.map(devFakeAgentId).join(", ")})`
-          : `[dev-fake] removed provider + dev-fake agents (flag off)`,
-      );
-    }
-    await new Promise((r) => setTimeout(r, 2500));
+    logger.warn(
+      `[dev-fake] failed to update config: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
-  logger.warn(
-    `[dev-fake] config did not settle after ${MAX_PASSES} passes (a concurrent openclaw.json writer keeps clobbering it)`,
-  );
 }
 
 /** Seed each dev-fake agent workspace (files only -- no openclaw.json touch). */

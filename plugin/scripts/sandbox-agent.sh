@@ -14,18 +14,13 @@
 #   oc-wsro-<name> (read-only, enforced via POSIX ACL).
 #
 # SURFACE
-#   agent create <id>                  provision OS (+ openclaw.json entry)
-#       [--name "Display Name"]
-#       [--emoji "<emoji>"]
-#       [--tool-profile <coding|research|...>]
+#   agent create <id>                  provision OS sandbox resources only
 #       [--admin]                      grant this agent admin rights to run
 #                                      sandbox-agent (for Mai / coordinator)
-#       [--no-register]                skip writing openclaw.json (OS only)
-#       [--config PATH]                explicit openclaw.json path
-#                                      (default: autodetect from $OPENCLAW_CONFIG,
-#                                       then the invoking sudo user's home,
-#                                       then any unique <home>/.openclaw/openclaw.json)
-#   agent delete <id>                  reverse; also removes openclaw.json entry
+#       [--no-register]                accepted legacy no-op; registration is
+#                                      always owned by EasyClaw's transaction
+#   agent delete <id>                  reverse OS sandbox resources only
+#       [--no-unregister]              accepted legacy no-op
 #   agent list
 #   agent info <id>
 #
@@ -249,110 +244,18 @@ resolve_key_dir() {
   echo "$(resolve_gateway_home "${1:-}")/.openclaw/sandbox-keys"
 }
 
-# Write (or replace) the agent entry in openclaw.json. Python ensures JSON
-# correctness. The caller has already validated id/name/etc.
-write_openclaw_entry() {
-  local config_path="$1" agent_id="$2" display_name="$3" emoji="$4" tool_profile="$5"
-  local user; user=$(user_name_for "$agent_id")
-  # Workspace, agentDir and identityFile are conventions under the GATEWAY
-  # USER's home (the gateway resolves them via its own $HOME). Resolve via
-  # the shared helper so they stay consistent with where `agent create`
-  # actually writes the key, even when --config points elsewhere.
-  local gw_home; gw_home=$(resolve_gateway_home "$config_path")
-  local ws_path="$gw_home/.openclaw/workspaces/$agent_id"
-  local ad_path="$gw_home/.openclaw/agents/$agent_id"
-  local identity_file="$gw_home/.openclaw/sandbox-keys/$agent_id"
-
-  sudo -u "$(stat -c %U "$config_path")" python3 - "$config_path" "$agent_id" "$display_name" \
-      "$emoji" "$tool_profile" "$user" "$ws_path" "$ad_path" "$identity_file" <<'PY'
-import json, sys
-from pathlib import Path
-cfg_path, agent_id, display_name, emoji, tool_profile, user, ws_path, ad_path, identity_file = sys.argv[1:10]
-p = Path(cfg_path)
-c = json.loads(p.read_text())
-c.setdefault("agents", {}).setdefault("list", [])
-
-# Recreate-preserves-metadata: when a previous entry exists for this agent,
-# we keep its plugin-set fields (name, emoji, skills, tools.alsoAllow,
-# subagents, identity, params, runtime, etc.) and only refresh the fields
-# the OS provisioning cares about (workspace paths, sandbox.ssh block).
-# Without this, running `sandbox-agent agent create <id>` on an agent that
-# was created through the plugin wipes its name / skills / tool allow-list
-# and leaves the gateway with a bare-defaults entry that the sweep then
-# broadens into a worker toolset -- catastrophic for a public-facing bot.
-prev = None
-kept = []
-for a in c["agents"]["list"]:
-    if a.get("id") == agent_id:
-        prev = a
-    else:
-        kept.append(a)
-c["agents"]["list"] = kept
-
-# Start from the previous entry if we have one, otherwise bare.
-entry = dict(prev) if prev else {"id": agent_id}
-entry["id"] = agent_id
-entry["workspace"] = ws_path
-entry["agentDir"] = ad_path
-
-# Name / identity: use CLI args only when the previous entry didn't set
-# them. Caller-supplied --name wins over previous only if previous had
-# no meaningful value.
-if not entry.get("name") or entry.get("name") == agent_id:
-    entry["name"] = display_name or entry.get("name") or agent_id
-prev_identity = entry.get("identity") if isinstance(entry.get("identity"), dict) else {}
-entry["identity"] = {
-    "name": prev_identity.get("name") or entry["name"],
-    "emoji": prev_identity.get("emoji") or emoji,
-    **{k: v for k, v in prev_identity.items() if k not in ("name", "emoji")},
-}
-
-# Tools: only set the profile when the entry has nothing. Preserve any
-# existing profile / alsoAllow / deny the plugin had configured.
-existing_tools = entry.get("tools") if isinstance(entry.get("tools"), dict) else None
-if not existing_tools:
-    entry["tools"] = {"profile": tool_profile}
-
-# Sandbox block is always refreshed -- the OS side may have changed
-# (uid, ssh target, key path).
-entry["sandbox"] = {
-    "mode": "all",
-    "scope": "agent",
-    "backend": "ssh",
-    "workspaceAccess": "rw",
-    "ssh": {
-        "target": f"{user}@localhost:22",
-        "identityFile": identity_file,
-        "workspaceRoot": f"/home/{user}/workspace",
-        "strictHostKeyChecking": False,
-    },
-}
-
-c["agents"]["list"].append(entry)
-p.write_text(json.dumps(c, indent=2) + "\n")
-print(json.dumps(entry))
-PY
-}
-
 cmd_agent_create() {
   local agent_id="$1"; shift
   validate_id "$agent_id"
   require_sudo
 
-  local display_name=""
-  local emoji="\U0001F916"   # 🤖
-  local tool_profile="coding"
   local make_admin=0
-  local no_register=0
   local config_path=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
-      --name)          display_name="$2"; shift 2 ;;
-      --emoji)         emoji="$2"; shift 2 ;;
-      --tool-profile)  tool_profile="$2"; shift 2 ;;
       --admin)         make_admin=1; shift ;;
-      --no-register)   no_register=1; shift ;;
+      --no-register)   shift ;;
       --config)        config_path="$2"; shift 2 ;;
       *) die "unknown flag: $1" ;;
     esac
@@ -364,9 +267,7 @@ cmd_agent_create() {
   local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
 
   # Resolve the gateway's key directory via the shared helper (SUDO_USER's
-  # home first) so the configured `identityFile` (write_openclaw_entry,
-  # same helper) always matches where we actually write the key. An
-  # explicit --config participates in the fallback resolution.
+  # home first). An explicit legacy --config is only a read-only path hint.
   local key_dir; key_dir=$(resolve_key_dir "$config_path")
   # The key's OWNER is the owner of the resolved gateway home -- NOT
   # `${SUDO_USER:-$USER}`: on a direct-root run that is root, and the
@@ -433,21 +334,9 @@ EOF
     cmd_admin_enable "$agent_id" >/dev/null
   fi
 
-  # Optional: write openclaw.json entry (default: yes). This is the step
-  # that prevents the "forgot a sandbox field" class of bug -- the entry
-  # is always complete because the CLI builds it, not the caller.
-  local config_status="skipped"
-  if [ "$no_register" -ne 1 ]; then
-    [ -z "$config_path" ] && config_path=$(detect_openclaw_config || true)
-    if [ -n "$config_path" ] && [ -f "$config_path" ]; then
-      write_openclaw_entry "$config_path" "$agent_id" "$display_name" "$emoji" "$tool_profile" >/dev/null
-      config_status="written:$config_path"
-    else
-      config_status="skipped-no-config-found"
-    fi
-  fi
-
-  # Emit the full picture including admin + config status
+  # Emit the full picture. Registration is deliberately absent: the plugin or
+  # gateway commits it under the shared config transaction before/after this OS
+  # provisioning step as appropriate for the caller's rollback protocol.
   local info; info=$(_emit_agent_info "$agent_id")
   python3 -c '
 import json, sys
@@ -455,7 +344,7 @@ info = json.loads(sys.argv[1])
 info["admin"] = sys.argv[2] == "1"
 info["configStatus"] = sys.argv[3]
 print(json.dumps(info, indent=2))
-' "$info" "$make_admin" "$config_status"
+' "$info" "$make_admin" "owned-by-easyclaw"
 }
 
 cmd_agent_delete() {
@@ -463,12 +352,11 @@ cmd_agent_delete() {
   validate_id "$agent_id"
   require_sudo
 
-  local no_unregister=0
-  local config_path=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --no-unregister) no_unregister=1; shift ;;
-      --config)        config_path="$2"; shift 2 ;;
+      --no-unregister) shift ;;
+      --config)        warn "--config is ignored; agent registration is owned by EasyClaw"
+                       shift 2 ;;
       *) die "unknown flag: $1" ;;
     esac
   done
@@ -496,45 +384,8 @@ cmd_agent_delete() {
   sudo rm -f "$del_key_dir/$agent_id" "$del_key_dir/$agent_id.pub"
   sudo rm -f "$HOME/.openclaw/sandbox-keys/$agent_id" "$HOME/.openclaw/sandbox-keys/$agent_id.pub" 2>/dev/null || true
 
-  # Remove the config entry too (idempotent). Two shapes exist: a legacy
-  # inline `agents.list` array in openclaw.json, and the file-backed form
-  # where each agent lives at <cfg-dir>/agents/<id>/agent.json and the raw
-  # openclaw.json has NO agents.list (indexing it blindly was a KeyError).
-  # Handle both; only rewrite openclaw.json when the inline list actually
-  # changed, and write via tmp+rename so an interrupted write can never
-  # truncate the gateway's config.
-  local config_status="skipped"
-  if [ "$no_unregister" -ne 1 ]; then
-    [ -z "$config_path" ] && config_path=$(detect_openclaw_config || true)
-    if [ -n "$config_path" ] && [ -f "$config_path" ]; then
-      config_status=$(sudo -u "$(stat -c %U "$config_path")" python3 -c '
-import json, os, sys, tempfile
-from pathlib import Path
-p = Path(sys.argv[1]); agent_id = sys.argv[2]
-removed = []
-c = json.loads(p.read_text())
-agents = c.get("agents") or {}
-lst = agents.get("list")
-if isinstance(lst, list):
-    kept = [a for a in lst if not (isinstance(a, dict) and a.get("id") == agent_id)]
-    if len(kept) != len(lst):
-        c["agents"]["list"] = kept
-        fd, tmp = tempfile.mkstemp(dir=str(p.parent), prefix=".openclaw-json.")
-        with os.fdopen(fd, "w") as f:
-            f.write(json.dumps(c, indent=2) + "\n")
-        os.replace(tmp, p)
-        removed.append("inline")
-af = p.parent / "agents" / agent_id / "agent.json"
-if af.is_file():
-    af.unlink()
-    removed.append("file")
-print("removed:" + "+".join(removed) if removed else "not-found")
-' "$config_path" "$agent_id" 2>/dev/null) || config_status="error"
-    fi
-  fi
-
   printf '{"agentId":"%s","user":"%s","deleted":true,"configStatus":"%s"}\n' \
-    "$agent_id" "$user" "$config_status"
+    "$agent_id" "$user" "owned-by-easyclaw"
 }
 
 cmd_agent_list() {

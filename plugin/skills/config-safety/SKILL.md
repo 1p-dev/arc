@@ -53,7 +53,7 @@ The actual config file path is shown in the System paths block of your system pr
 `site_admin` is the writer because the Write/Edit tools did not preserve the rest of the file. Two failure modes drove the deny:
 
 1. **Partial content write** -- a fresh JSON document containing only the section the agent remembered, losing 30 KB of unrelated `agents`, `channels`, `bindings`, etc. that were in the file. Valid JSON but a different config. The gateway loads it; subtle parts of the system silently stop working. Recovery is a backup restore.
-2. **Trailing-garbage corruption** -- shorter content written over a longer file with a tool that does not truncate, OR two writers racing. The first N bytes are valid JSON ending in `}`, then leftover bytes from the previous content appear after the close. `JSON.parse` fails with `Unexpected non-whitespace character after JSON at position <N>`. The gateway used to crash-loop at boot in `migrateConfig`; v0.2.31 self-heals this in `docker-setup.mjs` (truncate + atomic rewrite). Recovery procedure for the manual case is still in the "Recovery" section below.
+2. **Trailing-garbage corruption** -- shorter content written over a longer file with a tool that does not truncate, OR two writers racing. The first N bytes are valid JSON ending in `}`, then leftover bytes from the previous content appear after the close. `JSON.parse` fails with `Unexpected non-whitespace character after JSON at position <N>`. The gateway used to crash-loop at boot; EasyClaw's boot recovery now repairs this under the shared config transaction before any migration or plugin discovery. Recovery procedure for the manual case is still in the "Recovery" section below.
 
 Neither failure is caught by schema validation -- the document is well-formed JSON (or *almost* well-formed, in case 2). The schema only sees what survived the write. That's why `site_admin` validates *and* atomically rewrites.
 
@@ -87,7 +87,7 @@ The flag is not a substitute for the rest of this skill -- dry-run, operator con
 
 ### What the `site_admin` writer does for you (#73)
 
-`site_admin` (update_agent / update_config / batch) is the sanctioned writer. Every write through it, and every boot-time write by `docker-setup.mjs`:
+`site_admin` (update_agent / update_config / batch) is the sanctioned agent writer. It delegates persistence to EasyClaw's shared config transaction, which also owns boot-time recovery and migrations. The transaction:
 
 - **validates** the candidate against the schema first -- on failure the live file is untouched;
 - takes a **date-stamped backup** of the current file into `config-backups/` next to `openclaw.json` (a ring of the last ~30) before overwriting;
@@ -213,7 +213,7 @@ Do not retry the write. Find what the schema rejected first.
 
 ### Trailing-garbage corruption -- specific recovery
 
-If the boot log shows `SyntaxError: Unexpected non-whitespace character after JSON at position <N>` (typically from `migrateConfig` in `docker-setup.mjs`), the file's first N bytes are valid and there's residue past the close. **v0.2.31+ auto-recovers this in docker-setup.mjs** -- truncates to N, validates, atomically rewrites, archives the corrupt original under `config-backups/<ts>.bak.json`. For older images or to recover manually, from a container that has a read-write mount of the state dir:
+If the boot log shows `SyntaxError: Unexpected non-whitespace character after JSON at position <N>`, the file's first N bytes are valid and there's residue past the close. **Current EasyClaw boot recovery handles this under the shared config lock** -- it validates the repair candidate, atomically rewrites the root, and archives the corrupt original under `config-backups/<ts>.bak.json` before migrations or plugin discovery run. For older images or to recover manually, from a container that has a read-write mount of the state dir:
 
 1. Copy the broken file aside: `cp -a openclaw.json openclaw.json.corrupt.<ts>`. Never delete it -- you may need it.
 2. Find the last root-closing brace at column 0: `grep -n '^}' openclaw.json | head -1`. Take that line number L.

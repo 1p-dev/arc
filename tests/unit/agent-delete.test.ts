@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb } from "../../plugin/src/db.js";
 import { getStateDir, setStateDir } from "../../plugin/src/openclaw-paths.js";
 
@@ -22,9 +22,34 @@ let stateDir: string;
 let previousResolvedStateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 
+const dbRuntime = vi.hoisted(() => ({ openError: undefined as Error | undefined }));
+const sandboxRuntime = vi.hoisted(() => ({
+  deprovisionSandboxUser: vi.fn(async () => {}),
+}));
+const configRuntime = vi.hoisted(() => ({
+  writeConfigFile: vi.fn(),
+  writeError: undefined as unknown,
+}));
+
+vi.mock("../../plugin/src/db.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../plugin/src/db.js")>();
+  return {
+    ...actual,
+    getDb: (...args: Parameters<typeof actual.getDb>) => {
+      if (dbRuntime.openError) throw dbRuntime.openError;
+      return actual.getDb(...args);
+    },
+  };
+});
+
 vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>()),
-  writeConfigFile: vi.fn(async () => {}),
+  writeConfigFile: configRuntime.writeConfigFile,
+}));
+
+vi.mock("../../plugin/src/tools/agent-create.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugin/src/tools/agent-create.js")>()),
+  deprovisionSandboxUser: sandboxRuntime.deprovisionSandboxUser,
 }));
 
 beforeAll(() => {
@@ -46,6 +71,28 @@ beforeAll(() => {
   );
 });
 
+beforeEach(() => {
+  dbRuntime.openError = undefined;
+  sandboxRuntime.deprovisionSandboxUser.mockClear();
+  configRuntime.writeError = undefined;
+  configRuntime.writeConfigFile.mockReset();
+  configRuntime.writeConfigFile.mockImplementation(async (_config, options) => {
+    if (
+      configRuntime.writeError &&
+      (configRuntime.writeError as { persisted?: unknown }).persisted !== true
+    ) {
+      throw configRuntime.writeError;
+    }
+    for (const agentId of options?.agentFileDeleteIds ?? []) {
+      const agentDir = path.join(stateDir, "agents", agentId);
+      fs.rmSync(path.join(agentDir, "agent.json"), { force: true });
+      fs.mkdirSync(agentDir, { recursive: true });
+      fs.writeFileSync(path.join(agentDir, ".deleted"), "central-delete\n");
+    }
+    if (configRuntime.writeError) throw configRuntime.writeError;
+  });
+});
+
 afterAll(() => {
   for (const [k, v] of Object.entries(savedEnv)) {
     if (v === undefined) delete process.env[k];
@@ -64,13 +111,66 @@ function writeAgentFile(id: string, extra: Record<string, unknown> = {}): string
   const filePath = path.join(agentDir, "agent.json");
   fs.writeFileSync(
     filePath,
-    JSON.stringify({ schemaVersion: 1, agent: { id, name: id, workspace: path.join(stateDir, "ws", id), ...extra } }, null, 2),
+    JSON.stringify(
+      {
+        schemaVersion: 1,
+        agent: { id, name: id, workspace: path.join(stateDir, "ws", id), ...extra },
+      },
+      null,
+      2,
+    ),
   );
   return filePath;
 }
 
 function parse(res: any): any {
   return JSON.parse(res.content[0].text);
+}
+
+async function seedFailedDeleteFixture(id: string) {
+  const agentFile = writeAgentFile(id);
+  const profile = path.join(stateDir, "agents", id, "profile.json");
+  fs.writeFileSync(profile, `${JSON.stringify({ agentId: id, role: "worker" })}\n`);
+  const workspace = path.join(stateDir, "ws", id);
+  fs.mkdirSync(workspace, { recursive: true });
+  const role = path.join(workspace, "ROLE.md");
+  fs.writeFileSync(role, `# ${id}\n`);
+
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT OR REPLACE INTO workspaces
+       (id, slug, name, localPath, isDefault, createdAt, updatedAt, agentId, kind)
+     VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'agent')`,
+  ).run(`ws-${id}`, `ws-${id}`, id, workspace, now, now, id);
+
+  const memoryRoot = path.join(workspace, "fold");
+  fs.mkdirSync(path.join(memoryRoot, "system"), { recursive: true });
+  for (const file of ["README.md", "READ.md", "WRITE.md"]) {
+    fs.writeFileSync(path.join(memoryRoot, file), `# ${file}\n`);
+  }
+  fs.writeFileSync(
+    path.join(memoryRoot, "system", "access.json"),
+    JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: true } } }),
+  );
+  const { registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+  registerMemorySystem({
+    slug: `${id}-engram`,
+    workspace_path: workspace,
+    system_root: memoryRoot,
+    is_legacy_engram: true,
+  });
+
+  return {
+    agentFile,
+    agentBytes: fs.readFileSync(agentFile),
+    profile,
+    profileBytes: fs.readFileSync(profile),
+    workspace,
+    role,
+    roleBytes: fs.readFileSync(role),
+    memorySlug: `${id}-engram`,
+  };
 }
 
 describe("agent_delete confirm lock", () => {
@@ -87,7 +187,9 @@ describe("agent_delete confirm lock", () => {
     const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
     const file = writeAgentFile("scratch-b");
     for (const bad of ["scratch", "SCRATCH-B", "scratch-b ", "yes", true]) {
-      const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-b", confirm: bad as any }));
+      const res = parse(
+        await createAgentDeleteTool().execute("t", { agentId: "scratch-b", confirm: bad as any }),
+      );
       expect(res.deleted).toBe(false);
       expect(res.requires_confirm).toBe(true);
     }
@@ -99,21 +201,28 @@ describe("agent_delete confirm lock", () => {
     writeAgentFile("scratch-impact");
     fs.writeFileSync(
       path.join(stateDir, "openclaw.json"),
-      JSON.stringify({
-        agents: { list: [] },
-        bindings: [
-          { channel: "telegram", agentId: "scratch-impact", scope: { kind: "chat", id: "123" } },
-          { channel: "whatsapp", agentId: "someone-else" },
-        ],
-      }, null, 2),
+      JSON.stringify(
+        {
+          agents: { list: [] },
+          bindings: [
+            { channel: "telegram", agentId: "scratch-impact", scope: { kind: "chat", id: "123" } },
+            { channel: "whatsapp", agentId: "someone-else" },
+          ],
+        },
+        null,
+        2,
+      ),
     );
     fs.mkdirSync(path.join(stateDir, "cron"), { recursive: true });
     fs.writeFileSync(
       path.join(stateDir, "cron", "jobs.json"),
-      JSON.stringify({ version: 1, jobs: [
-        { id: "j1", name: "hourly-digest", agentId: "scratch-impact" },
-        { id: "j2", name: "other", agentId: "someone-else" },
-      ] }),
+      JSON.stringify({
+        version: 1,
+        jobs: [
+          { id: "j1", name: "hourly-digest", agentId: "scratch-impact" },
+          { id: "j2", name: "other", agentId: "someone-else" },
+        ],
+      }),
     );
 
     const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-impact" }));
@@ -121,7 +230,10 @@ describe("agent_delete confirm lock", () => {
     expect(res.breaks.cron_jobs_blocked_until_repointed).toEqual(["hourly-digest"]);
 
     // reset config for later tests
-    fs.writeFileSync(path.join(stateDir, "openclaw.json"), JSON.stringify({ agents: { list: [] } }, null, 2));
+    fs.writeFileSync(
+      path.join(stateDir, "openclaw.json"),
+      JSON.stringify({ agents: { list: [] } }, null, 2),
+    );
   });
 
   it("deletes registration (entry + file + tombstone + profile) when confirm matches exactly", async () => {
@@ -151,7 +263,9 @@ describe("agent_delete confirm lock", () => {
        VALUES (?, ?, 1, NULL, 0)`,
     ).run("scratch-c", "fold:scratch-c");
 
-    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-c", confirm: "scratch-c" }));
+    const res = parse(
+      await createAgentDeleteTool().execute("t", { agentId: "scratch-c", confirm: "scratch-c" }),
+    );
     expect(res.deleted).toBe(true);
     expect(fs.existsSync(file)).toBe(false);
     expect(fs.existsSync(profile)).toBe(false);
@@ -163,18 +277,228 @@ describe("agent_delete confirm lock", () => {
     expect(res.left_behind.session_transcripts).toBe(1);
     expect(res.left_behind.workspace_exists).toBe(true);
     expect(
-      db.prepare("SELECT COUNT(*) AS count FROM agent_context_defaults WHERE agentId = ?")
+      db
+        .prepare("SELECT COUNT(*) AS count FROM agent_context_defaults WHERE agentId = ?")
         .get("scratch-c"),
     ).toEqual({ count: 0 });
     // The teardown ran as steps and the defining one succeeded:
     expect(res.steps.find((s: any) => s.step === "registration_prune")?.ok).toBe(true);
+    expect(configRuntime.writeConfigFile.mock.calls.at(-1)?.[1]?.agentFileDeleteIds).toEqual([
+      "scratch-c",
+    ]);
+  });
+
+  it.each([
+    [
+      "central conflict",
+      Object.assign(new Error("reload and retry"), {
+        code: "CONFIG_WRITE_CONFLICT",
+        persisted: false,
+      }),
+    ],
+    ["central write failure", Object.assign(new Error("replace failed"), { code: "EIO" })],
+  ])("keeps every registration and teardown surface unchanged on %s", async (_label, failure) => {
+    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const { getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const id = failure.code === "EIO" ? "scratch-write-fail" : "scratch-conflict";
+    const fixture = await seedFailedDeleteFixture(id);
+    configRuntime.writeError = failure;
+
+    const result = parse(await createAgentDeleteTool().execute("t", { agentId: id, confirm: id }));
+
+    expect(result).toMatchObject({ deleted: false, error: "registration_prune_failed" });
+    expect(fs.readFileSync(fixture.agentFile)).toEqual(fixture.agentBytes);
+    expect(fs.readFileSync(fixture.profile)).toEqual(fixture.profileBytes);
+    expect(fs.existsSync(path.join(stateDir, "agents", id, ".deleted"))).toBe(false);
+    expect(fs.readFileSync(fixture.role)).toEqual(fixture.roleBytes);
+    expect(
+      getDb().prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(`ws-${id}`),
+    ).toEqual({ id: `ws-${id}`, agentId: id });
+    expect(getMemorySystem(fixture.memorySlug)).toBeTruthy();
+  });
+
+  it("keeps the canonical tombstone while the UI/RPC trash path removes agent data", async () => {
+    const { teardownAgentRegistration } = await import("../../plugin/src/agent-delete-core.js");
+    const id = "scratch-ui-trash";
+    const agentFile = writeAgentFile(id);
+    const agentDir = path.dirname(agentFile);
+    const profile = path.join(agentDir, "profile.json");
+    const stateData = path.join(agentDir, "sessions", "session.jsonl");
+    fs.writeFileSync(profile, `${JSON.stringify({ agentId: id, role: "worker" })}\n`);
+    fs.mkdirSync(path.dirname(stateData), { recursive: true });
+    fs.writeFileSync(stateData, "{}\n");
+    const workspace = path.join(stateDir, "ws", id);
+    fs.mkdirSync(workspace, { recursive: true });
+    fs.writeFileSync(path.join(workspace, "ROLE.md"), "# role\n");
+    configRuntime.writeError = Object.assign(new Error("runtime refresh failed after commit"), {
+      code: "CONFIG_RUNTIME_REFRESH_FAILED",
+      persisted: true,
+    });
+
+    const report = await teardownAgentRegistration({
+      agentId: id,
+      agentEntry: { id, workspace },
+      trashData: true,
+    });
+
+    expect(report.registrationRemoved).toBe(true);
+    expect(report.softConfigWarning).toMatch(/refresh failed/iu);
+    expect(report.steps.find((step) => step.step === "trash_data")).toMatchObject({ ok: true });
+    expect(fs.existsSync(agentDir)).toBe(true);
+    expect(fs.readFileSync(path.join(agentDir, ".deleted"), "utf8")).toBe("central-delete\n");
+    expect(fs.existsSync(agentFile)).toBe(false);
+    expect(fs.existsSync(profile)).toBe(false);
+    expect(fs.existsSync(stateData)).toBe(false);
+    expect(fs.existsSync(workspace)).toBe(false);
+
+    const trashEntries = fs.readdirSync(path.join(stateDir, ".trash"));
+    expect(trashEntries.some((entry) => entry.startsWith(`ws-${id}-`))).toBe(true);
+    const stateTrash = trashEntries.find((entry) => entry.startsWith(`agent-${id}-`));
+    expect(stateTrash).toBeTruthy();
+    expect(fs.existsSync(path.join(stateDir, ".trash", stateTrash!, ".deleted"))).toBe(false);
+  });
+
+  it("continues independent post-commit cleanup when the plugin database cannot open", async () => {
+    const { teardownAgentRegistration } = await import("../../plugin/src/agent-delete-core.js");
+    const { getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const id = "scratch-db-unavailable";
+    const fixture = await seedFailedDeleteFixture(id);
+    const pluginStatePath = path.join(
+      stateDir,
+      "extensions",
+      "team-orchestration",
+      "plugin-state.json",
+    );
+    fs.mkdirSync(path.dirname(pluginStatePath), { recursive: true });
+    fs.writeFileSync(
+      pluginStatePath,
+      `${JSON.stringify({ preloadSkills: { [id]: ["example"] } }, null, 2)}\n`,
+    );
+    dbRuntime.openError = new Error("injected plugin database open failure");
+
+    try {
+      const report = await teardownAgentRegistration({
+        agentId: id,
+        agentEntry: { id, workspace: fixture.workspace },
+        trashData: true,
+      });
+
+      expect(report.registrationRemoved).toBe(true);
+      expect(report.steps.find((step) => step.step === "plugin_db_open")).toMatchObject({
+        ok: false,
+        note: expect.stringMatching(/database open failure/iu),
+      });
+      expect(report.steps.find((step) => step.step === "plugin_db_rows")).toMatchObject({
+        ok: false,
+      });
+      expect(report.steps.find((step) => step.step === "memory_space_registrations")).toMatchObject(
+        { ok: false },
+      );
+      expect(report.steps.find((step) => step.step === "registry_and_profile")).toMatchObject({
+        ok: true,
+      });
+      expect(report.steps.find((step) => step.step === "preload_skills")).toMatchObject({
+        ok: true,
+      });
+      expect(report.steps.find((step) => step.step === "trash_data")).toMatchObject({ ok: true });
+      expect(fs.existsSync(fixture.profile)).toBe(false);
+      expect(fs.existsSync(fixture.workspace)).toBe(false);
+      expect(fs.existsSync(path.join(stateDir, "agents", id, ".deleted"))).toBe(true);
+      expect(JSON.parse(fs.readFileSync(pluginStatePath, "utf8"))).toEqual({ preloadSkills: {} });
+      dbRuntime.openError = undefined;
+      expect(getMemorySystem(fixture.memorySlug)).not.toBeNull();
+    } finally {
+      dbRuntime.openError = undefined;
+    }
+  });
+
+  it("refuses a stale delete when the fresh locked entry became protected", async () => {
+    const { teardownAgentRegistration } = await import("../../plugin/src/agent-delete-core.js");
+    const id = "scratch-stale-protected";
+    const oldWorkspace = path.join(stateDir, "ws", `${id}-old`);
+    const freshWorkspace = path.join(stateDir, "ws", `${id}-fresh`);
+    const staleEntry = {
+      id,
+      name: id,
+      workspace: oldWorkspace,
+      sandbox: { mode: "off" },
+      default: false,
+    };
+    writeAgentFile(id, staleEntry);
+    fs.mkdirSync(oldWorkspace, { recursive: true });
+    fs.writeFileSync(path.join(oldWorkspace, "reused.txt"), "unrelated owner\n");
+    fs.mkdirSync(freshWorkspace, { recursive: true });
+    fs.writeFileSync(path.join(freshWorkspace, "ROLE.md"), "# fresh protected agent\n");
+    const agentFile = writeAgentFile(id, {
+      workspace: freshWorkspace,
+      sandbox: { mode: "all" },
+      default: true,
+    });
+    const freshBytes = fs.readFileSync(agentFile);
+
+    const report = await teardownAgentRegistration({
+      agentId: id,
+      agentEntry: staleEntry,
+      trashData: true,
+      deprovisionSandbox: true,
+    });
+
+    expect(report.registrationRemoved).toBe(false);
+    expect(fs.readFileSync(agentFile)).toEqual(freshBytes);
+    expect(fs.existsSync(path.join(stateDir, "agents", id, ".deleted"))).toBe(false);
+    expect(fs.readFileSync(path.join(oldWorkspace, "reused.txt"), "utf8")).toBe(
+      "unrelated owner\n",
+    );
+    expect(fs.readFileSync(path.join(freshWorkspace, "ROLE.md"), "utf8")).toBe(
+      "# fresh protected agent\n",
+    );
+    expect(sandboxRuntime.deprovisionSandboxUser).not.toHaveBeenCalled();
+  });
+
+  it("uses the exact fresh predecessor for cleanup after a non-protected concurrent update", async () => {
+    const { teardownAgentRegistration } = await import("../../plugin/src/agent-delete-core.js");
+    const id = "scratch-stale-updated";
+    const oldWorkspace = path.join(stateDir, "ws", `${id}-old`);
+    const freshWorkspace = path.join(stateDir, "ws", `${id}-fresh`);
+    const staleEntry = {
+      id,
+      name: id,
+      workspace: oldWorkspace,
+      sandbox: { mode: "off" },
+      default: false,
+    };
+    writeAgentFile(id, staleEntry);
+    fs.mkdirSync(oldWorkspace, { recursive: true });
+    fs.writeFileSync(path.join(oldWorkspace, "reused.txt"), "unrelated owner\n");
+    fs.mkdirSync(freshWorkspace, { recursive: true });
+    fs.writeFileSync(path.join(freshWorkspace, "ROLE.md"), "# fresh live agent\n");
+    writeAgentFile(id, {
+      workspace: freshWorkspace,
+      sandbox: { mode: "all" },
+      default: false,
+    });
+
+    const report = await teardownAgentRegistration({
+      agentId: id,
+      agentEntry: staleEntry,
+      trashData: true,
+      deprovisionSandbox: true,
+    });
+
+    expect(report.registrationRemoved).toBe(true);
+    expect(fs.readFileSync(path.join(oldWorkspace, "reused.txt"), "utf8")).toBe(
+      "unrelated owner\n",
+    );
+    expect(fs.existsSync(freshWorkspace)).toBe(false);
+    expect(fs.existsSync(path.join(stateDir, "agents", id, ".deleted"))).toBe(true);
+    expect(sandboxRuntime.deprovisionSandboxUser).toHaveBeenCalledTimes(1);
+    expect(sandboxRuntime.deprovisionSandboxUser).toHaveBeenCalledWith(id);
   });
 
   it("unregisters Memory Spaces owned by or living inside the deleted agent's workspace", async () => {
     const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
-    const { registerMemorySystem, getMemorySystem } = await import(
-      "../../plugin/src/memory-systems.js"
-    );
+    const { registerMemorySystem, getMemorySystem } =
+      await import("../../plugin/src/memory-systems.js");
     writeAgentFile("scratch-mem");
     const ws = path.join(stateDir, "ws", "scratch-mem");
     const owned = path.join(ws, "fold");
@@ -247,14 +571,21 @@ describe("agent_delete confirm lock", () => {
     expect(core.error).toBe("core_agent");
 
     const file = writeAgentFile("scratch-default", { default: true });
-    const dflt = parse(await tool.execute("t", { agentId: "scratch-default", confirm: "scratch-default" }));
+    const dflt = parse(
+      await tool.execute("t", { agentId: "scratch-default", confirm: "scratch-default" }),
+    );
     expect(dflt.error).toBe("protected_agent");
     expect(fs.existsSync(file)).toBe(true);
   });
 
   it("returns not_found for unknown agents", async () => {
     const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
-    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "no-such-agent", confirm: "no-such-agent" }));
+    const res = parse(
+      await createAgentDeleteTool().execute("t", {
+        agentId: "no-such-agent",
+        confirm: "no-such-agent",
+      }),
+    );
     expect(res.error).toBe("not_found");
   });
 });

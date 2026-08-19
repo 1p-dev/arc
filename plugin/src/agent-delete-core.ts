@@ -7,17 +7,13 @@
  * had (security-group unassign, credentials unlink, profile.json + registry,
  * preloadSkills) — one list, two callers, no drift.
  *
- * Every step is best-effort and individually reported; the REGISTRATION
- * prune (agent.json + tombstone + agents.list) is the step that defines
- * success. The tombstone (`<state>/agents/<id>/.deleted`) is what stops
- * gateway-native config writers — which run without the plugin's config lock
- * and mirror agents.list upsert-only on every write — from silently
- * re-materialising the deleted agent's file from a stale composed list.
- * `agent_create` clears the tombstone when the id is intentionally reused.
+ * The REGISTRATION prune (agent.json + tombstone + agents.list) is the step
+ * that defines success and always commits first. Only after it is durable do
+ * the best-effort workspace, remote, sandbox and database cleanup steps run.
  */
 
 import * as fs from "fs/promises";
-import * as fsSync from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
 import { getWorkspacesDir, statePath } from "./openclaw-paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
@@ -44,28 +40,18 @@ export interface TeardownReport {
   softConfigWarning?: string;
 }
 
-export function agentDeletionTombstonePath(agentId: string): string {
-  return statePath("agents", agentId, ".deleted");
-}
-
-/** Clear the deletion tombstone — called by agent_create when an id is intentionally reused. */
-export function clearAgentDeletionTombstone(agentId: string): void {
-  try {
-    fsSync.unlinkSync(agentDeletionTombstonePath(agentId));
-  } catch {
-    // no tombstone -- fine
-  }
-}
-
 export async function teardownAgentRegistration(params: {
   agentId: string;
-  /** The composed agents.list entry (caller has already run the guards). */
+  /** Preflight/provisional entry. Real deletes replace this with the exact
+   *  predecessor captured from the fresh config under the write lease. */
   agentEntry: Record<string, any>;
   /** Move workspace + agent dirs to <state>/.trash (the RPC/UI behaviour).
    *  The tool path leaves data in place and reports it. */
   trashData?: boolean;
   /** Copy workspace files into the default workspace first (RPC option). */
   moveFilesToDefault?: boolean;
+  /** Explicit tool opt-out for sandbox-user removal. Defaults to true. */
+  deprovisionSandbox?: boolean;
   /** Create-rollback safety: abort the registration prune (and its agent.json
    *  unlink + deletion tombstone) when the id turns out to be REGISTERED in the
    *  fresh composed config read under the lock -- a concurrent create of the
@@ -75,7 +61,7 @@ export async function teardownAgentRegistration(params: {
   abortPruneIfRegistered?: boolean;
   logger?: TeardownLogger;
 }): Promise<TeardownReport> {
-  const { agentId, agentEntry, trashData, moveFilesToDefault } = params;
+  const { agentId, trashData, moveFilesToDefault } = params;
   if (agentId === ENGRAM_AGENT_ID) {
     throw new Error(`${ENGRAM_AGENT_ID} is a reserved system agent and cannot be deleted`);
   }
@@ -86,17 +72,92 @@ export async function teardownAgentRegistration(params: {
     if (!ok) log.warn?.(`agent-teardown(${agentId}): ${step} failed${note ? `: ${note}` : ""}`);
   };
 
+  // The registration is the authority for whether this agent exists. Commit
+  // its root entry, agent.json removal, profile removal and tombstone as one
+  // transaction before touching any workspace, remote, sandbox or database
+  // state. A rejected config write must leave a fully usable agent behind.
+  let registrationRemoved = false;
+  let softConfigWarning: string | undefined;
+  let committedAgentEntry: Record<string, any> | null = null;
+  let pruneSkipReason: "concurrent_create" | "missing" | null = null;
+  try {
+    const pruneOutcome = await mutateConfigFile(
+      (fresh) => {
+        const list = Array.isArray(fresh?.agents?.list) ? fresh.agents.list : [];
+        const entryIndex = list.findIndex((agent: any) => agent?.id === agentId);
+        // Create-rollback guard, decided under the lock against the fresh
+        // composed config. A concurrent create with this id wins intact.
+        if (params.abortPruneIfRegistered && entryIndex >= 0) {
+          pruneSkipReason = "concurrent_create";
+          return SKIP_WRITE;
+        }
+        if (!params.abortPruneIfRegistered) {
+          if (entryIndex < 0) {
+            pruneSkipReason = "missing";
+            return SKIP_WRITE;
+          }
+          const freshEntry = list[entryIndex];
+          if (freshEntry?.default === true || fresh.agents?.default === agentId) {
+            throw new Error(`'${agentId}' became the default agent and cannot be deleted`);
+          }
+          committedAgentEntry = structuredClone(freshEntry);
+          list.splice(entryIndex, 1);
+        }
+        return committedAgentEntry ?? true;
+      },
+      { agentFileDeleteIds: [agentId] },
+    );
+    if (pruneOutcome === SKIP_WRITE) {
+      if (pruneSkipReason === "concurrent_create") {
+        record(
+          "registration_prune",
+          true,
+          "skipped: id registered under the lock (concurrent create won) -- left in place",
+        );
+      } else {
+        record("registration_prune", false, "agent registration changed before deletion");
+      }
+      return { steps, registrationRemoved };
+    }
+    registrationRemoved = true;
+    record("registration_prune", true);
+  } catch (err: any) {
+    const msg = err?.message ?? String(err);
+    if (err?.persisted === true) {
+      // The registration transaction is durable; continue post-commit cleanup
+      // once and report the stale runtime snapshot as a soft warning.
+      registrationRemoved = true;
+      softConfigWarning = msg;
+      record("registration_prune", true, `soft: ${msg}`);
+    } else {
+      record("registration_prune", false, msg);
+      return { steps, registrationRemoved };
+    }
+  }
+
+  // Create rollback deliberately has no live predecessor; its provisional
+  // entry names only the resources created by that failed call. A real delete
+  // must use the exact predecessor captured above, never the caller's stale
+  // pre-lock snapshot.
+  const agentEntry = committedAgentEntry ?? params.agentEntry;
   const agentWorkspace: string =
     typeof agentEntry.workspace === "string" && agentEntry.workspace
       ? agentEntry.workspace
       : nodePath.join(getWorkspacesDir(), agentId);
 
-  const { getDb } = await import("./db.js");
-  const db = getDb();
+  let db: DatabaseSync | null = null;
+  try {
+    const { getDb } = await import("./db.js");
+    db = getDb();
+  } catch (err) {
+    record("plugin_db_open", false, String(err));
+  }
 
   // 1) Optionally copy workspace files into the default workspace.
   if (moveFilesToDefault) {
-    try {
+    if (!db) {
+      record("move_files_to_default", false, "plugin database unavailable after commit");
+    } else try {
       const defaultWsRow = db.prepare("SELECT localPath FROM workspaces WHERE isDefault = 1").get() as { localPath: string } | undefined;
       const defaultPath = defaultWsRow?.localPath;
       if (defaultPath && agentWorkspace) {
@@ -114,7 +175,9 @@ export async function teardownAgentRegistration(params: {
   }
 
   // 2) Detach Fold projects bound to the agent's workspaces.
-  try {
+  if (!db) {
+    record("fold_detach", false, "plugin database unavailable after commit");
+  } else try {
     const wsRows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string; foldProjectId: string | null }>;
     const { isFoldConfigured } = await import("./tools/fold-client.js");
     if (isFoldConfigured()) {
@@ -131,7 +194,9 @@ export async function teardownAgentRegistration(params: {
   }
 
   // 3) Disconnect workspace remotes (Google Drive etc.).
-  try {
+  if (!db) {
+    record("workspace_remotes", false, "plugin database unavailable after commit");
+  } else try {
     const { workspaceRemotesDisconnect } = await import("./tools/workspace-sync.js");
     const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
     for (const ws of wsRows) {
@@ -148,7 +213,11 @@ export async function teardownAgentRegistration(params: {
   // 4) Deprovision the OS-level sandbox (oc-<id> uid, keys, sshd drop-in) for
   //    sandboxed agents. The CLI call is best-effort by design, so report
   //    "attempted" — `sandbox-agent check <id>` is the ground truth.
-  if (agentEntry?.sandbox?.mode && agentEntry.sandbox.mode !== "off") {
+  if (
+    params.deprovisionSandbox !== false &&
+    agentEntry?.sandbox?.mode &&
+    agentEntry.sandbox.mode !== "off"
+  ) {
     try {
       const { deprovisionSandboxUser } = await import("./tools/agent-create.js");
       await deprovisionSandboxUser(agentId);
@@ -183,7 +252,9 @@ export async function teardownAgentRegistration(params: {
     record("memory_space_registrations", false, String(err));
   }
 
-  try {
+  if (!db) {
+    record("plugin_db_rows", false, "plugin database unavailable after commit");
+  } else try {
     const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
     for (const ws of wsRows) {
       db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
@@ -237,61 +308,40 @@ export async function teardownAgentRegistration(params: {
       const trashBase = statePath(".trash");
       await fs.mkdir(trashBase, { recursive: true });
       const ts = Date.now();
+      const agentStateDir = statePath("agents", agentId);
       if (agentWorkspace) {
-        await fs.rename(agentWorkspace, nodePath.join(trashBase, `ws-${agentId}-${ts}`)).catch(() => {});
+        let workspaceContainsAgentState = false;
+        try {
+          const [workspaceReal, agentStateReal] = await Promise.all([
+            fs.realpath(agentWorkspace),
+            fs.realpath(agentStateDir),
+          ]);
+          const relative = nodePath.relative(workspaceReal, agentStateReal);
+          workspaceContainsAgentState =
+            relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
+        } catch {
+          workspaceContainsAgentState = nodePath.resolve(agentWorkspace) === nodePath.resolve(agentStateDir);
+        }
+        if (!workspaceContainsAgentState) {
+          await fs.rename(agentWorkspace, nodePath.join(trashBase, `ws-${agentId}-${ts}`)).catch(() => {});
+        }
       }
-      await fs.rename(statePath("agents", agentId), nodePath.join(trashBase, `agent-${agentId}-${ts}`)).catch(() => {});
+      // The central registration transaction created `<agent>/.deleted` as
+      // the durable anti-resurrection marker. Move every remaining state entry
+      // individually so that canonical tombstone never leaves its path.
+      const agentTrashDir = nodePath.join(trashBase, `agent-${agentId}-${ts}`);
+      const stateEntries = await fs.readdir(agentStateDir, { withFileTypes: true }).catch(() => []);
+      for (const entry of stateEntries) {
+        if (entry.name === ".deleted") continue;
+        await fs.mkdir(agentTrashDir, { recursive: true });
+        await fs.rename(
+          nodePath.join(agentStateDir, entry.name),
+          nodePath.join(agentTrashDir, entry.name),
+        ).catch(() => {});
+      }
       record("trash_data", true);
     } catch (err) {
       record("trash_data", false, String(err));
-    }
-  }
-
-  // 10) THE defining step — registration prune: agent.json + tombstone +
-  //     agents.list, under the plugin config lock. The tombstone goes down
-  //     with the unlink so no gateway write between here and the config
-  //     persist can resurrect the file.
-  let registrationRemoved = false;
-  let softConfigWarning: string | undefined;
-  try {
-    const pruneOutcome = await mutateConfigFile((fresh) => {
-      // Create-rollback guard, decided UNDER the lock against the fresh
-      // composed config: if the id is registered here, a concurrent create won
-      // the race -- do not prune it, unlink its agent.json, or tombstone it.
-      if (params.abortPruneIfRegistered) {
-        const list = Array.isArray(fresh?.agents?.list) ? fresh.agents.list : [];
-        if (list.some((a: any) => a?.id === agentId)) return SKIP_WRITE;
-      }
-      if (Array.isArray(fresh?.agents?.list)) {
-        fresh.agents.list = fresh.agents.list.filter((a: any) => a?.id !== agentId);
-      }
-      try {
-        fsSync.unlinkSync(statePath("agents", agentId, "agent.json"));
-      } catch (e: any) {
-        if (e?.code !== "ENOENT") throw e;
-      }
-      const tomb = agentDeletionTombstonePath(agentId);
-      fsSync.mkdirSync(nodePath.dirname(tomb), { recursive: true });
-      fsSync.writeFileSync(tomb, `${new Date().toISOString()}\n`, "utf-8");
-      return true;
-    });
-    if (pruneOutcome === SKIP_WRITE) {
-      record("registration_prune", true, "skipped: id registered under the lock (concurrent create won) -- left in place");
-    } else {
-      registrationRemoved = true;
-      record("registration_prune", true);
-    }
-  } catch (err: any) {
-    const msg = err?.message ?? String(err);
-    if (/runtime snapshot refresh failed/.test(msg)) {
-      // Soft success (config-write.ts contract): the file WAS written, so the
-      // deletion is durable — the running gateway just has a stale snapshot
-      // until its next config reload.
-      registrationRemoved = true;
-      softConfigWarning = msg;
-      record("registration_prune", true, `soft: ${msg}`);
-    } else {
-      record("registration_prune", false, msg);
     }
   }
 

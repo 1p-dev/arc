@@ -22,15 +22,14 @@ import {
   listAgentEntries,
   pruneAgentConfig,
 } from "../../commands/agents.config.js";
-import { clearAgentDeletionTombstone, deleteAgentEntryFile } from "../../config/agent-files.js";
-import { loadConfig, writeConfigFile } from "../../config/config.js";
+import { isConfigWriteConflictError, loadConfig, writeConfigFile } from "../../config/config.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
 import { isNotFoundPathError } from "../../infra/path-guards.js";
-import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { ENGRAM_AGENT_ID } from "../../projects/types.js";
+import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveUserPath } from "../../utils.js";
 import {
   ErrorCodes,
@@ -56,6 +55,35 @@ const BOOTSTRAP_FILE_NAMES = [
 const BOOTSTRAP_FILE_NAMES_POST_ONBOARDING = BOOTSTRAP_FILE_NAMES.filter(
   (name) => name !== DEFAULT_BOOTSTRAP_FILENAME,
 );
+const CONFIG_WRITE_CONFLICT_MESSAGE =
+  "config changed since last load; reload the agent list and retry";
+
+async function writeAgentConfigOrRespond(
+  config: Parameters<typeof writeConfigFile>[0],
+  options: NonNullable<Parameters<typeof writeConfigFile>[1]>,
+  respond: RespondFn,
+): Promise<boolean> {
+  try {
+    await writeConfigFile(config, options);
+    return true;
+  } catch (error) {
+    // The config/agent transaction committed; only runtime refresh or outer
+    // lock finalization failed. Treat persistence as the commit point so
+    // delete can finish its non-retryable trash cleanup exactly once.
+    if ((error as { persisted?: unknown } | null)?.persisted === true) {
+      return true;
+    }
+    if (!isConfigWriteConflictError(error)) {
+      throw error;
+    }
+    respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE),
+    );
+    return false;
+  }
+}
 
 const agentsHandlerDeps = {
   isWorkspaceSetupCompleted,
@@ -510,11 +538,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
     const rawName = String(params.name ?? "").trim();
     const agentId = normalizeAgentId(rawName);
     if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `"${agentId}" is reserved`),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `"${agentId}" is reserved`));
       return;
     }
 
@@ -550,10 +574,11 @@ export const agentsHandlers: GatewayRequestHandlers = {
     await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap });
     await fs.mkdir(resolveSessionTranscriptsDirForAgent(agentId), { recursive: true });
 
-    // Intentional (re-)creation clears any deletion tombstone, or the mirror
-    // would refuse to persist this agent's file and the create wouldn't stick.
-    clearAgentDeletionTombstone(agentId);
-    await writeConfigFile(nextConfig);
+    if (
+      !(await writeAgentConfigOrRespond(nextConfig, { agentFileReviveIds: [agentId] }, respond))
+    ) {
+      return;
+    }
 
     respond(true, { ok: true, agentId, name: rawName, workspace: workspaceDir }, undefined);
   },
@@ -642,12 +667,11 @@ export const agentsHandlers: GatewayRequestHandlers = {
     const sessionsDir = resolveSessionTranscriptsDirForAgent(agentId);
 
     const result = pruneAgentConfig(cfg, agentId);
-    // Remove the per-agent registration file BEFORE the config write: the
-    // write-through mirror only upserts, and a surviving agent.json would
-    // resurrect the agent on the next compose (e.g. when deleteFiles=false
-    // keeps the agent dir around).
-    deleteAgentEntryFile(agentId);
-    await writeConfigFile(result.config);
+    if (
+      !(await writeAgentConfigOrRespond(result.config, { agentFileDeleteIds: [agentId] }, respond))
+    ) {
+      return;
+    }
 
     if (deleteFiles) {
       await Promise.all([

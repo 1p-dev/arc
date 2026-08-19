@@ -24,6 +24,7 @@ import {
 } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { getConfigPath, statePath } from "../openclaw-paths.js";
 import { getDb, sqlParams } from "../db.js";
 import type { FlowArtifactSpec } from "../flowArtifactRunner.js";
@@ -383,60 +384,6 @@ function mergeDirWithUndo(
     mkdirSync(destDir, { recursive: true });
   }
   copyTreeInto(srcDir, destDir);
-}
-
-/**
- * Capture the current agent store and return an undo closure that restores it.
- * The agent applier writes openclaw.json via the production writer, which in the
- * default "only" mode strips agents.list and mirrors each agent to
- * <state>/agents/<id>/agent.json (upsert-only — it never restores prior bytes).
- * So snapshotting openclaw.json alone is NOT enough: we must also snapshot the
- * mirror files, or a failed import leaves the imported/overwritten agent live.
- * The import pushes this once so an agent apply can roll back atomically with
- * the DB transaction.
- */
-export function snapshotOpenClawConfigUndo(): () => void {
-  const cfgPath = getConfigPath();
-  const cfgPrior = existsSync(cfgPath) ? readFileSync(cfgPath) : null;
-
-  const agentsDir = statePath("agents");
-  const priorAgentFiles = new Map<string, Buffer>();
-  for (const rel of listFilesRel(agentsDir)) {
-    try {
-      priorAgentFiles.set(rel, readFileSync(join(agentsDir, rel)));
-    } catch {
-      // ignore unreadable file
-    }
-  }
-
-  return () => {
-    try {
-      if (cfgPrior == null) rmSync(cfgPath, { force: true });
-      else writeFileSync(cfgPath, cfgPrior);
-    } catch {
-      // best-effort
-    }
-    try {
-      const nowFiles = new Set(listFilesRel(agentsDir));
-      for (const [rel, bytes] of priorAgentFiles) {
-        const abs = join(agentsDir, rel);
-        mkdirSync(dirname(abs), { recursive: true });
-        writeFileSync(abs, bytes);
-      }
-      // Remove any mirror file the import newly created.
-      for (const rel of nowFiles) {
-        if (!priorAgentFiles.has(rel)) {
-          try {
-            rmSync(join(agentsDir, rel), { force: true });
-          } catch {
-            // ignore
-          }
-        }
-      }
-    } catch {
-      // best-effort
-    }
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -847,36 +794,92 @@ export const agentApplier: EntityApplier = {
     //    own write mirror-upserted its STALE agents list back over the freshly
     //    restored agent (restore silently reverted until restart).
     let incoming: OpenClawAgentEntry = { ...rawIncoming, id: targetId };
-    await mutateConfigFile((fresh) => {
-      if (!fresh.agents) fresh.agents = {};
-      const agents = fresh.agents as Record<string, unknown>;
-      if (!Array.isArray(agents.list)) agents.list = [];
-      const list = agents.list as OpenClawAgentEntry[];
-      const existingIdx = list.findIndex((a) => a.id === targetId);
+    let previousEntry: OpenClawAgentEntry | null = null;
+    let appliedEntry: OpenClawAgentEntry | null = null;
+    const registerConfigUndo = () => {
+      if (!ctx.fsUndo || !appliedEntry) return;
+      const expectedApplied = structuredClone(appliedEntry);
+      const restorePrevious = previousEntry ? structuredClone(previousEntry) : null;
+      ctx.fsUndo.push(async () => {
+        try {
+          await mutateConfigFile(
+            (fresh) => {
+              if (!fresh.agents) fresh.agents = {};
+              const agents = fresh.agents as Record<string, unknown>;
+              if (!Array.isArray(agents.list)) agents.list = [];
+              const list = agents.list as OpenClawAgentEntry[];
+              const currentIdx = list.findIndex((agent) => agent.id === targetId);
+              const current = currentIdx >= 0 ? list[currentIdx] : null;
+              if (!isDeepStrictEqual(current, expectedApplied)) {
+                throw new Error(
+                  `agent '${targetId}' changed after backup apply; refusing to overwrite newer state`,
+                );
+              }
+              if (restorePrevious) {
+                list[currentIdx] = structuredClone(restorePrevious);
+              } else {
+                // Semantic absence is restored with a tombstone so a stale
+                // roster cannot resurrect an id created only by this import.
+                list.splice(currentIdx, 1);
+              }
+              return true;
+            },
+            {
+              label: "backup-agent-rollback",
+              ...(restorePrevious ? {} : { agentFileDeleteIds: [targetId] }),
+            },
+          );
+        } catch (error: any) {
+          // The rollback is already durable. A runtime-refresh failure is not
+          // a failed compensation and must not invite the import to replay it.
+          if (error?.persisted !== true) throw error;
+        }
+      });
+    };
 
-      // When the export carried no secrets, restore redacted fields from the
-      // live entry (or drop them) so we never overwrite a live credential with
-      // the sentinel and never persist the literal sentinel.
-      incoming = ctx.includeSecrets
-        ? { ...rawIncoming, id: targetId }
-        : (restoreRedacted(
-            { ...rawIncoming, id: targetId },
-            existingIdx >= 0 ? list[existingIdx] : null,
-          ) as OpenClawAgentEntry);
-      const liveWorkspace = existingIdx >= 0 && typeof list[existingIdx]?.workspace === "string"
-        ? list[existingIdx].workspace as string
-        : null;
-      incoming.workspace = typeof existingTargetWorkspace?.localPath === "string"
-        ? existingTargetWorkspace.localPath
-        : liveWorkspace ?? portableAgentWorkspace;
+    try {
+      await mutateConfigFile(
+        (fresh) => {
+          if (!fresh.agents) fresh.agents = {};
+          const agents = fresh.agents as Record<string, unknown>;
+          if (!Array.isArray(agents.list)) agents.list = [];
+          const list = agents.list as OpenClawAgentEntry[];
+          const existingIdx = list.findIndex((agent) => agent.id === targetId);
+          previousEntry = existingIdx >= 0 ? structuredClone(list[existingIdx]) : null;
 
-      if (existingIdx >= 0) {
-        list[existingIdx] = incoming;
-      } else {
-        list.push(incoming);
-      }
-      return true;
-    });
+          // When the export carried no secrets, restore redacted fields from the
+          // live entry (or drop them) so we never overwrite a live credential with
+          // the sentinel and never persist the literal sentinel.
+          incoming = ctx.includeSecrets
+            ? { ...rawIncoming, id: targetId }
+            : (restoreRedacted(
+                { ...rawIncoming, id: targetId },
+                existingIdx >= 0 ? list[existingIdx] : null,
+              ) as OpenClawAgentEntry);
+          const liveWorkspace =
+            existingIdx >= 0 && typeof list[existingIdx]?.workspace === "string"
+              ? (list[existingIdx].workspace as string)
+              : null;
+          incoming.workspace =
+            typeof existingTargetWorkspace?.localPath === "string"
+              ? existingTargetWorkspace.localPath
+              : (liveWorkspace ?? portableAgentWorkspace);
+          appliedEntry = structuredClone(incoming);
+
+          if (existingIdx >= 0) {
+            list[existingIdx] = incoming;
+          } else {
+            list.push(incoming);
+          }
+          return true;
+        },
+        { label: "backup-agent-apply", agentFileReviveIds: [targetId] },
+      );
+    } catch (error: any) {
+      if (error?.persisted === true) registerConfigUndo();
+      throw error;
+    }
+    registerConfigUndo();
 
     // 2. Restore workspace dir (working files; the skills/ subdir was excluded
     //    on pack and is restored separately below).

@@ -8,6 +8,7 @@ import {
   getRuntimeConfigSourceSnapshot,
   loadConfig,
   projectConfigOntoRuntimeSourceSnapshot,
+  readConfigFileSnapshotForWrite,
   setRuntimeConfigSnapshotRefreshHandler,
   setRuntimeConfigSnapshot,
   writeConfigFile,
@@ -121,7 +122,12 @@ describe("runtime config snapshot writes", () => {
       await fs.writeFile(configPath, `${JSON.stringify(sourceConfig, null, 2)}\n`, "utf8");
 
       try {
-        setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
+        const baseline = await readConfigFileSnapshotForWrite();
+        setRuntimeConfigSnapshot(
+          runtimeConfig,
+          sourceConfig,
+          baseline.writeOptions.expectedConfigSource,
+        );
         expect(loadConfig().models?.providers?.openai?.apiKey).toBe("sk-runtime-resolved");
 
         await writeConfigFile(loadConfig());
@@ -174,10 +180,15 @@ describe("runtime config snapshot writes", () => {
       await fs.writeFile(configPath, `${JSON.stringify(sourceConfig, null, 2)}\n`, "utf8");
 
       try {
-        setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
+        const baseline = await readConfigFileSnapshotForWrite();
+        setRuntimeConfigSnapshot(
+          runtimeConfig,
+          sourceConfig,
+          baseline.writeOptions.expectedConfigSource,
+        );
         expect(loadConfig().gateway?.auth).toBeUndefined();
 
-        await writeConfigFile(nextRuntimeConfig);
+        await writeConfigFile(nextRuntimeConfig, baseline.writeOptions);
 
         expect(loadConfig().gateway?.auth).toEqual({ mode: "token" });
         expect(loadConfig().models?.providers?.openai?.apiKey).toBeDefined();
@@ -232,7 +243,12 @@ describe("runtime config snapshot writes", () => {
       });
 
       try {
-        setRuntimeConfigSnapshot(runtimeConfig, sourceConfig);
+        const baseline = await readConfigFileSnapshotForWrite();
+        setRuntimeConfigSnapshot(
+          runtimeConfig,
+          sourceConfig,
+          baseline.writeOptions.expectedConfigSource,
+        );
         setRuntimeConfigSnapshotRefreshHandler({
           refresh: async ({ sourceConfig: refreshedSource }) => {
             expect(refreshedSource.gateway?.auth).toEqual({ mode: "token" });
@@ -241,7 +257,7 @@ describe("runtime config snapshot writes", () => {
           },
         });
 
-        const writePromise = writeConfigFile(nextRuntimeConfig);
+        const writePromise = writeConfigFile(nextRuntimeConfig, baseline.writeOptions);
         await Promise.resolve();
 
         expect(loadConfig().gateway?.auth).toBeUndefined();

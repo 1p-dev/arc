@@ -275,13 +275,6 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         };
       }
 
-      // Intentional (re-)creation clears any deletion tombstone for this id.
-      // The tombstone exists to stop the upsert-only agent-files mirror from
-      // resurrecting a DELETED agent off a stale config write — with it left
-      // in place, the mirror would refuse to persist this new agent's file.
-      const { clearAgentDeletionTombstone } = await import("../agent-delete-core.js");
-      clearAgentDeletionTombstone(normalised);
-
       // Skill allow-list written to agents.list[].skills in openclaw.json.
       // For sandboxed agents this is intentionally empty (unless the caller
       // passes extras) -- the kernel (`sandbox-agent-core`) + notebook
@@ -560,12 +553,6 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
       // other, and a queued create must wait its turn rather than time out.
       let registered = true;
       try {
-        // Intentional (re-)creation clears any deletion tombstone for this id.
-        // Without this, the upsert mirror would refuse to persist the new
-        // agent.json (the tombstone exists to stop STALE writes resurrecting a
-        // deleted agent) and the create would silently not stick.
-        const { clearAgentDeletionTombstone } = await import("../agent-delete-core.js");
-        clearAgentDeletionTombstone(normalised);
         const outcome = await mutateConfigFile(
           (fresh) => {
             if (findAgent(fresh, normalised)) return SKIP_WRITE;
@@ -574,7 +561,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
             fresh.agents.list.push(agentEntry);
             return true;
           },
-          { lockTimeoutMs: 60_000 },
+          { lockTimeoutMs: 60_000, agentFileReviveIds: [normalised] },
         );
         registered = outcome !== SKIP_WRITE;
       } catch (writeErr: any) {
@@ -582,7 +569,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         // A snapshot-refresh failure means the agent IS persisted to disk -- it
         // will activate on the next config write or restart -- so don't roll back.
         const msg = writeErr?.message ?? String(writeErr);
-        if (/runtime snapshot refresh failed/i.test(msg)) {
+        if (writeErr?.persisted === true) {
           console.warn(
             `[agent_create] '${normalised}' written to config but live snapshot refresh failed; ` +
               `it activates on the next config change or restart: ${msg}`,

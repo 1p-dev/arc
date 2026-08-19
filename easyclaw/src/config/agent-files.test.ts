@@ -1,8 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AGENTS_BACKUP_BASENAME, migrateAgentsListToFiles } from "./agent-files-migrate.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AGENTS_BACKUP_BASENAME,
+  AGENTS_BACKUP_PENDING_BASENAME,
+  migrateAgentsListToFiles,
+} from "./agent-files-migrate.js";
 import {
   AGENT_FILE_SCHEMA_VERSION,
   agentFilePath,
@@ -19,7 +23,9 @@ import {
   syncAgentEntryFilesBestEffort,
   writeAgentEntryFileIfChanged,
 } from "./agent-files.js";
+import { createConfigIO } from "./io.js";
 import type { OpenClawConfig } from "./types.js";
+import { hashConfigSourceRaw } from "./write-transaction.js";
 
 let tmpDir: string;
 let env: NodeJS.ProcessEnv;
@@ -56,8 +62,88 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+function createConfigAlias(
+  aliasPath: string,
+  configPath: string,
+  kind: "symlink" | "hardlink",
+): void {
+  if (kind === "symlink") {
+    fs.symlinkSync(configPath, aliasPath);
+    return;
+  }
+  fs.linkSync(configPath, aliasPath);
+}
+
+function capturePathState(filePath: string): {
+  raw: string;
+  target: { dev: bigint; ino: bigint; mtimeNs: bigint; nlink: bigint; size: bigint };
+  entry: { dev: bigint; ino: bigint; mtimeNs: bigint; nlink: bigint; size: bigint };
+  linkTarget: string | null;
+} {
+  const target = fs.statSync(filePath, { bigint: true });
+  const entry = fs.lstatSync(filePath, { bigint: true });
+  return {
+    raw: fs.readFileSync(filePath, "utf-8"),
+    target: {
+      dev: target.dev,
+      ino: target.ino,
+      mtimeNs: target.mtimeNs,
+      nlink: target.nlink,
+      size: target.size,
+    },
+    entry: {
+      dev: entry.dev,
+      ino: entry.ino,
+      mtimeNs: entry.mtimeNs,
+      nlink: entry.nlink,
+      size: entry.size,
+    },
+    linkTarget: entry.isSymbolicLink() ? fs.readlinkSync(filePath) : null,
+  };
+}
+
+function captureTreeLayout(root: string): string[] {
+  const entries: string[] = [];
+  const visit = (directory: string): void => {
+    for (const dirent of fs.readdirSync(directory, { withFileTypes: true })) {
+      const absolute = path.join(directory, dirent.name);
+      const relative = path.relative(root, absolute);
+      if (dirent.isSymbolicLink()) {
+        entries.push(`link:${relative}->${fs.readlinkSync(absolute)}`);
+      } else if (dirent.isDirectory()) {
+        entries.push(`dir:${relative}`);
+        visit(absolute);
+      } else {
+        entries.push(`file:${relative}`);
+      }
+    }
+  };
+  visit(root);
+  return entries.toSorted();
+}
+
+function standingBackupContent(params: {
+  sourceRaw: string;
+  committedRaw: string;
+  agents: readonly Record<string, unknown>[];
+}): string {
+  return `${JSON.stringify(
+    {
+      format: "openclaw-agents-backup-v2",
+      savedAt: "2026-08-19T00:00:00.000Z",
+      sourceRootHash: hashConfigSourceRaw(params.sourceRaw),
+      committedRootHash: hashConfigSourceRaw(params.committedRaw),
+      note: "standing backup fixture",
+      agents: params.agents,
+    },
+    null,
+    2,
+  )}\n`;
+}
 
 describe("agentFilesEnabled / agentFilesMode", () => {
   it("defaults to files-only; the env var is an explicit override", () => {
@@ -226,9 +312,9 @@ describe("syncAgentEntryFilesBestEffort", () => {
 describe("migrateAgentsListToFiles", () => {
   const quiet = { info: () => {}, warn: () => {} };
 
-  function configPathInTmp(): string {
+  function configPathInTmp(config: OpenClawConfig = baseConfig()): string {
     const configPath = path.join(tmpDir, "openclaw.json");
-    fs.writeFileSync(configPath, "{}\n", "utf-8");
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
     return configPath;
   }
 
@@ -400,6 +486,427 @@ describe("migrateAgentsListToFiles", () => {
       "main",
     ]);
   });
+
+  it.each([
+    { artifact: "final", alias: "direct" },
+    { artifact: "pending", alias: "direct" },
+    { artifact: "final", alias: "symlink" },
+    { artifact: "final", alias: "hardlink" },
+    { artifact: "pending", alias: "symlink" },
+    { artifact: "pending", alias: "hardlink" },
+  ] as const)(
+    "fails closed without touching config sources when the $artifact standing-backup path is a $alias include collision",
+    async ({ artifact, alias }) => {
+      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "openclaw.json");
+      const artifactPath = path.join(
+        tmpDir,
+        artifact === "final" ? AGENTS_BACKUP_BASENAME : AGENTS_BACKUP_PENDING_BASENAME,
+      );
+      const includePath =
+        alias === "direct" ? artifactPath : path.join(tmpDir, `included-${artifact}-${alias}.json`);
+      const includeRaw = `${JSON.stringify(
+        { env: { vars: { INCLUDE_SENTINEL: `${artifact}-${alias}` } } },
+        null,
+        2,
+      )}\n`;
+      const agents = structuredClone(baseConfig().agents?.list ?? []);
+      const source = {
+        $include: `./${path.basename(includePath)}`,
+        agents: { list: agents },
+        logging: { level: "info" },
+      };
+      const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
+      fs.writeFileSync(includePath, includeRaw, "utf-8");
+      if (alias !== "direct") {
+        createConfigAlias(artifactPath, includePath, alias);
+      }
+      fs.writeFileSync(configPath, sourceRaw, "utf-8");
+      const agentPaths = agents.map((agent) => writeAgentFile(agent.id, agent));
+
+      const before = {
+        root: capturePathState(configPath),
+        include: capturePathState(includePath),
+        artifact: capturePathState(artifactPath),
+        agents: agentPaths.map((agentPath) => capturePathState(agentPath)),
+        layout: captureTreeLayout(tmpDir),
+      };
+      const logger = { info: vi.fn(), warn: vi.fn() };
+
+      const result = await migrateAgentsListToFiles({
+        config: source as OpenClawConfig,
+        configPath,
+        env: onlyEnv,
+        logger,
+      });
+
+      expect(result?.prunedFromConfig).toBe(0);
+      expect(capturePathState(configPath)).toEqual(before.root);
+      expect(capturePathState(includePath)).toEqual(before.include);
+      expect(capturePathState(artifactPath)).toEqual(before.artifact);
+      expect(agentPaths.map((agentPath) => capturePathState(agentPath))).toEqual(before.agents);
+      expect(captureTreeLayout(tmpDir)).toEqual(before.layout);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/artifact|changed|collision|conflict|failed|include|retry/iu),
+      );
+    },
+  );
+
+  it("secures the exact legacy roster when an offline central writer performs the first files-only prune", async () => {
+    const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+    const configPath = path.join(tmpDir, "openclaw.json");
+    const agents = structuredClone(baseConfig().agents?.list ?? []);
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify({ agents: { list: agents }, logging: { level: "info" } }, null, 2)}\n`,
+      "utf-8",
+    );
+    const io = createConfigIO({
+      configPath,
+      env: onlyEnv,
+      homedir: () => tmpDir,
+      logger: console,
+    });
+    const read = await io.readConfigFileSnapshotForWrite();
+
+    await io.writeConfigFile(
+      { ...read.snapshot.config, logging: { level: "debug" } },
+      read.writeOptions,
+    );
+
+    const diskConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    expect(diskConfig.agents.list).toBeUndefined();
+    expect(diskConfig.logging.level).toBe("debug");
+    for (const agent of agents) {
+      expect(JSON.parse(fs.readFileSync(agentFilePath(agent.id, onlyEnv), "utf-8")).agent).toEqual(
+        agent,
+      );
+    }
+    expect(
+      JSON.parse(fs.readFileSync(path.join(tmpDir, AGENTS_BACKUP_BASENAME), "utf-8")).agents,
+    ).toEqual(agents);
+    expect(fs.existsSync(path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME))).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "uses the authoritative target directory for migration and pending recovery through a cross-directory config symlink",
+    async () => {
+      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const configuredDir = path.join(tmpDir, "configured");
+      const authoritativeDir = path.join(tmpDir, "authoritative");
+      fs.mkdirSync(configuredDir, { recursive: true });
+      fs.mkdirSync(authoritativeDir, { recursive: true });
+      const configuredPath = path.join(configuredDir, "openclaw.json");
+      const authoritativePath = path.join(authoritativeDir, "openclaw.json");
+      const backupPath = path.join(authoritativeDir, AGENTS_BACKUP_BASENAME);
+      const pendingPath = path.join(authoritativeDir, AGENTS_BACKUP_PENDING_BASENAME);
+      const agents = structuredClone(baseConfig().agents?.list ?? []);
+      const source = {
+        agents: { list: agents },
+        logging: { level: "info" },
+      } satisfies OpenClawConfig;
+      const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
+      fs.writeFileSync(authoritativePath, sourceRaw, "utf-8");
+      fs.symlinkSync(authoritativePath, configuredPath);
+      const originalLink = fs.readlinkSync(configuredPath);
+
+      const first = await migrateAgentsListToFiles({
+        config: source,
+        configPath: configuredPath,
+        env: onlyEnv,
+        logger: quiet,
+      });
+
+      expect(first?.prunedFromConfig).toBe(agents.length);
+      expect(fs.lstatSync(configuredPath).isSymbolicLink()).toBe(true);
+      expect(fs.readlinkSync(configuredPath)).toBe(originalLink);
+      const committedRaw = fs.readFileSync(authoritativePath, "utf-8");
+      expect(JSON.parse(committedRaw).agents.list).toBeUndefined();
+      expect(JSON.parse(fs.readFileSync(backupPath, "utf-8")).agents).toEqual(agents);
+      expect(fs.existsSync(path.join(configuredDir, AGENTS_BACKUP_BASENAME))).toBe(false);
+      expect(fs.existsSync(path.join(configuredDir, AGENTS_BACKUP_PENDING_BASENAME))).toBe(false);
+      expect(fs.existsSync(`${configuredPath}.bak`)).toBe(false);
+      expect(fs.existsSync(`${authoritativePath}.bak`)).toBe(true);
+
+      fs.rmSync(backupPath);
+      const interruptedBackup = standingBackupContent({ sourceRaw, committedRaw, agents });
+      fs.writeFileSync(pendingPath, interruptedBackup, "utf-8");
+
+      await migrateAgentsListToFiles({
+        config: {} as OpenClawConfig,
+        configPath: configuredPath,
+        env: onlyEnv,
+        logger: quiet,
+      });
+
+      expect(fs.readFileSync(backupPath, "utf-8")).toBe(interruptedBackup);
+      expect(fs.existsSync(pendingPath)).toBe(false);
+      expect(fs.readFileSync(authoritativePath, "utf-8")).toBe(committedRaw);
+      expect(fs.lstatSync(configuredPath).isSymbolicLink()).toBe(true);
+      expect(fs.readlinkSync(configuredPath)).toBe(originalLink);
+    },
+  );
+
+  it.each(["symlink", "hardlink"] as const)(
+    "fails closed before normal publication when the backup is a root %s alias",
+    async (aliasKind) => {
+      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "openclaw.json");
+      const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
+      const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
+      const source = {
+        agents: { list: baseConfig().agents?.list },
+        logging: { level: "info" },
+      } satisfies OpenClawConfig;
+      const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
+      fs.writeFileSync(configPath, sourceRaw, "utf-8");
+      createConfigAlias(backupPath, configPath, aliasKind);
+      const logger = { info: vi.fn(), warn: vi.fn() };
+
+      const result = await migrateAgentsListToFiles({
+        config: source,
+        configPath,
+        env: onlyEnv,
+        logger,
+      });
+
+      expect(result?.prunedFromConfig).toBe(0);
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(sourceRaw);
+      expect(fs.existsSync(pendingPath)).toBe(false);
+      expect(fs.statSync(backupPath).ino).toBe(fs.statSync(configPath).ino);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/alias|conflict|retry|failed/iu),
+      );
+    },
+  );
+
+  it.each(["symlink", "hardlink"] as const)(
+    "fails closed before normal publication when the pending backup is a root %s alias",
+    async (aliasKind) => {
+      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "openclaw.json");
+      const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
+      const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
+      const source = {
+        agents: { list: baseConfig().agents?.list },
+        logging: { level: "info" },
+      } satisfies OpenClawConfig;
+      const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
+      fs.writeFileSync(configPath, sourceRaw, "utf-8");
+      createConfigAlias(pendingPath, configPath, aliasKind);
+      const logger = { info: vi.fn(), warn: vi.fn() };
+
+      const result = await migrateAgentsListToFiles({
+        config: source,
+        configPath,
+        env: onlyEnv,
+        logger,
+      });
+
+      expect(result?.prunedFromConfig).toBe(0);
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(sourceRaw);
+      expect(fs.statSync(pendingPath).ino).toBe(fs.statSync(configPath).ino);
+      expect(fs.existsSync(backupPath)).toBe(false);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/alias|conflict|retry|failed/iu),
+      );
+    },
+  );
+
+  it.each(["symlink", "hardlink"] as const)(
+    "fails closed when boot-time pending finalization targets a root %s alias",
+    async (aliasKind) => {
+      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "openclaw.json");
+      const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
+      const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
+      const agents = (baseConfig().agents?.list ?? []) as Array<Record<string, unknown>>;
+      const sourceRaw = `${JSON.stringify({ agents: { list: agents } }, null, 2)}\n`;
+      const committedRaw = `${JSON.stringify({ agents: {} }, null, 2)}\n`;
+      fs.writeFileSync(configPath, committedRaw, "utf-8");
+      fs.writeFileSync(
+        pendingPath,
+        standingBackupContent({ sourceRaw, committedRaw, agents }),
+        "utf-8",
+      );
+      createConfigAlias(backupPath, configPath, aliasKind);
+      const logger = { info: vi.fn(), warn: vi.fn() };
+
+      await migrateAgentsListToFiles({
+        config: {} as OpenClawConfig,
+        configPath,
+        env: onlyEnv,
+        logger,
+      });
+
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(committedRaw);
+      expect(fs.readFileSync(pendingPath, "utf-8")).toContain("openclaw-agents-backup-v2");
+      expect(fs.statSync(backupPath).ino).toBe(fs.statSync(configPath).ino);
+      expect(logger.info).not.toHaveBeenCalledWith(expect.stringMatching(/finalized/iu));
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/alias|conflict|retry|failed/iu),
+      );
+    },
+  );
+
+  it.each(["symlink", "hardlink"] as const)(
+    "fails closed when boot recovery sees a pending root %s alias",
+    async (aliasKind) => {
+      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "openclaw.json");
+      const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
+      const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
+      const committedRaw = `${JSON.stringify({ agents: {} }, null, 2)}\n`;
+      fs.writeFileSync(configPath, committedRaw, "utf-8");
+      createConfigAlias(pendingPath, configPath, aliasKind);
+      const logger = { info: vi.fn(), warn: vi.fn() };
+
+      await migrateAgentsListToFiles({
+        config: {} as OpenClawConfig,
+        configPath,
+        env: onlyEnv,
+        logger,
+      });
+
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(committedRaw);
+      expect(fs.statSync(pendingPath).ino).toBe(fs.statSync(configPath).ino);
+      expect(fs.existsSync(backupPath)).toBe(false);
+      expect(logger.info).not.toHaveBeenCalledWith(expect.stringMatching(/finalized/iu));
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/alias|conflict|retry|failed/iu),
+      );
+    },
+  );
+
+  it("removes a pre-commit pending backup when the root still carries the roster", async () => {
+    const configPath = path.join(tmpDir, "openclaw.json");
+    const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
+    const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
+    const agents = (baseConfig().agents?.list ?? []) as Array<Record<string, unknown>>;
+    const sourceRaw = `${JSON.stringify({ agents: { list: agents } }, null, 2)}\n`;
+    const committedRaw = `${JSON.stringify({ agents: {} }, null, 2)}\n`;
+    fs.writeFileSync(configPath, sourceRaw, "utf-8");
+    fs.writeFileSync(
+      pendingPath,
+      standingBackupContent({ sourceRaw, committedRaw, agents }),
+      "utf-8",
+    );
+
+    await migrateAgentsListToFiles({
+      config: baseConfig(),
+      configPath,
+      env,
+      logger: quiet,
+    });
+
+    expect(fs.existsSync(pendingPath)).toBe(false);
+    expect(fs.existsSync(backupPath)).toBe(false);
+    expect(fs.readFileSync(configPath, "utf-8")).toBe(sourceRaw);
+  });
+
+  it("removes an invalid pending backup without publishing it", async () => {
+    const configPath = path.join(tmpDir, "openclaw.json");
+    const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
+    const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
+    const sourceRaw = `${JSON.stringify(baseConfig(), null, 2)}\n`;
+    fs.writeFileSync(configPath, sourceRaw, "utf-8");
+    fs.writeFileSync(pendingPath, "{ definitely not json\n", "utf-8");
+    const logger = { info: vi.fn(), warn: vi.fn() };
+
+    await migrateAgentsListToFiles({
+      config: baseConfig(),
+      configPath,
+      env,
+      logger,
+    });
+
+    expect(fs.existsSync(pendingPath)).toBe(false);
+    expect(fs.existsSync(backupPath)).toBe(false);
+    expect(fs.readFileSync(configPath, "utf-8")).toBe(sourceRaw);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/invalid|removed/iu));
+  });
+
+  it.each(["symlink", "hardlink"] as const)(
+    "fails closed when the standing-backup target becomes a root %s alias before copy fallback",
+    async (aliasKind) => {
+      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "openclaw.json");
+      const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
+      const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
+      const source = {
+        agents: { list: baseConfig().agents?.list },
+        logging: { level: "info" },
+      } satisfies OpenClawConfig;
+      const committedRaw = `${JSON.stringify(
+        { agents: {}, logging: { level: "info" } },
+        null,
+        2,
+      )}\n`;
+      fs.writeFileSync(configPath, `${JSON.stringify(source, null, 2)}\n`, "utf-8");
+      const realRename = fs.promises.rename.bind(fs.promises);
+      vi.spyOn(fs.promises, "rename").mockImplementation(async (sourcePath, targetPath) => {
+        if (
+          path.resolve(String(sourcePath)) === path.resolve(pendingPath) &&
+          path.resolve(String(targetPath)) === path.resolve(backupPath)
+        ) {
+          createConfigAlias(backupPath, configPath, aliasKind);
+          throw Object.assign(new Error("force copy fallback"), { code: "EPERM" });
+        }
+        await realRename(sourcePath, targetPath);
+      });
+      const logger = { info: vi.fn(), warn: vi.fn() };
+
+      await migrateAgentsListToFiles({
+        config: source,
+        configPath,
+        env: onlyEnv,
+        logger,
+      });
+
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(committedRaw);
+      expect(fs.readFileSync(pendingPath, "utf-8")).toContain("openclaw-agents-backup-v2");
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/persisted|finaliz/iu));
+    },
+  );
+
+  it.each(["symlink", "hardlink"] as const)(
+    "fails closed when boot recovery sees a root %s alias before copy fallback",
+    async (aliasKind) => {
+      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const configPath = path.join(tmpDir, "openclaw.json");
+      const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
+      const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
+      const agents = (baseConfig().agents?.list ?? []) as Array<Record<string, unknown>>;
+      const sourceRaw = `${JSON.stringify({ agents: { list: agents } }, null, 2)}\n`;
+      const committedRaw = `${JSON.stringify({ agents: {} }, null, 2)}\n`;
+      const pendingRaw = standingBackupContent({ sourceRaw, committedRaw, agents });
+      fs.writeFileSync(configPath, committedRaw, "utf-8");
+      fs.writeFileSync(pendingPath, pendingRaw, "utf-8");
+      const realRenameSync = fs.renameSync.bind(fs);
+      vi.spyOn(fs, "renameSync").mockImplementation((sourcePath, targetPath) => {
+        if (
+          path.resolve(String(sourcePath)) === path.resolve(pendingPath) &&
+          path.resolve(String(targetPath)) === path.resolve(backupPath)
+        ) {
+          createConfigAlias(backupPath, configPath, aliasKind);
+          throw Object.assign(new Error("force recovery copy fallback"), { code: "EPERM" });
+        }
+        realRenameSync(sourcePath, targetPath);
+      });
+      const logger = { info: vi.fn(), warn: vi.fn() };
+
+      await migrateAgentsListToFiles({
+        config: {} as OpenClawConfig,
+        configPath,
+        env: onlyEnv,
+        logger,
+      });
+
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(committedRaw);
+      expect(fs.readFileSync(pendingPath, "utf-8")).toBe(pendingRaw);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/failed|retry|changed/iu));
+    },
+  );
 });
 
 describe("deletion tombstone", () => {

@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import { inheritConfigSourceLineage, type OpenClawConfig } from "../config/config.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { callGateway } from "../gateway/call.js";
 import { validateSecretsResolveResult } from "../gateway/protocol/index.js";
@@ -330,6 +330,7 @@ async function resolveCommandSecretRefsLocally(params: {
 }): Promise<ResolveCommandSecretsResult> {
   const sourceConfig = params.config;
   const resolvedConfig = structuredClone(params.config);
+  inheritConfigSourceLineage(sourceConfig, resolvedConfig);
   const context = createResolverContext({
     sourceConfig,
     env: process.env,
@@ -650,6 +651,7 @@ export async function resolveCommandSecretRefsViaGateway(params: {
 
   const parsed = parseGatewaySecretsResolveResult(payload);
   const resolvedConfig = structuredClone(params.config);
+  inheritConfigSourceLineage(params.config, resolvedConfig);
   for (const assignment of parsed.assignments) {
     const pathSegments = assignment.pathSegments.filter((segment) => segment.length > 0);
     if (pathSegments.length === 0) {

@@ -559,14 +559,20 @@ export async function ensureDebuggerAgent(
   await copyAvatarToWorkspace(workspace, "general.webp", log);
 
   try {
-    const outcome = await mutateConfigFile((fresh) => {
-      if (findAgent(fresh, "debugger")) return SKIP_WRITE;
-      if (!fresh.agents) fresh.agents = {};
-      if (!Array.isArray(fresh.agents.list)) fresh.agents.list = [];
-      fresh.agents.list.push(debuggerEntry);
-      return true;
-      // Generous lock budget: creation must queue behind other writers.
-    }, { lockTimeoutMs: 60_000 });
+    const outcome = await mutateConfigFile(
+      (fresh) => {
+        if (findAgent(fresh, "debugger")) return SKIP_WRITE;
+        if (!fresh.agents) fresh.agents = {};
+        if (!Array.isArray(fresh.agents.list)) fresh.agents.list = [];
+        fresh.agents.list.push(debuggerEntry);
+        return true;
+      },
+      {
+        // Generous lock budget: creation must queue behind other writers.
+        lockTimeoutMs: 60_000,
+        agentFileReviveIds: ["debugger"],
+      },
+    );
     if (outcome !== SKIP_WRITE) {
       log.info("agent-provision: wrote debugger agent to openclaw.json");
     }
@@ -599,6 +605,7 @@ export async function ensureCoreAgents(
   if (!Array.isArray(config.agents.list)) config.agents.list = [];
 
   let configChanged = false;
+  const createdCoreAgentIds: string[] = [];
   for (const def of CORE_AGENTS) {
     const existing = findAgent(config, def.id);
 
@@ -742,6 +749,7 @@ export async function ensureCoreAgents(
     // Resolve the tool config from the agent's group (defaults to role group).
     entry.tools = resolveAgentTools(def.id, def.role, false);
     config.agents.list.push(entry);
+    createdCoreAgentIds.push(def.id);
     configChanged = true;
 
     // Bootstrap workspace with all files
@@ -924,18 +932,23 @@ export async function ensureCoreAgents(
               agent.identity = ours.identity;
             }
           }
-          // Append any new agents we created that don't exist in fresh config
-          for (const ours of config.agents.list) {
-            if (!fresh.agents.list.find((a: any) => a.id === ours.id)) {
+          // Append only the core registrations this pass intentionally created.
+          // Never copy unrelated entries from the pre-lock snapshot into fresh.
+          for (const agentId of createdCoreAgentIds) {
+            const ours = config.agents.list.find((a: any) => a.id === agentId);
+            if (ours && !fresh.agents.list.find((a: any) => a.id === agentId)) {
               fresh.agents.list.push(ours);
             }
           }
         } else {
-          fresh.agents = config.agents;
+          fresh.agents ??= {};
+          fresh.agents.list = createdCoreAgentIds
+            .map((agentId) => config.agents.list.find((a: any) => a.id === agentId))
+            .filter(Boolean);
         }
         return true;
         // Generous lock budget: boot writers queue on the shared config lock.
-      }, { lockTimeoutMs: 60_000 });
+      }, { lockTimeoutMs: 60_000, agentFileReviveIds: createdCoreAgentIds });
       log.info("agent-provision: updated openclaw.json with core agents");
     } catch (err) {
       log.warn(`agent-provision: failed to write openclaw.json: ${err}`);

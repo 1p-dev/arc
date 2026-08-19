@@ -1,0 +1,282 @@
+import fsSync from "node:fs";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { agentProfilePath } from "../../agents/agent-registry.js";
+import { resolveAgentDir } from "../../agents/agent-scope.js";
+import { withEnvAsync } from "../../test-utils/env.js";
+
+const loadConfigHook = vi.hoisted(() => ({ afterLoad: undefined as (() => void) | undefined }));
+const movePathToTrashMock = vi.hoisted(() => vi.fn(async () => "/trashed"));
+
+vi.mock("../../config/config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config/config.js")>();
+  return {
+    ...actual,
+    loadConfig: () => {
+      const config = actual.loadConfig();
+      const hook = loadConfigHook.afterLoad;
+      loadConfigHook.afterLoad = undefined;
+      hook?.();
+      return config;
+    },
+  };
+});
+
+vi.mock("../../agents/workspace.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/workspace.js")>()),
+  ensureAgentWorkspace: vi.fn(async () => {}),
+}));
+
+vi.mock("../../browser/trash.js", () => ({
+  movePathToTrash: movePathToTrashMock,
+}));
+
+import {
+  agentDeletionTombstonePath,
+  agentFilePath,
+  hasAgentDeletionTombstone,
+  writeAgentEntryFileIfChanged,
+  writeAgentDeletionTombstone,
+} from "../../config/agent-files.js";
+import { clearConfigCache, clearRuntimeConfigSnapshot } from "../../config/config.js";
+import {
+  clearConfigSnapshotCache,
+  setRuntimeConfigSnapshotRefreshHandler,
+} from "../../config/io.js";
+import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
+import { agentsHandlers } from "./agents.js";
+
+async function withTempAgentConfig(
+  run: (params: { root: string; configPath: string }) => Promise<void>,
+): Promise<void> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-gateway-agent-transaction-"));
+  const configPath = path.join(root, "openclaw.json");
+  await fs.writeFile(configPath, "{}\n", "utf8");
+  try {
+    await withEnvAsync(
+      {
+        OPENCLAW_AGENT_FILES: "only",
+        OPENCLAW_CONFIG_PATH: configPath,
+        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        OPENCLAW_STATE_DIR: root,
+        OPENCLAW_TEST_FAST: "1",
+      },
+      async () => {
+        clearRuntimeConfigSnapshot();
+        clearConfigCache();
+        clearConfigSnapshotCache();
+        try {
+          await run({ root, configPath });
+        } finally {
+          setRuntimeConfigSnapshotRefreshHandler(null);
+          clearRuntimeConfigSnapshot();
+          clearConfigCache();
+          clearConfigSnapshotCache();
+        }
+      },
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
+function callCreate(params: Record<string, unknown>) {
+  const respond = vi.fn();
+  const handler = agentsHandlers["agents.create"];
+  if (!handler) {
+    throw new Error("agents.create handler is unavailable");
+  }
+  const promise = handler({
+    req: { type: "req", id: crypto.randomUUID(), method: "agents.create" },
+    params,
+    client: null,
+    isWebchatConnect: () => false,
+    respond,
+    context: {} as never,
+  });
+  return { promise, respond };
+}
+
+function callDelete(params: Record<string, unknown>) {
+  const respond = vi.fn();
+  const handler = agentsHandlers["agents.delete"];
+  if (!handler) {
+    throw new Error("agents.delete handler is unavailable");
+  }
+  const promise = handler({
+    req: { type: "req", id: crypto.randomUUID(), method: "agents.delete" },
+    params,
+    client: null,
+    isWebchatConnect: () => false,
+    respond,
+    context: {} as never,
+  });
+  return { promise, respond };
+}
+
+async function seedAgent(root: string) {
+  const workspace = path.join(root, "workspace-work");
+  const agentEntry = { id: "work", name: "Work", workspace };
+  writeAgentEntryFileIfChanged(agentEntry);
+  const profilePath = agentProfilePath("work");
+  await fs.mkdir(path.dirname(profilePath), { recursive: true });
+  await fs.writeFile(profilePath, '{"role":"operator"}\n', "utf8");
+  await fs.mkdir(workspace, { recursive: true });
+  await fs.writeFile(path.join(workspace, "ROLE.md"), "# Work\n", "utf8");
+  const runtimeAgentDir = resolveAgentDir({ agents: { list: [agentEntry] } }, "work");
+  await fs.mkdir(runtimeAgentDir, { recursive: true });
+  await fs.writeFile(path.join(runtimeAgentDir, "runtime.json"), "{}\n", "utf8");
+  const sessionsDir = resolveSessionTranscriptsDirForAgent("work");
+  await fs.mkdir(sessionsDir, { recursive: true });
+  await fs.writeFile(path.join(sessionsDir, "session.jsonl"), "{}\n", "utf8");
+  return {
+    workspace,
+    sessionsDir,
+    agentBefore: await fs.readFile(agentFilePath("work")),
+    profileBefore: await fs.readFile(profilePath),
+  };
+}
+
+describe("gateway agent create transaction", () => {
+  beforeEach(() => {
+    setRuntimeConfigSnapshotRefreshHandler(null);
+    loadConfigHook.afterLoad = undefined;
+    movePathToTrashMock.mockClear();
+  });
+
+  it("revives a tombstoned id only as part of a successful commit", async () => {
+    await withTempAgentConfig(async ({ root }) => {
+      writeAgentDeletionTombstone("work");
+      const { promise, respond } = callCreate({
+        name: "Work",
+        workspace: path.join(root, "workspace-work"),
+      });
+
+      await promise;
+
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ ok: true, agentId: "work" }),
+        undefined,
+      );
+      await expect(fs.readFile(agentDeletionTombstonePath("work"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      const persistedAgent = JSON.parse(await fs.readFile(agentFilePath("work"), "utf8")) as {
+        agent?: { id?: string };
+      };
+      expect(persistedAgent.agent?.id).toBe("work");
+    });
+  });
+
+  it("preserves the exact tombstone when the create loses the root CAS", async () => {
+    await withTempAgentConfig(async ({ root, configPath }) => {
+      writeAgentDeletionTombstone("work");
+      const tombstonePath = agentDeletionTombstonePath("work");
+      const tombstoneBefore = await fs.readFile(tombstonePath);
+      const winningRoot = '{"logging":{"level":"debug"}}\n';
+      loadConfigHook.afterLoad = () => {
+        fsSync.writeFileSync(configPath, winningRoot, "utf8");
+      };
+      const { promise, respond } = callCreate({
+        name: "Work",
+        workspace: path.join(root, "workspace-work"),
+      });
+
+      await Promise.resolve(promise).catch(() => undefined);
+
+      expect(await fs.readFile(configPath, "utf8")).toBe(winningRoot);
+      expect(await fs.readFile(tombstonePath)).toEqual(tombstoneBefore);
+      await expect(fs.readFile(agentFilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({
+          code: "INVALID_REQUEST",
+          message: expect.stringMatching(/reload|retry/iu),
+        }),
+      );
+    });
+  });
+});
+
+describe("gateway agent delete transaction", () => {
+  beforeEach(() => {
+    setRuntimeConfigSnapshotRefreshHandler(null);
+    loadConfigHook.afterLoad = undefined;
+    movePathToTrashMock.mockClear();
+  });
+
+  it("commits explicit agent-file deletion before trashing user data", async () => {
+    await withTempAgentConfig(async ({ root }) => {
+      await seedAgent(root);
+      const { promise, respond } = callDelete({ agentId: "work" });
+
+      await promise;
+
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ ok: true, agentId: "work" }),
+        undefined,
+      );
+      await expect(fs.readFile(agentFilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(fs.readFile(agentProfilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(hasAgentDeletionTombstone("work")).toBe(true);
+      expect(movePathToTrashMock).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it("reports success and trashes once when runtime refresh fails after the delete commit", async () => {
+    await withTempAgentConfig(async ({ root }) => {
+      await seedAgent(root);
+      const refresh = vi.fn(async () => {
+        throw new Error("injected runtime refresh failure");
+      });
+      setRuntimeConfigSnapshotRefreshHandler({ refresh });
+      const { promise, respond } = callDelete({ agentId: "work" });
+
+      await promise;
+
+      expect(respond).toHaveBeenCalledTimes(1);
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ ok: true, agentId: "work" }),
+        undefined,
+      );
+      await expect(fs.readFile(agentFilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(fs.readFile(agentProfilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(hasAgentDeletionTombstone("work")).toBe(true);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(movePathToTrashMock).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it("preserves agent sources and skips trash when a raw root edit wins the CAS", async () => {
+    await withTempAgentConfig(async ({ root, configPath }) => {
+      const seeded = await seedAgent(root);
+      const winningRoot = '{"logging":{"level":"debug"}}\n';
+      loadConfigHook.afterLoad = () => {
+        fsSync.writeFileSync(configPath, winningRoot, "utf8");
+      };
+      const { promise, respond } = callDelete({ agentId: "work" });
+
+      await Promise.resolve(promise).catch(() => undefined);
+
+      expect(await fs.readFile(configPath, "utf8")).toBe(winningRoot);
+      expect(await fs.readFile(agentFilePath("work"))).toEqual(seeded.agentBefore);
+      expect(await fs.readFile(agentProfilePath("work"))).toEqual(seeded.profileBefore);
+      expect(hasAgentDeletionTombstone("work")).toBe(false);
+      expect(movePathToTrashMock).not.toHaveBeenCalled();
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({
+          code: "INVALID_REQUEST",
+          message: expect.stringMatching(/reload|retry/iu),
+        }),
+      );
+    });
+  });
+});

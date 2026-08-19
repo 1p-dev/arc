@@ -22,6 +22,7 @@ describe("config snapshot cache (stat-validated)", () => {
         state.reads += 1;
         return state.raw;
       },
+      readdirSync: () => [],
     };
     if (opts?.statSync !== false) {
       base.statSync = () => ({ mtimeMs: state.mtimeMs, size: state.size });
@@ -36,7 +37,7 @@ describe("config snapshot cache (stat-validated)", () => {
     });
   }
 
-  it("serves an unchanged config from cache; re-reads on mtime change and after clearConfigCache", async () => {
+  it("serves unchanged reads from cache while write snapshots bypass it", async () => {
     const raw = JSON.stringify({});
     const state: FakeState = { raw, mtimeMs: 1000, size: raw.length, reads: 0 };
     const io = makeIo(state);
@@ -48,23 +49,24 @@ describe("config snapshot cache (stat-validated)", () => {
     await io.readConfigFileSnapshot();
     expect(state.reads).toBe(1); // unchanged stat: cache hit -> no extra read
 
-    // readConfigFileSnapshotForWrite shares the same module-scoped cache.
+    // A write-authority snapshot deliberately bypasses the cache so its source
+    // identity is based on a fresh filesystem read.
     await io.readConfigFileSnapshotForWrite();
-    expect(state.reads).toBe(1);
+    expect(state.reads).toBe(2);
 
     // A write advances mtime -> cache key mismatch -> fresh read.
     state.mtimeMs = 2000;
     await io.readConfigFileSnapshot();
-    expect(state.reads).toBe(2);
+    expect(state.reads).toBe(3);
 
     // Same stat again -> hit.
     await io.readConfigFileSnapshot();
-    expect(state.reads).toBe(2);
+    expect(state.reads).toBe(3);
 
     // Explicit invalidation (what writeConfigFile calls on an in-process write).
     clearConfigSnapshotCache();
     await io.readConfigFileSnapshot();
-    expect(state.reads).toBe(3);
+    expect(state.reads).toBe(4);
   });
 
   it("returns independent objects per read so a consumer cannot mutate the cache", async () => {

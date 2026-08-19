@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelPluginCatalogEntry } from "../channels/plugins/catalog.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
+import { ConfigWriteConflictError } from "../config/config.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../test-utils/channel-plugins.js";
 import {
@@ -135,6 +136,27 @@ describe("channelsAddCommand", () => {
     );
 
     expect(updateOffsetMocks.deleteTelegramUpdateOffset).not.toHaveBeenCalled();
+  });
+
+  it("does not clear telegram offsets before a stale token update commits", async () => {
+    configMocks.readConfigFileSnapshot.mockResolvedValue({
+      ...baseConfigSnapshot,
+      config: {
+        channels: {
+          telegram: { botToken: "old-token", enabled: true },
+        },
+      },
+    });
+    configMocks.writeConfigFile.mockRejectedValueOnce(new ConfigWriteConflictError());
+
+    await channelsAddCommand(
+      { channel: "telegram", account: "default", token: "new-token" },
+      runtime,
+      { hasFlags: true },
+    ).catch(() => undefined);
+
+    expect(updateOffsetMocks.deleteTelegramUpdateOffset).not.toHaveBeenCalled();
+    expect(runtime.log).not.toHaveBeenCalledWith(expect.stringMatching(/^Added /u));
   });
 
   it("falls back to a scoped snapshot after installing an external channel plugin", async () => {
@@ -461,5 +483,47 @@ describe("channelsAddCommand", () => {
     expect(runtime.error).toHaveBeenCalledWith(
       'Channel signal post-setup warning for "ops": hook failed',
     );
+  });
+
+  it("does not run channel side effects or print success when a stale add conflicts", async () => {
+    const onAccountConfigChanged = vi.fn(async () => {});
+    const afterAccountConfigWritten = vi.fn(async () => {});
+    const plugin: ChannelPlugin = {
+      ...createChannelTestPluginBase({
+        id: "signal",
+        label: "Signal",
+      }),
+      lifecycle: { onAccountConfigChanged },
+      setup: {
+        applyAccountConfig: ({ cfg, accountId, input }) => ({
+          ...cfg,
+          channels: {
+            ...cfg.channels,
+            signal: {
+              enabled: true,
+              accounts: {
+                [accountId]: { signalNumber: input.signalNumber },
+              },
+            },
+          },
+        }),
+        afterAccountConfigWritten,
+      },
+    } as ChannelPlugin;
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "signal", plugin, source: "test" }]));
+    configMocks.readConfigFileSnapshot.mockResolvedValue({ ...baseConfigSnapshot });
+    const conflict = new ConfigWriteConflictError();
+    configMocks.writeConfigFile.mockRejectedValueOnce(conflict);
+
+    const failure = await channelsAddCommand(
+      { channel: "signal", account: "ops", signalNumber: "+15550001" },
+      runtime,
+      { hasFlags: true },
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBe(conflict);
+    expect(onAccountConfigChanged).not.toHaveBeenCalled();
+    expect(afterAccountConfigWritten).not.toHaveBeenCalled();
+    expect(runtime.log).not.toHaveBeenCalledWith(expect.stringMatching(/^Added /u));
   });
 });

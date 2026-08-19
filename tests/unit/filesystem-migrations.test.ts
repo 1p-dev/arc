@@ -1,8 +1,42 @@
-import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const filesystemFaults = vi.hoisted(() => ({
+  failOpenPath: "",
+  linkRaceTarget: "",
+  linkRaceWinner: "",
+  replaceAfterLinkTarget: "",
+  replaceAfterLinkWinnerPath: "",
+}));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  const linkSync = ((sourcePath: fs.PathLike, targetPath: fs.PathLike) => {
+    const target = String(targetPath);
+    if (target === filesystemFaults.linkRaceTarget) {
+      actual.writeFileSync(target, filesystemFaults.linkRaceWinner, "utf8");
+    }
+    actual.linkSync(sourcePath, targetPath);
+    if (target === filesystemFaults.replaceAfterLinkTarget) {
+      actual.renameSync(filesystemFaults.replaceAfterLinkWinnerPath, target);
+    }
+  }) as typeof actual.linkSync;
+  const openSync = ((filePath: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
+    if (String(filePath) === filesystemFaults.failOpenPath) {
+      filesystemFaults.failOpenPath = "";
+      throw Object.assign(new Error("injected post-publication verification failure"), {
+        code: "EIO",
+      });
+    }
+    return actual.openSync(filePath, flags, mode);
+  }) as typeof actual.openSync;
+  const patched = { ...actual, linkSync, openSync };
+  return { ...patched, default: patched };
+});
+
+import fs from "node:fs";
 import {
   centraliseAuthProfileFile,
   copyFileAtomicMissingOnly,
@@ -28,6 +62,11 @@ function authStore(profiles: Record<string, unknown>, extra: Record<string, unkn
 
 afterEach(() => {
   vi.restoreAllMocks();
+  filesystemFaults.failOpenPath = "";
+  filesystemFaults.linkRaceTarget = "";
+  filesystemFaults.linkRaceWinner = "";
+  filesystemFaults.replaceAfterLinkTarget = "";
+  filesystemFaults.replaceAfterLinkWinnerPath = "";
   for (const root of temporaryRoots.splice(0)) {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -730,6 +769,67 @@ describe("historical path recovery", () => {
     expect(fs.readFileSync(target, "utf8")).toBe("first");
   });
 
+  it("retains a concurrent winner that wins the atomic missing-only link race", () => {
+    const root = temporaryRoot();
+    const source = path.join(root, "source.json");
+    const target = path.join(root, "state", "openclaw.json");
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(source, "seed config", "utf8");
+    filesystemFaults.linkRaceTarget = target;
+    filesystemFaults.linkRaceWinner = "concurrent winner";
+
+    expect(copyFileAtomicMissingOnly(source, target)).toBe("retained");
+    expect(fs.readFileSync(target, "utf8")).toBe("concurrent winner");
+    expect(fs.readFileSync(source, "utf8")).toBe("seed config");
+  });
+
+  it("reports a completed publication without removing its target when verification fails", () => {
+    const root = temporaryRoot();
+    const source = path.join(root, "source.json");
+    const target = path.join(root, "state", "openclaw.json");
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(source, "seed config", "utf8");
+    filesystemFaults.failOpenPath = target;
+
+    let failure: unknown;
+    try {
+      copyFileAtomicMissingOnly(source, target);
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toMatchObject({ code: "EIO", published: true });
+    expect(fs.readFileSync(target, "utf8")).toBe("seed config");
+    expect(fs.readFileSync(source, "utf8")).toBe("seed config");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "never removes a concurrent winner after missing-only publication reports a durability failure",
+    () => {
+      const root = temporaryRoot();
+      const source = path.join(root, "source.json");
+      const target = path.join(root, "state", "openclaw.json");
+      const winner = path.join(root, "state", "winner.json");
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(source, "seed config", "utf8");
+      fs.writeFileSync(winner, "concurrent winner", "utf8");
+      filesystemFaults.replaceAfterLinkTarget = target;
+      filesystemFaults.replaceAfterLinkWinnerPath = winner;
+
+      let failure: unknown;
+      try {
+        copyFileAtomicMissingOnly(source, target);
+      } catch (error) {
+        failure = error;
+      }
+
+      expect(failure).toMatchObject({ published: true });
+      expect(String(failure)).toMatch(/publication completed|durability/iu);
+      expect(fs.readFileSync(target, "utf8")).toBe("concurrent winner");
+      expect(fs.readFileSync(source, "utf8")).toBe("seed config");
+    },
+  );
+
   it("copies missing files, retains conflicts and preserves every source", () => {
     const root = temporaryRoot();
     const source = path.join(root, "home", "credentials");
@@ -1011,7 +1111,10 @@ describe("service registry recovery (docker-setup historical sweep)", () => {
     fs.writeFileSync(path.join(configDir, "services.json"), "{}");
 
     const marker = path.join(stateDir, ".historical-path-recovery-v2.done");
-    runOneTimeFilesystemRecovery({ markerPath: marker, entries: sweepEntries(configDir, stateDir) });
+    runOneTimeFilesystemRecovery({
+      markerPath: marker,
+      entries: sweepEntries(configDir, stateDir),
+    });
     // Something writes the registry after recovery; a re-run must not touch it.
     fs.writeFileSync(path.join(stateDir, "services.json"), '{"services":[{"name":"added-later"}]}');
 

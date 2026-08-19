@@ -204,14 +204,11 @@ export function createAgentDeleteTool() {
 
       // ── Execute: the shared teardown core (same steps as the agent.delete
       //    RPC), keeping data (trashData: false). ──────────────────────────
-      const entryForTeardown =
-        sandboxed && params.deprovision_sandbox === false
-          ? { ...entry, sandbox: undefined } // suppress the deprovision step
-          : entry;
       const report = await teardownAgentRegistration({
         agentId,
-        agentEntry: entryForTeardown,
+        agentEntry: entry,
         trashData: false,
+        deprovisionSandbox: params.deprovision_sandbox !== false,
       });
 
       if (!report.registrationRemoved) {

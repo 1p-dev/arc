@@ -341,14 +341,13 @@ export async function channelsAddCommand(
     input,
     plugin,
   });
+  await writeConfigFile(nextConfig);
   await plugin.lifecycle?.onAccountConfigChanged?.({
     prevCfg: prevConfig,
     nextCfg: nextConfig,
     accountId,
     runtime,
   });
-
-  await writeConfigFile(nextConfig);
   runtime.log(`Added ${channelLabel(channel)} account "${accountId}".`);
   const afterAccountConfigWritten = plugin.setup?.afterAccountConfigWritten;
   if (afterAccountConfigWritten) {

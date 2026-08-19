@@ -1,0 +1,173 @@
+import fsSync from "node:fs";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearConfigCache,
+  clearConfigSnapshotCache,
+  clearRuntimeConfigSnapshot,
+  setRuntimeConfigSnapshotRefreshHandler,
+} from "../../easyclaw/src/config/io.js";
+import { resetFileLockStateForTest } from "../../easyclaw/src/plugin-sdk/file-lock.js";
+
+const interleave = vi.hoisted(() => ({
+  configPath: "",
+  actualMutateConfigFile: undefined as
+    | undefined
+    | typeof import("../../plugin/src/config-write.js").mutateConfigFile,
+  onPackMutation: undefined as undefined | (() => void),
+  onRawConfigWrite: undefined as undefined | (() => void),
+}));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    default: {
+      ...actual,
+      writeFile: async (...args: Parameters<typeof actual.writeFile>) => {
+        const result = await actual.writeFile(...args);
+        if (path.resolve(String(args[0])) === path.resolve(interleave.configPath)) {
+          interleave.onRawConfigWrite?.();
+        }
+        return result;
+      },
+    },
+    writeFile: async (...args: Parameters<typeof actual.writeFile>) => {
+      const result = await actual.writeFile(...args);
+      if (path.resolve(String(args[0])) === path.resolve(interleave.configPath)) {
+        interleave.onRawConfigWrite?.();
+      }
+      return result;
+    },
+  };
+});
+
+vi.mock("../../plugin/src/config-write.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../plugin/src/config-write.js")>();
+  interleave.actualMutateConfigFile = actual.mutateConfigFile;
+  const mutateConfigFile: typeof actual.mutateConfigFile = async (mutator, options) => {
+    interleave.onPackMutation?.();
+    return await actual.mutateConfigFile(mutator, options);
+  };
+  return { ...actual, mutateConfigFile };
+});
+
+vi.mock("../../plugin/src/agent-tags.js", () => ({ setAgentTags: vi.fn() }));
+
+import { applyPackToAgent } from "../../plugin/src/forge/apply-pack.js";
+
+type Deferred = { promise: Promise<void>; resolve: () => void };
+
+function deferred(): Deferred {
+  let resolve!: () => void;
+  const promise = new Promise<void>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+let root: string;
+let workspace: string;
+const savedEnv: Record<string, string | undefined> = {};
+
+function resetConfigRuntime(): void {
+  setRuntimeConfigSnapshotRefreshHandler(null);
+  clearRuntimeConfigSnapshot();
+  clearConfigCache();
+  clearConfigSnapshotCache();
+}
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), "forge-pack-config-transaction-"));
+  workspace = path.join(root, "workspace");
+  await fs.mkdir(workspace, { recursive: true });
+  interleave.configPath = path.join(root, "openclaw.json");
+  for (const key of ["OPENCLAW_AGENT_FILES", "OPENCLAW_CONFIG_PATH", "OPENCLAW_STATE_DIR"]) {
+    savedEnv[key] = process.env[key];
+  }
+  process.env.OPENCLAW_AGENT_FILES = "0";
+  process.env.OPENCLAW_CONFIG_PATH = interleave.configPath;
+  process.env.OPENCLAW_STATE_DIR = root;
+  await fs.writeFile(
+    interleave.configPath,
+    `${JSON.stringify({
+      agents: {
+        list: [{ id: "work", identity: { avatar: "avatar.webp" }, workspace }],
+      },
+      env: { vars: { BASELINE: "present" } },
+    })}\n`,
+    "utf8",
+  );
+  resetConfigRuntime();
+  interleave.onPackMutation = undefined;
+  interleave.onRawConfigWrite = undefined;
+  await import("../../plugin/src/config-write.js");
+});
+
+afterEach(async () => {
+  interleave.onPackMutation = undefined;
+  interleave.onRawConfigWrite = undefined;
+  await resetFileLockStateForTest();
+  resetConfigRuntime();
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+describe("forge apply-pack config transaction", () => {
+  it("preserves a concurrent config mutation while changing a PNG avatar", async () => {
+    const actualMutateConfigFile = interleave.actualMutateConfigFile;
+    if (!actualMutateConfigFile) throw new Error("real config mutator was not captured");
+    const writerEntered = deferred();
+    const releaseWriter = deferred();
+    const packMutationQueued = deferred();
+    const rawConfigWritten = deferred();
+    interleave.onPackMutation = packMutationQueued.resolve;
+    interleave.onRawConfigWrite = rawConfigWritten.resolve;
+
+    const concurrentWrite = actualMutateConfigFile(
+      async (config) => {
+        config.env ??= {};
+        config.env.vars ??= {};
+        config.env.vars.EXTERNAL_WINNER = "preserved";
+        writerEntered.resolve();
+        await releaseWriter.promise;
+        return true;
+      },
+      { label: "forge-pack-concurrent-winner" },
+    );
+    await writerEntered.promise;
+
+    const apply = applyPackToAgent({
+      workspaceDir: workspace,
+      newAgentId: "work",
+      draft: {
+        id: "work",
+        name: "Work",
+        description: "Transaction fixture",
+        avatarDataUrl: `data:image/png;base64,${Buffer.from("png-fixture").toString("base64")}`,
+      },
+      logger: { info: vi.fn(), warn: vi.fn() },
+    });
+
+    // Current raw code writes despite the held transaction; migrated code
+    // queues its own central mutation. Either signal is deterministic.
+    await Promise.race([rawConfigWritten.promise, packMutationQueued.promise]);
+    releaseWriter.resolve();
+    await Promise.all([concurrentWrite, apply]);
+
+    const persisted = JSON.parse(await fs.readFile(interleave.configPath, "utf8")) as {
+      agents?: { list?: Array<{ id?: string; identity?: { avatar?: string } }> };
+      env?: { vars?: Record<string, string> };
+    };
+    expect(persisted.env?.vars?.EXTERNAL_WINNER).toBe("preserved");
+    expect(persisted.agents?.list?.find((agent) => agent.id === "work")?.identity?.avatar).toBe(
+      "avatar.png",
+    );
+    expect(fsSync.existsSync(path.join(workspace, "avatar.png"))).toBe(true);
+  });
+});

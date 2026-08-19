@@ -8,10 +8,9 @@ import { join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import yauzl from "yauzl";
 import { dataDir, getDb } from "../db.js";
-import { mutateConfigFile } from "../config-write.js";
 import { getMemorySystem } from "../memory-systems.js";
 import type { CollisionResolution } from "./apply.js";
-import { getApplier, hasApplier, snapshotOpenClawConfigUndo } from "./apply.js";
+import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { sha256Buffer } from "./zip-stream.js";
 import {
@@ -468,12 +467,6 @@ export async function applyImport(
   const fsCleanup: Array<() => void | Promise<void>> = [];
   const projectsBefore = exportProjectsBackupState();
   let projectGraphApplied = false;
-  // openclaw.json + the per-agent mirror files are written outside the DB;
-  // snapshot them so an agent apply can be rolled back atomically — only needed
-  // when the import actually includes an agent.
-  if (master.entities.some((e) => e.type === "agent")) {
-    fsUndo.push(snapshotOpenClawConfigUndo());
-  }
 
   let applied = 0;
   let skipped = 0;
@@ -632,22 +625,6 @@ export async function applyImport(
         compensationErrors.push(
           restoreError instanceof Error ? restoreError.message : "project graph compensation failed",
         );
-      }
-    }
-    // Re-sync the gateway's runtime snapshot with the rolled-back disk state
-    // (#139): the forward agent apply persisted via the snapshot-refreshing
-    // path, but the undo above restores the file raw -- without this, the
-    // stale snapshot still holds the rolled-back agent and the gateway's next
-    // own write would re-persist it (the #137 clobber mechanism on the
-    // rollback path). A no-op mutation rewrites the restored state through
-    // the standard path, refreshing the snapshot. Best-effort: if the
-    // restored config cannot be re-persisted, the stale-snapshot window
-    // remains until the next successful config write, same as before.
-    if (fsUndo.length > 0) {
-      try {
-        await mutateConfigFile(() => true);
-      } catch {
-        // best-effort snapshot resync
       }
     }
     const msg = err instanceof Error ? err.message : String(err);

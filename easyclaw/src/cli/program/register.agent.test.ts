@@ -37,6 +37,8 @@ vi.mock("../deps.js", () => ({
 
 vi.mock("../../runtime.js", () => ({
   defaultRuntime: runtime,
+  writeRuntimeJson: (targetRuntime: typeof runtime, value: unknown, space = 2) =>
+    targetRuntime.writeJson(value, space),
 }));
 
 const mockedModuleIds = [
@@ -48,6 +50,20 @@ const mockedModuleIds = [
 ];
 
 let registerAgentCommands: typeof import("./register.agent.js").registerAgentCommands;
+
+function createConfigWriteConflictError(): Error & {
+  code: "CONFIG_WRITE_CONFLICT";
+  persisted: false;
+} {
+  return Object.assign(
+    new Error("Config changed after it was read; reload the config and retry."),
+    {
+      name: "ConfigWriteConflictError",
+      code: "CONFIG_WRITE_CONFLICT" as const,
+      persisted: false as const,
+    },
+  );
+}
 
 beforeAll(async () => {
   ({ registerAgentCommands } = await import("./register.agent.js"));
@@ -241,6 +257,36 @@ describe("registerAgentCommands", () => {
 
     expect(runtime.error).toHaveBeenCalledWith("Error: list failed");
     expect(runtime.exit).toHaveBeenCalledWith(1);
+  });
+
+  it("reports a bind commit conflict with retry guidance and no success output", async () => {
+    agentsBindCommandMock.mockRejectedValueOnce(createConfigWriteConflictError());
+
+    await runCli(["agents", "bind", "--bind", "telegram"]);
+
+    expect(runtime.exit).toHaveBeenCalledWith(1);
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringMatching(/config.*changed/iu));
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringMatching(/reload|retry/iu));
+    expect(runtime.writeJson).not.toHaveBeenCalled();
+    expect(runtime.log).not.toHaveBeenCalledWith(expect.stringMatching(/updated|added/iu));
+  });
+
+  it("reports an unbind commit conflict as JSON with no plain or success output", async () => {
+    agentsUnbindCommandMock.mockRejectedValueOnce(createConfigWriteConflictError());
+
+    await runCli(["agents", "unbind", "--bind", "telegram", "--json"]);
+
+    expect(runtime.exit).toHaveBeenCalledWith(1);
+    expect(runtime.error).not.toHaveBeenCalled();
+    expect(runtime.writeJson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        error: expect.stringMatching(/config.*changed/iu),
+        hints: expect.arrayContaining([expect.stringMatching(/reload|retry/iu)]),
+      }),
+      2,
+    );
+    expect(runtime.log).not.toHaveBeenCalledWith(expect.stringMatching(/updated|removed/iu));
   });
 
   it("reports errors via runtime when agent command fails", async () => {

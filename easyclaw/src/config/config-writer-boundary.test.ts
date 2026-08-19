@@ -1,0 +1,721 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+const EASYCLAW_ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const REPO_ROOT = path.resolve(EASYCLAW_ROOT, "..");
+const NON_PRODUCTION_CODE_FILES = new Set([
+  path.join(EASYCLAW_ROOT, "scripts", "zai-fallback-repro.ts"),
+  path.join(EASYCLAW_ROOT, "src", "commands", "doctor-config-flow.test-utils.ts"),
+  path.join(EASYCLAW_ROOT, "src", "config", "test-helpers.ts"),
+  path.join(EASYCLAW_ROOT, "src", "gateway", "test-helpers.e2e.ts"),
+  path.join(EASYCLAW_ROOT, "src", "gateway", "test-helpers.mocks.ts"),
+  path.join(EASYCLAW_ROOT, "src", "gateway", "test-helpers.server.ts"),
+  path.join(EASYCLAW_ROOT, "src", "gateway", "test-temp-config.ts"),
+]);
+
+async function readEasyClawSource(relativePath: string): Promise<string> {
+  return await fs.readFile(path.join(EASYCLAW_ROOT, relativePath), "utf8");
+}
+
+async function readRepoSource(relativePath: string): Promise<string> {
+  return await fs.readFile(path.join(REPO_ROOT, relativePath), "utf8");
+}
+
+async function listProductionCodeFiles(root: string): Promise<string[]> {
+  const files: string[] = [];
+  for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+    const absolutePath = path.join(root, entry.name);
+    if (entry.isDirectory() && entry.name === "node_modules") continue;
+    if (NON_PRODUCTION_CODE_FILES.has(absolutePath)) continue;
+    if (entry.isDirectory()) {
+      files.push(...(await listProductionCodeFiles(absolutePath)));
+      continue;
+    }
+    if (
+      entry.isFile() &&
+      /\.(?:[cm]?js|ts)$/u.test(entry.name) &&
+      !/\.(?:test|spec)\.(?:[cm]?js|ts)$/u.test(entry.name) &&
+      !entry.name.endsWith(".d.ts")
+    ) {
+      files.push(absolutePath);
+    }
+  }
+  return files;
+}
+
+function handlerBlock(source: string, method: "config.set" | "config.patch" | "config.apply") {
+  const start = source.indexOf(`  "${method}":`);
+  if (start < 0) {
+    throw new Error(`Missing ${method} handler`);
+  }
+  const next = source.indexOf('\n  "config.', start + method.length + 5);
+  return source.slice(start, next < 0 ? undefined : next);
+}
+
+const RAW_FS_MUTATION_NAMES = new Set([
+  "appendFile",
+  "appendFileSync",
+  "copyFile",
+  "copyFileSync",
+  "rename",
+  "renameSync",
+  "rm",
+  "rmSync",
+  "truncate",
+  "truncateSync",
+  "unlink",
+  "unlinkSync",
+  "writeFile",
+  "writeFileAtomic",
+  "writeFileAtomicSync",
+  "writeFileSync",
+  "writeConfigAtomic",
+  "writeConfigAtomicSync",
+  "writeConfigFileAtomic",
+]);
+
+function identifierLooksCanonicalConfig(name: string): boolean {
+  return /^(?:CONFIG_FILE|canonicalConfigPath|configFile|configPath|liveConfigPath)$/u.test(name);
+}
+
+function collectCanonicalBindingNames(name: ts.BindingName, target: Set<string>): void {
+  if (ts.isIdentifier(name)) {
+    if (identifierLooksCanonicalConfig(name.text)) target.add(name.text);
+    return;
+  }
+  for (const element of name.elements) {
+    if (!ts.isOmittedExpression(element)) collectCanonicalBindingNames(element.name, target);
+  }
+}
+
+function isOpenClawConfigLiteral(expression: ts.Expression): boolean {
+  const current = unwrapExpression(expression);
+  return ts.isStringLiteralLike(current) && current.text === "openclaw.json";
+}
+
+function unwrapExpression(expression: ts.Expression): ts.Expression {
+  let current = expression;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isTypeAssertionExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isSatisfiesExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function callName(expression: ts.Expression): string | null {
+  const current = unwrapExpression(expression);
+  if (ts.isIdentifier(current)) return current.text;
+  if (ts.isPropertyAccessExpression(current)) return current.name.text;
+  if (
+    ts.isElementAccessExpression(current) &&
+    current.argumentExpression &&
+    ts.isStringLiteralLike(current.argumentExpression)
+  ) {
+    return current.argumentExpression.text;
+  }
+  return null;
+}
+
+function expressionCanResolveToCanonicalConfig(
+  expression: ts.Expression,
+  canonicalAliases: ReadonlySet<string>,
+): boolean {
+  const current = unwrapExpression(expression);
+  if (ts.isIdentifier(current)) return canonicalAliases.has(current.text);
+  if (ts.isStringLiteralLike(current)) return /(?:^|[/\\])openclaw\.json$/u.test(current.text);
+  if (ts.isTemplateExpression(current) || ts.isNoSubstitutionTemplateLiteral(current)) {
+    return current.getText().includes("openclaw.json");
+  }
+  if (
+    ts.isPropertyAccessExpression(current) &&
+    (current.name.text === "configPath" || current.name.text === "configFile")
+  ) {
+    return true;
+  }
+  if (ts.isPropertyAccessExpression(current) && current.name.text === "OPENCLAW_CONFIG_PATH") {
+    return true;
+  }
+  if (
+    ts.isElementAccessExpression(current) &&
+    current.argumentExpression &&
+    ts.isStringLiteralLike(current.argumentExpression) &&
+    current.argumentExpression.text === "OPENCLAW_CONFIG_PATH"
+  ) {
+    return true;
+  }
+  if (ts.isAwaitExpression(current)) {
+    return expressionCanResolveToCanonicalConfig(current.expression, canonicalAliases);
+  }
+  if (ts.isCallExpression(current)) {
+    const name = callName(current.expression);
+    if (name === "getConfigPath" || name === "resolveConfigPath") return true;
+    if (
+      (name === "join" || name === "resolve") &&
+      current.arguments.some((argument) => isOpenClawConfigLiteral(argument))
+    ) {
+      return true;
+    }
+    if (
+      current.arguments.length === 1 &&
+      (name === "canonicalizeConfigPathSync" || name === "realpathSync" || name === "resolve")
+    ) {
+      return expressionCanResolveToCanonicalConfig(current.arguments[0]!, canonicalAliases);
+    }
+    return false;
+  }
+  if (ts.isConditionalExpression(current)) {
+    return (
+      expressionCanResolveToCanonicalConfig(current.whenTrue, canonicalAliases) ||
+      expressionCanResolveToCanonicalConfig(current.whenFalse, canonicalAliases)
+    );
+  }
+  if (ts.isObjectLiteralExpression(current)) {
+    return current.properties.some((property) => {
+      if (!ts.isPropertyAssignment(property)) return false;
+      const name = property.name;
+      const propertyName =
+        ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
+      return (
+        (propertyName === "configPath" || propertyName === "configFile") &&
+        expressionCanResolveToCanonicalConfig(property.initializer, canonicalAliases)
+      );
+    });
+  }
+  if (ts.isBinaryExpression(current)) {
+    if (
+      current.operatorToken.kind !== ts.SyntaxKind.QuestionQuestionToken &&
+      current.operatorToken.kind !== ts.SyntaxKind.BarBarToken &&
+      current.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken
+    ) {
+      return false;
+    }
+    return (
+      expressionCanResolveToCanonicalConfig(current.left, canonicalAliases) ||
+      expressionCanResolveToCanonicalConfig(current.right, canonicalAliases)
+    );
+  }
+  return false;
+}
+
+function findRawCanonicalConfigWrites(
+  source: string,
+  options: {
+    assumeConfigNamesCanonical?: boolean;
+    traceLocalWrappers?: boolean;
+    additionalRawWriterNames?: readonly string[];
+  } = {},
+): string[] {
+  const sourceFile = ts.createSourceFile(
+    "config-writer-boundary-fixture.ts",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const rawFunctionNames = new Set([
+    ...RAW_FS_MUTATION_NAMES,
+    ...(options.additionalRawWriterNames ?? []),
+  ]);
+  const aliasCandidates: Array<{ name: string; expression: ts.Expression }> = [];
+  const functionBodies = new Map<string, ts.ConciseBody>();
+  const canonicalAliasSeeds = new Set<string>();
+
+  const collectAliases = (node: ts.Node): void => {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      (node.moduleSpecifier.text === "fs" ||
+        node.moduleSpecifier.text === "fs/promises" ||
+        node.moduleSpecifier.text === "node:fs" ||
+        node.moduleSpecifier.text === "node:fs/promises")
+    ) {
+      const bindings = node.importClause?.namedBindings;
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) {
+          const importedName = element.propertyName?.text ?? element.name.text;
+          if (RAW_FS_MUTATION_NAMES.has(importedName)) rawFunctionNames.add(element.name.text);
+        }
+      }
+    }
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      aliasCandidates.push({ name: node.name.text, expression: node.initializer });
+      if (options.assumeConfigNamesCanonical && identifierLooksCanonicalConfig(node.name.text)) {
+        canonicalAliasSeeds.add(node.name.text);
+      }
+      if (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)) {
+        functionBodies.set(node.name.text, node.initializer.body);
+        for (const parameter of node.initializer.parameters) {
+          if (options.assumeConfigNamesCanonical) {
+            collectCanonicalBindingNames(parameter.name, canonicalAliasSeeds);
+          }
+        }
+      }
+    }
+    if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+      functionBodies.set(node.name.text, node.body);
+      for (const parameter of node.parameters) {
+        if (options.assumeConfigNamesCanonical) {
+          collectCanonicalBindingNames(parameter.name, canonicalAliasSeeds);
+        }
+      }
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left)
+    ) {
+      aliasCandidates.push({ name: node.left.text, expression: node.right });
+    }
+    ts.forEachChild(node, collectAliases);
+  };
+  collectAliases(sourceFile);
+
+  const bodyCallsRawWriter = (body: ts.ConciseBody): boolean => {
+    let callsRawWriter = false;
+    const visit = (node: ts.Node): void => {
+      if (callsRawWriter) return;
+      if (ts.isCallExpression(node)) {
+        const name = callName(node.expression);
+        if (name && rawFunctionNames.has(name)) {
+          callsRawWriter = true;
+          return;
+        }
+      }
+      if (node !== body && ts.isFunctionLike(node)) return;
+      ts.forEachChild(node, visit);
+    };
+    visit(body);
+    return callsRawWriter;
+  };
+  if (options.traceLocalWrappers) {
+    let foundRawWrapper = true;
+    while (foundRawWrapper) {
+      foundRawWrapper = false;
+      for (const [name, body] of functionBodies) {
+        if (!rawFunctionNames.has(name) && bodyCallsRawWriter(body)) {
+          rawFunctionNames.add(name);
+          foundRawWrapper = true;
+        }
+      }
+    }
+  }
+
+  const canonicalAliases = new Set(canonicalAliasSeeds);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const candidate of aliasCandidates) {
+      if (
+        !canonicalAliases.has(candidate.name) &&
+        expressionCanResolveToCanonicalConfig(candidate.expression, canonicalAliases)
+      ) {
+        canonicalAliases.add(candidate.name);
+        changed = true;
+      }
+    }
+  }
+
+  const matches: string[] = [];
+  const collectCalls = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const name = callName(node.expression);
+      if (
+        name &&
+        rawFunctionNames.has(name) &&
+        node.arguments.some((argument) =>
+          expressionCanResolveToCanonicalConfig(argument, canonicalAliases),
+        )
+      ) {
+        const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        matches.push(`${line + 1}:${name}`);
+      }
+    }
+    ts.forEachChild(node, collectCalls);
+  };
+  collectCalls(sourceFile);
+  return matches;
+}
+
+describe("production config writer boundary", () => {
+  it("keeps the known CLI and gateway mutation callers on the central writer", async () => {
+    const callers = [
+      "src/commands/agents.commands.bind.ts",
+      "src/commands/agents.commands.add.ts",
+      "src/commands/agents.commands.delete.ts",
+      "src/commands/channels/add.ts",
+      "src/cli/config-cli.ts",
+      "src/gateway/server-methods/agents.ts",
+      "src/gateway/server-methods/config.ts",
+    ];
+
+    for (const caller of callers) {
+      const source = await readEasyClawSource(caller);
+      expect(source, caller).toMatch(/\bwriteConfigFile\b/u);
+      expect(source, caller).not.toMatch(
+        /\b(?:writeConfigFileAtomic|withConfigWriteLock|acquireFileLock)\b/u,
+      );
+    }
+  });
+
+  it("keeps agent-file deletion inside the central transaction", async () => {
+    for (const caller of [
+      "src/commands/agents.commands.delete.ts",
+      "src/gateway/server-methods/agents.ts",
+    ]) {
+      const source = await readEasyClawSource(caller);
+      expect(source, caller).not.toMatch(/\bdeleteAgentEntryFile\b/u);
+      expect(source, caller).toMatch(/agentFileDeleteIds\s*:/u);
+    }
+  });
+
+  it("keeps intentional agent-id revival inside the central transaction", async () => {
+    for (const caller of [
+      "src/commands/agents.commands.add.ts",
+      "src/gateway/server-methods/agents.ts",
+    ]) {
+      const source = await readEasyClawSource(caller);
+      expect(source, caller).not.toMatch(/\bclearAgentDeletionTombstone\b/u);
+      expect(source, caller).toMatch(/agentFileReviveIds\s*:/u);
+    }
+  });
+
+  it("has no direct agent-file tombstone mutation outside config internals", async () => {
+    const roots = [
+      path.join(EASYCLAW_ROOT, "src"),
+      path.join(EASYCLAW_ROOT, "extensions"),
+      path.join(REPO_ROOT, "plugin", "src"),
+    ];
+    const offenders: string[] = [];
+    for (const root of roots) {
+      for (const filePath of await listProductionCodeFiles(root)) {
+        if (filePath === path.join(EASYCLAW_ROOT, "src", "config", "agent-files.ts")) {
+          continue;
+        }
+        const source = await fs.readFile(filePath, "utf8");
+        if (/\b(?:deleteAgentEntryFile|clearAgentDeletionTombstone)\b/u.test(source)) {
+          offenders.push(path.relative(REPO_ROOT, filePath));
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps gateway set, patch, and apply writes bound to their write snapshots", async () => {
+    const source = await readEasyClawSource("src/gateway/server-methods/config.ts");
+
+    expect(source).toMatch(/await writeConfigFile\(config,\s*options\)/u);
+
+    const expectedWriteCounts = new Map([
+      ["config.set", 1],
+      ["config.patch", 2],
+      ["config.apply", 1],
+    ] as const);
+    for (const [method, expectedWriteCount] of expectedWriteCounts) {
+      const block = handlerBlock(source, method);
+      expect(block, method).toMatch(/readConfigFileSnapshotForWrite\(\)/u);
+      const writeCalls = [...block.matchAll(/writeConfigOrRespond\(([\s\S]*?)\)\)/gu)].map(
+        (match) => match[1] ?? "",
+      );
+      expect(writeCalls, method).toHaveLength(expectedWriteCount);
+      for (const call of writeCalls) {
+        expect(call, `${method} write`).toMatch(/,\s*writeOptions,\s*respond\s*$/u);
+      }
+    }
+  });
+
+  it("keeps CLI config set and unset on explicit write snapshots", async () => {
+    const source = await readEasyClawSource("src/cli/config-cli.ts");
+
+    expect(source).toMatch(/readConfigFileSnapshotForWrite/u);
+    expect(source).toMatch(/writeConfigFile\(next,\s*writeRead!\.writeOptions\)/u);
+    expect(source).toMatch(
+      /writeConfigFile\(next,\s*\{[\s\S]*?\.\.\.writeOptions,[\s\S]*?unsetPaths:\s*\[parsedPath\]/u,
+    );
+  });
+
+  it("keeps the doctor legacy config copy strictly missing-only", async () => {
+    const source = await readEasyClawSource("src/commands/doctor-config-preflight.ts");
+    const copyCalls = [...source.matchAll(/\bfs\.copyFile\s*\(([^)]*)\)/gu)].map(
+      (match) => match[1] ?? "",
+    );
+
+    expect(copyCalls).toEqual(["legacyPath, targetPath, fs.constants.COPYFILE_EXCL"]);
+    expect(source).toMatch(/await fs\.access\(targetPath\);\s*return changes;/u);
+  });
+
+  it("runs non-wizard channel lifecycle effects only after the central write", async () => {
+    const source = await readEasyClawSource("src/commands/channels/add.ts");
+    const start = source.indexOf("  const prevConfig = nextConfig;");
+    const block = source.slice(start);
+    const writeIndex = block.indexOf("await writeConfigFile(nextConfig)");
+    const lifecycleIndex = block.indexOf("await plugin.lifecycle?.onAccountConfigChanged?.");
+
+    expect(writeIndex).toBeGreaterThanOrEqual(0);
+    expect(lifecycleIndex).toBeGreaterThan(writeIndex);
+  });
+
+  it("keeps plugin agent and site-admin mutations on the shared transaction surfaces", async () => {
+    const callers = [
+      ["plugin/src/tools/agent-create.ts", /\bmutateConfigFile\b/u],
+      ["plugin/src/agent-delete-core.ts", /\bmutateConfigFile\b/u],
+      ["plugin/src/tools/site-admin.ts", /\bconfigWriteLease\b/u],
+    ] as const;
+
+    for (const [caller, requiredBoundary] of callers) {
+      const source = await readRepoSource(caller);
+      expect(source, caller).toMatch(requiredBoundary);
+      expect(source, caller).not.toMatch(/\b(?:writeConfigFileAtomic|withConfigWriteLock)\b/u);
+    }
+
+    const createSource = await readRepoSource("plugin/src/tools/agent-create.ts");
+    const deleteSource = await readRepoSource("plugin/src/agent-delete-core.ts");
+    const provisionSource = await readRepoSource("plugin/src/agent-provision.ts");
+    expect(createSource).toMatch(/agentFileReviveIds\s*:/u);
+    expect(deleteSource).toMatch(/agentFileDeleteIds\s*:/u);
+    expect(provisionSource).toMatch(/agentFileReviveIds:\s*\["debugger"\]/u);
+    expect(provisionSource).toMatch(/agentFileReviveIds:\s*createdCoreAgentIds/u);
+  });
+
+  it("keeps raw plugin config writers away from the canonical live config", async () => {
+    const pluginRoot = path.join(REPO_ROOT, "plugin", "src");
+    const rawWriterCallers: string[] = [];
+    for (const filePath of await listProductionCodeFiles(pluginRoot)) {
+      if (filePath === path.join(pluginRoot, "config-atomic-write.ts")) continue;
+      const source = await fs.readFile(filePath, "utf8");
+      if (/\bwriteConfigAtomic(?:Sync)?\s*\(/u.test(source)) {
+        rawWriterCallers.push(path.relative(REPO_ROOT, filePath));
+      }
+    }
+
+    // Only non-live legacy config copies retain the raw helper. Every live
+    // root mutation must go through mutateConfigFile/CAS.
+    expect(rawWriterCallers).toEqual(["plugin/src/onboard-auth.ts"]);
+
+    const onboardSource = await readRepoSource("plugin/src/onboard-auth.ts");
+    const rawCalls = [...onboardSource.matchAll(/\bwriteConfigAtomicSync\s*\(/gu)];
+    expect(rawCalls).toHaveLength(3);
+    expect(onboardSource).not.toMatch(/writeConfigAtomicSync\(canonical(?:Config)?Path\b/u);
+    expect(onboardSource).toMatch(/realpathSync/u);
+    expect(onboardSource).toMatch(/\b(?:dev|ino)\b/u);
+  });
+
+  it("routes every former live plugin raw writer through the shared mutation boundary", async () => {
+    for (const caller of [
+      "plugin/src/rpc/admin.ts",
+      "plugin/src/boot/init.ts",
+      "plugin/src/dev-fake-provider/index.ts",
+      "plugin/src/scrub-curated-models.boot.ts",
+      "plugin/src/scrub-provider-connections.boot.ts",
+    ]) {
+      const source = await readRepoSource(caller);
+      expect(source, caller).toMatch(/\bmutateConfigFile\b/u);
+      expect(source, caller).not.toMatch(/\bwriteConfigAtomic(?:Sync)?\b/u);
+    }
+
+    const devFakeSource = await readRepoSource("plugin/src/dev-fake-provider/index.ts");
+    expect(devFakeSource).toMatch(
+      /label:\s*"dev-fake-provider-reconcile",\s*agentFileReviveIds,\s*agentFileDeleteIds,/u,
+    );
+  });
+
+  it("detects inline, imported-alias, and arbitrarily named canonical raw writes", () => {
+    expect(
+      findRawCanonicalConfigWrites(`
+        import { writeFile as persist } from "node:fs/promises";
+        const livePath = getConfigPath();
+        const arbitraryAlias = livePath;
+        await persist(arbitraryAlias, "{}");
+        fs.renameSync(tempPath, getConfigPath());
+      `),
+    ).toEqual(["5:persist", "6:renameSync"]);
+
+    expect(
+      findRawCanonicalConfigWrites(
+        `
+        import fs from "node:fs";
+        function renamedWriter(target, body) { fs.writeFileSync(target, body); }
+        const livePath = path.join(process.env.OPENCLAW_STATE_DIR, "openclaw.json");
+        renamedWriter(livePath, "{}");
+      `,
+        { assumeConfigNamesCanonical: true, traceLocalWrappers: true },
+      ),
+    ).toEqual(["5:renamedWriter"]);
+
+    expect(
+      findRawCanonicalConfigWrites(
+        `
+        import { dangerousCopy as renamedImport } from "./unsafe.js";
+        const CONFIG_FILE = getConfigPath();
+        renamedImport(seedPath, CONFIG_FILE);
+      `,
+        { additionalRawWriterNames: ["renamedImport"] },
+      ),
+    ).toEqual(["4:renamedImport"]);
+  });
+
+  it("allows only the reviewed missing-only helper at Docker's two canonical publication sites", async () => {
+    const dockerSetup = await readRepoSource("plugin/scripts/docker-setup.mjs");
+    const helper = await readRepoSource("plugin/shared/filesystem-migrations.mjs");
+
+    expect(dockerSetup).toMatch(
+      /import\s*\{[\s\S]*?copyFileAtomicMissingOnly[\s\S]*?\}\s*from\s*"\.\.\/shared\/filesystem-migrations\.mjs"/u,
+    );
+    expect(
+      findRawCanonicalConfigWrites(dockerSetup, {
+        assumeConfigNamesCanonical: true,
+        additionalRawWriterNames: ["copyFileAtomicMissingOnly"],
+      }),
+    ).toEqual([
+      expect.stringMatching(/:copyFileAtomicMissingOnly$/u),
+      expect.stringMatching(/:copyFileAtomicMissingOnly$/u),
+    ]);
+    expect(dockerSetup).toMatch(/copyFileAtomicMissingOnly\(SEED_CONFIG,\s*CONFIG_FILE\)/u);
+    expect(dockerSetup).toMatch(/copyFileAtomicMissingOnly\(homeConfigFile,\s*configFile\)/u);
+    expect(helper).toMatch(/fs\.linkSync\(tempPath,\s*target\)/u);
+    expect(helper).toMatch(/publishedError\.published\s*=\s*true/u);
+    expect(helper).not.toMatch(/fs\.(?:rmSync|unlinkSync)\(\s*target\b/u);
+  });
+
+  it("has no raw canonical filesystem writer outside the central EasyClaw store", async () => {
+    const roots = [
+      path.join(EASYCLAW_ROOT, "src"),
+      path.join(EASYCLAW_ROOT, "extensions"),
+      path.join(EASYCLAW_ROOT, "scripts"),
+      path.join(REPO_ROOT, "plugin", "src"),
+      path.join(REPO_ROOT, "plugin", "scripts"),
+    ];
+    const approvedCentralFiles = new Set([
+      path.join(EASYCLAW_ROOT, "src", "commands", "doctor-config-preflight.ts"),
+      path.join(EASYCLAW_ROOT, "src", "config", "io.ts"),
+      path.join(EASYCLAW_ROOT, "src", "config", "io-recovery.ts"),
+      path.join(REPO_ROOT, "plugin", "src", "config-atomic-write.ts"),
+      path.join(REPO_ROOT, "plugin", "src", "onboard-auth.ts"),
+    ]);
+    const offenders: string[] = [];
+    const scriptRoots = [
+      path.join(EASYCLAW_ROOT, "scripts"),
+      path.join(REPO_ROOT, "plugin", "scripts"),
+    ];
+    for (const root of roots) {
+      for (const filePath of await listProductionCodeFiles(root)) {
+        if (approvedCentralFiles.has(filePath)) continue;
+        const source = await fs.readFile(filePath, "utf8");
+        const isScript = scriptRoots.some(
+          (scriptRoot) =>
+            filePath === scriptRoot || filePath.startsWith(`${scriptRoot}${path.sep}`),
+        );
+        for (const match of findRawCanonicalConfigWrites(source, {
+          assumeConfigNamesCanonical: isScript,
+          traceLocalWrappers: isScript,
+        })) {
+          offenders.push(`${path.relative(REPO_ROOT, filePath)}:${match}`);
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps boot and first-create scripts off non-exclusive canonical config writes", async () => {
+    const dockerSetup = await readRepoSource("plugin/scripts/docker-setup.mjs");
+    const pinBundled = await readRepoSource("plugin/scripts/pin-bundled-plugins.mjs");
+    const sandboxAgent = await readRepoSource("plugin/scripts/sandbox-agent.sh");
+    const podmanSetup = await readRepoSource("easyclaw/scripts/podman/setup.sh");
+    const podmanRun = await readRepoSource("easyclaw/scripts/run-openclaw-podman.sh");
+
+    const offenders: string[] = [];
+    for (const [label, source, pattern] of [
+      [
+        "plugin/scripts/docker-setup.mjs: raw canonical writer",
+        dockerSetup,
+        /\bwriteConfigFileAtomic\(CONFIG_FILE\b/u,
+      ],
+      [
+        "plugin/scripts/docker-setup.mjs: non-exclusive seed",
+        dockerSetup,
+        /\bcopyFileSync\(SEED_CONFIG,\s*CONFIG_FILE\b/u,
+      ],
+      [
+        "plugin/scripts/pin-bundled-plugins.mjs: raw canonical writer",
+        pinBundled,
+        /\bfs\.writeFileSync\(configFile\b/u,
+      ],
+      [
+        "plugin/scripts/sandbox-agent.sh: root create mutation",
+        sandboxAgent,
+        /\bwrite_openclaw_entry\s*\(\)/u,
+      ],
+      ["plugin/scripts/sandbox-agent.sh: Python root write", sandboxAgent, /\bp\.write_text\(/u],
+      [
+        "plugin/scripts/sandbox-agent.sh: Python root replacement",
+        sandboxAgent,
+        /\bos\.replace\(tmp,\s*p\)/u,
+      ],
+      [
+        "plugin/scripts/sandbox-agent.sh: direct agent-file unlink",
+        sandboxAgent,
+        /\baf\.unlink\(\)/u,
+      ],
+      [
+        "plugin/scripts/sandbox-agent.sh: inline registration rewrite",
+        sandboxAgent,
+        /c\["agents"\]\["list"\]/u,
+      ],
+      [
+        "easyclaw/scripts/podman/setup.sh: non-exclusive first create",
+        podmanSetup,
+        /if \[\[ ! -f "\$OPENCLAW_CONFIG\/openclaw\.json" \]\]; then[\s\S]*?cat > '\$OPENCLAW_CONFIG\/openclaw\.json'/u,
+      ],
+      [
+        "easyclaw/scripts/run-openclaw-podman.sh: non-exclusive first create",
+        podmanRun,
+        /if \[\[ ! -f "\$CONFIG_JSON" \]\]; then[\s\S]*?>"\$CONFIG_JSON"/u,
+      ],
+    ] as const) {
+      if (pattern.test(source)) offenders.push(label);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("publishes missing-only podman configs with complete durable bytes and hard-link exclusivity", async () => {
+    for (const caller of [
+      "easyclaw/scripts/podman/setup.sh",
+      "easyclaw/scripts/run-openclaw-podman.sh",
+    ]) {
+      const source = await readRepoSource(caller);
+      expect(source, caller).toMatch(/mktemp ["']?\$\{?target\}?\.candidate\./u);
+      expect(source, caller).toMatch(/sync -f ["']?\$candidate["']?/u);
+      expect(source, caller).toMatch(/if ln -- ["']?\$candidate["']? ["']?\$target["']?/u);
+      expect(source, caller).toMatch(/rm -f -- ["']?\$candidate["']?/u);
+      const linkIndex = source.indexOf('if ln -- "$candidate" "$target"');
+      const parentSync = 'sync -f "$(dirname "$target")"';
+      const durablePublishIndex = source.indexOf(parentSync, linkIndex);
+      const cleanupIndex = source.indexOf('rm -f -- "$candidate"', durablePublishIndex);
+      const durableCleanupIndex = source.indexOf(parentSync, cleanupIndex);
+      expect(linkIndex, caller).toBeGreaterThan(-1);
+      expect(durablePublishIndex, caller).toBeGreaterThan(linkIndex);
+      expect(cleanupIndex, caller).toBeGreaterThan(durablePublishIndex);
+      expect(durableCleanupIndex, caller).toBeGreaterThan(cleanupIndex);
+    }
+  });
+
+  it("keeps sandbox lifecycle OS-only while retaining shipped no-op flags", async () => {
+    const source = await readRepoSource("plugin/scripts/sandbox-agent.sh");
+
+    expect(source).toMatch(/--no-register\)\s+shift/u);
+    expect(source).toMatch(/--no-unregister\)\s+shift/u);
+    expect(source).not.toMatch(/--name\|--emoji\|--tool-profile\)/u);
+    expect(source).not.toMatch(
+      /\b(?:write_openclaw_entry|remove_openclaw_entry|clearAgentDeletionTombstone)\b/u,
+    );
+    expect(source).toMatch(/owned-by-easyclaw/u);
+  });
+});

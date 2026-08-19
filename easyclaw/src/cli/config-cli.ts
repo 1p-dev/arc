@@ -2,7 +2,11 @@ import type { Command } from "commander";
 import JSON5 from "json5";
 import { OLLAMA_DEFAULT_BASE_URL } from "../agents/ollama-defaults.js";
 import type { OpenClawConfig } from "../config/config.js";
-import { readConfigFileSnapshot, writeConfigFile } from "../config/config.js";
+import {
+  readConfigFileSnapshot,
+  readConfigFileSnapshotForWrite,
+  writeConfigFile,
+} from "../config/config.js";
 import { formatConfigIssueLines, normalizeConfigIssues } from "../config/issue-format.js";
 import { CONFIG_PATH } from "../config/paths.js";
 import { isBlockedObjectKey } from "../config/prototype-keys.js";
@@ -319,6 +323,21 @@ async function loadValidConfig(runtime: RuntimeEnv = defaultRuntime) {
   runtime.error(formatDoctorHint("to repair, then retry."));
   runtime.exit(1);
   return snapshot;
+}
+
+async function loadValidConfigForWrite(runtime: RuntimeEnv = defaultRuntime) {
+  const result = await readConfigFileSnapshotForWrite();
+  const { snapshot } = result;
+  if (snapshot.valid) {
+    return result;
+  }
+  runtime.error(`Config invalid at ${shortenHomePath(snapshot.path)}.`);
+  for (const line of formatConfigIssueLines(snapshot.issues, "-", { normalizeRoot: true })) {
+    runtime.error(line);
+  }
+  runtime.error(formatDoctorHint("to repair, then retry."));
+  runtime.exit(1);
+  return result;
 }
 
 function parseRequiredPath(path: string): PathSegment[] {
@@ -999,7 +1018,8 @@ export async function runConfigSet(opts: {
           value: opts.value,
           opts: opts.cliOptions,
         });
-    const snapshot = await loadValidConfig(runtime);
+    const writeRead = opts.cliOptions.dryRun ? null : await loadValidConfigForWrite(runtime);
+    const snapshot = writeRead?.snapshot ?? (await loadValidConfig(runtime));
     // Use snapshot.resolved (config after $include and ${ENV} resolution, but BEFORE runtime defaults)
     // instead of snapshot.config (runtime-merged with defaults).
     // This prevents runtime defaults from leaking into the written config file (issue #6070)
@@ -1098,7 +1118,7 @@ export async function runConfigSet(opts: {
       return;
     }
 
-    await writeConfigFile(next);
+    await writeConfigFile(next, writeRead!.writeOptions);
     if (removedGatewayAuthPaths.length > 0) {
       runtime.log(
         info(
@@ -1165,7 +1185,7 @@ export async function runConfigUnset(opts: { path: string; runtime?: RuntimeEnv 
   const runtime = opts.runtime ?? defaultRuntime;
   try {
     const parsedPath = parseRequiredPath(opts.path);
-    const snapshot = await loadValidConfig(runtime);
+    const { snapshot, writeOptions } = await loadValidConfigForWrite(runtime);
     // Use snapshot.resolved (config after $include and ${ENV} resolution, but BEFORE runtime defaults)
     // instead of snapshot.config (runtime-merged with defaults).
     // This prevents runtime defaults from leaking into the written config file (issue #6070)
@@ -1176,7 +1196,7 @@ export async function runConfigUnset(opts: { path: string; runtime?: RuntimeEnv 
       runtime.exit(1);
       return;
     }
-    await writeConfigFile(next, { unsetPaths: [parsedPath] });
+    await writeConfigFile(next, { ...writeOptions, unsetPaths: [parsedPath] });
     runtime.log(info(`Removed ${opts.path}. Restart the gateway to apply.`));
   } catch (err) {
     runtime.error(danger(String(err)));

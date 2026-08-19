@@ -1,0 +1,378 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetFileLockStateForTest } from "../plugin-sdk/file-lock.js";
+import { withEnvAsync } from "../test-utils/env.js";
+import { AGENTS_BACKUP_BASENAME, migrateAgentsListToFiles } from "./agent-files-migrate.js";
+import { agentFilePath } from "./agent-files.js";
+import {
+  applyContainerConfigBootstrap,
+  reconcileContainerConfigBeforePluginDiscovery,
+} from "./container-bootstrap.js";
+import { clearConfigRecoveryAttempted } from "./io-recovery.js";
+import { clearConfigCache, clearConfigSnapshotCache, readGatewayBootConfigSnapshot } from "./io.js";
+import type { OpenClawConfig } from "./types.js";
+
+let root: string;
+let bundledRoot: string;
+let userPluginRoot: string;
+let env: NodeJS.ProcessEnv;
+
+function writePluginManifest(pluginRoot: string, id: string): void {
+  fs.mkdirSync(pluginRoot, { recursive: true });
+  fs.writeFileSync(
+    path.join(pluginRoot, "openclaw.plugin.json"),
+    `${JSON.stringify({ id }, null, 2)}\n`,
+    "utf-8",
+  );
+}
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "container-bootstrap-test-"));
+  bundledRoot = path.join(root, "app");
+  userPluginRoot = path.join(root, "user-plugins", "my-plugin");
+  writePluginManifest(path.join(bundledRoot, "team-orchestration"), "team-orchestration");
+  writePluginManifest(userPluginRoot, "my-plugin");
+  env = {
+    HOME: path.join(root, "home", "node"),
+    OPENCLAW_BUNDLED_PLUGIN_ROOT: bundledRoot,
+    OPENCLAW_STATE_DIR: path.join(root, "state"),
+  };
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  clearConfigCache();
+  clearConfigSnapshotCache();
+  clearConfigRecoveryAttempted();
+  await resetFileLockStateForTest();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe("container config bootstrap", () => {
+  it("replaces stale image-owned plugin records and preserves unrelated user records", () => {
+    const staleTeamPath = "/home/node/.openclaw/patches/team-orchestration-plugin";
+    const canonicalTeamPath = path.join(bundledRoot, "team-orchestration");
+    const userInstall = {
+      source: "path",
+      sourcePath: userPluginRoot,
+      installPath: userPluginRoot,
+      version: "user-owned",
+    };
+    const input = {
+      plugins: {
+        load: { paths: [staleTeamPath, canonicalTeamPath, canonicalTeamPath, userPluginRoot] },
+        allow: ["my-plugin"],
+        entries: {
+          "my-plugin": { enabled: true, config: { keep: "byte-exact" } },
+        },
+        installs: {
+          "team-orchestration": {
+            source: "path",
+            sourcePath: staleTeamPath,
+            installPath: staleTeamPath,
+          },
+          "my-plugin": userInstall,
+        },
+      },
+    };
+    const original = structuredClone(input);
+
+    const applied = applyContainerConfigBootstrap(input, env);
+
+    expect(applied).not.toBeNull();
+    expect(input).toEqual(original);
+    expect(applied?.config.plugins.load.paths).toEqual([canonicalTeamPath, userPluginRoot]);
+    expect(applied?.config.plugins.installs["team-orchestration"]).toBeUndefined();
+    expect(applied?.config.plugins.installs["my-plugin"]).toEqual(userInstall);
+    expect(applied?.config.plugins.entries["my-plugin"]).toEqual(
+      original.plugins.entries["my-plugin"],
+    );
+    expect(applied?.config.plugins.allow).toContain("my-plugin");
+  });
+
+  it("maps quarantined state-extension aliases without relying on their removed manifests", () => {
+    const imageOwnedIds = ["team-orchestration", "email", "easy-models"] as const;
+    for (const id of imageOwnedIds) {
+      writePluginManifest(path.join(bundledRoot, id), id);
+    }
+    const stateExtensionPaths = imageOwnedIds.map((id) =>
+      path.join(env.OPENCLAW_STATE_DIR!, "extensions", id),
+    );
+    for (const retiredPath of stateExtensionPaths) {
+      expect(fs.existsSync(retiredPath)).toBe(false);
+    }
+
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: { paths: [...stateExtensionPaths, userPluginRoot] },
+          installs: Object.fromEntries([
+            ...imageOwnedIds.map((id) => [
+              id,
+              { source: "path", sourcePath: stateExtensionPaths[imageOwnedIds.indexOf(id)] },
+            ]),
+            ["my-plugin", { source: "path", sourcePath: userPluginRoot }],
+          ]),
+        },
+      },
+      env,
+    );
+
+    expect(applied?.config.plugins.load.paths).toEqual([
+      ...imageOwnedIds.map((id) => path.join(bundledRoot, id)),
+      userPluginRoot,
+    ]);
+    for (const id of imageOwnedIds) {
+      expect(applied?.config.plugins.installs[id]).toBeUndefined();
+    }
+    expect(applied?.config.plugins.installs["my-plugin"]).toEqual({
+      source: "path",
+      sourcePath: userPluginRoot,
+    });
+  });
+
+  it("is exactly idempotent once the current bundled path and record shape are reconciled", () => {
+    const first = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: { paths: [path.join(bundledRoot, "team-orchestration"), userPluginRoot] },
+          allow: ["my-plugin", "team-orchestration"],
+          entries: { "my-plugin": { enabled: true } },
+          installs: {
+            "my-plugin": {
+              source: "path",
+              sourcePath: userPluginRoot,
+              installPath: userPluginRoot,
+            },
+          },
+        },
+      },
+      env,
+    );
+    expect(first).not.toBeNull();
+    const stableBytes = JSON.stringify(first?.config);
+
+    const second = applyContainerConfigBootstrap(first?.config ?? {}, env);
+
+    expect(second?.changes).toEqual([]);
+    expect(JSON.stringify(second?.config)).toBe(stableBytes);
+  });
+
+  it("persists once through the central writer and does not rewrite the stable result", async () => {
+    const configPath = path.join(root, "state", "openclaw.json");
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    const staleTeamPath = "/home/node/.openclaw/patches/team-orchestration-plugin";
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify(
+        {
+          plugins: {
+            load: { paths: [staleTeamPath, userPluginRoot] },
+            allow: ["my-plugin"],
+            entries: { "my-plugin": { enabled: true } },
+            installs: {
+              "team-orchestration": {
+                source: "path",
+                sourcePath: staleTeamPath,
+                installPath: staleTeamPath,
+              },
+              "my-plugin": {
+                source: "path",
+                sourcePath: userPluginRoot,
+                installPath: userPluginRoot,
+              },
+            },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf-8",
+    );
+    const runtimeEnv = {
+      ...env,
+      VITEST: "true",
+      OPENCLAW_AGENT_FILES: "0",
+      OPENCLAW_CONFIG_PATH: configPath,
+      OPENCLAW_CONFIG_RECOVERY: "0",
+      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+    };
+    const logger = { info: () => {}, warn: () => {} };
+
+    await withEnvAsync(runtimeEnv, async () => {
+      const first = await reconcileContainerConfigBeforePluginDiscovery({
+        env: runtimeEnv,
+        logger,
+      });
+      expect(first.changed).toBe(true);
+      const stableRaw = fs.readFileSync(configPath, "utf-8");
+      const stableStat = fs.statSync(configPath, { bigint: true });
+
+      const second = await reconcileContainerConfigBeforePluginDiscovery({
+        env: runtimeEnv,
+        logger,
+      });
+
+      expect(second).toEqual({ changed: false, changes: [] });
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(stableRaw);
+      const afterStat = fs.statSync(configPath, { bigint: true });
+      expect({ ino: afterStat.ino, mtimeNs: afterStat.mtimeNs, size: afterStat.size }).toEqual({
+        ino: stableStat.ino,
+        mtimeNs: stableStat.mtimeNs,
+        size: stableStat.size,
+      });
+    });
+  });
+
+  it("does not let an earlier container reconciliation strip a files-only legacy roster before it is secured", async () => {
+    const stateDir = path.join(root, "state");
+    const configPath = path.join(stateDir, "openclaw.json");
+    fs.mkdirSync(stateDir, { recursive: true });
+    const originalAgents = [
+      { id: "main", default: true, name: "Main" },
+      { id: "helper", name: "Helper" },
+    ];
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify(
+        {
+          agents: { list: originalAgents },
+          plugins: {
+            load: { paths: ["/home/node/.openclaw/patches/team-orchestration-plugin"] },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf-8",
+    );
+    const runtimeEnv = {
+      ...env,
+      VITEST: "true",
+      OPENCLAW_AGENT_FILES: "only",
+      OPENCLAW_CONFIG_PATH: configPath,
+      OPENCLAW_CONFIG_RECOVERY: "0",
+      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+    };
+    const logger = { info: () => {}, warn: () => {} };
+
+    await withEnvAsync(runtimeEnv, async () => {
+      const reconciled = await reconcileContainerConfigBeforePluginDiscovery({
+        env: runtimeEnv,
+        logger,
+      });
+      expect(reconciled.changed).toBe(true);
+
+      await migrateAgentsListToFiles({
+        config: {} as OpenClawConfig,
+        configPath,
+        env: runtimeEnv,
+        logger,
+      });
+    });
+
+    const rootConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    expect(rootConfig.agents.list).toBeUndefined();
+    expect(rootConfig.plugins.load.paths).toContain(path.join(bundledRoot, "team-orchestration"));
+    for (const agent of originalAgents) {
+      expect(
+        JSON.parse(fs.readFileSync(agentFilePath(agent.id, runtimeEnv), "utf-8")).agent,
+      ).toEqual(agent);
+    }
+    const standingBackup = JSON.parse(
+      fs.readFileSync(path.join(stateDir, AGENTS_BACKUP_BASENAME), "utf-8"),
+    );
+    expect(standingBackup.agents).toEqual(originalAgents);
+  });
+
+  it("recovers a corrupt root before securing its legacy roster and reconciling plugin discovery paths", async () => {
+    const stateDir = path.join(root, "state");
+    const configPath = path.join(stateDir, "openclaw.json");
+    fs.mkdirSync(stateDir, { recursive: true });
+    const originalAgents = [
+      { id: "main", default: true, name: "Main" },
+      { id: "helper", name: "Helper" },
+    ];
+    const staleTeamPath = "/home/node/.openclaw/patches/team-orchestration-plugin";
+    const recoveredConfig = {
+      agents: { list: originalAgents },
+      plugins: { load: { paths: [staleTeamPath, userPluginRoot] } },
+    } satisfies OpenClawConfig;
+    fs.writeFileSync(configPath, "{ definitely corrupt\n", "utf-8");
+    fs.writeFileSync(`${configPath}.bak`, `${JSON.stringify(recoveredConfig, null, 2)}\n`, "utf-8");
+    const runtimeEnv = {
+      ...env,
+      VITEST: "true",
+      OPENCLAW_AGENT_FILES: "only",
+      OPENCLAW_CONFIG_PATH: configPath,
+      OPENCLAW_CONFIG_RECOVERY: "1",
+      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+    };
+    const logger = { info: () => {}, warn: () => {} };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    let discoverySnapshot: Awaited<ReturnType<typeof readGatewayBootConfigSnapshot>> | undefined;
+    await withEnvAsync(runtimeEnv, async () => {
+      const recovered = await readGatewayBootConfigSnapshot();
+      expect(recovered.valid).toBe(true);
+      expect(recovered.config.agents?.list).toEqual(originalAgents);
+
+      await migrateAgentsListToFiles({
+        config: recovered.config,
+        configPath,
+        env: runtimeEnv,
+        logger,
+      });
+      await reconcileContainerConfigBeforePluginDiscovery({ env: runtimeEnv, logger });
+      discoverySnapshot = await readGatewayBootConfigSnapshot();
+    });
+
+    expect(discoverySnapshot?.valid).toBe(true);
+    expect(
+      [...(discoverySnapshot?.config.agents?.list ?? [])].sort((left, right) =>
+        left.id.localeCompare(right.id),
+      ),
+    ).toEqual([...originalAgents].sort((left, right) => left.id.localeCompare(right.id)));
+    expect(discoverySnapshot?.config.plugins?.load?.paths).toEqual([
+      path.join(bundledRoot, "team-orchestration"),
+      userPluginRoot,
+    ]);
+    const diskConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    expect(diskConfig.agents.list).toBeUndefined();
+    expect(diskConfig.plugins.load.paths).not.toContain(staleTeamPath);
+    for (const agent of originalAgents) {
+      expect(
+        JSON.parse(fs.readFileSync(agentFilePath(agent.id, runtimeEnv), "utf-8")).agent,
+      ).toEqual(agent);
+    }
+    expect(
+      JSON.parse(fs.readFileSync(path.join(stateDir, AGENTS_BACKUP_BASENAME), "utf-8")).agents,
+    ).toEqual(originalAgents);
+  });
+
+  it("orders boot recovery, agent migration, and container reconciliation before plugin loading", () => {
+    const serverSource = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "gateway", "server.impl.ts"),
+      "utf-8",
+    );
+    const recoveryIndex = serverSource.indexOf(
+      "configSnapshot = await readGatewayBootConfigSnapshot()",
+    );
+    const migrationIndex = serverSource.indexOf("await migrateAgentsListToFiles({");
+    const reconcileIndex = serverSource.indexOf(
+      "await reconcileContainerConfigBeforePluginDiscovery({ env: process.env, logger: log })",
+    );
+    const autoEnableIndex = serverSource.indexOf("applyPluginAutoEnable(");
+    const pluginLoadIndex = serverSource.indexOf("loadGatewayPlugins({");
+
+    expect(recoveryIndex).toBeGreaterThan(-1);
+    expect(migrationIndex).toBeGreaterThan(recoveryIndex);
+    expect(reconcileIndex).toBeGreaterThan(migrationIndex);
+    expect(reconcileIndex).toBeGreaterThan(-1);
+    expect(autoEnableIndex).toBeGreaterThan(reconcileIndex);
+    expect(pluginLoadIndex).toBeGreaterThan(autoEnableIndex);
+  });
+});

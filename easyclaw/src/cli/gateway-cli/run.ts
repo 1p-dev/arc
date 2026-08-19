@@ -7,12 +7,15 @@ import {
   CONFIG_PATH,
   loadConfig,
   readConfigFileSnapshot,
+  readGatewayBootConfigSnapshot,
   resolveStateDir,
   resolveGatewayPort,
+  setRuntimeConfigSnapshot,
 } from "../../config/config.js";
 import { enableConfigRecoveryForThisProcess } from "../../config/io-recovery.js";
 import { hasConfiguredSecretInput } from "../../config/types.secrets.js";
 import { resolveGatewayAuth } from "../../gateway/auth.js";
+import { coreBootMark } from "../../gateway/core-boot-trace.js";
 import { startGatewayServer } from "../../gateway/server.js";
 import type { GatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setGatewayWsLogStyle } from "../../gateway/ws-logging.js";
@@ -27,7 +30,6 @@ import { defaultRuntime } from "../../runtime.js";
 import { formatCliCommand } from "../command-format.js";
 import { inheritOptionFromParent } from "../command-options.js";
 import { forceFreePortAndWait, waitForPortBindable } from "../ports.js";
-import { coreBootMark } from "../../gateway/core-boot-trace.js";
 import { ensureDevGatewayConfig } from "./dev.js";
 import { runGatewayLoop } from "./run-loop.js";
 import {
@@ -209,6 +211,15 @@ async function runGatewayCommand(opts: GatewayRunOpts) {
     await ensureDevGatewayConfig({ reset: Boolean(opts.reset) });
   }
 
+  // Recovery is an async write transaction now. Run it before the first
+  // synchronous config read so a corrupt root cannot crash-loop before the
+  // gateway server reaches its own boot snapshot. A salvageable-but-invalid
+  // config is pinned exactly as server startup pins it; loadConfig() remains
+  // strict for every unsalvageable failure.
+  const bootConfigSnapshot = await readGatewayBootConfigSnapshot();
+  if (bootConfigSnapshot.sanitized) {
+    setRuntimeConfigSnapshot(bootConfigSnapshot.config, bootConfigSnapshot.config);
+  }
   const cfg = loadConfig();
   coreBootMark("config-loaded");
   const portOverride = parsePort(opts.port);

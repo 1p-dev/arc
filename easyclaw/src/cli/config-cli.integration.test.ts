@@ -2,10 +2,40 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import JSON5 from "json5";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const snapshotGate = vi.hoisted(() => vi.fn(async () => {}));
+
+vi.mock("../config/config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/config.js")>();
+  return {
+    ...actual,
+    readConfigFileSnapshot: async () => {
+      const snapshot = await actual.readConfigFileSnapshot();
+      await snapshotGate();
+      return snapshot;
+    },
+    readConfigFileSnapshotForWrite: async () => {
+      const result = await actual.readConfigFileSnapshotForWrite();
+      await snapshotGate();
+      return result;
+    },
+  };
+});
+
 import { clearConfigCache, clearRuntimeConfigSnapshot } from "../config/config.js";
 import { captureEnv } from "../test-utils/env.js";
-import { runConfigSet } from "./config-cli.js";
+import { runConfigSet, runConfigUnset } from "./config-cli.js";
+
+type Deferred = { promise: Promise<void>; resolve: () => void };
+
+function createDeferred(): Deferred {
+  let resolve!: () => void;
+  const promise = new Promise<void>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
 
 function createTestRuntime() {
   const logs: string[] = [];
@@ -57,6 +87,99 @@ function createExecDryRunBatch(params: { markerPath: string }) {
 }
 
 describe("config cli integration", () => {
+  beforeEach(() => {
+    snapshotGate.mockReset().mockResolvedValue(undefined);
+  });
+
+  it.each(["set", "unset"] as const)(
+    "%s writes a legacy no-meta config through its explicit read baseline",
+    async (operation) => {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-config-cli-legacy-"));
+      const configPath = path.join(tempDir, "openclaw.json");
+      const envSnapshot = captureEnv(["OPENCLAW_CONFIG_PATH", "OPENCLAW_TEST_FAST"]);
+      try {
+        fs.writeFileSync(configPath, '{"gateway":{"port":18789}}\n', "utf8");
+        process.env.OPENCLAW_CONFIG_PATH = configPath;
+        process.env.OPENCLAW_TEST_FAST = "1";
+        clearConfigCache();
+        clearRuntimeConfigSnapshot();
+        const runtime = createTestRuntime();
+
+        if (operation === "set") {
+          await runConfigSet({
+            path: "logging.level",
+            value: "debug",
+            cliOptions: {},
+            runtime: runtime.runtime,
+          });
+        } else {
+          await runConfigUnset({ path: "gateway.port", runtime: runtime.runtime });
+        }
+
+        const persisted = JSON5.parse(fs.readFileSync(configPath, "utf8"));
+        if (operation === "set") {
+          expect(persisted.logging?.level).toBe("debug");
+        } else {
+          expect(persisted.gateway?.port).toBeUndefined();
+        }
+        expect(runtime.errors).toEqual([]);
+      } finally {
+        envSnapshot.restore();
+        clearConfigCache();
+        clearRuntimeConfigSnapshot();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(["set", "unset"] as const)(
+    "%s preserves a concurrent winner and reports retry guidance",
+    async (operation) => {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-config-cli-stale-"));
+      const configPath = path.join(tempDir, "openclaw.json");
+      const envSnapshot = captureEnv(["OPENCLAW_CONFIG_PATH", "OPENCLAW_TEST_FAST"]);
+      try {
+        fs.writeFileSync(configPath, '{"gateway":{"port":18789}}\n', "utf8");
+        process.env.OPENCLAW_CONFIG_PATH = configPath;
+        process.env.OPENCLAW_TEST_FAST = "1";
+        clearConfigCache();
+        clearRuntimeConfigSnapshot();
+        const captured = createDeferred();
+        const release = createDeferred();
+        snapshotGate.mockImplementationOnce(async () => {
+          captured.resolve();
+          await release.promise;
+        });
+        const runtime = createTestRuntime();
+
+        const pending =
+          operation === "set"
+            ? runConfigSet({
+                path: "logging.level",
+                value: "debug",
+                cliOptions: {},
+                runtime: runtime.runtime,
+              })
+            : runConfigUnset({ path: "gateway.port", runtime: runtime.runtime });
+        await captured.promise;
+        const winningRoot = '{"gateway":{"port":19999},"logging":{"level":"warn"}}\n';
+        fs.writeFileSync(configPath, winningRoot, "utf8");
+        release.resolve();
+
+        await expect(pending).rejects.toThrow("__exit__:1");
+        expect(runtime.errors.join("\n")).toMatch(/config.*changed|conflict/iu);
+        expect(runtime.errors.join("\n")).toMatch(/reload|retry/iu);
+        expect(runtime.logs.join("\n")).not.toMatch(/updated|removed .*restart/iu);
+        expect(fs.readFileSync(configPath, "utf8")).toBe(winningRoot);
+      } finally {
+        envSnapshot.restore();
+        clearConfigCache();
+        clearRuntimeConfigSnapshot();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("supports batch-file dry-run and then writes real config changes", async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-config-cli-int-"));
     const configPath = path.join(tempDir, "openclaw.json");

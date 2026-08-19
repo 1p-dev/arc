@@ -115,7 +115,7 @@ export async function maybeCreateDynamicAgent(params: {
   };
 
   // Write updated config using PluginRuntime API
-  await runtime.config.writeConfigFile(updatedCfg);
+  await runtime.config.writeConfigFile(updatedCfg, { agentFileReviveIds: [agentId] });
 
   return { created: true, updatedCfg, agentId };
 }

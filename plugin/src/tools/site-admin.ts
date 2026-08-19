@@ -196,14 +196,9 @@ async function readConfig(): Promise<Record<string, any> | null> {
   }
 }
 
-/** Save the current live config to a date-stamped .bak before overwriting it. */
-async function backupCurrentConfig(): Promise<string | null> {
-  let current: string;
-  try {
-    current = await fs.readFile(configPath(), "utf-8");
-  } catch {
-    return null; // nothing to back up (first write)
-  }
+/** Save captured pre-write bytes to a date-stamped .bak after a successful write. */
+async function backupConfigRaw(current: string | null): Promise<string | null> {
+  if (current === null) return null; // nothing to back up (first write)
   await fs.mkdir(backupDir(), { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const dest = path.join(backupDir(), `openclaw.${stamp}.bak.json`);
@@ -317,10 +312,29 @@ async function writeConfig(
   }
 
   const release = await acquireConfigLock(5000, "site-admin");
+  let operationError: unknown;
+  let writeCompleted = false;
+  let completedResult: WriteConfigResult | undefined;
+  let releaseAttempted = false;
+  const releaseLock = async () => {
+    if (releaseAttempted) return;
+    releaseAttempted = true;
+    await release();
+  };
   try {
+    const {
+      isConfigWriteConflictError,
+      readConfigFileSnapshotForWrite,
+      writeConfigFile,
+    } = await import(
+      /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
+    );
+    const baseline = await readConfigFileSnapshotForWrite();
     let before: Record<string, any> = {};
+    let beforeRaw: string | null = null;
     try {
-      before = JSON.parse(await fs.readFile(configPath(), "utf-8"));
+      beforeRaw = await fs.readFile(configPath(), "utf-8");
+      before = JSON.parse(beforeRaw);
     } catch {
       before = {}; // first write or unreadable -- diff against empty
     }
@@ -376,8 +390,6 @@ async function writeConfig(
       console.log("[site_admin] config unchanged; skipped backup and write");
       return noWriteResult(beforeComposed);
     }
-    const backup = await backupCurrentConfig();
-
     // Persist via openclaw's writeConfigFile rather than a raw atomic write so
     // the change is visible to the RUNNING gateway immediately -- not just on
     // disk until a restart. writeConfigFile writes atomically to the resolved
@@ -389,15 +401,28 @@ async function writeConfig(
     // /data/state deliver no fs events). `config` is the full disk-read config,
     // so the merge never drops agents a stale snapshot is missing; SecretRefs
     // are preserved on disk.
-    const { writeConfigFile } = await import(
-      /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
-    );
     let writeError: unknown;
     try {
-      await writeConfigFile(config);
+      await writeConfigFile(config, {
+        ...baseline.writeOptions,
+        configWriteLease: release.lease,
+      });
+      writeCompleted = true;
     } catch (error) {
       writeError = error;
     }
+    if (isConfigWriteConflictError(writeError)) {
+      const result = noWriteResult(beforeComposed);
+      throw new WriteConfigFailure(
+        "concurrent_config_change: persisted state changed after site_admin read it; refusing to overwrite those changes. Retry from a fresh read.",
+        {
+          persisted: false,
+          liveApplied: false,
+          result,
+        },
+      );
+    }
+    const backup = writeError ? null : await backupConfigRaw(beforeRaw);
 
     // Report the ACTUAL post-write state, not the requested candidate. In the
     // default files-only layout, openclaw.json intentionally has no agents.list
@@ -490,12 +515,44 @@ async function writeConfig(
     }
 
     const persistedSummary = summariseWriteResult(result);
+    completedResult = result;
+    try {
+      await releaseLock();
+    } catch (error) {
+      throw new WriteConfigFailure(
+        "post_commit_lock_finalization_failed: config was written and applied, but the outer config lock could not be finalized; do not repeat the write blindly.",
+        {
+          persisted: true,
+          liveApplied: true,
+          result,
+        },
+      );
+    }
     console.log(
       `[site_admin] config written (${persistedSummary})${backup ? ` backup=${path.basename(backup)}` : ""}`,
     );
     return result;
+  } catch (error) {
+    operationError = error;
+    throw error;
   } finally {
-    await release();
+    try {
+      await releaseLock();
+    } catch (error) {
+      if (operationError === undefined) {
+        if (writeCompleted) {
+          throw new WriteConfigFailure(
+            "post_commit_lock_finalization_failed: config was written and applied, but the outer config lock could not be finalized; do not repeat the write blindly.",
+            {
+              persisted: true,
+              liveApplied: true,
+              result: completedResult,
+            },
+          );
+        }
+        throw error;
+      }
+    }
   }
 }
 

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runtime = vi.hoisted(() => ({
   configPath: "",
@@ -11,8 +11,20 @@ const runtime = vi.hoisted(() => ({
   throwAfterWrite: false,
   throwBeforeRoot: false,
   onValidate: undefined as undefined | (() => void),
-  writeConfigFile: vi.fn<(config: Record<string, any>) => Promise<void>>(),
+  configWriteLease: Object.freeze({ fixture: "site-admin-config-write-lease" }),
+  acquireConfigLock: vi.fn(),
+  releaseConfigLock: undefined as undefined | ReturnType<typeof vi.fn>,
+  writeConfigFile:
+    vi.fn<(config: Record<string, any>, options?: Record<string, unknown>) => Promise<void>>(),
 }));
+
+vi.mock("../../plugin/src/config-write.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../plugin/src/config-write.js")>();
+  return {
+    ...original,
+    acquireConfigLock: runtime.acquireConfigLock,
+  };
+});
 
 vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
   const original = await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>();
@@ -45,9 +57,8 @@ function writeAgent(agent: Record<string, any>): void {
 }
 
 function readAgent(agentId: string): Record<string, any> {
-  return JSON.parse(
-    fs.readFileSync(path.join(tempDir, "agents", agentId, "agent.json"), "utf-8"),
-  ).agent;
+  return JSON.parse(fs.readFileSync(path.join(tempDir, "agents", agentId, "agent.json"), "utf-8"))
+    .agent;
 }
 
 function parse(result: { content: Array<{ type: string; text?: string }> }): any {
@@ -96,6 +107,15 @@ beforeEach(() => {
   runtime.throwAfterWrite = false;
   runtime.throwBeforeRoot = false;
   runtime.onValidate = undefined;
+  runtime.acquireConfigLock.mockReset();
+  const release = Object.assign(
+    vi.fn(async () => {}),
+    {
+      lease: runtime.configWriteLease,
+    },
+  );
+  runtime.releaseConfigLock = release;
+  runtime.acquireConfigLock.mockResolvedValue(release);
   runtime.writeConfigFile.mockReset();
   runtime.writeConfigFile.mockImplementation(async (config) => {
     if (runtime.mirrorAgents && process.env.OPENCLAW_AGENT_FILES !== "0") {
@@ -122,13 +142,99 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("site_admin persisted write results", () => {
+  it("forwards the acquired lease into the core writer without self-deadlocking", async () => {
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_config",
+        section: "gateway",
+        updates: { port: 18790 },
+      }),
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(runtime.acquireConfigLock).toHaveBeenCalledWith(5000, "site-admin");
+    expect(runtime.writeConfigFile).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ configWriteLease: runtime.configWriteLease }),
+    );
+    expect(runtime.releaseConfigLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps a central conflict without backup, mirror, or success output", async () => {
+    const conflict = Object.assign(
+      new Error("Config changed during write acquisition; reload and retry."),
+      {
+        name: "ConfigWriteConflictError",
+        code: "CONFIG_WRITE_CONFLICT",
+        persisted: false,
+      },
+    );
+    runtime.writeConfigFile.mockRejectedValueOnce(conflict);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_agent",
+        agentId: "main",
+        updates: { name: "Would Conflict" },
+      }),
+    );
+
+    expect(result.error).toBe("write_failed");
+    expect(result.persisted).toBe(false);
+    expect(result.liveApplied).toBe(false);
+    expect(result.message).toContain("concurrent_config_change");
+    expect(result.backup).toBeNull();
+    expect(result.backupScope).toBeNull();
+    expect(fs.existsSync(path.join(tempDir, "config-backups"))).toBe(false);
+    expect(readAgent("main").name).toBe("Main");
+    expect(log.mock.calls.flat().join(" ")).not.toContain("[site_admin] config written");
+    expect(runtime.releaseConfigLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a persisted outer-lock release failure instead of returning success", async () => {
+    const persistedReleaseFailure = Object.assign(
+      new Error("config was persisted but the outer write lease was compromised"),
+      {
+        name: "ConfigRuntimeRefreshError",
+        code: "CONFIG_RUNTIME_REFRESH_FAILED",
+        persisted: true,
+      },
+    );
+    runtime.releaseConfigLock?.mockRejectedValueOnce(persistedReleaseFailure);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_config",
+        section: "gateway",
+        updates: { port: 18790 },
+      }),
+    );
+
+    expect(result.error).toBe("write_failed");
+    expect(result.persisted).toBe(true);
+    expect(result.message).toMatch(/persisted|written/iu);
+    expect(result.message).not.toContain("ECOMPROMISED");
+    expect(JSON.parse(fs.readFileSync(runtime.configPath, "utf-8"))).toMatchObject({
+      gateway: { port: 18790 },
+    });
+    expect(log.mock.calls.flat().join(" ")).not.toContain("[site_admin] config written");
+  });
+
   it("reports an agent-only files write with its exact persisted path", async () => {
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "update_agent",
-      agentId: "main",
-      updates: { name: "Updated Main" },
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_agent",
+        agentId: "main",
+        updates: { name: "Updated Main" },
+      }),
+    );
 
     expect(result.error).toBeUndefined();
     expect(result.diff.changes).toContainEqual({
@@ -138,10 +244,12 @@ describe("site_admin persisted write results", () => {
       after: "Updated Main",
     });
     expect(result.agentDiff.changeCount).toBe(1);
-    expect(result.configDiff.changes).toContainEqual(expect.objectContaining({
-      path: "meta",
-      kind: "added",
-    }));
+    expect(result.configDiff.changes).toContainEqual(
+      expect.objectContaining({
+        path: "meta",
+        kind: "added",
+      }),
+    );
     expect(result.backupScope).toBe("openclaw.json");
     expect(result.message).not.toContain("no changes");
     expect(readAgent("main").name).toBe("Updated Main");
@@ -149,13 +257,15 @@ describe("site_admin persisted write results", () => {
   });
 
   it("reports both global and agent paths from one mixed batch write", async () => {
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "batch",
-      ops: [
-        { action: "update_agent", agentId: "main", updates: { name: "Updated Main" } },
-        { action: "update_config", section: "gateway", updates: { port: 18790 } },
-      ],
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "batch",
+        ops: [
+          { action: "update_agent", agentId: "main", updates: { name: "Updated Main" } },
+          { action: "update_config", section: "gateway", updates: { port: 18790 } },
+        ],
+      }),
+    );
     const paths = result.diff.changes.map((change: { path: string }) => change.path);
 
     expect(paths).toContain("agents.list.main.name");
@@ -171,11 +281,13 @@ describe("site_admin persisted write results", () => {
       root.agents.list = [readAgent("main")];
       fs.writeFileSync(runtime.configPath, `${JSON.stringify(root, null, 2)}\n`);
 
-      const result = parse(await createSiteAdminTool().execute("test", {
-        action: "update_agent",
-        agentId: "main",
-        updates: { name: `Updated ${mode}` },
-      }));
+      const result = parse(
+        await createSiteAdminTool().execute("test", {
+          action: "update_agent",
+          agentId: "main",
+          updates: { name: `Updated ${mode}` },
+        }),
+      );
 
       expect(result.error).toBeUndefined();
       expect(result.diff.changes).toContainEqual({
@@ -190,11 +302,13 @@ describe("site_admin persisted write results", () => {
   }
 
   it("does not write or back up equal structured values", async () => {
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "update_agent",
-      agentId: "main",
-      updates: { skills: ["existing-skill"] },
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_agent",
+        agentId: "main",
+        updates: { skills: ["existing-skill"] },
+      }),
+    );
 
     expect(result.changed).toEqual([]);
     expect(result.message).toContain("No changes needed");
@@ -203,13 +317,15 @@ describe("site_admin persisted write results", () => {
   });
 
   it("skips an all-no-op batch without writing or notifying success", async () => {
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "batch",
-      ops: [
-        { action: "update_agent", agentId: "main", updates: { name: "Main" } },
-        { action: "update_config", section: "gateway", updates: { port: 18789 } },
-      ],
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "batch",
+        ops: [
+          { action: "update_agent", agentId: "main", updates: { name: "Main" } },
+          { action: "update_config", section: "gateway", updates: { port: 18789 } },
+        ],
+      }),
+    );
 
     expect(result.diff.changeCount).toBe(0);
     expect(result.message).toContain("No changes needed");
@@ -218,13 +334,15 @@ describe("site_admin persisted write results", () => {
   });
 
   it("skips a batch whose operations cancel out to the original state", async () => {
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "batch",
-      ops: [
-        { action: "update_agent", agentId: "main", updates: { name: "Temporary" } },
-        { action: "update_agent", agentId: "main", updates: { name: "Main" } },
-      ],
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "batch",
+        ops: [
+          { action: "update_agent", agentId: "main", updates: { name: "Temporary" } },
+          { action: "update_agent", agentId: "main", updates: { name: "Main" } },
+        ],
+      }),
+    );
 
     expect(result.diff.changeCount).toBe(0);
     expect(result.message).toContain("No changes needed");
@@ -234,11 +352,13 @@ describe("site_admin persisted write results", () => {
   it("fails closed when the best-effort agent mirror did not persist", async () => {
     runtime.mirrorAgents = false;
 
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "update_agent",
-      agentId: "main",
-      updates: { name: "Lost Update" },
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_agent",
+        agentId: "main",
+        updates: { name: "Lost Update" },
+      }),
+    );
 
     expect(result.error).toBe("write_failed");
     expect(result.persisted).toBe(true);
@@ -252,11 +372,13 @@ describe("site_admin persisted write results", () => {
   it("fails closed when the root config did not persist", async () => {
     runtime.persistRoot = false;
 
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "update_config",
-      section: "gateway",
-      updates: { port: 18790 },
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_config",
+        section: "gateway",
+        updates: { port: 18790 },
+      }),
+    );
 
     expect(result.error).toBe("write_failed");
     expect(result.persisted).toBe(false);
@@ -268,11 +390,13 @@ describe("site_admin persisted write results", () => {
   it("returns the actual diff when persistence succeeds but live refresh fails", async () => {
     runtime.throwAfterWrite = true;
 
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "update_config",
-      section: "gateway",
-      updates: { port: 18790 },
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_config",
+        section: "gateway",
+        updates: { port: 18790 },
+      }),
+    );
 
     expect(result.error).toBe("write_failed");
     expect(result.persisted).toBe(true);
@@ -294,11 +418,13 @@ describe("site_admin persisted write results", () => {
       fs.writeFileSync(runtime.configPath, `${JSON.stringify(root, null, 2)}\n`);
     };
 
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "update_agent",
-      agentId: "main",
-      updates: { name: "Would Clobber" },
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_agent",
+        agentId: "main",
+        updates: { name: "Would Clobber" },
+      }),
+    );
 
     expect(result.error).toBe("write_failed");
     expect(result.persisted).toBe(false);
@@ -316,13 +442,15 @@ describe("site_admin persisted write results", () => {
   it("returns both landed root changes and missing agent changes after a partial batch", async () => {
     runtime.mirrorAgents = false;
 
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "batch",
-      ops: [
-        { action: "update_agent", agentId: "main", updates: { name: "Lost Update" } },
-        { action: "update_config", section: "gateway", updates: { port: 18790 } },
-      ],
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "batch",
+        ops: [
+          { action: "update_agent", agentId: "main", updates: { name: "Lost Update" } },
+          { action: "update_config", section: "gateway", updates: { port: 18790 } },
+        ],
+      }),
+    );
     const paths = result.diff.changes.map((change: { path: string }) => change.path);
 
     expect(result.error).toBe("write_failed");
@@ -336,13 +464,15 @@ describe("site_admin persisted write results", () => {
   it("reports an agent mirror that landed before the root write failed", async () => {
     runtime.throwBeforeRoot = true;
 
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "batch",
-      ops: [
-        { action: "update_agent", agentId: "main", updates: { name: "Mirrored First" } },
-        { action: "update_config", section: "gateway", updates: { port: 18790 } },
-      ],
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "batch",
+        ops: [
+          { action: "update_agent", agentId: "main", updates: { name: "Mirrored First" } },
+          { action: "update_config", section: "gateway", updates: { port: 18790 } },
+        ],
+      }),
+    );
     const paths = result.diff.changes.map((change: { path: string }) => change.path);
 
     expect(result.error).toBe("write_failed");
@@ -356,22 +486,28 @@ describe("site_admin persisted write results", () => {
   it("surfaces a physical root shrink even when agent data masks it in the combined size", async () => {
     fs.writeFileSync(
       runtime.configPath,
-      `${JSON.stringify({
-        agents: { defaultAgentId: "main" },
-        env: { vars: { LARGE_VALUE: "x".repeat(3000) } },
-      }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          agents: { defaultAgentId: "main" },
+          env: { vars: { LARGE_VALUE: "x".repeat(3000) } },
+        },
+        null,
+        2,
+      )}\n`,
     );
     writeAgent({
       ...readAgent("main"),
       skills: Array.from({ length: 1000 }, (_, index) => `large-skill-${index}`),
     });
 
-    const result = parse(await createSiteAdminTool().execute("test", {
-      action: "update_config",
-      section: "env",
-      updates: { vars: { LARGE_VALUE: "x" } },
-      replace: true,
-    }));
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_config",
+        section: "env",
+        updates: { vars: { LARGE_VALUE: "x" } },
+        replace: true,
+      }),
+    );
 
     expect(result.configDiff.suspiciousShrink).toBe(true);
     expect(result.diff.suspiciousShrink).toBe(false);

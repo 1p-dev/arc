@@ -21,7 +21,6 @@
 // in any process (explicit operator opt-in).
 
 import path from "node:path";
-
 import { CONFIG_BACKUP_COUNT } from "./backup-rotation.js";
 
 export const RECOVERY_LOG_BASENAME = "config-recovery.log";
@@ -54,6 +53,31 @@ export type ConfigRecoveryDeps = {
   fs: typeof import("node:fs");
   json5: { parse: (raw: string) => unknown };
 };
+
+export type ConfigRecoverySourceSnapshot = {
+  exists: boolean;
+  raw: string | null;
+};
+
+export type ConfigRecoveryOptions = {
+  validateCandidate?: (candidateRaw: string) => boolean;
+  /** Exact live source observed by the read which requested recovery. */
+  expectedSource?: ConfigRecoverySourceSnapshot;
+  /** Assert that the caller still owns the shared config-write lease. */
+  assertOwned?: () => void;
+};
+
+export class ConfigRecoveryConflictError extends Error {
+  readonly code = "CONFIG_RECOVERY_CONFLICT";
+
+  constructor(
+    message = "Config changed while recovery was being prepared; recovery was aborted.",
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = "ConfigRecoveryConflictError";
+  }
+}
 
 // Gateway-process opt-in. A module flag (not an env var) so the opt-in does
 // not leak into child processes the gateway spawns — those are back to
@@ -113,11 +137,7 @@ function listBackupCandidates(configPath: string): string[] {
   return candidates;
 }
 
-function buildBrokenPath(
-  configPath: string,
-  deps: ConfigRecoveryDeps,
-  now: Date,
-): string {
+function buildBrokenPath(configPath: string, deps: ConfigRecoveryDeps, now: Date): string {
   const ts = now.toISOString().replace(/[:.]/g, "-");
   const base = `${configPath}.broken.${ts}`;
   if (!deps.fs.existsSync(base)) return base;
@@ -126,6 +146,40 @@ function buildBrokenPath(
     if (!deps.fs.existsSync(candidate)) return candidate;
   }
   throw new Error(`unable to allocate unique broken path next to ${configPath}`);
+}
+
+function readConfigRecoverySource(
+  configPath: string,
+  deps: ConfigRecoveryDeps,
+): ConfigRecoverySourceSnapshot {
+  if (!deps.fs.existsSync(configPath)) {
+    return { exists: false, raw: null };
+  }
+  return { exists: true, raw: deps.fs.readFileSync(configPath, "utf-8") };
+}
+
+function assertConfigRecoverySourceUnchanged(
+  configPath: string,
+  expected: ConfigRecoverySourceSnapshot,
+  deps: ConfigRecoveryDeps,
+): void {
+  let actual: ConfigRecoverySourceSnapshot;
+  try {
+    actual = readConfigRecoverySource(configPath, deps);
+  } catch (cause) {
+    throw new ConfigRecoveryConflictError(undefined, { cause });
+  }
+  if (actual.exists !== expected.exists || actual.raw !== expected.raw) {
+    throw new ConfigRecoveryConflictError();
+  }
+}
+
+function removeRecoveryArtifact(pathname: string, deps: ConfigRecoveryDeps): void {
+  try {
+    deps.fs.unlinkSync(pathname);
+  } catch {
+    // best-effort cleanup; the authoritative config was not replaced
+  }
 }
 
 /**
@@ -156,12 +210,14 @@ export function recoverConfigFromBackupRing(
   configPath: string,
   reason: string,
   deps: ConfigRecoveryDeps,
-  opts?: { validateCandidate?: (candidateRaw: string) => boolean },
+  opts: ConfigRecoveryOptions = {},
 ): ConfigRecoveryRecord | null {
   if (recoveryAttemptedThisProcess) return null;
   recoveryAttemptedThisProcess = true;
 
-  if (!deps.fs.existsSync(configPath)) return null;
+  const expectedSource = opts.expectedSource ?? readConfigRecoverySource(configPath, deps);
+  if (!expectedSource.exists) return null;
+  assertConfigRecoverySourceUnchanged(configPath, expectedSource, deps);
 
   for (const candidate of listBackupCandidates(configPath)) {
     if (!deps.fs.existsSync(candidate)) continue;
@@ -173,48 +229,59 @@ export function recoverConfigFromBackupRing(
     } catch {
       continue;
     }
-    if (opts?.validateCandidate && !opts.validateCandidate(candidateRaw)) {
+    if (opts.validateCandidate && !opts.validateCandidate(candidateRaw)) {
       continue;
     }
 
+    // Prepare all recoverable artifacts before touching the authoritative
+    // path. Recheck the exact source immediately before each destructive
+    // step so a raw editor which does not honor our lock is never clobbered.
+    assertConfigRecoverySourceUnchanged(configPath, expectedSource, deps);
+    opts.assertOwned?.();
     const brokenStat = deps.fs.statSync(configPath);
     const brokenPath = buildBrokenPath(configPath, deps, new Date());
-    deps.fs.copyFileSync(configPath, brokenPath);
-    try {
-      deps.fs.chmodSync(brokenPath, 0o600);
-      // Keep the original owner: the copy is created as the recovering
-      // process's user, which may not be the user the gateway runs as.
-      deps.fs.chownSync(brokenPath, brokenStat.uid, brokenStat.gid);
-    } catch {
-      // best-effort permission hardening
-    }
-
     const tmpPath = `${configPath}.${process.pid}.recover.tmp`;
-    deps.fs.writeFileSync(tmpPath, candidateRaw, { mode: 0o600 });
     try {
-      deps.fs.renameSync(tmpPath, configPath);
-    } catch (renameErr) {
-      const code = (renameErr as { code?: string }).code;
-      if (code === "EPERM" || code === "EEXIST") {
+      deps.fs.writeFileSync(tmpPath, candidateRaw, { mode: 0o600 });
+      assertConfigRecoverySourceUnchanged(configPath, expectedSource, deps);
+      opts.assertOwned?.();
+      deps.fs.copyFileSync(configPath, brokenPath);
+      try {
+        deps.fs.chmodSync(brokenPath, 0o600);
+        // Keep the original owner: the copy is created as the recovering
+        // process's user, which may not be the user the gateway runs as.
+        deps.fs.chownSync(brokenPath, brokenStat.uid, brokenStat.gid);
+      } catch {
+        // best-effort permission hardening
+      }
+
+      try {
+        assertConfigRecoverySourceUnchanged(configPath, expectedSource, deps);
+        opts.assertOwned?.();
+        deps.fs.renameSync(tmpPath, configPath);
+      } catch (renameErr) {
+        const code = (renameErr as { code?: string }).code;
+        if (code !== "EPERM" && code !== "EEXIST") {
+          throw renameErr;
+        }
+        assertConfigRecoverySourceUnchanged(configPath, expectedSource, deps);
+        opts.assertOwned?.();
         deps.fs.copyFileSync(tmpPath, configPath);
         try {
           deps.fs.chmodSync(configPath, 0o600);
         } catch {
           /* best-effort */
         }
-        try {
-          deps.fs.unlinkSync(tmpPath);
-        } catch {
-          /* best-effort */
-        }
-      } else {
-        try {
-          deps.fs.unlinkSync(tmpPath);
-        } catch {
-          /* best-effort */
-        }
-        throw renameErr;
       }
+    } catch (error) {
+      removeRecoveryArtifact(tmpPath, deps);
+      removeRecoveryArtifact(brokenPath, deps);
+      if (error instanceof ConfigRecoveryConflictError) {
+        recoveryAttemptedThisProcess = false;
+      }
+      throw error;
+    } finally {
+      removeRecoveryArtifact(tmpPath, deps);
     }
     try {
       // Restore the original uid/gid: a recovery performed by a different

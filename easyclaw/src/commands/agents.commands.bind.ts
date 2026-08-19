@@ -1,6 +1,6 @@
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { isRouteBinding, listRouteBindings } from "../config/bindings.js";
-import { writeConfigFile } from "../config/config.js";
+import { isConfigWriteConflictError, writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import type { AgentRouteBinding } from "../config/types.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
@@ -130,6 +130,35 @@ function emitJsonPayload(params: {
   return true;
 }
 
+async function writeBindingConfigOrReportConflict(params: {
+  config: Parameters<typeof writeConfigFile>[0];
+  runtime: RuntimeEnv;
+  json?: boolean;
+}): Promise<boolean> {
+  try {
+    await writeConfigFile(params.config);
+    return true;
+  } catch (error) {
+    if (!isConfigWriteConflictError(error)) {
+      throw error;
+    }
+    const errorMessage = "Config changed while updating routing bindings.";
+    const retryHint = "Reload the config and retry.";
+    if (params.json) {
+      writeRuntimeJson(params.runtime, {
+        ok: false,
+        error: errorMessage,
+        hints: [retryHint],
+      });
+    } else {
+      params.runtime.error(errorMessage);
+      params.runtime.error(retryHint);
+    }
+    params.runtime.exit(1);
+    return false;
+  }
+}
+
 async function resolveConfigAndTargetAgentIdOrExit(params: {
   runtime: RuntimeEnv;
   agentInput: string | undefined;
@@ -216,7 +245,9 @@ export async function agentsBindCommand(
   }
   const { cfg, agentId } = resolved;
   if (agentId === ENGRAM_AGENT_ID) {
-    runtime.error(`"${ENGRAM_AGENT_ID}" is a reserved system agent and cannot receive channel bindings.`);
+    runtime.error(
+      `"${ENGRAM_AGENT_ID}" is a reserved system agent and cannot receive channel bindings.`,
+    );
     runtime.exit(1);
     return;
   }
@@ -234,7 +265,15 @@ export async function agentsBindCommand(
 
   const result = applyAgentBindings(cfg, parsed.bindings);
   if (result.added.length > 0 || result.updated.length > 0) {
-    await writeConfigFile(result.config);
+    if (
+      !(await writeBindingConfigOrReportConflict({
+        config: result.config,
+        runtime,
+        json: opts.json,
+      }))
+    ) {
+      return;
+    }
     if (!opts.json) {
       logConfigUpdated(runtime);
     }
@@ -317,7 +356,9 @@ export async function agentsUnbindCommand(
       bindings:
         [...keptRoutes, ...nonRoutes].length > 0 ? [...keptRoutes, ...nonRoutes] : undefined,
     };
-    await writeConfigFile(next);
+    if (!(await writeBindingConfigOrReportConflict({ config: next, runtime, json: opts.json }))) {
+      return;
+    }
     if (!opts.json) {
       logConfigUpdated(runtime);
     }
@@ -347,7 +388,15 @@ export async function agentsUnbindCommand(
 
   const result = removeAgentBindings(cfg, parsed.bindings);
   if (result.removed.length > 0) {
-    await writeConfigFile(result.config);
+    if (
+      !(await writeBindingConfigOrReportConflict({
+        config: result.config,
+        runtime,
+        json: opts.json,
+      }))
+    ) {
+      return;
+    }
     if (!opts.json) {
       logConfigUpdated(runtime);
     }

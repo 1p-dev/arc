@@ -11,7 +11,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { pinBundledPlugins } from "../../plugin/scripts/pin-bundled-plugins.mjs";
 
 // Unit coverage for the issue #76 guard: the image-bundled plugin must always
@@ -28,12 +27,11 @@ function writePlugin(dir: string, id: string, commit?: string) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "openclaw.plugin.json"), JSON.stringify({ id, version: "0.0.0" }));
   if (commit) {
-    writeFileSync(join(dir, "build-info.json"), JSON.stringify({ version: "1", commit, builtAt: "2026-05-29" }));
+    writeFileSync(
+      join(dir, "build-info.json"),
+      JSON.stringify({ version: "1", commit, builtAt: "2026-05-29" }),
+    );
   }
-}
-
-function readConfig() {
-  return JSON.parse(readFileSync(configFile, "utf-8"));
 }
 
 function run() {
@@ -57,64 +55,15 @@ afterEach(() => {
 });
 
 describe("pinBundledPlugins", () => {
-  it("drops a stale load.paths copy that shadows a bundled id and keeps the canonical path", () => {
-    const stale = join(root, "stale", "team-orchestration"); // the May-5 PVC copy
-    writePlugin(stale, "team-orchestration", "27b2a77");
-
-    writeFileSync(
-      configFile,
-      JSON.stringify({
-        plugins: {
-          load: { paths: [stale, "/app/whatsapp"] },
-        },
-      }),
-    );
-
-    run();
-
-    const paths = readConfig().plugins.load.paths;
-    expect(paths).not.toContain(stale);
-    expect(paths).toContain(join(imageRoot, "team-orchestration"));
-    expect(paths).toContain("/app/whatsapp"); // unrelated path preserved
-  });
-
-  it("de-dupes and ensures the canonical path is present even if absent", () => {
-    writeFileSync(configFile, JSON.stringify({ plugins: { load: { paths: ["/app/whatsapp"] } } }));
-
-    run();
-
-    const paths = readConfig().plugins.load.paths;
-    expect(paths.filter((p: string) => p === join(imageRoot, "team-orchestration"))).toHaveLength(1);
-  });
-
-  it("drops install records for bundled ids", () => {
-    writeFileSync(
-      configFile,
-      JSON.stringify({
-        plugins: {
-          load: { paths: [join(imageRoot, "team-orchestration")] },
-          installs: {
-            "team-orchestration": { source: "npm", installPath: "/home/node/.openclaw/extensions/team-orchestration" },
-            "some-operator-plugin": { source: "npm" },
-          },
-        },
-      }),
-    );
-
-    run();
-
-    const installs = readConfig().plugins.installs;
-    expect(installs["team-orchestration"]).toBeUndefined();
-    expect(installs["some-operator-plugin"]).toBeDefined(); // operator install untouched
-  });
-
   it("quarantines (moves, not deletes) a stale on-disk copy under a discovery root", () => {
     const staleDir = join(discoveryRoot, "team-orchestration");
     writePlugin(staleDir, "team-orchestration", "27b2a77");
-    writeFileSync(configFile, JSON.stringify({ plugins: { load: { paths: [] } } }));
+    const configRaw = JSON.stringify({ plugins: { load: { paths: ["user-owned"] } } });
+    writeFileSync(configFile, configRaw);
 
     run();
 
+    expect(readFileSync(configFile, "utf-8")).toBe(configRaw);
     expect(existsSync(staleDir)).toBe(false);
     // Moved to .legacy, never deleted -- a misdiagnosis stays recoverable.
     expect(existsSync(`${staleDir}.legacy`)).toBe(true);
@@ -150,23 +99,29 @@ describe("pinBundledPlugins", () => {
     // here and must be left alone.
     const emailShadow = join(root, "stale", "email");
     writePlugin(emailShadow, "email", "old");
-    writeFileSync(configFile, JSON.stringify({ plugins: { load: { paths: [emailShadow] } } }));
+    const configRaw = JSON.stringify({ plugins: { load: { paths: [emailShadow] } } });
+    writeFileSync(configFile, configRaw);
 
     run();
 
-    expect(readConfig().plugins.load.paths).toContain(emailShadow);
+    expect(readFileSync(configFile, "utf-8")).toBe(configRaw);
+    expect(existsSync(emailShadow)).toBe(true);
   });
 
   it("is idempotent", () => {
-    const stale = join(root, "stale", "team-orchestration");
+    const stale = join(discoveryRoot, "team-orchestration");
     writePlugin(stale, "team-orchestration", "27b2a77");
-    writeFileSync(configFile, JSON.stringify({ plugins: { load: { paths: [stale] } } }));
+    const configRaw = JSON.stringify({ plugins: { load: { paths: ["user-owned"] } } });
+    writeFileSync(configFile, configRaw);
 
     run();
-    const first = readFileSync(configFile, "utf-8");
+    const firstEntries = readFileSync(join(`${stale}.legacy`, "openclaw.plugin.json"), "utf-8");
     run();
-    const second = readFileSync(configFile, "utf-8");
 
-    expect(second).toBe(first);
+    expect(readFileSync(configFile, "utf-8")).toBe(configRaw);
+    expect(readFileSync(join(`${stale}.legacy`, "openclaw.plugin.json"), "utf-8")).toBe(
+      firstEntries,
+    );
+    expect(existsSync(`${stale}.legacy.${process.pid}`)).toBe(false);
   });
 });

@@ -5,8 +5,17 @@ export {
   getRuntimeConfigSnapshot,
   loadConfig,
   readConfigFileSnapshotForWrite,
+  type ConfigWriteOptions,
   writeConfigFile,
 } from "../config/io.js";
+export {
+  ConfigWriteConflictError,
+  isConfigWriteConflictError,
+  withConfigWriteLease,
+  type ConfigSourceIdentity,
+  type ConfigWriteLease,
+  type WithConfigWriteLeaseOptions,
+} from "../config/write-transaction.js";
 export { logConfigUpdated } from "../config/logging.js";
 export { updateConfig } from "../commands/models/shared.js";
 export { resolveMarkdownTableMode } from "../config/markdown-tables.js";

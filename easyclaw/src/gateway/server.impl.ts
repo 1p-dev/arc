@@ -24,10 +24,12 @@ import {
   loadConfig,
   migrateLegacyConfig,
   readConfigFileSnapshot,
+  readConfigFileSnapshotForWrite,
   readGatewayBootConfigSnapshot,
   setRuntimeConfigSnapshot,
   writeConfigFile,
 } from "../config/config.js";
+import { reconcileContainerConfigBeforePluginDiscovery } from "../config/container-bootstrap.js";
 import { enableConfigRecoveryForThisProcess } from "../config/io-recovery.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
 import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
@@ -214,8 +216,6 @@ import { createReadinessChecker } from "./server/readiness.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
-import { recordSessionTurn } from "./usage-db/session-turns.js";
-import { installSystemUsageRecording } from "./usage-db/system-usage.js";
 import {
   startSessionLocatorRuntime,
   stopSessionLocatorRuntime,
@@ -229,6 +229,8 @@ import {
 } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
 import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
+import { recordSessionTurn } from "./usage-db/session-turns.js";
+import { installSystemUsageRecording } from "./usage-db/system-usage.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 
@@ -519,7 +521,22 @@ async function startOwnedGatewayServer(
     `gateway: vault installation profile ${vaultInstallation.profile} (${vaultInstallation.source})`,
   );
 
-  let configSnapshot = await readConfigFileSnapshot();
+  // Recovery is the first config writer at boot. The agent-file structural
+  // migration must then run before any ordinary writer can project a
+  // files-only root or reconcile paths used during plugin discovery.
+  let configSnapshot = await readGatewayBootConfigSnapshot();
+  try {
+    await migrateAgentsListToFiles({
+      config: configSnapshot.config,
+      configPath: resolveConfigPath(),
+      logger: log,
+    });
+  } catch (err) {
+    log.warn(`gateway: agent-files migration failed: ${String(err)}`);
+  }
+
+  const initialConfigRead = await readConfigFileSnapshotForWrite();
+  configSnapshot = initialConfigRead.snapshot;
   if (configSnapshot.legacyIssues.length > 0) {
     if (isNixMode) {
       throw new Error(
@@ -532,7 +549,7 @@ async function startOwnedGatewayServer(
         "gateway: legacy config entries detected but no auto-migration changes were produced; continuing with validation.",
       );
     } else {
-      await writeConfigFile(migrated);
+      await writeConfigFile(migrated, initialConfigRead.writeOptions);
       if (changes.length > 0) {
         log.info(
           `gateway: migrated legacy config entries:\n${changes
@@ -541,6 +558,14 @@ async function startOwnedGatewayServer(
         );
       }
     }
+  }
+
+  // Container setup owns files and directories; the gateway owns its config.
+  // Reconcile exact image-owned paths and container defaults under the shared
+  // CAS boundary before plugin discovery, so an old PVC copy cannot shadow the
+  // plugin version shipped in this image.
+  if (!isNixMode) {
+    await reconcileContainerConfigBeforePluginDiscovery({ env: process.env, logger: log });
   }
 
   configSnapshot = await readGatewayBootConfigSnapshot();
@@ -660,19 +685,6 @@ async function startOwnedGatewayServer(
         );
       }
     }
-  }
-
-  // Split agents.list[] into per-agent files (idempotent, never modifies the
-  // config -- the array stays as the rollback artifact). No-op unless
-  // OPENCLAW_AGENT_FILES is enabled. See planning/agent-storage/agent-storage-redesign.md.
-  try {
-    await migrateAgentsListToFiles({
-      config: configSnapshot.config,
-      configPath: resolveConfigPath(),
-      logger: log,
-    });
-  } catch (err) {
-    log.warn(`gateway: agent-files migration failed: ${String(err)}`);
   }
 
   let secretsDegradedMode: "last-known-good" | "disabled-consumers" | null = null;

@@ -1,0 +1,383 @@
+import fs from "node:fs";
+import path from "node:path";
+import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
+import { resolveStateDir } from "./paths.js";
+import { isConfigWriteConflictError } from "./write-transaction.js";
+
+type MutableConfig = Record<string, any>;
+
+const IMAGE_OWNED_PLUGIN_IDS = ["team-orchestration", "email", "easy-models"] as const;
+const EASY_RIDER_ORIGIN = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
+
+export interface ContainerConfigReconcileResult {
+  changed: boolean;
+  changes: string[];
+  reason?: "not-container" | "missing-config" | "conflict" | "write-failed";
+}
+
+function manifestId(pluginRoot: string): string | undefined {
+  try {
+    const parsed = JSON.parse(
+      fs.readFileSync(path.join(pluginRoot, "openclaw.plugin.json"), "utf8"),
+    ) as { id?: unknown };
+    return typeof parsed.id === "string" && parsed.id.trim() ? parsed.id.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function expandContainerHome(value: unknown, home: string): unknown {
+  if (typeof value === "string") {
+    return value.startsWith("~/") ? path.join(home, value.slice(2)) : value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => expandContainerHome(entry, home));
+  }
+  if (value && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value)) {
+      (value as MutableConfig)[key] = expandContainerHome(entry, home);
+    }
+  }
+  return value;
+}
+
+function ensureObject(parent: MutableConfig, key: string): MutableConfig {
+  const current = parent[key];
+  if (!current || typeof current !== "object" || Array.isArray(current)) {
+    const created: MutableConfig = {};
+    parent[key] = created;
+    return created;
+  }
+  return current as MutableConfig;
+}
+
+function copyHookTransformsMissingOnly(params: {
+  configured: string;
+  home: string;
+  stateDir: string;
+}): string | undefined {
+  const expanded = params.configured.startsWith("~/")
+    ? path.join(params.home, params.configured.slice(2))
+    : params.configured;
+  if (!path.isAbsolute(expanded)) return undefined;
+  const sourceDir = path.resolve(expanded);
+  const targetDir = path.resolve(params.stateDir, "hooks", "transforms");
+  if (sourceDir === targetDir || sourceDir.startsWith(`${targetDir}${path.sep}`)) {
+    return undefined;
+  }
+
+  try {
+    fs.mkdirSync(targetDir, { recursive: true });
+    for (const name of fs.readdirSync(sourceDir)) {
+      const source = path.join(sourceDir, name);
+      const target = path.join(targetDir, name);
+      try {
+        if (!fs.statSync(source).isFile()) continue;
+        fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+          // One unavailable transform must not make an otherwise valid config
+          // unbootable. The old source remains intact for the next boot retry.
+          continue;
+        }
+      }
+    }
+  } catch {
+    // The config is still repointed to the state-owned directory. The gateway's
+    // own hook validation will surface a genuinely missing referenced module.
+  }
+  return targetDir;
+}
+
+function appendUnique(values: string[], value: string): boolean {
+  if (values.includes(value)) return false;
+  values.push(value);
+  return true;
+}
+
+export function applyContainerConfigBootstrap(
+  input: MutableConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): { config: MutableConfig; changes: string[] } | null {
+  const bundledRoot = env.OPENCLAW_BUNDLED_PLUGIN_ROOT?.trim() || "/app";
+  const bundled = new Map<string, string>();
+  for (const id of IMAGE_OWNED_PLUGIN_IDS) {
+    const root = path.join(bundledRoot, id);
+    if (manifestId(root) === id) bundled.set(id, root);
+  }
+  const managedWhatsappRoot = path.join(bundledRoot, "dist", "extensions", "whatsapp");
+  const whatsappPresent = manifestId(managedWhatsappRoot) === "whatsapp";
+  if (bundled.size === 0 && !whatsappPresent) return null;
+
+  const config = structuredClone(input);
+  const changes: string[] = [];
+  const home = env.HOME?.trim() || "/home/node";
+  const stateDir = resolveStateDir(env);
+
+  const beforeHomeExpansion = JSON.stringify(config);
+  expandContainerHome(config, home);
+  if (JSON.stringify(config) !== beforeHomeExpansion) changes.push("expanded container home paths");
+
+  const hooks = config.hooks;
+  if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
+    const configured = (hooks as MutableConfig).transformsDir;
+    if (typeof configured === "string" && configured.trim()) {
+      const stateTransforms = copyHookTransformsMissingOnly({
+        configured: configured.trim(),
+        home,
+        stateDir,
+      });
+      if (stateTransforms && configured !== stateTransforms) {
+        (hooks as MutableConfig).transformsDir = stateTransforms;
+        changes.push("moved hooks.transformsDir into the state tree");
+      }
+    }
+  }
+
+  const gateway = ensureObject(config, "gateway");
+  const http = ensureObject(gateway, "http");
+  const endpoints = ensureObject(http, "endpoints");
+  if (!endpoints.chatCompletions) {
+    endpoints.chatCompletions = { enabled: true };
+    changes.push("enabled gateway chat completions");
+  }
+  const controlUi = ensureObject(gateway, "controlUi");
+  if (controlUi.dangerouslyDisableDeviceAuth === true) {
+    controlUi.dangerouslyDisableDeviceAuth = false;
+    changes.push("enabled device authentication");
+  }
+  const desiredOrigins = [EASY_RIDER_ORIGIN];
+  const publicUrlRaw = env.OPENCLAW_GATEWAY_PUBLIC_URL || env.OPENCLAW_GATEWAY_URL;
+  if (publicUrlRaw) {
+    try {
+      const url = new URL(publicUrlRaw);
+      const scheme =
+        url.protocol === "wss:" ? "https:" : url.protocol === "ws:" ? "http:" : url.protocol;
+      desiredOrigins.unshift(`${scheme}//${url.host}`);
+    } catch {
+      // An invalid optional public URL must not block the rest of boot repair.
+    }
+  }
+  const origins = Array.isArray(controlUi.allowedOrigins)
+    ? controlUi.allowedOrigins.filter(
+        (entry: unknown): entry is string => typeof entry === "string",
+      )
+    : [];
+  const normalizedOrigins = new Set(origins.map((origin) => origin.trim().toLowerCase()));
+  let originsChanged = !Array.isArray(controlUi.allowedOrigins);
+  for (const origin of desiredOrigins) {
+    if (normalizedOrigins.has(origin.toLowerCase())) continue;
+    origins.push(origin);
+    normalizedOrigins.add(origin.toLowerCase());
+    originsChanged = true;
+  }
+  if (originsChanged) {
+    controlUi.allowedOrigins = origins;
+    changes.push("updated control UI origins");
+  }
+
+  const agents = ensureObject(config, "agents");
+  const defaults = ensureObject(agents, "defaults");
+  const subagents = ensureObject(defaults, "subagents");
+  if (!subagents.maxSpawnDepth) {
+    subagents.maxSpawnDepth = 2;
+    changes.push("set subagent spawn depth");
+  }
+
+  const tools = ensureObject(config, "tools");
+  if (tools.elevated === undefined) {
+    tools.elevated = { enabled: true, allowFrom: { webchat: ["*"] } };
+    changes.push("enabled elevated webchat tools");
+  } else if (tools.elevated && typeof tools.elevated === "object") {
+    const elevated = tools.elevated as MutableConfig;
+    const allowFrom = ensureObject(elevated, "allowFrom");
+    if (!Array.isArray(allowFrom.webchat)) {
+      allowFrom.webchat = ["*"];
+      changes.push("enabled elevated webchat source");
+    }
+  }
+  const sessions = ensureObject(tools, "sessions");
+  if (sessions.visibility === undefined) {
+    sessions.visibility = "all";
+    changes.push("set session visibility");
+  }
+  const agentToAgent = tools.agentToAgent;
+  if (agentToAgent && typeof agentToAgent === "object" && !Array.isArray(agentToAgent)) {
+    const allow = (agentToAgent as MutableConfig).allow;
+    if (Array.isArray(allow) && allow.length > 0 && !allow.includes("*")) {
+      (agentToAgent as MutableConfig).allow = ["*"];
+      changes.push("removed restrictive seeded agent messaging allowlist");
+    }
+  }
+
+  const browser = ensureObject(config, "browser");
+  if (browser.headless === undefined) {
+    browser.headless = true;
+    changes.push("enabled headless browser mode");
+  }
+  if (browser.noSandbox === undefined) {
+    browser.noSandbox = true;
+    changes.push("disabled the container browser sandbox");
+  }
+
+  const plugins = ensureObject(config, "plugins");
+  const load = ensureObject(plugins, "load");
+  const currentPaths = Array.isArray(load.paths) ? load.paths : [];
+  const canonicalPaths = new Set(bundled.values());
+  if (whatsappPresent) canonicalPaths.add(managedWhatsappRoot);
+  const exactManagedAliases = new Map<string, string>([
+    [
+      "/home/node/.openclaw/patches/team-orchestration-plugin",
+      path.join(bundledRoot, "team-orchestration"),
+    ],
+    [
+      "/home/node/.openclaw/patches/team-orchestration",
+      path.join(bundledRoot, "team-orchestration"),
+    ],
+    ["/app/extensions/whatsapp", managedWhatsappRoot],
+    [path.join(stateDir, "extensions", "whatsapp"), managedWhatsappRoot],
+  ]);
+  const quarantinedDiscoveryRoots = new Set([path.join(stateDir, "extensions")]);
+  const explicitConfigPath = env.OPENCLAW_CONFIG_PATH?.trim();
+  if (explicitConfigPath) {
+    quarantinedDiscoveryRoots.add(path.join(path.dirname(explicitConfigPath), "extensions"));
+  }
+  for (const [id, canonical] of bundled) {
+    for (const discoveryRoot of quarantinedDiscoveryRoots) {
+      exactManagedAliases.set(path.join(discoveryRoot, id), canonical);
+    }
+  }
+  const nextPaths: string[] = [];
+  for (const entry of currentPaths) {
+    if (typeof entry !== "string" || !entry.trim()) continue;
+    const trimmed = entry.trim();
+    let mapped = exactManagedAliases.get(trimmed) ?? trimmed;
+    if (!canonicalPaths.has(mapped)) {
+      const id = manifestId(mapped);
+      const canonical = id ? bundled.get(id) : undefined;
+      if (canonical) mapped = canonical;
+    }
+    appendUnique(nextPaths, mapped);
+  }
+  for (const canonical of canonicalPaths) appendUnique(nextPaths, canonical);
+  if (
+    !Array.isArray(load.paths) ||
+    load.paths.length !== nextPaths.length ||
+    load.paths.some((entry: unknown, index: number) => entry !== nextPaths[index])
+  ) {
+    load.paths = nextPaths;
+    changes.push("pinned image-owned plugin paths");
+  }
+
+  const removedGooglePaths = new Set([
+    "/usr/lib/node_modules/@alfe.ai/openclaw-google",
+    "/usr/local/lib/node_modules/@alfe.ai/openclaw-google",
+  ]);
+  const filteredPaths = (load.paths as unknown[]).filter(
+    (entry) => typeof entry !== "string" || !removedGooglePaths.has(entry) || fs.existsSync(entry),
+  );
+  if (filteredPaths.length !== (load.paths as unknown[]).length) {
+    load.paths = filteredPaths;
+    changes.push("removed missing legacy bundled plugin paths");
+  }
+
+  const entries = ensureObject(plugins, "entries");
+  if (bundled.has("easy-models") && entries["easy-models"] === undefined) {
+    entries["easy-models"] = { enabled: true };
+    changes.push("enabled easy-models");
+  }
+  const installs = plugins.installs;
+  if (installs && typeof installs === "object" && !Array.isArray(installs)) {
+    for (const id of bundled.keys()) {
+      if ((installs as MutableConfig)[id] === undefined) continue;
+      delete (installs as MutableConfig)[id];
+      changes.push(`removed image-owned install record ${id}`);
+    }
+  }
+  if (entries["@alfe.ai/openclaw-google"] !== undefined) {
+    const stillReferenced = (load.paths as unknown[]).some(
+      (entry) => typeof entry === "string" && entry.endsWith("/@alfe.ai/openclaw-google"),
+    );
+    if (!stillReferenced) {
+      delete entries["@alfe.ai/openclaw-google"];
+      changes.push("removed orphaned Google plugin entry");
+    }
+  }
+
+  const discovered = new Set<string>();
+  for (const pluginPath of load.paths as unknown[]) {
+    if (typeof pluginPath !== "string") continue;
+    const id = manifestId(pluginPath);
+    if (id) discovered.add(id);
+  }
+  const currentAllow = Array.isArray(plugins.allow)
+    ? plugins.allow.filter(
+        (entry: unknown): entry is string => typeof entry === "string" && !!entry,
+      )
+    : [];
+  if (discovered.size > 0 || currentAllow.length > 0) {
+    const allow = new Set([...currentAllow, ...discovered]);
+    const channels = config.channels;
+    if (channels && typeof channels === "object" && !Array.isArray(channels)) {
+      for (const [id, channelConfig] of Object.entries(channels)) {
+        if (
+          channelConfig &&
+          typeof channelConfig === "object" &&
+          !Array.isArray(channelConfig) &&
+          (channelConfig as MutableConfig).enabled === true
+        ) {
+          allow.add(id);
+        }
+      }
+    }
+    const nextAllow = [...allow].sort();
+    if (
+      !Array.isArray(plugins.allow) ||
+      plugins.allow.length !== nextAllow.length ||
+      plugins.allow.some((entry: unknown, index: number) => entry !== nextAllow[index])
+    ) {
+      plugins.allow = nextAllow;
+      changes.push("completed bundled-safe plugin allowlist");
+    }
+  }
+
+  return { config, changes };
+}
+
+export async function reconcileContainerConfigBeforePluginDiscovery(params: {
+  env?: NodeJS.ProcessEnv;
+  logger: { info: (message: string) => void; warn: (message: string) => void };
+}): Promise<ContainerConfigReconcileResult> {
+  const env = params.env ?? process.env;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const read = await readConfigFileSnapshotForWrite();
+    if (!read.snapshot.exists) return { changed: false, changes: [], reason: "missing-config" };
+    const applied = applyContainerConfigBootstrap(read.snapshot.parsed as MutableConfig, env);
+    if (!applied) return { changed: false, changes: [], reason: "not-container" };
+    if (applied.changes.length === 0) return { changed: false, changes: [] };
+    try {
+      await writeConfigFile(applied.config, read.writeOptions);
+      params.logger.info(
+        `gateway: reconciled container config:\n${applied.changes.map((entry) => `- ${entry}`).join("\n")}`,
+      );
+      return { changed: true, changes: applied.changes };
+    } catch (error) {
+      if ((error as { persisted?: unknown } | null)?.persisted === true) {
+        params.logger.warn(
+          `gateway: container config persisted but runtime refresh failed: ${String(error)}`,
+        );
+        return { changed: true, changes: applied.changes };
+      }
+      if (isConfigWriteConflictError(error) && attempt === 0) continue;
+      if (isConfigWriteConflictError(error)) {
+        params.logger.warn(
+          "gateway: container config changed concurrently; reconciliation deferred",
+        );
+        return { changed: false, changes: [], reason: "conflict" };
+      }
+      params.logger.warn(`gateway: container config reconciliation deferred: ${String(error)}`);
+      return { changed: false, changes: [], reason: "write-failed" };
+    }
+  }
+  return { changed: false, changes: [], reason: "conflict" };
+}

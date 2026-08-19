@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   applyAgentConfig: vi.fn((_cfg: unknown, _opts: unknown) => ({})),
   pruneAgentConfig: vi.fn(() => ({ config: {}, removedBindings: 0 })),
   writeConfigFile: vi.fn(async () => {}),
+  clearAgentDeletionTombstone: vi.fn(),
+  deleteAgentEntryFile: vi.fn(),
   ensureAgentWorkspace: vi.fn(async () => {}),
   isWorkspaceSetupCompleted: vi.fn(async () => false),
   resolveAgentDir: vi.fn(() => "/agents/test-agent"),
@@ -36,9 +38,16 @@ const mocks = vi.hoisted(() => ({
   writeFileWithinRoot: vi.fn(async () => {}),
 }));
 
-vi.mock("../../config/config.js", () => ({
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => mocks.loadConfigReturn,
   writeConfigFile: mocks.writeConfigFile,
+}));
+
+vi.mock("../../config/agent-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/agent-files.js")>()),
+  clearAgentDeletionTombstone: mocks.clearAgentDeletionTombstone,
+  deleteAgentEntryFile: mocks.deleteAgentEntryFile,
 }));
 
 vi.mock("../../commands/agents.config.js", () => ({
@@ -114,6 +123,7 @@ vi.mock("node:fs/promises", async () => {
 /* Import after mocks are set up                                      */
 /* ------------------------------------------------------------------ */
 
+const { ConfigWriteConflictError } = await import("../../config/config.js");
 const { __testing: agentsTesting, agentsHandlers } = await import("./agents.js");
 
 /* ------------------------------------------------------------------ */
@@ -281,7 +291,35 @@ describe("agents.create", () => {
       undefined,
     );
     expect(mocks.ensureAgentWorkspace).toHaveBeenCalled();
-    expect(mocks.writeConfigFile).toHaveBeenCalled();
+    expect(mocks.writeConfigFile).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ agentFileReviveIds: ["test-agent"] }),
+    );
+    expect(mocks.clearAgentDeletionTombstone).not.toHaveBeenCalled();
+  });
+
+  it("keeps a tombstoned id untouched when the create commit conflicts", async () => {
+    mocks.writeConfigFile.mockRejectedValueOnce(new ConfigWriteConflictError());
+
+    const { respond, promise } = makeCall("agents.create", {
+      name: "Test Agent",
+      workspace: "/home/user/agents/test",
+    });
+    await Promise.resolve(promise).catch(() => undefined);
+
+    expect(mocks.writeConfigFile).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ agentFileReviveIds: ["test-agent"] }),
+    );
+    expect(mocks.clearAgentDeletionTombstone).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        message: expect.stringMatching(/reload|retry/iu),
+      }),
+    );
   });
 
   it("ensures workspace is set up before writing config", async () => {
@@ -500,9 +538,43 @@ describe("agents.delete", () => {
       { ok: true, agentId: "test-agent", removedBindings: 2 },
       undefined,
     );
-    expect(mocks.writeConfigFile).toHaveBeenCalled();
+    expect(mocks.writeConfigFile).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ agentFileDeleteIds: ["test-agent"] }),
+    );
+    expect(mocks.deleteAgentEntryFile).not.toHaveBeenCalled();
     // moveToTrashBestEffort calls fs.access then movePathToTrash for each dir
     expect(mocks.movePathToTrash).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["conflict", new ConfigWriteConflictError()],
+    ["write failure", new Error("disk unavailable")],
+  ])("keeps agent files and trash targets untouched on %s", async (_label, failure) => {
+    mocks.writeConfigFile.mockRejectedValueOnce(failure);
+
+    const { respond, promise } = makeCall("agents.delete", {
+      agentId: "test-agent",
+    });
+    await Promise.resolve(promise).catch(() => undefined);
+
+    expect(mocks.writeConfigFile).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ agentFileDeleteIds: ["test-agent"] }),
+    );
+    expect(mocks.deleteAgentEntryFile).not.toHaveBeenCalled();
+    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
+    expect(respond).not.toHaveBeenCalledWith(true, expect.anything(), undefined);
+    if (_label === "conflict") {
+      expect(respond).toHaveBeenCalledWith(
+        false,
+        undefined,
+        expect.objectContaining({
+          code: "INVALID_REQUEST",
+          message: expect.stringMatching(/reload|retry/iu),
+        }),
+      );
+    }
   });
 
   it("skips file deletion when deleteFiles is false", async () => {
@@ -634,7 +706,9 @@ describe("agents.files.get/set symlink safety", () => {
     expect(respond).toHaveBeenCalledWith(
       false,
       undefined,
-      expect.objectContaining({ message: expect.stringContaining("workspace files cannot be changed") }),
+      expect.objectContaining({
+        message: expect.stringContaining("workspace files cannot be changed"),
+      }),
     );
     expect(mocks.fsMkdir).not.toHaveBeenCalled();
     expect(mocks.writeFileWithinRoot).not.toHaveBeenCalled();

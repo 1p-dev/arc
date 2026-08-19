@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearConfigCache, loadConfig } from "./config.js";
+import { clearConfigCache, loadConfig, readGatewayBootConfigSnapshot } from "./config.js";
 import {
   clearConfigRecoveryAttempted,
   recoverConfigFromBackupRing,
@@ -165,7 +165,7 @@ describe("recoverConfigFromBackupRing", () => {
   });
 });
 
-describe("loadConfig recovery wiring", () => {
+describe("boot-only config recovery wiring", () => {
   beforeEach(() => {
     clearConfigCache();
     clearConfigRecoveryAttempted();
@@ -175,15 +175,17 @@ describe("loadConfig recovery wiring", () => {
   const VALID = { agents: { list: [{ id: "main" }] } };
   const INVALID = { agents: { list: [{ id: "main" }] }, nope: true };
 
-  it("does NOT recover in a plain (non-gateway) process even with a valid backup", async () => {
-    await withTempHomeConfig(INVALID, async ({ configPath }) => {
-      await fs.writeFile(`${configPath}.bak`, JSON.stringify(VALID), "utf-8");
-      const before = await fs.readFile(configPath, "utf-8");
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      expect(() => loadConfig()).toThrowError(/Invalid config/);
-      expect(await fs.readFile(configPath, "utf-8")).toBe(before);
-      const siblings = await fs.readdir(path.dirname(configPath));
-      expect(siblings.filter((f) => f.includes(".broken."))).toEqual([]);
+  it("does NOT recover through plain loadConfig even when recovery is enabled", async () => {
+    await withEnvOverride({ OPENCLAW_CONFIG_RECOVERY: "1" }, async () => {
+      await withTempHomeConfig(INVALID, async ({ configPath }) => {
+        await fs.writeFile(`${configPath}.bak`, JSON.stringify(VALID), "utf-8");
+        const before = await fs.readFile(configPath, "utf-8");
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        expect(() => loadConfig()).toThrowError(/Invalid config/);
+        expect(await fs.readFile(configPath, "utf-8")).toBe(before);
+        const siblings = await fs.readdir(path.dirname(configPath));
+        expect(siblings.filter((f) => f.includes(".broken."))).toEqual([]);
+      });
     });
   });
 
@@ -193,8 +195,9 @@ describe("loadConfig recovery wiring", () => {
         await fs.writeFile(`${configPath}.bak`, JSON.stringify(VALID), "utf-8");
         vi.spyOn(console, "error").mockImplementation(() => {});
         vi.spyOn(console, "warn").mockImplementation(() => {});
-        const cfg = loadConfig();
-        expect(cfg.agents?.list?.[0]?.id).toBe("main");
+        const snapshot = await readGatewayBootConfigSnapshot();
+        expect(snapshot.valid).toBe(true);
+        expect(snapshot.config.agents?.list?.[0]?.id).toBe("main");
         const restored = JSON.parse(await fs.readFile(configPath, "utf-8"));
         expect(restored.nope).toBeUndefined();
         const siblings = await fs.readdir(path.dirname(configPath));
@@ -210,7 +213,9 @@ describe("loadConfig recovery wiring", () => {
         const before = await fs.readFile(configPath, "utf-8");
         vi.spyOn(console, "error").mockImplementation(() => {});
         vi.spyOn(console, "warn").mockImplementation(() => {});
-        expect(() => loadConfig()).toThrowError(/Invalid config/);
+        const snapshot = await readGatewayBootConfigSnapshot();
+        expect(snapshot.valid).toBe(true);
+        expect(snapshot.sanitized).toBe(true);
         expect(await fs.readFile(configPath, "utf-8")).toBe(before);
         const siblings = await fs.readdir(path.dirname(configPath));
         expect(siblings.filter((f) => f.includes(".broken."))).toEqual([]);
@@ -225,8 +230,9 @@ describe("loadConfig recovery wiring", () => {
         await fs.writeFile(`${configPath}.bak`, JSON.stringify(VALID), "utf-8");
         vi.spyOn(console, "error").mockImplementation(() => {});
         vi.spyOn(console, "warn").mockImplementation(() => {});
-        const cfg = loadConfig();
-        expect(cfg.agents?.list?.[0]?.id).toBe("main");
+        const snapshot = await readGatewayBootConfigSnapshot();
+        expect(snapshot.valid).toBe(true);
+        expect(snapshot.config.agents?.list?.[0]?.id).toBe("main");
       });
     });
   });

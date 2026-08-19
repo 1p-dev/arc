@@ -1,9 +1,11 @@
 import { exec } from "node:child_process";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { changesReservedEngramAgent } from "../../agents/reserved-agent-policy.js";
 import { listChannelPlugins } from "../../channels/plugins/index.js";
 import {
   createConfigIO,
+  isConfigWriteConflictError,
   loadConfig,
   parseConfigJson5,
   readConfigFileSnapshot,
@@ -33,10 +35,9 @@ import {
   writeRestartSentinel,
 } from "../../infra/restart-sentinel.js";
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
-import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { loadOpenClawPlugins } from "../../plugins/loader.js";
-import { diffConfigPaths } from "../config-reload.js";
 import { buildGatewayReloadPlan } from "../config-reload-plan.js";
+import { diffConfigPaths } from "../config-reload.js";
 import {
   formatControlPlaneActor,
   resolveControlPlaneActor,
@@ -60,6 +61,28 @@ import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 import { assertValidParams } from "./validation.js";
 
 const MAX_CONFIG_ISSUES_IN_ERROR_MESSAGE = 3;
+const CONFIG_WRITE_CONFLICT_MESSAGE = "config changed since last load; re-run config.get and retry";
+
+async function writeConfigOrRespond(
+  config: OpenClawConfig,
+  options: NonNullable<Parameters<typeof writeConfigFile>[1]>,
+  respond: RespondFn,
+): Promise<boolean> {
+  try {
+    await writeConfigFile(config, options);
+    return true;
+  } catch (error) {
+    if (!isConfigWriteConflictError(error)) {
+      throw error;
+    }
+    respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE),
+    );
+    return false;
+  }
+}
 
 // [g1-patch] Refuse config writes unless the caller has acknowledged loading the
 // config-safety skill family. A bad config change bricks the gateway and
@@ -143,11 +166,13 @@ function requireReservedEngramUnchanged(
   next: OpenClawConfig,
   respond: RespondFn,
 ): boolean {
-  if (!changesReservedEngramAgent({
-    currentSource,
-    currentRuntime: loadConfig(),
-    next,
-  })) {
+  if (
+    !changesReservedEngramAgent({
+      currentSource,
+      currentRuntime: loadConfig(),
+      next,
+    })
+  ) {
     return true;
   }
   respond(
@@ -403,7 +428,9 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!requireReservedEngramUnchanged(snapshot.config, parsed.config, respond)) {
       return;
     }
-    await writeConfigFile(parsed.config, writeOptions);
+    if (!(await writeConfigOrRespond(parsed.config, writeOptions, respond))) {
+      return;
+    }
     respond(
       true,
       {
@@ -532,7 +559,9 @@ export const configHandlers: GatewayRequestHandlers = {
       context?.logGateway?.info(
         `config.patch write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} hot=true (no restart)`,
       );
-      await writeConfigFile(validated.config, writeOptions);
+      if (!(await writeConfigOrRespond(validated.config, writeOptions, respond))) {
+        return;
+      }
       flushModelProviderCaches();
       // Tell connected UIs to refetch model/provider state. A restart used to
       // do this implicitly via reconnect; a hot change has no reconnect, so we
@@ -555,7 +584,9 @@ export const configHandlers: GatewayRequestHandlers = {
     context?.logGateway?.info(
       `config.patch write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} restartReason=config.patch`,
     );
-    await writeConfigFile(validated.config, writeOptions);
+    if (!(await writeConfigOrRespond(validated.config, writeOptions, respond))) {
+      return;
+    }
 
     const { sessionKey, note, restartDelayMs, deliveryContext, threadId } =
       resolveConfigRestartRequest(params);
@@ -621,7 +652,9 @@ export const configHandlers: GatewayRequestHandlers = {
     context?.logGateway?.info(
       `config.apply write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} restartReason=config.apply`,
     );
-    await writeConfigFile(parsed.config, writeOptions);
+    if (!(await writeConfigOrRespond(parsed.config, writeOptions, respond))) {
+      return;
+    }
 
     const { sessionKey, note, restartDelayMs, deliveryContext, threadId } =
       resolveConfigRestartRequest(params);

@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { getConfigPath } from "../openclaw-paths.js";
+import { mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import type { AgentSpec } from "./agent-spec.js";
 
 /** Minimal logger surface (matches `api.logger`). */
@@ -356,17 +356,19 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
         // identity to point at the PNG, otherwise keep avatar.webp
         // which agent_create already set.
         if (filename === "avatar.png") {
-          try {
-            const cfgPath = getConfigPath();
-            const cfg = JSON.parse(await fs.readFile(cfgPath, "utf-8"));
-            const entry = (cfg.agents?.list ?? []).find((a: any) => a.id === newAgentId);
-            if (entry?.identity) {
+          await mutateConfigFile(
+            (fresh) => {
+              const entry = (fresh.agents?.list ?? []).find(
+                (agent: any) => agent.id === newAgentId,
+              );
+              if (!entry?.identity || entry.identity.avatar === "avatar.png") {
+                return SKIP_WRITE;
+              }
               entry.identity.avatar = "avatar.png";
-              await fs.writeFile(cfgPath, JSON.stringify(cfg, null, 2));
-            }
-          } catch {
-            // Non-fatal; avatar file is still on disk, identity is slightly stale.
-          }
+              return true;
+            },
+            { label: "forge-pack-avatar" },
+          );
         }
       }
     } catch (err) {

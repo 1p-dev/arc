@@ -9,6 +9,7 @@ import {
 import { composeAgentsListFromFiles } from "../config/agent-files.js";
 import {
   clearRuntimeConfigSnapshot,
+  inheritConfigSourceLineage,
   setRuntimeConfigSnapshotRefreshHandler,
   setRuntimeConfigSnapshot,
   type OpenClawConfig,
@@ -78,7 +79,7 @@ const preparedSnapshotRefreshContext = new WeakMap<
 >();
 
 function cloneSnapshot(snapshot: PreparedSecretsRuntimeSnapshot): PreparedSecretsRuntimeSnapshot {
-  return {
+  const cloned = {
     sourceConfig: structuredClone(snapshot.sourceConfig),
     config: structuredClone(snapshot.config),
     authStores: snapshot.authStores.map((entry) => ({
@@ -88,6 +89,8 @@ function cloneSnapshot(snapshot: PreparedSecretsRuntimeSnapshot): PreparedSecret
     warnings: snapshot.warnings.map((warning) => ({ ...warning })),
     webTools: structuredClone(snapshot.webTools),
   };
+  inheritConfigSourceLineage(snapshot.sourceConfig, cloned.sourceConfig, cloned.config);
+  return cloned;
 }
 
 function cloneRefreshContext(context: SecretsRuntimeRefreshContext): SecretsRuntimeRefreshContext {
@@ -214,6 +217,7 @@ export async function prepareSecretsRuntimeSnapshot(params: {
   const resolvedConfig = composeAgentsListFromFiles(structuredClone(params.config), {
     logger: console,
   });
+  inheritConfigSourceLineage(params.config, sourceConfig, resolvedConfig);
   const context = createResolverContext({
     sourceConfig,
     env: runtimeEnv,

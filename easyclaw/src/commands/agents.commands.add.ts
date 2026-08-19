@@ -7,11 +7,10 @@ import {
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
-import { clearAgentDeletionTombstone } from "../config/agent-files.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
-import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
+import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
 import { resolveUserPath, shortenHomePath } from "../utils.js";
@@ -129,7 +128,7 @@ export async function agentsAddCommand(
         ? applyAgentBindings(nextConfig, bindingParse.bindings)
         : { config: nextConfig, added: [], updated: [], skipped: [], conflicts: [] };
 
-    await writeConfigFile(bindingResult.config);
+    await writeConfigFile(bindingResult.config, { agentFileReviveIds: [agentId] });
     if (!opts.json) {
       logConfigUpdated(runtime);
     }
@@ -349,10 +348,7 @@ export async function agentsAddCommand(
       }
     }
 
-    // Intentional (re-)creation clears any deletion tombstone, or the mirror
-    // would refuse to persist this agent's file and the add wouldn't stick.
-    clearAgentDeletionTombstone(agentId);
-    await writeConfigFile(nextConfig);
+    await writeConfigFile(nextConfig, { agentFileReviveIds: [agentId] });
     logConfigUpdated(runtime);
     await ensureWorkspaceAndSessions(workspaceDir, runtime, {
       skipBootstrap: Boolean(nextConfig.agents?.defaults?.skipBootstrap),

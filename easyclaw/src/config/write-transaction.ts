@@ -1,0 +1,511 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { acquireFileLock } from "../plugin-sdk/file-lock.js";
+import { resolveProcessScopedMap } from "../shared/process-scoped-map.js";
+
+export type ConfigSourceFileIdentity = {
+  canonicalPath: string;
+  exists: boolean;
+  rawHash: string;
+};
+
+/** Every persisted source that contributes to the composed config. */
+export type ConfigSourceIdentity = {
+  canonicalPath: string;
+  exists: boolean;
+  rootRawHash: string;
+  includes: readonly ConfigSourceFileIdentity[];
+  agentFilesMode: string;
+  agentFilesPresent: boolean;
+  agentFilesHash: string;
+};
+
+declare const CONFIG_WRITE_LEASE_BRAND: unique symbol;
+
+/**
+ * Opaque proof that the caller owns the write turn for exactly one config
+ * path. Runtime validation, not TypeScript's structural type, is authoritative.
+ */
+export type ConfigWriteLease = {
+  readonly configPath: string;
+  readonly [CONFIG_WRITE_LEASE_BRAND]: true;
+};
+
+type InternalConfigWriteLease = ConfigWriteLease & {
+  readonly label: string;
+  readonly assertOwned: () => void;
+};
+
+type ConfigWriteQueueState = {
+  tail: Promise<void>;
+  waiting: number;
+  activeLease: InternalConfigWriteLease | null;
+};
+
+type LineageBucket = {
+  identities: Map<string, ConfigSourceIdentity>;
+  ambiguous: boolean;
+};
+
+const CONFIG_WRITE_QUEUES = resolveProcessScopedMap<ConfigWriteQueueState>(
+  Symbol.for("openclaw.configWriteQueues"),
+);
+const CONFIG_SOURCE_LINEAGE = resolveProcessScopedMap<LineageBucket>(
+  Symbol.for("openclaw.configSourceLineage"),
+);
+const CONFIG_SOURCE_IDENTITY = Symbol.for("openclaw.configSourceIdentity");
+const CONFIG_SOURCE_TOKENS_KEY = Symbol.for("openclaw.configSourceIdentityTokens");
+const MAX_LINEAGE_BUCKETS = 512;
+const DEFAULT_LOCK_TIMEOUT_MS = 5_000;
+const CONFIG_LOCK_STALE_MS = 30_000;
+
+export class ConfigWriteConflictError extends Error {
+  readonly code = "CONFIG_WRITE_CONFLICT";
+  readonly persisted = false;
+
+  constructor(
+    message = "Config changed after it was read; reload the config and retry.",
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = "ConfigWriteConflictError";
+  }
+}
+
+export function isConfigWriteConflictError(value: unknown): value is ConfigWriteConflictError {
+  return (
+    value instanceof ConfigWriteConflictError ||
+    (typeof value === "object" &&
+      value !== null &&
+      "code" in value &&
+      value.code === "CONFIG_WRITE_CONFLICT")
+  );
+}
+
+export function hashConfigSourceRaw(raw: string | Buffer | null): string {
+  return crypto
+    .createHash("sha256")
+    .update(raw ?? Buffer.alloc(0))
+    .digest("hex");
+}
+
+export function canonicalizeConfigPathSync(configPath: string, fsModule: typeof fs = fs): string {
+  const resolved = path.resolve(configPath);
+  try {
+    return fsModule.realpathSync(resolved);
+  } catch {
+    // Missing first-write target: canonicalise its existing parent instead.
+  }
+  const dir = path.dirname(resolved);
+  try {
+    return path.join(fsModule.realpathSync(dir), path.basename(resolved));
+  } catch {
+    return resolved;
+  }
+}
+
+async function canonicalizeConfigPath(configPath: string): Promise<string> {
+  const resolved = path.resolve(configPath);
+  try {
+    return await fs.promises.realpath(resolved);
+  } catch {
+    // Missing first-write target: canonicalise its existing parent instead.
+  }
+  try {
+    return path.join(await fs.promises.realpath(path.dirname(resolved)), path.basename(resolved));
+  } catch {
+    return resolved;
+  }
+}
+
+function sourceIdentityTokens(): WeakMap<object, ConfigSourceIdentity> {
+  const proc = process as NodeJS.Process & {
+    [CONFIG_SOURCE_TOKENS_KEY]?: WeakMap<object, ConfigSourceIdentity>;
+  };
+  const existing = proc[CONFIG_SOURCE_TOKENS_KEY];
+  if (existing) {
+    return existing;
+  }
+  const created = new WeakMap<object, ConfigSourceIdentity>();
+  proc[CONFIG_SOURCE_TOKENS_KEY] = created;
+  return created;
+}
+
+function assertHash(value: string, label: string): void {
+  if (!/^[a-f0-9]{64}$/u.test(value)) {
+    throw new ConfigWriteConflictError(
+      `Invalid ${label} in config write baseline; reload and retry.`,
+    );
+  }
+}
+
+function normalizedIdentity(identity: ConfigSourceIdentity): ConfigSourceIdentity {
+  if (!identity || typeof identity !== "object" || !Array.isArray(identity.includes)) {
+    throw new ConfigWriteConflictError(
+      "Invalid config write baseline; reload the config and retry.",
+    );
+  }
+  if (typeof identity.canonicalPath !== "string" || typeof identity.exists !== "boolean") {
+    throw new ConfigWriteConflictError(
+      "Invalid config write baseline; reload the config and retry.",
+    );
+  }
+  assertHash(identity.rootRawHash, "root hash");
+  assertHash(identity.agentFilesHash, "agent-files hash");
+  if (typeof identity.agentFilesMode !== "string" || !identity.agentFilesMode) {
+    throw new ConfigWriteConflictError("Invalid agent-files mode in config write baseline.");
+  }
+  if (typeof identity.agentFilesPresent !== "boolean") {
+    throw new ConfigWriteConflictError("Invalid agent-files presence in config write baseline.");
+  }
+  const includes = identity.includes.map((entry) => {
+    if (
+      !entry ||
+      typeof entry.canonicalPath !== "string" ||
+      typeof entry.exists !== "boolean" ||
+      typeof entry.rawHash !== "string"
+    ) {
+      throw new ConfigWriteConflictError("Invalid include identity in config write baseline.");
+    }
+    assertHash(entry.rawHash, "include hash");
+    return Object.freeze({
+      canonicalPath: canonicalizeConfigPathSync(entry.canonicalPath),
+      exists: entry.exists,
+      rawHash: entry.rawHash,
+    });
+  });
+  return Object.freeze({
+    canonicalPath: canonicalizeConfigPathSync(identity.canonicalPath),
+    exists: identity.exists,
+    rootRawHash: identity.rootRawHash,
+    includes: Object.freeze(
+      includes.sort((a, b) => a.canonicalPath.localeCompare(b.canonicalPath)),
+    ),
+    agentFilesMode: identity.agentFilesMode,
+    agentFilesPresent: identity.agentFilesPresent,
+    agentFilesHash: identity.agentFilesHash,
+  });
+}
+
+export function configSourceIdentityDigest(identity: ConfigSourceIdentity): string {
+  const normalized = normalizedIdentity(identity);
+  return hashConfigSourceRaw(JSON.stringify(normalized));
+}
+
+export function configSourceIdentitiesEqual(
+  left: ConfigSourceIdentity,
+  right: ConfigSourceIdentity,
+): boolean {
+  return configSourceIdentityDigest(left) === configSourceIdentityDigest(right);
+}
+
+function configRevision(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const meta = (value as { meta?: unknown }).meta;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    return null;
+  }
+  const revision = (meta as { lastTouchedAt?: unknown }).lastTouchedAt;
+  return typeof revision === "string" && revision.trim() ? revision.trim() : null;
+}
+
+function lineageKey(canonicalPath: string, value: unknown): string | null {
+  const revision = configRevision(value);
+  return revision === null ? null : `${canonicalPath}\0${revision}`;
+}
+
+function pruneLineageRegistry(): void {
+  while (CONFIG_SOURCE_LINEAGE.size > MAX_LINEAGE_BUCKETS) {
+    const oldest = CONFIG_SOURCE_LINEAGE.keys().next().value as string | undefined;
+    if (oldest === undefined) {
+      return;
+    }
+    CONFIG_SOURCE_LINEAGE.delete(oldest);
+  }
+}
+
+/**
+ * Attach read provenance directly to object roots and also retain a bounded
+ * revision bridge for Zod/structuredClone callers that discard symbol keys.
+ */
+export function registerConfigSourceLineage(
+  identity: ConfigSourceIdentity,
+  ...values: unknown[]
+): void {
+  const normalized = normalizedIdentity(identity);
+  const digest = configSourceIdentityDigest(normalized);
+  for (const value of values) {
+    const key = lineageKey(normalized.canonicalPath, value);
+    // Legacy configs have no globally unique revision. Their authority must
+    // remain attached to the exact object returned by the read (or be passed
+    // explicitly via snapshot writeOptions); a prior read must never bless an
+    // unrelated naked object through a shared ambient bucket.
+    if (key !== null) {
+      let bucket = CONFIG_SOURCE_LINEAGE.get(key);
+      if (!bucket) {
+        bucket = { identities: new Map(), ambiguous: false };
+        CONFIG_SOURCE_LINEAGE.set(key, bucket);
+      }
+      if (!bucket.identities.has(digest)) {
+        if (bucket.identities.size < 2) {
+          bucket.identities.set(digest, normalized);
+        } else {
+          bucket.ambiguous = true;
+        }
+      }
+    }
+    if (value && typeof value === "object") {
+      try {
+        const token = Object.freeze({});
+        sourceIdentityTokens().set(token, normalized);
+        Object.defineProperty(value, CONFIG_SOURCE_IDENTITY, {
+          configurable: true,
+          enumerable: true,
+          value: token,
+          writable: false,
+        });
+      } catch {
+        // Stamped frozen/proxied values can still use the revision bridge;
+        // legacy callers must instead pass an explicit snapshot baseline.
+      }
+    }
+  }
+  pruneLineageRegistry();
+}
+
+function attachedConfigSourceIdentity(value: unknown): ConfigSourceIdentity | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const token = (value as Record<symbol, unknown>)[CONFIG_SOURCE_IDENTITY];
+  if (!token || typeof token !== "object") {
+    return null;
+  }
+  return sourceIdentityTokens().get(token) ?? null;
+}
+
+/**
+ * Resolve the baseline represented by a write candidate. `explicit` always
+ * wins; otherwise an attached identity wins over the revision bridge. Null
+ * means the candidate is untracked (only safe for a first create).
+ */
+export function resolveConfigWriteBaseline(params: {
+  canonicalPath: string;
+  candidate: unknown;
+  explicit?: ConfigSourceIdentity;
+}): ConfigSourceIdentity | null {
+  const canonicalPath = canonicalizeConfigPathSync(params.canonicalPath);
+  if (params.explicit) {
+    const explicit = normalizedIdentity(params.explicit);
+    if (explicit.canonicalPath !== canonicalPath) {
+      throw new ConfigWriteConflictError(
+        "Config write baseline belongs to a different file; reload the config and retry.",
+      );
+    }
+    return explicit;
+  }
+
+  const attached = attachedConfigSourceIdentity(params.candidate);
+  if (attached) {
+    const normalized = normalizedIdentity(attached);
+    if (normalized.canonicalPath !== canonicalPath) {
+      throw new ConfigWriteConflictError(
+        "Config write candidate came from a different file; reload the config and retry.",
+      );
+    }
+    return normalized;
+  }
+
+  const key = lineageKey(canonicalPath, params.candidate);
+  if (key === null) {
+    return null;
+  }
+  const bucket = CONFIG_SOURCE_LINEAGE.get(key);
+  if (!bucket || bucket.identities.size === 0) {
+    return null;
+  }
+  if (bucket.ambiguous || bucket.identities.size !== 1) {
+    throw new ConfigWriteConflictError(
+      "Config write baseline is ambiguous after another edit; reload the config and retry.",
+    );
+  }
+  return bucket.identities.values().next().value ?? null;
+}
+
+export function assertConfigSourceUnchanged(params: {
+  expected: ConfigSourceIdentity;
+  actual: ConfigSourceIdentity;
+  phase?: string;
+}): void {
+  if (configSourceIdentitiesEqual(params.expected, params.actual)) {
+    return;
+  }
+  const phase = params.phase ? ` during ${params.phase}` : "";
+  throw new ConfigWriteConflictError(`Config changed${phase}; reload the config and retry.`);
+}
+
+/** Monotonic even when Date.now() is frozen or the prior revision is ahead. */
+export function nextConfigRevision(previous: unknown, nowMs = Date.now()): string {
+  const parsed = typeof previous === "string" ? Date.parse(previous) : Number.NaN;
+  const nextMs = Number.isFinite(parsed) ? Math.max(nowMs, parsed + 1) : nowMs;
+  return new Date(nextMs).toISOString();
+}
+
+function queueState(canonicalPath: string): ConfigWriteQueueState {
+  let state = CONFIG_WRITE_QUEUES.get(canonicalPath);
+  if (!state) {
+    state = { tail: Promise.resolve(), waiting: 0, activeLease: null };
+    CONFIG_WRITE_QUEUES.set(canonicalPath, state);
+  }
+  return state;
+}
+
+function scheduleQueueCleanup(canonicalPath: string, state: ConfigWriteQueueState): void {
+  const observedTail = state.tail;
+  void observedTail.then(() => {
+    if (
+      CONFIG_WRITE_QUEUES.get(canonicalPath) === state &&
+      state.tail === observedTail &&
+      state.waiting === 0 &&
+      state.activeLease === null
+    ) {
+      CONFIG_WRITE_QUEUES.delete(canonicalPath);
+    }
+  });
+}
+
+async function acquireProcessTurn(
+  canonicalPath: string,
+  state: ConfigWriteQueueState,
+  timeoutMs: number,
+): Promise<() => void> {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const previous = state.tail.catch(() => undefined);
+  state.tail = previous.then(() => held);
+  state.waiting += 1;
+
+  return await new Promise<() => void>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      state.waiting -= 1;
+      release();
+      scheduleQueueCleanup(canonicalPath, state);
+      reject(new Error("config write lock is busy; try again"));
+    }, timeoutMs);
+    void previous.then(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      state.waiting -= 1;
+      resolve(release);
+    });
+  });
+}
+
+function assertActiveLease(
+  canonicalPath: string,
+  lease: ConfigWriteLease,
+): asserts lease is InternalConfigWriteLease {
+  const state = CONFIG_WRITE_QUEUES.get(canonicalPath);
+  if (!state || state.activeLease !== lease || lease.configPath !== canonicalPath) {
+    throw new Error("invalid or expired config write lease");
+  }
+  (lease as InternalConfigWriteLease).assertOwned();
+}
+
+export function assertConfigWriteLeaseForPath(lease: ConfigWriteLease, configPath: string): void {
+  assertActiveLease(canonicalizeConfigPathSync(configPath), lease);
+}
+
+export type WithConfigWriteLeaseOptions = {
+  configPath: string;
+  timeoutMs?: number;
+  label?: string;
+  /** Exact active lease for a deliberate nested writer. */
+  lease?: ConfigWriteLease;
+};
+
+/**
+ * Serialize config work through one process-global FIFO and the shared,
+ * heartbeat-refreshed owner-file lock. Only the exact active opaque lease may
+ * nest; independent same-process callers queue like other processes.
+ */
+export async function withConfigWriteLease<T>(
+  options: WithConfigWriteLeaseOptions,
+  fn: (lease: ConfigWriteLease) => Promise<T>,
+): Promise<T> {
+  const canonicalPath = await canonicalizeConfigPath(options.configPath);
+  if (options.lease) {
+    assertActiveLease(canonicalPath, options.lease);
+    const result = await fn(options.lease);
+    assertActiveLease(canonicalPath, options.lease);
+    return result;
+  }
+
+  const timeoutMs = Math.max(1, options.timeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
+  const startedAt = Date.now();
+  const state = queueState(canonicalPath);
+  const releaseTurn = await acquireProcessTurn(canonicalPath, state, timeoutMs);
+  let fileLock: Awaited<ReturnType<typeof acquireFileLock>> | null = null;
+  let operationError: unknown;
+  const lease = Object.freeze({
+    configPath: canonicalPath,
+    label: options.label ?? "config-write",
+    assertOwned: () => {
+      if (!fileLock) {
+        throw new Error("config write lease has no cross-process lock");
+      }
+      fileLock.assertOwned();
+    },
+  }) as InternalConfigWriteLease;
+  try {
+    const remainingMs = Math.max(1, timeoutMs - (Date.now() - startedAt));
+    const retryDelayMs = Math.min(50, remainingMs);
+    fileLock = await acquireFileLock(canonicalPath, {
+      reentrant: false,
+      reentrantToken: lease,
+      retries: {
+        retries: Math.max(0, Math.ceil(remainingMs / retryDelayMs) - 1),
+        factor: 1,
+        minTimeout: retryDelayMs,
+        maxTimeout: retryDelayMs,
+      },
+      stale: CONFIG_LOCK_STALE_MS,
+    });
+    state.activeLease = lease;
+    try {
+      const result = await fn(lease);
+      fileLock.assertOwned();
+      return result;
+    } catch (error) {
+      operationError = error;
+      throw error;
+    } finally {
+      state.activeLease = null;
+    }
+  } finally {
+    let releaseError: unknown;
+    try {
+      await fileLock?.release();
+    } catch (error) {
+      releaseError = error;
+    }
+    releaseTurn();
+    scheduleQueueCleanup(canonicalPath, state);
+    if (operationError === undefined && releaseError !== undefined) {
+      throw releaseError;
+    }
+  }
+}

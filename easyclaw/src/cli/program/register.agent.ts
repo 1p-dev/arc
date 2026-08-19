@@ -8,8 +8,9 @@ import {
   agentsListCommand,
   agentsUnbindCommand,
 } from "../../commands/agents.js";
+import { isConfigWriteConflictError } from "../../config/config.js";
 import { setVerbose } from "../../globals.js";
-import { defaultRuntime } from "../../runtime.js";
+import { defaultRuntime, type RuntimeEnv, writeRuntimeJson } from "../../runtime.js";
 import { formatDocsLink } from "../../terminal/links.js";
 import { theme } from "../../terminal/theme.js";
 import { runCommandWithRuntime } from "../cli-utils.js";
@@ -17,6 +18,24 @@ import { hasExplicitOptions } from "../command-options.js";
 import { createDefaultDeps } from "../deps.js";
 import { formatHelpExamples } from "../help-format.js";
 import { collectOption } from "./helpers.js";
+
+function reportAgentCommandError(error: unknown, json: boolean, runtime: RuntimeEnv): void {
+  if (!isConfigWriteConflictError(error)) {
+    runtime.error(String(error));
+    runtime.exit(1);
+    return;
+  }
+
+  const errorMessage = "Config changed while updating agents.";
+  const retryHint = "Reload the config and retry.";
+  if (json) {
+    writeRuntimeJson(runtime, { ok: false, error: errorMessage, hints: [retryHint] });
+  } else {
+    runtime.error(errorMessage);
+    runtime.error(retryHint);
+  }
+  runtime.exit(1);
+}
 
 export function registerAgentCommands(program: Command, args: { agentChannelOptions: string }) {
   program
@@ -136,16 +155,20 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
     )
     .option("--json", "Output JSON summary", false)
     .action(async (opts) => {
-      await runCommandWithRuntime(defaultRuntime, async () => {
-        await agentsBindCommand(
-          {
-            agent: opts.agent as string | undefined,
-            bind: Array.isArray(opts.bind) ? (opts.bind as string[]) : undefined,
-            json: Boolean(opts.json),
-          },
-          defaultRuntime,
-        );
-      });
+      await runCommandWithRuntime(
+        defaultRuntime,
+        async () => {
+          await agentsBindCommand(
+            {
+              agent: opts.agent as string | undefined,
+              bind: Array.isArray(opts.bind) ? (opts.bind as string[]) : undefined,
+              json: Boolean(opts.json),
+            },
+            defaultRuntime,
+          );
+        },
+        (error) => reportAgentCommandError(error, Boolean(opts.json), defaultRuntime),
+      );
     });
 
   agents
@@ -156,17 +179,21 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
     .option("--all", "Remove all bindings for this agent", false)
     .option("--json", "Output JSON summary", false)
     .action(async (opts) => {
-      await runCommandWithRuntime(defaultRuntime, async () => {
-        await agentsUnbindCommand(
-          {
-            agent: opts.agent as string | undefined,
-            bind: Array.isArray(opts.bind) ? (opts.bind as string[]) : undefined,
-            all: Boolean(opts.all),
-            json: Boolean(opts.json),
-          },
-          defaultRuntime,
-        );
-      });
+      await runCommandWithRuntime(
+        defaultRuntime,
+        async () => {
+          await agentsUnbindCommand(
+            {
+              agent: opts.agent as string | undefined,
+              bind: Array.isArray(opts.bind) ? (opts.bind as string[]) : undefined,
+              all: Boolean(opts.all),
+              json: Boolean(opts.json),
+            },
+            defaultRuntime,
+          );
+        },
+        (error) => reportAgentCommandError(error, Boolean(opts.json), defaultRuntime),
+      );
     });
 
   agents
@@ -179,28 +206,32 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
     .option("--non-interactive", "Disable prompts; requires --workspace", false)
     .option("--json", "Output JSON summary", false)
     .action(async (name, opts, command) => {
-      await runCommandWithRuntime(defaultRuntime, async () => {
-        const hasFlags = hasExplicitOptions(command, [
-          "workspace",
-          "model",
-          "agentDir",
-          "bind",
-          "nonInteractive",
-        ]);
-        await agentsAddCommand(
-          {
-            name: typeof name === "string" ? name : undefined,
-            workspace: opts.workspace as string | undefined,
-            model: opts.model as string | undefined,
-            agentDir: opts.agentDir as string | undefined,
-            bind: Array.isArray(opts.bind) ? (opts.bind as string[]) : undefined,
-            nonInteractive: Boolean(opts.nonInteractive),
-            json: Boolean(opts.json),
-          },
-          defaultRuntime,
-          { hasFlags },
-        );
-      });
+      await runCommandWithRuntime(
+        defaultRuntime,
+        async () => {
+          const hasFlags = hasExplicitOptions(command, [
+            "workspace",
+            "model",
+            "agentDir",
+            "bind",
+            "nonInteractive",
+          ]);
+          await agentsAddCommand(
+            {
+              name: typeof name === "string" ? name : undefined,
+              workspace: opts.workspace as string | undefined,
+              model: opts.model as string | undefined,
+              agentDir: opts.agentDir as string | undefined,
+              bind: Array.isArray(opts.bind) ? (opts.bind as string[]) : undefined,
+              nonInteractive: Boolean(opts.nonInteractive),
+              json: Boolean(opts.json),
+            },
+            defaultRuntime,
+            { hasFlags },
+          );
+        },
+        (error) => reportAgentCommandError(error, Boolean(opts.json), defaultRuntime),
+      );
     });
 
   agents
@@ -209,16 +240,20 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
     .option("--force", "Skip confirmation", false)
     .option("--json", "Output JSON summary", false)
     .action(async (id, opts) => {
-      await runCommandWithRuntime(defaultRuntime, async () => {
-        await agentsDeleteCommand(
-          {
-            id: String(id),
-            force: Boolean(opts.force),
-            json: Boolean(opts.json),
-          },
-          defaultRuntime,
-        );
-      });
+      await runCommandWithRuntime(
+        defaultRuntime,
+        async () => {
+          await agentsDeleteCommand(
+            {
+              id: String(id),
+              force: Boolean(opts.force),
+              json: Boolean(opts.json),
+            },
+            defaultRuntime,
+          );
+        },
+        (error) => reportAgentCommandError(error, Boolean(opts.json), defaultRuntime),
+      );
     });
 
   agents.action(async () => {

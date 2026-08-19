@@ -821,9 +821,18 @@ function copyRegularFileAtomicMissingOnly(source, target, sourceStat) {
   } catch (error) {
     if (error?.code === "EEXIST" && !published) return "retained";
     if (published) {
-      try {
-        fs.rmSync(target, { force: true });
-      } catch {}
+      // Publication is the commit point. A later verify/fsync failure cannot
+      // safely roll the pathname back: an uncooperative writer may already
+      // have replaced it, and check-then-unlink would delete that winner.
+      // Retain whichever complete inode is published and report the durable
+      // side effect so callers can fail without attempting destructive retry.
+      const publishedError = new Error(
+        "Missing-only file publication completed but durability verification failed.",
+        { cause: error },
+      );
+      publishedError.published = true;
+      if (error?.code) publishedError.code = error.code;
+      throw publishedError;
     }
     throw error;
   } finally {

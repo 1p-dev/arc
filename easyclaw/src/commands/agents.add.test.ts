@@ -8,6 +8,13 @@ const wizardMocks = vi.hoisted(() => ({
   createClackPrompter: vi.fn(),
 }));
 
+const transactionMocks = vi.hoisted(() => ({
+  clearAgentDeletionTombstone: vi.fn(),
+  ensureWorkspaceAndSessions: vi.fn(async () => {}),
+  setupChannels: vi.fn(async (config: unknown) => config),
+  warnIfModelConfigLooksOff: vi.fn(async () => {}),
+}));
+
 vi.mock("../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/config.js")>()),
   readConfigFileSnapshot: readConfigFileSnapshotMock,
@@ -16,6 +23,26 @@ vi.mock("../config/config.js", async (importOriginal) => ({
 
 vi.mock("../wizard/clack-prompter.js", () => ({
   createClackPrompter: wizardMocks.createClackPrompter,
+}));
+
+vi.mock("../config/agent-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/agent-files.js")>()),
+  clearAgentDeletionTombstone: transactionMocks.clearAgentDeletionTombstone,
+}));
+
+vi.mock("./onboard-helpers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./onboard-helpers.js")>()),
+  ensureWorkspaceAndSessions: transactionMocks.ensureWorkspaceAndSessions,
+}));
+
+vi.mock("./onboard-channels.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./onboard-channels.js")>()),
+  setupChannels: transactionMocks.setupChannels,
+}));
+
+vi.mock("./auth-choice.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth-choice.js")>()),
+  warnIfModelConfigLooksOff: transactionMocks.warnIfModelConfigLooksOff,
 }));
 
 import { WizardCancelledError } from "../wizard/prompts.js";
@@ -28,6 +55,11 @@ describe("agents add command", () => {
     readConfigFileSnapshotMock.mockClear();
     writeConfigFileMock.mockClear();
     wizardMocks.createClackPrompter.mockClear();
+    transactionMocks.clearAgentDeletionTombstone.mockClear();
+    transactionMocks.ensureWorkspaceAndSessions.mockClear();
+    transactionMocks.setupChannels.mockClear();
+    transactionMocks.setupChannels.mockImplementation(async (config: unknown) => config);
+    transactionMocks.warnIfModelConfigLooksOff.mockClear();
     runtime.log.mockClear();
     runtime.error.mockClear();
     runtime.exit.mockClear();
@@ -95,5 +127,39 @@ describe("agents add command", () => {
 
     expect(runtime.exit).toHaveBeenCalledWith(1);
     expect(writeConfigFileMock).not.toHaveBeenCalled();
+  });
+
+  it("threads explicit revive intent for a non-interactive add", async () => {
+    readConfigFileSnapshotMock.mockResolvedValue({ ...baseConfigSnapshot, config: {} });
+
+    await agentsAddCommand({ name: "Work", workspace: "/tmp/work", nonInteractive: true }, runtime);
+
+    expect(writeConfigFileMock).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ agentFileReviveIds: ["work"] }),
+    );
+    expect(transactionMocks.clearAgentDeletionTombstone).not.toHaveBeenCalled();
+  });
+
+  it("threads explicit revive intent for an interactive add", async () => {
+    readConfigFileSnapshotMock.mockResolvedValue({ ...baseConfigSnapshot, config: {} });
+    const prompter = {
+      intro: vi.fn(async () => {}),
+      text: vi.fn(async () => "/tmp/work"),
+      confirm: vi.fn(async () => false),
+      note: vi.fn(async () => {}),
+      select: vi.fn(),
+      outro: vi.fn(async () => {}),
+    };
+    wizardMocks.createClackPrompter.mockReturnValue(prompter);
+
+    await agentsAddCommand({ name: "Work" }, runtime);
+
+    expect(writeConfigFileMock).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ agentFileReviveIds: ["work"] }),
+    );
+    expect(transactionMocks.clearAgentDeletionTombstone).not.toHaveBeenCalled();
+    expect(prompter.outro).toHaveBeenCalledWith('Agent "work" ready.');
   });
 });

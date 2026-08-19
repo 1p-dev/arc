@@ -20,12 +20,18 @@
 // composeAgentsListFromFiles returns its input untouched (same reference) --
 // the legacy behavior is bit-identical.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { agentProfilePath, clearAgentProfileCache } from "../agents/agent-registry.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { OpenClawConfig } from "./config.js";
 import { resolveStateDir } from "./paths.js";
+import {
+  assertConfigWriteLeaseForPath,
+  ConfigWriteConflictError,
+  type ConfigWriteLease,
+} from "./write-transaction.js";
 import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
 
 export type AgentEntry = NonNullable<NonNullable<OpenClawConfig["agents"]>["list"]>[number];
@@ -126,6 +132,180 @@ export function agentsDirFingerprint(
   }
 }
 
+function updateFramedHash(hash: crypto.Hash, label: string, value: string | Buffer): void {
+  const bytes = Buffer.isBuffer(value) ? value : Buffer.from(value, "utf-8");
+  hash.update(`${label.length}:${label}:${bytes.length}:`, "utf-8");
+  hash.update(bytes);
+  hash.update(";", "utf-8");
+}
+
+/**
+ * Strong identity for every file-backed config source. Unlike the cheap cache
+ * fingerprint above, this catches in-place same-size/same-mtime edits and
+ * tombstone changes made by another process.
+ */
+export type AgentFilesSourceState = {
+  mode: AgentFilesMode;
+  hash: string;
+  hasConfigSources: boolean;
+};
+
+type AgentFilesSourceSnapshot = {
+  state: AgentFilesSourceState;
+  canonicalAgentsDir: string;
+  agentsDirExists: boolean;
+  sources: Map<string, Buffer | null>;
+};
+
+function hashAgentFilesSourceSnapshot(params: {
+  mode: AgentFilesMode;
+  canonicalAgentsDir: string;
+  agentsDirExists: boolean;
+  sources: ReadonlyMap<string, Buffer | null>;
+}): AgentFilesSourceState {
+  const hash = crypto.createHash("sha256");
+  updateFramedHash(hash, "format", "agent-files-v1");
+  updateFramedHash(hash, "mode", params.mode);
+  if (params.mode === "off") {
+    return { mode: params.mode, hash: hash.digest("hex"), hasConfigSources: false };
+  }
+  updateFramedHash(hash, "agents-root-path", params.canonicalAgentsDir);
+  if (!params.agentsDirExists) {
+    updateFramedHash(hash, "agents-dir", "absent");
+    return { mode: params.mode, hash: hash.digest("hex"), hasConfigSources: false };
+  }
+
+  updateFramedHash(hash, "agents-dir", "present");
+  let hasConfigSources = false;
+  const agentNames = [
+    ...new Set(
+      [...params.sources.keys()].map((sourcePath) => {
+        return path.basename(path.dirname(sourcePath));
+      }),
+    ),
+  ].sort((left, right) => left.localeCompare(right));
+  for (const name of agentNames) {
+    updateFramedHash(hash, "agent-dir", name);
+    for (const basename of [AGENT_FILE_BASENAME, ".deleted"] as const) {
+      const sourcePath = path.join(params.canonicalAgentsDir, name, basename);
+      const raw = params.sources.get(sourcePath) ?? null;
+      updateFramedHash(hash, "source-kind", basename);
+      updateFramedHash(hash, "source-path", sourcePath);
+      if (raw === null) {
+        updateFramedHash(hash, "source-exists", "0");
+      } else {
+        hasConfigSources = true;
+        updateFramedHash(hash, "source-exists", "1");
+        updateFramedHash(hash, "source-raw", raw);
+      }
+    }
+  }
+  return { mode: params.mode, hash: hash.digest("hex"), hasConfigSources };
+}
+
+function readAgentFilesSourceSnapshot(
+  env: NodeJS.ProcessEnv = process.env,
+  fsModule: typeof fs = fs,
+): AgentFilesSourceSnapshot {
+  const mode = agentFilesMode(env);
+  const agentsDir = resolveAgentsDir(env);
+  let canonicalAgentsDir: string;
+  try {
+    canonicalAgentsDir = fsModule.realpathSync(agentsDir);
+  } catch {
+    try {
+      canonicalAgentsDir = path.join(
+        fsModule.realpathSync(path.dirname(agentsDir)),
+        path.basename(agentsDir),
+      );
+    } catch {
+      canonicalAgentsDir = path.resolve(agentsDir);
+    }
+  }
+  if (mode === "off") {
+    const sources = new Map<string, Buffer | null>();
+    return {
+      state: hashAgentFilesSourceSnapshot({
+        mode,
+        canonicalAgentsDir,
+        agentsDirExists: false,
+        sources,
+      }),
+      canonicalAgentsDir,
+      agentsDirExists: false,
+      sources,
+    };
+  }
+
+  let dirs: fs.Dirent[];
+  try {
+    dirs = fsModule.readdirSync(agentsDir, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      const sources = new Map<string, Buffer | null>();
+      return {
+        state: hashAgentFilesSourceSnapshot({
+          mode,
+          canonicalAgentsDir,
+          agentsDirExists: false,
+          sources,
+        }),
+        canonicalAgentsDir,
+        agentsDirExists: false,
+        sources,
+      };
+    }
+    throw error;
+  }
+
+  const names = dirs
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((left, right) => left.localeCompare(right));
+  const sources = new Map<string, Buffer | null>();
+  for (const name of names) {
+    for (const basename of [AGENT_FILE_BASENAME, ".deleted"] as const) {
+      const filePath = path.join(agentsDir, name, basename);
+      const canonicalPath = path.join(canonicalAgentsDir, name, basename);
+      try {
+        const raw = fsModule.readFileSync(filePath);
+        sources.set(canonicalPath, raw);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          sources.set(canonicalPath, null);
+          continue;
+        }
+        throw error;
+      }
+    }
+  }
+  return {
+    state: hashAgentFilesSourceSnapshot({
+      mode,
+      canonicalAgentsDir,
+      agentsDirExists: true,
+      sources,
+    }),
+    canonicalAgentsDir,
+    agentsDirExists: true,
+    sources,
+  };
+}
+
+export function readAgentFilesSourceState(
+  env: NodeJS.ProcessEnv = process.env,
+  fsModule: typeof fs = fs,
+): AgentFilesSourceState {
+  return readAgentFilesSourceSnapshot(env, fsModule).state;
+}
+
+export function agentFilesSourceHash(
+  env: NodeJS.ProcessEnv = process.env,
+  fsModule: typeof fs = fs,
+): string {
+  return readAgentFilesSourceState(env, fsModule).hash;
+}
+
 export function agentFilePath(agentId: string, env: NodeJS.ProcessEnv = process.env): string {
   return path.join(resolveAgentsDir(env), agentId, AGENT_FILE_BASENAME);
 }
@@ -197,12 +377,13 @@ export type AgentEntryFileReadResult = {
  */
 export function listAgentEntryFiles(
   env: NodeJS.ProcessEnv = process.env,
+  fsModule: typeof fs = fs,
 ): AgentEntryFileReadResult {
   const result: AgentEntryFileReadResult = { entries: [], issues: [] };
   const agentsDir = resolveAgentsDir(env);
   let dirs: fs.Dirent[];
   try {
-    dirs = fs.readdirSync(agentsDir, { withFileTypes: true });
+    dirs = fsModule.readdirSync(agentsDir, { withFileTypes: true });
   } catch {
     return result;
   }
@@ -213,7 +394,7 @@ export function listAgentEntryFiles(
     const filePath = path.join(agentsDir, dirent.name, AGENT_FILE_BASENAME);
     let raw: string;
     try {
-      raw = fs.readFileSync(filePath, "utf-8");
+      raw = fsModule.readFileSync(filePath, "utf-8");
     } catch {
       continue; // no agent.json in this dir -- normal for unmigrated agents
     }
@@ -327,6 +508,470 @@ export function composeAgentsListFromFiles(
 
 function serializeAgentFile(entry: AgentEntry): string {
   return `${JSON.stringify({ schemaVersion: AGENT_FILE_SCHEMA_VERSION, agent: entry }, null, 2)}\n`;
+}
+
+type CapturedAgentFile = {
+  path: string;
+  existed: boolean;
+  data?: Buffer;
+  mode?: number;
+};
+
+type StagedAgentFileMutation = {
+  before: CapturedAgentFile;
+  after: CapturedAgentFile;
+};
+
+export type AgentFileTransactionStage = {
+  changed: boolean;
+  commit: () => void;
+  rollback: () => void;
+};
+
+function canonicalAgentEntries(config: OpenClawConfig): Map<string, AgentEntry> | null {
+  if (!Array.isArray(config.agents?.list)) {
+    return null;
+  }
+  const entries = new Map<string, AgentEntry>();
+  for (const entry of config.agents.list) {
+    const id = entry?.id ? normalizeAgentId(entry.id) : "";
+    if (!id || entry.id !== id || !isValidAgentId(id)) {
+      continue;
+    }
+    entries.set(id, entry);
+  }
+  return entries;
+}
+
+function captureAgentFile(filePath: string, fsModule: typeof fs): CapturedAgentFile {
+  try {
+    const stat = fsModule.statSync(filePath);
+    return {
+      path: filePath,
+      existed: true,
+      data: fsModule.readFileSync(filePath),
+      mode: stat.mode & 0o777,
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { path: filePath, existed: false };
+    }
+    throw error;
+  }
+}
+
+function writeAgentFileAtomic(
+  filePath: string,
+  data: string | Buffer,
+  fsModule: typeof fs,
+  mode = 0o600,
+  beforeReplace?: () => void,
+): void {
+  fsModule.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    fsModule.writeFileSync(tmp, data, { mode });
+    beforeReplace?.();
+    fsModule.renameSync(tmp, filePath);
+  } catch (error) {
+    try {
+      fsModule.unlinkSync(tmp);
+    } catch {
+      // best-effort temporary-file cleanup
+    }
+    throw error;
+  }
+}
+
+function capturedAgentFilesEqual(left: CapturedAgentFile, right: CapturedAgentFile): boolean {
+  if (left.existed !== right.existed) {
+    return false;
+  }
+  if (!left.existed) {
+    return true;
+  }
+  return left.mode === right.mode && Boolean(left.data?.equals(right.data ?? Buffer.alloc(0)));
+}
+
+function agentFilesSourceStatesEqual(
+  left: { mode: string; hash: string; hasConfigSources: boolean },
+  right: { mode: string; hash: string; hasConfigSources: boolean },
+): boolean {
+  return (
+    left.mode === right.mode &&
+    left.hash === right.hash &&
+    left.hasConfigSources === right.hasConfigSources
+  );
+}
+
+function applyExpectedAgentSourceMutation(
+  snapshot: AgentFilesSourceSnapshot,
+  filePath: string,
+  expectedData: string | Buffer | null,
+): AgentFilesSourceSnapshot {
+  const basename = path.basename(filePath);
+  if (basename !== AGENT_FILE_BASENAME && basename !== ".deleted") {
+    return snapshot;
+  }
+  const agentId = path.basename(path.dirname(filePath));
+  const sources = new Map(snapshot.sources);
+  for (const sourceBasename of [AGENT_FILE_BASENAME, ".deleted"] as const) {
+    const sourcePath = path.join(snapshot.canonicalAgentsDir, agentId, sourceBasename);
+    if (!sources.has(sourcePath)) {
+      sources.set(sourcePath, null);
+    }
+  }
+  const canonicalPath = path.join(snapshot.canonicalAgentsDir, agentId, basename);
+  sources.set(canonicalPath, expectedData === null ? null : Buffer.from(expectedData));
+  const agentsDirExists = snapshot.agentsDirExists || expectedData !== null;
+  return {
+    state: hashAgentFilesSourceSnapshot({
+      mode: snapshot.state.mode,
+      canonicalAgentsDir: snapshot.canonicalAgentsDir,
+      agentsDirExists,
+      sources,
+    }),
+    canonicalAgentsDir: snapshot.canonicalAgentsDir,
+    agentsDirExists,
+    sources,
+  };
+}
+
+function applyExpectedAgentDirectoryCreation(
+  snapshot: AgentFilesSourceSnapshot,
+  agentId: string,
+): AgentFilesSourceSnapshot {
+  const sources = new Map(snapshot.sources);
+  for (const basename of [AGENT_FILE_BASENAME, ".deleted"] as const) {
+    const sourcePath = path.join(snapshot.canonicalAgentsDir, agentId, basename);
+    if (!sources.has(sourcePath)) {
+      sources.set(sourcePath, null);
+    }
+  }
+  return {
+    state: hashAgentFilesSourceSnapshot({
+      mode: snapshot.state.mode,
+      canonicalAgentsDir: snapshot.canonicalAgentsDir,
+      agentsDirExists: true,
+      sources,
+    }),
+    canonicalAgentsDir: snapshot.canonicalAgentsDir,
+    agentsDirExists: true,
+    sources,
+  };
+}
+
+/**
+ * Apply the candidate's explicit agents.list as a reversible pre-commit stage.
+ * The caller must hold the config write lease. A missing list means "no agent
+ * intent" and never mass-deletes file-backed agents.
+ */
+export function stageAgentEntryFileChanges(params: {
+  configPath: string;
+  lease: ConfigWriteLease;
+  candidateConfig: OpenClawConfig;
+  deleteAgentIds?: readonly string[];
+  reviveAgentIds?: readonly string[];
+  expectedSource: {
+    mode: string;
+    hash: string;
+    hasConfigSources: boolean;
+  };
+  env?: NodeJS.ProcessEnv;
+  fsModule?: typeof fs;
+}): AgentFileTransactionStage {
+  assertConfigWriteLeaseForPath(params.lease, params.configPath);
+  const env = params.env ?? process.env;
+  const fsModule = params.fsModule ?? fs;
+  const candidateEntries = canonicalAgentEntries(params.candidateConfig);
+  const deleteAgentIds = [...new Set(params.deleteAgentIds ?? [])];
+  const reviveAgentIds = [...new Set(params.reviveAgentIds ?? [])];
+  if (
+    (!candidateEntries && deleteAgentIds.length === 0 && reviveAgentIds.length === 0) ||
+    !agentFilesEnabled(env)
+  ) {
+    return { changed: false, commit: () => {}, rollback: () => {} };
+  }
+  let expectedSnapshot = readAgentFilesSourceSnapshot(env, fsModule);
+  if (!agentFilesSourceStatesEqual(expectedSnapshot.state, params.expectedSource)) {
+    throw new ConfigWriteConflictError(
+      "Agent config sources changed before staging; reload the config and retry.",
+    );
+  }
+  const assertExpectedSource = () => {
+    const actualSource = readAgentFilesSourceSnapshot(env, fsModule).state;
+    if (!agentFilesSourceStatesEqual(actualSource, expectedSnapshot.state)) {
+      throw new ConfigWriteConflictError(
+        "Agent config sources changed during staging; reload the config and retry.",
+      );
+    }
+  };
+  assertExpectedSource();
+  for (const agentId of deleteAgentIds) {
+    if (normalizeAgentId(agentId) !== agentId || !isValidAgentId(agentId)) {
+      throw new Error(`invalid explicit agent-file deletion id: ${agentId}`);
+    }
+    if (candidateEntries?.has(agentId)) {
+      throw new Error(`agent-file transaction cannot both upsert and delete ${agentId}`);
+    }
+  }
+  const reviveAgentIdSet = new Set(reviveAgentIds);
+  for (const agentId of reviveAgentIdSet) {
+    if (normalizeAgentId(agentId) !== agentId || !isValidAgentId(agentId)) {
+      throw new Error(`invalid explicit agent-file revival id: ${agentId}`);
+    }
+    if (!candidateEntries?.has(agentId)) {
+      throw new Error(`agent-file revival candidate is missing ${agentId}`);
+    }
+    if (deleteAgentIds.includes(agentId)) {
+      throw new Error(`agent-file transaction cannot both delete and revive ${agentId}`);
+    }
+  }
+  const captured = new Map<string, CapturedAgentFile>();
+  const mutations = new Map<string, StagedAgentFileMutation>();
+  const mutationOrder: string[] = [];
+  const createdAgentDirs = new Set<string>();
+  const agentsDir = resolveAgentsDir(env);
+  let createdAgentsDir = false;
+  const touchedAgentIds = new Set<string>();
+  let active = true;
+  let changed = false;
+
+  const capture = (filePath: string) => {
+    let saved = captured.get(filePath);
+    if (!saved) {
+      saved = captureAgentFile(filePath, fsModule);
+      captured.set(filePath, saved);
+    }
+    return saved;
+  };
+  const ensureAgentDir = (agentId: string) => {
+    const agentDir = path.dirname(agentFilePath(agentId, env));
+    if (fsModule.existsSync(agentDir)) {
+      return;
+    }
+    assertExpectedSource();
+    if (!fsModule.existsSync(agentsDir)) {
+      createdAgentsDir = true;
+    }
+    fsModule.mkdirSync(agentDir, { recursive: true });
+    createdAgentDirs.add(agentDir);
+    const nextExpectedSnapshot = applyExpectedAgentDirectoryCreation(expectedSnapshot, agentId);
+    const actualSnapshot = readAgentFilesSourceSnapshot(env, fsModule);
+    if (!agentFilesSourceStatesEqual(actualSnapshot.state, nextExpectedSnapshot.state)) {
+      throw new ConfigWriteConflictError(
+        "Agent config source changed while its directory was being staged; reload and retry.",
+      );
+    }
+    expectedSnapshot = nextExpectedSnapshot;
+  };
+  const recordMutation = (
+    filePath: string,
+    before: CapturedAgentFile,
+    expectedData: string | Buffer | null,
+  ) => {
+    const actual = captureAgentFile(filePath, fsModule);
+    const expectedBytes = expectedData === null ? undefined : Buffer.from(expectedData);
+    const after: CapturedAgentFile =
+      expectedData === null
+        ? { path: filePath, existed: false }
+        : {
+            path: filePath,
+            existed: true,
+            data: expectedBytes,
+            mode: actual.mode,
+          };
+    if (!mutations.has(filePath)) {
+      mutationOrder.push(filePath);
+      mutations.set(filePath, { before, after });
+    } else {
+      mutations.get(filePath)!.after = after;
+    }
+    if (!capturedAgentFilesEqual(actual, after)) {
+      throw new ConfigWriteConflictError(
+        "Agent config source changed while it was being staged; reload and retry.",
+      );
+    }
+    const nextExpectedSnapshot = applyExpectedAgentSourceMutation(
+      expectedSnapshot,
+      filePath,
+      expectedData,
+    );
+    const actualSnapshot = readAgentFilesSourceSnapshot(env, fsModule);
+    if (!agentFilesSourceStatesEqual(actualSnapshot.state, nextExpectedSnapshot.state)) {
+      throw new ConfigWriteConflictError(
+        "Another agent config source changed while staging; reload and retry.",
+      );
+    }
+    // Advance only by the exact mutation we just installed. Never bless a
+    // wholesale reread: that could absorb a raw edit to a later agent and let
+    // this transaction overwrite it from its stale candidate.
+    expectedSnapshot = nextExpectedSnapshot;
+  };
+
+  const rollback = () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    const failures: unknown[] = [];
+    for (const filePath of [...mutationOrder].reverse()) {
+      const mutation = mutations.get(filePath);
+      if (!mutation) {
+        continue;
+      }
+      try {
+        const current = captureAgentFile(filePath, fsModule);
+        // Never overwrite a raw edit that landed after our stage. Roll back
+        // only when the live file still equals the exact state we installed.
+        if (!capturedAgentFilesEqual(current, mutation.after)) {
+          continue;
+        }
+        if (mutation.before.existed) {
+          writeAgentFileAtomic(
+            mutation.before.path,
+            mutation.before.data ?? Buffer.alloc(0),
+            fsModule,
+            mutation.before.mode,
+          );
+        } else {
+          try {
+            fsModule.unlinkSync(mutation.before.path);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+              throw error;
+            }
+          }
+        }
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    for (const agentDir of [...createdAgentDirs].reverse()) {
+      try {
+        fsModule.rmdirSync(agentDir);
+      } catch (error) {
+        if (
+          !(["ENOENT", "ENOTEMPTY"] as const).includes(
+            (error as NodeJS.ErrnoException).code as never,
+          )
+        ) {
+          failures.push(error);
+        }
+      }
+    }
+    if (createdAgentsDir) {
+      try {
+        fsModule.rmdirSync(agentsDir);
+      } catch (error) {
+        if (
+          !(["ENOENT", "ENOTEMPTY"] as const).includes(
+            (error as NodeJS.ErrnoException).code as never,
+          )
+        ) {
+          failures.push(error);
+        }
+      }
+    }
+    for (const agentId of touchedAgentIds) {
+      clearAgentProfileCache(agentId);
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(failures, "failed to roll back staged agent files");
+    }
+  };
+
+  try {
+    // Absence from a generic full-config candidate is not deletion intent:
+    // the root snapshot may omit file-only agents. Only explicit transactional
+    // deletion IDs may tombstone/remove agent files.
+    for (const agentId of deleteAgentIds) {
+      ensureAgentDir(agentId);
+      touchedAgentIds.add(agentId);
+      const entryPath = agentFilePath(agentId, env);
+      const tombstonePath = agentDeletionTombstonePath(agentId, env);
+      const profilePath = agentProfilePath(agentId, env);
+      const entryBefore = capture(entryPath);
+      const tombstoneBefore = capture(tombstonePath);
+      const profileBefore = capture(profilePath);
+      try {
+        assertExpectedSource();
+        fsModule.unlinkSync(entryPath);
+        recordMutation(entryPath, entryBefore, null);
+        changed = true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          throw error;
+        }
+      }
+      const tombstone = `${new Date().toISOString()}\n`;
+      writeAgentFileAtomic(tombstonePath, tombstone, fsModule, 0o600, assertExpectedSource);
+      recordMutation(tombstonePath, tombstoneBefore, tombstone);
+      changed = true;
+      try {
+        assertExpectedSource();
+        fsModule.unlinkSync(profilePath);
+        recordMutation(profilePath, profileBefore, null);
+        changed = true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          throw error;
+        }
+      }
+      clearAgentProfileCache(agentId);
+    }
+
+    for (const [agentId, entry] of candidateEntries ?? []) {
+      ensureAgentDir(agentId);
+      const entryPath = agentFilePath(agentId, env);
+      const tombstonePath = agentDeletionTombstonePath(agentId, env);
+      const entryBefore = capture(entryPath);
+      const tombstoneBefore = capture(tombstonePath);
+      // A tombstone represents an intentional deletion. Generic full-config
+      // writes must never clear it or recreate the agent from a stale roster;
+      // only an explicit create transaction may revive the id.
+      if (tombstoneBefore.existed && !reviveAgentIdSet.has(agentId)) {
+        continue;
+      }
+      const next = Buffer.from(serializeAgentFile(entry), "utf-8");
+      if (!entryBefore.data?.equals(next)) {
+        writeAgentFileAtomic(entryPath, next, fsModule, 0o600, assertExpectedSource);
+        recordMutation(entryPath, entryBefore, next);
+        touchedAgentIds.add(agentId);
+        changed = true;
+      }
+      if (tombstoneBefore.existed) {
+        assertExpectedSource();
+        fsModule.unlinkSync(tombstonePath);
+        recordMutation(tombstonePath, tombstoneBefore, null);
+        touchedAgentIds.add(agentId);
+        changed = true;
+      }
+    }
+  } catch (error) {
+    try {
+      rollback();
+    } catch (rollbackError) {
+      throw new AggregateError(
+        [error, rollbackError],
+        "failed to stage agent files and restore their prior state",
+      );
+    }
+    throw error;
+  }
+
+  return {
+    changed,
+    commit: () => {
+      active = false;
+      captured.clear();
+      mutations.clear();
+      mutationOrder.length = 0;
+      createdAgentDirs.clear();
+      createdAgentsDir = false;
+    },
+    rollback,
+  };
 }
 
 /**

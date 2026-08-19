@@ -1,10 +1,13 @@
 export {
   clearConfigCache,
+  ConfigWriteConflictError,
   ConfigRuntimeRefreshError,
   clearRuntimeConfigSnapshot,
   createConfigIO,
   getRuntimeConfigSnapshot,
   getRuntimeConfigSourceSnapshot,
+  inheritConfigSourceLineage,
+  isConfigWriteConflictError,
   projectConfigOntoRuntimeSourceSnapshot,
   loadConfig,
   readBestEffortConfig,
@@ -15,7 +18,14 @@ export {
   resolveConfigSnapshotHash,
   setRuntimeConfigSnapshotRefreshHandler,
   setRuntimeConfigSnapshot,
+  withConfigWriteLease,
   writeConfigFile,
+} from "./io.js";
+export type {
+  ConfigSourceIdentity,
+  ConfigWriteLease,
+  ConfigWriteOptions,
+  ReadConfigFileSnapshotForWriteResult,
 } from "./io.js";
 export { migrateLegacyConfig } from "./legacy-migrate.js";
 export * from "./paths.js";
