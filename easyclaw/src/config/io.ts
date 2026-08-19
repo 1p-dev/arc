@@ -31,6 +31,7 @@ import {
 import {
   cleanOrphanBackups,
   hardenBackupPermissions,
+  retainDatedConfigBackup,
   rotateConfigBackups,
 } from "./backup-rotation.js";
 import { sanitizeConfigForBoot } from "./boot-sanitize.js";
@@ -734,6 +735,9 @@ async function maintainConfigBackupsFromRaw(params: {
     // Do not mutate the existing ring until the immediate predecessor is
     // durable. A temp-write/fsync failure must leave every existing backup
     // byte-identical.
+    // Dated copies first: this captures the predecessor the gateway actually
+    // loaded, before the ring shifts and starts losing time-depth.
+    await retainDatedConfigBackup({ configPath: params.configPath, ioFs });
     await rotateConfigBackups(params.configPath, ioFs);
     try {
       await ioFs.rename(tmp, `${params.configPath}.bak`);

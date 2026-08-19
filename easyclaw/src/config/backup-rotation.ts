@@ -123,3 +123,74 @@ export async function maintainConfigBackups(
   await hardenBackupPermissions(configPath, ioFs);
   await cleanOrphanBackups(configPath, ioFs);
 }
+
+/** How many dated known-good copies to keep alongside the rotation ring. */
+export const CONFIG_GOOD_BACKUP_COUNT = 4;
+
+/** Marker for a retained copy: `openclaw.json.good.2026-08-19`. */
+const GOOD_BACKUP_MARKER = ".good.";
+
+function goodBackupDateStamp(now: Date): string {
+  return now.toISOString().slice(0, 10);
+}
+
+/**
+ * Keep a small set of DATED copies of the config, one per calendar day.
+ *
+ * The `.bak` ring rotates on every write, so its depth is measured in writes
+ * rather than in time. A config is written several times per boot, so a night
+ * of restarts is enough to push every good copy off the end of the ring. That
+ * is what turned the 2026-08-19 secret-reference corruption into an outage:
+ * six backups existed and all six were copies of the damage, so recovery came
+ * from an unrelated `.broken` file left over from the previous day.
+ *
+ * Writing at most once per day makes the depth immune to write churn: four
+ * copies are four days, however busy the instance has been.
+ *
+ * A word on "good". This copies the config the running gateway had already
+ * loaded, which is a stronger claim than "it parsed" but weaker than "every
+ * secret in it resolves" -- the corruption that motivated this was perfectly
+ * valid on its face. The value here is time-depth, not verification: a copy
+ * from before yesterday is what you actually want when today went wrong.
+ */
+export async function retainDatedConfigBackup(params: {
+  configPath: string;
+  ioFs: BackupMaintenanceFs;
+  now?: Date;
+}): Promise<void> {
+  const { configPath, ioFs } = params;
+  const stamp = goodBackupDateStamp(params.now ?? new Date());
+  const target = `${configPath}${GOOD_BACKUP_MARKER}${stamp}`;
+
+  const dir = path.dirname(configPath);
+  const base = path.basename(configPath);
+  const prefix = `${base}${GOOD_BACKUP_MARKER}`;
+
+  let entries: string[] = [];
+  if (ioFs.readdir) {
+    entries = await ioFs.readdir(dir).catch(() => [] as string[]);
+  }
+  const existing = entries.filter((name) => name.startsWith(prefix)).toSorted();
+
+  // One per day. Today's copy is the predecessor of the first write of the
+  // day, so later writes leave it alone.
+  if (!existing.includes(`${base}${GOOD_BACKUP_MARKER}${stamp}`)) {
+    try {
+      await ioFs.copyFile(configPath, target);
+      await ioFs.chmod?.(target, 0o600);
+      existing.push(`${base}${GOOD_BACKUP_MARKER}${stamp}`);
+      existing.sort();
+    } catch {
+      // Best effort: never let retention failure block a config write.
+      return;
+    }
+  }
+
+  // Oldest first by sort order, since the stamp is ISO.
+  const surplus = existing.length - CONFIG_GOOD_BACKUP_COUNT;
+  for (let index = 0; index < surplus; index += 1) {
+    await ioFs.unlink(path.join(dir, existing[index])).catch(() => {
+      // best-effort
+    });
+  }
+}

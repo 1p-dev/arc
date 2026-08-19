@@ -129,12 +129,33 @@ function truncate(s: string, max: number): string {
   return s.length <= max ? s : `${s.slice(0, max)}…`;
 }
 
-function listBackupCandidates(configPath: string): string[] {
+function listBackupCandidates(configPath: string, deps?: ConfigRecoveryDeps): string[] {
   const candidates: string[] = [`${configPath}.bak`];
   for (let i = 1; i < CONFIG_BACKUP_COUNT; i += 1) {
     candidates.push(`${configPath}.bak.${i}`);
   }
+  // The ring rotates per write, so a fault that survives a few writes fills
+  // every slot with itself. The dated copies are one per day and are tried
+  // last, newest first: they are the only candidates with real time-depth.
+  candidates.push(...listDatedBackupCandidates(configPath, deps));
   return candidates;
+}
+
+function listDatedBackupCandidates(configPath: string, deps?: ConfigRecoveryDeps): string[] {
+  if (!deps) return [];
+  const dir = path.dirname(configPath);
+  const prefix = `${path.basename(configPath)}.good.`;
+  let entries: string[];
+  try {
+    entries = deps.fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((name) => name.startsWith(prefix))
+    .toSorted()
+    .reverse()
+    .map((name) => path.join(dir, name));
 }
 
 function buildBrokenPath(configPath: string, deps: ConfigRecoveryDeps, now: Date): string {
@@ -219,7 +240,7 @@ export function recoverConfigFromBackupRing(
   if (!expectedSource.exists) return null;
   assertConfigRecoverySourceUnchanged(configPath, expectedSource, deps);
 
-  for (const candidate of listBackupCandidates(configPath)) {
+  for (const candidate of listBackupCandidates(configPath, deps)) {
     if (!deps.fs.existsSync(candidate)) continue;
 
     let candidateRaw: string;
