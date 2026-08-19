@@ -34,6 +34,7 @@ import {
   buildAgentSessionKey,
   resolveAgentRoute,
   type RoutePeer,
+  resolveLinkedDirectSessionKey,
 } from "../../routing/resolve-route.js";
 import { resolveThreadSessionKeys } from "../../routing/session-key.js";
 import type { ResolvedMessagingTarget } from "./target-resolver.js";
@@ -123,6 +124,21 @@ function buildBaseSessionKey(params: {
   accountId?: string | null;
   peer: RoutePeer;
 }): string {
+  // An outbound send to a linked peer must align to the linked session, exactly
+  // as inbound routing does. Aligning to the canonical per-sender key instead
+  // would create the very split session the link exists to prevent, and the
+  // peer's next inbound message would silently move out of their chat.
+  if (params.peer.kind === "direct") {
+    const linked = resolveLinkedDirectSessionKey(params.cfg, {
+      agentId: params.agentId,
+      channel: params.channel,
+      accountId: params.accountId,
+      peerId: params.peer.id,
+    });
+    if (linked) {
+      return linked;
+    }
+  }
   return buildAgentSessionKey({
     agentId: params.agentId,
     channel: params.channel,

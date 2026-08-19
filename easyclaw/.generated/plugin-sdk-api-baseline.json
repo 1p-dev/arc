@@ -3018,7 +3018,7 @@
           "exportName": "buildAgentSessionKey",
           "kind": "function",
           "source": {
-            "line": 106,
+            "line": 108,
             "path": "src/routing/resolve-route.ts"
           }
         },
@@ -3792,7 +3792,7 @@
           "exportName": "RoutePeer",
           "kind": "type",
           "source": {
-            "line": 22,
+            "line": 24,
             "path": "src/routing/resolve-route.ts"
           }
         },
@@ -3801,7 +3801,7 @@
           "exportName": "RoutePeerKind",
           "kind": "type",
           "source": {
-            "line": 20,
+            "line": 22,
             "path": "src/routing/resolve-route.ts"
           }
         },

@@ -109,6 +109,7 @@ import { getTotalQueueSize } from "../process/command-queue.js";
 import { registerAgentProjectEntityPresenceCheck } from "../projects/agent-presence.js";
 import { onProjectsChanged } from "../projects/events.js";
 import { registerScheduledTaskProjectEntityPresenceCheck } from "../projects/scheduled-task-presence.js";
+import { installLegacyDirectResumeProbe } from "../routing/legacy-dm-resume.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
 import {
@@ -158,6 +159,7 @@ import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark } from "./core-boot-trace.js";
+import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import {
   GATEWAY_EVENT_UPDATE_AVAILABLE,
@@ -166,7 +168,6 @@ import {
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
-import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
 import {
   installResourceDiskNotices,
   installResourceGovernorNotices,
@@ -495,6 +496,10 @@ async function startOwnedGatewayServer(
 
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
+
+  // Inbound direct routing gains legacy DM continuity only inside the gateway:
+  // the probe reads the session store, which unit tests and CLI paths must not.
+  installLegacyDirectResumeProbe();
 
   // The gateway is the one process allowed to run destructive config recovery
   // (backup-ring restore). The CLI entry arms this before its own loadConfig;

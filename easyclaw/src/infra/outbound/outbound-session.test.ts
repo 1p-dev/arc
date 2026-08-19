@@ -168,6 +168,24 @@ describe("resolveOutboundSessionRoute", () => {
         },
       },
       {
+        name: "delivery-linked peer aligns outbound to the linked chat",
+        cfg: {
+          bindings: [
+            {
+              type: "delivery",
+              sessionKey: "agent:main:main",
+              destination: { channel: "telegram", to: "555000123" },
+            },
+          ],
+        } as OpenClawConfig,
+        channel: "telegram",
+        target: "555000123",
+        expected: {
+          sessionKey: "agent:main:main",
+          chatType: "direct",
+        },
+      },
+      {
         name: "Slack user DM target",
         cfg: perChannelPeerCfg,
         channel: "slack",

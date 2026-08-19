@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { ChatType } from "../channels/chat-type.js";
 import { normalizeChatType } from "../channels/chat-type.js";
+import { listDeliveryBindings } from "../config/bindings.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { shouldLogVerbose } from "../globals.js";
 import { logDebug } from "../logger.js";
@@ -13,6 +14,7 @@ import {
   DEFAULT_MAIN_KEY,
   normalizeAccountId,
   normalizeAgentId,
+  parseAgentSessionKey,
   sanitizeAgentId,
 } from "./session-key.js";
 
@@ -651,6 +653,103 @@ function matchesBindingScope(match: NormalizedBindingMatch, scope: BindingScope)
   return true;
 }
 
+/**
+ * Optional gateway-installed probe for legacy direct-message continuity. It answers
+ * one question for a first-contact sender with no delivery binding: does this exact
+ * channel + account + peer own an established legacy session (the agent main chat's
+ * persisted route) that its conversation should resume in?
+ *
+ * It is dependency-injected rather than imported so route resolution stays pure
+ * configuration: unit tests and CLI paths never touch the session store, and only
+ * the gateway - the surface that owns live inbound traffic - installs it.
+ */
+export type LegacyDirectResumeProbe = (params: {
+  cfg: OpenClawConfig;
+  agentId: string;
+  channel: string;
+  accountId: string;
+  peerId: string;
+}) => string | null;
+
+let legacyDirectResumeProbe: LegacyDirectResumeProbe | null = null;
+
+export function setLegacyDirectResumeProbe(probe: LegacyDirectResumeProbe | null): void {
+  legacyDirectResumeProbe = probe;
+}
+
+/**
+ * The delivery binding that links this exact channel + account + peer to a session,
+ * if there is exactly one. Two bindings naming different sessions for one peer have
+ * no safe winner, so ambiguity resolves to no link and the canonical per-sender key.
+ */
+function resolveDeliveryLinkSessionKey(
+  cfg: OpenClawConfig,
+  params: { channel: string; accountId: string; peerId: string },
+): string | null {
+  const peerId = params.peerId.toLowerCase();
+  const linked = new Set<string>();
+  for (const binding of listDeliveryBindings(cfg)) {
+    const destination = binding.destination;
+    if (normalizeToken(destination.channel) !== params.channel) {
+      continue;
+    }
+    if (normalizeAccountId(destination.accountId) !== params.accountId) {
+      continue;
+    }
+    if (destination.to.trim().toLowerCase() !== peerId) {
+      continue;
+    }
+    const sessionKey = binding.sessionKey.trim().toLowerCase();
+    if (sessionKey) {
+      linked.add(sessionKey);
+    }
+  }
+  if (linked.size !== 1) {
+    return null;
+  }
+  return [...linked][0] ?? null;
+}
+
+/**
+ * The session an identified direct peer's conversation belongs to, when a durable
+ * link says so: an explicit delivery binding first, else the gateway-installed
+ * legacy resume probe. Returns null when there is no link, when the link names a
+ * different agent, or on any error - the caller stays on the canonical key.
+ *
+ * Inbound routing and outbound session alignment both resolve through this, so
+ * the two directions can never disagree about where a linked peer's chat lives.
+ */
+export function resolveLinkedDirectSessionKey(
+  cfg: OpenClawConfig,
+  params: { agentId: string; channel: string; accountId?: string | null; peerId: string },
+): string | null {
+  const channel = normalizeToken(params.channel);
+  const accountId = normalizeAccountId(params.accountId);
+  const peerId = params.peerId.trim();
+  if (!channel || !peerId || peerId.toLowerCase().startsWith("unidentified-")) {
+    return null;
+  }
+  const agentId = normalizeAgentId(params.agentId);
+  const bound = resolveDeliveryLinkSessionKey(cfg, { channel, accountId, peerId });
+  if (bound) {
+    return parseAgentSessionKey(bound)?.agentId === agentId ? bound : null;
+  }
+  if (!legacyDirectResumeProbe) {
+    return null;
+  }
+  let resumed: string | null = null;
+  try {
+    resumed = legacyDirectResumeProbe({ cfg, agentId, channel, accountId, peerId });
+  } catch {
+    resumed = null;
+  }
+  const resumedKey = resumed?.trim().toLowerCase() ?? "";
+  if (!resumedKey || parseAgentSessionKey(resumedKey)?.agentId !== agentId) {
+    return null;
+  }
+  return resumedKey;
+}
+
 export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentRoute {
   const channel = normalizeToken(input.channel);
   const accountId = normalizeAccountId(input.accountId);
@@ -675,6 +774,11 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
         id: normalizeId(input.parentPeer.id),
       }
     : null;
+
+  // A linkable peer is an identified direct sender. Unidentified fallbacks can
+  // never match a configured link, and groups keep their own session semantics.
+  const linkablePeerId =
+    peer?.kind === "direct" && peer.id && !peer.id.startsWith("unidentified-") ? peer.id : null;
 
   const routeCache = !shouldLogDebug ? resolveRouteCacheForConfig(input.cfg) : null;
   const routeCacheKey = routeCache
@@ -707,12 +811,29 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
     // If preValidated=true, skip re-validation and use the agent ID as-is
     // Otherwise, fall back to default if agent doesn't exist
     const resolvedAgentId = preValidated ? agentId : pickFirstExistingAgentId(input.cfg, agentId);
-    const sessionKey = buildAgentSessionKey({
+    let sessionKey = buildAgentSessionKey({
       agentId: resolvedAgentId,
       channel,
       accountId,
       peer,
     }).toLowerCase();
+    if (linkablePeerId) {
+      // An explicit delivery binding is the durable channel-to-session link, so an
+      // identified sender's conversation continues in the linked chat. With no
+      // link, the gateway-installed probe may resume a legacy chat that this exact
+      // peer already owned before per-sender keys existed, so an upgrade does not
+      // silently move their conversation. Either way the link must belong to the
+      // routed agent, and any doubt falls back to the canonical per-sender key.
+      const linked = resolveLinkedDirectSessionKey(input.cfg, {
+        agentId: resolvedAgentId,
+        channel,
+        accountId,
+        peerId: linkablePeerId,
+      });
+      if (linked) {
+        sessionKey = linked;
+      }
+    }
     const mainSessionKey = buildAgentMainSessionKey({
       agentId: resolvedAgentId,
       mainKey: DEFAULT_MAIN_KEY,
