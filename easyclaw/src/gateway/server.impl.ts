@@ -24,6 +24,7 @@ import {
   loadConfig,
   migrateLegacyConfig,
   readConfigFileSnapshot,
+  type ConfigWriteOptions,
   readConfigFileSnapshotForWrite,
   readGatewayBootConfigSnapshot,
   setRuntimeConfigSnapshot,
@@ -360,6 +361,7 @@ function assertValidGatewayStartupConfigSnapshot(
 
 async function prepareGatewayStartupConfig(params: {
   configSnapshot: ConfigFileSnapshot;
+  configWriteOptions?: ConfigWriteOptions;
   // Keep startup auth/runtime behavior aligned with loadConfig(), which applies
   // runtime overrides beyond the raw on-disk snapshot.
   runtimeConfig: OpenClawConfig;
@@ -388,6 +390,9 @@ async function prepareGatewayStartupConfig(params: {
   const authBootstrap = await ensureGatewayStartupAuth({
     cfg: params.runtimeConfig,
     env: process.env,
+    // The boot read's baseline: the runtime config has been rebuilt on its way
+    // here and carries no provenance of its own (#439).
+    writeOptions: params.configWriteOptions,
     authOverride: params.authOverride,
     tailscaleOverride: params.tailscaleOverride,
     persist: true,
@@ -501,6 +506,26 @@ async function startOwnedGatewayServer(
   // Inbound direct routing gains legacy DM continuity only inside the gateway:
   // the probe reads the session store, which unit tests and CLI paths must not.
   installLegacyDirectResumeProbe();
+
+  // Record those inferred links as real bindings, once, in the background. The probe
+  // above already makes the conversations work, so this is durability rather than
+  // correctness: it must never delay a boot and never fail one. Detached and
+  // self-contained on purpose -- the sweep swallows its own errors, and this catch is
+  // the second net behind that.
+  void (async () => {
+    try {
+      const { runLegacyDeliveryLinkSweep } = await import("../routing/legacy-dm-link-sweep.js");
+      const summary = await runLegacyDeliveryLinkSweep({
+        cfg: loadConfig(),
+        log: (message) => log.info(message),
+      });
+      if (summary.written > 0) {
+        log.info(`[legacy-link-sweep] recorded ${summary.written} legacy channel link(s)`);
+      }
+    } catch (error) {
+      log.warn(`[legacy-link-sweep] skipped: ${String(error)}`);
+    }
+  })();
 
   // The gateway is the one process allowed to run destructive config recovery
   // (backup-ring restore). The CLI entry arms this before its own loadConfig;
@@ -867,6 +892,7 @@ async function startOwnedGatewayServer(
   const startupRuntimeConfig = applyConfigOverrides(configSnapshot.config);
   const authBootstrap = await prepareGatewayStartupConfig({
     configSnapshot,
+    configWriteOptions: initialConfigRead.writeOptions,
     runtimeConfig: startupRuntimeConfig,
     authOverride: opts.auth,
     tailscaleOverride: opts.tailscale,

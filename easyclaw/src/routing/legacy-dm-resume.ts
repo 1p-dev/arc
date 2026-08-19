@@ -1,4 +1,5 @@
 import { SessionStore } from "../config/sessions.js";
+import type { SessionEntry } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { deliveryContextFromSession } from "../utils/delivery-context.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
@@ -31,6 +32,38 @@ import {
  *   read error at all, falls through to the canonical per-sender key - the same
  *   fail-open-to-isolation rule the rest of #437 follows.
  */
+/**
+ * The channel, account and peer a main session was last conversing with -- the only
+ * durable marker an upgraded tenant has of the chat its channel used to live in.
+ *
+ * Stored markers are channel-qualified (`telegram:555000123`) as often as they are
+ * bare, so both are accepted. Only an exact `<channel>:` prefix is stripped: provider
+ * ids are opaque and may contain colons, so splitting on the first one would corrupt
+ * the value rather than normalise it.
+ *
+ * Shared by the runtime probe and the boot sweep deliberately. They answer the same
+ * question and must never disagree about what the marker says.
+ */
+export function readLegacyDirectMarker(
+  entry: SessionEntry | undefined,
+): { channel: string; accountId: string; peerId: string } | null {
+  if (!entry) {
+    return null;
+  }
+  const marker = deliveryContextFromSession(entry);
+  const channel = normalizeMessageChannel(marker?.channel ?? "");
+  const to = (marker?.to ?? "").trim().toLowerCase();
+  if (!channel || !to) {
+    return null;
+  }
+  const channelPrefix = `${channel}:`;
+  const peerId = to.startsWith(channelPrefix) ? to.slice(channelPrefix.length) : to;
+  if (!peerId) {
+    return null;
+  }
+  return { channel, accountId: normalizeAccountId(marker?.accountId), peerId };
+}
+
 export function createLegacyDirectResumeProbe(): LegacyDirectResumeProbe {
   return (params) => {
     try {
@@ -58,27 +91,14 @@ export function createLegacyDirectResumeProbe(): LegacyDirectResumeProbe {
       if (!mainEntry) {
         return null;
       }
-      const marker = deliveryContextFromSession(mainEntry);
-      const markerChannel = normalizeMessageChannel(marker?.channel ?? "");
-      const markerTo = (marker?.to ?? "").trim().toLowerCase();
-      if (!markerChannel || !markerTo) {
+      const marker = readLegacyDirectMarker(mainEntry);
+      if (!marker) {
         return null;
       }
-      if (markerChannel !== params.channel) {
+      if (marker.channel !== params.channel || marker.accountId !== params.accountId) {
         return null;
       }
-      if (normalizeAccountId(marker?.accountId) !== params.accountId) {
-        return null;
-      }
-      // Stored markers are channel-qualified (`telegram:555000123`) as often as they
-      // are bare, so accept either. Only an exact `<channel>:` prefix is stripped:
-      // provider ids are opaque and may themselves contain colons, so splitting on
-      // the first one would corrupt the comparison rather than normalise it.
-      const channelPrefix = `${markerChannel}:`;
-      const markerPeerId = markerTo.startsWith(channelPrefix)
-        ? markerTo.slice(channelPrefix.length)
-        : markerTo;
-      if (markerPeerId !== params.peerId.trim().toLowerCase()) {
+      if (marker.peerId !== params.peerId.trim().toLowerCase()) {
         return null;
       }
       return mainSessionKey;
