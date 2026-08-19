@@ -28,6 +28,80 @@ export type ChutesStoredOAuth = OAuthCredentials & {
   clientSecret?: string;
 };
 
+class ChutesOAuthRefreshResponseError extends Error {
+  readonly oauthRefreshCredentialConsumed = true;
+
+  constructor(code: string) {
+    super(`Chutes token refresh returned an invalid response (code ${code})`);
+    this.name = "ChutesOAuthRefreshResponseError";
+  }
+}
+
+const CHUTES_OAUTH_ERROR_CODES = new Set([
+  "access_denied",
+  "invalid_client",
+  "invalid_grant",
+  "invalid_request",
+  "invalid_scope",
+  "refresh_token_expired",
+  "refresh_token_invalidated",
+  "refresh_token_reused",
+  "refresh_token_revoked",
+  "server_error",
+  "temporarily_unavailable",
+  "unauthorized_client",
+  "unsupported_grant_type",
+]);
+
+const TERMINAL_CHUTES_REFRESH_ERROR_CODES = new Set([
+  "invalid_grant",
+  "refresh_token_expired",
+  "refresh_token_invalidated",
+  "refresh_token_reused",
+  "refresh_token_revoked",
+]);
+
+class ChutesOAuthRefreshRequestError extends Error {
+  readonly oauthRefreshStage = "credential_exchange" as const;
+  readonly status: number;
+  readonly oauthErrorCode?: string;
+  readonly oauthRefreshCredentialRejected: boolean;
+
+  constructor(params: { status: number; oauthErrorCode?: string }) {
+    super(`Chutes OAuth token refresh failed (HTTP ${params.status})`);
+    this.name = "ChutesOAuthRefreshRequestError";
+    this.status = params.status;
+    this.oauthErrorCode = params.oauthErrorCode;
+    this.oauthRefreshCredentialRejected =
+      params.oauthErrorCode !== undefined &&
+      TERMINAL_CHUTES_REFRESH_ERROR_CODES.has(params.oauthErrorCode);
+  }
+}
+
+function readCanonicalChutesOAuthErrorCode(text: string): string | undefined {
+  if (!text) {
+    return undefined;
+  }
+  try {
+    const value = JSON.parse(text) as unknown;
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return undefined;
+    }
+    const error = (value as Record<string, unknown>).error;
+    if (typeof error !== "string") {
+      return undefined;
+    }
+    const code = error.trim().toLowerCase();
+    return CHUTES_OAUTH_ERROR_CODES.has(code) ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function consumedChutesRefreshResponseFailure(code: string): ChutesOAuthRefreshResponseError {
+  return new ChutesOAuthRefreshResponseError(code);
+}
+
 export function generateChutesPkce(): ChutesPkce {
   const verifier = randomBytes(32).toString("hex");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -170,6 +244,7 @@ export async function refreshChutesTokens(params: {
   credential: ChutesStoredOAuth;
   fetchFn?: typeof fetch;
   now?: number;
+  signal?: AbortSignal;
 }): Promise<ChutesStoredOAuth> {
   const fetchFn = params.fetchFn ?? fetch;
   const now = params.now ?? Date.now();
@@ -199,24 +274,51 @@ export async function refreshChutesTokens(params: {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
+    signal: params.signal,
   });
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`Chutes token refresh failed: ${text}`);
+    throw new ChutesOAuthRefreshRequestError({
+      status: response.status,
+      oauthErrorCode: readCanonicalChutesOAuthErrorCode(text),
+    });
   }
 
-  const data = (await response.json()) as {
+  let data: {
     access_token?: string;
     refresh_token?: string;
     expires_in?: number;
   };
-  const access = data.access_token?.trim();
-  const newRefresh = data.refresh_token?.trim();
-  const expiresIn = data.expires_in ?? 0;
-
-  if (!access) {
-    throw new Error("Chutes token refresh returned no access_token");
+  try {
+    const parsed = (await response.json()) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw consumedChutesRefreshResponseFailure("invalid_response_json");
+    }
+    data = parsed as typeof data;
+  } catch (error) {
+    if (error instanceof ChutesOAuthRefreshResponseError) {
+      throw error;
+    }
+    throw consumedChutesRefreshResponseFailure("invalid_response_json");
   }
+
+  if (typeof data.access_token !== "string" || !data.access_token.trim()) {
+    throw consumedChutesRefreshResponseFailure("missing_access_token");
+  }
+  if (data.refresh_token !== undefined && typeof data.refresh_token !== "string") {
+    throw consumedChutesRefreshResponseFailure("invalid_refresh_token");
+  }
+  if (
+    typeof data.expires_in !== "number" ||
+    !Number.isFinite(data.expires_in) ||
+    data.expires_in <= 0
+  ) {
+    throw consumedChutesRefreshResponseFailure("invalid_expires_in");
+  }
+
+  const access = data.access_token.trim();
+  const newRefresh = data.refresh_token?.trim();
+  const expiresIn = data.expires_in;
 
   return {
     ...params.credential,

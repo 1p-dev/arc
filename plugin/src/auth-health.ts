@@ -1,1 +1,360 @@
-This old version held code that is not part of the public repository.
+/**
+ * OAuth token health monitor + proactive refresh.
+ *
+ * Periodically scans auth-profiles.json for OAuth tokens and logs their
+ * expiry status. It proactively refreshes tokens 2 hours before expiry to
+ * reduce expiry-window risk and keep valid access uninterrupted.
+ *
+ * The plugin schedules refresh intent. The gateway owns provider exchange,
+ * two-phase persistence, diagnostics, CLI projection, and cache signalling.
+ *
+ * Runs as a background interval inside the plugin process.
+ */
+
+import * as fs from "fs";
+import * as path from "path";
+import {
+  coerceSecretRef,
+  evaluateStoredCredentialEligibility,
+  loadAuthProfileStore,
+  type AuthProfileCredential,
+} from "openclaw/plugin-sdk/provider-auth";
+import { refreshProviderOAuthProfile } from "openclaw/plugin-sdk/provider-oauth-refresh";
+import { isAuthSingleStore } from "./auth-profiles-link.js";
+import { getCanonicalAuthDir, getStateDir } from "./openclaw-paths.js";
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const AUTH_PROFILE_FILENAME = "auth-profiles.json";
+
+/** Check every 15 minutes. */
+const CHECK_INTERVAL_MS = 15 * 60 * 1000;
+
+/** Log a warning when tokens expire within the next 30 minutes. */
+const WARN_THRESHOLD_MS = 30 * 60 * 1000;
+
+/** Proactively refresh tokens 2 hours before expiry. */
+const PROACTIVE_REFRESH_THRESHOLD_MS = 2 * 60 * 60 * 1000;
+
+/** Don't attempt proactive refresh more than once per 10 minutes per profile. */
+const REFRESH_COOLDOWN_MS = 10 * 60 * 1000;
+
+type Logger = { info(msg: string): void; warn(msg: string): void; error(msg: string): void };
+
+type StoredOAuthCredential /* secret-scan-ok: credential shape only */ = AuthProfileCredential & {
+  type: "oauth";
+  provider: string;
+  access?: string;
+  refresh?: string;
+  expires: number;
+  clientId?: string;
+};
+
+type AuthProfileStore = {
+  version: number;
+  profiles: Record<string, unknown>;
+  order?: Record<string, string[]>;
+  lastGood?: Record<string, string>;
+  usageStats?: Record<string, unknown>;
+  externalCliRemoved?: Record<string, unknown>;
+};
+
+// ---------------------------------------------------------------------------
+// Auth store I/O (read-only)
+// ---------------------------------------------------------------------------
+
+type AuthStoreReadState =
+  | { status: "ok"; store: AuthProfileStore }
+  | { status: "missing" | "unreadable" };
+
+function loadAuthStoreState(agentDir: string): AuthStoreReadState {
+  const filePath = path.join(agentDir, AUTH_PROFILE_FILENAME);
+  try {
+    const raw = fs.readFileSync(filePath, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && parsed.profiles) {
+      return { status: "ok", store: parsed as AuthProfileStore };
+    }
+    return { status: "unreadable" };
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return { status: "missing" };
+    }
+    return { status: "unreadable" };
+  }
+}
+
+function loadAuthStore(agentDir: string): AuthProfileStore | null {
+  const state = loadAuthStoreState(agentDir);
+  return state.status === "ok" ? state.store : null;
+}
+
+type HealthProfileCandidate = {
+  profileId: string;
+  credential: unknown;
+  bootstrap: boolean;
+};
+
+function selectHealthProfileCandidates(params: {
+  store: AuthProfileStore;
+  persistedStore: AuthProfileStore | null;
+  singleStore: boolean;
+}): HealthProfileCandidate[] {
+  if (!params.singleStore) {
+    return Object.entries(params.store.profiles).map(([profileId, credential]) => ({
+      profileId,
+      credential,
+      bootstrap: false,
+    }));
+  }
+
+  const persistedProfiles = params.persistedStore?.profiles ?? {};
+  const profileIds = new Set([
+    ...Object.keys(params.store.profiles),
+    ...Object.keys(persistedProfiles),
+  ]);
+  const candidates: HealthProfileCandidate[] = [];
+  for (const profileId of profileIds) {
+    // The raw canonical tombstone is explicit operator intent. A read-only CLI
+    // overlay can never lift it or trigger an automatic reconnect.
+    if (Object.hasOwn(params.persistedStore?.externalCliRemoved ?? {}, profileId)) continue;
+    const canonical = Object.hasOwn(persistedProfiles, profileId);
+    const credential = canonical ? persistedProfiles[profileId] : params.store.profiles[profileId];
+    if (credential === undefined) continue;
+    candidates.push({ profileId, credential, bootstrap: !canonical });
+  }
+  return candidates;
+}
+
+// ---------------------------------------------------------------------------
+// Health check loop
+// ---------------------------------------------------------------------------
+
+function isOAuthCredential(cred: unknown): cred is StoredOAuthCredential {
+  if (!cred || typeof cred !== "object") return false;
+  const candidate = cred as Record<string, unknown>;
+  if (
+    candidate.type !== "oauth" ||
+    typeof candidate.provider !== "string" ||
+    typeof candidate.expires !== "number" ||
+    !Number.isFinite(candidate.expires)
+  ) {
+    return false;
+  }
+  return evaluateStoredCredentialEligibility({
+    credential: candidate as AuthProfileCredential,
+  }).eligible;
+}
+
+function hasOAuthRefreshMaterial(cred: StoredOAuthCredential): boolean {
+  return Boolean(cred.refresh?.trim()) || coerceSecretRef(cred.oauthRef) !== null;
+}
+
+// ---------------------------------------------------------------------------
+// Proactive token refresh
+// ---------------------------------------------------------------------------
+
+/** Track last refresh attempt per profile to avoid hammering. */
+const lastRefreshAttempt = new Map<string, number>();
+
+/**
+ * Attempt a proactive token refresh for an OAuth credential.
+ * Returns true if refresh succeeded, false otherwise.
+ */
+async function proactiveRefresh(
+  profileId: string,
+  cred: StoredOAuthCredential,
+  agentDir: string,
+  log: Logger,
+  bootstrapCredential?: {
+    profileId: string;
+    credential: StoredOAuthCredential; // secret-scan-ok: in-memory CLI credential
+  },
+): Promise<boolean> {
+  // Cooldown check
+  const lastAttempt = lastRefreshAttempt.get(profileId) ?? 0;
+  if (Date.now() - lastAttempt < REFRESH_COOLDOWN_MS) return false;
+  lastRefreshAttempt.set(profileId, Date.now());
+
+  // Under single-store (the default), refresh the canonical directly rather
+  // than a possibly divergent per-agent path.
+  const writeDir = isAuthSingleStore() ? getCanonicalAuthDir() : agentDir;
+  log.info(`[auth-health] Proactive refresh requested for ${profileId}`);
+  const replaced = await refreshProviderOAuthProfile({
+    profileId,
+    provider: cred.provider,
+    source: "proactive_refresh",
+    agentDir: writeDir,
+    ...(bootstrapCredential ? { bootstrapCredential } : {}),
+  });
+  if (replaced.status === "terminal_suppressed" || replaced.status === "retry_deferred") {
+    return false;
+  }
+  if (replaced.status !== "updated") {
+    const code = replaced.status === "exchange_failed" ? replaced.diagnostic.code : replaced.status;
+    log.error(
+      `[auth-health] OAuth refresh failed profile=${profileId} provider=${cred.provider} status=${replaced.status} code=${code}`,
+    );
+    return false;
+  }
+
+  log.info(
+    `[auth-health] Proactive refresh succeeded for ${profileId} (expires ${new Date(replaced.credential.expires).toISOString()})`,
+  );
+  return true;
+}
+
+async function runHealthCheck(log: Logger): Promise<void> {
+  const t0 = Date.now();
+  log.info("[auth-health] check starting");
+  const stateDir = getStateDir();
+  const singleStore = isAuthSingleStore();
+
+  // Check all paths where auth-profiles.json might live.
+  const checkPaths = singleStore
+    ? [getCanonicalAuthDir()]
+    : [
+        path.join(stateDir, "agents", "main", "agent"),
+        path.join(stateDir, "agents", "default", "agent"),
+        getCanonicalAuthDir(),
+      ];
+
+  const seen = new Set<string>();
+  let profileCount = 0;
+
+  for (const agentDir of checkPaths) {
+    const filePath = path.join(agentDir, AUTH_PROFILE_FILENAME);
+
+    // Resolve symlink target for diagnostics
+    let realPath = filePath;
+    try {
+      const tStat = Date.now();
+      const stat = fs.lstatSync(filePath);
+      if (stat.isSymbolicLink()) realPath = fs.realpathSync(filePath);
+      const statMs = Date.now() - tStat;
+      if (statMs > 50) log.warn(`[auth-health] slow sync stat: ${statMs}ms for ${filePath}`);
+    } catch {
+      // A single-store gateway load can still contain a CLI-imported profile
+      // even when no canonical JSON file exists yet. Legacy mode remains a raw
+      // filesystem scan, so a missing path there has nothing to inspect.
+      if (!singleStore) continue;
+    }
+
+    // Skip if we already checked this real file
+    if (seen.has(realPath)) continue;
+    seen.add(realPath);
+
+    const tRead = Date.now();
+    let store: AuthProfileStore | null;
+    let persistedStore: AuthProfileStore | null = null;
+    try {
+      // The gateway loader merges external CLI credentials in memory. Store
+      // loads are intentionally disk-write-free, so raw JSON alone can miss a
+      // CLI-only OAuth account that still needs proactive health monitoring.
+      if (singleStore) {
+        const persistedState = loadAuthStoreState(agentDir);
+        if (persistedState.status === "unreadable") {
+          log.warn("[auth-health] canonical auth store unreadable; health check deferred");
+          continue;
+        }
+        persistedStore = persistedState.status === "ok" ? persistedState.store : null;
+        store = loadAuthProfileStore();
+      } else {
+        store = loadAuthStore(agentDir);
+      }
+    } catch {
+      store = null;
+    }
+    const readMs = Date.now() - tRead;
+    if (readMs > 50) log.warn(`[auth-health] slow sync read: ${readMs}ms for ${agentDir}`);
+    if (!store) continue;
+
+    const now = Date.now();
+
+    for (const candidate of selectHealthProfileCandidates({
+      store,
+      persistedStore,
+      singleStore,
+    })) {
+      const { profileId, credential: cred } = candidate;
+      if (!isOAuthCredential(cred)) continue;
+
+      const timeLeft = cred.expires - now;
+      const hasRefresh = hasOAuthRefreshMaterial(cred);
+      profileCount += 1;
+
+      // Proactive refresh: refresh when the token is within the threshold of
+      // expiry AND when it has already expired. The expired case matters when
+      // the gateway was down past expiry -- the only way back is to spend the
+      // refresh token, since reactive (pi-ai) refresh is unreliable (the reason
+      // this proactive path exists). The per-profile cooldown stops us hammering
+      // a genuinely dead refresh token.
+      if (timeLeft < PROACTIVE_REFRESH_THRESHOLD_MS && hasRefresh) {
+        if (timeLeft <= 0) {
+          log.warn(
+            `[auth-health] ${profileId}: token expired ${Math.round(-timeLeft / 60000)}m ago -- attempting refresh`,
+          );
+        }
+        const bootstrapCredential = candidate.bootstrap // secret-scan-ok: add-only runtime credential
+          ? { profileId, credential: cred }
+          : undefined;
+        await proactiveRefresh(profileId, cred, agentDir, log, bootstrapCredential);
+      } else if (timeLeft < WARN_THRESHOLD_MS) {
+        log.info(`[auth-health] ${profileId}: token expires in ${Math.round(timeLeft / 60000)}m`);
+      }
+    }
+  }
+
+  log.info(`[auth-health] check completed in ${Date.now() - t0}ms (${profileCount} profiles)`);
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+let intervalHandle: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * Start the periodic auth health check.
+ * Safe to call multiple times -- only one interval runs.
+ * Uses globalThis guard because plugin register() runs multiple times
+ * (hooks vs gateway methods vs agent contexts), each with a fresh module scope.
+ */
+export function startAuthHealthCheck(log: Logger): void {
+  if (intervalHandle) return;
+  if ((globalThis as any).__authHealthStarted) return;
+  (globalThis as any).__authHealthStarted = true;
+
+  log.info(`[auth-health] starting periodic check (every ${CHECK_INTERVAL_MS / 60000}m)`);
+
+  // Run once immediately (async, don't block startup).
+  runHealthCheck(log).catch((err) => log.warn(`[auth-health] initial check failed: ${err}`));
+
+  intervalHandle = setInterval(() => {
+    runHealthCheck(log).catch((err) => log.warn(`[auth-health] check failed: ${err}`));
+  }, CHECK_INTERVAL_MS);
+
+  // Don't prevent the process from exiting.
+  if (intervalHandle && typeof intervalHandle === "object" && "unref" in intervalHandle) {
+    intervalHandle.unref();
+  }
+}
+
+/** Stop the periodic check. */
+export function stopAuthHealthCheck(): void {
+  if (intervalHandle) {
+    clearInterval(intervalHandle);
+    intervalHandle = null;
+  }
+}
+
+export const __testing = {
+  clearRefreshAttempts: () => lastRefreshAttempt.clear(),
+  hasOAuthRefreshMaterial,
+  isOAuthCredential,
+  proactiveRefresh,
+  runHealthCheck,
+  selectHealthProfileCandidates,
+};

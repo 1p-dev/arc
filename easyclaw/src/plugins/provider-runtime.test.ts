@@ -143,6 +143,42 @@ describe("provider-runtime", () => {
     expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
   });
 
+  it("surfaces an owning provider plugin that failed to load", async () => {
+    resolveOwningPluginIdsForProviderMock.mockReturnValue(["demo"]);
+    resolvePluginProvidersMock.mockReturnValue([]);
+
+    await expect(
+      refreshProviderOAuthCredentialWithPlugin({
+        provider: "demo",
+        context: {
+          type: "oauth",
+          provider: "demo",
+          access: "access-token",
+          refresh: "refresh-token",
+          expires: Date.now() - 1,
+        },
+      }),
+    ).rejects.toThrow("OAuth provider plugin for demo could not be loaded");
+  });
+
+  it("returns undefined only when a loaded provider has no OAuth refresh hook", async () => {
+    resolveOwningPluginIdsForProviderMock.mockReturnValue(["demo"]);
+    resolvePluginProvidersMock.mockReturnValue([{ id: "demo", label: "Demo", auth: [] }]);
+
+    await expect(
+      refreshProviderOAuthCredentialWithPlugin({
+        provider: "demo",
+        context: {
+          type: "oauth",
+          provider: "demo",
+          access: "access-token",
+          refresh: "refresh-token",
+          expires: Date.now() - 1,
+        },
+      }),
+    ).resolves.toBeUndefined();
+  });
+
   it("dispatches runtime hooks for the matched provider", async () => {
     resolveOwningPluginIdsForProviderMock.mockImplementation((params) => {
       if (params.provider === "demo") {
@@ -334,6 +370,7 @@ describe("provider-runtime", () => {
       }),
     ).toBe('{"token":"oauth-access"}');
 
+    const refreshSignal = new AbortController().signal;
     await expect(
       refreshProviderOAuthCredentialWithPlugin({
         provider: "demo",
@@ -344,6 +381,7 @@ describe("provider-runtime", () => {
           refresh: "oauth-refresh",
           expires: Date.now() + 60_000,
         },
+        signal: refreshSignal,
       }),
     ).resolves.toMatchObject({
       access: "refreshed-access-token",
@@ -452,6 +490,10 @@ describe("provider-runtime", () => {
 
     expect(prepareDynamicModel).toHaveBeenCalledTimes(1);
     expect(refreshOAuth).toHaveBeenCalledTimes(1);
+    expect(refreshOAuth).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "demo" }),
+      refreshSignal,
+    );
     expect(prepareRuntimeAuth).toHaveBeenCalledTimes(1);
     expect(resolveUsageAuth).toHaveBeenCalledTimes(1);
     expect(fetchUsageSnapshot).toHaveBeenCalledTimes(1);

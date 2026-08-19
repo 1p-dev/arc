@@ -3,7 +3,7 @@ import path from "node:path";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
 import {
-  upsertAuthProfile,
+  upsertAuthProfileWithLock,
   upsertAuthProfileVaultBacked,
   upsertOAuthAccountProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
@@ -276,7 +276,7 @@ export async function writeOAuthCredentials(
         continue;
       }
       try {
-        upsertAuthProfile({
+        await upsertAuthProfileWithLock({
           profileId: selectedProfileId,
           credential: stored.credential, // secret-scan-ok
           agentDir: targetAgentDir,

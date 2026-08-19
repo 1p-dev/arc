@@ -7,6 +7,7 @@ import { useRoutingApi } from "@/gateway/routing";
 import {
   invalidateProviderUsage,
   clearAccountCooldown,
+  providerHealthIndicatesSignedOut,
   providerUsageIndicatesSignedOut,
   type ProviderIssue,
 } from "@/gateway/providerUsage";
@@ -439,9 +440,9 @@ export function ProvidersSection({
   );
   const [clearingCooldown, setClearingCooldown] = useState<string | null>(null);
   // A refresh-time auth issue means the stored sign-in can no longer refresh
-  // itself. Transient usage refresh failures retain the last-good data and
-  // must not turn this row into a destructive account warning. Older gateways
-  // still use the legacy structured issue or "Signed out" text.
+  // itself. Router health is the provider-agnostic authority; usage remains a
+  // compatibility source for providers whose usage reader already surfaced it.
+  // Transient refresh failures retain last-good data and stay retryable.
   const { data: providerUsage } = useProviderUsage();
   const signedOutAccounts = useMemo(() => {
     const map: Record<string, boolean> = {};
@@ -450,8 +451,13 @@ export function ProvidersSection({
         map[snap.profileId] = true;
       }
     }
+    for (const issue of Object.values(accountIssues)) {
+      if (providerHealthIndicatesSignedOut(issue)) {
+        map[issue.profileId] = true;
+      }
+    }
     return map;
-  }, [providerUsage]);
+  }, [accountIssues, providerUsage]);
 
   // Provider priority (Model Router): when no model selections are made,
   // providers are chosen in this order. Drag a card to change it; saved to

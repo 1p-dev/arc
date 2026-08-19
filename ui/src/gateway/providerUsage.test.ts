@@ -8,7 +8,9 @@ import {
   invalidateProviderUsage,
   loadProviderHealth,
   loadProviderUsage,
+  providerHealthIndicatesSignedOut,
   providerUsageIndicatesSignedOut,
+  type ProviderAccountIssue,
   type ProviderIssue,
   type ProviderHealthSummary,
   type ProviderUsageSnapshot,
@@ -237,5 +239,35 @@ describe("provider usage freshness", () => {
         },
       }),
     ).toBe(true);
+  });
+
+  it("uses generic terminal OAuth health as signed-out state", () => {
+    const terminal: ProviderAccountIssue = {
+      reason: "auth_permanent",
+      severity: "error",
+      title: "Provider credentials rejected",
+      message: "Reconnect this account.",
+      action: "reconnect",
+      actionLabel: "Reconnect provider",
+      attention: true,
+      profileId: "custom-oauth:account",
+      provider: "custom-oauth",
+      label: "account",
+      credentialType: "oauth",
+      source: "oauth_refresh",
+    };
+
+    expect(providerHealthIndicatesSignedOut(terminal)).toBe(true);
+    expect(
+      providerHealthIndicatesSignedOut({
+        ...terminal,
+        profileId: "minimax-portal:default",
+        provider: "minimax-portal",
+      }),
+    ).toBe(true);
+    expect(providerHealthIndicatesSignedOut({ ...terminal, source: "cooldown" })).toBe(false);
+    expect(providerHealthIndicatesSignedOut({ ...terminal, credentialType: "api_key" })).toBe(false);
+    expect(providerHealthIndicatesSignedOut({ ...terminal, reason: "rate_limit" })).toBe(false);
+    expect(providerHealthIndicatesSignedOut(undefined)).toBe(false);
   });
 });

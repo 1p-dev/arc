@@ -35,3 +35,4 @@ openclaw setup --wizard --auth-choice minimax-global-api
 
 - MiniMax OAuth uses a user-code login flow.
 - OAuth currently targets the Coding Plan path.
+- This legacy OAuth flow does not refresh automatically; reconnect it after the access token expires or is revoked.

@@ -12,7 +12,7 @@ const envSnapshot = captureEnv([
 ]);
 process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 
-const { resolveAuthProfileStoreIdentity, resolveAuthProfileStoreIdentityForProfile } =
+const { __testing, resolveAuthProfileStoreIdentity, resolveAuthProfileStoreIdentityForProfile } =
   await import("./store.js");
 
 describe("auth profile store identity", () => {
@@ -103,5 +103,27 @@ describe("auth profile store identity", () => {
     expect(resolveAuthProfileStoreIdentityForProfile(secondaryAgentDir, "anthropic:primary")).toBe(
       resolveAuthProfileStoreIdentity(secondaryAgentDir),
     );
+  });
+
+  it("fails closed after a bounded cycle of changing lock identities", async () => {
+    const identities = [
+      path.join(tempDir, "cycle-a", "auth-profiles.json"),
+      path.join(tempDir, "cycle-b", "auth-profiles.json"),
+    ];
+    let identityReads = 0;
+    let taskCalls = 0;
+
+    await expect(
+      __testing.withAuthProfileStoreIdentityLock({
+        resolveIdentity: () => identities[identityReads++ % identities.length]!,
+        task: async () => {
+          taskCalls += 1;
+        },
+      }),
+    ).rejects.toThrow(
+      `auth profile store identity changed during ${__testing.AUTH_STORE_IDENTITY_LOCK_MAX_ATTEMPTS} lock attempts`,
+    );
+    expect(identityReads).toBe(__testing.AUTH_STORE_IDENTITY_LOCK_MAX_ATTEMPTS * 2);
+    expect(taskCalls).toBe(0);
   });
 });

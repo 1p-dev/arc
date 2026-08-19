@@ -103,6 +103,138 @@ describe("provider health RPC", () => {
     expect(mocks.probeProviderAccount).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "anthropic",
+    "github-copilot",
+    "google-gemini-cli",
+    "kimi",
+    "kimi-code",
+    "kimi-coding",
+    "minimax-portal",
+    "openai-codex",
+    "openrouter",
+    "radius",
+    "xai",
+    "qwen-portal",
+    "chutes",
+    "operator-plugin-oauth",
+  ])("projects an expired terminal %s OAuth profile as permanently signed out", (provider) => {
+    const profileId = `${provider}:expired`;
+    const snapshot = buildProviderHealthSnapshot(
+      {
+        version: 1,
+        profiles: {
+          [profileId]: {
+            type: "oauth",
+            provider,
+            access: "expired-access",
+            refresh: "dead-refresh",
+            expires: NOW - 1,
+          },
+        },
+        usageStats: {
+          [profileId]: {
+            oauthRefreshFailure: {
+              credentialHash: "fingerprint",
+              kind: "terminal",
+              attemptCount: 1,
+              failedAt: NOW - 500,
+            },
+          },
+        },
+      },
+      NOW,
+    );
+
+    expect(snapshot.issues).toEqual([
+      expect.objectContaining({
+        profileId,
+        provider,
+        credentialType: "oauth",
+        reason: "auth_permanent",
+        source: "oauth_refresh",
+        action: "reconnect",
+        lastFailureAt: NOW - 500,
+      }),
+    ]);
+    expect(snapshot.issues[0]).not.toHaveProperty("until");
+  });
+
+  it.each([
+    ["terminal failure while access remains valid", "terminal", NOW + 60_000],
+    ["transient failure after access expires", "transient", NOW - 1],
+  ] as const)("does not sign out a profile for a %s", (_label, kind, expires) => {
+    const profileId = "custom-oauth:account";
+    const snapshot = buildProviderHealthSnapshot(
+      {
+        version: 1,
+        profiles: {
+          [profileId]: {
+            type: "oauth",
+            provider: "custom-oauth",
+            access: "access",
+            refresh: "refresh",
+            expires,
+          },
+        },
+        usageStats: {
+          [profileId]: {
+            oauthRefreshFailure: {
+              credentialHash: "fingerprint",
+              kind,
+              attemptCount: 1,
+              failedAt: NOW - 500,
+              ...(kind === "transient" ? { retryAt: NOW + 60_000 } : {}),
+            },
+          },
+        },
+      },
+      NOW,
+    );
+
+    expect(snapshot.issues).toEqual([]);
+  });
+
+  it("projects an expired durable in-flight checkpoint as signed out", () => {
+    const profileId = "custom-oauth:account";
+    const snapshot = buildProviderHealthSnapshot(
+      {
+        version: 1,
+        profiles: {
+          [profileId]: {
+            type: "oauth",
+            provider: "custom-oauth",
+            access: "expired-access",
+            refresh: "refresh",
+            expires: NOW - 1,
+          },
+        },
+        usageStats: {
+          [profileId]: {
+            oauthRefreshFailure: {
+              credentialHash: "fingerprint",
+              kind: "in_flight",
+              attemptId: "orphaned-attempt",
+              attemptCount: 1,
+              failedAt: NOW - 500,
+            },
+          },
+        },
+      },
+      NOW,
+    );
+
+    expect(snapshot.issues).toEqual([
+      expect.objectContaining({
+        profileId,
+        reason: "auth_permanent",
+        source: "oauth_refresh",
+        stateReason: "in_flight",
+        action: "reconnect",
+      }),
+    ]);
+  });
+
   it("returns a structured probe issue from the canonical reason", async () => {
     mocks.probeProviderAccount.mockResolvedValue({
       provider: "zai",

@@ -283,8 +283,17 @@ export async function refreshProviderOAuthCredentialWithPlugin(params: {
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
   context: ResolvedOAuthCredential;
+  signal?: AbortSignal;
 }) {
-  return await resolveProviderRuntimePlugin(params)?.refreshOAuth?.(params.context);
+  const plugin = resolveProviderRuntimePlugin(params);
+  if (!plugin) {
+    const owningPluginIds = resolveOwningPluginIdsForProvider(params);
+    if (owningPluginIds && owningPluginIds.length > 0) {
+      throw new Error(`OAuth provider plugin for ${params.provider} could not be loaded`);
+    }
+    return undefined;
+  }
+  return await plugin.refreshOAuth?.(params.context, params.signal);
 }
 
 export async function buildProviderAuthDoctorHintWithPlugin(params: {

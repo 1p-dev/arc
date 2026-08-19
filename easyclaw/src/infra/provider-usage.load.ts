@@ -163,6 +163,9 @@ function stampProviderIssue(
   if (!snapshot.error?.trim()) {
     return snapshot;
   }
+  if (snapshot.issue) {
+    return snapshot;
+  }
   const credentialType = auth.profileId ? "oauth" : "api_key";
   const issue =
     snapshot.error === "Signed out"
@@ -191,11 +194,18 @@ async function resolveProviderUsageSnapshotRaw(params: {
   // A connected account whose token couldn't be resolved (signed out / broken
   // refresh) has an empty token -- render a chip, don't hit the network.
   if (!params.auth.token) {
+    const issue = params.auth.resolutionIssue;
+    const signedOut =
+      !issue ||
+      issue.reason === "auth" ||
+      issue.reason === "auth_permanent" ||
+      issue.reason === "session_expired";
     return {
       provider: params.auth.provider,
       displayName: PROVIDER_LABELS[params.auth.provider],
       windows: [],
-      error: "Signed out",
+      error: signedOut ? "Signed out" : (issue.detail ?? issue.title),
+      ...(issue ? { issue } : {}),
     };
   }
   const pluginSnapshot = await resolveProviderUsageSnapshotWithPlugin({

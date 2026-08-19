@@ -423,7 +423,7 @@ describe("resolveProviderAuths key normalization", () => {
     });
   });
 
-  it("skips oauth profiles that resolve without an api key and uses later profiles", async () => {
+  it("keeps unresolved oauth profiles visible after later usable profiles", async () => {
     await withSuiteHome(async (home) => {
       await writeAuthProfiles(home, {
         "anthropic:empty": {
@@ -443,7 +443,16 @@ describe("resolveProviderAuths key normalization", () => {
         env: buildSuiteEnv(home),
       });
       expect(auths).toEqual([
-        { provider: "anthropic", token: "anthropic-token", profileId: "anthropic:valid" }, // secret-scan-ok (test fixture)
+        expect.objectContaining({
+          provider: "anthropic",
+          token: "anthropic-token", // secret-scan-ok (test fixture)
+          profileId: "anthropic:valid",
+        }),
+        expect.objectContaining({
+          provider: "anthropic",
+          token: "",
+          profileId: "anthropic:empty",
+        }),
       ]);
     });
   });

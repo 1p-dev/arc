@@ -6,6 +6,10 @@ import { resolveAgentConfig } from "../agents/agent-scope.js";
 import { loadAuthProfileStoreForSecretsRuntime } from "../agents/auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../agents/auth-profiles/constants.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
+import {
+  resolveAuthProfileStoreIdentity,
+  withAuthProfileStoreLock,
+} from "../agents/auth-profiles/store.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveStateDir, type OpenClawConfig } from "../config/config.js";
 import type { ConfigWriteOptions } from "../config/io.js";
@@ -52,6 +56,7 @@ type ProjectedState = {
   configPath: string;
   configWriteOptions: ConfigWriteOptions;
   authStoreByPath: Map<string, Record<string, unknown>>;
+  authStoreLockPaths: Set<string>;
   authJsonByPath: Map<string, Record<string, unknown>>;
   envRawByPath: Map<string, string>;
   changedFiles: Set<string>;
@@ -78,6 +83,28 @@ type ConfigTargetMutationResult = {
 type MutableAuthProfileStore = Record<string, unknown> & {
   profiles: Record<string, unknown>;
 };
+
+function readAuthStoreForMutation(authStorePath: string): MutableAuthProfileStore | undefined {
+  try {
+    fs.lstatSync(authStorePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw new Error(
+      `Cannot apply secrets plan: auth-profile store is present but unreadable or invalid: ${authStorePath}`,
+      { cause: error },
+    );
+  }
+
+  const result = readJsonObjectIfExists(authStorePath, { requireRegularFile: true });
+  if (result.error || !result.value || !isRecord(result.value.profiles)) {
+    throw new Error(
+      `Cannot apply secrets plan: auth-profile store is present but unreadable or invalid: ${authStorePath}`,
+    );
+  }
+  return result.value as MutableAuthProfileStore;
+}
 
 export type SecretsApplyResult = {
   mode: "dry-run" | "write";
@@ -247,6 +274,7 @@ async function projectPlanState(params: {
   allowExecInDryRun: boolean;
   expectedSourceConfig?: OpenClawConfig;
   environmentMigration?: SecretsApplyEnvironmentMigrationEntry[];
+  validate?: boolean;
 }): Promise<ProjectedState> {
   const io = createSecretsConfigIO({ env: params.env });
   const { snapshot, writeOptions } = await io.readConfigFileSnapshotForWrite();
@@ -281,6 +309,7 @@ async function projectPlanState(params: {
   const changedFiles = new Set<string>();
   const warnings: string[] = [];
   const configPath = resolveUserPath(snapshot.path);
+  const authStoreLockPaths = new Set<string>();
 
   const providerConfigChanged = applyProviderPlanMutations({
     config: nextConfig,
@@ -296,6 +325,7 @@ async function projectPlanState(params: {
     nextConfig,
     stateDir,
     authStoreByPath: new Map<string, Record<string, unknown>>(),
+    authStoreLockPaths,
     changedFiles,
   });
   if (targetMutations.configChanged) {
@@ -318,6 +348,7 @@ async function projectPlanState(params: {
     providerTargets: targetMutations.providerTargets,
     scrubbedValues: targetMutations.scrubbedValues,
     authStoreByPath: targetMutations.authStoreByPath,
+    authStoreLockPaths,
     changedFiles,
     warnings,
     enabled: options.scrubAuthProfilesForProviderTargets,
@@ -337,20 +368,24 @@ async function projectPlanState(params: {
     allowedEnvKeys: params.environmentMigration?.map((entry) => entry.name),
   });
 
-  const validation = await validateProjectedSecretsState({
-    env: params.env,
-    nextConfig,
-    resolvedTargets: targetMutations.resolvedTargets,
-    authStoreByPath,
-    write: params.write,
-    allowExecInDryRun: params.allowExecInDryRun,
-  });
+  const validation =
+    params.validate === false
+      ? { refsChecked: 0, skippedExecRefs: 0, resolvabilityComplete: true }
+      : await validateProjectedSecretsState({
+          env: params.env,
+          nextConfig,
+          resolvedTargets: targetMutations.resolvedTargets,
+          authStoreByPath,
+          write: params.write,
+          allowExecInDryRun: params.allowExecInDryRun,
+        });
 
   return {
     nextConfig,
     configPath,
     configWriteOptions: writeOptions,
     authStoreByPath,
+    authStoreLockPaths,
     authJsonByPath,
     envRawByPath: envScrub.envRawByPath,
     changedFiles,
@@ -374,6 +409,7 @@ function applyConfigTargetMutations(params: {
   nextConfig: OpenClawConfig;
   stateDir: string;
   authStoreByPath: Map<string, Record<string, unknown>>;
+  authStoreLockPaths: Set<string>;
   changedFiles: Set<string>;
 }): ConfigTargetMutationResult {
   const resolvedTargets = params.planTargets.map((target) => ({
@@ -386,6 +422,16 @@ function applyConfigTargetMutations(params: {
 
   for (const { target, resolved } of resolvedTargets) {
     if (resolved.entry.configFile === "auth-profiles.json") {
+      const agentId = String(target.agentId ?? "").trim();
+      if (!agentId) {
+        throw new Error(`Missing required agentId for auth-profiles target ${target.path}.`);
+      }
+      const authStorePath = resolveAuthStorePathForAgent({
+        nextConfig: params.nextConfig,
+        stateDir: params.stateDir,
+        agentId,
+      });
+      params.authStoreLockPaths.add(authStorePath);
       const authStoreChanged = applyAuthProfileTargetMutation({
         target,
         resolved,
@@ -395,17 +441,7 @@ function applyConfigTargetMutations(params: {
         scrubbedValues,
       });
       if (authStoreChanged) {
-        const agentId = String(target.agentId ?? "").trim();
-        if (!agentId) {
-          throw new Error(`Missing required agentId for auth-profiles target ${target.path}.`);
-        }
-        params.changedFiles.add(
-          resolveAuthStorePathForAgent({
-            nextConfig: params.nextConfig,
-            stateDir: params.stateDir,
-            agentId,
-          }),
-        );
+        params.changedFiles.add(authStorePath);
       }
       continue;
     }
@@ -457,6 +493,7 @@ function scrubAuthStoresForProviderTargets(params: {
   providerTargets: Set<string>;
   scrubbedValues: Set<string>;
   authStoreByPath: Map<string, Record<string, unknown>>;
+  authStoreLockPaths: Set<string>;
   changedFiles: Set<string>;
   warnings: string[];
   enabled: boolean;
@@ -465,10 +502,16 @@ function scrubAuthStoresForProviderTargets(params: {
     return params.authStoreByPath;
   }
 
-  for (const authStorePath of listAuthProfileStorePaths(params.nextConfig, params.stateDir)) {
+  const authStorePaths = new Set(
+    listAuthProfileStorePaths(params.nextConfig, params.stateDir).map((candidate) =>
+      resolveUserPath(resolveAuthStorePath(path.dirname(resolveUserPath(candidate)))),
+    ),
+  );
+  for (const authStorePath of authStorePaths) {
+    params.authStoreLockPaths.add(authStorePath);
     const existing = params.authStoreByPath.get(authStorePath);
-    const parsed = existing ?? readJsonObjectIfExists(authStorePath).value;
-    if (!parsed || !isRecord(parsed.profiles)) {
+    const parsed = existing ?? readAuthStoreForMutation(authStorePath);
+    if (!parsed) {
       continue;
     }
     const nextStore = structuredClone(parsed) as Record<string, unknown> & {
@@ -538,8 +581,8 @@ function resolveAuthStoreForTarget(params: {
     agentId,
   });
   const existing = params.authStoreByPath.get(authStorePath);
-  const loaded = existing ?? readJsonObjectIfExists(authStorePath).value;
-  const store = ensureMutableAuthStore(isRecord(loaded) ? loaded : undefined);
+  const loaded = existing ?? readAuthStoreForMutation(authStorePath);
+  const store = ensureMutableAuthStore(loaded);
   params.authStoreByPath.set(authStorePath, store);
   return { path: authStorePath, store };
 }
@@ -848,68 +891,90 @@ function toJsonWrite(pathname: string, value: Record<string, unknown>): ApplyWri
   };
 }
 
-export async function runSecretsApply(params: {
-  plan: SecretsApplyPlan;
-  env?: NodeJS.ProcessEnv;
-  write?: boolean;
-  allowExec?: boolean;
-  expectedSourceConfig?: OpenClawConfig;
-  environmentMigration?: SecretsApplyEnvironmentMigrationEntry[];
-}): Promise<SecretsApplyResult> {
-  const env = params.env ?? process.env;
-  const write = params.write === true;
-  const allowExec = Boolean(params.allowExec);
-  if (write && planContainsExecReferences(params.plan) && !allowExec) {
-    throw new Error("Plan contains exec SecretRefs/providers. Re-run with --allow-exec.");
+type AuthStoreLockTarget = {
+  agentDir: string;
+  identity: string;
+};
+
+function resolveAuthStoreLockTargets(paths: Iterable<string>): AuthStoreLockTarget[] {
+  const byIdentity = new Map<string, AuthStoreLockTarget>();
+  for (const pathname of paths) {
+    const agentDir = path.dirname(resolveUserPath(pathname));
+    const identity = resolveAuthProfileStoreIdentity(agentDir);
+    if (!byIdentity.has(identity)) {
+      byIdentity.set(identity, { agentDir, identity });
+    }
   }
-  const allowExecInDryRun = write ? true : allowExec;
-  const projected = await projectPlanState({
-    plan: params.plan,
-    env,
-    write,
-    allowExecInDryRun,
-    expectedSourceConfig: params.expectedSourceConfig,
-    environmentMigration: params.environmentMigration,
+  return [...byIdentity.values()].toSorted((a, b) => a.identity.localeCompare(b.identity));
+}
+
+async function withAuthStoreLocks<T>(
+  targets: AuthStoreLockTarget[],
+  task: () => Promise<T>,
+  index = 0,
+): Promise<T> {
+  const target = targets[index];
+  if (!target) {
+    return await task();
+  }
+  return await withAuthProfileStoreLock({
+    agentDir: target.agentDir,
+    task: async () => await withAuthStoreLocks(targets, task, index + 1),
   });
-  const changedFiles = [...projected.changedFiles].toSorted();
-  if (!write) {
-    return {
-      mode: "dry-run",
-      changed: changedFiles.length > 0,
-      changedFiles,
-      checks: {
-        resolvability: true,
-        resolvabilityComplete: projected.resolvabilityComplete,
-      },
-      refsChecked: projected.refsChecked,
-      skippedExecRefs: projected.skippedExecRefs,
-      warningCount: projected.warnings.length,
-      warnings: projected.warnings,
-      ...(projected.environmentMigration
-        ? { environmentMigration: projected.environmentMigration }
-        : {}),
-    };
+}
+
+function assertAuthStorePathsAreLocked(
+  projected: ProjectedState,
+  lockedIdentities: ReadonlySet<string>,
+): void {
+  const requiredPaths = new Set([
+    ...projected.authStoreLockPaths,
+    ...projected.authStoreByPath.keys(),
+  ]);
+  const unlocked = resolveAuthStoreLockTargets(requiredPaths).filter(
+    (target) => !lockedIdentities.has(target.identity),
+  );
+  if (unlocked.length === 0) {
+    return;
   }
-  if (changedFiles.length === 0) {
-    return {
-      mode: "write",
-      changed: false,
-      changedFiles: [],
-      checks: {
-        resolvability: true,
-        resolvabilityComplete: true,
-      },
-      refsChecked: projected.refsChecked,
-      skippedExecRefs: 0,
-      warningCount: projected.warnings.length,
-      warnings: projected.warnings,
-      ...(projected.environmentMigration
-        ? { environmentMigration: projected.environmentMigration }
-        : {}),
-    };
+  throw new Error(
+    "Cannot apply secrets plan: auth-profile store targets changed while locks were being acquired; re-run the command.",
+  );
+}
+
+function buildApplyResult(
+  projected: ProjectedState,
+  mode: SecretsApplyResult["mode"],
+): SecretsApplyResult {
+  const changedFiles = [...projected.changedFiles].toSorted();
+  return {
+    mode,
+    changed: changedFiles.length > 0,
+    changedFiles,
+    checks: {
+      resolvability: true,
+      resolvabilityComplete: projected.resolvabilityComplete,
+    },
+    refsChecked: projected.refsChecked,
+    skippedExecRefs: mode === "write" ? 0 : projected.skippedExecRefs,
+    warningCount: projected.warnings.length,
+    warnings: projected.warnings,
+    ...(projected.environmentMigration
+      ? { environmentMigration: projected.environmentMigration }
+      : {}),
+  };
+}
+
+async function commitProjectedState(params: {
+  projected: ProjectedState;
+  env: NodeJS.ProcessEnv;
+}): Promise<SecretsApplyResult> {
+  const { projected } = params;
+  if (projected.changedFiles.size === 0) {
+    return buildApplyResult(projected, "write");
   }
 
-  const io = createSecretsConfigIO({ env });
+  const io = createSecretsConfigIO({ env: params.env });
   const snapshots = new Map<string, FileSnapshot>();
   const capture = (pathname: string) => {
     if (!snapshots.has(pathname)) {
@@ -920,6 +985,9 @@ export async function runSecretsApply(params: {
   capture(projected.configPath);
   const writes: ApplyWrite[] = [];
   for (const [pathname, value] of projected.authStoreByPath.entries()) {
+    if (!projected.changedFiles.has(pathname)) {
+      continue;
+    }
     capture(pathname);
     writes.push(toJsonWrite(pathname, value));
   }
@@ -952,20 +1020,75 @@ export async function runSecretsApply(params: {
     throw new Error(`Secrets apply failed: ${String(err)}`, { cause: err });
   }
 
-  return {
-    mode: "write",
-    changed: changedFiles.length > 0,
-    changedFiles,
-    checks: {
-      resolvability: true,
-      resolvabilityComplete: true,
-    },
-    refsChecked: projected.refsChecked,
-    skippedExecRefs: 0,
-    warningCount: projected.warnings.length,
-    warnings: projected.warnings,
-    ...(projected.environmentMigration
-      ? { environmentMigration: projected.environmentMigration }
-      : {}),
-  };
+  return buildApplyResult(projected, "write");
+}
+
+export async function runSecretsApply(params: {
+  plan: SecretsApplyPlan;
+  env?: NodeJS.ProcessEnv;
+  write?: boolean;
+  allowExec?: boolean;
+  expectedSourceConfig?: OpenClawConfig;
+  environmentMigration?: SecretsApplyEnvironmentMigrationEntry[];
+}): Promise<SecretsApplyResult> {
+  const env = params.env ?? process.env;
+  const write = params.write === true;
+  const allowExec = Boolean(params.allowExec);
+  if (write && planContainsExecReferences(params.plan) && !allowExec) {
+    throw new Error("Plan contains exec SecretRefs/providers. Re-run with --allow-exec.");
+  }
+  const allowExecInDryRun = write ? true : allowExec;
+  if (!write) {
+    const projected = await projectPlanState({
+      plan: params.plan,
+      env,
+      write,
+      allowExecInDryRun,
+      expectedSourceConfig: params.expectedSourceConfig,
+      environmentMigration: params.environmentMigration,
+    });
+    return buildApplyResult(projected, "dry-run");
+  }
+
+  // First pass is discovery only: identify every auth store this plan can touch
+  // without resolving refs or mutating files. The second pass happens from fresh
+  // disk state while those stores are locked, so it rebases around token rotation.
+  const discovered = await projectPlanState({
+    plan: params.plan,
+    env,
+    write,
+    allowExecInDryRun,
+    expectedSourceConfig: params.expectedSourceConfig,
+    environmentMigration: params.environmentMigration,
+    validate: false,
+  });
+  const lockTargets = resolveAuthStoreLockTargets(discovered.authStoreLockPaths);
+  if (lockTargets.length === 0) {
+    const projected = await projectPlanState({
+      plan: params.plan,
+      env,
+      write,
+      allowExecInDryRun,
+      expectedSourceConfig: params.expectedSourceConfig,
+      environmentMigration: params.environmentMigration,
+    });
+    return await commitProjectedState({ projected, env });
+  }
+
+  const lockedIdentities = new Set(lockTargets.map((target) => target.identity));
+  return await withAuthStoreLocks(lockTargets, async () => {
+    const projected = await projectPlanState({
+      plan: params.plan,
+      env,
+      write,
+      allowExecInDryRun,
+      expectedSourceConfig: params.expectedSourceConfig,
+      environmentMigration: params.environmentMigration,
+    });
+    assertAuthStorePathsAreLocked(projected, lockedIdentities);
+    // Commit and rollback both finish before withAuthStoreLocks releases. A
+    // queued refresh therefore observes either the committed state or the
+    // restored state, never a stale snapshot written after its credential.
+    return await commitProjectedState({ projected, env });
+  });
 }

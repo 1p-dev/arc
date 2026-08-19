@@ -15,6 +15,7 @@ vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
     deleteAuthProfile: profiles.deleteAuthProfile,
     deleteProviderVaultCredentials: vi.fn(),
     evaluateStoredCredentialEligibility: credentialState.evaluateStoredCredentialEligibility,
+    isAuthSingleStoreEnabled: () => true,
     loadAuthProfileStore: store.loadAuthProfileStore,
     reconcileAuthProfileStoreReferences: integrity.reconcileAuthProfileStoreReferences,
     refreshOAuthProfileWithLock: profiles.refreshOAuthProfileWithLock,

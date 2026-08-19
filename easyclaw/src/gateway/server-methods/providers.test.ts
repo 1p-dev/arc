@@ -16,8 +16,19 @@ import { ErrorCodes } from "../protocol/index.js";
 import { providerConnectErrorShape, providersHandlers } from "./providers.js";
 
 const flushModelProviderCaches = vi.hoisted(() => vi.fn(() => ({ cleared: [], failed: [] })));
+const authProfiles = vi.hoisted(() => ({
+  deleteForProvider: vi.fn(
+    async (): Promise<
+      { status: "updated"; removedProfiles: string[] } | { status: "store_unavailable" }
+    > => ({ status: "updated", removedProfiles: [] }),
+  ),
+}));
 
 vi.mock("../../agents/model-provider-cache.js", () => ({ flushModelProviderCaches }));
+vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
+  deleteAuthProfilesForProvider: authProfiles.deleteForProvider,
+}));
 
 type RespondCall = [boolean, unknown?, { code: number; message: string }?];
 
@@ -47,6 +58,10 @@ describe("providers.* handlers", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "providers-rpc-"));
     setProvidersDbPathForTests(path.join(root, "providers.db"));
     flushModelProviderCaches.mockClear();
+    authProfiles.deleteForProvider.mockReset().mockResolvedValue({
+      status: "updated",
+      removedProfiles: [],
+    });
   });
 
   afterEach(() => {
@@ -130,6 +145,21 @@ describe("providers.* handlers", () => {
     expect(ok(del.respond)?.[0]).toBe(true);
     expect(getProvider("a")).toBeUndefined();
     expect(flushModelProviderCaches).toHaveBeenCalledOnce();
+  });
+
+  it("does not hide a provider when durable auth-profile removal fails", async () => {
+    await call("providers.set", {
+      provider: { id: "a", type: "openai_compat", baseUrl: "http://a/v1" },
+    }).run();
+    authProfiles.deleteForProvider.mockResolvedValueOnce({ status: "store_unavailable" });
+
+    const del = call("providers.delete", { id: "a" });
+    await del.run();
+
+    expect(ok(del.respond)?.[0]).toBe(false);
+    expect(ok(del.respond)?.[2]?.code).toBe(ErrorCodes.UNAVAILABLE);
+    expect(getProvider("a")).toBeDefined();
+    expect(flushModelProviderCaches).not.toHaveBeenCalled();
   });
 
   it("test errors when given neither id nor provider", async () => {

@@ -8,6 +8,7 @@ const coreAuth = vi.hoisted(() => ({
   deleteProviderVaultCredentials: vi.fn(),
 }));
 const configRuntime = vi.hoisted(() => ({
+  loadConfig: vi.fn(() => ({})),
   writeConfigFile: vi.fn(),
 }));
 
@@ -22,6 +23,7 @@ vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
     deleteAuthProfile: profiles.deleteAuthProfile,
     deleteProviderVaultCredentials: coreAuth.deleteProviderVaultCredentials,
     evaluateStoredCredentialEligibility: credentialState.evaluateStoredCredentialEligibility,
+    isAuthSingleStoreEnabled: () => true,
     loadAuthProfileStore: store.loadAuthProfileStore,
     reconcileAuthProfileStoreReferences: integrity.reconcileAuthProfileStoreReferences,
     refreshOAuthProfileWithLock: profiles.refreshOAuthProfileWithLock,
@@ -31,7 +33,10 @@ vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
     upsertAuthProfileVaultBacked: profiles.upsertAuthProfileVaultBacked,
   };
 });
-vi.mock("openclaw/plugin-sdk/config-runtime", () => configRuntime);
+vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("openclaw/plugin-sdk/config-runtime")>()),
+  ...configRuntime,
+}));
 vi.mock("../../plugin/src/gateway-loopback.js", () => ({
   withLoopbackGateway: vi.fn(),
 }));
@@ -224,6 +229,129 @@ describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {
       labels: ["team-b"],
       profileIds: [profileB],
     });
+    expect(killSpy).toHaveBeenCalledWith(process.pid, "SIGUSR2");
+  });
+
+  it("fails closed without stripping config when the auth store is unreadable", async () => {
+    const corrupt = "{ not valid json";
+    const config = {
+      auth: {
+        profiles: {
+          [profileB]: { provider: "openai-codex", mode: "oauth" },
+        },
+        order: { "openai-codex": [profileB] },
+      },
+      untouched: { keep: true },
+    };
+    fs.writeFileSync(storePath, corrupt, "utf8");
+    fs.writeFileSync(paths.configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+
+    const { handleOnboardAuthRemove } = await import("../../plugin/src/onboard-auth.js");
+    const result = await handleOnboardAuthRemove({
+      profileId: profileB,
+      stateDir,
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: expect.stringContaining("auth profile storage is unavailable"),
+    });
+    expect(fs.readFileSync(storePath, "utf8")).toBe(corrupt);
+    expect(JSON.parse(fs.readFileSync(paths.configPath, "utf8"))).toEqual(config);
+    expect(coreAuth.deleteProviderVaultCredentials).not.toHaveBeenCalled();
+    expect(configRuntime.writeConfigFile).not.toHaveBeenCalled();
+    expect(killSpy).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without stripping config when the auth-store lock cannot be acquired", async () => {
+    const store = {
+      version: 1,
+      profiles: {
+        [profileB]: {
+          type: "oauth",
+          provider: "openai-codex",
+          access: "access",
+          refresh: "refresh",
+          expires: Date.now() + 60_000,
+        },
+      },
+    };
+    const config = {
+      auth: {
+        profiles: {
+          [profileB]: { provider: "openai-codex", mode: "oauth" },
+        },
+        order: { "openai-codex": [profileB] },
+      },
+      untouched: { keep: true },
+    };
+    fs.writeFileSync(storePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+    fs.mkdirSync(`${storePath}.lock.sqlite`);
+    fs.writeFileSync(paths.configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+
+    const { handleOnboardAuthRemove } = await import("../../plugin/src/onboard-auth.js");
+    const result = await handleOnboardAuthRemove({
+      profileId: profileB,
+      stateDir,
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: expect.stringContaining("auth profile storage is unavailable"),
+    });
+    expect(JSON.parse(fs.readFileSync(storePath, "utf8"))).toEqual(store);
+    expect(JSON.parse(fs.readFileSync(paths.configPath, "utf8"))).toEqual(config);
+    expect(coreAuth.deleteProviderVaultCredentials).not.toHaveBeenCalled();
+    expect(configRuntime.writeConfigFile).not.toHaveBeenCalled();
+    expect(killSpy).not.toHaveBeenCalled();
+  });
+
+  it("treats an absent profile as idempotent success and removes stale config references", async () => {
+    const store = {
+      version: 1,
+      profiles: {
+        [profileA]: { type: "api_key", provider: "openai-codex", key: "keep" },
+      },
+    };
+    fs.writeFileSync(storePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+    fs.writeFileSync(
+      paths.configPath,
+      `${JSON.stringify(
+        {
+          auth: {
+            profiles: {
+              [profileA]: { provider: "openai-codex", mode: "api_key" },
+              [profileB]: { provider: "openai-codex", mode: "oauth" },
+            },
+            order: { "openai-codex": [profileA, profileB] },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    const { handleOnboardAuthRemove } = await import("../../plugin/src/onboard-auth.js");
+    const result = await handleOnboardAuthRemove({
+      profileId: profileB,
+      stateDir,
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(JSON.parse(fs.readFileSync(storePath, "utf8"))).toEqual(store);
+    expect(JSON.parse(fs.readFileSync(paths.configPath, "utf8"))).toEqual({
+      auth: {
+        profiles: {
+          [profileA]: { provider: "openai-codex", mode: "api_key" },
+        },
+        order: { "openai-codex": [profileA] },
+      },
+    });
+    expect(coreAuth.deleteProviderVaultCredentials).not.toHaveBeenCalled();
     expect(killSpy).toHaveBeenCalledWith(process.pid, "SIGUSR2");
   });
 });

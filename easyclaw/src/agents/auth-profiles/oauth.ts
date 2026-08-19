@@ -1,10 +1,7 @@
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { loadConfig, type OpenClawConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
-import {
-  formatProviderAuthProfileApiKeyWithPlugin,
-  refreshProviderOAuthCredentialWithPlugin,
-} from "../../plugins/provider-runtime.runtime.js";
+import { formatProviderAuthProfileApiKeyWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveSecretRefString, type SecretRefResolveCache } from "../../secrets/resolve.js";
 import {
   isVaultBackedOAuthCredential,
@@ -12,25 +9,91 @@ import {
   rotateOAuthCredential,
 } from "../../vault/oauth-credentials.js";
 import { createVaultSecretRefResolver } from "../../vault/runtime.js";
-import { refreshChutesTokens } from "../chutes-oauth.js";
-import { isPiOAuthProviderId, refreshPiOAuthCredential } from "../pi-native-providers.js";
+import { FailoverError, resolveFailoverReasonFromError } from "../failover-error.js";
+import {
+  exchangeProviderOAuthCredential,
+  ProviderOAuthRefreshNotSupportedError,
+} from "../provider-oauth-refresh.js";
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
-import { oauthDebugLog } from "./oauth-debug-log.js";
+import { writeOAuthDiagnosticEvent } from "./oauth-debug-log.js";
+import {
+  beginOAuthRefreshAttempt,
+  resolveOAuthRefreshAttemptAuthority,
+  type OAuthRefreshAttempt,
+} from "./oauth-refresh-attempt.js";
+import {
+  clearOAuthRefreshCredentialTerminal,
+  computeOAuthRefreshFailureState,
+  describeOAuthRefreshExchangeError,
+  hashOAuthRefreshCredential,
+  markOAuthRefreshCredentialTerminal,
+  resolveOAuthRefreshFailureGate,
+  startOAuthRefreshOwner,
+} from "./oauth-refresh-failure.js";
+import { applyOAuthRefreshPostPersistSideEffects } from "./oauth-refresh-post-persist.js";
 import { suggestOAuthProfileIdForLegacyDefault } from "./repair.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
   resolveAuthProfileStoreIdentity,
-  saveAuthProfileStore,
-  withAuthProfileStoreLock,
+  updateAuthProfileStoreWithLock,
 } from "./store.js";
 import type { AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
 
-const resolveOAuthProvider = (provider: string): string | null =>
-  isPiOAuthProviderId(provider) ? provider : null;
+export const REACTIVE_OAUTH_REFRESH_DEADLINE_MS = 180_000;
+
+class AmbiguousReactiveOAuthRefreshTimeoutError extends Error {
+  readonly oauthRefreshCredentialConsumed = true;
+
+  constructor(timeoutMs: number) {
+    super(`OAuth token refresh did not settle after ${timeoutMs}ms`);
+    this.name = "AmbiguousReactiveOAuthRefreshTimeoutError";
+  }
+}
+
+type ReactiveOAuthRefreshDeadline = {
+  callerDeadline: Promise<AmbiguousReactiveOAuthRefreshTimeoutError>;
+  timeoutError: AmbiguousReactiveOAuthRefreshTimeoutError;
+  start: () => void;
+  expired: () => boolean;
+  settle: () => void;
+};
+
+function createReactiveOAuthRefreshDeadline(): ReactiveOAuthRefreshDeadline {
+  const timeoutError = new AmbiguousReactiveOAuthRefreshTimeoutError(
+    REACTIVE_OAUTH_REFRESH_DEADLINE_MS,
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let started = false;
+  let didExpire = false;
+  let resolveCallerDeadline!: (error: AmbiguousReactiveOAuthRefreshTimeoutError) => void;
+  const callerDeadline = new Promise<AmbiguousReactiveOAuthRefreshTimeoutError>((resolve) => {
+    resolveCallerDeadline = resolve;
+  });
+  return {
+    callerDeadline,
+    timeoutError,
+    start: () => {
+      if (started) {
+        throw new Error("Reactive OAuth refresh deadline started more than once");
+      }
+      started = true;
+      timer = setTimeout(() => {
+        didExpire = true;
+        resolveCallerDeadline(timeoutError);
+      }, REACTIVE_OAUTH_REFRESH_DEADLINE_MS);
+    },
+    expired: () => didExpire,
+    settle: () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
 
 /** Bearer-token auth modes that are interchangeable (oauth tokens and raw tokens). */
 const BEARER_AUTH_MODES = new Set(["oauth", "token"]);
@@ -74,6 +137,32 @@ async function buildOAuthApiKey(
   return typeof formatted === "string" && formatted.length > 0 ? formatted : credentials.access;
 }
 
+function hasUsableOAuthRefreshResult(
+  provider: string,
+  credential: unknown,
+): credential is OAuthCredentials {
+  if (credential === null || typeof credential !== "object") {
+    return false;
+  }
+  const value = credential as Record<string, unknown>;
+  if (
+    typeof value.access !== "string" ||
+    !value.access.trim() ||
+    typeof value.expires !== "number" ||
+    !Number.isFinite(value.expires) ||
+    value.expires <= Date.now()
+  ) {
+    return false;
+  }
+  // OpenRouter's OAuth exchange yields a permanent API key, not a rotating
+  // refresh token. Every other registered refresh path must return a usable
+  // refresh credential so a malformed/consumed success is never persisted.
+  return (
+    provider === "openrouter" ||
+    (typeof value.refresh === "string" && value.refresh.trim().length > 0)
+  );
+}
+
 function buildApiKeyProfileResult(params: { apiKey: string; provider: string; email?: string }) {
   return {
     apiKey: params.apiKey,
@@ -98,6 +187,86 @@ function extractErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function terminalOAuthRefreshError(params: {
+  provider: string;
+  profileId: string;
+  cause?: unknown;
+}): FailoverError {
+  return new FailoverError(
+    `OAuth session for ${params.provider} can no longer be refreshed. Reconnect this provider account.`,
+    {
+      reason: "auth_permanent",
+      provider: params.provider,
+      profileId: params.profileId,
+      code: "oauth_refresh_reconnect_required",
+      cause: params.cause,
+    },
+  );
+}
+
+function deferredOAuthRefreshError(params: {
+  provider: string;
+  profileId: string;
+  retryAfterMs: number;
+}): FailoverError {
+  return new FailoverError(
+    `OAuth token refresh for ${params.provider} is temporarily delayed. Retry after ${Math.max(
+      1,
+      Math.ceil(params.retryAfterMs / 1_000),
+    )} seconds.`,
+    {
+      reason: "overloaded",
+      provider: params.provider,
+      profileId: params.profileId,
+      code: "oauth_refresh_retry_deferred",
+      retryAfterMs: params.retryAfterMs,
+    },
+  );
+}
+
+function inFlightOAuthRefreshError(params: {
+  provider: string;
+  profileId: string;
+  cause?: unknown;
+}): FailoverError {
+  return new FailoverError(`OAuth token refresh for ${params.provider} is still in progress.`, {
+    reason: "timeout",
+    provider: params.provider,
+    profileId: params.profileId,
+    code: "oauth_refresh_in_flight",
+    retryAfterMs: 5_000,
+    cause: params.cause,
+  });
+}
+
+function transientOAuthRefreshError(params: {
+  provider: string;
+  profileId: string;
+  retryAfterMs: number;
+  cause: unknown;
+}): FailoverError {
+  const classified = resolveFailoverReasonFromError(params.cause);
+  // A token-endpoint 429 is provider-auth infrastructure throttling, not the
+  // account's model-usage ceiling. Generic auth/format failures are likewise
+  // not proof that the refresh credential is dead; only the refresh-specific
+  // terminal classifier may make that decision.
+  const reason = classified === "timeout" ? "timeout" : "overloaded";
+  return new FailoverError(
+    `OAuth token refresh for ${params.provider} failed temporarily. Retry after ${Math.max(
+      1,
+      Math.ceil(params.retryAfterMs / 1_000),
+    )} seconds.`,
+    {
+      reason,
+      provider: params.provider,
+      profileId: params.profileId,
+      code: "oauth_refresh_retry_scheduled",
+      retryAfterMs: params.retryAfterMs,
+      cause: params.cause,
+    },
+  );
+}
+
 type ResolveApiKeyForProfileParams = {
   cfg?: OpenClawConfig;
   store: AuthProfileStore;
@@ -107,12 +276,12 @@ type ResolveApiKeyForProfileParams = {
 
 type SecretDefaults = NonNullable<OpenClawConfig["secrets"]>["defaults"];
 
-function adoptNewerMainOAuthCredential(params: {
+async function adoptNewerMainOAuthCredential(params: {
   store: AuthProfileStore;
   profileId: string;
   agentDir?: string;
   cred: OAuthCredential;
-}): OAuthCredential | null {
+}): Promise<OAuthCredential | null> {
   if (!params.agentDir) {
     return null;
   }
@@ -125,19 +294,38 @@ function adoptNewerMainOAuthCredential(params: {
       Number.isFinite(mainCred.expires) &&
       (!Number.isFinite(params.cred.expires) || mainCred.expires > params.cred.expires)
     ) {
-      params.store.profiles[params.profileId] = { ...mainCred };
-      saveAuthProfileStore(params.store, params.agentDir);
-      log.info("adopted newer OAuth credentials from main agent", {
-        profileId: params.profileId,
+      let adopted = false;
+      const updated = await updateAuthProfileStoreWithLock({
         agentDir: params.agentDir,
-        expires: new Date(mainCred.expires).toISOString(),
+        updater: (freshStore) => {
+          const current = freshStore.profiles[params.profileId];
+          if (
+            current?.type !== "oauth" ||
+            current.provider !== mainCred.provider ||
+            (Number.isFinite(current.expires) && current.expires >= mainCred.expires)
+          ) {
+            return false;
+          }
+          freshStore.profiles[params.profileId] = { ...mainCred };
+          adopted = true;
+          return true;
+        },
       });
-      oauthDebugLog("adopt_from_main", {
-        profileId: params.profileId,
-        agentDir: params.agentDir,
-        newExpires: new Date(mainCred.expires).toISOString(),
-      });
-      return mainCred;
+      if (updated && adopted) {
+        params.store.profiles[params.profileId] = { ...mainCred };
+        log.info("adopted newer OAuth credentials from main agent", {
+          profileId: params.profileId,
+          agentDir: params.agentDir,
+          expires: new Date(mainCred.expires).toISOString(),
+        });
+        writeOAuthDiagnosticEvent("adopt_from_main", {
+          source: "main_agent",
+          profileId: params.profileId,
+          provider: mainCred.provider,
+          expiresAt: new Date(mainCred.expires).toISOString(),
+        });
+        return mainCred;
+      }
     }
   } catch (err) {
     // Best-effort: don't crash if main agent store is missing or unreadable.
@@ -149,128 +337,481 @@ function adoptNewerMainOAuthCredential(params: {
   return null;
 }
 
-async function refreshOAuthTokenWithLock(params: {
+type RefreshOAuthTokenParams = {
   profileId: string;
+  provider: string;
   agentDir?: string;
-}): Promise<{ apiKey: string; newCredentials: OAuthCredentials } | null> {
-  // Lock the store being refreshed. The central mutation queue resolves symlink
-  // aliases to one real-path key, so agents sharing the canonical file still
-  // serialise while legacy independent stores do not block one another.
-  return await withAuthProfileStoreLock({
+};
+
+async function refreshOAuthTokenOwned(
+  params: RefreshOAuthTokenParams,
+  failureScope: { storeIdentity: string; profileId: string },
+  deadline: ReactiveOAuthRefreshDeadline,
+): Promise<{
+  apiKey: string;
+  newCredentials: OAuthCredentials; // secret-scan-ok: type-only credential shape
+} | null> {
+  const prepared: {
+    status:
+      | "pending"
+      | "profile_not_found"
+      | "credential_unavailable"
+      | "valid"
+      | "terminal_suppressed"
+      | "retry_deferred"
+      | "prepared";
+    credential?: ResolvedOAuthCredential; // secret-scan-ok: runtime-only value
+    attempt?: OAuthRefreshAttempt;
+    error?: unknown;
+    failedAt?: number;
+    retryAt?: number;
+  } = { status: "pending" };
+  const preparedStore = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
-    task: async () => {
-      const store = ensureAuthProfileStore(params.agentDir);
+    updater: async (store) => {
       const storedCred = store.profiles[params.profileId];
       if (!storedCred || storedCred.type !== "oauth") {
-        return null;
+        prepared.status = "profile_not_found";
+        return false;
       }
-      const cred = await resolveOAuthCredential({
-        profileId: params.profileId,
-        credential: storedCred,
-      });
+      let cred: ResolvedOAuthCredential;
+      try {
+        cred = await resolveOAuthCredential({
+          profileId: params.profileId,
+          credential: storedCred,
+        });
+      } catch (error) {
+        prepared.status = "credential_unavailable";
+        prepared.error = error;
+        return false;
+      }
 
       if (Date.now() < cred.expires) {
-        return {
-          apiKey: await buildOAuthApiKey(cred.provider, cred),
-          newCredentials: cred,
-        };
+        prepared.status = "valid";
+        prepared.credential = cred;
+        return false;
       }
 
-      const pluginRefreshed = await refreshProviderOAuthCredentialWithPlugin({
-        provider: cred.provider,
-        context: cred,
+      const credentialHash = hashOAuthRefreshCredential(cred); // secret-scan-ok: one-way hash
+      const now = Date.now();
+      const refreshGate = resolveOAuthRefreshFailureGate({
+        state: store.usageStats?.[params.profileId]?.oauthRefreshFailure,
+        credentialHash,
+        now,
+        scope: failureScope,
       });
-      const refreshTail = cred.refresh.slice(-8);
-      oauthDebugLog("refresh_attempt", {
-        provider: cred.provider,
-        profileId: params.profileId,
-        expires: new Date(cred.expires).toISOString(),
-        refreshTail,
-        agentDir: params.agentDir || "default",
-      });
+      if (refreshGate.status === "terminal_suppressed") {
+        prepared.status = "terminal_suppressed";
+        prepared.credential = cred;
+        prepared.failedAt = refreshGate.failedAt;
+        return false;
+      }
+      if (refreshGate.status === "retry_deferred") {
+        prepared.status = "retry_deferred";
+        prepared.credential = cred;
+        prepared.retryAt = refreshGate.retryAt;
+        return false;
+      }
 
-      let result: { apiKey: string; newCredentials: OAuthCredentials } | null; // secret-scan-ok: type only
-      try {
-        result = pluginRefreshed
-          ? {
-              apiKey: await buildOAuthApiKey(cred.provider, {
-                ...cred,
-                ...pluginRefreshed,
-              }),
-              newCredentials: pluginRefreshed, // secret-scan-ok: provider runtime result
-            }
-          : String(cred.provider) === "chutes"
-            ? await (async () => {
-                const newCredentials = await refreshChutesTokens({
-                  credential: cred,
-                });
-                return { apiKey: newCredentials.access, newCredentials }; // secret-scan-ok: runtime refresh result
-              })()
-            : await (async () => {
-                const oauthProvider = resolveOAuthProvider(cred.provider);
-                if (!oauthProvider) {
-                  return null;
-                }
-                return await refreshPiOAuthCredential(oauthProvider, cred);
-              })();
-      } catch (err) {
-        oauthDebugLog("refresh_FAILED", {
-          provider: cred.provider,
+      prepared.attempt = beginOAuthRefreshAttempt({
+        store,
+        profileId: params.profileId,
+        credential: cred, // secret-scan-ok: runtime provider input
+        now,
+      });
+      prepared.status = "prepared";
+      return true;
+    },
+  });
+
+  if (!preparedStore) {
+    throw transientOAuthRefreshError({
+      provider: params.provider,
+      profileId: params.profileId,
+      retryAfterMs: 60_000,
+      cause: new Error("OAuth refresh checkpoint could not be persisted"),
+    });
+  }
+  if (prepared.status === "profile_not_found") {
+    return null;
+  }
+  if (prepared.status === "credential_unavailable") {
+    throw transientOAuthRefreshError({
+      provider: params.provider,
+      profileId: params.profileId,
+      retryAfterMs: 60_000,
+      cause: prepared.error,
+    });
+  }
+  if (prepared.status === "valid" && prepared.credential) {
+    return {
+      apiKey: await buildOAuthApiKey(prepared.credential.provider, prepared.credential),
+      newCredentials: prepared.credential, // secret-scan-ok: runtime credential object
+    };
+  }
+  if (prepared.status === "terminal_suppressed" && prepared.credential) {
+    throw terminalOAuthRefreshError({
+      provider: prepared.credential.provider,
+      profileId: params.profileId,
+    });
+  }
+  if (prepared.status === "retry_deferred" && prepared.credential) {
+    throw deferredOAuthRefreshError({
+      provider: prepared.credential.provider,
+      profileId: params.profileId,
+      retryAfterMs: Math.max(1, prepared.retryAt! - Date.now()),
+    });
+  }
+  if (prepared.status !== "prepared" || !prepared.attempt) {
+    return null;
+  }
+
+  const attempt = prepared.attempt;
+  const cred = attempt.credential; // secret-scan-ok: runtime provider input
+  const refreshFingerprint = attempt.credentialHash.slice(0, 12);
+  writeOAuthDiagnosticEvent("refresh_attempt", {
+    source: "reactive_refresh",
+    provider: cred.provider,
+    profileId: params.profileId,
+    expiresAt: cred.expires,
+    refreshFingerprint,
+  });
+
+  const commitExchangeFailure = async (
+    exchangeError: unknown,
+    forceTerminal: boolean,
+    refreshNotSupported = false,
+  ): Promise<null> => {
+    type CommitStatus = "pending" | "committed" | "superseded" | "credential_unavailable";
+    let commitStatus: CommitStatus = "pending";
+    const readCommitStatus = (): CommitStatus => commitStatus;
+    let authorityError: unknown;
+    let failureState: ReturnType<typeof computeOAuthRefreshFailureState> | undefined;
+    const committedStore = await updateAuthProfileStoreWithLock({
+      agentDir: params.agentDir,
+      loadMode: "canonical-no-external-sync",
+      updater: async (store) => {
+        const authority = await resolveOAuthRefreshAttemptAuthority({
+          store,
           profileId: params.profileId,
-          refreshTail,
-          error: err instanceof Error ? err.message : String(err),
+          provider: cred.provider,
+          attempt,
         });
-        // Clear the in-memory cache on failure so the next attempt reads fresh
-        // credentials from disk. Without this, a stale cached token causes
-        // every subsequent refresh to fail with revoked refresh tokens, even
-        // after re-authentication writes a valid token to disk.
-        clearRuntimeAuthProfileStoreSnapshots();
-        oauthDebugLog("cache_cleared", { profileId: params.profileId, reason: "refresh_failed" });
-        throw err;
-      }
-
-      if (!result) {
-        return null;
-      }
-
-      oauthDebugLog("refresh_success", {
+        if (authority.status === "superseded") {
+          commitStatus = "superseded";
+          return false;
+        }
+        if (authority.status === "credential_unavailable") {
+          commitStatus = "credential_unavailable";
+          authorityError = authority.error;
+          return false;
+        }
+        const failedAt = Date.now();
+        const existingStats = store.usageStats?.[params.profileId];
+        failureState = computeOAuthRefreshFailureState({
+          existing: existingStats?.oauthRefreshFailure,
+          credentialHash: attempt.credentialHash,
+          error: exchangeError,
+          now: failedAt,
+          forceTerminal,
+          ...(refreshNotSupported ? { code: "refresh_not_supported" as const } : {}),
+        });
+        store.usageStats = store.usageStats ?? {};
+        store.usageStats[params.profileId] = {
+          ...existingStats,
+          oauthRefreshFailure: failureState,
+        };
+        commitStatus = "committed";
+        return true;
+      },
+      onSavedSync: () => {
+        if (failureState?.kind === "terminal") {
+          markOAuthRefreshCredentialTerminal({
+            scope: failureScope,
+            credentialHash: attempt.credentialHash,
+            failedAt: failureState.failedAt,
+            attemptCount: failureState.attemptCount,
+          });
+        }
+      },
+    });
+    const finalStatus = readCommitStatus();
+    if (finalStatus === "superseded") {
+      clearRuntimeAuthProfileStoreSnapshots();
+      return null;
+    }
+    if (finalStatus === "credential_unavailable") {
+      throw inFlightOAuthRefreshError({
         provider: cred.provider,
         profileId: params.profileId,
-        newExpires: result.newCredentials.expires
-          ? new Date(result.newCredentials.expires).toISOString()
-          : "N/A",
-        newRefreshTail: result.newCredentials.refresh
-          ? result.newCredentials.refresh.slice(-8)
-          : "NONE",
+        cause: authorityError,
       });
+    }
+    if (!committedStore || finalStatus !== "committed" || !failureState) {
+      throw inFlightOAuthRefreshError({
+        provider: cred.provider,
+        profileId: params.profileId,
+        cause: exchangeError,
+      });
+    }
+    const diagnostic = describeOAuthRefreshExchangeError(exchangeError);
+    writeOAuthDiagnosticEvent("refresh_FAILED", {
+      source: "reactive_refresh",
+      provider: cred.provider,
+      profileId: params.profileId,
+      refreshFingerprint,
+      kind: failureState.kind,
+      attemptCount: failureState.attemptCount,
+      retryAt: failureState.retryAt,
+      code: refreshNotSupported ? "refresh_not_supported" : diagnostic.code,
+      httpStatus: diagnostic.httpStatus,
+    });
+    clearRuntimeAuthProfileStoreSnapshots();
+    if (failureState.kind === "terminal") {
+      throw terminalOAuthRefreshError({
+        provider: cred.provider,
+        profileId: params.profileId,
+        cause: exchangeError,
+      });
+    }
+    throw transientOAuthRefreshError({
+      provider: cred.provider,
+      profileId: params.profileId,
+      retryAfterMs: Math.max(
+        1,
+        (failureState.retryAt ?? failureState.failedAt + 1) - failureState.failedAt,
+      ),
+      cause: exchangeError,
+    });
+  };
 
+  let result: { newCredentials: OAuthCredentials }; // secret-scan-ok
+  try {
+    deadline.start();
+    result = {
+      newCredentials: await exchangeProviderOAuthCredential({ credential: cred }),
+    };
+  } catch (error) {
+    const failure = deadline.expired() ? deadline.timeoutError : error;
+    const refreshNotSupported = failure instanceof ProviderOAuthRefreshNotSupportedError;
+    return await commitExchangeFailure(failure, refreshNotSupported, refreshNotSupported);
+  }
+  if (!hasUsableOAuthRefreshResult(cred.provider, result.newCredentials)) {
+    return await commitExchangeFailure(
+      new Error(`OAuth refresh returned invalid credentials for provider ${cred.provider}`),
+      true,
+    );
+  }
+
+  const committed: {
+    status: "pending" | "updated" | "persist_failed" | "superseded" | "credential_unavailable";
+    credential?: ResolvedOAuthCredential;
+    storedCredential?: OAuthCredential;
+    error?: unknown;
+    failureState?: ReturnType<typeof computeOAuthRefreshFailureState>;
+  } = { status: "pending" };
+  const committedStore = await updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    loadMode: "canonical-no-external-sync",
+    updater: async (store) => {
+      const authority = await resolveOAuthRefreshAttemptAuthority({
+        store,
+        profileId: params.profileId,
+        provider: cred.provider,
+        attempt,
+      });
+      if (authority.status === "superseded") {
+        committed.status = "superseded";
+        return false;
+      }
+      if (authority.status === "credential_unavailable") {
+        committed.status = "credential_unavailable";
+        committed.error = authority.error;
+        return false;
+      }
       const refreshedCredential/* secret-scan-ok */ : ResolvedOAuthCredential = {
-        ...cred,
+        ...authority.credential,
         ...result.newCredentials,
         type: "oauth",
-        provider: cred.provider,
+        provider: authority.storedCredential.provider,
       };
-      store.profiles[params.profileId] = isVaultBackedOAuthCredential(storedCred)
-        ? await rotateOAuthCredential({
-            profileId: params.profileId,
-            stored: storedCred,
-            credential: refreshedCredential, // secret-scan-ok
-          })
-        : refreshedCredential;
-      saveAuthProfileStore(store, params.agentDir);
-      // Close the post-save/pre-notification window for runs that start after
-      // persistence and therefore have no listener yet.
+      try {
+        store.profiles[params.profileId] = isVaultBackedOAuthCredential(authority.storedCredential)
+          ? await rotateOAuthCredential({
+              profileId: params.profileId,
+              stored: authority.storedCredential,
+              credential: refreshedCredential, // secret-scan-ok
+            })
+          : refreshedCredential;
+      } catch (error) {
+        const existingStats = store.usageStats?.[params.profileId];
+        const failureState = computeOAuthRefreshFailureState({
+          existing: existingStats?.oauthRefreshFailure,
+          credentialHash: attempt.credentialHash,
+          error,
+          now: Date.now(),
+          forceTerminal: true,
+        });
+        store.usageStats = store.usageStats ?? {};
+        store.usageStats[params.profileId] = {
+          ...existingStats,
+          oauthRefreshFailure: failureState,
+        };
+        committed.status = "persist_failed";
+        committed.error = error;
+        committed.failureState = failureState;
+        return true;
+      }
+      const usageStats = store.usageStats?.[params.profileId];
+      if (usageStats?.oauthRefreshFailure) {
+        store.usageStats![params.profileId] = {
+          ...usageStats,
+          oauthRefreshFailure: undefined,
+        };
+      }
+      committed.status = "updated";
+      committed.credential = refreshedCredential; // secret-scan-ok: runtime credential object
+      committed.storedCredential = store.profiles[params.profileId] as OAuthCredential; // secret-scan-ok: runtime credential object
+      return true;
+    },
+    onSavedSync: () => {
+      if (committed.status === "persist_failed" && committed.failureState?.kind === "terminal") {
+        markOAuthRefreshCredentialTerminal({
+          scope: failureScope,
+          credentialHash: attempt.credentialHash,
+          failedAt: committed.failureState.failedAt,
+          attemptCount: committed.failureState.attemptCount,
+        });
+        return;
+      }
+      if (committed.status !== "updated" || !committed.credential || !committed.storedCredential) {
+        return;
+      }
+      clearOAuthRefreshCredentialTerminal({
+        scope: failureScope,
+        credentialHash: attempt.credentialHash,
+      });
       clearRuntimeAuthProfileStoreSnapshots();
       publishAuthProfileCredentialUpdate({
         storeIdentity: resolveAuthProfileStoreIdentity(params.agentDir),
         profileId: params.profileId,
-        credential: refreshedCredential, // secret-scan-ok: in-process runtime event
-        storedCredential: store.profiles[params.profileId], // secret-scan-ok: post-persist value
+        credential: committed.credential, // secret-scan-ok: in-process runtime event
+        storedCredential: committed.storedCredential, // secret-scan-ok: post-persist value
       });
-      oauthDebugLog("cache_cleared", { profileId: params.profileId });
-
-      return result;
     },
+  });
+
+  if (committed.status === "superseded") {
+    clearRuntimeAuthProfileStoreSnapshots();
+    return null;
+  }
+  if (committed.status === "credential_unavailable") {
+    throw inFlightOAuthRefreshError({
+      provider: cred.provider,
+      profileId: params.profileId,
+      cause: committed.error,
+    });
+  }
+  if (committed.status === "persist_failed") {
+    clearRuntimeAuthProfileStoreSnapshots();
+    writeOAuthDiagnosticEvent("refresh_persist_FAILED", {
+      source: "reactive_refresh",
+      provider: cred.provider,
+      profileId: params.profileId,
+      refreshFingerprint,
+      code: "credential_persist_failed",
+    });
+    throw terminalOAuthRefreshError({
+      provider: cred.provider,
+      profileId: params.profileId,
+      cause: committed.error,
+    });
+  }
+  if (!committedStore || committed.status !== "updated" || !committed.credential) {
+    const nextHash = hashOAuthRefreshCredential({
+      provider: cred.provider,
+      refresh: result.newCredentials.refresh ?? cred.refresh,
+    });
+    markOAuthRefreshCredentialTerminal({
+      scope: failureScope,
+      credentialHash: nextHash,
+      failedAt: Date.now(),
+    });
+    throw terminalOAuthRefreshError({
+      provider: cred.provider,
+      profileId: params.profileId,
+      cause: new Error("Refreshed OAuth credential could not be persisted"),
+    });
+  }
+  await applyOAuthRefreshPostPersistSideEffects({
+    provider: committed.credential.provider,
+    profileId: params.profileId,
+    store: committedStore,
+  });
+  writeOAuthDiagnosticEvent("refresh_success", {
+    source: "reactive_refresh",
+    provider: cred.provider,
+    profileId: params.profileId,
+    expiresAt: committed.credential.expires,
+    newRefreshFingerprint: hashOAuthRefreshCredential({
+      provider: cred.provider,
+      refresh: committed.credential.refresh,
+    }).slice(0, 12),
+  });
+  return {
+    apiKey: await buildOAuthApiKey(committed.credential.provider, committed.credential),
+    newCredentials: committed.credential, // secret-scan-ok: runtime credential object
+  };
+}
+
+async function refreshOAuthTokenWithLock(params: RefreshOAuthTokenParams): Promise<{
+  apiKey: string;
+  newCredentials: OAuthCredentials; // secret-scan-ok: type-only credential shape
+} | null> {
+  const failureScope = {
+    storeIdentity: resolveAuthProfileStoreIdentity(params.agentDir),
+    profileId: params.profileId,
+  };
+  const deadline = createReactiveOAuthRefreshDeadline();
+  const owner = startOAuthRefreshOwner({
+    scope: failureScope,
+    callerDeadline: deadline.callerDeadline,
+    task: async () => await refreshOAuthTokenOwned(params, failureScope, deadline),
+  });
+  if (owner.status === "already_in_flight") {
+    const first = await Promise.race([
+      owner.operation.then(
+        () => "settled" as const,
+        () => "settled" as const,
+      ),
+      owner.callerDeadline.then(() => "deadline" as const),
+    ]);
+    if (first === "settled") {
+      return await refreshOAuthTokenWithLock(params);
+    }
+    throw inFlightOAuthRefreshError({
+      provider: params.provider,
+      profileId: params.profileId,
+    });
+  }
+  void owner.operation.then(deadline.settle, deadline.settle);
+  const first = await Promise.race([
+    owner.operation.then(
+      (result) => ({ kind: "result" as const, result }),
+      (error: unknown) => ({ kind: "error" as const, error }),
+    ),
+    deadline.callerDeadline.then((error) => ({ kind: "timeout" as const, error })),
+  ]);
+  if (first.kind === "result") {
+    return first.result;
+  }
+  if (first.kind === "error") {
+    throw first.error;
+  }
+  throw inFlightOAuthRefreshError({
+    provider: params.provider,
+    profileId: params.profileId,
+    cause: first.error,
   });
 }
 
@@ -304,6 +845,7 @@ async function tryResolveOAuthProfile(
 
   const refreshed = await refreshOAuthTokenWithLock({
     profileId,
+    provider: storedCred.provider,
     agentDir: params.agentDir,
   });
   if (!refreshed) {
@@ -441,12 +983,12 @@ export async function resolveApiKeyForProfile(
   }
 
   const storedOAuthCred =
-    adoptNewerMainOAuthCredential({
+    (await adoptNewerMainOAuthCredential({
       store,
       profileId,
       agentDir: params.agentDir,
       cred,
-    }) ?? cred;
+    })) ?? cred;
   const oauthCred = await resolveOAuthCredential({
     profileId,
     credential: storedOAuthCred, // secret-scan-ok
@@ -463,6 +1005,7 @@ export async function resolveApiKeyForProfile(
   try {
     const result = await refreshOAuthTokenWithLock({
       profileId,
+      provider: storedOAuthCred.provider,
       agentDir: params.agentDir,
     });
     if (!result) {
@@ -515,9 +1058,14 @@ export async function resolveApiKeyForProfile(
         const mainStore = ensureAuthProfileStore(undefined); // main agent (no agentDir)
         const mainCred = mainStore.profiles[profileId];
         if (mainCred?.type === "oauth" && Date.now() < mainCred.expires) {
-          // Main agent has fresh credentials - copy them to this agent and use them
-          refreshedStore.profiles[profileId] = { ...mainCred };
-          saveAuthProfileStore(refreshedStore, params.agentDir);
+          // Main agent has fresh credentials. Persist only through the locked
+          // merge; an unlocked stale whole-store save could undo a rotation.
+          await adoptNewerMainOAuthCredential({
+            store: refreshedStore,
+            profileId,
+            agentDir: params.agentDir,
+            cred: refreshed?.type === "oauth" ? refreshed : cred,
+          });
           log.info("inherited fresh OAuth credentials from main agent", {
             profileId,
             agentDir: params.agentDir,
@@ -539,6 +1087,9 @@ export async function resolveApiKeyForProfile(
     }
 
     const message = extractErrorMessage(error);
+    if (error instanceof FailoverError) {
+      throw error;
+    }
     const hint = await formatAuthDoctorHint({
       cfg,
       store: refreshedStore,

@@ -9,11 +9,10 @@ import { applyProviderCooldownOnFailure } from "./evaluate.js";
 import { type CooldownEvent, setCooldownEventSink } from "./events.js";
 import type { RateLimitEvent, UsageProvider } from "./types.js";
 
-// markProfileUsageCooldown writes through the auth-profile store; with the lock
-// helper mocked to return null the writer takes its fallback save path and
-// mutates the in-memory store, which is what we assert against.
+// markProfileUsageCooldown writes through the locked auth-profile updater. With
+// the updater mocked to return null, the caller's in-memory view is still
+// updated, but no stale whole-store fallback write occurs.
 const storeMocks = vi.hoisted(() => ({
-  saveAuthProfileStore: vi.fn(),
   updateAuthProfileStoreWithLock: vi.fn().mockResolvedValue(null),
 }));
 
@@ -22,7 +21,6 @@ vi.mock("../auth-profiles/store.js", async (importOriginal) => {
   return {
     ...original,
     updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
-    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
   };
 });
 
@@ -30,7 +28,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   storeMocks.updateAuthProfileStoreWithLock.mockResolvedValue(null);
   authProfileUsageTesting.setDepsForTest({
-    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
     updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
   });
 });
@@ -201,7 +198,7 @@ describe("applyProviderCooldownOnFailure (per-account)", () => {
 
     expect(cooled).toBe(true);
     expect(usageReads).toBe(0);
-    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+    expect(storeMocks.updateAuthProfileStoreWithLock).not.toHaveBeenCalled();
   });
 });
 
@@ -216,7 +213,13 @@ describe("applyProviderCooldownOnFailure — cooldowns.changed emit", () => {
       fakeUsage(maxed),
     );
     expect(fired).toEqual([
-      { type: "set", profileId: "anthropic:work", provider: "anthropic", until: WEEK, reason: "weekly-limit" },
+      {
+        type: "set",
+        profileId: "anthropic:work",
+        provider: "anthropic",
+        until: WEEK,
+        reason: "weekly-limit",
+      },
     ]);
   });
 

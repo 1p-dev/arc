@@ -24,13 +24,77 @@ const XAI_OAUTH_USER_AGENT = "openclaw-xai-oauth";
 type XaiOAuthTokens = {
   access: string;
   refresh?: string;
-  expires?: number;
+  expires: number;
 };
+
+type XaiOAuthRefreshStage = "pre_exchange" | "credential_exchange";
+
+const XAI_OAUTH_ERROR_CODES = new Set([
+  "access_denied",
+  "invalid_client",
+  "invalid_grant",
+  "invalid_request",
+  "invalid_scope",
+  "refresh_token_expired",
+  "refresh_token_invalidated",
+  "refresh_token_reused",
+  "refresh_token_revoked",
+  "server_error",
+  "temporarily_unavailable",
+  "unauthorized_client",
+  "unsupported_grant_type",
+]);
+
+const TERMINAL_XAI_REFRESH_ERROR_CODES = new Set([
+  "invalid_grant",
+  "refresh_token_expired",
+  "refresh_token_invalidated",
+  "refresh_token_reused",
+  "refresh_token_revoked",
+]);
+
+class XaiOAuthRequestError extends Error {
+  readonly oauthRefreshStage: XaiOAuthRefreshStage;
+  readonly status: number;
+  readonly oauthErrorCode?: string;
+  readonly oauthRefreshCredentialRejected: boolean;
+
+  constructor(params: { stage: XaiOAuthRefreshStage; status: number; oauthErrorCode?: string }) {
+    const label = params.stage === "pre_exchange" ? "discovery" : "token refresh";
+    super(`xAI OAuth ${label} failed (HTTP ${params.status})`);
+    this.name = "XaiOAuthRequestError";
+    this.oauthRefreshStage = params.stage;
+    this.status = params.status;
+    this.oauthErrorCode = params.oauthErrorCode;
+    this.oauthRefreshCredentialRejected =
+      params.stage === "credential_exchange" &&
+      params.oauthErrorCode !== undefined &&
+      TERMINAL_XAI_REFRESH_ERROR_CODES.has(params.oauthErrorCode);
+  }
+}
+
+function consumedRefreshResponseError(cause: unknown): Error {
+  return Object.assign(
+    new Error("xAI OAuth refresh returned an invalid token response", { cause }),
+    {
+      oauthRefreshCredentialConsumed: true as const,
+    },
+  );
+}
 
 function readStringRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function readCanonicalXaiOAuthErrorCode(value: unknown): string | undefined {
+  const error = readStringRecord(value).error;
+  if (typeof error !== "string") {
+    return undefined;
+  }
+  const code = error.trim().toLowerCase();
+  return XAI_OAUTH_ERROR_CODES.has(code) ? code : undefined;
 }
 
 // xAI's discovery + token endpoints must stay on an x.ai host; reject anything
@@ -48,7 +112,7 @@ function requireTrustedXaiOAuthEndpoint(endpoint: string, label: string): string
   throw new Error(`xAI OAuth discovery returned untrusted ${label}`);
 }
 
-async function readJsonResponse(response: Response, context: string): Promise<unknown> {
+async function readJsonResponse(response: Response, stage: XaiOAuthRefreshStage): Promise<unknown> {
   let body: unknown;
   try {
     body = await response.json();
@@ -56,21 +120,26 @@ async function readJsonResponse(response: Response, context: string): Promise<un
     body = null;
   }
   if (!response.ok) {
-    const record = readStringRecord(body);
-    const errorText = record.error_description ?? record.error;
-    throw new Error(
-      `${context} failed (${response.status})${typeof errorText === "string" ? `: ${errorText}` : ""}`,
-    );
+    throw new XaiOAuthRequestError({
+      stage,
+      status: response.status,
+      oauthErrorCode: readCanonicalXaiOAuthErrorCode(body),
+    });
   }
   return body;
 }
 
-async function fetchXaiTokenEndpoint(): Promise<string> {
+function boundedXaiOAuthSignal(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(XAI_OAUTH_FETCH_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function fetchXaiTokenEndpoint(signal?: AbortSignal): Promise<string> {
   const response = await fetch(XAI_OAUTH_DISCOVERY_URL, {
     headers: { Accept: "application/json", "User-Agent": XAI_OAUTH_USER_AGENT },
-    signal: AbortSignal.timeout(XAI_OAUTH_FETCH_TIMEOUT_MS),
+    signal: boundedXaiOAuthSignal(signal),
   });
-  const json = readStringRecord(await readJsonResponse(response, "xAI OAuth discovery"));
+  const json = readStringRecord(await readJsonResponse(response, "pre_exchange"));
   const tokenEndpoint = json.token_endpoint;
   if (typeof tokenEndpoint !== "string") {
     throw new Error("xAI OAuth discovery response is missing token_endpoint");
@@ -111,7 +180,10 @@ function parseXaiTokenResponse(value: unknown): XaiOAuthTokens {
       ? json.refresh_token
       : undefined;
   const expires = resolveExpiresMs(json.expires_in, access);
-  return { access, ...(refresh ? { refresh } : {}), ...(expires ? { expires } : {}) };
+  if (expires === undefined || expires <= Date.now()) {
+    throw new Error("xAI OAuth token response is missing a future expiry");
+  }
+  return { access, ...(refresh ? { refresh } : {}), expires };
 }
 
 /**
@@ -121,12 +193,13 @@ function parseXaiTokenResponse(value: unknown): XaiOAuthTokens {
  */
 export async function refreshXaiOAuthCredential(
   credential: ResolvedOAuthCredential, // secret-scan-ok
+  signal?: AbortSignal,
 ): Promise<ResolvedOAuthCredential> {
   const refreshToken = credential.refresh;
   if (!refreshToken) {
     throw new Error("xAI OAuth credential is missing refresh token");
   }
-  const tokenEndpoint = await fetchXaiTokenEndpoint();
+  const tokenEndpoint = await fetchXaiTokenEndpoint(signal);
   const response = await fetch(tokenEndpoint, {
     method: "POST",
     headers: {
@@ -139,9 +212,17 @@ export async function refreshXaiOAuthCredential(
       client_id: XAI_OAUTH_CLIENT_ID,
       refresh_token: refreshToken,
     }).toString(),
-    signal: AbortSignal.timeout(XAI_OAUTH_FETCH_TIMEOUT_MS),
+    signal: boundedXaiOAuthSignal(signal),
   });
-  const tokens = parseXaiTokenResponse(await readJsonResponse(response, "xAI OAuth refresh"));
+  const tokenResponse = await readJsonResponse(response, "credential_exchange");
+  let tokens: XaiOAuthTokens; // secret-scan-ok: parsed runtime credential
+  try {
+    tokens = parseXaiTokenResponse(tokenResponse); // secret-scan-ok: parsed provider response
+  } catch (error) {
+    // A successful token response may already have rotated the old refresh
+    // credential. Never invite an automatic retry when its payload is unusable.
+    throw consumedRefreshResponseError(error);
+  }
   return {
     ...credential,
     type: "oauth",
@@ -149,6 +230,6 @@ export async function refreshXaiOAuthCredential(
     access: tokens.access,
     // xAI may rotate the refresh token; keep the previous one if it doesn't.
     refresh: tokens.refresh ?? refreshToken,
-    ...(tokens.expires ? { expires: tokens.expires } : {}),
+    expires: tokens.expires,
   };
 }

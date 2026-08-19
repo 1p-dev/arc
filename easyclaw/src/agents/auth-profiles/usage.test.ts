@@ -17,7 +17,6 @@ import {
 } from "./usage.js";
 
 const storeMocks = vi.hoisted(() => ({
-  saveAuthProfileStore: vi.fn(),
   updateAuthProfileStoreWithLock: vi.fn().mockResolvedValue(null),
 }));
 
@@ -26,7 +25,6 @@ vi.mock("./store.js", async (importOriginal) => {
   return {
     ...original,
     updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
-    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
   };
 });
 
@@ -34,7 +32,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   storeMocks.updateAuthProfileStoreWithLock.mockResolvedValue(null);
   authProfileUsageTesting.setDepsForTest({
-    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
     updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
   });
 });
@@ -858,9 +855,8 @@ describe("markAuthProfileFailure — active windows do not extend on retry", () 
 // aggregators (openrouter/kilocode) that bypass the transient backoff.
 // ---------------------------------------------------------------------------
 
-/** Make the lock helper actually run the updater against the given store and
- *  return it on success, so we exercise the cross-process lock path (not just
- *  the fallback save path the default `null` mock takes). */
+/** Make the lock helper run the updater against the given store and return it
+ * on success, so the test exercises the cross-process mutation path. */
 function lockAppliesAgainst(store: AuthProfileStore) {
   storeMocks.updateAuthProfileStoreWithLock.mockImplementation(
     async ({ updater }: { updater: (s: AuthProfileStore) => boolean }) => {
@@ -871,14 +867,13 @@ function lockAppliesAgainst(store: AuthProfileStore) {
 }
 
 describe("markProfileUsageCooldown", () => {
-  it("sets usageCooldownUntil via the fallback save path", async () => {
+  it("keeps local usage state but never writes a stale snapshot when the lock fails", async () => {
     const until = Date.now() + 5 * 60 * 60 * 1000;
     const store = makeStore({ "anthropic:default": { lastUsed: Date.now() } });
 
     await markProfileUsageCooldown({ store, profileId: "anthropic:default", until });
 
     expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(until);
-    expect(storeMocks.saveAuthProfileStore).toHaveBeenCalledTimes(1);
   });
 
   it("applies through the cross-process lock when it acquires", async () => {
@@ -889,8 +884,6 @@ describe("markProfileUsageCooldown", () => {
     await markProfileUsageCooldown({ store, profileId: "anthropic:default", until });
 
     expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(until);
-    // Lock path persists inside the lock; no separate fallback save.
-    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
   });
 
   it("extends but never shrinks an existing usage cooldown", async () => {
@@ -953,14 +946,12 @@ describe("markProfileUsageCooldown", () => {
     await markProfileUsageCooldown({ store, profileId: "anthropic:default", until: Number.NaN });
 
     expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBeUndefined();
-    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
   });
 
   it("no-ops for an unknown profile id", async () => {
     const store = makeStore(undefined);
     await markProfileUsageCooldown({ store, profileId: "nope:default", until: Date.now() + 1000 });
     expect(store.usageStats).toBeUndefined();
-    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
   });
 });
 
@@ -1037,20 +1028,26 @@ describe("clearProfileUsageCooldown", () => {
   it("no-ops when no usage cooldown is set", async () => {
     const store = makeStore({ "anthropic:default": { cooldownUntil: Date.now() + 60_000 } });
     await clearProfileUsageCooldown({ store, profileId: "anthropic:default" });
-    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
   });
 
-  it("markAuthProfileUsed resets transient state but PRESERVES the usage cooldown", async () => {
+  it("markAuthProfileUsed preserves usage cooldown and OAuth refresh suppression", async () => {
     // Regression: markAuthProfileUsed fires at run-end for the run's profile; on
     // a single-account/pinned run that is the same account that just rate-limited,
     // so it must not wipe the usage cooldown the burst just set.
     const usageUntil = Date.now() + 5 * 60 * 60_000;
+    const oauthRefreshFailure = {
+      credentialHash: "a".repeat(64),
+      kind: "terminal" as const,
+      attemptCount: 1,
+      failedAt: Date.now(),
+    };
     const store = makeStore({
       "anthropic:default": {
         cooldownUntil: Date.now() + 60_000,
         errorCount: 3,
         usageCooldownUntil: usageUntil,
         usageCooldownReason: "weekly-limit",
+        oauthRefreshFailure,
       },
     });
 
@@ -1061,6 +1058,7 @@ describe("clearProfileUsageCooldown", () => {
     expect(stats?.errorCount).toBe(0);
     expect(stats?.usageCooldownUntil).toBe(usageUntil); // usage cooldown SURVIVES
     expect(stats?.usageCooldownReason).toBe("weekly-limit");
+    expect(stats?.oauthRefreshFailure).toEqual(oauthRefreshFailure);
   });
 
   it("clearAuthProfileCooldown (full manual reset) DOES lift the usage cooldown", async () => {

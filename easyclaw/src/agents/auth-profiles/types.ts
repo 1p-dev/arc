@@ -61,6 +61,23 @@ export type AuthProfileFailureReason =
   | "session_expired"
   | "unknown";
 
+/** Durable refresh-exchange state bound to one exact OAuth refresh credential. */
+export type OAuthRefreshFailureState = {
+  /** SHA-256 fingerprint; never the refresh credential itself. */
+  credentialHash: string;
+  kind: "in_flight" | "terminal" | "transient";
+  /** Unique durable owner for an in-flight provider exchange. */
+  attemptId?: string;
+  /** A forced retry must not forget an earlier terminal decision on failure. */
+  terminalBeforeAttempt?: boolean;
+  /** Safe machine-readable terminal reason when one is known exactly. */
+  code?: "refresh_not_supported";
+  attemptCount: number;
+  failedAt: number;
+  /** Transient failures may be retried at or after this timestamp. */
+  retryAt?: number;
+};
+
 /** Per-profile usage statistics for round-robin and cooldown tracking */
 export type ProfileUsageStats = {
   lastUsed?: number;
@@ -79,6 +96,8 @@ export type ProfileUsageStats = {
   usageCooldownUntil?: number;
   /** Why the usage cooldown was set (e.g. "meter", "burst") — for the UI/RPC. */
   usageCooldownReason?: string;
+  /** Provider refresh backoff/suppression for the current OAuth credential. */
+  oauthRefreshFailure?: OAuthRefreshFailureState;
 };
 
 /** Identity of a credential the operator explicitly removed; see

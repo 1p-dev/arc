@@ -397,7 +397,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 976,
+            "line": 979,
             "path": "src/plugins/types.ts"
           }
         },
@@ -415,7 +415,7 @@
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
-            "line": 1339,
+            "line": 1342,
             "path": "src/plugins/types.ts"
           }
         },
@@ -523,7 +523,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 958,
+            "line": 961,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3018,7 +3018,7 @@
           "exportName": "buildAgentSessionKey",
           "kind": "function",
           "source": {
-            "line": 98,
+            "line": 106,
             "path": "src/routing/resolve-route.ts"
           }
         },
@@ -3270,7 +3270,7 @@
           "exportName": "resolveThreadSessionKeys",
           "kind": "function",
           "source": {
-            "line": 228,
+            "line": 162,
             "path": "src/routing/session-key.ts"
           }
         },
@@ -3414,7 +3414,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 976,
+            "line": 979,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3432,7 +3432,7 @@
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
-            "line": 1339,
+            "line": 1342,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3441,7 +3441,7 @@
           "exportName": "OpenClawPluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 1093,
+            "line": 1096,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3459,7 +3459,7 @@
           "exportName": "OpenClawPluginDefinition",
           "kind": "type",
           "source": {
-            "line": 1321,
+            "line": 1324,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3468,7 +3468,7 @@
           "exportName": "OpenClawPluginService",
           "kind": "type",
           "source": {
-            "line": 1310,
+            "line": 1313,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3477,7 +3477,7 @@
           "exportName": "OpenClawPluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 1302,
+            "line": 1305,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3504,7 +3504,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 991,
+            "line": 994,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3513,7 +3513,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 1122,
+            "line": 1125,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3792,7 +3792,7 @@
           "exportName": "RoutePeer",
           "kind": "type",
           "source": {
-            "line": 21,
+            "line": 22,
             "path": "src/routing/resolve-route.ts"
           }
         },
@@ -3801,7 +3801,7 @@
           "exportName": "RoutePeerKind",
           "kind": "type",
           "source": {
-            "line": 19,
+            "line": 20,
             "path": "src/routing/resolve-route.ts"
           }
         },
@@ -3828,7 +3828,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 958,
+            "line": 961,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4266,7 +4266,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 976,
+            "line": 979,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4284,7 +4284,7 @@
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
-            "line": 1339,
+            "line": 1342,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4293,7 +4293,7 @@
           "exportName": "OpenClawPluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 1093,
+            "line": 1096,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4311,7 +4311,7 @@
           "exportName": "OpenClawPluginDefinition",
           "kind": "type",
           "source": {
-            "line": 1321,
+            "line": 1324,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4320,7 +4320,7 @@
           "exportName": "OpenClawPluginService",
           "kind": "type",
           "source": {
-            "line": 1310,
+            "line": 1313,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4329,7 +4329,7 @@
           "exportName": "OpenClawPluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 1302,
+            "line": 1305,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4338,7 +4338,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 991,
+            "line": 994,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4347,7 +4347,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 1122,
+            "line": 1125,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4608,7 +4608,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 958,
+            "line": 961,
             "path": "src/plugins/types.ts"
           }
         }

@@ -12,11 +12,16 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION, log } from "./auth-profiles/constants.js";
+import { updateAuthProfileStoreWithLock } from "./auth-profiles/store.js";
 
 describe("ensureAuthProfileStore", () => {
-  it("migrates legacy auth.json and deletes it (PR #368)", () => {
+  it("loads legacy auth.json without writing, then persists and deletes it under the mutation lock", async () => {
     const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-profiles-"));
+    const previousAgentDir = process.env.OPENCLAW_AGENT_DIR;
+    const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
+      process.env.OPENCLAW_AGENT_DIR = agentDir;
+      process.env.PI_CODING_AGENT_DIR = agentDir;
       const legacyPath = path.join(agentDir, "auth.json");
       fs.writeFileSync(
         legacyPath,
@@ -43,6 +48,16 @@ describe("ensureAuthProfileStore", () => {
       });
 
       const migratedPath = path.join(agentDir, "auth-profiles.json");
+      expect(fs.existsSync(migratedPath)).toBe(false);
+      expect(fs.existsSync(legacyPath)).toBe(true);
+
+      const migrated = await updateAuthProfileStoreWithLock({
+        agentDir,
+        loadMode: "canonical-no-external-sync",
+        updater: () => false,
+      });
+
+      expect(migrated?.profiles["anthropic:default"]).toBeDefined();
       expect(fs.existsSync(migratedPath)).toBe(true);
       expect(fs.existsSync(legacyPath)).toBe(false);
 
@@ -51,7 +66,73 @@ describe("ensureAuthProfileStore", () => {
       expect(store2.profiles["anthropic:default"]).toBeDefined();
       expect(fs.existsSync(legacyPath)).toBe(false);
     } finally {
+      if (previousAgentDir === undefined) {
+        delete process.env.OPENCLAW_AGENT_DIR;
+      } else {
+        process.env.OPENCLAW_AGENT_DIR = previousAgentDir;
+      }
+      if (previousPiAgentDir === undefined) {
+        delete process.env.PI_CODING_AGENT_DIR;
+      } else {
+        process.env.PI_CODING_AGENT_DIR = previousPiAgentDir;
+      }
       fs.rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
+
+  it("loads inherited main credentials without creating a local file, then persists them under the mutation lock", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-inherit-"));
+    const previousAgentDir = process.env.OPENCLAW_AGENT_DIR;
+    const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
+    try {
+      const mainDir = path.join(root, "main-agent");
+      const agentDir = path.join(root, "agent-x");
+      fs.mkdirSync(mainDir, { recursive: true });
+      fs.mkdirSync(agentDir, { recursive: true });
+      process.env.OPENCLAW_AGENT_DIR = mainDir;
+      process.env.PI_CODING_AGENT_DIR = mainDir;
+
+      fs.writeFileSync(
+        path.join(mainDir, "auth-profiles.json"),
+        `${JSON.stringify({
+          version: AUTH_STORE_VERSION,
+          profiles: {
+            "openai:default": {
+              type: "api_key",
+              provider: "openai",
+              key: "main-key",
+            },
+          },
+        })}\n`,
+        "utf8",
+      );
+
+      const localPath = path.join(agentDir, "auth-profiles.json");
+      const loaded = ensureAuthProfileStore(agentDir);
+      expect(loaded.profiles["openai:default"]).toMatchObject({ key: "main-key" });
+      expect(fs.existsSync(localPath)).toBe(false);
+
+      const persisted = await updateAuthProfileStoreWithLock({
+        agentDir,
+        loadMode: "canonical-no-external-sync",
+        updater: () => false,
+      });
+      expect(persisted?.profiles["openai:default"]).toMatchObject({ key: "main-key" });
+      expect(JSON.parse(fs.readFileSync(localPath, "utf8"))).toMatchObject({
+        profiles: { "openai:default": { key: "main-key" } },
+      });
+    } finally {
+      if (previousAgentDir === undefined) {
+        delete process.env.OPENCLAW_AGENT_DIR;
+      } else {
+        process.env.OPENCLAW_AGENT_DIR = previousAgentDir;
+      }
+      if (previousPiAgentDir === undefined) {
+        delete process.env.PI_CODING_AGENT_DIR;
+      } else {
+        process.env.PI_CODING_AGENT_DIR = previousPiAgentDir;
+      }
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 

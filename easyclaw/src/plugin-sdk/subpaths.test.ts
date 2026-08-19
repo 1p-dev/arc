@@ -522,9 +522,17 @@ describe("plugin-sdk subpath exports", () => {
     ]);
     expectSourceMentions("provider-auth", [
       "buildOauthProviderAuthResult",
+      "ensureProviderApiKeyProfileWithLock",
       "generatePkceVerifierChallenge",
+      "isAuthSingleStoreConfigured",
+      "isAuthSingleStoreEnabled",
+      "recheckAuthSingleStoreEnabled",
       "toFormUrlEncoded",
+      "withAuthProfileStoreLock",
+      "withAuthProfileStorePathLocks",
+      "writeOAuthDiagnosticEvent",
     ]);
+    expectSourceMentions("provider-oauth-refresh", ["refreshProviderOAuthProfile"]);
     expectSourceOmits("core", ["buildOauthProviderAuthResult"]);
     expectSourceContract("provider-models", {
       mentions: ["applyOpenAIConfig", "buildKilocodeModelDefinition", "discoverHuggingfaceModels"],

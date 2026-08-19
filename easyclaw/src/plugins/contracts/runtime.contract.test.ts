@@ -273,6 +273,11 @@ describe("provider runtime contract", () => {
   });
 
   describe("google-gemini-cli", () => {
+    it("owns OAuth refresh", () => {
+      const provider = requireProviderContractProvider("google-gemini-cli");
+      expect(provider.refreshOAuth).toBeTypeOf("function");
+    });
+
     it("owns gemini cli 3.1 forward-compat resolution", () => {
       const provider = requireProviderContractProvider("google-gemini-cli");
       const model = provider.resolveDynamicModel?.({
@@ -566,7 +571,7 @@ describe("provider runtime contract", () => {
   });
 
   describe("openai-codex", () => {
-    it("owns refresh fallback for accountId extraction failures", async () => {
+    it("does not hide a refresh failure by returning the old rotating credential", async () => {
       const provider = requireProviderContractProvider("openai-codex");
       const credential = {
         type: "oauth" as const,
@@ -577,9 +582,38 @@ describe("provider runtime contract", () => {
       };
 
       getOAuthApiKeyMock.mockReset();
-      getOAuthApiKeyMock.mockRejectedValueOnce(new Error("Failed to extract accountId from token"));
+      const refreshError = new Error("Failed to extract accountId from token");
+      getOAuthApiKeyMock.mockRejectedValueOnce(refreshError);
 
-      await expect(provider.refreshOAuth?.(credential)).resolves.toEqual(credential);
+      await expect(provider.refreshOAuth?.(credential)).rejects.toBe(refreshError);
+    });
+
+    it("returns the rotated credential from a successful refresh", async () => {
+      const provider = requireProviderContractProvider("openai-codex");
+      const credential = {
+        type: "oauth" as const,
+        provider: "openai-codex",
+        access: "example-old-access-token",
+        refresh: "example-one-time-refresh-token",
+        expires: Date.now() - 60_000,
+        email: "user@example.com",
+      };
+      const expires = Date.now() + 60 * 60_000;
+      getOAuthApiKeyMock.mockResolvedValueOnce({
+        apiKey: "example-rotated-access-token",
+        newCredentials: {
+          access: "example-rotated-access-token",
+          refresh: "example-rotated-refresh-token",
+          expires,
+        },
+      });
+
+      await expect(provider.refreshOAuth?.(credential)).resolves.toEqual({
+        ...credential,
+        access: "example-rotated-access-token",
+        refresh: "example-rotated-refresh-token",
+        expires,
+      });
     });
 
     it("owns forward-compat codex models", () => {

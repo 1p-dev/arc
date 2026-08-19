@@ -24,6 +24,8 @@ const {
   ensureAuthProfileStore,
   getAuthStoreLoadError,
   clearRuntimeAuthProfileStoreSnapshots,
+  updateAuthProfileStoreWithLock,
+  withAuthProfileStoreLock,
 } = await import("./store.js");
 const { upsertAuthProfileWithLock } = await import("./upsert-with-lock.js");
 
@@ -112,6 +114,19 @@ describe("auth store unreadable fail-safe", () => {
     expect(getAuthStoreLoadError()).toBeUndefined();
   });
 
+  it("does not create an empty auth store before or while acquiring the mutation lock", async () => {
+    expect(fs.existsSync(authPath)).toBe(false);
+
+    await withAuthProfileStoreLock({
+      agentDir,
+      task: async () => {
+        expect(fs.existsSync(authPath)).toBe(false);
+      },
+    });
+
+    expect(fs.existsSync(authPath)).toBe(false);
+  });
+
   it("upsertAuthProfileWithLock refuses to overwrite a present-but-corrupt store", async () => {
     fs.writeFileSync(authPath, CORRUPT, "utf8");
     const before = fs.readFileSync(authPath, "utf8");
@@ -125,6 +140,33 @@ describe("auth store unreadable fail-safe", () => {
     expect(result).toBeNull();
     // The store is untouched -- no clobber of the unreadable file.
     expect(fs.readFileSync(authPath, "utf8")).toBe(before);
+  });
+
+  it("reports a locked mutation as unavailable when the store cannot be read", async () => {
+    fs.writeFileSync(authPath, CORRUPT, "utf8");
+    const before = fs.readFileSync(authPath, "utf8");
+    const updater = vi.fn(() => true);
+
+    const result = await updateAuthProfileStoreWithLock({ agentDir, updater });
+
+    expect(result).toBeNull();
+    expect(updater).not.toHaveBeenCalled();
+    expect(fs.readFileSync(authPath, "utf8")).toBe(before);
+  });
+
+  it("reports a locked mutation as unavailable when lock acquisition fails", async () => {
+    const blockedParent = path.join(agentDir, "not-a-directory");
+    fs.writeFileSync(blockedParent, "block lock path", "utf8");
+    const impossibleAgentDir = path.join(blockedParent, "agent");
+    const updater = vi.fn(() => true);
+
+    const result = await updateAuthProfileStoreWithLock({
+      agentDir: impossibleAgentDir,
+      updater,
+    });
+
+    expect(result).toBeNull();
+    expect(updater).not.toHaveBeenCalled();
   });
 
   it("upsertAuthProfileWithLock still writes into a readable store (no false positive)", async () => {
@@ -141,5 +183,19 @@ describe("auth store unreadable fail-safe", () => {
     // Existing profile preserved, new one added.
     expect(onDisk.profiles["openai:default"]).toMatchObject({ key: "sk-good" });
     expect(onDisk.profiles["anthropic:default"]).toMatchObject({ key: "sk-anthropic" });
+  });
+
+  it("upsertAuthProfileWithLock creates an absent store only after taking the mutation lock", async () => {
+    expect(fs.existsSync(authPath)).toBe(false);
+
+    const result = await upsertAuthProfileWithLock({
+      profileId: "openai:default",
+      credential: { type: "api_key", provider: "openai", key: "sk-new" },
+      agentDir,
+    });
+
+    expect(result?.profiles["openai:default"]).toMatchObject({ key: "sk-new" });
+    const onDisk = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    expect(onDisk.profiles).toEqual(result?.profiles);
   });
 });

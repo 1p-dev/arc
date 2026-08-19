@@ -885,7 +885,10 @@ export type ProviderPlugin = {
    * the provider needs custom refresh-failure behavior that should stay out of
    * core auth-profile code.
    */
-  refreshOAuth?: (cred: ResolvedOAuthCredential) => Promise<ResolvedOAuthCredential>;
+  refreshOAuth?: (
+    cred: ResolvedOAuthCredential,
+    signal?: AbortSignal,
+  ) => Promise<ResolvedOAuthCredential>;
   /**
    * Provider-owned auth-doctor hint.
    *

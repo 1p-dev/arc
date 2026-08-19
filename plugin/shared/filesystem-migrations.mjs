@@ -113,9 +113,56 @@ function setReconciledMetadata(store, key, value) {
   }
 }
 
-/** Remove references to credentials which do not exist in the final merged store. */
+function externalCliRemovedProfileIds(store) {
+  return new Set(
+    isPlainObject(store.externalCliRemoved) ? Object.keys(store.externalCliRemoved) : [],
+  );
+}
+
+function removeTombstonedProfileReferences(store, tombstonedProfileIds) {
+  if (tombstonedProfileIds.size === 0) return false;
+  const before = stableJson(store);
+  for (const profileId of tombstonedProfileIds) {
+    delete store.profiles[profileId];
+  }
+
+  if (isPlainObject(store.order)) {
+    for (const [provider, profileIds] of Object.entries(store.order)) {
+      if (!Array.isArray(profileIds)) continue;
+      const retained = profileIds.filter(
+        (profileId) => typeof profileId !== "string" || !tombstonedProfileIds.has(profileId),
+      );
+      if (retained.length > 0) {
+        store.order[provider] = retained;
+      } else {
+        delete store.order[provider];
+      }
+    }
+    if (Object.keys(store.order).length === 0) delete store.order;
+  }
+
+  if (isPlainObject(store.lastGood)) {
+    for (const [provider, profileId] of Object.entries(store.lastGood)) {
+      if (typeof profileId === "string" && tombstonedProfileIds.has(profileId)) {
+        delete store.lastGood[provider];
+      }
+    }
+    if (Object.keys(store.lastGood).length === 0) delete store.lastGood;
+  }
+
+  for (const key of ["usageStats", "accounts"]) {
+    if (!isPlainObject(store[key])) continue;
+    for (const profileId of tombstonedProfileIds) delete store[key][profileId];
+    if (Object.keys(store[key]).length === 0) delete store[key];
+  }
+
+  return before !== stableJson(store);
+}
+
+/** Remove tombstoned profiles and references to credentials absent from the final store. */
 function reconcileAuthProfileStoreMetadata(storeInput) {
   const store = clone(assertAuthStore(storeInput));
+  removeTombstonedProfileReferences(store, externalCliRemovedProfileIds(store));
   const profiles = store.profiles;
   const hasProfile = (profileId) => Object.prototype.hasOwnProperty.call(profiles, profileId);
 
@@ -170,10 +217,11 @@ function reconcileAuthProfileStoreMetadata(storeInput) {
 }
 
 /**
- * Merge two auth stores without dropping colliding credentials. The canonical
- * profile id stays stable. A different credential is retained under a
- * deterministic recovery id; for OAuth, the later expiry remains on the stable
- * id because it is the best available freshness signal.
+ * Merge two auth stores without dropping non-tombstoned colliding credentials.
+ * The canonical profile id stays stable. A different credential is retained
+ * under a deterministic recovery id; for OAuth, the later expiry remains on the
+ * stable id because it is the best available freshness signal. A removal
+ * tombstone in either store suppresses that exact profile and its metadata.
  */
 export function mergeAuthProfileStores(canonicalInput, sourceInput) {
   const canonical = clone(assertAuthStore(canonicalInput));
@@ -191,7 +239,28 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
     changed = true;
   }
 
+  const sourceTombstones = isPlainObject(source.externalCliRemoved)
+    ? source.externalCliRemoved
+    : undefined;
+  if (sourceTombstones) {
+    if (!isPlainObject(canonical.externalCliRemoved)) {
+      canonical.externalCliRemoved = clone(sourceTombstones);
+      changed = true;
+    } else {
+      const before = stableJson(canonical.externalCliRemoved);
+      mergeObjectMissing(canonical.externalCliRemoved, sourceTombstones);
+      changed ||= before !== stableJson(canonical.externalCliRemoved);
+    }
+  }
+  const tombstonedProfileIds = externalCliRemovedProfileIds(canonical);
+  const tombstonedReferencesRemoved = removeTombstonedProfileReferences(
+    canonical,
+    tombstonedProfileIds,
+  );
+  changed ||= tombstonedReferencesRemoved;
+
   for (const [profileId, sourceCredential] of Object.entries(source.profiles)) {
+    if (tombstonedProfileIds.has(profileId)) continue;
     const canonicalCredential = canonical.profiles[profileId]; // secret-scan-ok: runtime data, not a literal
     if (!canonicalCredential) {
       canonical.profiles[profileId] = clone(sourceCredential);
@@ -256,7 +325,9 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
         ? [...canonical.order[provider]]
         : [];
       for (const sourceProfileId of sourceOrder) {
-        if (typeof sourceProfileId !== "string") continue;
+        if (typeof sourceProfileId !== "string" || tombstonedProfileIds.has(sourceProfileId)) {
+          continue;
+        }
         appendUnique(targetOrder, profileIdMap.get(sourceProfileId) ?? sourceProfileId);
       }
       if (!sameValue(canonical.order[provider], targetOrder)) {
@@ -285,7 +356,13 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
   if (isPlainObject(source.lastGood)) {
     if (!isPlainObject(canonical.lastGood)) canonical.lastGood = {};
     for (const [provider, sourceProfileId] of Object.entries(source.lastGood)) {
-      if (typeof sourceProfileId !== "string" || provider in canonical.lastGood) continue;
+      if (
+        typeof sourceProfileId !== "string" ||
+        tombstonedProfileIds.has(sourceProfileId) ||
+        provider in canonical.lastGood
+      ) {
+        continue;
+      }
       canonical.lastGood[provider] = profileIdMap.get(sourceProfileId) ?? sourceProfileId;
       changed = true;
     }
@@ -294,6 +371,7 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
   if (isPlainObject(source.usageStats)) {
     if (!isPlainObject(canonical.usageStats)) canonical.usageStats = {};
     for (const [sourceProfileId, sourceStats] of Object.entries(source.usageStats)) {
+      if (tombstonedProfileIds.has(sourceProfileId)) continue;
       const targetProfileId = profileIdMap.get(sourceProfileId) ?? sourceProfileId;
       if (!canonical.usageStats[targetProfileId]) {
         canonical.usageStats[targetProfileId] = clone(sourceStats);
@@ -315,6 +393,7 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
       changed = true;
     }
     for (const [sourceProfileId, sourceAccount] of Object.entries(source.accounts)) {
+      if (tombstonedProfileIds.has(sourceProfileId)) continue;
       const targetProfileId = profileIdMap.get(sourceProfileId) ?? sourceProfileId;
       const accountChanged = mergeProfileMetadataEntry(
         canonical.accounts,
@@ -326,7 +405,17 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
   }
 
   for (const [key, value] of Object.entries(source)) {
-    if (["version", "profiles", "order", "lastGood", "usageStats", "accounts"].includes(key)) {
+    if (
+      [
+        "version",
+        "profiles",
+        "order",
+        "lastGood",
+        "usageStats",
+        "accounts",
+        "externalCliRemoved",
+      ].includes(key)
+    ) {
       continue;
     }
     if (!(key in canonical)) {
@@ -338,6 +427,11 @@ export function mergeAuthProfileStores(canonicalInput, sourceInput) {
       changed ||= before !== stableJson(canonical[key]);
     }
   }
+
+  // Source metadata must not recreate a reference after either store supplied
+  // an authoritative removal tombstone.
+  removeTombstonedProfileReferences(canonical, tombstonedProfileIds);
+  changed = !sameValue(canonical, canonicalInput);
 
   return { store: canonical, changed, collisions };
 }

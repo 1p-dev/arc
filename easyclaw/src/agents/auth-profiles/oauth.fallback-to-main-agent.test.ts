@@ -323,7 +323,10 @@ describe("resolveApiKeyForProfile fallback to main agent", () => {
       const loadedStore = ensureAuthProfileStore(undefined);
       await expect(
         resolveApiKeyForProfile({ store: loadedStore, profileId: "anthropic:default" }),
-      ).rejects.toThrow(/OAuth token refresh failed/);
+      ).rejects.toMatchObject({
+        reason: "auth_permanent",
+        code: "oauth_refresh_reconnect_required",
+      });
     },
   );
 
@@ -386,8 +389,9 @@ describe("resolveApiKeyForProfile fallback to main agent", () => {
     stubOAuthRefreshFailure();
 
     // Should throw because both agents have expired credentials
-    await expect(resolveFromSecondaryAgent(profileId)).rejects.toThrow(
-      /OAuth token refresh failed/,
-    );
+    await expect(resolveFromSecondaryAgent(profileId)).rejects.toMatchObject({
+      reason: "auth_permanent",
+      code: "oauth_refresh_reconnect_required",
+    });
   });
 });

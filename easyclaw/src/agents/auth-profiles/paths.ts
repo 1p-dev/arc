@@ -1,11 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { saveJsonFileAtomic } from "../../infra/json-file.js";
 import { resolveUserPath } from "../../utils.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
-import { AUTH_PROFILE_FILENAME, AUTH_STORE_VERSION, LEGACY_AUTH_FILENAME, log } from "./constants.js";
-import type { AuthProfileStore } from "./types.js";
+import { AUTH_PROFILE_FILENAME, LEGACY_AUTH_FILENAME, log } from "./constants.js";
 
 /**
  * The auth store's CANONICAL path: HOME-relative
@@ -32,12 +30,18 @@ export function resolveCanonicalAuthStorePath(): string {
 // canonical -- after which this resolves canonical-authoritative.
 let singleStoreDecision: boolean | null = null;
 
-function authSingleStoreEnabled(): boolean {
+/** Whether the operator has left the single-store default enabled. */
+export function isAuthSingleStoreConfigured(): boolean {
+  const raw = process.env.OPENCLAW_AUTH_SINGLE_STORE?.trim().toLowerCase();
+  return raw !== "0" && raw !== "false" && raw !== "off";
+}
+
+/** Whether single-store resolution is both configured and currently safe. */
+export function isAuthSingleStoreEnabled(): boolean {
   if (singleStoreDecision !== null) {
     return singleStoreDecision;
   }
-  const raw = process.env.OPENCLAW_AUTH_SINGLE_STORE?.trim().toLowerCase();
-  if (raw === "0" || raw === "false" || raw === "off") {
+  if (!isAuthSingleStoreConfigured()) {
     singleStoreDecision = false;
     log.info(
       "auth single-store disabled by OPENCLAW_AUTH_SINGLE_STORE opt-out; using per-agent resolution",
@@ -80,16 +84,28 @@ function authSingleStoreEnabled(): boolean {
     });
   }
   if (singleStoreDecision) {
-    log.info(
-      "auth single-store ENABLED: every agent resolves the one canonical auth store",
-      { canonical: resolveCanonicalAuthStorePath() },
-    );
+    log.info("auth single-store ENABLED: every agent resolves the one canonical auth store", {
+      canonical: resolveCanonicalAuthStorePath(),
+    });
   }
   return singleStoreDecision;
 }
 
+/**
+ * Re-evaluate the safety guard after the locked one-time filesystem migration.
+ *
+ * The gateway deliberately caches its normal path-resolution decision. The
+ * boot migration is the one operation that can safely change the underlying
+ * path topology, so it must explicitly invalidate and verify that decision
+ * before plugin work starts using the canonical store.
+ */
+export function recheckAuthSingleStoreEnabled(): boolean {
+  singleStoreDecision = null;
+  return isAuthSingleStoreEnabled();
+}
+
 export function resolveAuthStorePath(agentDir?: string): string {
-  if (authSingleStoreEnabled()) {
+  if (isAuthSingleStoreEnabled()) {
     return resolveCanonicalAuthStorePath();
   }
   const resolved = resolveUserPath(agentDir ?? resolveOpenClawAgentDir());
@@ -104,15 +120,4 @@ export function resolveLegacyAuthStorePath(agentDir?: string): string {
 export function resolveAuthStorePathForDisplay(agentDir?: string): string {
   const pathname = resolveAuthStorePath(agentDir);
   return pathname.startsWith("~") ? pathname : resolveUserPath(pathname);
-}
-
-export function ensureAuthStoreFile(pathname: string) {
-  if (fs.existsSync(pathname)) {
-    return;
-  }
-  const payload: AuthProfileStore = {
-    version: AUTH_STORE_VERSION,
-    profiles: {},
-  };
-  saveJsonFileAtomic(pathname, payload);
 }

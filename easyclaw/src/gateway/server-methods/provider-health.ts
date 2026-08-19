@@ -19,8 +19,8 @@ export type ProviderAccountIssue = ProviderIssue & {
   provider: string;
   label: string;
   credentialType: "api_key" | "token" | "oauth";
-  source: "disabled" | "cooldown" | "usage_cooldown";
-  until: number;
+  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh";
+  until?: number;
   stateReason?: string;
   lastFailureAt?: number;
 };
@@ -39,8 +39,32 @@ function resolveActiveState(params: {
   profileId: string;
   stats: ProfileUsageStats;
   now: number;
-}): Pick<ProviderAccountIssue, "reason" | "source" | "until" | "stateReason"> | null {
+}): Pick<
+  ProviderAccountIssue,
+  "reason" | "source" | "until" | "stateReason" | "lastFailureAt"
+> | null {
   const { stats, now } = params;
+  const credential = params.store.profiles[params.profileId]; // secret-scan-ok -- shape only
+  const refreshFailure = stats.oauthRefreshFailure;
+  // A failed refresh cannot invalidate access which is still live. Once that
+  // access expires, a terminal rejection or durable in-flight checkpoint
+  // requires reconnect: there is no cross-process proof that an in-flight
+  // owner survived, while a live owner clears the checkpoint when it commits.
+  // Project this generic profile state even when the provider has no usage
+  // reader of its own.
+  if (
+    credential?.type === "oauth" &&
+    Number.isFinite(credential.expires) &&
+    credential.expires <= now &&
+    (refreshFailure?.kind === "terminal" || refreshFailure?.kind === "in_flight")
+  ) {
+    return {
+      reason: "auth_permanent",
+      source: "oauth_refresh",
+      stateReason: refreshFailure.kind,
+      lastFailureAt: refreshFailure.failedAt,
+    };
+  }
   if (isActive(stats.disabledUntil, now)) {
     return {
       reason: stats.disabledReason ?? "unknown",
@@ -100,16 +124,20 @@ export function buildProviderHealthSnapshot(
       label: authProfileDisplayName(credential) ?? accountLabel(profileId),
       credentialType: credential.type,
       source: active.source,
-      until: active.until,
+      ...(typeof active.until === "number" ? { until: active.until } : {}),
       ...(active.stateReason ? { stateReason: active.stateReason } : {}),
-      ...(typeof stats.lastFailureAt === "number" ? { lastFailureAt: stats.lastFailureAt } : {}),
+      ...(typeof active.lastFailureAt === "number"
+        ? { lastFailureAt: active.lastFailureAt }
+        : typeof stats.lastFailureAt === "number"
+          ? { lastFailureAt: stats.lastFailureAt }
+          : {}),
     });
   }
   issues.sort((a, b) => {
     if (a.severity !== b.severity) {
       return a.severity === "error" ? -1 : 1;
     }
-    return a.until - b.until;
+    return (a.until ?? Number.MAX_SAFE_INTEGER) - (b.until ?? Number.MAX_SAFE_INTEGER);
   });
   return { updatedAt: now, issues };
 }

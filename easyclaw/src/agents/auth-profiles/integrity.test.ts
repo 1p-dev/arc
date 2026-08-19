@@ -14,7 +14,8 @@ vi.mock("./external-cli-sync.js", () => ({
 }));
 
 const { reconcileAuthProfileStoreReferences } = await import("./integrity.js");
-const { deleteAuthProfile, upsertAuthProfileAccount } = await import("./profiles.js");
+const { deleteAuthProfile, deleteAuthProfilesForProvider, upsertAuthProfileAccount } =
+  await import("./profiles.js");
 const {
   clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
@@ -194,9 +195,12 @@ describe("auth profile store reference integrity", () => {
     const deleted = await deleteAuthProfile({ profileId: "openai-codex:work", agentDir });
 
     expect(deleted).toEqual({
-      profileId: "openai-codex:work",
-      provider: "openai-codex",
-      type: "oauth",
+      status: "deleted",
+      profile: {
+        profileId: "openai-codex:work",
+        provider: "openai-codex",
+        type: "oauth",
+      },
     });
     const stored = readJson(authPath) as {
       profiles: Record<string, unknown>;
@@ -224,6 +228,38 @@ describe("auth profile store reference integrity", () => {
       email: "work@example.test",
     });
     expect(stored.extensionState).toEqual({ preserved: true });
+  });
+
+  it("distinguishes a missing profile from an unavailable store", async () => {
+    fs.writeFileSync(
+      authPath,
+      JSON.stringify({
+        version: 1,
+        profiles: {
+          "anthropic:keep": { type: "api_key", provider: "anthropic", key: "keep" },
+        },
+      }),
+      "utf8",
+    );
+
+    await expect(
+      deleteAuthProfile({ profileId: "openai-codex:missing", agentDir }),
+    ).resolves.toEqual({ status: "not_found" });
+
+    fs.writeFileSync(authPath, "{ not valid json", "utf8");
+    await expect(
+      deleteAuthProfile({ profileId: "openai-codex:missing", agentDir }),
+    ).resolves.toEqual({ status: "store_unavailable" });
+  });
+
+  it("fails provider-wide removal closed when the auth store is unavailable", async () => {
+    fs.writeFileSync(authPath, "{ not valid json", "utf8");
+    const before = fs.readFileSync(authPath, "utf8");
+
+    await expect(
+      deleteAuthProfilesForProvider({ provider: "openai-codex", agentDir }),
+    ).resolves.toEqual({ status: "store_unavailable" });
+    expect(fs.readFileSync(authPath, "utf8")).toBe(before);
   });
 
   it("merges defined account metadata and details without disturbing sibling or foreign data", async () => {
@@ -328,7 +364,9 @@ describe("auth profile store reference integrity", () => {
         agentDir,
       }),
     ).toBeNull();
-    expect(await deleteAuthProfile({ profileId: "openai-codex:work", agentDir })).toBeNull();
+    expect(await deleteAuthProfile({ profileId: "openai-codex:work", agentDir })).toEqual({
+      status: "store_unavailable",
+    });
     expect(fs.readFileSync(authPath, "utf8")).toBe(before);
   });
 });

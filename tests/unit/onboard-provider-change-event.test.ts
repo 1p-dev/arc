@@ -16,10 +16,6 @@ vi.mock("../../plugin/src/onboard-auth.js", () => ({
   handleOnboardOAuthStart: vi.fn(async () => ({ ok: false, error: "unused" })),
 }));
 
-vi.mock("../../plugin/src/openclaw-paths.js", () => ({
-  getCanonicalAuthDir: () => "unused",
-}));
-
 import { registerOnboardRpcs } from "../../plugin/src/rpc/onboard.js";
 
 describe("onboard provider change events", () => {
@@ -76,5 +72,28 @@ describe("onboard provider change events", () => {
 
     expect(broadcast).toHaveBeenCalledOnce();
     expect(respond).toHaveBeenCalledWith(true, expect.any(Object));
+  });
+
+  it("returns an RPC error and does not broadcast when auth removal fails", async () => {
+    const respond = vi.fn();
+    const broadcast = vi.fn();
+    auth.remove.mockResolvedValue({ ok: false, error: "auth profile storage is unavailable" });
+
+    await handlers.get("onboard.auth.remove")!({
+      params: { profileId: "anthropic:default" },
+      respond,
+      context: { broadcast },
+    });
+
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(false, undefined, {
+      code: "onboard_auth_remove_failed",
+      message: "auth profile storage is unavailable",
+    });
+  });
+
+  it("does not register the legacy lock-free cooldown writer", () => {
+    expect(handlers.has("onboard.auth.clearCooldown")).toBe(false);
+    expect(handlers.has("providers.migrateFromEnv")).toBe(true);
   });
 });

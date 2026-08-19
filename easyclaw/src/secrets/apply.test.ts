@@ -1,7 +1,9 @@
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { withAuthProfileStoreLock } from "../agents/auth-profiles/store.js";
 import { runSecretsApply } from "./apply.js";
 import type { SecretsApplyPlan } from "./plan.js";
 import { clearSecretsRuntimeSnapshot } from "./runtime.js";
@@ -80,6 +82,7 @@ async function createApplyFixture(): Promise<ApplyFixture> {
     env: {
       OPENCLAW_STATE_DIR: paths.stateDir,
       OPENCLAW_CONFIG_PATH: paths.configPath,
+      OPENCLAW_AGENT_FILES: "0",
       OPENAI_API_KEY: "sk-live-env", // pragma: allowlist secret
     },
   };
@@ -187,6 +190,7 @@ describe("secrets apply", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     clearSecretsRuntimeSnapshot();
     await fs.rm(fixture.rootDir, { recursive: true, force: true });
   });
@@ -227,6 +231,88 @@ describe("secrets apply", () => {
     const nextEnv = await fs.readFile(fixture.envPath, "utf8");
     expect(nextEnv).not.toContain("sk-openai-plaintext");
     expect(nextEnv).toContain("UNRELATED=value");
+  });
+
+  it("rebases auth-profile changes around a credential rotation committed while waiting", async () => {
+    await writeJsonFile(fixture.authStorePath, {
+      version: 1,
+      profiles: {
+        "openai:default": {
+          type: "api_key",
+          provider: "openai",
+          key: "sk-openai-plaintext", // pragma: allowlist secret
+        },
+        "anthropic:d1": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "access-before-rotation", // pragma: allowlist secret
+          refresh: "refresh-before-rotation", // pragma: allowlist secret
+          expires: 1,
+        },
+      },
+    });
+    const plan = createPlan({
+      targets: [createOpenAiProviderTarget()],
+      options: createOneWayScrubOptions(),
+    });
+
+    let signalDiscoveryRead!: () => void;
+    const discoveryRead = new Promise<void>((resolve) => {
+      signalDiscoveryRead = resolve;
+    });
+    let sawDiscoveryRead = false;
+    const originalReadFileSync = fsSync.readFileSync;
+    vi.spyOn(fsSync, "readFileSync").mockImplementation(((
+      ...args: Parameters<typeof fsSync.readFileSync>
+    ) => {
+      const result = originalReadFileSync(...args);
+      if (
+        !sawDiscoveryRead &&
+        typeof args[0] === "string" &&
+        path.resolve(args[0]) === path.resolve(fixture.authStorePath)
+      ) {
+        sawDiscoveryRead = true;
+        signalDiscoveryRead();
+      }
+      return result;
+    }) as typeof fsSync.readFileSync);
+
+    let applyPromise: ReturnType<typeof runSecretsApply> | undefined;
+    await withAuthProfileStoreLock({
+      agentDir: path.dirname(fixture.authStorePath),
+      task: async () => {
+        applyPromise = runSecretsApply({ plan, env: fixture.env, write: true });
+        await Promise.race([
+          discoveryRead,
+          applyPromise.then(() => {
+            throw new Error("secrets apply finished before reading the discovered auth store");
+          }),
+        ]);
+        const rotated = JSON.parse(await fs.readFile(fixture.authStorePath, "utf8")) as {
+          profiles: Record<string, unknown>;
+        };
+        rotated.profiles["anthropic:d1"] = {
+          type: "oauth",
+          provider: "anthropic",
+          access: "access-after-rotation", // pragma: allowlist secret
+          refresh: "refresh-after-rotation", // pragma: allowlist secret
+          expires: 2,
+        };
+        await writeJsonFile(fixture.authStorePath, rotated);
+      },
+    });
+
+    const result = await applyPromise;
+    expect(result?.changed).toBe(true);
+    const nextAuthStore = JSON.parse(await fs.readFile(fixture.authStorePath, "utf8")) as {
+      profiles: Record<string, Record<string, unknown>>;
+    };
+    expect(nextAuthStore.profiles["anthropic:d1"]).toMatchObject({
+      access: "access-after-rotation",
+      refresh: "refresh-after-rotation",
+      expires: 2,
+    });
+    expect(nextAuthStore.profiles["openai:default"]?.key).toBeUndefined();
   });
 
   it("skips exec SecretRef checks during dry-run unless explicitly allowed", async () => {
@@ -422,6 +508,89 @@ describe("secrets apply", () => {
         id: "OPENAI_API_KEY",
       },
     });
+  });
+
+  it("creates an auth-profile store only when the target path is absent", async () => {
+    await fs.rm(fixture.authStorePath);
+    const plan = createPlan({
+      targets: [
+        {
+          type: "auth-profiles.token.token",
+          path: "profiles.openai:bot.token",
+          pathSegments: ["profiles", "openai:bot", "token"],
+          agentId: "main",
+          authProfileProvider: "openai",
+          ref: OPENAI_API_KEY_ENV_REF,
+        },
+      ],
+      options: {
+        scrubEnv: false,
+        scrubAuthProfilesForProviderTargets: false,
+        scrubLegacyAuthJson: false,
+      },
+    });
+
+    const result = await runSecretsApply({ plan, env: fixture.env, write: true });
+
+    expect(result.changed).toBe(true);
+    expect(JSON.parse(await fs.readFile(fixture.authStorePath, "utf8"))).toEqual({
+      version: 1,
+      profiles: {
+        "openai:bot": {
+          type: "token",
+          provider: "openai",
+          tokenRef: OPENAI_API_KEY_ENV_REF,
+        },
+      },
+    });
+  });
+
+  it("fails closed when a direct auth-profile target store is present but invalid", async () => {
+    const configBefore = await fs.readFile(fixture.configPath, "utf8");
+    const invalidStore = "{not-json\n";
+    await fs.writeFile(fixture.authStorePath, invalidStore, "utf8");
+    const plan = createPlan({
+      targets: [
+        {
+          type: "auth-profiles.api_key.key",
+          path: "profiles.openai:default.key",
+          pathSegments: ["profiles", "openai:default", "key"],
+          agentId: "main",
+          ref: OPENAI_API_KEY_ENV_REF,
+        },
+      ],
+      options: {
+        scrubEnv: false,
+        scrubAuthProfilesForProviderTargets: false,
+        scrubLegacyAuthJson: false,
+      },
+    });
+
+    await expect(runSecretsApply({ plan, env: fixture.env, write: true })).rejects.toThrow(
+      "auth-profile store is present but unreadable or invalid",
+    );
+    await expect(fs.readFile(fixture.authStorePath, "utf8")).resolves.toBe(invalidStore);
+    await expect(fs.readFile(fixture.configPath, "utf8")).resolves.toBe(configBefore);
+  });
+
+  it("fails closed before provider scrub writes when an auth store is invalid", async () => {
+    const configBefore = await fs.readFile(fixture.configPath, "utf8");
+    const invalidStore = "{not-json\n";
+    await fs.writeFile(fixture.authStorePath, invalidStore, "utf8");
+    const plan = createPlan({
+      targets: [createOpenAiProviderTarget()],
+      options: {
+        scrubEnv: false,
+        scrubAuthProfilesForProviderTargets: true,
+        scrubLegacyAuthJson: false,
+      },
+    });
+
+    await expect(runSecretsApply({ plan, env: fixture.env, write: true })).rejects.toThrow(
+      "auth-profile store is present but unreadable or invalid",
+    );
+    await expect(fs.readFile(fixture.authStorePath, "utf8")).resolves.toBe(invalidStore);
+    await expect(fs.readFile(fixture.configPath, "utf8")).resolves.toBe(configBefore);
   });
 
   it("is idempotent on repeated write applies", async () => {

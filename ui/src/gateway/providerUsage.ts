@@ -127,8 +127,8 @@ export type ProviderAccountIssue = ProviderIssue & {
   provider: string;
   label: string;
   credentialType: "api_key" | "token" | "oauth";
-  source: "disabled" | "cooldown" | "usage_cooldown";
-  until: number;
+  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh";
+  until?: number;
   stateReason?: string;
   lastFailureAt?: number;
 };
@@ -480,6 +480,17 @@ export function providerUsageIndicatesSignedOut(provider: ProviderUsageSnapshot)
     provider.issue?.reason === "auth" ||
     provider.issue?.reason === "auth_permanent" ||
     provider.error?.trim() === "Signed out"
+  );
+}
+
+/** Terminal refresh state is provider-agnostic and does not depend on a usage reader. */
+export function providerHealthIndicatesSignedOut(
+  issue: ProviderAccountIssue | undefined,
+): boolean {
+  return Boolean(
+    issue?.source === "oauth_refresh" &&
+      issue.credentialType === "oauth" &&
+      (issue.reason === "auth" || issue.reason === "auth_permanent"),
   );
 }
 

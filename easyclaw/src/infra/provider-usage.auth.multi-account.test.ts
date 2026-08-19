@@ -18,7 +18,10 @@ vi.mock("../plugins/provider-runtime.js", () => ({
 // Static import (no vi.resetModules) so this file and provider-usage.auth.js
 // share ONE auth-profile store module instance -- otherwise the runtime
 // snapshot we inject lands on a different module's Map than the resolver reads.
-import { resolveProviderAuths } from "./provider-usage.auth.js";
+import {
+  describeProviderUsageAuthResolutionIssue,
+  resolveProviderAuths,
+} from "./provider-usage.auth.js";
 
 const pluginsOff = { plugins: { enabled: false } } as never;
 
@@ -36,6 +39,32 @@ describe("resolveProviderAuths multi-account fan-out", () => {
 
   afterEach(() => {
     clearRuntimeAuthProfileStoreSnapshots();
+  });
+
+  it("classifies and sanitizes credential-resolution failures", () => {
+    const terminal = describeProviderUsageAuthResolutionIssue({
+      provider: "anthropic",
+      credentialType: "oauth",
+      error: new Error(
+        "OAuth refresh token was revoked. Authorization: Bearer example-sensitive-value-for-redaction",
+      ),
+    });
+    const transient = describeProviderUsageAuthResolutionIssue({
+      provider: "anthropic",
+      credentialType: "oauth",
+      error: new Error("OAuth refresh request timed out after 20000ms"),
+    });
+
+    expect(terminal).toMatchObject({
+      reason: "auth_permanent",
+      action: "reconnect",
+      attention: true,
+    });
+    expect(terminal.detail).not.toContain("example-sensitive-value-for-redaction");
+    expect(transient).toMatchObject({
+      reason: "timeout",
+      action: "retry",
+    });
   });
 
   it("emits one auth per connected Anthropic account, carrying identity (cooled account still included)", async () => {
@@ -117,6 +146,34 @@ describe("resolveProviderAuths multi-account fan-out", () => {
       token: "tkn-only",
       profileId: "anthropic:default",
     });
+  });
+
+  it("keeps an unresolvable legacy profile visible without account metadata", async () => {
+    seedStore({
+      version: 1,
+      profiles: {
+        "anthropic:legacy": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "",
+          refresh: "",
+          expires: Date.now() - 60_000,
+        },
+      },
+    } as AuthProfileStore);
+
+    const auths = await resolveProviderAuths({
+      providers: ["anthropic"],
+      config: pluginsOff,
+    });
+
+    expect(auths).toEqual([
+      expect.objectContaining({
+        provider: "anthropic",
+        profileId: "anthropic:legacy",
+        token: "",
+      }),
+    ]);
   });
 
   it("does not fan out pure-API-key providers (zai stays single)", async () => {

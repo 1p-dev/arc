@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { resolveOAuthPath } from "../../config/paths.js";
-import { withFileLock } from "../../infra/file-lock.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
+import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
 import {
   AUTH_STORE_LOCK_OPTIONS,
   AUTH_STORE_VERSION,
@@ -12,7 +12,7 @@ import {
 } from "./constants.js";
 import { syncExternalCliCredentials } from "./external-cli-sync.js";
 import { reconcileAuthProfileStoreReferences } from "./integrity.js";
-import { ensureAuthStoreFile, resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
+import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
 import type { AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
@@ -23,6 +23,13 @@ type LoadAuthProfileStoreOptions = {
   allowKeychainPrompt?: boolean;
   mode?: AuthProfileStoreLoadMode;
   readOnly?: boolean;
+};
+
+type AuthProfileStoreLoadResult = {
+  store: AuthProfileStore;
+  persistOnMutation: boolean;
+  inheritedFromMain?: boolean;
+  legacyPathToDelete?: string;
 };
 
 function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions): boolean {
@@ -56,10 +63,10 @@ const loadedAuthStoreCache = new Map<
   { mtimeMs: number | null; syncedAtMs: number; store: AuthProfileStore }
 >();
 
-// acquireFileLock is intentionally re-entrant inside one process. Auth-store
-// mutations cannot be: every writer reloads and replaces the whole JSON file.
-// Serialise by resolved store path before taking the cross-process file lock.
+// Every mutation reloads and replaces the whole JSON file. Serialise by resolved
+// store identity before taking the cross-process SQLite transaction lock.
 const authProfileStoreMutationQueue = new KeyedAsyncQueue();
+const AUTH_STORE_IDENTITY_LOCK_MAX_ATTEMPTS = 4;
 
 function resolveAuthProfileStorePathIdentity(authPath: string): string {
   try {
@@ -181,7 +188,6 @@ export async function updateAuthProfileStoreWithLock(params: {
   onSavedSync?: (store: AuthProfileStore) => void;
 }): Promise<AuthProfileStore | null> {
   const authPath = resolveAuthStorePath(params.agentDir);
-  ensureAuthStoreFile(authPath);
 
   try {
     return await withAuthProfileStoreLock({
@@ -190,7 +196,12 @@ export async function updateAuthProfileStoreWithLock(params: {
         // Locked writers must reload from disk, not from any runtime snapshot.
         // Otherwise a live gateway can overwrite fresher CLI/config-auth writes
         // with stale in-memory auth state during usage/cooldown updates.
-        const store = loadAuthProfileStoreForAgent(params.agentDir, { mode: params.loadMode });
+        const loaded = loadAuthProfileStoreForAgentDetailed(
+          params.agentDir,
+          { mode: params.loadMode },
+          { forMutation: true },
+        );
+        const store = loaded.store;
         // If the store is present-but-unreadable, loadAuthProfileStoreForAgent
         // returns an EMPTY store and records a load error. Saving that (plus the
         // updater's change) would clobber every existing profile. Background
@@ -201,12 +212,29 @@ export async function updateAuthProfileStoreWithLock(params: {
             "skipping auth store update: the store is currently unreadable (refusing to overwrite it)",
             { path: authPath },
           );
-          return store;
+          return null;
         }
-        const shouldSave = await params.updater(store);
-        if (shouldSave) {
+        const updaterChanged = await params.updater(store);
+        if (updaterChanged || loaded.persistOnMutation) {
           reconcileAuthProfileStoreReferences(store);
           saveAuthProfileStore(store, params.agentDir);
+          if (loaded.inheritedFromMain) {
+            log.info("inherited auth-profiles from main agent", { agentDir: params.agentDir });
+          }
+          if (loaded.legacyPathToDelete) {
+            try {
+              fs.unlinkSync(loaded.legacyPathToDelete);
+            } catch (err) {
+              if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+                log.warn("failed to delete legacy auth.json after migration", {
+                  err,
+                  legacyPath: loaded.legacyPathToDelete,
+                });
+              }
+            }
+          }
+        }
+        if (updaterChanged) {
           try {
             params.onSavedSync?.(store);
           } catch {
@@ -224,18 +252,51 @@ export async function updateAuthProfileStoreWithLock(params: {
   }
 }
 
+async function withAuthProfileStoreIdentityLock<T>(params: {
+  resolveIdentity: () => string;
+  task: () => Promise<T>;
+}): Promise<T> {
+  for (let attempt = 0; attempt < AUTH_STORE_IDENTITY_LOCK_MAX_ATTEMPTS; attempt += 1) {
+    const lockedIdentity = params.resolveIdentity();
+    const outcome = await authProfileStoreMutationQueue.enqueue(lockedIdentity, async () => {
+      return await withAuthStoreTransactionLock({
+        canonicalAuthPath: lockedIdentity,
+        options: AUTH_STORE_LOCK_OPTIONS,
+        task: async () => {
+          // Boot migration may replace a per-agent file with a canonical symlink
+          // while this writer waits. Never follow that new path while holding
+          // only the old source identity's lock; release and acquire again.
+          if (params.resolveIdentity() !== lockedIdentity) {
+            return { status: "identity_changed" } as const;
+          }
+          return { status: "completed", value: await params.task() } as const;
+        },
+      });
+    });
+    if (outcome.status === "completed") {
+      return outcome.value;
+    }
+  }
+  throw new Error(
+    `auth profile store identity changed during ${AUTH_STORE_IDENTITY_LOCK_MAX_ATTEMPTS} lock attempts`,
+  );
+}
+
 /** Serialise a whole auth-store mutation in-process and across processes. */
 export async function withAuthProfileStoreLock<T>(params: {
   agentDir?: string;
   task: () => Promise<T>;
 }): Promise<T> {
-  const authPath = resolveAuthStorePath(params.agentDir);
-  ensureAuthStoreFile(authPath);
-  const queueKey = resolveAuthProfileStorePathIdentity(authPath);
-  return await authProfileStoreMutationQueue.enqueue(queueKey, async () => {
-    return await withFileLock(authPath, AUTH_STORE_LOCK_OPTIONS, params.task);
+  return await withAuthProfileStoreIdentityLock({
+    resolveIdentity: () => resolveAuthProfileStoreIdentity(params.agentDir),
+    task: params.task,
   });
 }
+
+export const __testing = {
+  AUTH_STORE_IDENTITY_LOCK_MAX_ATTEMPTS,
+  withAuthProfileStoreIdentityLock,
+};
 
 /**
  * Normalise a raw auth-profiles.json credential entry.
@@ -698,12 +759,12 @@ export function loadAuthProfileStore(options?: {
   clearAuthStoreLoadError(authPath);
   if (state.status === "ok") {
     const asStore = state.store;
-    // Sync from external CLI tools on every load.
-    const synced = syncExternalCli ? syncExternalCliCredentialsTimed(asStore) : false;
-    reconcileAuthProfileStoreReferences(asStore);
-    if (synced) {
-      saveJsonFileAtomic(authPath, asStore);
+    // Keep external CLI credentials visible in memory. Persistence is performed
+    // only by a caller already holding the auth-store transaction lock.
+    if (syncExternalCli) {
+      syncExternalCliCredentialsTimed(asStore);
     }
+    reconcileAuthProfileStoreReferences(asStore);
     return asStore;
   }
   const legacyRaw = loadJsonFile(resolveLegacyAuthStorePath());
@@ -729,17 +790,19 @@ export function loadAuthProfileStore(options?: {
   return store;
 }
 
-function loadAuthProfileStoreForAgent(
+function loadAuthProfileStoreForAgentDetailed(
   agentDir?: string,
   options?: LoadAuthProfileStoreOptions,
-): AuthProfileStore {
+  internal?: { forMutation?: boolean },
+): AuthProfileStoreLoadResult {
   const readOnly = options?.readOnly === true;
+  const forMutation = internal?.forMutation === true;
   const syncExternalCli = shouldSyncExternalCliCredentials(options);
   const authPath = resolveAuthStorePath(agentDir);
-  if (!readOnly && syncExternalCli) {
+  if (!forMutation && !readOnly && syncExternalCli) {
     const cached = readCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath));
     if (cached) {
-      return cached;
+      return { store: cached, persistOnMutation: false };
     }
   }
   const state = loadCanonicalStoreState(authPath);
@@ -748,38 +811,39 @@ function loadAuthProfileStoreForAgent(
     // Present but unreadable: never write an empty store back over it and never
     // cache the empty result (a transient read error must not poison the cache or
     // destroy the file). Return empty; the resolver reports the real cause.
-    return { version: AUTH_STORE_VERSION, profiles: {} };
+    return {
+      store: { version: AUTH_STORE_VERSION, profiles: {} },
+      persistOnMutation: false,
+    };
   }
   clearAuthStoreLoadError(authPath);
   if (state.status === "ok") {
     const asStore = state.store;
-    // Runtime secret activation must remain read-only:
-    // sync external CLI credentials in-memory, but never persist while readOnly.
+    // Loads are disk-read-only. A locked mutation may persist the same in-memory
+    // CLI reconciliation after it has reloaded the canonical file.
     const synced = syncExternalCli
       ? syncExternalCliCredentialsTimed(asStore, { log: !readOnly })
       : false;
     reconcileAuthProfileStoreReferences(asStore);
-    if (synced && !readOnly) {
-      saveJsonFileAtomic(authPath, asStore);
-    }
-    if (!readOnly) {
+    if (!forMutation && !readOnly) {
       writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), asStore);
     }
-    return asStore;
+    return { store: asStore, persistOnMutation: synced };
   }
 
-  // Fallback: inherit auth-profiles from main agent if subagent has none
+  // Fallback: expose main-agent credentials when a subagent has no local store.
+  // A locked mutation persists the inherited snapshot before changing it.
   if (agentDir && !readOnly) {
     const mainAuthPath = resolveAuthStorePath(); // without agentDir = main
     const mainRaw = loadJsonFile(mainAuthPath);
     const mainStore = coerceAuthStore(mainRaw);
     if (mainStore && Object.keys(mainStore.profiles).length > 0) {
       reconcileAuthProfileStoreReferences(mainStore);
-      // Clone main store to subagent directory for auth inheritance
-      saveJsonFileAtomic(authPath, mainStore);
-      log.info("inherited auth-profiles from main agent", { agentDir });
-      writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), mainStore);
-      return mainStore;
+      return {
+        store: mainStore,
+        persistOnMutation: true,
+        inheritedFromMain: true,
+      };
     }
   }
 
@@ -800,32 +864,26 @@ function loadAuthProfileStoreForAgent(
     : false;
   reconcileAuthProfileStoreReferences(store);
   const forceReadOnly = process.env.OPENCLAW_AUTH_STORE_READONLY === "1";
-  const shouldWrite = !readOnly && !forceReadOnly && (legacy !== null || mergedOAuth || syncedCli);
-  if (shouldWrite) {
-    saveJsonFileAtomic(authPath, store);
-  }
+  const persistOnMutation = !forceReadOnly && (legacy !== null || mergedOAuth || syncedCli);
 
-  // PR #368: legacy auth.json could get re-migrated from other agent dirs,
-  // overwriting fresh OAuth creds with stale tokens (fixes #363). Delete only
-  // after we've successfully written auth-profiles.json.
-  if (shouldWrite && legacy !== null) {
-    const legacyPath = resolveLegacyAuthStorePath(agentDir);
-    try {
-      fs.unlinkSync(legacyPath);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
-        log.warn("failed to delete legacy auth.json after migration", {
-          err,
-          legacyPath,
-        });
-      }
-    }
-  }
-
-  if (!readOnly) {
+  if (!forMutation && !readOnly) {
     writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), store);
   }
-  return store;
+  return {
+    store,
+    persistOnMutation,
+    // PR #368: delete legacy auth.json only after the locked atomic save.
+    ...(persistOnMutation && legacy !== null
+      ? { legacyPathToDelete: resolveLegacyAuthStorePath(agentDir) }
+      : {}),
+  };
+}
+
+function loadAuthProfileStoreForAgent(
+  agentDir?: string,
+  options?: LoadAuthProfileStoreOptions,
+): AuthProfileStore {
+  return loadAuthProfileStoreForAgentDetailed(agentDir, options).store;
 }
 
 export function loadAuthProfileStoreForRuntime(

@@ -12,19 +12,26 @@ export type {
 } from "../agents/auth-profiles/types.js";
 export type { StoredProviderAccount } from "../agents/auth-profiles/accounts.js";
 export type { AuthProfileStoreLoadMode } from "../agents/auth-profiles/store.js";
+export type { EnsureProviderApiKeyProfileResult } from "../agents/auth-profiles/ensure-provider-api-key.js";
 
 export { CLAUDE_CLI_PROFILE_ID, CODEX_CLI_PROFILE_ID } from "../agents/auth-profiles/constants.js";
+export { ensureProviderApiKeyProfileWithLock } from "../agents/auth-profiles/ensure-provider-api-key.js";
+export { withAuthProfileStorePathLocks } from "../agents/auth-profiles/auth-profile-store-path-lock.js";
+export {
+  isAuthSingleStoreConfigured,
+  isAuthSingleStoreEnabled,
+  recheckAuthSingleStoreEnabled,
+} from "../agents/auth-profiles/paths.js";
 export {
   ensureAuthProfileStore,
   loadAuthProfileStore,
   repairAuthProfileStoreReferences,
+  withAuthProfileStoreLock,
 } from "../agents/auth-profiles/store.js";
 export { reconcileAuthProfileStoreReferences } from "../agents/auth-profiles/integrity.js";
 export {
   deleteAuthProfile,
   listProfilesForProvider,
-  OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS,
-  refreshOAuthProfileWithLock,
   resolveOAuthProfileCredential,
   upsertAuthProfile,
   upsertAuthProfileAccount,
@@ -32,12 +39,16 @@ export {
   upsertOAuthAccountProfileVaultBacked,
 } from "../agents/auth-profiles/profiles.js";
 export { evaluateStoredCredentialEligibility } from "../agents/auth-profiles/credential-state.js";
+export {
+  writeOAuthDiagnosticEvent,
+  type OAuthDiagnosticEventName,
+  type OAuthDiagnosticFields,
+} from "../agents/auth-profiles/oauth-debug-log.js";
 export { resolveProviderCapacity } from "../agents/auth-profiles/availability.js";
 export type { ProviderCapacity } from "../agents/auth-profiles/availability.js";
 export type {
+  DeleteAuthProfileResult,
   DeletedAuthProfile,
-  OAuthRefreshUpdate,
-  RefreshOAuthProfileResult,
   UpsertOAuthAccountProfileResult,
 } from "../agents/auth-profiles/profiles.js";
 export { suggestOAuthProfileIdForLegacyDefault } from "../agents/auth-profiles/repair.js";

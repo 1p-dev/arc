@@ -151,7 +151,7 @@ function createOAuthHandler(region: MiniMaxRegion) {
           },
         },
         notes: [
-          "MiniMax OAuth tokens auto-refresh. Re-run login if refresh fails or access is revoked.",
+          "Reconnect MiniMax OAuth after the access token expires or is revoked.",
           `Base URL defaults to ${defaultBaseUrl}. Override models.providers.${PORTAL_PROVIDER_ID}.baseUrl if needed.`,
           ...(result.notification_message ? [result.notification_message] : []),
         ],

@@ -10,7 +10,6 @@ import { resetRateLimitLogForTests } from "./rate-limit-log.js";
 import { setAccountUsageProviderForTests } from "./usage-provider.js";
 
 const storeMocks = vi.hoisted(() => ({
-  saveAuthProfileStore: vi.fn(),
   updateAuthProfileStoreWithLock: vi.fn().mockResolvedValue(null),
 }));
 
@@ -19,7 +18,6 @@ vi.mock("../auth-profiles/store.js", async (importOriginal) => {
   return {
     ...original,
     updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
-    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
   };
 });
 
@@ -55,7 +53,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   storeMocks.updateAuthProfileStoreWithLock.mockResolvedValue(null);
   authProfileUsageTesting.setDepsForTest({
-    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
     updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
   });
   resetRateLimitLogForTests();
@@ -103,7 +100,7 @@ describe("noteProviderRateLimit (per-account trigger)", () => {
       error: genuine(),
       now: NOW,
     });
-    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+    expect(storeMocks.updateAuthProfileStoreWithLock).not.toHaveBeenCalled();
   });
 
   it("cools a generic account after a burst of genuine rate-limits", async () => {
@@ -208,7 +205,7 @@ describe("noteProviderRateLimit (per-account trigger)", () => {
 
     expect(reads).toBe(1);
     expect(store.usageStats?.["anthropic:work"]?.usageCooldownUntil).toBe(WEEK);
-    expect(storeMocks.saveAuthProfileStore).toHaveBeenCalledTimes(1);
+    expect(storeMocks.updateAuthProfileStoreWithLock).toHaveBeenCalledTimes(1);
   });
 
   it("trips a generic (non-meter) burst that arrives CONCURRENTLY, with a single write", async () => {
@@ -231,7 +228,7 @@ describe("noteProviderRateLimit (per-account trigger)", () => {
     expect(isProfileInCooldown(store, "openrouter:default", NOW)).toBe(true);
     expect(store.usageStats?.["openrouter:default"]?.usageCooldownReason).toBe("rate-limit-burst");
     // Coalesced: the leader writes once; the followers short-circuit on the pre-check.
-    expect(storeMocks.saveAuthProfileStore).toHaveBeenCalledTimes(1);
+    expect(storeMocks.updateAuthProfileStoreWithLock).toHaveBeenCalledTimes(1);
   });
 
   it("trips a burst whose threshold is only reached by events that land DURING the leader's in-flight window", async () => {
@@ -324,6 +321,6 @@ describe("noteProviderRateLimit (per-account trigger)", () => {
     });
 
     expect(reads).toBe(0);
-    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+    expect(storeMocks.updateAuthProfileStoreWithLock).not.toHaveBeenCalled();
   });
 });

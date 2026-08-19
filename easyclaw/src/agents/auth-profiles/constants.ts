@@ -17,7 +17,6 @@ export const AUTH_STORE_LOCK_OPTIONS = {
     maxTimeout: 10_000,
     randomize: true,
   },
-  stale: 30_000,
 } as const;
 
 export const EXTERNAL_CLI_SYNC_TTL_MS = 15 * 60 * 1000;

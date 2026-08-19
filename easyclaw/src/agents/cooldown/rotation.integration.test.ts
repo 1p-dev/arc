@@ -23,14 +23,12 @@ import { setAccountUsageProviderForTests } from "./usage-provider.js";
  */
 
 const storeMocks = vi.hoisted(() => ({
-  saveAuthProfileStore: vi.fn(),
   updateAuthProfileStoreWithLock: vi.fn(),
 }));
 
 vi.mock("../auth-profiles/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth-profiles/store.js")>()),
   updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
-  saveAuthProfileStore: storeMocks.saveAuthProfileStore,
 }));
 
 const NOW = 1_700_000_000_000;
@@ -76,7 +74,6 @@ const genuine = () => new Error("Rate limit exceeded");
 beforeEach(() => {
   vi.clearAllMocks();
   authProfileUsageTesting.setDepsForTest({
-    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
     updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
   });
   resetRateLimitLogForTests();

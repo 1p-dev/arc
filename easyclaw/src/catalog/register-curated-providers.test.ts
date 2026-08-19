@@ -309,7 +309,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
   it("registers cloud-ollama from an auth-profile credential", async () => {
     const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "curated-cloud-ollama-"));
     try {
-      upsertAuthProfile({
+      await upsertAuthProfile({
         profileId: "cloud-ollama:default",
         credential: {
           type: "api_key",

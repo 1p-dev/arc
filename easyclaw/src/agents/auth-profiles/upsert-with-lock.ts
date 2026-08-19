@@ -1,6 +1,6 @@
 import { saveJsonFileAtomic } from "../../infra/json-file.js";
 import { AUTH_STORE_VERSION, log } from "./constants.js";
-import { ensureAuthStoreFile, resolveAuthStorePath } from "./paths.js";
+import { resolveAuthStorePath } from "./paths.js";
 import {
   collectForeignStoreKeys,
   readAuthStoreFileStrict,
@@ -48,7 +48,6 @@ export async function upsertAuthProfileWithLock(params: {
   agentDir?: string;
 }): Promise<AuthProfileStore | null> {
   const authPath = resolveAuthStorePath(params.agentDir);
-  ensureAuthStoreFile(authPath);
 
   try {
     return await withAuthProfileStoreLock({

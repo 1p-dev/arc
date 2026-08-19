@@ -184,6 +184,101 @@ describe("provider-usage.load", () => {
     });
   });
 
+  it("preserves a terminal credential-resolution issue as signed out", async () => {
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [
+        {
+          provider: "anthropic",
+          token: "",
+          profileId: "anthropic:work",
+          account: { email: "work@example.com" },
+          resolutionIssue: {
+            reason: "auth_permanent",
+            severity: "error",
+            title: "Claude credentials rejected",
+            message: "Reconnect this Claude account under Settings → Providers.",
+            action: "reconnect",
+            actionLabel: "Reconnect Claude",
+            attention: true,
+            detail: "The refresh credential was revoked.",
+          },
+        },
+      ] as unknown as ProviderAuth[],
+      mockFetch,
+    );
+
+    expect(summary.providers[0]).toMatchObject({
+      error: "Signed out",
+      issue: {
+        reason: "auth_permanent",
+        action: "reconnect",
+        detail: "The refresh credential was revoked.",
+      },
+      refreshIssue: {
+        message: "Signed out",
+        issue: { reason: "auth_permanent", action: "reconnect" },
+      },
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a transient resolution failure retryable and retains last-good usage", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        five_hour: { utilization: 22 },
+      }),
+    );
+    const auth = {
+      provider: "anthropic",
+      token: "example-working-token",
+      profileId: "anthropic:work",
+      account: { email: "work@example.com" },
+    } as const;
+    const first = await loadProviderUsageSummary({
+      now: usageNow,
+      auth: [auth],
+      fetch: mockFetch as unknown as typeof fetch,
+      config: { plugins: { enabled: false } } as never,
+    });
+    expect(first.providers[0]?.windows).not.toHaveLength(0);
+
+    const transient = await loadProviderUsageSummary({
+      now: usageNow + 10 * 60_000,
+      force: true,
+      auth: [
+        {
+          ...auth,
+          token: "",
+          resolutionIssue: {
+            reason: "timeout",
+            severity: "warning",
+            title: "Claude timed out",
+            message: "The provider did not respond in time. Retry the request.",
+            action: "retry",
+            actionLabel: "Retry",
+            attention: true,
+            detail: "OAuth refresh timed out.",
+          },
+        },
+      ],
+      fetch: mockFetch as unknown as typeof fetch,
+      config: { plugins: { enabled: false } } as never,
+    });
+
+    expect(transient.providers[0]).toMatchObject({
+      windows: first.providers[0]?.windows,
+      stale: true,
+      refreshIssue: {
+        message: "OAuth refresh timed out.",
+        issue: { reason: "timeout", action: "retry" },
+      },
+    });
+    expect(transient.providers[0]?.error).toBeUndefined();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("throws when fetch is unavailable", async () => {
     const previousFetch = globalThis.fetch;
     vi.stubGlobal("fetch", undefined);

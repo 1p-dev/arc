@@ -354,14 +354,23 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { id } = params as { id: string };
     try {
-      deleteProvider(id);
       // "Remove a provider" removes every runtime credential binding, not just
       // the store row. Provider-owned vault items are deleted; independently
       // captured source items are retained with this integration grant revoked.
-      const removedProfiles = await deleteAuthProfilesForProvider({
+      const authRemoval = await deleteAuthProfilesForProvider({
         provider: id,
         agentDir: resolveOpenClawAgentDir(),
       });
+      if (authRemoval.status === "store_unavailable") {
+        throw new Error(
+          `Cannot remove provider ${id}: auth profile storage is unavailable. Provider configuration was left unchanged.`,
+        );
+      }
+      // Do not hide the provider row until durable credential removal has
+      // succeeded. Otherwise the UI reports a disconnect while the credential
+      // remains live and can reappear after a restart.
+      deleteProvider(id);
+      const removedProfiles = authRemoval.removedProfiles;
       const labels = removedProfiles.map((profileId) => {
         const separator = profileId.indexOf(":");
         return separator >= 0 ? profileId.slice(separator + 1) : "default";

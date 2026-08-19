@@ -14,12 +14,25 @@ import {
   type OAuthAccountIdentity,
   type StoredProviderAccount,
 } from "./accounts.js";
+import {
+  beginOAuthRefreshAttempt,
+  resolveOAuthRefreshAttemptAuthority,
+  type OAuthRefreshAttempt,
+} from "./oauth-refresh-attempt.js";
+import {
+  clearOAuthRefreshCredentialTerminal,
+  computeOAuthRefreshFailureState,
+  hashOAuthRefreshCredential,
+  markOAuthRefreshCredentialTerminal,
+  resolveOAuthRefreshFailureGate,
+  startOAuthRefreshOwner,
+  type OAuthRefreshFailureScope,
+} from "./oauth-refresh-failure.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
   resolveAuthProfileStoreIdentity,
-  saveAuthProfileStore,
   updateAuthProfileStoreWithLock,
 } from "./store.js";
 import type {
@@ -102,6 +115,7 @@ function clearTransientProfileFailureState(store: AuthProfileStore, profileId: s
     disabledUntil: undefined,
     disabledReason: undefined,
     failureCounts: undefined,
+    oauthRefreshFailure: undefined,
   };
 }
 
@@ -142,11 +156,11 @@ function publishPersistedOAuthCredential(params: {
   });
 }
 
-export function upsertAuthProfile(params: {
+export async function upsertAuthProfile(params: {
   profileId: string;
   credential: AuthProfileCredential;
   agentDir?: string;
-}): void {
+}): Promise<AuthProfileStore | null> {
   const credential =
     params.credential.type === "api_key"
       ? {
@@ -158,25 +172,11 @@ export function upsertAuthProfile(params: {
       : params.credential.type === "token"
         ? { ...params.credential, token: normalizeSecretInput(params.credential.token) }
         : params.credential;
-  const store = ensureAuthProfileStore(params.agentDir);
-  const isNew = !(params.profileId in store.profiles);
-  store.profiles[params.profileId] = credential;
-  if (isNew) {
-    appendNewProfileToExplicitOrder(store, params.profileId, credential.provider);
-  }
-  // A deliberate reconnect lifts the operator's removal of this slot.
-  delete store.externalCliRemoved?.[params.profileId];
-  clearTransientProfileFailureState(store, params.profileId);
-  saveAuthProfileStore(store, params.agentDir);
-  const runtimeCredential = resolveInlineOAuthCredential(credential); // secret-scan-ok
-  if (runtimeCredential) {
-    publishPersistedOAuthCredential({
-      agentDir: params.agentDir,
-      profileId: params.profileId,
-      credential: runtimeCredential, // secret-scan-ok: in-process runtime event
-      storedCredential: credential,
-    });
-  }
+  return await upsertAuthProfileWithLockInternal({
+    ...params,
+    credential,
+    runtimeCredential: resolveInlineOAuthCredential(credential), // secret-scan-ok
+  });
 }
 
 /** Resolve one stored OAuth profile through its native vault reference.
@@ -535,6 +535,12 @@ async function upsertAuthProfileWithLockInternal(params: {
       return true;
     },
     onSavedSync: (savedStore) => {
+      clearOAuthRefreshCredentialTerminal({
+        scope: {
+          storeIdentity: resolveAuthProfileStoreIdentity(params.agentDir),
+          profileId: params.profileId,
+        },
+      });
       const storedCredential = savedStore.profiles[params.profileId]; // secret-scan-ok
       if (!runtimeCredential || !storedCredential) {
         return;
@@ -574,53 +580,156 @@ export type OAuthRefreshUpdate = {
 export type RefreshOAuthProfileResult =
   | { status: "updated"; store: AuthProfileStore; credential: OAuthCredential } // secret-scan-ok: type only
   | { status: "exchange_failed"; error: unknown }
+  | { status: "terminal_suppressed"; attemptCount: number; failedAt: number }
+  | { status: "retry_deferred"; attemptCount: number; retryAt: number }
   | {
       status: "profile_not_found" | "provider_mismatch" | "store_unavailable";
     };
 
-/** Keep provider I/O well inside AUTH_STORE_LOCK_OPTIONS.stale (30 seconds). */
+/** Bound provider I/O while the authoritative refresh transaction remains owned. */
 export const OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS = 20_000;
+export const OAUTH_REFRESH_ABORT_SETTLE_GRACE_MS = 5_000;
 
-async function exchangeOAuthCredentialWithTimeout(params: {
+type OAuthRefreshBootstrapCredential = {
+  profileId: string;
+  credential: OAuthCredential; // secret-scan-ok: caller-provided in-memory credential
+};
+
+function resolveOAuthRefreshBootstrapCredential(params: {
+  expectedProfileId: string;
+  expectedProvider: string;
+  bootstrap: OAuthRefreshBootstrapCredential | undefined;
+}): OAuthCredential | undefined {
+  const bootstrap = params.bootstrap;
+  if (
+    !bootstrap ||
+    typeof bootstrap.profileId !== "string" ||
+    !bootstrap.profileId.trim() ||
+    bootstrap.profileId !== params.expectedProfileId
+  ) {
+    return undefined;
+  }
+  const credential = bootstrap.credential; // secret-scan-ok: runtime credential object
+  if (
+    !credential ||
+    credential.type !== "oauth" ||
+    typeof credential.provider !== "string" ||
+    !credential.provider.trim() ||
+    normalizeProviderIdForAuth(credential.provider) !==
+      normalizeProviderIdForAuth(params.expectedProvider) ||
+    typeof credential.expires !== "number" ||
+    !Number.isFinite(credential.expires) ||
+    credential.expires <= 0
+  ) {
+    return undefined;
+  }
+  const hasInlineCredential =
+    typeof credential.access === "string" &&
+    Boolean(credential.access.trim()) &&
+    typeof credential.refresh === "string" &&
+    Boolean(credential.refresh.trim());
+  if (!hasInlineCredential && !isVaultBackedOAuthCredential(credential)) {
+    return undefined;
+  }
+  return structuredClone(credential);
+}
+
+class AmbiguousOAuthRefreshTimeoutError extends Error {
+  readonly oauthRefreshCredentialConsumed = true;
+
+  constructor(timeoutMs: number) {
+    super(`OAuth token exchange timed out after ${timeoutMs}ms`);
+    this.name = "AmbiguousOAuthRefreshTimeoutError";
+  }
+}
+
+class OAuthRefreshAlreadyInFlightError extends Error {
+  readonly oauthRefreshCredentialConsumed = true;
+
+  constructor() {
+    super("OAuth token exchange is already in flight for this profile");
+    this.name = "OAuthRefreshAlreadyInFlightError";
+  }
+}
+
+class OAuthRefreshSupersededError extends Error {
+  constructor(reason: string) {
+    super(`OAuth token exchange was superseded by a newer auth-store state (${reason})`);
+    this.name = "OAuthRefreshSupersededError";
+  }
+}
+
+type OAuthExchangeDeadline = {
+  callerDeadline: Promise<AmbiguousOAuthRefreshTimeoutError>;
+  timeoutError: AmbiguousOAuthRefreshTimeoutError;
+  start: () => AbortSignal;
+  didAbort: () => boolean;
+  settle: () => void;
+};
+
+function createOAuthExchangeDeadline(): OAuthExchangeDeadline {
+  const controller = new AbortController();
+  const timeoutError = new AmbiguousOAuthRefreshTimeoutError(OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS);
+  let abortTimer: ReturnType<typeof setTimeout> | undefined;
+  let callerTimer: ReturnType<typeof setTimeout> | undefined;
+  let started = false;
+  let aborted = false;
+  let resolveCallerDeadline!: (error: AmbiguousOAuthRefreshTimeoutError) => void;
+  const callerDeadline = new Promise<AmbiguousOAuthRefreshTimeoutError>((resolve) => {
+    resolveCallerDeadline = resolve;
+  });
+  const settle = () => {
+    if (abortTimer !== undefined) {
+      clearTimeout(abortTimer);
+    }
+    if (callerTimer !== undefined) {
+      clearTimeout(callerTimer);
+    }
+  };
+  return {
+    callerDeadline,
+    timeoutError,
+    start: () => {
+      if (started) {
+        throw new Error("OAuth token exchange deadline started more than once");
+      }
+      started = true;
+      abortTimer = setTimeout(() => {
+        aborted = true;
+        controller.abort(timeoutError);
+      }, OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS);
+      callerTimer = setTimeout(
+        () => resolveCallerDeadline(timeoutError),
+        OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS + OAUTH_REFRESH_ABORT_SETTLE_GRACE_MS,
+      );
+      return controller.signal;
+    },
+    didAbort: () => aborted,
+    settle,
+  };
+}
+
+async function exchangeOAuthCredentialOwned(params: {
   credential: ResolvedOAuthCredential; // secret-scan-ok: type only
   exchange: (
     credential: Readonly<ResolvedOAuthCredential>, // secret-scan-ok: type only
     signal: AbortSignal,
   ) => Promise<OAuthRefreshUpdate>;
+  deadline: OAuthExchangeDeadline;
 }): Promise<OAuthRefreshUpdate> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const error = new Error(
-        `OAuth token exchange timed out after ${OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS}ms`,
-      );
-      reject(error);
-      controller.abort(error);
-    }, OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS);
-  });
+  const signal = params.deadline.start();
   try {
-    return await Promise.race([
-      params.exchange(structuredClone(params.credential), controller.signal),
-      timeout,
-    ]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
+    return await params.exchange(structuredClone(params.credential), signal);
+  } catch (error) {
+    if (params.deadline.didAbort()) {
+      throw params.deadline.timeoutError;
     }
+    throw error;
   }
 }
 
-/**
- * Refresh one OAuth credential while holding the canonical auth-store lock.
- *
- * The provider exchange runs under the same lock as the canonical no-CLI-sync
- * read and metadata-preserving write. This is required for providers that rotate
- * one-time refresh tokens: a post-exchange compare-and-swap can discard the only
- * usable rotated token. The write clears transient failure state for this profile
- * only while preserving its usage-meter cooldown and every unrelated store key.
- */
-export async function refreshOAuthProfileWithLock(params: {
+/** Refresh one OAuth credential through a durable two-phase exchange attempt. */
+type RefreshOAuthProfileParams = {
   profileId: string;
   provider: string;
   exchange: (
@@ -628,27 +737,70 @@ export async function refreshOAuthProfileWithLock(params: {
     signal: AbortSignal,
   ) => Promise<OAuthRefreshUpdate>;
   agentDir?: string;
-}): Promise<RefreshOAuthProfileResult> {
-  const result: {
-    status: RefreshOAuthProfileResult["status"];
-    credential?: ResolvedOAuthCredential;
+  /** Add-only seed for a credential discovered outside the persisted store. */
+  bootstrapCredential?: OAuthRefreshBootstrapCredential;
+  /** Operator-initiated retry; bypasses automatic suppression and backoff. */
+  force?: boolean;
+  /** Runs once after this attempt wins its final CAS and the store is durable. */
+  onPersisted?: (result: {
+    store: AuthProfileStore;
+    credential: ResolvedOAuthCredential; // secret-scan-ok: post-persist runtime value
+  }) => Promise<void>;
+};
+
+async function refreshOAuthProfileOwned(
+  params: RefreshOAuthProfileParams,
+  failureScope: OAuthRefreshFailureScope,
+  deadline: OAuthExchangeDeadline,
+): Promise<RefreshOAuthProfileResult> {
+  const prepared: {
+    status:
+      | "store_unavailable"
+      | "exchange_failed"
+      | "terminal_suppressed"
+      | "retry_deferred"
+      | "profile_not_found"
+      | "provider_mismatch"
+      | "prepared";
+    attempt?: OAuthRefreshAttempt;
     error?: unknown;
+    attemptCount?: number;
+    failedAt?: number;
+    retryAt?: number;
   } = {
     status: "store_unavailable",
   };
-  const updatedStore = await updateAuthProfileStoreWithLock({
+  const preparedStore = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     loadMode: "canonical-no-external-sync",
     updater: async (store) => {
-      const current = store.profiles[params.profileId];
+      let current = store.profiles[params.profileId];
+      let bootstrapped = false;
+      // The canonical store is reloaded only after this lock is held. A
+      // disconnect may therefore have landed after the caller observed an
+      // external CLI credential; its tombstone is authoritative and must not
+      // be cleared by an automatic health bootstrap.
+      const externallyRemoved = Object.hasOwn(store.externalCliRemoved ?? {}, params.profileId);
+      if (!current && !externallyRemoved) {
+        const bootstrap = resolveOAuthRefreshBootstrapCredential({
+          expectedProfileId: params.profileId,
+          expectedProvider: params.provider,
+          bootstrap: params.bootstrapCredential,
+        });
+        if (bootstrap) {
+          current = bootstrap;
+          store.profiles[params.profileId] = bootstrap;
+          bootstrapped = true;
+        }
+      }
       if (!current || current.type !== "oauth") {
-        result.status = "profile_not_found";
+        prepared.status = "profile_not_found";
         return false;
       }
       if (
         normalizeProviderIdForAuth(current.provider) !== normalizeProviderIdForAuth(params.provider)
       ) {
-        result.status = "provider_mismatch";
+        prepared.status = "provider_mismatch";
         return false;
       }
 
@@ -659,69 +811,246 @@ export async function refreshOAuthProfileWithLock(params: {
           credential: current,
         });
       } catch (error) {
-        result.status = "exchange_failed";
-        result.error = error;
+        prepared.status = "exchange_failed";
+        prepared.error = error;
         return false;
       }
 
-      let refreshed: OAuthRefreshUpdate;
-      try {
-        refreshed = await exchangeOAuthCredentialWithTimeout({
-          credential: resolvedCurrent, // secret-scan-ok
-          exchange: params.exchange,
+      const credentialHash = hashOAuthRefreshCredential(resolvedCurrent); // secret-scan-ok: one-way hash
+      const refreshGate = resolveOAuthRefreshFailureGate({
+        state: store.usageStats?.[params.profileId]?.oauthRefreshFailure,
+        credentialHash,
+        now: Date.now(),
+        force: params.force,
+        scope: failureScope,
+      });
+      if (refreshGate.status !== "allowed") {
+        prepared.status = refreshGate.status;
+        prepared.attemptCount = refreshGate.attemptCount;
+        if (refreshGate.status === "terminal_suppressed") {
+          prepared.failedAt = refreshGate.failedAt;
+        } else {
+          prepared.retryAt = refreshGate.retryAt;
+        }
+        // The caller supplied a valid external credential that was absent from
+        // canonical storage. Persist that add-only seed even when an existing
+        // failure gate correctly suppresses this exchange attempt.
+        return bootstrapped;
+      }
+      prepared.attempt = beginOAuthRefreshAttempt({
+        store,
+        profileId: params.profileId,
+        credential: resolvedCurrent, // secret-scan-ok: runtime provider input
+        now: Date.now(),
+      });
+      prepared.status = "prepared";
+      return true;
+    },
+  });
+
+  if (prepared.status === "exchange_failed") {
+    return { status: "exchange_failed", error: prepared.error };
+  }
+  if (prepared.status === "terminal_suppressed") {
+    return {
+      status: "terminal_suppressed",
+      attemptCount: prepared.attemptCount!,
+      failedAt: prepared.failedAt!,
+    };
+  }
+  if (prepared.status === "retry_deferred") {
+    return {
+      status: "retry_deferred",
+      attemptCount: prepared.attemptCount!,
+      retryAt: prepared.retryAt!,
+    };
+  }
+  if (!preparedStore || prepared.status !== "prepared" || !prepared.attempt) {
+    if (prepared.status === "profile_not_found" || prepared.status === "provider_mismatch") {
+      return { status: prepared.status };
+    }
+    return { status: "store_unavailable" };
+  }
+  const attempt = prepared.attempt;
+
+  const commitFailure = async (
+    error: unknown,
+    forceTerminal = false,
+  ): Promise<RefreshOAuthProfileResult> => {
+    type CommitStatus = "pending" | "committed" | "superseded" | "credential_unavailable";
+    let commitStatus: CommitStatus = "pending";
+    const readCommitStatus = (): CommitStatus => commitStatus;
+    let authorityError: unknown;
+    let committedFailure: ReturnType<typeof computeOAuthRefreshFailureState> | undefined;
+    const committedStore = await updateAuthProfileStoreWithLock({
+      agentDir: params.agentDir,
+      loadMode: "canonical-no-external-sync",
+      updater: async (store) => {
+        const authority = await resolveOAuthRefreshAttemptAuthority({
+          store,
+          profileId: params.profileId,
+          provider: params.provider,
+          attempt,
         });
-      } catch (error) {
-        result.status = "exchange_failed";
-        result.error = error;
-        return false;
-      }
-      if (
-        typeof refreshed?.access !== "string" ||
-        !refreshed.access.trim() ||
-        typeof refreshed.refresh !== "string" ||
-        !refreshed.refresh.trim() ||
-        typeof refreshed.expires !== "number" ||
-        !Number.isFinite(refreshed.expires) ||
-        refreshed.expires <= 0
-      ) {
-        result.status = "exchange_failed";
-        result.error = new Error("OAuth exchange returned an invalid credential update");
-        return false;
-      }
+        if (authority.status === "superseded") {
+          commitStatus = "superseded";
+          authorityError = new OAuthRefreshSupersededError(authority.reason);
+          return false;
+        }
+        if (authority.status === "credential_unavailable") {
+          commitStatus = "credential_unavailable";
+          authorityError = authority.error;
+          return false;
+        }
+        const existingStats = store.usageStats?.[params.profileId];
+        committedFailure = computeOAuthRefreshFailureState({
+          existing: existingStats?.oauthRefreshFailure,
+          credentialHash: attempt.credentialHash,
+          error,
+          now: Date.now(),
+          forceTerminal,
+        });
+        store.usageStats = store.usageStats ?? {};
+        store.usageStats[params.profileId] = {
+          ...existingStats,
+          oauthRefreshFailure: committedFailure,
+        };
+        commitStatus = "committed";
+        return true;
+      },
+      onSavedSync: () => {
+        if (committedFailure?.kind === "terminal") {
+          markOAuthRefreshCredentialTerminal({
+            scope: failureScope,
+            credentialHash: attempt.credentialHash,
+            failedAt: committedFailure.failedAt,
+            attemptCount: committedFailure.attemptCount,
+          });
+        }
+      },
+    });
+    const finalStatus = readCommitStatus();
+    if (finalStatus === "superseded" || finalStatus === "credential_unavailable") {
+      return { status: "exchange_failed", error: authorityError };
+    }
+    if (!committedStore || finalStatus !== "committed") {
+      // The durable in-flight marker remains authoritative if the final write
+      // cannot be completed, so the credential is still never replayed.
+      return { status: "exchange_failed", error };
+    }
+    return { status: "exchange_failed", error };
+  };
 
+  let refreshed: OAuthRefreshUpdate;
+  try {
+    refreshed = await exchangeOAuthCredentialOwned({
+      credential: attempt.credential, // secret-scan-ok: runtime provider input
+      exchange: params.exchange,
+      deadline,
+    });
+  } catch (error) {
+    return await commitFailure(error);
+  }
+  if (
+    typeof refreshed?.access !== "string" ||
+    !refreshed.access.trim() ||
+    typeof refreshed.refresh !== "string" ||
+    !refreshed.refresh.trim() ||
+    typeof refreshed.expires !== "number" ||
+    !Number.isFinite(refreshed.expires) ||
+    refreshed.expires <= Date.now()
+  ) {
+    return await commitFailure(
+      new Error("OAuth exchange returned an invalid credential update"),
+      true,
+    );
+  }
+
+  const committed: {
+    status: "pending" | "updated" | "exchange_failed" | "superseded" | "credential_unavailable";
+    credential?: ResolvedOAuthCredential;
+    error?: unknown;
+  } = { status: "pending" };
+  const updatedStore = await updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    loadMode: "canonical-no-external-sync",
+    updater: async (store) => {
+      const authority = await resolveOAuthRefreshAttemptAuthority({
+        store,
+        profileId: params.profileId,
+        provider: params.provider,
+        attempt,
+      });
+      if (authority.status === "superseded") {
+        committed.status = "superseded";
+        committed.error = new OAuthRefreshSupersededError(authority.reason);
+        return false;
+      }
+      if (authority.status === "credential_unavailable") {
+        committed.status = "credential_unavailable";
+        committed.error = authority.error;
+        return false;
+      }
       const credential/* secret-scan-ok */ : ResolvedOAuthCredential = {
-        // secret-scan-ok: runtime store value
-        ...resolvedCurrent,
+        ...authority.credential,
         ...refreshed,
         type: "oauth",
-        provider: current.provider,
+        provider: authority.storedCredential.provider,
       };
       try {
-        store.profiles[params.profileId] = isVaultBackedOAuthCredential(current)
+        store.profiles[params.profileId] = isVaultBackedOAuthCredential(authority.storedCredential)
           ? await rotateOAuthCredential({
               profileId: params.profileId,
-              stored: current,
+              stored: authority.storedCredential,
               credential,
             })
           : credential;
       } catch (error) {
-        result.status = "exchange_failed";
-        result.error = error;
-        return false;
+        const existingStats = store.usageStats?.[params.profileId];
+        const failure = computeOAuthRefreshFailureState({
+          existing: existingStats?.oauthRefreshFailure,
+          credentialHash: attempt.credentialHash,
+          error,
+          now: Date.now(),
+          forceTerminal: true,
+        });
+        store.usageStats = store.usageStats ?? {};
+        store.usageStats[params.profileId] = {
+          ...existingStats,
+          oauthRefreshFailure: failure,
+        };
+        committed.status = "exchange_failed";
+        committed.error = error;
+        return true;
       }
       delete store.externalCliRemoved?.[params.profileId];
-
       clearTransientProfileFailureState(store, params.profileId);
-      result.status = "updated";
-      result.credential = credential;
+      committed.status = "updated";
+      committed.credential = credential;
       return true;
     },
     onSavedSync: (savedStore) => {
-      const credential = result.credential; // secret-scan-ok: locked refresh result
-      const storedCredential = savedStore.profiles[params.profileId]; // secret-scan-ok
-      if (result.status !== "updated" || !credential || !storedCredential) {
+      if (committed.status === "exchange_failed") {
+        const failure = savedStore.usageStats?.[params.profileId]?.oauthRefreshFailure;
+        if (failure?.kind === "terminal") {
+          markOAuthRefreshCredentialTerminal({
+            scope: failureScope,
+            credentialHash: attempt.credentialHash,
+            failedAt: failure.failedAt,
+            attemptCount: failure.attemptCount,
+          });
+        }
         return;
       }
+      const credential = committed.credential; // secret-scan-ok: committed runtime value
+      const storedCredential = savedStore.profiles[params.profileId]; // secret-scan-ok
+      if (committed.status !== "updated" || !credential || !storedCredential) {
+        return;
+      }
+      clearOAuthRefreshCredentialTerminal({
+        scope: failureScope,
+        credentialHash: attempt.credentialHash,
+      });
       publishPersistedOAuthCredential({
         agentDir: params.agentDir,
         profileId: params.profileId,
@@ -731,15 +1060,68 @@ export async function refreshOAuthProfileWithLock(params: {
     },
   });
 
-  if (result.status === "exchange_failed") {
-    return { status: "exchange_failed", error: result.error };
+  if (committed.status === "exchange_failed") {
+    return { status: "exchange_failed", error: committed.error };
   }
-  if (!updatedStore || result.status !== "updated") {
-    return {
-      status: result.status === "updated" ? "store_unavailable" : result.status,
-    };
+  if (committed.status === "superseded" || committed.status === "credential_unavailable") {
+    return { status: "exchange_failed", error: committed.error };
   }
-  return { status: "updated", store: updatedStore, credential: result.credential! }; // secret-scan-ok: runtime result
+  if (!updatedStore || committed.status !== "updated" || !committed.credential) {
+    if (committed.credential) {
+      markOAuthRefreshCredentialTerminal({
+        scope: failureScope,
+        credentialHash: hashOAuthRefreshCredential(committed.credential),
+        failedAt: Date.now(),
+      });
+    }
+    return { status: "store_unavailable" };
+  }
+  const result = { store: updatedStore, credential: committed.credential }; // secret-scan-ok
+  await params.onPersisted?.(result);
+  return { status: "updated", ...result }; // secret-scan-ok
+}
+
+export async function refreshOAuthProfileWithLock(
+  params: RefreshOAuthProfileParams,
+): Promise<RefreshOAuthProfileResult> {
+  const failureScope: OAuthRefreshFailureScope = {
+    storeIdentity: resolveAuthProfileStoreIdentity(params.agentDir),
+    profileId: params.profileId,
+  };
+  const deadline = createOAuthExchangeDeadline();
+  const owner = startOAuthRefreshOwner({
+    scope: failureScope,
+    callerDeadline: deadline.callerDeadline,
+    task: async () => await refreshOAuthProfileOwned(params, failureScope, deadline),
+  });
+  if (owner.status === "already_in_flight") {
+    const first = await Promise.race([
+      owner.operation.then(
+        () => "settled" as const,
+        () => "settled" as const,
+      ),
+      owner.callerDeadline.then(() => "deadline" as const),
+    ]);
+    if (first === "settled") {
+      return await refreshOAuthProfileWithLock(params);
+    }
+    return { status: "exchange_failed", error: new OAuthRefreshAlreadyInFlightError() };
+  }
+  void owner.operation.then(deadline.settle, deadline.settle);
+  const first = await Promise.race([
+    owner.operation.then(
+      (result) => ({ kind: "result" as const, result }),
+      (error: unknown) => ({ kind: "error" as const, error }),
+    ),
+    deadline.callerDeadline.then((error) => ({ kind: "timeout" as const, error })),
+  ]);
+  if (first.kind === "result") {
+    return first.result;
+  }
+  if (first.kind === "error") {
+    throw first.error;
+  }
+  return { status: "exchange_failed", error: first.error };
 }
 
 export function listProfilesForProvider(store: AuthProfileStore, provider: string): string[] {
@@ -755,11 +1137,16 @@ export type DeletedAuthProfile = {
   type: AuthProfileCredential["type"];
 };
 
+export type DeleteAuthProfileResult =
+  | { status: "deleted"; profile: DeletedAuthProfile }
+  | { status: "not_found" }
+  | { status: "store_unavailable" };
+
 /** Delete one credential and every reference to it in one locked store update. */
 export async function deleteAuthProfile(params: {
   profileId: string;
   agentDir?: string;
-}): Promise<DeletedAuthProfile | null> {
+}): Promise<DeleteAuthProfileResult> {
   let deleted: DeletedAuthProfile | null = null;
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
@@ -794,7 +1181,13 @@ export async function deleteAuthProfile(params: {
       return true;
     },
   });
-  return updated ? deleted : null;
+  if (!updated) {
+    return { status: "store_unavailable" };
+  }
+  if (!deleted) {
+    return { status: "not_found" };
+  }
+  return { status: "deleted", profile: deleted };
 }
 
 /**
@@ -808,10 +1201,10 @@ export async function deleteAuthProfile(params: {
 export async function deleteAuthProfilesForProvider(params: {
   provider: string;
   agentDir?: string;
-}): Promise<string[]> {
+}): Promise<{ status: "updated"; removedProfiles: string[] } | { status: "store_unavailable" }> {
   const providerKey = normalizeProviderIdForAuth(params.provider);
   const removed: string[] = [];
-  await updateAuthProfileStoreWithLock({
+  const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
       for (const [profileId, cred] of Object.entries(store.profiles)) {
@@ -880,7 +1273,10 @@ export async function deleteAuthProfilesForProvider(params: {
       return changed;
     },
   });
-  return removed;
+  if (!updated) {
+    return { status: "store_unavailable" };
+  }
+  return { status: "updated", removedProfiles: removed };
 }
 
 export async function markAuthProfileGood(params: {
@@ -910,5 +1306,6 @@ export async function markAuthProfileGood(params: {
     return;
   }
   store.lastGood = { ...store.lastGood, [provider]: profileId };
-  saveAuthProfileStore(store, agentDir);
+  // Local bookkeeping may continue, but a failed lock must never turn this
+  // stale whole-store snapshot into a disk write.
 }

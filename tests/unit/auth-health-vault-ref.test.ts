@@ -4,47 +4,94 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const providerAuth = vi.hoisted(() => ({
-  refreshOAuthProfileWithLock: vi.fn(),
+  isAuthSingleStoreEnabled: vi.fn(),
+  loadAuthProfileStore: vi.fn(),
 }));
+const providerRefresh = vi.hoisted(() => ({ refreshProviderOAuthProfile: vi.fn() }));
 
 vi.mock("openclaw/plugin-sdk/provider-auth", async () => {
   const actual = await vi.importActual<Record<string, unknown>>(
     "openclaw/plugin-sdk/provider-auth",
   );
-  const credentialState = await import(
-    "../../easyclaw/src/agents/auth-profiles/credential-state.js"
-  );
+  const credentialState =
+    await import("../../easyclaw/src/agents/auth-profiles/credential-state.js");
   return {
     ...actual,
     evaluateStoredCredentialEligibility: credentialState.evaluateStoredCredentialEligibility,
-    refreshOAuthProfileWithLock: providerAuth.refreshOAuthProfileWithLock,
+    isAuthSingleStoreEnabled: providerAuth.isAuthSingleStoreEnabled,
+    loadAuthProfileStore: providerAuth.loadAuthProfileStore,
   };
 });
+vi.mock("openclaw/plugin-sdk/provider-oauth-refresh", () => providerRefresh);
 
 import { __testing } from "../../plugin/src/auth-health.js";
 
-describe("auth health vault-backed OAuth profiles", () => {
-  let previousStateDir: string | undefined;
+describe("auth health OAuth delegation", () => {
   let stateDir: string;
+  let killSpy: ReturnType<typeof vi.spyOn>;
+  const previousEnv = {
+    OPENCLAW_STATE_DIR: process.env.OPENCLAW_STATE_DIR,
+    OPENCLAW_AUTH_SINGLE_STORE: process.env.OPENCLAW_AUTH_SINGLE_STORE,
+    OPENCLAW_HOME: process.env.OPENCLAW_HOME,
+    HOME: process.env.HOME,
+    OPENCLAW_AGENT_DIR: process.env.OPENCLAW_AGENT_DIR,
+    PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+  };
+
+  function canonicalPath(): string {
+    return path.join(stateDir, ".openclaw", "agents", "default", "agent", "auth-profiles.json");
+  }
+
+  function oauthCredential(provider = "anthropic") {
+    return {
+      type: "oauth" as const,
+      provider,
+      access: "access-private",
+      refresh: "refresh-private",
+      expires: Date.now() + 60_000,
+    };
+  }
+
+  function logger() {
+    return { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  }
 
   beforeEach(() => {
     vi.clearAllMocks();
     __testing.clearRefreshAttempts();
-    previousStateDir = process.env.OPENCLAW_STATE_DIR;
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth-health-refresh-"));
     process.env.OPENCLAW_STATE_DIR = stateDir;
+    process.env.OPENCLAW_HOME = stateDir;
+    process.env.HOME = stateDir;
+    process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
+    process.env.OPENCLAW_AGENT_DIR = path.join(stateDir, "agents", "main", "agent");
+    process.env.PI_CODING_AGENT_DIR = process.env.OPENCLAW_AGENT_DIR;
+    providerAuth.isAuthSingleStoreEnabled.mockReturnValue(true);
+    providerAuth.loadAuthProfileStore.mockReturnValue({ version: 1, profiles: {} });
+    providerRefresh.refreshProviderOAuthProfile.mockResolvedValue({
+      status: "updated",
+      store: { version: 1, profiles: {} },
+      credential: {
+        ...oauthCredential(),
+        access: "fresh-access-private",
+        refresh: "fresh-refresh-private",
+        expires: Date.now() + 60 * 60_000,
+      },
+    });
+    killSpy = vi.spyOn(process, "kill").mockReturnValue(true);
   });
 
   afterEach(() => {
-    if (previousStateDir === undefined) {
-      delete process.env.OPENCLAW_STATE_DIR;
-    } else {
-      process.env.OPENCLAW_STATE_DIR = previousStateDir;
+    killSpy.mockRestore();
+    vi.unstubAllGlobals();
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
     }
     fs.rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("recognises oauthRef as both a configured credential and refresh material", () => {
+  it("recognises a vault OAuth reference as configured refresh material", () => {
     const credential = {
       type: "oauth" as const,
       provider: "anthropic",
@@ -54,79 +101,196 @@ describe("auth health vault-backed OAuth profiles", () => {
 
     expect(__testing.isOAuthCredential(credential)).toBe(true);
     expect(__testing.hasOAuthRefreshMaterial(credential)).toBe(true);
+    expect(
+      __testing.isOAuthCredential({
+        type: "oauth",
+        provider: "anthropic",
+        expires: Date.now() + 60_000,
+      }),
+    ).toBe(false);
   });
 
-  it("rejects an OAuth profile with neither plaintext nor a valid reference", () => {
-    const credential = {
-      type: "oauth" as const,
-      provider: "anthropic",
-      expires: Date.now() + 60_000,
-    };
+  it("reads the gateway overlay but leaves a healthy CLI-only profile untouched", async () => {
+    providerAuth.loadAuthProfileStore.mockReturnValue({
+      version: 1,
+      profiles: {
+        "openai-codex:default": {
+          ...oauthCredential("openai-codex"),
+          expires: Date.now() + 3 * 60 * 60_000,
+        },
+      },
+    });
+    const log = logger();
 
-    expect(__testing.isOAuthCredential(credential)).toBe(false);
+    await __testing.runHealthCheck(log);
+
+    expect(providerAuth.loadAuthProfileStore).toHaveBeenCalledOnce();
+    expect(providerRefresh.refreshProviderOAuthProfile).not.toHaveBeenCalled();
+    expect(log.info).toHaveBeenLastCalledWith(
+      expect.stringMatching(/check completed .* \(1 profiles\)$/),
+    );
+  });
+
+  it("delegates a CLI-only proactive refresh as add-only gateway intent", async () => {
+    const credential = oauthCredential("openai-codex"); // secret-scan-ok: synthetic fixture
+    providerAuth.loadAuthProfileStore.mockReturnValue({
+      version: 1,
+      profiles: { "openai-codex:default": credential },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await __testing.runHealthCheck(logger());
+
+    expect(providerRefresh.refreshProviderOAuthProfile).toHaveBeenCalledWith({
+      profileId: "openai-codex:default",
+      provider: "openai-codex",
+      source: "proactive_refresh",
+      agentDir: path.dirname(canonicalPath()),
+      bootstrapCredential: {
+        profileId: "openai-codex:default",
+        credential,
+      },
+    });
+    expect(providerRefresh.refreshProviderOAuthProfile.mock.calls[0]?.[0]).not.toHaveProperty(
+      "force",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(killSpy).not.toHaveBeenCalled();
+  });
+
+  it("uses the canonical profile instead of a conflicting external overlay", async () => {
+    fs.mkdirSync(path.dirname(canonicalPath()), { recursive: true });
+    fs.writeFileSync(
+      canonicalPath(),
+      `${JSON.stringify({
+        version: 1,
+        profiles: {
+          "openai-codex:default": oauthCredential("anthropic"),
+        },
+      })}\n`,
+      "utf8",
+    );
+    providerAuth.loadAuthProfileStore.mockReturnValue({
+      version: 1,
+      profiles: {
+        "openai-codex:default": oauthCredential("openai-codex"),
+      },
+    });
+    providerRefresh.refreshProviderOAuthProfile.mockResolvedValue({
+      status: "terminal_suppressed",
+      attemptCount: 1,
+      failedAt: 1,
+    });
+
+    await __testing.runHealthCheck(logger());
+
+    expect(providerRefresh.refreshProviderOAuthProfile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        profileId: "openai-codex:default",
+        provider: "anthropic",
+        source: "proactive_refresh",
+      }),
+    );
+    expect(providerRefresh.refreshProviderOAuthProfile.mock.calls[0]?.[0]).not.toHaveProperty(
+      "bootstrapCredential",
+    );
+  });
+
+  it("never bootstraps a CLI overlay hidden by a canonical removal tombstone", async () => {
+    fs.mkdirSync(path.dirname(canonicalPath()), { recursive: true });
+    fs.writeFileSync(
+      canonicalPath(),
+      `${JSON.stringify({
+        version: 1,
+        profiles: {},
+        externalCliRemoved: {
+          "openai-codex:default": { accountId: "removed", removedAt: Date.now() },
+        },
+      })}\n`,
+      "utf8",
+    );
+    providerAuth.loadAuthProfileStore.mockReturnValue({
+      version: 1,
+      profiles: { "openai-codex:default": oauthCredential("openai-codex") },
+    });
+
+    await __testing.runHealthCheck(logger());
+
+    expect(providerRefresh.refreshProviderOAuthProfile).not.toHaveBeenCalled();
+  });
+
+  it("defers the whole scan when the canonical store is unreadable", async () => {
+    fs.mkdirSync(path.dirname(canonicalPath()), { recursive: true });
+    fs.writeFileSync(canonicalPath(), "{not-json\n", "utf8");
+    const log = logger();
+
+    await __testing.runHealthCheck(log);
+
+    expect(providerAuth.loadAuthProfileStore).not.toHaveBeenCalled();
+    expect(providerRefresh.refreshProviderOAuthProfile).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledWith(
+      "[auth-health] canonical auth store unreadable; health check deferred",
+    );
   });
 
   it.each([
     { status: "terminal_suppressed" as const, attemptCount: 1, failedAt: 1 },
     { status: "retry_deferred" as const, attemptCount: 1, retryAt: Date.now() + 60_000 },
-  ])("keeps an automatic $status refresh quiet", async (result) => {
-    providerAuth.refreshOAuthProfileWithLock.mockResolvedValue(result);
-    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  ])("keeps an automatic $status result quiet", async (result) => {
+    providerRefresh.refreshProviderOAuthProfile.mockResolvedValue(result);
+    const log = logger();
 
     await expect(
-      __testing.proactiveRefresh(
-        `anthropic:${result.status}`,
-        {
-          type: "oauth",
-          provider: "anthropic",
-          access: "access-token",
-          refresh: "refresh-token",
-          expires: Date.now() + 60_000,
-        },
-        stateDir,
-        log,
-      ),
+      __testing.proactiveRefresh("anthropic:blocked", oauthCredential(), stateDir, log),
     ).resolves.toBe(false);
 
-    expect(log.info).not.toHaveBeenCalled();
+    expect(providerRefresh.refreshProviderOAuthProfile).toHaveBeenCalledWith({
+      profileId: "anthropic:blocked",
+      provider: "anthropic",
+      source: "proactive_refresh",
+      agentDir: path.dirname(canonicalPath()),
+    });
     expect(log.error).not.toHaveBeenCalled();
-    expect(fs.existsSync(path.join(stateDir, "oauth-debug.log"))).toBe(false);
-    expect(providerAuth.refreshOAuthProfileWithLock.mock.calls[0]?.[0]).not.toHaveProperty("force");
   });
 
-  it("logs the first exchange failure", async () => {
-    providerAuth.refreshOAuthProfileWithLock.mockResolvedValue({
+  it("logs only the gateway's safe failure status and code", async () => {
+    providerRefresh.refreshProviderOAuthProfile.mockResolvedValue({
       status: "exchange_failed",
-      error: new Error("provider unavailable"),
+      diagnostic: { code: "provider_unavailable", httpStatus: 503 },
+      message: "OAuth refresh was rejected by the provider (HTTP 503, code provider_unavailable)",
     });
-    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const log = logger();
 
     await expect(
-      __testing.proactiveRefresh(
-        "anthropic:first-failure",
-        {
-          type: "oauth",
-          provider: "anthropic",
-          access: "access-token",
-          refresh: "refresh-token",
-          expires: Date.now() + 60_000,
-        },
-        stateDir,
-        log,
-      ),
+      __testing.proactiveRefresh("anthropic:failure", oauthCredential(), stateDir, log),
     ).resolves.toBe(false);
 
-    expect(log.error).toHaveBeenCalledOnce();
-    const events = fs
-      .readFileSync(path.join(stateDir, "oauth-debug.log"), "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as { event: string; error?: string });
-    expect(events).toEqual([
-      expect.objectContaining({
-        event: "proactive_refresh_FAILED",
-        error: "provider unavailable",
-      }),
-    ]);
+    expect(log.error).toHaveBeenCalledWith(
+      "[auth-health] OAuth refresh failed profile=anthropic:failure provider=anthropic status=exchange_failed code=provider_unavailable",
+    );
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain("OAuth refresh was rejected");
+  });
+
+  it("lets the gateway own successful projection and cache signalling", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      __testing.proactiveRefresh("anthropic:healthy", oauthCredential(), stateDir, logger()),
+    ).resolves.toBe(true);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(killSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps the plugin cooldown around gateway intent", async () => {
+    const log = logger();
+    const credential = oauthCredential(); // secret-scan-ok: synthetic fixture
+
+    await __testing.proactiveRefresh("anthropic:cooldown", credential, stateDir, log);
+    await __testing.proactiveRefresh("anthropic:cooldown", credential, stateDir, log);
+
+    expect(providerRefresh.refreshProviderOAuthProfile).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,23 +2,19 @@ import type { OpenClawConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
 import { logAuthProfileFailureStateChange } from "./state-observation.js";
-import { saveAuthProfileStore, updateAuthProfileStoreWithLock } from "./store.js";
+import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileFailureReason, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
 const authProfileUsageDeps = {
-  saveAuthProfileStore,
   updateAuthProfileStoreWithLock,
 };
 
 export const __testing = {
   setDepsForTest(
     overrides: Partial<{
-      saveAuthProfileStore: typeof saveAuthProfileStore;
       updateAuthProfileStoreWithLock: typeof updateAuthProfileStoreWithLock;
     }> | null,
   ) {
-    authProfileUsageDeps.saveAuthProfileStore =
-      overrides?.saveAuthProfileStore ?? saveAuthProfileStore;
     authProfileUsageDeps.updateAuthProfileStoreWithLock =
       overrides?.updateAuthProfileStoreWithLock ?? updateAuthProfileStoreWithLock;
   },
@@ -443,7 +439,8 @@ export async function markAuthProfileUsed(params: {
   updateUsageStatsEntry(store, profileId, (existing) =>
     resetUsageStats(existing, { lastUsed: Date.now() }),
   );
-  authProfileUsageDeps.saveAuthProfileStore(store, agentDir);
+  // Keep the caller's local view useful, but never write this stale snapshot
+  // after lock acquisition failed: it may contain a pre-rotation credential.
 }
 
 export function calculateAuthProfileCooldownMs(errorCount: number): number {
@@ -725,7 +722,6 @@ export async function markAuthProfileFailure(params: {
   });
   nextStats = computed;
   updateUsageStatsEntry(store, profileId, () => computed);
-  authProfileUsageDeps.saveAuthProfileStore(store, agentDir);
   logAuthProfileFailureStateChange({
     runId,
     profileId,
@@ -794,7 +790,6 @@ export async function clearAuthProfileCooldown(params: {
   updateUsageStatsEntry(store, profileId, (existing) =>
     resetUsageStats(existing, { usageCooldownUntil: undefined, usageCooldownReason: undefined }),
   );
-  authProfileUsageDeps.saveAuthProfileStore(store, agentDir);
 }
 
 /**
@@ -858,7 +853,6 @@ export async function markProfileUsageCooldown(params: {
     return;
   }
   updateUsageStatsEntry(store, profileId, applyExtend);
-  authProfileUsageDeps.saveAuthProfileStore(store, agentDir);
 }
 
 /**
@@ -895,5 +889,4 @@ export async function clearProfileUsageCooldown(params: {
     return;
   }
   updateUsageStatsEntry(store, profileId, clear);
-  authProfileUsageDeps.saveAuthProfileStore(store, agentDir);
 }

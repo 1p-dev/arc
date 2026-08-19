@@ -125,30 +125,18 @@ function resolveCodexForwardCompatModel(
 }
 
 async function refreshOpenAICodexOAuthCredential(cred: ResolvedOAuthCredential) {
-  try {
-    const { getOAuthApiKey } = await import("./openai-codex-provider.runtime.js");
-    const refreshed = await getOAuthApiKey("openai-codex", cred);
-    if (!refreshed) {
-      throw new Error("OpenAI Codex OAuth refresh returned no credentials.");
-    }
-    return {
-      ...cred,
-      ...refreshed.newCredentials,
-      type: "oauth" as const,
-      provider: PROVIDER_ID,
-      email: cred.email,
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (
-      /extract\s+accountid\s+from\s+token/i.test(message) &&
-      typeof cred.access === "string" &&
-      cred.access.trim().length > 0
-    ) {
-      return cred;
-    }
-    throw error;
+  const { getOAuthApiKey } = await import("./openai-codex-provider.runtime.js");
+  const refreshed = await getOAuthApiKey("openai-codex", cred);
+  if (!refreshed) {
+    throw new Error("OpenAI Codex OAuth refresh returned no credentials.");
   }
+  return {
+    ...cred,
+    ...refreshed.newCredentials,
+    type: "oauth" as const,
+    provider: PROVIDER_ID,
+    email: cred.email,
+  };
 }
 
 async function runOpenAICodexOAuth(ctx: ProviderAuthContext) {

@@ -84,6 +84,124 @@ describe("auth profile store migration", () => {
     });
   });
 
+  it("lets a source tombstone remove a matching canonical profile and metadata", () => {
+    const profileId = "openai-codex:default";
+    const canonical = authStore(
+      { [profileId]: { type: "oauth", provider: "openai-codex", expires: 20 } },
+      {
+        order: { "openai-codex": [profileId] },
+        lastGood: { "openai-codex": profileId },
+        usageStats: { [profileId]: { lastUsed: 10 } },
+        accounts: { [profileId]: { accountId: "removed-account" } },
+      },
+    );
+    const source = authStore(
+      {},
+      {
+        externalCliRemoved: { [profileId]: { accountId: "removed-account", removedAt: 30 } },
+      },
+    );
+
+    const result = mergeAuthProfileStores(canonical, source);
+
+    expect(result.changed).toBe(true);
+    expect(result.store).toEqual(
+      authStore(
+        {},
+        {
+          externalCliRemoved: {
+            [profileId]: { accountId: "removed-account", removedAt: 30 },
+          },
+        },
+      ),
+    );
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "does not resurrect a canonically tombstoned profile while centralising a source",
+    () => {
+      const root = temporaryRoot();
+      const canonicalPath = path.join(root, "canonical", "auth-profiles.json");
+      const sourcePath = path.join(root, "source", "auth-profiles.json");
+      const profileId = "openai-codex:default";
+      fs.mkdirSync(path.dirname(canonicalPath), { recursive: true });
+      fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+      fs.writeFileSync(
+        canonicalPath,
+        JSON.stringify(
+          authStore(
+            {},
+            {
+              externalCliRemoved: { [profileId]: { accountId: "removed-account", removedAt: 30 } },
+            },
+          ),
+        ),
+        "utf8",
+      );
+      fs.writeFileSync(
+        sourcePath,
+        JSON.stringify(
+          authStore(
+            { [profileId]: { type: "oauth", provider: "openai-codex", expires: 40 } },
+            {
+              order: { "openai-codex": [profileId] },
+              lastGood: { "openai-codex": profileId },
+              usageStats: { [profileId]: { lastUsed: 20 } },
+              accounts: { [profileId]: { accountId: "removed-account" } },
+            },
+          ),
+        ),
+        "utf8",
+      );
+
+      expect(centraliseAuthProfileFile(sourcePath, canonicalPath).status).toBe("linked");
+      expect(JSON.parse(fs.readFileSync(canonicalPath, "utf8"))).toEqual(
+        authStore(
+          {},
+          {
+            externalCliRemoved: { [profileId]: { accountId: "removed-account", removedAt: 30 } },
+          },
+        ),
+      );
+      expect(fs.lstatSync(sourcePath).isSymbolicLink()).toBe(true);
+    },
+  );
+
+  it("removes a profile that coexists with its tombstone during reconciliation", () => {
+    const root = temporaryRoot();
+    const canonicalPath = path.join(root, "canonical", "auth-profiles.json");
+    const profileId = "openai-codex:default";
+    fs.mkdirSync(path.dirname(canonicalPath), { recursive: true });
+    fs.writeFileSync(
+      canonicalPath,
+      JSON.stringify(
+        authStore(
+          { [profileId]: { type: "oauth", provider: "openai-codex", expires: 40 } },
+          {
+            order: { "openai-codex": [profileId] },
+            lastGood: { "openai-codex": profileId },
+            usageStats: { [profileId]: { lastUsed: 20 } },
+            accounts: { [profileId]: { accountId: "removed-account" } },
+            externalCliRemoved: { [profileId]: { accountId: "removed-account", removedAt: 30 } },
+          },
+        ),
+      ),
+      "utf8",
+    );
+
+    expect(reconcileCanonicalAuthProfileStore(canonicalPath).status).toBe("reconciled");
+    expect(JSON.parse(fs.readFileSync(canonicalPath, "utf8"))).toEqual(
+      authStore(
+        {},
+        {
+          externalCliRemoved: {
+            [profileId]: { accountId: "removed-account", removedAt: 30 },
+          },
+        },
+      ),
+    );
+  });
+
   it("retains a colliding credential under a deterministic recovery id", () => {
     const canonical = authStore({
       "provider:default": { type: "api_key", provider: "provider", key: "canonical-value" },

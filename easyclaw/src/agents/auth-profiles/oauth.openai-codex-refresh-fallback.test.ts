@@ -3,7 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
-import { resolveApiKeyForProfile } from "./oauth.js";
+import { FailoverError } from "../failover-error.js";
+import { hashOAuthRefreshCredential } from "./oauth-refresh-failure.js";
+import { REACTIVE_OAUTH_REFRESH_DEADLINE_MS, resolveApiKeyForProfile } from "./oauth.js";
+import { upsertAuthProfile } from "./profiles.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
@@ -11,10 +14,44 @@ import {
 } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
-const { getOAuthApiKeyMock } = vi.hoisted(() => ({
-  getOAuthApiKeyMock: vi.fn(async () => {
+const { getOAuthApiKeyMock, refreshPiOAuthCredentialMock } = vi.hoisted(() => {
+  const getOAuthApiKeyMock = vi.fn(async () => {
     throw new Error("Failed to extract accountId from token");
-  }),
+  });
+  return {
+    getOAuthApiKeyMock,
+    refreshPiOAuthCredentialMock: vi.fn(async () => await getOAuthApiKeyMock()),
+  };
+});
+
+const { saveJsonFileAtomicMock } = vi.hoisted(() => ({
+  saveJsonFileAtomicMock: vi.fn(),
+}));
+
+const { writeOAuthDiagnosticEventMock } = vi.hoisted(() => ({
+  writeOAuthDiagnosticEventMock: vi.fn(),
+}));
+
+const { applyOAuthRefreshPostPersistSideEffectsMock } = vi.hoisted(() => ({
+  applyOAuthRefreshPostPersistSideEffectsMock: vi.fn(async () => undefined),
+}));
+
+vi.mock("../../infra/json-file.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../infra/json-file.js")>();
+  saveJsonFileAtomicMock.mockImplementation(actual.saveJsonFileAtomic);
+  return {
+    ...actual,
+    saveJsonFileAtomic: saveJsonFileAtomicMock,
+  };
+});
+
+vi.mock("./oauth-debug-log.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./oauth-debug-log.js")>();
+  return { ...actual, writeOAuthDiagnosticEvent: writeOAuthDiagnosticEventMock };
+});
+
+vi.mock("./oauth-refresh-post-persist.js", () => ({
+  applyOAuthRefreshPostPersistSideEffects: applyOAuthRefreshPostPersistSideEffectsMock,
 }));
 
 const {
@@ -22,9 +59,16 @@ const {
   formatProviderAuthProfileApiKeyWithPluginMock,
   buildProviderAuthDoctorHintWithPluginMock,
 } = vi.hoisted(() => ({
-  refreshProviderOAuthCredentialWithPluginMock: vi.fn(
-    async (_params?: { context?: unknown }) => undefined,
-  ),
+  refreshProviderOAuthCredentialWithPluginMock: vi.fn<
+    (params?: { context?: unknown }) => Promise<
+      | {
+          access: string;
+          refresh: string;
+          expires: number;
+        }
+      | undefined
+    >
+  >(async (_params?: { context?: unknown }) => undefined),
   formatProviderAuthProfileApiKeyWithPluginMock: vi.fn(() => undefined),
   buildProviderAuthDoctorHintWithPluginMock: vi.fn(async () => undefined),
 }));
@@ -41,6 +85,11 @@ vi.mock("@earendil-works/pi-ai/oauth", async () => {
       { id: "anthropic", envApiKey: "ANTHROPIC_API_KEY", oauthTokenEnv: "ANTHROPIC_OAUTH_TOKEN" }, // pragma: allowlist secret
     ],
   };
+});
+
+vi.mock("../pi-native-providers.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../pi-native-providers.js")>();
+  return { ...actual, refreshPiOAuthCredential: refreshPiOAuthCredentialMock }; // secret-scan-ok: mock function
 });
 
 // The runtime shim imports this module lazily. Mock the lazy target as well so
@@ -82,7 +131,11 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
   let agentDir = "";
 
   beforeEach(async () => {
+    saveJsonFileAtomicMock.mockClear();
+    writeOAuthDiagnosticEventMock.mockClear();
+    applyOAuthRefreshPostPersistSideEffectsMock.mockClear();
     getOAuthApiKeyMock.mockClear();
+    refreshPiOAuthCredentialMock.mockClear();
     refreshProviderOAuthCredentialWithPluginMock.mockReset();
     refreshProviderOAuthCredentialWithPluginMock.mockResolvedValue(undefined);
     formatProviderAuthProfileApiKeyWithPluginMock.mockReset();
@@ -102,16 +155,24 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     clearRuntimeAuthProfileStoreSnapshots();
     envSnapshot.restore();
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
 
-  it("falls back to cached access token when openai-codex refresh fails on accountId extraction", async () => {
+  it("persists and returns a successful provider-plugin rotation", async () => {
     const profileId = "openai-codex:default";
-    refreshProviderOAuthCredentialWithPluginMock.mockImplementationOnce(
-      async (params?: { context?: unknown }) => params?.context as never,
-    );
+    refreshProviderOAuthCredentialWithPluginMock.mockImplementationOnce(async () => {
+      expect(
+        ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+      ).toMatchObject({ kind: "in_flight", attemptCount: 1 });
+      return {
+        access: "rotated-access-token",
+        refresh: "rotated-refresh-token",
+        expires: Date.now() + 60 * 60_000,
+      };
+    });
     saveAuthProfileStore(
       createExpiredOauthStore({
         profileId,
@@ -127,14 +188,107 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     });
 
     expect(result).toEqual({
-      apiKey: "cached-access-token", // pragma: allowlist secret
+      apiKey: "rotated-access-token", // secret-scan-ok: synthetic test credential
       provider: "openai-codex",
       email: undefined,
     });
     expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+    expect(ensureAuthProfileStore(agentDir).profiles[profileId]).toMatchObject({
+      access: "rotated-access-token",
+      refresh: "rotated-refresh-token",
+    });
   });
 
-  it("keeps throwing for non-codex providers on the same refresh error", async () => {
+  it.each([
+    ["blank access", { access: "" }],
+    ["blank refresh", { refresh: "" }],
+    ["non-finite expiry", { expires: Number.NaN }],
+    ["expired result", { expires: 1 }],
+  ])(
+    "rejects a malformed provider-plugin result with %s without persisting it",
+    async (_, invalid) => {
+      const profileId = "openai-codex:default";
+      saveAuthProfileStore(
+        createExpiredOauthStore({ profileId, provider: "openai-codex" }),
+        agentDir,
+      );
+      refreshProviderOAuthCredentialWithPluginMock.mockResolvedValueOnce({
+        access: "rotated-access-token",
+        refresh: "rotated-refresh-token",
+        expires: Date.now() + 60 * 60_000,
+        ...invalid,
+      });
+
+      const error = await resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+      }).catch((cause: unknown) => cause);
+
+      expect(error).toMatchObject({
+        reason: "auth_permanent",
+        code: "oauth_refresh_reconnect_required",
+      });
+      expect(ensureAuthProfileStore(agentDir).profiles[profileId]).toMatchObject({
+        access: "cached-access-token",
+        refresh: "refresh-token",
+      });
+      expect(
+        ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+      ).toMatchObject({ kind: "terminal", attemptCount: 1 });
+
+      await resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+      }).catch(() => undefined);
+      expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("persists a rotated credential before invoking a provider formatter", async () => {
+    const profileId = "openai-codex:default";
+    const formatterError = new Error("provider formatter unavailable");
+    saveAuthProfileStore(
+      createExpiredOauthStore({ profileId, provider: "openai-codex" }),
+      agentDir,
+    );
+    refreshProviderOAuthCredentialWithPluginMock.mockResolvedValueOnce({
+      access: "rotated-access-token",
+      refresh: "rotated-refresh-token",
+      expires: Date.now() + 60 * 60_000,
+    });
+    formatProviderAuthProfileApiKeyWithPluginMock.mockImplementation(() => {
+      throw formatterError;
+    });
+
+    const error = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toBe(formatterError);
+    expect(ensureAuthProfileStore(agentDir).profiles[profileId]).toMatchObject({
+      access: "rotated-access-token",
+      refresh: "rotated-refresh-token",
+    });
+    expect(
+      ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+    ).toBeUndefined();
+
+    formatProviderAuthProfileApiKeyWithPluginMock.mockReturnValue(undefined);
+    await expect(
+      resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+      }),
+    ).resolves.toMatchObject({ apiKey: "rotated-access-token" }); // secret-scan-ok: synthetic test credential
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a generic non-codex refresh failure transient", async () => {
     const profileId = "anthropic:default";
     saveAuthProfileStore(
       createExpiredOauthStore({
@@ -144,16 +298,21 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
       agentDir,
     );
 
-    await expect(
-      resolveApiKeyForProfile({
-        store: ensureAuthProfileStore(agentDir),
-        profileId,
-        agentDir,
-      }),
-    ).rejects.toThrow(/OAuth token refresh failed for anthropic/);
+    const error = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(FailoverError);
+    expect(error).toMatchObject({
+      reason: "overloaded",
+      code: "oauth_refresh_retry_scheduled",
+      retryAfterMs: 60_000,
+    });
   });
 
-  it("does not use fallback for unrelated openai-codex refresh errors", async () => {
+  it("persists a terminal refresh rejection and suppresses further provider calls", async () => {
     const profileId = "openai-codex:default";
     saveAuthProfileStore(
       createExpiredOauthStore({
@@ -162,9 +321,371 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
       }),
       agentDir,
     );
-    refreshProviderOAuthCredentialWithPluginMock.mockImplementationOnce(async () => {
-      throw new Error("invalid_grant");
+    const providerError = Object.assign(
+      new Error('invalid_grant: refresh credential "DO-NOT-SURFACE" was rejected'),
+      { code: "invalid_grant" },
+    );
+    refreshProviderOAuthCredentialWithPluginMock.mockRejectedValueOnce(providerError);
+
+    const firstError = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((error: unknown) => error);
+
+    expect(firstError).toBeInstanceOf(FailoverError);
+    expect(firstError).toMatchObject({
+      reason: "auth_permanent",
+      provider: "openai-codex",
+      profileId,
+      code: "oauth_refresh_reconnect_required",
+      cause: providerError,
     });
+    expect((firstError as Error).message).toMatch(/Reconnect this provider account/);
+    expect((firstError as Error).message).not.toContain("DO-NOT-SURFACE");
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+    expect(
+      ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+    ).toMatchObject({ kind: "terminal", attemptCount: 1 });
+
+    const secondError = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((error: unknown) => error);
+
+    expect(secondError).toBeInstanceOf(FailoverError);
+    expect(secondError).toMatchObject({
+      reason: "auth_permanent",
+      code: "oauth_refresh_reconnect_required",
+      cause: undefined,
+    });
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("bounds a hung reactive exchange and persists its late success", async () => {
+    vi.useFakeTimers();
+    const profileId = "openai-codex:default";
+    saveAuthProfileStore(
+      createExpiredOauthStore({
+        profileId,
+        provider: "openai-codex",
+      }),
+      agentDir,
+    );
+    let markExchangeEntered!: () => void;
+    const exchangeEntered = new Promise<void>((resolve) => {
+      markExchangeEntered = resolve;
+    });
+    let releaseLateSuccess!: () => void;
+    const lateSuccess = new Promise<void>((resolve) => {
+      releaseLateSuccess = resolve;
+    });
+    refreshProviderOAuthCredentialWithPluginMock.mockImplementationOnce(async () => {
+      markExchangeEntered();
+      await lateSuccess;
+      return {
+        access: "late-access-token",
+        refresh: "late-refresh-token",
+        expires: Date.now() + 60 * 60_000,
+      };
+    });
+
+    const pending = resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((error: unknown) => error);
+    await exchangeEntered;
+
+    await expect(
+      upsertAuthProfile({
+        profileId: "anthropic:unrelated",
+        agentDir,
+        credential: {
+          type: "token",
+          provider: "anthropic",
+          token: "example-unrelated-token",
+        },
+      }),
+    ).resolves.not.toBeNull();
+    expect(ensureAuthProfileStore(agentDir).profiles["anthropic:unrelated"]).toMatchObject({
+      type: "token",
+      token: "example-unrelated-token",
+    });
+    await vi.advanceTimersByTimeAsync(REACTIVE_OAUTH_REFRESH_DEADLINE_MS);
+    const firstError = await pending;
+
+    expect(firstError).toBeInstanceOf(FailoverError);
+    expect(firstError).toMatchObject({
+      reason: "timeout",
+      code: "oauth_refresh_in_flight",
+      retryAfterMs: 5_000,
+    });
+    expect(
+      ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+    ).toMatchObject({ kind: "in_flight", attemptId: expect.any(String), attemptCount: 1 });
+
+    const secondError = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((error: unknown) => error);
+    expect(secondError).toMatchObject({
+      reason: "timeout",
+      code: "oauth_refresh_in_flight",
+      retryAfterMs: 5_000,
+    });
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+    expect(applyOAuthRefreshPostPersistSideEffectsMock).not.toHaveBeenCalled();
+
+    releaseLateSuccess();
+    await vi.waitFor(() => {
+      expect(ensureAuthProfileStore(agentDir).profiles[profileId]).toMatchObject({
+        access: "late-access-token",
+        refresh: "late-refresh-token",
+      });
+      expect(
+        ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+      ).toBeUndefined();
+    });
+    expect(applyOAuthRefreshPostPersistSideEffectsMock).toHaveBeenCalledTimes(1);
+    expect(applyOAuthRefreshPostPersistSideEffectsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "openai-codex", profileId }),
+    );
+  });
+
+  it("does not let a late reactive success overwrite a reconnected credential", async () => {
+    const profileId = "openai-codex:default";
+    saveAuthProfileStore(
+      createExpiredOauthStore({ profileId, provider: "openai-codex" }),
+      agentDir,
+    );
+    let markExchangeEntered!: () => void;
+    const exchangeEntered = new Promise<void>((resolve) => {
+      markExchangeEntered = resolve;
+    });
+    let releaseExchange!: () => void;
+    const heldExchange = new Promise<void>((resolve) => {
+      releaseExchange = resolve;
+    });
+    refreshProviderOAuthCredentialWithPluginMock.mockImplementationOnce(async () => {
+      markExchangeEntered();
+      await heldExchange;
+      return {
+        access: "late-access-token",
+        refresh: "late-refresh-token",
+        expires: Date.now() + 60 * 60_000,
+      };
+    });
+    const pending = resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    });
+    await exchangeEntered;
+
+    await expect(
+      upsertAuthProfile({
+        profileId,
+        agentDir,
+        credential: {
+          type: "oauth",
+          provider: "openai-codex",
+          access: "replacement-access-token",
+          refresh: "replacement-refresh-token",
+          expires: Date.now() + 2 * 60 * 60_000,
+        },
+      }),
+    ).resolves.not.toBeNull();
+    releaseExchange();
+
+    await expect(pending).resolves.toBeNull();
+    expect(ensureAuthProfileStore(agentDir).profiles[profileId]).toMatchObject({
+      access: "replacement-access-token",
+      refresh: "replacement-refresh-token",
+    });
+    expect(
+      ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+    ).toBeUndefined();
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+    expect(applyOAuthRefreshPostPersistSideEffectsMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["minimax-portal", "unknown-oauth-provider"])(
+    "marks an expired %s OAuth credential terminal when no refresh handler exists",
+    async (provider) => {
+      const profileId = `${provider}:default`;
+      saveAuthProfileStore(createExpiredOauthStore({ profileId, provider }), agentDir);
+
+      const firstError = await resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+      }).catch((error: unknown) => error);
+
+      expect(firstError).toMatchObject({
+        reason: "auth_permanent",
+        code: "oauth_refresh_reconnect_required",
+      });
+      expect(
+        ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+      ).toMatchObject({ kind: "terminal", code: "refresh_not_supported", attemptCount: 1 });
+      expect(writeOAuthDiagnosticEventMock).toHaveBeenCalledWith(
+        "refresh_FAILED",
+        expect.objectContaining({
+          source: "reactive_refresh",
+          profileId,
+          provider,
+          kind: "terminal",
+          code: "refresh_not_supported",
+        }),
+      );
+
+      await resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+      }).catch(() => undefined);
+      expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("keeps provider dispatcher load failures transient", async () => {
+    const provider = "unavailable-oauth-plugin";
+    const profileId = `${provider}:default`;
+    const loadError = new Error("provider plugin could not be loaded");
+    saveAuthProfileStore(createExpiredOauthStore({ profileId, provider }), agentDir);
+    refreshProviderOAuthCredentialWithPluginMock.mockRejectedValueOnce(loadError);
+
+    const error = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      reason: "overloaded",
+      code: "oauth_refresh_retry_scheduled",
+      cause: loadError,
+    });
+    expect(
+      ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+    ).toMatchObject({ kind: "transient", attemptCount: 1 });
+    expect(writeOAuthDiagnosticEventMock).toHaveBeenCalledWith(
+      "refresh_FAILED",
+      expect.objectContaining({
+        provider,
+        kind: "transient",
+        code: "exchange_failed",
+      }),
+    );
+  });
+
+  it("does not re-exchange a consumed credential after refreshed-store persistence fails", async () => {
+    const profileId = "openai-codex:default";
+    saveAuthProfileStore(
+      createExpiredOauthStore({
+        profileId,
+        provider: "openai-codex",
+      }),
+      agentDir,
+    );
+    refreshProviderOAuthCredentialWithPluginMock.mockResolvedValue({
+      access: "rotated-access-token",
+      refresh: "rotated-refresh-token",
+      expires: Date.now() + 60 * 60_000,
+    });
+    const persistError = new Error("auth store write unavailable");
+    const regularSave = saveJsonFileAtomicMock.getMockImplementation();
+    if (!regularSave) {
+      throw new Error("save mock is missing its real implementation");
+    }
+    saveJsonFileAtomicMock.mockImplementationOnce(regularSave).mockImplementationOnce(() => {
+      throw persistError;
+    });
+
+    await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch(() => undefined);
+
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+    expect(
+      ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+    ).toMatchObject({ kind: "in_flight", attemptId: expect.any(String), attemptCount: 1 });
+
+    await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch(() => undefined);
+
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not replay a credential whose in-flight marker survived a restart", async () => {
+    const profileId = "openai-codex:default";
+    const store = createExpiredOauthStore({ profileId, provider: "openai-codex" });
+    const credential = store.profiles[profileId]; // secret-scan-ok: synthetic test credential
+    if (credential?.type !== "oauth" || !credential.refresh) {
+      throw new Error("test OAuth credential is missing");
+    }
+    store.usageStats = {
+      [profileId]: {
+        oauthRefreshFailure: {
+          credentialHash: hashOAuthRefreshCredential({
+            provider: credential.provider,
+            refresh: credential.refresh,
+          }),
+          kind: "in_flight",
+          attemptCount: 1,
+          failedAt: Date.now(),
+        },
+      },
+    };
+    saveAuthProfileStore(store, agentDir);
+
+    const error = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      reason: "auth_permanent",
+      code: "oauth_refresh_reconnect_required",
+    });
+    expect(refreshProviderOAuthCredentialWithPluginMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps using a valid access token after its refresh credential is rejected", async () => {
+    const profileId = "openai-codex:default";
+    const store = createExpiredOauthStore({
+      profileId,
+      provider: "openai-codex",
+      access: "still-valid-access-token",
+    });
+    const credential = store.profiles[profileId]; // secret-scan-ok: synthetic test credential
+    if (credential?.type !== "oauth" || !credential.refresh) {
+      throw new Error("test OAuth credential is missing");
+    }
+    credential.expires = Date.now() + 60 * 60_000;
+    store.usageStats = {
+      [profileId]: {
+        oauthRefreshFailure: {
+          credentialHash: hashOAuthRefreshCredential({
+            provider: credential.provider,
+            refresh: credential.refresh,
+          }),
+          kind: "terminal",
+          attemptCount: 1,
+          failedAt: Date.now(),
+        },
+      },
+    };
+    saveAuthProfileStore(store, agentDir);
 
     await expect(
       resolveApiKeyForProfile({
@@ -172,6 +693,77 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
         profileId,
         agentDir,
       }),
-    ).rejects.toThrow(/OAuth token refresh failed for openai-codex/);
+    ).resolves.toMatchObject({
+      apiKey: "still-valid-access-token", // secret-scan-ok: synthetic test credential
+      provider: "openai-codex",
+    });
+    expect(refreshProviderOAuthCredentialWithPluginMock).not.toHaveBeenCalled();
+  });
+
+  it("defers transient refresh retries and clears the marker after recovery", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-18T14:00:00.000Z"));
+    const profileId = "anthropic:default";
+    saveAuthProfileStore(
+      createExpiredOauthStore({
+        profileId,
+        provider: "anthropic",
+      }),
+      agentDir,
+    );
+    refreshProviderOAuthCredentialWithPluginMock
+      .mockRejectedValueOnce(new Error("HTTP 503 from token endpoint"))
+      .mockResolvedValueOnce({
+        access: "recovered-access-token",
+        refresh: "recovered-refresh-token",
+        expires: Date.now() + 60 * 60_000,
+      });
+
+    const firstError = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((error: unknown) => error);
+    expect(firstError).toBeInstanceOf(FailoverError);
+    expect(firstError).toMatchObject({
+      reason: "timeout",
+      code: "oauth_refresh_retry_scheduled",
+      retryAfterMs: 60_000,
+    });
+    expect((firstError as Error).message).toMatch(/failed temporarily/);
+    expect((firstError as Error).message).not.toContain("HTTP 503");
+
+    const deferredError = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((error: unknown) => error);
+    expect(deferredError).toBeInstanceOf(FailoverError);
+    expect(deferredError).toMatchObject({
+      reason: "overloaded",
+      code: "oauth_refresh_retry_deferred",
+      retryAfterMs: 60_000,
+    });
+    expect((deferredError as Error).message).toMatch(/temporarily delayed/);
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(
+      resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+      }),
+    ).resolves.toMatchObject({
+      apiKey: "recovered-access-token", // secret-scan-ok: synthetic test credential
+      provider: "anthropic",
+    });
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(2);
+    const recoveredStore = ensureAuthProfileStore(agentDir);
+    expect(recoveredStore.usageStats?.[profileId]?.oauthRefreshFailure).toBeUndefined();
+    expect(recoveredStore.profiles[profileId]).toMatchObject({
+      access: "recovered-access-token",
+      refresh: "recovered-refresh-token",
+    });
   });
 });

@@ -61,6 +61,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-auth.js"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/provider-oauth-refresh$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/provider-oauth-refresh.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/provider-models$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-models.js"),
       },
