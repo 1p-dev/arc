@@ -206,6 +206,49 @@ export function withoutGeneratedConfigMeta(
   return projected;
 }
 
+/**
+ * Did the persisted file fail to retain what the caller asked for?
+ *
+ * A plain `diffConfig(expected, actual)` cannot answer this, because the writer
+ * legitimately adds things the candidate never contained -- schema defaults land
+ * on a newly created object, for one -- and a symmetric diff reports that
+ * decoration as a discrepancy. Reporting it as a failed write is worse than
+ * cosmetic: a caller that meets it after a write that fully succeeded will
+ * reasonably retry or abandon a correct change.
+ *
+ * So an actual-side-only path is benign exactly when the write introduced it,
+ * i.e. it was absent from `before` too. The cases that must still fail:
+ *
+ * - a path the caller set that is missing or different in the file (`removed`
+ *   or `changed`), which is the requested state genuinely not landing;
+ * - a path the caller REMOVED that survived in the file -- present in `before`,
+ *   absent from `expected`, present in `actual`. That reads as "added" from
+ *   expected's side and is a failed deletion, not decoration.
+ */
+export function diffUnretainedRequest(params: {
+  before: Record<string, unknown>;
+  expected: Record<string, unknown>;
+  actual: Record<string, unknown>;
+}): ConfigDiff {
+  const full = diffConfig(params.expected, params.actual);
+  const genuine = full.changes.filter((change) => {
+    if (change.kind !== "added") return true;
+    // Present in `before` means the caller dropped it and the file kept it:
+    // a failed deletion. Absent means the write introduced it: decoration.
+    return valueAtPath(params.before, change.path) !== undefined;
+  });
+  return { ...full, changes: genuine, changeCount: genuine.length, truncated: false };
+}
+
+function valueAtPath(root: unknown, path: string): unknown {
+  let cursor: unknown = root;
+  for (const segment of path.split(".")) {
+    if (!isPlainObject(cursor)) return undefined;
+    cursor = cursor[segment];
+  }
+  return cursor;
+}
+
 /** One-line human summary for logs / tool result messages. */
 export function summariseConfigDiff(diff: ConfigDiff): string {
   if (diff.changeCount === 0) return "no changes";

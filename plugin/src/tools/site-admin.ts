@@ -21,6 +21,7 @@ import { getBuildInfo } from "../build-info.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
 import {
   diffConfig,
+  diffUnretainedRequest,
   diffPersistedConfig,
   persistedAgentsById,
   summariseConfigDiff,
@@ -447,10 +448,14 @@ async function writeConfig(
     const afterComposed = composeAgentsIntoConfig(after);
     const expectedRoot = stripAgentsListForDisk(config);
     const actualRoot = stripAgentsListForDisk(after);
-    const rootMismatch = diffConfig(
-      withoutGeneratedConfigMeta(expectedRoot),
-      withoutGeneratedConfigMeta(actualRoot),
-    );
+    // Not a symmetric diff: the writer legitimately adds what the candidate
+    // never carried (schema defaults on a newly created object), and reporting
+    // that as a failed write makes a correct change look lost (#455).
+    const rootMismatch = diffUnretainedRequest({
+      before: withoutGeneratedConfigMeta(stripAgentsListForDisk(before)),
+      expected: withoutGeneratedConfigMeta(expectedRoot),
+      actual: withoutGeneratedConfigMeta(actualRoot),
+    });
     let unpersisted: string[];
     if (agentFilesMode() === "off") {
       unpersisted = unpersistedAgentIds({
