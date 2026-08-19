@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Remember
 
-`suggestion_record` is your one-way notebook to your owner. It does not update your own knowledge or instructions. Your owner decides whether a note becomes knowledge, a tool improvement, or another change.
+`suggestion_record` is your one-way notebook to your owner, and the only place you write anything durable -- you have no memory-writing tool at all. It does not update your own knowledge or instructions. Your owner decides whether a note becomes knowledge, a tool improvement, or another change.
 
 **Record useful learning aggressively and immediately, then continue the task.** Do not wait until the end of the conversation.
 

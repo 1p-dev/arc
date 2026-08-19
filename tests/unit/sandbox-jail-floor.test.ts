@@ -1,0 +1,82 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { SANDBOX_BUILTINS, SUPPORT_TOOLS } from "../../plugin/src/agent-groups-access.js";
+
+const repoRoot = path.resolve(import.meta.dirname, "../..");
+const sourcePath = path.join(repoRoot, "plugin", "src", "agent-groups-access.ts");
+
+/**
+ * The jail floor is what an adversarial user on a public channel can reach. It
+ * holds because no tool in it has a path out, not because the model is trusted
+ * to behave, so every entry is a decision someone made on purpose.
+ *
+ * From 2026-07-01 (`bd132c002`) it was written as `SUPPORT_TOOLS` minus a few
+ * names, which made it opt-out: `todo`, `oc_context_usage`, `summarise_file`
+ * and `timer` all entered the jail over the following three weeks because they
+ * were added to SUPPORT_TOOLS for general use. None proved unsafe. Nobody
+ * checked at the time either, which is the failure this pins.
+ */
+describe("the sandbox jail floor", () => {
+  it("is exactly this list", () => {
+    // Update deliberately, with a justification comment in the source.
+    expect([...SANDBOX_BUILTINS].toSorted()).toEqual([
+      "onboarding_complete",
+      "oc_context_usage",
+      "operator_notify",
+      "read",
+      "sandbox_memory_search",
+      "sandbox_search",
+      "sandbox_search_get_file",
+      "sandbox_skills_load",
+      "suggestion_record",
+      "summarise_file",
+      "timer",
+      "todo",
+      "user_prompt",
+    ].toSorted());
+  });
+
+  it("is written out in full, never derived from another group", () => {
+    const source = readFileSync(sourcePath, "utf8");
+    const start = source.indexOf("export const SANDBOX_BUILTINS = [");
+    expect(start).toBeGreaterThan(-1);
+    const literal = source.slice(start, source.indexOf("]", start));
+    // A spread of any other list is what made this opt-out before.
+    expect(literal).not.toMatch(/\.\.\./);
+    expect(literal).not.toContain("SUPPORT_TOOLS");
+    expect(literal).not.toContain("filter(");
+  });
+
+  it("gives a jailed agent no way to write memory", () => {
+    // An adversary on a public channel would be the author. The per-system
+    // access checks bound WHERE a write lands, never whether the content can
+    // be trusted, and the kernel prompt has never offered the tool anyway.
+    expect(SANDBOX_BUILTINS).not.toContain("save_memory");
+    // The one-way notebook to the owner is the replacement, and it is present.
+    expect(SANDBOX_BUILTINS).toContain("suggestion_record");
+  });
+
+  it("keeps the known escapes out", () => {
+    for (const escape of ["serve_file", "process", "skills_load", "oc_resource_status"]) {
+      expect(SANDBOX_BUILTINS, `${escape} must never be in the jail floor`).not.toContain(escape);
+    }
+    // `skills_load` is denied but its workspace-only variant is allowed.
+    expect(SANDBOX_BUILTINS).toContain("sandbox_skills_load");
+  });
+
+  it("keeps `read`, which anchors the exclusive allowlist", () => {
+    // stripPluginOnlyAllowlist treats the allowlist as exclusive only while a
+    // core tool is in it. Drop `read` and the allowlist becomes undefined --
+    // every tool leaks. This is the highest-consequence entry in the list.
+    expect(SANDBOX_BUILTINS).toContain("read");
+  });
+
+  it("does not silently inherit a new SUPPORT_TOOLS entry", () => {
+    // The regression in one assertion: adding to SUPPORT_TOOLS must not widen
+    // the jail. Anything in both lists is there because both name it.
+    const inherited = SUPPORT_TOOLS.filter((tool) => !SANDBOX_BUILTINS.includes(tool));
+    expect(inherited).toContain("save_memory");
+    expect(inherited).toContain("serve_file");
+  });
+});
