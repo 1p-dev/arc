@@ -555,13 +555,52 @@ async function upsertAuthProfileWithLockInternal(params: {
   });
 }
 
+/**
+ * Metadata the operator authored rather than the credential writer.
+ *
+ * A provider mints a fresh credential with no knowledge of these, so every
+ * credential replacement -- reconnect, upsert, migration -- would otherwise
+ * discard the only human-authored field in the store. Reconnecting is also
+ * exactly when someone is looking at the provider list, which makes it the most
+ * visible moment to lose a name.
+ *
+ * Clearing a name is not affected: `providers.setAccountName` writes the
+ * profile directly rather than through this path, so an intentional clear is
+ * never resurrected here.
+ */
+const OPERATOR_AUTHORED_METADATA_KEYS = ["displayName"] as const;
+
+function carryForwardOperatorMetadata(
+  previous: AuthProfileCredential | undefined, // secret-scan-ok: credential shape only
+  next: AuthProfileCredential, // secret-scan-ok: credential shape only
+): AuthProfileCredential {
+  if (!previous) {
+    return next;
+  }
+  const carried: Record<string, string> = {};
+  for (const key of OPERATOR_AUTHORED_METADATA_KEYS) {
+    const value = previous.metadata?.[key];
+    // A writer that states the key wins; only an absent one is filled in.
+    if (typeof value === "string" && value.trim() && next.metadata?.[key] === undefined) {
+      carried[key] = value;
+    }
+  }
+  if (Object.keys(carried).length === 0) {
+    return next;
+  }
+  return { ...next, metadata: { ...next.metadata, ...carried } };
+}
+
 function applyAuthProfileUpdate(
   store: AuthProfileStore,
   profileId: string,
   credential: AuthProfileCredential, // secret-scan-ok: credential shape only
 ): void {
   const isNew = !(profileId in store.profiles);
-  store.profiles[profileId] = credential;
+  store.profiles[profileId] = carryForwardOperatorMetadata(
+    store.profiles[profileId], // secret-scan-ok: credential shape only
+    credential,
+  );
   if (isNew) {
     appendNewProfileToExplicitOrder(store, profileId, credential.provider);
   }
