@@ -664,6 +664,20 @@ function globToNameRegex(query: string): RegExp {
   return new RegExp(`^${escaped}$`, "i");
 }
 
+/**
+ * Unanchored regex for substring NAME search.
+ *
+ * Deliberately not globToNameRegex: that anchors (`^...$`), which is correct for a
+ * glob (`*.md` should match only names ending in .md) but means a plain query only
+ * matches a filename it equals exactly, extension included -- so `step0-project`
+ * could never find `step0-project.md` and the tool's "by name or content" promise
+ * was half false (#471).
+ */
+function queryToNameRegex(query: string): RegExp {
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(escaped, "i");
+}
+
 // Unanchored regex for substring content search
 function queryToContentRegex(query: string): RegExp {
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -807,7 +821,10 @@ export async function searchWorkspace(
 
   const stack: string[] = [abs];
   const isGlob = hasWildcard(trimmedQuery);
-  const nameRe = globToNameRegex(trimmedQuery);
+  // A glob describes a FILENAME and stays anchored against the basename. A plain
+  // query is a substring search across the relative path, which is what "by name"
+  // means to a caller looking for step0-project.md.
+  const nameRe = isGlob ? globToNameRegex(trimmedQuery) : queryToNameRegex(trimmedQuery);
   const contentRe = isGlob ? null : queryToContentRegex(trimmedQuery);
   const hits: WorkspaceSearchHit[] = [];
 
@@ -838,30 +855,39 @@ export async function searchWorkspace(
 
       if (!dirent.isFile()) continue;
 
-      if (nameRe.test(dirent.name)) {
-        hits.push({ path: entryRel, match: "name" });
-        if (hits.length >= limit) break;
-      }
+      const basenameMatched = nameRe.test(dirent.name);
+      const nameMatched = isGlob ? basenameMatched : nameRe.test(entryRel);
 
-      // Glob patterns are filename-only; skip content search for them
-      if (!contentRe) continue;
-
-      try {
-        const stat = await fs.stat(entryAbs);
-        if (stat.size > MAX_SEARCH_FILE_SIZE) continue;
-
-        const raw = await fs.readFile(entryAbs);
-        if (!isLikelyText(raw)) continue;
-
-        const text = raw.toString("utf-8");
-        const snippet = buildSnippet(text, contentRe);
-        if (snippet) {
-          hits.push({ path: entryRel, match: "content", snippet });
-          if (hits.length >= limit) break;
+      // Glob patterns are filename-only, so there is no content pass for them.
+      let snippet: string | undefined;
+      if (contentRe) {
+        try {
+          const stat = await fs.stat(entryAbs);
+          if (stat.size <= MAX_SEARCH_FILE_SIZE) {
+            const raw = await fs.readFile(entryAbs);
+            if (isLikelyText(raw)) {
+              snippet = buildSnippet(raw.toString("utf-8"), contentRe);
+            }
+          }
+        } catch {
+          // Ignore unreadable files in search.
         }
-      } catch {
-        // Ignore unreadable files in search.
       }
+
+      // One hit per file. A name match is the stronger signal that this is the
+      // file the caller asked for, so it wins the `match` label -- but it still
+      // carries the content snippet when there is one, because that says more
+      // than restating the filename does.
+      if (nameMatched) {
+        hits.push({
+          path: entryRel,
+          match: "name",
+          snippet: snippet ?? (basenameMatched ? "(filename match)" : "(path match)"),
+        });
+      } else if (snippet) {
+        hits.push({ path: entryRel, match: "content", snippet });
+      }
+      if (hits.length >= limit) break;
     }
   }
 
