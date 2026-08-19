@@ -77,6 +77,7 @@ import {
 } from "./flowBuildArtifacts.js";
 import {
   appendRuntimeEvent,
+  applyTransition,
   clearRuns,
   countRuns,
   getRun,
@@ -85,6 +86,7 @@ import {
   newId,
   saveRunResult,
 } from "./flowRegistry.js";
+import { publishEvent } from "./runtime/eventBus.js";
 import {
   DEFAULT_PROJECT_ID,
   ensureEntityLinked,
@@ -773,6 +775,14 @@ export function createFlowRuntimeHandlers(
     throw new Error(`unsupported runtime tool: ${name}`);
   });
 
+  // The six verbs below are the SINGLE implementations for both calling
+  // surfaces: the WebSocket gateway registry and the artifact local bridge
+  // (both are fed from this handler map; #466/#475). Grant validation per
+  // surface: the bridge validates server-side before dispatch and stamps
+  // __grantValidated, which short-circuits validateRuntimeGrantIfPresent;
+  // the WebSocket path has no server-side check and relies on the in-handler
+  // call. saveResult's completion transition and emitEvent's bus publish are
+  // the v4 semantics ruled into the merge; log's error-healing is the v3 one.
   handlers.set("flow.runtime.log", async (params) => {
     validateRuntimeGrantIfPresent("flow.runtime.log", params);
     const run = requireRun(params);
@@ -802,7 +812,10 @@ export function createFlowRuntimeHandlers(
   handlers.set("flow.runtime.updateStatus", async (params) => {
     validateRuntimeGrantIfPresent("flow.runtime.updateStatus", params);
     const run = requireRun(params);
-    const statusText = requiredString(params.statusText ?? params.status, "statusText");
+    const statusText = requiredString(
+      params.statusText ?? params.status ?? params.message,
+      "statusText",
+    );
     const event = appendRuntimeEvent(run.id, "runtime_status_updated", {
       statusText,
       data: params.data ?? null,
@@ -833,14 +846,38 @@ export function createFlowRuntimeHandlers(
       type,
       payload: params.payload ?? null,
     });
+    // Also publish on the unified bus so dispatcher subscriptions and
+    // cross-flow awaits can match flow.event types (v4 semantics, #475).
+    publishEvent({
+      type: `flow.event:${type}`,
+      source: `run:${run.id}`,
+      payload: { type, payload: isPlainObject(params.payload) ? params.payload : {} },
+    });
     return { event };
   });
 
   handlers.set("flow.runtime.saveResult", async (params) => {
     validateRuntimeGrantIfPresent("flow.runtime.saveResult", params);
     const run = requireRun(params);
-    const updated = await saveRunResult(run.id, params.result ?? null);
-    return { run: updated };
+    const data = "result" in params ? params.result : "data" in params ? params.data : null;
+    await saveRunResult(run.id, data ?? null);
+    // A saved result is terminal (v4 semantics, #475): mark the run
+    // completed. Idempotent — an already-terminal run is left as it is.
+    await applyTransition(run.id, (current) => {
+      if (TERMINAL_STATUSES.has(current.status)) {
+        return { runAfter: current, events: [] };
+      }
+      return {
+        runAfter: {
+          ...current,
+          status: "completed",
+          completedAt: new Date().toISOString(),
+          terminalReason: "completed",
+        },
+        events: [],
+      };
+    });
+    return { run: getRun(run.id) };
   });
 
   handlers.set("flow.runtime.heartbeat", async (params) => {

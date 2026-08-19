@@ -404,13 +404,11 @@ describe("flow runtime gateway", () => {
     ]);
   });
 
-  it("persists the terminal result through the v4 runtime adapter", async () => {
+  it("persists the terminal result through the bridge surface", async () => {
     const run = createTestRun();
-    // The six v3-shared verbs register on the artifact bridge only
-    // (skipGateway, #475), so the v4 saveResult is fetched from there.
-    registerCoreVerbs({
-      registerGatewayMethod() {},
-    } as any);
+    // The merged handlers live in flowRuntimeGateway and seed the bridge
+    // (#475), so the bridge saveResult is fetched after makeApi registers it.
+    makeApi();
     const handler = getFlowRuntimeLocalBridgeHandlerForTests("flow.runtime.saveResult");
     expect(handler).toBeTypeOf("function");
 
@@ -419,13 +417,47 @@ describe("flow runtime gateway", () => {
       result: { ok: true, code: "quoted", total: 4052.16 },
     });
 
-    expect(payload).toEqual({ ok: true });
+    expect(payload).toMatchObject({ run: { status: "completed" } });
     expect(getRun(run.id)).toMatchObject({
       status: "completed",
       output: { ok: true, code: "quoted", total: 4052.16 },
     });
     expect(listEvents({ runId: run.id }).filter((event) => event.kind === "result_saved"))
       .toHaveLength(1);
+  });
+
+  it("completes the run when a result is saved over the gateway surface (#475)", async () => {
+    const run = createTestRun();
+    const api = makeApi();
+
+    const response = await api.call("flow.runtime.saveResult", {
+      runId: run.id,
+      result: { done: true },
+    });
+
+    expect(response).toMatchObject({ ok: true, payload: { run: { status: "completed" } } });
+    expect(getRun(run.id)).toMatchObject({ status: "completed", output: { done: true } });
+  });
+
+  it("triggers healing from an error-level log on the artifact bridge surface (#475)", async () => {
+    const run = createTestRun();
+    makeApi();
+    // Production order: the v4 verbs register after the v3 gateway
+    // (plugin/index.ts), so a stale v4 bridge overwrite would surface here.
+    registerCoreVerbs({ registerGatewayMethod() {} } as any);
+    const log = getFlowRuntimeLocalBridgeHandlerForTests("flow.runtime.log");
+    expect(log).toBeTypeOf("function");
+
+    await log!({
+      runId: run.id,
+      level: "error",
+      message: "artifact step failed validation",
+      data: { step: 3 },
+    });
+
+    await waitFor(() =>
+      listEvents({ runId: run.id }).some((event) => event.kind === "healing_requested"),
+    );
   });
 
   it("does not re-register v3-owned flow.runtime methods on the gateway (#466, #475)", async () => {
@@ -449,9 +481,8 @@ describe("flow runtime gateway", () => {
     // v4 copies of the six shared names must not reach it at all.
     expect(collisions).toEqual([]);
 
-    // The artifact bridge is last-wins: the six must still be present there,
-    // serving the v4 semantics (saveResult completes the run) — the live
-    // behaviour #475 tracks, deliberately unchanged by the gateway fix.
+    // The artifact bridge must serve all six through the merged handlers
+    // (#475): present, and saveResult carries the completion semantics.
     for (const name of [
       "flow.runtime.log",
       "flow.runtime.updateStatus",

@@ -25,22 +25,7 @@ export function registerRuntimeMethod(
   api: OpenClawPluginApi,
   method: string,
   handler: PrimitiveHandler,
-  opts?: {
-    // Set for the six verb names the v3 flowRuntimeGateway also registers
-    // (log, updateStatus, setProgress, emitEvent, saveResult, heartbeat).
-    // The gateway registry is first-wins (easyclaw/src/plugins/registry.ts,
-    // registerGatewayMethod), so a v4 copy of a v3 name could never serve
-    // there — it only produced the per-boot "already registered" warns
-    // (#466). The bridge map is last-wins, so artifacts DO run these v4
-    // handlers; that split is tracked in #475 and deliberately unchanged.
-    skipGateway?: boolean;
-  },
 ): void {
-  if (opts?.skipGateway) {
-    registerFlowRuntimeLocalBridgeHandlers(new Map([[method, handler]]));
-    return;
-  }
-
   // Gateway side (WebSocket / SDK / tests).
   api.registerGatewayMethod(method, async ({ params, respond }: any) => {
     try {
