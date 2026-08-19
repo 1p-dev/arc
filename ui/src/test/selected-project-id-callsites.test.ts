@@ -10,7 +10,6 @@ const EXCLUDED_FILES = new Set([
 ]);
 
 const APPROVED_SELECTED_PROJECT_ID_READERS = [
-  "components/OperatorInbox.tsx",
   "components/assistant-ui/thread/activity.tsx",
   "components/flowdown/useFlowdownLintAndCaps.ts",
   "components/settings/VaultAccessPanels.tsx",
@@ -22,6 +21,7 @@ const APPROVED_SELECTED_PROJECT_ID_READERS = [
 ] as const;
 
 const PROJECT_SCOPE_READERS = [
+  "components/OperatorInbox.tsx",
   "components/agent-memory/AgentMemoryAccess.tsx",
   "components/dashboard/DashboardHome.tsx",
   "components/dashboard/RecentChatsList.tsx",

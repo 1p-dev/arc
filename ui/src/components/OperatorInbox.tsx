@@ -190,7 +190,16 @@ export default function OperatorInbox() {
   const navigateInProject = useProjectAwareNavigate();
   const selectProjectForNavigation = useSelectProjectForNavigation();
   const { openWithPrompt } = useSiteAssist();
-  const { projects, selectedProjectId } = useProject();
+  const {
+    enabled: projectsEnabled,
+    ready: projectScopeReady,
+    projects,
+    scopeProjectId,
+    lastProjectId,
+  } = useProject();
+  const currentProjectId = projectScopeReady
+    ? (projectsEnabled ? scopeProjectId : lastProjectId)
+    : undefined;
   const api = useJobsApi();
   const {
     messages,
@@ -905,7 +914,7 @@ export default function OperatorInbox() {
                   <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
                     {group.name}
                   </span>
-                  {group.projectId === selectedProjectId ? (
+                  {currentProjectId !== undefined && group.projectId === currentProjectId ? (
                     <span className="text-[10px] font-medium text-brand-icon">Current</span>
                   ) : null}
                   <span className="text-[10px] tabular-nums text-muted-foreground">
