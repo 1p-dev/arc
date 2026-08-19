@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolveSessionEntryByKey = vi.fn();
 
-vi.mock("../config/config.js", () => ({
+// Partial: config/config.js is a barrel over a dozen submodules, so a factory
+// that lists only loadConfig drops every other export for whichever sibling
+// shares this fork -- the unit-fast lane runs --isolate=false. See
+// test/wholesale-module-mocks.test.ts.
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => ({ session: { store: "/tmp/sessions.json" } }),
 }));
 vi.mock("../config/sessions/paths.js", () => ({

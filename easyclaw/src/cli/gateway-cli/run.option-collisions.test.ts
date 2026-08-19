@@ -25,7 +25,13 @@ const configState = vi.hoisted(() => ({
 
 const { runtimeErrors, defaultRuntime, resetRuntimeCapture } = createCliRuntimeCapture();
 
-vi.mock("../../config/config.js", () => ({
+// Partial: config/config.js is a barrel, and a factory listing only what this
+// suite stubs drops the rest for whichever sibling shares the fork. It broke
+// here first -- a new readGatewayBootConfigSnapshot export left all nine cases
+// failing on "No export is defined on the mock". Converted on contact, per
+// test/wholesale-module-mocks.test.ts.
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
   getConfigPath: () => "/tmp/openclaw-test-missing-config.json",
   loadConfig: () => configState.cfg,
   readConfigFileSnapshot: async () => configState.snapshot,

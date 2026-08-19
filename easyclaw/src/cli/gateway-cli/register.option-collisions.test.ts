@@ -60,7 +60,9 @@ vi.mock("../../commands/health.js", () => ({
   formatHealthChannelLines: () => [],
 }));
 
-vi.mock("../../config/config.js", () => ({
+// Partial, same reason as its sibling run.option-collisions.test.ts.
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => ({}),
   readBestEffortConfig: async () => ({}),
 }));
