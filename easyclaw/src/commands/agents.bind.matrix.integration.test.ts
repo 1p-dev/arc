@@ -4,6 +4,7 @@ import { createChannelTestPluginBase, createTestRegistry } from "../test-utils/c
 import { agentsBindCommand } from "./agents.js";
 import { setDefaultChannelPluginRegistryForTests } from "./channel-test-helpers.js";
 import { baseConfigSnapshot, createTestRuntime } from "./test-runtime-config-helpers.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
 const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
 const writeConfigFileMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -58,7 +59,12 @@ describe("agents bind matrix integration", () => {
     expect(writeConfigFileMock).toHaveBeenCalledWith(
       expect.objectContaining({
         bindings: [
-          { type: "route", agentId: "main", match: { channel: "matrix", accountId: "main" } },
+          {
+            type: "route",
+            agentId: "main",
+            projectId: DEFAULT_PROJECT_ID,
+            match: { channel: "matrix", accountId: "main" },
+          },
         ],
       }),
     );

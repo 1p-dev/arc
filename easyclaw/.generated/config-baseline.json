@@ -1887,6 +1887,16 @@
       "hasChildren": false
     },
     {
+      "path": "agents.defaults.maxConcurrentTurns",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "agents.defaults.mediaMaxMb",
       "kind": "core",
       "type": "number",
@@ -8228,6 +8238,16 @@
       ],
       "label": "Binding Team ID",
       "help": "Optional team/workspace ID constraint used by providers that scope chats under teams. Add this when you need bindings isolated to one workspace context.",
+      "hasChildren": false
+    },
+    {
+      "path": "bindings.*.projectId",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
       "hasChildren": false
     },
     {
@@ -34608,7 +34628,7 @@
         "network"
       ],
       "label": "WhatsApp",
-      "help": "works with your own number; recommend a separate phone + eSIM.",
+      "help": "WhatsApp is extremely unreliable, as Meta are actively removing this functionality - we do not recommend using it.",
       "hasChildren": true
     },
     {

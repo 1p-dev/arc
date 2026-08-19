@@ -35,6 +35,7 @@ vi.mock("../channels/plugins/index.js", async (importOriginal) => {
 });
 
 import { agentsBindCommand, agentsBindingsCommand, agentsUnbindCommand } from "./agents.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
 const runtime = createTestRuntime();
 
@@ -76,7 +77,16 @@ describe("agents bind/unbind commands", () => {
 
     expect(writeConfigFileMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        bindings: [{ type: "route", agentId: "main", match: { channel: "telegram" } }],
+        bindings: [
+          {
+            type: "route",
+            agentId: "main",
+            // The CLI writes the Project explicitly rather than leaving it to
+            // the inbound fallback, so a route always states where its chats go.
+            projectId: DEFAULT_PROJECT_ID,
+            match: { channel: "telegram" },
+          },
+        ],
       }),
     );
     expect(runtime.exit).not.toHaveBeenCalled();
@@ -96,6 +106,7 @@ describe("agents bind/unbind commands", () => {
           {
             type: "route",
             agentId: "main",
+            projectId: DEFAULT_PROJECT_ID,
             match: { channel: "matrix", accountId: "main" },
           },
         ],

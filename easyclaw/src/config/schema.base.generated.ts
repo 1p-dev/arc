@@ -7982,6 +7982,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 comment: {
                   type: "string",
                 },
+                projectId: {
+                  type: "string",
+                },
                 match: {
                   type: "object",
                   properties: {
