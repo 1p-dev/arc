@@ -43,7 +43,16 @@ describe("feishu setAccountEnabled override preserves write provenance", () => {
       clearConfigSnapshotCache();
 
       const { snapshot } = await readConfigFileSnapshotForWrite();
-      const next = feishuPlugin.config.setAccountEnabled({
+      // Optional on the adapter type. If feishu ever drops the override and
+      // takes the shared factory, this test's premise is gone and the core
+      // tripwire covers it instead -- so say that rather than assert non-null.
+      const setAccountEnabled = feishuPlugin.config.setAccountEnabled;
+      if (!setAccountEnabled) {
+        throw new Error(
+          "feishu no longer overrides setAccountEnabled; delete this test, the core tripwire covers the shared factory",
+        );
+      }
+      const next = setAccountEnabled({
         cfg: snapshot.config,
         accountId: "default",
         enabled: false,
