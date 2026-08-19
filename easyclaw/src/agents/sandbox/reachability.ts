@@ -1,5 +1,6 @@
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveAgentConfig } from "../agent-scope.js";
+import { isWithinJailFloor } from "./jail-floor.js";
 import { isToolAllowed } from "./tool-policy.js";
 
 /**
@@ -43,6 +44,12 @@ export function isToolReachableBySandboxAgent(
     ...(Array.isArray(sandboxDeny) ? sandboxDeny : []),
     ...(Array.isArray(mainDeny) ? mainDeny : []),
   ];
+
+  // Ceiling first: the persisted allowlist can narrow the jail floor, never
+  // widen past it. Provisioning regenerates that allowlist from the floor, so
+  // the two normally agree -- but a hand-edited config, or a future writer
+  // nobody has thought of, would otherwise be honoured as written.
+  if (!isWithinJailFloor(toolName)) return false;
 
   // Fail-closed: an unset/empty allowlist reaches nothing (never DEFAULT_TOOL_ALLOW).
   return allow.length > 0 && isToolAllowed({ allow, deny }, toolName);
