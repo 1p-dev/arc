@@ -109,7 +109,7 @@ save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill'
 
 A bare `save_memory({ lesson })` with no target or skill is refused — there's no engram-core fallback any more. The tool uses the same primary/project/global/legacy resolver as `context_search` and surfaces the audience before sensitive content is saved.
 
-Sandboxed agents get jailed equivalents: `sandbox_memory_search` + `sandbox_search_get_file` read the systems they're granted, and floor `save_memory` serves the memory-system route only (the skill-notes route is refused in the jail). With no file-write path, their observations land via `suggestion_record` — see `sandbox-remember`.
+Sandboxed agents get jailed equivalents: `sandbox_memory_search` + `sandbox_search_get_file` read the systems they're granted. They cannot WRITE memory at all — `save_memory` is off the jail floor and denied, because anything a jailed agent could store, a member of the public could plant. Their observations land via `suggestion_record`, a one-way channel to the owner they never read back — see `sandbox-remember`.
 
 ## AGENTS.md — the priming slot
 

@@ -95,7 +95,13 @@ call time — the floor is fixed and narrow:
   catalogue.
 - **`suggestion_record`** — write-only channel to you (`SUGGESTIONS.md`); never
   re-enters its prompt.
-- **`save_memory`**: present for memory-system routing, but it does not give the jail a general file-write path. The skill-notes route is refused; use `suggestion_record` for observations the owner must review.
+- **No memory write at all.** `save_memory` is not on the floor and is explicitly
+  denied. Everyone who talks to a jailed agent is a member of the public, so a
+  memory write would be adversary-authored content that reads back later as the
+  agent's own knowledge. `suggestion_record` is the only durable write it has,
+  and continuity for a returning customer comes from their own sticky session.
+  YOU keep every write path: seed its Memory Space at create time, edit ROLE.md
+  and the workspace, grant it read access to more systems.
 - **`user_prompt`** (ask the customer), **`operator_notify`** (alert the human operator),
   **`onboarding_complete`**.
 - **Owner-authored `sandbox_`-prefixed dynamic tools** — the ONLY way it takes an
