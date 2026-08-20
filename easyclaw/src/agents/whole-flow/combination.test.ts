@@ -26,7 +26,8 @@
  * below the RPC, recorded here as the known gap.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { setLoggerOverride } from "../../logging/logger.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../context-cache.js";
 import { MODEL_FIT_DOWNSIZE_MARGIN } from "../../sessions/model-fit-check.js";
 import { formatRouteDropReason, routeDropCause } from "../routing/drop-reason.js";
@@ -34,6 +35,7 @@ import { collectModelAvailabilityAnnotations } from "../availability-annotation.
 import { markRouteModelUnavailable, resolveRoute } from "../routing/router.js";
 import { setModelIgnored, writeRoutingTable } from "../routing/store.js";
 import { runWithModelFallback } from "../model-fallback.js";
+import { captureDecisions } from "./decisions.js";
 import {
   makeModelFallbackCfg,
   resetModelFallbackFixture,
@@ -71,6 +73,27 @@ async function driveCompiledRoute(cfg: ReturnType<typeof arrange>) {
   // truth lives in which model actually served, so surface that too.
   return { route, attempted, served: outcome.result, servedModel: outcome.model };
 }
+
+/**
+ * The decision records ARE the instrument for the #497 assertions, and they
+ * reach transports only if the logger level lets them through. `silent` (the
+ * vitest default without an override) suppresses the very thing being
+ * captured. Set once and never reset: transports bind to a logger instance,
+ * and replacing the cached logger mid-file leaves later captures attached to
+ * one nothing writes to. Same lesson as whole-flow.test.ts, relearned here
+ * because a new file starts with no override of its own.
+ */
+beforeAll(() => {
+  setLoggerOverride({ level: "warn", consoleLevel: "silent" });
+  // Install the capture transport NOW, before any test logs anything.
+  // Transports attach to a logger instance, and registering one after earlier
+  // tests have already built and cached the logger binds it to something the
+  // subsystem loggers are not writing through -- the capture then reads empty
+  // in a full-file run while passing in isolation, which is exactly how this
+  // surfaced. Opening and immediately closing a window is enough: the
+  // transport is process-lifetime, only the collection window is per-test.
+  captureDecisions().stop();
+});
 
 afterEach(() => {
   resetModelFallbackFixture();
@@ -355,5 +378,123 @@ describe("combination B3: the compiled route and the choosing surface AGREE (rul
     if (route.fallbacks.includes(PRIMARY)) {
       expect(route.fallbacks[route.fallbacks.length - 1]).toBe(PRIMARY);
     }
+  });
+});
+
+/**
+ * #497: a success record says WHY the requested model did not serve.
+ *
+ * `reason` on `candidate_succeeded` carries the REQUESTED model's displacement
+ * reason, not the winner's own state -- sourced from its failed attempt, or
+ * from a context-fit deferral, which produces no attempt at all. It is absent
+ * when the requested model itself served, because a late success is not a
+ * displacement.
+ *
+ * Asserted as relationships against the imported vocabulary, per the standing
+ * split with the fix's author: their unit suite pins the derivation, this pins
+ * that the whole flow carries it.
+ */
+describe("combination: the success record explains the displacement (#497)", () => {
+  const REQUESTED = "easy-test-harness/req";
+  const OTHER = "easy-test-harness/other";
+
+  afterEach(() => {
+    MODEL_CONTEXT_TOKEN_CACHE.delete(REQUESTED);
+    MODEL_CONTEXT_TOKEN_CACHE.delete(OTHER);
+  });
+
+  async function driveCapturing(params: {
+    cfg: ReturnType<typeof makeModelFallbackCfg>;
+    projected: number;
+    measurement?: { tokens: number; measuredOn?: { provider: string; model: string } };
+    run: (provider: string, model: string) => Promise<string>;
+    beforeUndersizedCandidate?: () => Promise<{ compacted: boolean; projectedInputTokens: number }>;
+    getProjected?: () => number;
+  }) {
+    const capture = captureDecisions();
+    try {
+      const outcome = await runWithModelFallback<string>({
+        cfg: params.cfg,
+        provider: "easy-test-harness",
+        model: "req",
+        sessionInputTokens: params.projected,
+        getProjectedInputTokens: params.getProjected ?? (() => params.projected),
+        ...(params.measurement ? { getProjectedInputMeasurement: () => params.measurement } : {}),
+        ...(params.beforeUndersizedCandidate
+          ? { beforeUndersizedCandidate: params.beforeUndersizedCandidate as never }
+          : {}),
+        run: params.run,
+      });
+      return { outcome, decisions: capture.decisions };
+    } finally {
+      capture.stop();
+    }
+  }
+
+  it("a fit-deferred primary: the success says context_too_small, not unknown", async () => {
+    // {9a2}'s live sol->opus case. The requested model was never attempted at
+    // all -- it was deferred on fit -- so before #497 the success record had
+    // no attempt to source a reason from and reported `unknown`.
+    MODEL_CONTEXT_TOKEN_CACHE.set(REQUESTED, 372_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(OTHER, 1_000_000);
+    const cfg = makeModelFallbackCfg({
+      agents: { defaults: { model: { primary: REQUESTED, fallbacks: [OTHER] } } },
+    } as never);
+
+    const { outcome, decisions } = await driveCapturing({
+      cfg,
+      projected: 360_000,
+      measurement: {
+        tokens: 360_000,
+        measuredOn: { provider: "easy-test-harness", model: "req-sibling" },
+      },
+      run: async () => "served",
+    });
+
+    expect(outcome.model).toBe("other");
+    const success = decisions.find((d) => d.decision === "candidate_succeeded");
+    expect(success, "a success record must exist").toBeTruthy();
+    expect(success?.reason).toBe("context_too_small");
+  });
+
+  it("the negative: a requested model that serves LATE reports no displacement", async () => {
+    // The sharpest trap, per the fix's author: BOTH inputs that could falsely
+    // claim displacement are present -- the primary was fit-deferred, and a
+    // fallback failed -- yet the requested model itself ends up serving, so
+    // there is no displacement to report. A derivation that reached for
+    // "any attempt" or "the deferral flag" would answer here and be wrong.
+    // The trap needs the fallback to genuinely FAIL, not to be deferred too:
+    // an undersized fallback is skipped, leaving `attempts` empty, and a clean
+    // first-candidate win emits no success record at all. So the fallback gets
+    // a window it fits, and the requested primary is the only deferred one.
+    MODEL_CONTEXT_TOKEN_CACHE.set(REQUESTED, 8_000);
+    MODEL_CONTEXT_TOKEN_CACHE.set(OTHER, 1_000_000);
+    const cfg = makeModelFallbackCfg({
+      agents: { defaults: { model: { primary: REQUESTED, fallbacks: [OTHER] } } },
+    } as never);
+
+    let projected = 180_000;
+    const { outcome, decisions } = await driveCapturing({
+      cfg,
+      projected,
+      getProjected: () => projected,
+      // A fit-deferred primary can only serve late through compaction: the
+      // estimate band guarantees it also fails the physical-fit check, so
+      // without this it is skipped rather than retried.
+      beforeUndersizedCandidate: async () => {
+        projected = 4_000;
+        return { compacted: true, projectedInputTokens: projected };
+      },
+      run: async (_provider, model) => {
+        if (model === "other") throw new Error("529 overloaded");
+        return "served";
+      },
+    });
+
+    expect(outcome.model).toBe("req");
+    const success = decisions.find((d) => d.decision === "candidate_succeeded");
+    expect(success, "a success record must exist").toBeTruthy();
+    // The requested model served. Late is not displaced.
+    expect(success?.reason ?? null).toBeNull();
   });
 });

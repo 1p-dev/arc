@@ -55,7 +55,12 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     servedBy: "easy-test-harness/beta",
     decisions: [
       { decision: "candidate_failed", candidate: "easy-test-harness/alpha", next: "easy-test-harness/beta" },
-      { decision: "candidate_succeeded", candidate: "easy-test-harness/beta", next: "none" },
+      // #497: on a success record, `reason` is the REQUESTED model's
+      // DISPLACEMENT reason -- why the model the caller asked for is not the
+      // one that served -- not the winner's own state. Here that is alpha's
+      // failure, carried onto beta's success so the transition card can say
+      // why the switch happened instead of reporting `unknown`.
+      { decision: "candidate_succeeded", candidate: "easy-test-harness/beta", reason: "overloaded", next: "none" },
     ],
   },
 
