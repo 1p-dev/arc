@@ -518,6 +518,10 @@ function calculateAuthProfileBillingDisableMsWithConfig(params: {
   return Math.min(maxMs, raw);
 }
 
+// Display rule, not a fourth availability authority: composed entirely of
+// canon primitives (the bypass vocabulary and the unusable-horizon
+// derivation) with one display-only choice — aggregators hide their
+// transient failure windows but surface deliberate usage cooldowns.
 export function resolveProfileUnusableUntilForDisplay(
   store: AuthProfileStore,
   profileId: string,
