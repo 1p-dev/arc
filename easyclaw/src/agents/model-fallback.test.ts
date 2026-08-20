@@ -519,10 +519,53 @@ describe("runWithModelFallback", () => {
           toProvider: "anthropic",
           toModel: "claude-haiku-3-5",
           reason: "bad request",
+          // The explainer rides the hop (operator, 2026-08-20): the walk so
+          // far as rows, and the composed why.
+          trace: [
+            { ref: "openai/gpt-4.1-mini", outcome: "failed", reason: "unknown" },
+            { ref: "anthropic/claude-haiku-3-5", outcome: "served" },
+          ],
+          why:
+            "Tried openai/gpt-4.1-mini — failed. Serving from anthropic/claude-haiku-3-5. " +
+            "What you can do: pick another model.",
           attempt: 1,
         },
       },
     ]);
+  });
+
+  it("carries the whole walk on a multi-hop fallback: every failed candidate in order, then the one serving", async () => {
+    const cfg = makeCfg();
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("first down"))
+      .mockRejectedValueOnce(new Error("second down"))
+      .mockResolvedValueOnce("ok");
+
+    await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      fallbacksOverride: ["anthropic/claude-haiku-3-5", "google/gemini-2.5-flash"],
+      includeFallbackTransition: true,
+      run,
+    });
+
+    expect(run.mock.calls[2]?.[2]?.fallbackTransition).toMatchObject({
+      fromProvider: "anthropic",
+      fromModel: "claude-haiku-3-5",
+      toProvider: "google",
+      toModel: "gemini-2.5-flash",
+      attempt: 2,
+      trace: [
+        { ref: "openai/gpt-4.1-mini", outcome: "failed", reason: "unknown" },
+        { ref: "anthropic/claude-haiku-3-5", outcome: "failed", reason: "unknown" },
+        { ref: "google/gemini-2.5-flash", outcome: "served" },
+      ],
+      why:
+        "Tried openai/gpt-4.1-mini — failed. Tried anthropic/claude-haiku-3-5 — failed. " +
+        "Serving from google/gemini-2.5-flash. What you can do: pick another model.",
+    });
   });
 
   it("passes original unknown errors to onError during fallback", async () => {

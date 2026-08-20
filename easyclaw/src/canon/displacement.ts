@@ -20,12 +20,15 @@
  * composes prose from a cause code again: "you've ignored X" printed for a
  * switched-off provider was exactly that defect (2026-08-20 evening).
  *
- * `SILENT_ON_DEFAULT` is the parametric part: whether a switched-off provider's
- * displacement is also silent on a default chat is an open operator question;
- * either answer is one line here.
+ * `SILENT_ON_DEFAULT` is the parametric part. Generalised the same evening
+ * (operator, verbatim): "yes, i agree: 'silence operator-caused displacement on
+ * default chats (provider-off joins ignore), keep the cards for pinned chats
+ * and real faults, and give those the explainer.'" -- so a switched-off
+ * provider is as silent as an ignore on a default selection.
  */
 
 import type { RouteDroppedModel } from "../agents/routing/router.js";
+import type { FailoverReason } from "./reason-policy.js";
 
 /** How the displaced model came to be the selection. */
 export type DisplacementSelection = "default" | "pinned" | "explicit";
@@ -44,6 +47,8 @@ export type DisplacementReason =
 const SILENT_ON_DEFAULT: ReadonlySet<DisplacementReason> = new Set<DisplacementReason>([
   "operator_ignored",
   "model_ignored",
+  "provider_disabled",
+  "provider_switched_off",
 ]);
 
 /** The operator's own decision (calm substitution framing), as opposed to a fault. */
@@ -88,3 +93,222 @@ export function formatDisplacementDetail(params: {
       return undefined;
   }
 }
+// ---------------------------------------------------------------------------
+// The explainer: the turn's real decision walk, and what you can do about it
+// (operator, 2026-08-20 evening: "keep the cards for pinned chats and real
+// faults, and give those the explainer"; "yes make the new feature too" -- the
+// full per-turn multi-candidate trace ships with it). ONE composer, so the
+// chat card, the agent's models tool and the CLI say the same thing from the
+// same rows; no surface composes prose from a cause code.
+// ---------------------------------------------------------------------------
+
+/** Every reason a candidate can be passed over: route-compile drops and
+ * run-primary refusals (operator intent or configuration) plus the failover
+ * vocabulary the fallback walk classifies dispatch failures into. */
+export type TraceReason = DisplacementReason | FailoverReason;
+
+export type TraceOutcome = "skipped" | "failed" | "served";
+
+/** One row of the walk, in decision order. `skipped` = never dispatched
+ * (compile drop, refusal, cooldown, capability); `failed` = dispatched and
+ * failed; `served` = the candidate that answered (always last, no reason). */
+export type TraceStep = {
+  /** Provider-qualified model ref, e.g. `openai-codex/gpt-5.6-terra`. */
+  ref: string;
+  outcome: TraceOutcome;
+  reason?: TraceReason;
+  /** Earliest recovery (epoch ms) when the reason is clocked: cooldowns. */
+  until?: number;
+};
+
+function formatRoughDuration(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) {
+    return "under a minute";
+  }
+  if (minutes < 60) {
+    return minutes === 1 ? "about a minute" : `about ${minutes} minutes`;
+  }
+  const hours = Math.round(minutes / 60);
+  return hours === 1 ? "about an hour" : `about ${hours} hours`;
+}
+
+/**
+ * The plain-language phrase for a trace reason, as it reads after
+ * "Tried <ref> — ". Lowercase fragment, no trailing stop; the sentence
+ * composers add both. A clocked reason with a future `until` says how long
+ * is left ("rate-limited, about 12 minutes to go") -- relative, so the text
+ * is true in every time zone the card is read in.
+ */
+export function describeTraceReason(
+  reason: TraceReason | undefined,
+  opts?: { until?: number; now?: number },
+): string {
+  const remaining =
+    opts?.until !== undefined && opts?.now !== undefined && opts.until > opts.now
+      ? `, ${formatRoughDuration(opts.until - opts.now)} to go`
+      : "";
+  switch (reason) {
+    case "provider_disabled":
+    case "provider_switched_off":
+      return "provider switched off by you";
+    case "operator_ignored":
+    case "model_ignored":
+      return "ignored by you";
+    case "flagged_unavailable":
+    case "model_not_found":
+      return "model not found";
+    case "not_in_catalog":
+      return "not in the model catalogue";
+    case "unparseable":
+      return "invalid model reference";
+    case "provider_not_connected":
+      return "provider not connected";
+    case "not_allowed":
+      return "not allowed for this agent";
+    case "auth":
+      return "signed out, needs reconnecting";
+    case "auth_permanent":
+      return "the account was rejected, needs reconnecting";
+    case "session_expired":
+      return "session expired, needs signing in again";
+    case "billing":
+      return "billing problem on the account";
+    case "rate_limit":
+      return `rate-limited${remaining}`;
+    case "overloaded":
+      return `provider overloaded${remaining}`;
+    case "timeout":
+      return "timed out";
+    case "format":
+      return "request rejected by the provider";
+    case "context_too_small":
+      return "context window too small for this conversation";
+    default:
+      return "failed";
+  }
+}
+
+/** One sentence per row: "Tried <ref> — <phrase>." / "Serving from <ref>." */
+export function formatTraceStep(step: TraceStep, opts?: { now?: number }): string {
+  if (step.outcome === "served") {
+    return `Serving from ${step.ref}.`;
+  }
+  return `Tried ${step.ref} — ${describeTraceReason(step.reason, { until: step.until, now: opts?.now })}.`;
+}
+
+type RemedyKey =
+  | "re_enable_provider"
+  | "unignore"
+  | "reconnect"
+  | "billing"
+  | "wait"
+  | "fix_routing"
+  | "connect_provider"
+  | "allowed_model"
+  | "compact";
+
+const REMEDY_TEXT: Record<RemedyKey, string> = {
+  re_enable_provider: "re-enable the provider under Settings → Providers",
+  unignore: "unignore the model from its info panel",
+  reconnect: "reconnect the account under Settings → Providers",
+  billing: "check the account's billing with the provider",
+  wait: "wait for it to recover",
+  fix_routing: "fix or replace the routing entry",
+  connect_provider: "connect the provider under Settings → Providers",
+  allowed_model: "pick a model this agent is allowed to use",
+  compact: "compact the conversation or start a new chat",
+};
+
+function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
+  switch (reason) {
+    case "provider_disabled":
+    case "provider_switched_off":
+      return "re_enable_provider";
+    case "operator_ignored":
+    case "model_ignored":
+      return "unignore";
+    case "auth":
+    case "auth_permanent":
+    case "session_expired":
+      return "reconnect";
+    case "billing":
+      return "billing";
+    case "rate_limit":
+    case "overloaded":
+    case "timeout":
+      return "wait";
+    case "flagged_unavailable":
+    case "model_not_found":
+    case "not_in_catalog":
+    case "unparseable":
+      return "fix_routing";
+    case "provider_not_connected":
+      return "connect_provider";
+    case "not_allowed":
+      return "allowed_model";
+    case "context_too_small":
+      return "compact";
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The what-you-can-do sentence, keyed to the reasons in the walk, each remedy
+ * once, in walk order, always ending with the universal way out.
+ */
+export function formatDisplacementRemedy(reasons: ReadonlyArray<TraceReason | undefined>): string {
+  const keys: RemedyKey[] = [];
+  for (const reason of reasons) {
+    const key = remedyFor(reason);
+    if (key && !keys.includes(key)) {
+      keys.push(key);
+    }
+  }
+  const parts = [...keys.map((key) => REMEDY_TEXT[key]), "pick another model"];
+  return `What you can do: ${parts.join(", or ")}.`;
+}
+
+/**
+ * The explainer, complete: where the selection came from, the walk, what
+ * serves, what stays, what you can do. Capitalised sentences, full stops; the
+ * renderer prints it verbatim.
+ */
+export function formatDisplacementWhy(params: {
+  selection: DisplacementSelection | "runtime";
+  /** The model the user pinned or explicitly picked (selection pinned/explicit). */
+  chosenRef?: string;
+  /** Pinned only: the pin survives the bypass (operator intent: provider off,
+   * ignored -- ruling 24) or was cleared (it can never serve here: not allowed,
+   * not in the catalogue). Default true. */
+  pinKept?: boolean;
+  steps: ReadonlyArray<TraceStep>;
+  now?: number;
+}): string {
+  const sentences: string[] = [];
+  if (params.selection === "pinned" && params.chosenRef) {
+    sentences.push(`You pinned ${params.chosenRef}.`);
+  } else if (params.selection === "explicit" && params.chosenRef) {
+    sentences.push(`You picked ${params.chosenRef} for this turn.`);
+  }
+  for (const step of params.steps) {
+    sentences.push(formatTraceStep(step, { now: params.now }));
+  }
+  if (params.selection === "pinned" && params.chosenRef) {
+    sentences.push(
+      params.pinKept === false
+        ? `The pin to ${params.chosenRef} has been cleared; the chat now follows the default.`
+        : `The chat stays pinned to ${params.chosenRef}; it serves again as soon as that changes.`,
+    );
+  }
+  sentences.push(
+    formatDisplacementRemedy(
+      params.steps.filter((step) => step.outcome !== "served").map((step) => step.reason),
+    ),
+  );
+  return sentences.join(" ");
+}
+
+/** The one sentence every refused switch adds after its refusal text. */
+export const REFUSAL_STAYS_SENTENCE = "The chat stays on its current model.";

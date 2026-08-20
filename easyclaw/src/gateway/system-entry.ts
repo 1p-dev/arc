@@ -5,6 +5,7 @@ import type { SessionManager } from "@earendil-works/pi-coding-agent/core/sessio
 import { isModelPinRefusal, type ModelPinRefusal } from "../agents/model-selection.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
+import { REFUSAL_STAYS_SENTENCE } from "../canon/displacement.js";
 import {
   ensureSessionTranscriptHeader,
   resolveAgentIdFromSessionKey,
@@ -401,10 +402,15 @@ export function appendModelFitRefusalSystemEntry(params: {
         easySessionVersion: entry.easySessionVersion,
       });
       const refusal = params.refusal;
+      const text = isModelPinRefusal(refusal) ? refusal.message : formatModelFitRefusal(refusal);
+      // The explainer on a refused switch: the refusal sentence already says
+      // what and why with the remedy; canon adds what stays. No walk happened,
+      // so there is no trace.
+      const why = `${text} ${REFUSAL_STAYS_SENTENCE}`;
       return appendSystemEntryToTranscript({
         transcriptPath,
         type: "model-refused",
-        text: isModelPinRefusal(refusal) ? refusal.message : formatModelFitRefusal(refusal),
+        text,
         severity: "warn",
         rollupKey: `model-refused:${refusal.candidate}`,
         data:
@@ -413,13 +419,15 @@ export function appendModelFitRefusalSystemEntry(params: {
                 candidate: refusal.candidate,
                 provider: refusal.provider,
                 reason: "provider_disabled",
+                why,
               }
             : refusal.kind === "MODEL_IGNORED"
-              ? { candidate: refusal.candidate, reason: "model_ignored" }
+              ? { candidate: refusal.candidate, reason: "model_ignored", why }
               : {
                   candidate: refusal.candidate,
                   required: refusal.required,
                   candidateContextWindow: refusal.candidateContextWindow,
+                  why,
                 },
         ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
       });

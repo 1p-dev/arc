@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  REFUSAL_STAYS_SENTENCE,
+  describeTraceReason,
   formatDisplacementDetail,
+  formatDisplacementRemedy,
+  formatDisplacementWhy,
+  formatTraceStep,
   isOperatorIntentDisplacement,
   shouldAnnounceDisplacement,
 } from "./displacement.js";
@@ -20,6 +25,22 @@ describe("shouldAnnounceDisplacement (ruling 25)", () => {
     );
   });
 
+  it("is silent for a switched-off provider on a default selection too (operator: provider-off joins ignore)", () => {
+    expect(shouldAnnounceDisplacement({ reason: "provider_disabled", selection: "default" })).toBe(
+      false,
+    );
+    expect(
+      shouldAnnounceDisplacement({ reason: "provider_switched_off", selection: "default" }),
+    ).toBe(false);
+    // Pinned and explicit keep warning (ruling 24).
+    expect(
+      shouldAnnounceDisplacement({ reason: "provider_switched_off", selection: "pinned" }),
+    ).toBe(true);
+    expect(shouldAnnounceDisplacement({ reason: "provider_disabled", selection: "explicit" })).toBe(
+      true,
+    );
+  });
+
   it("announces an ignored model that the user pinned or explicitly picked, every time", () => {
     expect(shouldAnnounceDisplacement({ reason: "model_ignored", selection: "pinned" })).toBe(true);
     expect(shouldAnnounceDisplacement({ reason: "model_ignored", selection: "explicit" })).toBe(
@@ -30,10 +51,8 @@ describe("shouldAnnounceDisplacement (ruling 25)", () => {
     );
   });
 
-  it("keeps every other displacement announced on a default selection (provider-off stays, faults stay)", () => {
+  it("keeps every fault displacement announced on a default selection", () => {
     for (const reason of [
-      "provider_disabled",
-      "provider_switched_off",
       "flagged_unavailable",
       "not_in_catalog",
       "unparseable",
@@ -42,6 +61,101 @@ describe("shouldAnnounceDisplacement (ruling 25)", () => {
     ] as const) {
       expect(shouldAnnounceDisplacement({ reason, selection: "default" })).toBe(true);
     }
+  });
+});
+
+const NOW = 1_787_260_000_000;
+
+describe("the explainer: trace rows, phrases, remedy, why", () => {
+  it("phrases every reason plainly, with time to go on clocked ones", () => {
+    expect(describeTraceReason("provider_disabled")).toBe("provider switched off by you");
+    expect(describeTraceReason("operator_ignored")).toBe("ignored by you");
+    expect(describeTraceReason("model_not_found")).toBe("model not found");
+    expect(describeTraceReason("auth")).toBe("signed out, needs reconnecting");
+    expect(describeTraceReason("rate_limit", { until: NOW + 12 * 60_000, now: NOW })).toBe(
+      "rate-limited, about 12 minutes to go",
+    );
+    expect(describeTraceReason("overloaded", { until: NOW + 2 * 3_600_000, now: NOW })).toBe(
+      "provider overloaded, about 2 hours to go",
+    );
+    // An expired or missing clock says nothing about time.
+    expect(describeTraceReason("rate_limit", { until: NOW - 1, now: NOW })).toBe("rate-limited");
+    expect(describeTraceReason(undefined)).toBe("failed");
+  });
+
+  it("writes one sentence per row: Tried … / Serving from …", () => {
+    expect(
+      formatTraceStep({
+        ref: "openai-codex/gpt-5.6-terra",
+        outcome: "skipped",
+        reason: "provider_disabled",
+      }),
+    ).toBe("Tried openai-codex/gpt-5.6-terra — provider switched off by you.");
+    expect(formatTraceStep({ ref: "anthropic/claude-opus-5", outcome: "served" })).toBe(
+      "Serving from anthropic/claude-opus-5.",
+    );
+  });
+
+  it("keys the remedy to the reasons present, once each, always ending with another model", () => {
+    expect(formatDisplacementRemedy(["provider_disabled", "provider_switched_off"])).toBe(
+      "What you can do: re-enable the provider under Settings → Providers, or pick another model.",
+    );
+    expect(formatDisplacementRemedy(["rate_limit", "auth"])).toBe(
+      "What you can do: wait for it to recover, or reconnect the account under Settings → Providers, or pick another model.",
+    );
+    expect(formatDisplacementRemedy(["unknown"])).toBe("What you can do: pick another model.");
+  });
+
+  it("composes the four-candidate walk the operator asked for, verbatim", () => {
+    const why = formatDisplacementWhy({
+      selection: "runtime",
+      now: NOW,
+      steps: [
+        { ref: "openai-codex/gpt-5.6-terra", outcome: "skipped", reason: "provider_disabled" },
+        { ref: "moonshot/kimi-k3", outcome: "skipped", reason: "rate_limit", until: NOW + 600_000 },
+        { ref: "xai/grok-4.6", outcome: "failed", reason: "auth" },
+        { ref: "anthropic/claude-opus-5", outcome: "served" },
+      ],
+    });
+    expect(why).toBe(
+      "Tried openai-codex/gpt-5.6-terra — provider switched off by you. " +
+        "Tried moonshot/kimi-k3 — rate-limited, about 10 minutes to go. " +
+        "Tried xai/grok-4.6 — signed out, needs reconnecting. " +
+        "Serving from anthropic/claude-opus-5. " +
+        "What you can do: re-enable the provider under Settings → Providers, or wait for it to recover, or reconnect the account under Settings → Providers, or pick another model.",
+    );
+  });
+
+  it("leads with the pin and says it stays, for a pinned displacement", () => {
+    expect(
+      formatDisplacementWhy({
+        selection: "pinned",
+        chosenRef: "openai/gpt-4.1-mini",
+        steps: [
+          { ref: "openai/gpt-4.1-mini", outcome: "skipped", reason: "provider_switched_off" },
+          { ref: "anthropic/claude-opus-4-5", outcome: "served" },
+        ],
+      }),
+    ).toBe(
+      "You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — provider switched off by you. Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Providers, or pick another model.",
+    );
+    expect(REFUSAL_STAYS_SENTENCE).toBe("The chat stays on its current model.");
+  });
+
+  it("says the pin was cleared when it cannot ever serve here (not in the catalogue, not allowed)", () => {
+    expect(
+      formatDisplacementWhy({
+        selection: "pinned",
+        chosenRef: "anthropic/claude-retired",
+        pinKept: false,
+        steps: [
+          { ref: "anthropic/claude-retired", outcome: "skipped", reason: "not_in_catalog" },
+          { ref: "openai/gpt-4.1-mini", outcome: "served" },
+        ],
+      }),
+    ).toBe(
+      "You pinned anthropic/claude-retired. Tried anthropic/claude-retired — not in the model catalogue. Serving from openai/gpt-4.1-mini. The pin to anthropic/claude-retired has been cleared; the chat now follows the default. What you can do: fix or replace the routing entry, or pick another model.",
+    );
   });
 });
 

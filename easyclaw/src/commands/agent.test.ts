@@ -561,6 +561,8 @@ describe("agentCommand", () => {
               candidate: "openai/gpt-small",
               candidateContextWindow: 128_000,
               required: 180_000,
+              // The explainer on a refused switch: the refusal plus what stays.
+              why: "Can't switch to `openai/gpt-small`: this thread is ~180k tokens; that model's window is 128k. Pick a model with a larger context window or compact the conversation first. The chat stays on its current model.",
             },
           }),
         }),
@@ -2131,6 +2133,14 @@ describe("agentCommand", () => {
         toProvider: "openai",
         toModel: "gpt-5.2",
         reason: "The model grok-4.5 is not available in your region",
+        // The explainer rides the runtime hop too.
+        trace: [
+          { ref: "xai/grok-4.5", outcome: "failed", reason: "model_not_found" },
+          { ref: "openai/gpt-5.2", outcome: "served" },
+        ],
+        why:
+          "Tried xai/grok-4.5 — model not found. Serving from openai/gpt-5.2. " +
+          "What you can do: fix or replace the routing entry, or pick another model.",
         attempt: 1,
       });
       expect(lifecycle).toContainEqual(
@@ -2169,6 +2179,13 @@ describe("agentCommand", () => {
         toProvider: "openai",
         toModel: "gpt-5.2",
         reason: "OAuth token refresh failed for openai-codex: refresh_token_reused",
+        trace: [
+          { ref: "openai-codex/gpt-5.6-terra", outcome: "failed", reason: "auth" },
+          { ref: "openai/gpt-5.2", outcome: "served" },
+        ],
+        why:
+          "Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Serving from openai/gpt-5.2. " +
+          "What you can do: reconnect the account under Settings → Providers, or pick another model.",
         attempt: 1,
       });
     });
@@ -2334,6 +2351,15 @@ describe("agentCommand", () => {
         toProvider: "openai",
         toModel: "gpt-4.1-mini",
         reason: "Not in the model catalogue",
+        // A cleared pin says so in its explainer (it can never serve here).
+        trace: [
+          { ref: "anthropic/claude-retired", outcome: "skipped", reason: "not_in_catalog" },
+          { ref: "openai/gpt-4.1-mini", outcome: "served" },
+        ],
+        why:
+          "You pinned anthropic/claude-retired. Tried anthropic/claude-retired — not in the model catalogue. " +
+          "Serving from openai/gpt-4.1-mini. The pin to anthropic/claude-retired has been cleared; the chat now follows the default. " +
+          "What you can do: fix or replace the routing entry, or pick another model.",
         attempt: 1,
       });
 
@@ -2386,6 +2412,14 @@ describe("agentCommand", () => {
         toProvider: "openai",
         toModel: "gpt-4.1-mini",
         reason: "Model not found",
+        // A fault keeps the recovery framing and gains the explainer.
+        trace: [
+          { ref: "anthropic/claude-opus-4-5", outcome: "skipped", reason: "flagged_unavailable" },
+          { ref: "openai/gpt-4.1-mini", outcome: "served" },
+        ],
+        why:
+          "Tried anthropic/claude-opus-4-5 — model not found. Serving from openai/gpt-4.1-mini. " +
+          "What you can do: fix or replace the routing entry, or pick another model.",
         attempt: 1,
       });
       expect(getLastEmbeddedCall()).toMatchObject({
@@ -2590,6 +2624,15 @@ describe("agentCommand", () => {
           // owns -- never "you've ignored" for a provider switch (ruling 25).
           cause: "operator_intent",
           detail: "You've switched off the provider of openai/gpt-4.1-mini",
+          // The explainer: the real walk, and the composed why.
+          trace: [
+            { ref: "openai/gpt-4.1-mini", outcome: "skipped", reason: "provider_switched_off" },
+            { ref: `anthropic/${lastRun?.model}`, outcome: "served" },
+          ],
+          why:
+            `You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — provider switched off by you. ` +
+            `Serving from anthropic/${lastRun?.model}. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. ` +
+            `What you can do: re-enable the provider under Settings → Providers, or pick another model.`,
         });
         // The pin SURVIVES the outage, organically (operator ruling): it is
         // never cleared by a provider-off, so the moment the provider is back
@@ -2666,7 +2709,7 @@ describe("agentCommand", () => {
       });
     });
 
-    it("still tells you, with the truthful sentence, when the chain primary's PROVIDER is switched off", async () => {
+    it("is silent on a default selection whose chain primary's PROVIDER you switched off (provider-off joins ignore)", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
         seedRoutingDefaultChain(["openai/gpt-4.1-mini", "anthropic/claude-opus-4-5"]);
@@ -2675,21 +2718,13 @@ describe("agentCommand", () => {
         upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
         mockConfig(home, store, { models: { "anthropic/claude-opus-4-5": {} } });
 
-        await runAgentWithSessionKey("agent:main:subagent:provider-off-default-card");
+        await runAgentWithSessionKey("agent:main:subagent:provider-off-default-silent");
 
-        // The operator's live row of 2026-08-20: provider-level cause, and the
-        // card must say so -- not "you've ignored".
+        // The operator's live row of 2026-08-20 was this case; ruled the same
+        // evening: "silence operator-caused displacement on default chats
+        // (provider-off joins ignore)". Routed around, served, no card.
         expectLastRunProviderModel("anthropic", "claude-opus-4-5");
-        expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toEqual({
-          fromProvider: "openai",
-          fromModel: "gpt-4.1-mini",
-          toProvider: "anthropic",
-          toModel: "claude-opus-4-5",
-          reason: "Switched off by you",
-          cause: "operator_intent",
-          detail: "You've switched off the provider of openai/gpt-4.1-mini",
-          attempt: 1,
-        });
+        expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toBeUndefined();
       });
     });
 
@@ -2722,6 +2757,14 @@ describe("agentCommand", () => {
           reason: "Ignored by you",
           cause: "operator_intent",
           detail: "You've ignored openai/gpt-4.1-mini",
+          trace: [
+            { ref: "openai/gpt-4.1-mini", outcome: "skipped", reason: "model_ignored" },
+            { ref: "anthropic/claude-opus-4-5", outcome: "served" },
+          ],
+          why:
+            "You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — ignored by you. " +
+            "Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. " +
+            "What you can do: unignore the model from its info panel, or pick another model.",
         });
         // The pin survives (same logic as a switched-off provider): unignore
         // the model and the same stored pin serves again.

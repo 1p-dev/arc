@@ -12,4 +12,11 @@ export type FallbackAttempt = {
   reason?: FailoverReason;
   status?: number;
   code?: string;
+  /** The candidate was actually sent the request and failed; absent = it was
+   * passed over before dispatch (cooldown, capability, fit). The explainer's
+   * trace reads `failed` vs `skipped` from this, never from the error text. */
+  dispatched?: true;
+  /** Earliest recovery (epoch ms) for a clocked skip: the soonest cooldown
+   * expiry among the provider's profiles. */
+  until?: number;
 };

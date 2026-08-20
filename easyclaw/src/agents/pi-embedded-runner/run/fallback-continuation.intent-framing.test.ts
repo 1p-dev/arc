@@ -88,6 +88,11 @@ const providerOffTransition: ModelFallbackTransition = {
   reason: "Its provider is switched off",
   cause: "operator_intent",
   detail: "You've switched off the provider of anthropic/claude-opus-5",
+  trace: [
+    { ref: "anthropic/claude-opus-5", outcome: "skipped", reason: "provider_switched_off" },
+    { ref: "moonshot/kimi-k3", outcome: "served" },
+  ],
+  why: "You pinned anthropic/claude-opus-5. Tried anthropic/claude-opus-5 — provider switched off by you. Serving from moonshot/kimi-k3. The chat stays pinned to anthropic/claude-opus-5; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Providers, or pick another model.",
   attempt: 1,
 };
 
@@ -169,6 +174,9 @@ describe("fallback card framing by cause", () => {
         data: {
           cause: "operator_intent",
           detail: "You've switched off the provider of anthropic/claude-opus-5",
+          // The explainer rides the row, verbatim, for every renderer.
+          trace: providerOffTransition.trace,
+          why: providerOffTransition.why,
         },
       },
     });

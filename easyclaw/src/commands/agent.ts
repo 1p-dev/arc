@@ -122,7 +122,26 @@ import {
   type ThinkLevel,
   type VerboseLevel,
 } from "../auto-reply/thinking.js";
-import { formatDisplacementDetail, shouldAnnounceDisplacement } from "../canon/displacement.js";
+import {
+  formatDisplacementDetail,
+  formatDisplacementWhy,
+  shouldAnnounceDisplacement,
+  type TraceStep,
+} from "../canon/displacement.js";
+
+/** Compile drops as explainer trace rows, in chain order (the walk's first leg). */
+function routeDroppedTraceSteps(
+  dropped: ReadonlyArray<{ ref: string; reason: TraceStep["reason"] }> | undefined,
+): TraceStep[] {
+  return (dropped ?? []).map((entry) => {
+    const parsed = parseModelRef(entry.ref, DEFAULT_PROVIDER);
+    return {
+      ref: parsed ? modelKey(parsed.provider, parsed.model) : entry.ref,
+      outcome: "skipped" as const,
+      ...(entry.reason ? { reason: entry.reason } : {}),
+    };
+  });
+}
 import { formatCliCommand } from "../cli/command-format.js";
 import { resolveCommandSecretRefsViaGateway } from "../cli/command-secret-gateway.js";
 import { getAgentRuntimeCommandSecretTargetIds } from "../cli/command-secret-targets.js";
@@ -1622,6 +1641,13 @@ async function agentCommandInternalAdmitted(
           const stickyIntent =
             stickyRefusal === "provider_switched_off" || stickyRefusal === "model_ignored";
           const stickyDetail = formatDisplacementDetail({ reason: stickyRefusal, from: key });
+          // The explainer: the real walk -- the pin passed over, then whatever
+          // the default chain itself dropped at compile, then the one serving.
+          const stickyTrace: TraceStep[] = [
+            { ref: key, outcome: "skipped", reason: stickyRefusal },
+            ...routeDroppedTraceSteps(route.dropped),
+            { ref: modelKey(defaultProvider, defaultModel), outcome: "served" },
+          ];
           preDispatchFallbackTransition = {
             fromProvider: normalizedOverride.provider,
             fromModel: normalizedOverride.model,
@@ -1640,6 +1666,14 @@ async function agentCommandInternalAdmitted(
             // recovery framing.
             ...(stickyIntent ? { cause: "operator_intent" as const } : {}),
             ...(stickyDetail ? { detail: stickyDetail } : {}),
+            trace: stickyTrace,
+            why: formatDisplacementWhy({
+              selection: "pinned",
+              chosenRef: key,
+              pinKept: stickyIntent,
+              steps: stickyTrace,
+              now: Date.now(),
+            }),
             attempt: 1,
           };
           if (!stickyIntent) {
@@ -1774,6 +1808,11 @@ async function agentCommandInternalAdmitted(
           reason: droppedPrimary.reason,
           from: modelKey(requested.provider, requested.model),
         });
+        // The explainer: every compile drop in chain order, then the serving one.
+        const defaultTrace: TraceStep[] = [
+          ...routeDroppedTraceSteps(route.dropped),
+          { ref: modelKey(provider, model), outcome: "served" },
+        ];
         preDispatchFallbackTransition = {
           fromProvider: requested.provider,
           fromModel: requested.model,
@@ -1782,6 +1821,12 @@ async function agentCommandInternalAdmitted(
           reason: formatRouteDropReason(droppedPrimary.reason),
           ...(cause ? { cause } : {}),
           ...(detail ? { detail } : {}),
+          trace: defaultTrace,
+          why: formatDisplacementWhy({
+            selection: "default",
+            steps: defaultTrace,
+            now: Date.now(),
+          }),
           attempt: 1,
         };
       }

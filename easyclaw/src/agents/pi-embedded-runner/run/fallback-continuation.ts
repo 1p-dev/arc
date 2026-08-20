@@ -167,6 +167,11 @@ function buildFallbackTransitionSystemEntry(params: {
       reason,
       ...(transition.cause ? { cause: transition.cause } : {}),
       ...(transition.detail ? { detail: transition.detail } : {}),
+      // The explainer (operator, 2026-08-20): the walk as rows and the composed
+      // why, both canon-owned, additive on the row so every renderer -- chat
+      // card, models tool, CLI -- prints the same thing.
+      ...(transition.trace ? { trace: transition.trace } : {}),
+      ...(transition.why ? { why: transition.why } : {}),
       runId: params.runId,
       attempt: transition.attempt,
     },

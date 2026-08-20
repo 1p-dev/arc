@@ -96,10 +96,15 @@ choice must not move with it.
 
 Ruling 25 (operator, 2026-08-20, verbatim): "no, we dont need to see ignored
 models in general (hence ignored)" then "yes, unless you pinned it".
+Generalised the same evening (operator, verbatim): "yes, i agree: 'silence
+operator-caused displacement on default chats (provider-off joins ignore),
+keep the cards for pinned chats and real faults, and give those the
+explainer.'"
 
-- A chain resolving past an operator-IGNORED model on a default (inherited)
-  selection is SILENT: no card, on any turn. The operator's own ignore is
-  never news, and the picker already shows what serves.
+- A chain resolving past an operator-IGNORED model, or past a model whose
+  PROVIDER the operator switched off, on a default (inherited) selection is
+  SILENT: no card, on any turn. The operator's own setting is never news, and
+  the picker already shows what serves.
 - The card shows ONLY when the chat is pinned to (or the user explicitly
   picked) that ignored model and is not getting it: "You've ignored <model>",
   on every turn until they change the model (the previous section's logic).
@@ -113,10 +118,16 @@ models in general (hence ignored)" then "yes, unless you pinned it".
   switched off the provider of <model>"); no surface composes it from a
   cause code -- "you've ignored X" printed for a switched-off provider was
   exactly that defect.
+- Every card that remains carries the explainer: the turn's real decision
+  walk as ordered trace rows (`ref`, `outcome` skipped/failed/served,
+  `reason` in the canon vocabulary, `until` when clocked) and one composed
+  `why` -- what happened, why (your setting, or the fault with its reason),
+  what you can do (re-enable, unignore, reconnect, wait, fix the route, pick
+  another model). `displacement.ts` composes both; the chat card, the agent's
+  models tool and the CLI render them verbatim. A refused switch carries
+  `why` alone (no walk happened).
 - Open with the operator (not decided here): whether the chat-input picker
-  hides ignored models, and whether a switched-off provider's displacement on
-  a default selection is also silent. The second is one line in
-  `displacement.ts` either way.
+  hides ignored models.
 
 ## Agent tooling
 

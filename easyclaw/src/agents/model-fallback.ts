@@ -1,3 +1,4 @@
+import { formatDisplacementWhy, type TraceStep } from "../canon/displacement.js";
 import { isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
@@ -161,6 +162,14 @@ export type ModelFallbackTransition = {
    * stop. Absent on faults.
    */
   detail?: string;
+  /**
+   * The explainer (operator, 2026-08-20): the turn's decision walk in order --
+   * every candidate passed over or failed, then the one serving -- and the
+   * composed plain-language `why` (what happened, why, what you can do). Both
+   * canon-owned (`canon/displacement.ts`); every renderer prints them verbatim.
+   */
+  trace?: TraceStep[];
+  why?: string;
   /** One for the first fallback candidate, two for the next, and so on. */
   attempt: number;
 };
@@ -208,6 +217,24 @@ export function combineModelFallbackAbortSignals(
     return candidateSignal;
   }
   return AbortSignal.any([callerSignal, candidateSignal]);
+}
+
+/**
+ * The walk so far as explainer trace rows, plus the candidate about to serve.
+ * `dispatched` decides skipped vs failed; `until` rides along for clocked skips.
+ */
+export function toFallbackTraceSteps(
+  attempts: ReadonlyArray<FallbackAttempt>,
+  served: ModelCandidate,
+): TraceStep[] {
+  const steps: TraceStep[] = attempts.map((attempt) => ({
+    ref: `${attempt.provider}/${attempt.model}`,
+    outcome: attempt.dispatched ? "failed" : "skipped",
+    reason: attempt.reason ?? "unknown",
+    ...(attempt.until !== undefined ? { until: attempt.until } : {}),
+  }));
+  steps.push({ ref: `${served.provider}/${served.model}`, outcome: "served" });
+  return steps;
 }
 
 export function formatFallbackAttemptReason(attempt?: {
@@ -1292,11 +1319,13 @@ export async function runWithModelFallback<T>(params: {
         });
 
         if (decision.type === "skip") {
+          const soonest = getSoonestCooldownExpiry(authStore, profileIds);
           attempts.push({
             provider: candidate.provider,
             model: candidate.model,
             error: decision.error,
             reason: decision.reason,
+            ...(soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {}),
           });
           logModelFallbackDecision({
             decision: "skip_candidate",
@@ -1327,11 +1356,13 @@ export async function runWithModelFallback<T>(params: {
           const isTransientCooldownReason = shouldUseTransientCooldownProbeSlot(decision.reason);
           if (isTransientCooldownReason && cooldownProbeUsedProviders.has(candidate.provider)) {
             const error = `Provider ${candidate.provider} is in cooldown (probe already attempted this run)`;
+            const soonest = getSoonestCooldownExpiry(authStore, profileIds);
             attempts.push({
               provider: candidate.provider,
               model: candidate.model,
               error,
               reason: decision.reason,
+              ...(soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {}),
             });
             logModelFallbackDecision({
               decision: "skip_candidate",
@@ -1467,6 +1498,9 @@ export async function runWithModelFallback<T>(params: {
     }
     if (params.includeFallbackTransition && (!isPrimary || lastDispatchedCandidate !== undefined)) {
       fallbackTransitionAttempt += 1;
+      // The explainer rides the hop: the walk so far (skips and failures, in
+      // order) plus this candidate as the one serving, and the composed why.
+      const trace = toFallbackTraceSteps(attempts, candidate);
       runOptions = {
         ...(runOptions ?? {}),
         fallbackTransition: {
@@ -1478,6 +1512,8 @@ export async function runWithModelFallback<T>(params: {
             lastDispatchedCandidate === undefined
               ? "selected model context too small"
               : formatFallbackAttemptReason(lastDispatchedAttempt),
+          trace,
+          why: formatDisplacementWhy({ selection: "runtime", steps: trace, now: Date.now() }),
           attempt: fallbackTransitionAttempt,
         },
       };
@@ -1502,6 +1538,7 @@ export async function runWithModelFallback<T>(params: {
         model: candidate.model,
         error: timeoutMsg,
         reason: "timeout",
+        dispatched: true,
       };
       attempts.push(timeoutAttempt);
       lastDispatchedAttempt = timeoutAttempt;
@@ -1585,6 +1622,7 @@ export async function runWithModelFallback<T>(params: {
           model: candidate.model,
           error: errMessage,
           reason: "unknown",
+          dispatched: true,
         };
         attempts.push(overflowAttempt);
         lastDispatchedAttempt = overflowAttempt;
@@ -1623,6 +1661,7 @@ export async function runWithModelFallback<T>(params: {
         reason: described.reason ?? "unknown",
         status: described.status,
         code: described.code,
+        dispatched: true,
       };
       attempts.push(failedAttempt);
       lastDispatchedAttempt = failedAttempt;
