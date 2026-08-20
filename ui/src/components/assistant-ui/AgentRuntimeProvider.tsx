@@ -53,6 +53,7 @@ import {
   useChatModelSendRef,
   useChatModel,
   useChatModelChatStartedRef,
+  useChatModelSessionSettingsCancelRef,
   useChatModelSessionSettingsQueueRef,
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
@@ -430,6 +431,7 @@ export function AgentRuntimeProvider({
   const chatModelSendRef = useChatModelSendRef();
   const chatStartedRef = useChatModelChatStartedRef();
   const chatSessionSettingsQueueRef = useChatModelSessionSettingsQueueRef();
+  const chatSessionSettingsCancelRef = useChatModelSessionSettingsCancelRef();
   const chatSessionKeyRef = useChatModelSessionKeyRef();
   const {
     restoreModel,
@@ -490,6 +492,7 @@ export function AgentRuntimeProvider({
     clearEntryWindow,
     sendMessage,
     enqueueSessionSettingsChange,
+    cancelSessionSettingsChange,
     removeQueuedMessage,
     updateQueuedMessage,
     moveQueuedMessage,
@@ -579,10 +582,11 @@ export function AgentRuntimeProvider({
 
   useEffect(() => {
     chatSessionSettingsQueueRef.current = readOnly ? null : enqueueSessionSettingsChange;
+    chatSessionSettingsCancelRef.current = readOnly ? null : cancelSessionSettingsChange;
     return () => {
       chatSessionSettingsQueueRef.current = null;
     };
-  }, [chatSessionSettingsQueueRef, enqueueSessionSettingsChange, readOnly]);
+  }, [chatSessionSettingsQueueRef, chatSessionSettingsCancelRef, enqueueSessionSettingsChange, cancelSessionSettingsChange, readOnly]);
 
   // Hold a screen wake lock while the agent is replying: phones otherwise dim
   // and sleep mid-run, which suspends the tab and cut off long responses.

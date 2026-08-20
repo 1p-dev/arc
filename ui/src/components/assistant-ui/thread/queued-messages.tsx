@@ -26,6 +26,7 @@ import {
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useChatModel } from "@/contexts/ChatModelContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 
 function blurComposerFocus() {
@@ -117,6 +118,7 @@ export const QueuedMessagesPanel = ({
     startEditingQueued,
     sendNowFromQueue,
   } = useChatComposer();
+  const { revertQueuedModel } = useChatModel();
   const aui = useAui();
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const [dragState, setDragState] = useState<{
@@ -361,7 +363,42 @@ export const QueuedMessagesPanel = ({
                   : ""}
             </div>
             {isSettingsChange ? (
-              <><span aria-hidden="true" /><span aria-hidden="true" /></>
+              <>
+                {/* No EDIT for a settings change: changing it means picking
+                    again in the model menu, not typing here. */}
+                <span aria-hidden="true" />
+                {/* But it MUST be removable. This slot was a second empty
+                    spacer, so a queued model switch could be created and never
+                    retracted -- the operator queued one on an idle chat and had
+                    no way out of it. Nothing has been sent, so retracting is
+                    local; only a change already applying is past the point of
+                    recall. */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeQueuedMessage(queued.id);
+                    // Retracting the row must retract its VISIBLE effect too.
+                    // `selectModel` sets the picker optimistically, so without
+                    // this the change vanishes from the queue while the
+                    // discarded model stays ticked in the menu -- the operator
+                    // reported exactly that.
+                    revertQueuedModel();
+                  }}
+                  disabled={queued.status === "applying"}
+                  className={cn(
+                    "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
+                    queued.status === "applying" && "pointer-events-none opacity-40",
+                  )}
+                  title={
+                    queued.status === "applying"
+                      ? "Already applying"
+                      : "Remove this change"
+                  }
+                  aria-label="Remove queued model change"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </>
             ) : (
               <>
                 <button

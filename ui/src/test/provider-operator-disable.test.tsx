@@ -414,3 +414,70 @@ describe("providers: the provider-level switch", () => {
     expect(await screen.findByText("Off")).toBeInTheDocument();
   });
 });
+
+describe("providers: the busy tag carries weight (operator ruling)", () => {
+  beforeEach(() => {
+    state.request.mockReset();
+    state.listeners.clear();
+    state.cooldowns = {};
+    state.disabled = undefined;
+    state.providerOff = false;
+    state.accountLabels = [PROFILE_ID];
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              {
+                id: PROFILE_ID,
+                provider: "openai-codex",
+                source: "profile",
+                type: "oauth",
+                providerSwitchedOff: false,
+                ...(state.disabled ? { disabled: state.disabled } : {}),
+              },
+            ],
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
+      return { ok: true, payload: {} };
+    });
+  });
+
+  it("renders a cooling account as a solid red label, not a quiet tint", async () => {
+    // Operator: the tinted amber chip was "too small ... should be a decent
+    // red label with white writing". This deliberately overrides the
+    // red-means-your-choice rule; the snowflake and the wording keep the two
+    // apart instead of the hue.
+    state.cooldowns = {
+      [PROFILE_ID]: {
+        profileId: PROFILE_ID,
+        provider: "openai-codex",
+        label: "default",
+        reason: "rate_limit",
+        until: Date.now() + 5 * 60_000,
+      },
+    };
+
+    render(<ProvidersSection />);
+
+    // The text sits in an inner span; `closest` would match that same node,
+    // so walk up to the tag wrapper that actually carries the colour.
+    const tag = await screen.findByText(/^Cooling/);
+    const wrapper = tag.parentElement;
+    expect(wrapper?.className).toContain("bg-destructive");
+    expect(wrapper?.className).toContain("text-destructive-foreground");
+  });
+
+  it("leaves the operator's own Off tag exactly as it was", async () => {
+    state.disabled = { until: null, setAt: Date.now() };
+
+    render(<ProvidersSection />);
+
+    const off = await screen.findByText("Off");
+    expect(off.parentElement?.className).toContain("bg-destructive");
+  });
+});

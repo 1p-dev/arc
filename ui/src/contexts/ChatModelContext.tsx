@@ -100,6 +100,10 @@ interface ChatModelContextValue {
    *  turn start, so the queue inserts a settings boundary and clears this when
    *  the first run with the new settings starts. */
   pendingApply: boolean;
+  /** Undo the local effect of a queued model change that has been retracted. */
+  revertQueuedModel: () => void;
+  /** Retract a waiting model change (row + display). False if none waited. */
+  cancelQueuedModelChange: () => boolean;
   /** Last sessions.patch failure (e.g. the model context-fit refusal), or null. */
   applyError: string | null;
   /** Transient fallback in effect: the selected model could not answer and
@@ -162,6 +166,10 @@ const SendRefCtx = createContext<React.MutableRefObject<SendFn | null>>({ curren
  * inserted as typed FIFO controls, so later messages cannot steer past the
  * model/effort boundary into the old turn.
  */
+const SessionSettingsCancelRefCtx = createContext<
+  React.MutableRefObject<(() => boolean) | null>
+>({ current: null });
+
 const SessionSettingsQueueRefCtx = createContext<
   React.MutableRefObject<QueueSessionSettingsFn | null>
 >({ current: null });
@@ -198,10 +206,17 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const effortRevisionRef = useRef(0);
   const [activeFast, setActiveFast] = useState<boolean | null>(null);
   const [pendingApply, setPendingApply] = useState(false);
+  /** The displayed model before a change was queued; `undefined` when nothing
+   *  is queued. Restored if the operator retracts the queued change. */
+  const preQueuedModelRef = useRef<string | null | undefined>(undefined);
+  const revertQueuedModelRef = useRef<() => void>(() => {});
   const [applyError, setApplyError] = useState<string | null>(null);
   const [modelFallback, setModelFallback] = useState<ModelFallbackNotice | null>(null);
   const sendRef = useRef<SendFn | null>(null);
   const sessionSettingsQueueRef = useRef<QueueSessionSettingsFn | null>(null);
+  /** Set by the runtime layer, like the queue ref above: retracts a settings
+   *  change that is still waiting for the turn boundary. */
+  const sessionSettingsCancelRef = useRef<(() => boolean) | null>(null);
   // Whether the chat has a live session yet. Wired by AgentRuntimeProvider.
   const chatStartedRef = useRef(false);
   // The live session key for sessions.patch. Wired by AgentRuntimeProvider.
@@ -460,7 +475,19 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
 
   const selectModel = useCallback(
     (modelId: string | null) => {
-      setActiveModel(modelId);
+      // Remember what was showing BEFORE this choice queued, so retracting the
+      // queued change can put the picker back. The optimistic setActiveModel
+      // below is why the operator saw their discarded pick stay ticked: the
+      // row went away and the local state did not.
+      // Only the FIRST queued choice records it -- picking three models before
+      // the turn boundary must revert to where you started, not to your
+      // second thoughts.
+      setActiveModel((previous) => {
+        if (preQueuedModelRef.current === undefined) {
+          preQueuedModelRef.current = previous;
+        }
+        return modelId;
+      });
       // A manual switch resolves any fallback mismatch server-side (the patch
       // clears the notice fields); drop the local notice optimistically too.
       setModelFallback(null);
@@ -557,6 +584,36 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     }
   }, []);
 
+  /**
+   * Put the picker back after a queued change is retracted.
+   *
+   * Nothing was sent -- a queued settings change is local until the turn
+   * boundary -- so the honest display is whatever was showing before it was
+   * queued. Without this the row disappears and the discarded model stays
+   * ticked, which is what the operator hit: "when i clicked remove the model
+   * in the queue, my picker remained on the model i had chosen".
+   */
+  /**
+   * Retract a queued model change entirely: drop the pending row and put the
+   * picker back to what it was showing. Returns false when nothing was
+   * waiting, so the caller can fall through to its normal behaviour rather
+   * than swallowing the click.
+   */
+  const cancelQueuedModelChange = useCallback((): boolean => {
+    if (!sessionSettingsCancelRef.current?.()) return false;
+    revertQueuedModelRef.current();
+    return true;
+  }, []);
+
+  const revertQueuedModel = useCallback(() => {
+    const previous = preQueuedModelRef.current;
+    if (previous === undefined) return;
+    preQueuedModelRef.current = undefined;
+    setActiveModel(previous);
+    setPendingApply(false);
+  }, []);
+  revertQueuedModelRef.current = revertQueuedModel;
+
   const restoreModel = useCallback((modelId: string | null) => {
     confirmedSettingsRef.current.model = modelId;
     setActiveModel(modelId);
@@ -598,12 +655,19 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     const wasRunning = runActiveRef.current;
     runActiveRef.current = running;
     // A new run picked up the patched session entry — the change is live.
-    if (running && !wasRunning) setPendingApply(false);
+    if (running && !wasRunning) {
+      setPendingApply(false);
+      // The queued change has gone into a turn; there is no longer a prior
+      // state to revert to, and keeping one would let a later retraction undo
+      // a change that already took effect.
+      preQueuedModelRef.current = undefined;
+    }
   }, []);
 
   return (
     <ChatStartedRefCtx.Provider value={chatStartedRef}>
       <SessionKeyRefCtx.Provider value={sessionKeyRef}>
+        <SessionSettingsCancelRefCtx.Provider value={sessionSettingsCancelRef}>
         <SessionSettingsQueueRefCtx.Provider value={sessionSettingsQueueRef}>
           <SendRefCtx.Provider value={sendRef}>
             <ChatModelCtx.Provider
@@ -616,6 +680,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 activeEffortIsOverride,
                 activeFast,
                 pendingApply,
+                revertQueuedModel,
+                cancelQueuedModelChange,
                 applyError,
                 modelFallback,
                 selectModel,
@@ -636,6 +702,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
             </ChatModelCtx.Provider>
           </SendRefCtx.Provider>
         </SessionSettingsQueueRefCtx.Provider>
+        </SessionSettingsCancelRefCtx.Provider>
       </SessionKeyRefCtx.Provider>
     </ChatStartedRefCtx.Provider>
   );
@@ -672,6 +739,12 @@ export function useChatModelSessionSettingsQueueRef(): React.MutableRefObject<
 
 /** Used by the runtime layer to flag when the chat has a live session, so the
  *  picker switches from "defer until first message" to "apply immediately". */
+export function useChatModelSessionSettingsCancelRef(): React.MutableRefObject<
+  (() => boolean) | null
+> {
+  return useContext(SessionSettingsCancelRefCtx);
+}
+
 export function useChatModelChatStartedRef(): React.MutableRefObject<boolean> {
   return useContext(ChatStartedRefCtx);
 }

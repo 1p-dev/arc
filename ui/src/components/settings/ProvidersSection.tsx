@@ -1612,8 +1612,24 @@ export function ProvidersSection({
                           the cooling tag and put two answers on one row. */}
                       {(!operatorDisabled && !signedOutAccounts[p.id] && cooldowns[p.id] ? (
                         <>
+                          {/* Solid red with white text, at the same scale as the
+                              "Off until" tag -- OPERATOR RULING: the tinted
+                              amber chip was too quiet to notice on a page you
+                              scan ("too small ... should be a decent red label
+                              with white writing").
+
+                              This deliberately overrides the tone rule that
+                              reserved red for the operator's own choices and
+                              gave automatic states amber. Do NOT quietly put
+                              it back to amber for consistency: the operator
+                              chose prominence over the colour split, knowing
+                              it, and the two states stay distinguishable by
+                              the snowflake icon and the "Cooling" wording
+                              rather than by hue. */}
                           <span
-                            className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-[hsl(var(--status-warn))] bg-[hsl(var(--status-warn)/0.12)]"
+                            className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses(
+                              "intent",
+                            )}`}
                             title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers around ${new Date(
                               cooldowns[p.id].until,
                             ).toLocaleTimeString()}.`}

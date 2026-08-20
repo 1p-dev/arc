@@ -388,6 +388,8 @@ export interface UseChatSyncResult {
   /** Insert a settings boundary when a run or queue is active. Returns false
    *  when the chat is idle and the caller should patch immediately. */
   enqueueSessionSettingsChange: (patch: Record<string, unknown>) => boolean;
+  /** Retract a queued settings change; false when there was nothing waiting. */
+  cancelSessionSettingsChange: () => boolean;
   removeQueuedMessage: (id: string) => void;
   updateQueuedMessage: (id: string, text: string, displayText?: string) => void;
   moveQueuedMessage: (id: string, targetId: string) => void;
@@ -6385,6 +6387,27 @@ export function useChatSync(
     return true;
   }, [syncPendingSends]);
 
+  /**
+   * Drop the queued settings change for this session, if one is waiting.
+   *
+   * The picker needs this to let a click on the CURRENTLY ACTIVE model undo a
+   * change you queued and thought better of, rather than queueing a second
+   * one. Returns whether anything was actually cancelled, so the caller can
+   * tell "I retracted your change" from "there was nothing to retract" and
+   * pick the right next action.
+   */
+  const cancelSessionSettingsChange = useCallback((): boolean => {
+    const key = sessionKeyRef.current;
+    if (!key) return false;
+    const pending = pendingSendsRef.current.find(
+      (item) => item.kind === "session-settings" && item.sessionKey === key,
+    );
+    // An applying change is past the point of recall; only a waiting one goes.
+    if (!pending || pending.status === "applying") return false;
+    syncPendingSends(pendingSendsRef.current.filter((item) => item.id !== pending.id));
+    return true;
+  }, [syncPendingSends]);
+
   // A durable attachment delivery can be cancelled while it is queued or
   // preprocessing. Other delivering rows are already owned by the running turn;
   // only a reported next-turn delivery can still be retracted.
@@ -6395,7 +6418,19 @@ export function useChatSync(
 
   const removeQueuedMessage = useCallback((id: string) => {
     const item = pendingSendsRef.current.find((pending) => pending.id === id);
-    if (!item || !isPendingSend(item)) return;
+    if (!item) return;
+    // A queued SETTINGS change (a model switch waiting for the turn boundary)
+    // is retractable with no server round trip: nothing has been sent, and the
+    // row exists only to say what the next turn will carry. Before this, the
+    // guard below dropped every non-message kind, so the pending model row had
+    // no removal path at all -- the operator could queue a switch and then
+    // had no way out of it ("i cant remove it ... i'm stuck now"). The missing
+    // handler was the bug; the missing button only made it visible.
+    if (item.kind === "session-settings") {
+      syncPendingSends(pendingSendsRef.current.filter((pending) => pending.id !== id));
+      return;
+    }
+    if (!isPendingSend(item)) return;
     if (isInFlight(id)) {
       const isDurableDelivery = Boolean(item.serverDeliveryId);
       if (!isDurableDelivery && !item.deliveryIssue) return;
@@ -7147,6 +7182,7 @@ export function useChatSync(
     clearEntryWindow,
     sendMessage,
     enqueueSessionSettingsChange,
+    cancelSessionSettingsChange,
     removeQueuedMessage,
     updateQueuedMessage,
     moveQueuedMessage,
