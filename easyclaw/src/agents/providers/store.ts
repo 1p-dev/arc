@@ -248,6 +248,10 @@ export function upsertProvider(
       : nextPosition(s);
   s.db
     .prepare(
+      // `enabled` is operator intent (the provider arm of the three-level
+      // disable family). This upsert overwrites it wholesale, so every
+      // AUTOMATIC caller must skip existing rows the way seedProvidersStore
+      // does -- seed.operator-enabled-pin.test.ts is that contract's guard.
       `INSERT INTO providers (id, type, base_url, api, enabled, discovery, meta_json, position)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
