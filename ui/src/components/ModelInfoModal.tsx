@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Info, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ModelCapabilityBadges, describeModelCapabilities } from "@/components/ModelCapabilityBadges";
@@ -136,6 +136,20 @@ export function ModelInfoModal({
   >();
   const [savingRouting, setSavingRouting] = useState(false);
   const ignored = unavailableReason !== undefined;
+  // Does content still sit BELOW the pinned footer? Drives its top shadow, so
+  // the shadow means "there is more to scroll past me" rather than decorating
+  // the edge permanently. Re-checked after every render, not just on scroll
+  // and mount: the usage meters arrive asynchronously and grow the body, and
+  // a mount-time measurement would have been taken before they existed.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [contentBelowFooter, setContentBelowFooter] = useState(false);
+  const syncContentBelowFooter = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // setState with an unchanged value bails out, so this cannot loop.
+    setContentBelowFooter(el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+  }, []);
+  useEffect(syncContentBelowFooter);
   const details = describeModelCapabilities({
     capabilities: model.capabilities,
     tokenUsage: model.tokenUsage,
@@ -206,6 +220,8 @@ export function ModelInfoModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        ref={scrollRef}
+        onScroll={syncContentBelowFooter}
         className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150"
       >
         <div className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3.5 border-b border-border bg-card/95 backdrop-blur">
@@ -273,48 +289,56 @@ export function ModelInfoModal({
           )}
 
           <ProviderUsageMeters provider={model.provider} />
+        </div>
+        {/* Pinned to the modal's bottom edge so it stays reachable however far
+            the body scrolls -- the usage meters made this modal long enough
+            that the control was scrolling out of sight. Sibling of the sticky
+            header, inside the same scroll container, so content passes behind
+            it rather than under a floating overlay; the inactive background is
+            opaque for that reason, and the top shadow appears only while there
+            is still content below.
 
-          {/* Ignoring a model is operator intent, so while it is ACTIVE the
-              section carries the intent tone from the shared palette -- the
-              same red the row's "Ignored" pill uses, for the same fact.
-              Inactive it stays neutral: the Ignore affordance is an offer,
-              not a state. */}
-          <div
-            className={`flex flex-col gap-3 rounded-lg border px-3.5 py-3 sm:flex-row sm:items-center ${
-              ignored
-                ? `border-transparent ${availabilityToneClasses("intent")}`
-                : "border-border bg-muted/30"
-            }`}
+            Ignoring a model is operator intent, so while ACTIVE it carries the
+            intent tone from the shared palette -- the same red the row's
+            "Ignored" pill uses, for the same fact. Inactive it stays neutral:
+            an Ignore affordance is an offer, not a state. */}
+        <div
+          className={`sticky bottom-0 z-10 flex flex-col gap-3 border-t px-5 py-3.5 transition-shadow sm:flex-row sm:items-center ${
+            contentBelowFooter ? "shadow-[0_-6px_14px_-8px_hsl(var(--foreground)/0.35)]" : ""
+          } ${
+            ignored
+              ? `border-transparent ${availabilityToneClasses("intent")}`
+              : "border-border bg-card/95 backdrop-blur"
+          }`}
+        >
+          <p
+            className={`flex-1 text-xs leading-relaxed ${ignored ? "" : "text-muted-foreground"}`}
+            aria-live="polite"
           >
-            <p
-              className={`flex-1 text-xs leading-relaxed ${ignored ? "" : "text-muted-foreground"}`}
-              aria-live="polite"
-            >
-              {routingStatus === "loading"
-                ? "Checking automatic routing status…"
-                : routingStatus === "error"
-                  ? "Automatic routing status is unavailable while the gateway is disconnected."
-                  : ignored
-                    ? "Automatic routing currently skips this model. It remains available for manual selection."
-                    : "Ignore this model in automatic routing. It will remain available for manual selection."}
-            </p>
-            <Button
-              type="button"
-              variant={ignored ? "secondary" : "outline"}
-              className="h-11 shrink-0"
-              disabled={routingStatus !== "ready" || savingRouting}
-              aria-label={ignored ? "Unignore model" : "Ignore model"}
-              onClick={() => void handleIgnoredChange()}
-            >
-              {savingRouting ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : ignored ? (
-                "Unignore"
-              ) : (
-                "Ignore"
-              )}
-            </Button>
-          </div>
+            {routingStatus === "loading"
+              ? "Checking automatic routing status…"
+              : routingStatus === "error"
+                ? "Automatic routing status is unavailable while the gateway is disconnected."
+                : ignored
+                  ? "Automatic routing currently skips this model. It remains available for manual selection."
+                  : "Ignore this model in automatic routing. It will remain available for manual selection."}
+          </p>
+          <Button
+            type="button"
+            variant={ignored ? "secondary" : "outline"}
+            className="h-11 shrink-0"
+            disabled={routingStatus !== "ready" || savingRouting}
+            aria-label={ignored ? "Unignore model" : "Ignore model"}
+            onClick={() => void handleIgnoredChange()}
+          >
+            {savingRouting ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : ignored ? (
+              "Unignore"
+            ) : (
+              "Ignore"
+            )}
+          </Button>
         </div>
       </div>
     </div>,

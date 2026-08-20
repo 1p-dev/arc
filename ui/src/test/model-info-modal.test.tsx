@@ -179,3 +179,43 @@ describe("ModelInfoModal ignore section tone (operator: red when active)", () =>
     expect(idleText.closest("div")?.className).not.toContain("bg-destructive");
   });
 });
+
+describe("ModelInfoModal ignore footer (operator: sticky, with a shadow when it covers content)", () => {
+  beforeEach(() => {
+    routing.getRouting.mockResolvedValue({ table: {}, unavailable: [] });
+  });
+
+  it("pins the ignore control to the modal's bottom edge", async () => {
+    render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
+    const footer = (await screen.findByText(/Ignore this model in automatic routing/)).closest("div");
+    // Sticky INSIDE the scroll container, so the body passes behind it rather
+    // than under a floating overlay.
+    expect(footer?.className).toContain("sticky");
+    expect(footer?.className).toContain("bottom-0");
+    // Opaque while inactive, or the content would show through it.
+    expect(footer?.className).toContain("bg-card/95");
+  });
+
+  it("shows the top shadow only while content is still below it", async () => {
+    render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
+    const footer = (await screen.findByText(/Ignore this model in automatic routing/)).closest("div");
+    const scroller = screen.getByRole("dialog");
+
+    // jsdom has no layout, so every metric is 0 -- nothing to scroll past,
+    // and the shadow must stay off rather than decorate the edge by default.
+    expect(footer?.className).not.toContain("shadow-[");
+
+    // Content taller than the viewport, scrolled to the top: more to come.
+    Object.defineProperty(scroller, "scrollHeight", { value: 800, configurable: true });
+    Object.defineProperty(scroller, "clientHeight", { value: 400, configurable: true });
+    Object.defineProperty(scroller, "scrollTop", { value: 0, configurable: true, writable: true });
+    fireEvent.scroll(scroller);
+    expect(footer?.className).toContain("shadow-[");
+
+    // Scrolled to the bottom: the footer sits at its natural place and covers
+    // nothing, so the shadow would be claiming something untrue.
+    Object.defineProperty(scroller, "scrollTop", { value: 400, configurable: true, writable: true });
+    fireEvent.scroll(scroller);
+    expect(footer?.className).not.toContain("shadow-[");
+  });
+});
