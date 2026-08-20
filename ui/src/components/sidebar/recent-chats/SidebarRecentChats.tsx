@@ -113,6 +113,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     requestAnimationFrame(() => folderTreeRef.current?.beginNew());
   };
   const [unreadOnly, setUnreadOnly] = useState(false);
+  // Non-null while the mark-all-read confirmation is open; the number is the
+  // count the dry run reported for the current scope.
+  const [markAllReadCount, setMarkAllReadCount] = useState<number | null>(null);
+  const [markAllReadBusy, setMarkAllReadBusy] = useState(false);
   const sidebarAgents = useMemo(() => filterSessionBrowsableAgents(agents), [agents]);
 
   // Highlight the open chat's row from the URL so selection moves in the same
@@ -918,6 +922,65 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     </button>
   );
 
+  // "Mark all read" clears exactly the scope the sidebar is showing: the
+  // selected project (or every project), narrowed to the selected agent. The
+  // dry run gives the confirmation a real number rather than a guess, and the
+  // scope-level read event refreshes the list without a refetch per chat.
+  const markAllReadScope = useMemo(() => ({
+    projectId: sidebarAllProjects ? undefined : (lastProjectId ?? undefined),
+    agentId: projectSelectedAgentId ?? undefined,
+  }), [sidebarAllProjects, lastProjectId, projectSelectedAgentId]);
+
+  const requestMarkAllRead = useCallback(() => {
+    setMarkAllReadBusy(true);
+    void gw.request("session_index.mark_all_read", { ...markAllReadScope, dryRun: true })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(response.error?.message || "Could not count the unread chats");
+        }
+        const count = Number((response.payload as { count?: number } | undefined)?.count ?? 0);
+        if (count === 0) {
+          toast.success("Nothing unread here");
+          return;
+        }
+        setMarkAllReadCount(count);
+      })
+      .catch((error: unknown) => {
+        toast.error(errorMessage(error, "The unread chats could not be counted."));
+      })
+      .finally(() => setMarkAllReadBusy(false));
+  }, [gw, markAllReadScope]);
+
+  const confirmMarkAllRead = useCallback(() => {
+    setMarkAllReadBusy(true);
+    void gw.request("session_index.mark_all_read", markAllReadScope)
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(response.error?.message || "Could not mark the chats read");
+        }
+        const count = Number((response.payload as { count?: number } | undefined)?.count ?? 0);
+        toast.success(count === 1 ? "1 chat marked read" : `${count} chats marked read`);
+        setMarkAllReadCount(null);
+      })
+      .catch((error: unknown) => {
+        toast.error(errorMessage(error, "The chats could not be marked read."));
+      })
+      .finally(() => setMarkAllReadBusy(false));
+  }, [gw, markAllReadScope]);
+
+  const markAllReadLink = (
+    <button
+      type="button"
+      data-sidebar-touch-target
+      onClick={requestMarkAllRead}
+      disabled={markAllReadBusy}
+      className="text-[11px] font-normal whitespace-nowrap text-muted-foreground/50 transition-colors hover:text-foreground disabled:opacity-60"
+      title="Mark every chat in this view read"
+    >
+      Mark all read
+    </button>
+  );
+
   const unreadToggle = (
     <button
       type="button"
@@ -930,6 +993,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {unreadOnly ? "Unread only" : "All"}
       <ChevronDown className="w-3 h-3" aria-hidden="true" />
     </button>
+  );
+
+  const unreadHeaderControls = (
+    <div className="flex items-center gap-2">
+      {markAllReadLink}
+      {unreadToggle}
+    </div>
   );
 
   const folderActionFor = (session: TaggedSessionRow): RowAction => {
@@ -1304,7 +1374,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
               <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">Recent</span>
               <div className="h-px flex-1 bg-sidebar-border" />
-              {unreadToggle}
+              {unreadHeaderControls}
             </div>
             {loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">{unreadOnly ? "No unread chats" : "No chats yet"}</div>}
           </>
@@ -1324,7 +1394,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                   {group.label}
                 </button>
                 <div className="h-px flex-1 bg-sidebar-border" />
-                {gi === 0 && unreadToggle}
+                {gi === 0 && unreadHeaderControls}
               </div>
               <div className="space-y-0.5">
                 {group.sessions.map((s) => renderChatRow(s))}
@@ -1377,6 +1447,31 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               onClick={confirmDelete}
             >
               Move to Trash
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={markAllReadCount !== null}
+        onOpenChange={(open) => { if (!open && !markAllReadBusy) setMarkAllReadCount(null); }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {markAllReadCount === 1 ? "Mark 1 chat read?" : `Mark ${markAllReadCount ?? 0} chats read?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {`This clears the unread mark on every unread chat ${sidebarAllProjects ? "across all projects" : "in this project"}${projectSelectedAgentId ? ` with ${scopeLabel}` : ""}. The chats themselves are not changed.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={markAllReadBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={markAllReadBusy}
+              onClick={(event) => { event.preventDefault(); confirmMarkAllRead(); }}
+            >
+              Mark read
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

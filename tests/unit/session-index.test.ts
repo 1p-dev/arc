@@ -69,6 +69,7 @@ import {
   sessionIndexBulkUpsert,
   sessionIndexCount,
   sessionIndexList,
+  sessionIndexMarkAllRead,
   sessionIndexMarkRead,
   sessionIndexOnMessage,
   sessionIndexOnStart,
@@ -588,6 +589,34 @@ describe("session unread state", () => {
     expect(row?.unreadAgentCount).toBe(0);
     expect(row?.updatedAt).toBe(updatedAt);
     expect(sessionIndexCount({ unread: true })).toBe(0);
+  });
+
+  it("marks a whole scope read, counting first without writing", () => {
+    insertRow({ sessionKey: "agent:main:aa:scope-a", unread: true, unreadAgentCount: 2 });
+    insertRow({ sessionKey: "agent:main:aa:scope-b", unread: true });
+    insertRow({ sessionKey: "agent:other:aa:scope-c", agentId: "other", unread: true });
+    insertRow({ sessionKey: "agent:main:aa:scope-archived", unread: true, isArchived: true });
+    insertRow({ sessionKey: "agent:main:aa:scope-read" });
+
+    // A dry run reports the number the confirmation shows and changes nothing.
+    expect(sessionIndexMarkAllRead({ dryRun: true }).count).toBe(3);
+    expect(sessionIndexCount({ unread: true })).toBe(4);
+
+    // Narrowing to one agent leaves every other agent's threads unread.
+    expect(sessionIndexMarkAllRead({ agentId: "main" }).count).toBe(2);
+    expect(sessionIndexCount({ unread: true })).toBe(2);
+    expect(
+      sessionIndexList({ agentId: "other" }).find((row) => row.sessionKey === "agent:other:aa:scope-c")?.unread,
+    ).toBe(true);
+
+    // Archived threads stay untouched, so the count matches what is on screen.
+    expect(
+      sessionIndexList({ agentId: "main", isArchived: true })
+        .find((row) => row.sessionKey === "agent:main:aa:scope-archived")?.unread,
+    ).toBe(true);
+
+    // Nothing left in scope is a no-op rather than an error.
+    expect(sessionIndexMarkAllRead({ agentId: "main" }).count).toBe(0);
   });
 
   it("filters unread recents without hiding pinned threads", () => {

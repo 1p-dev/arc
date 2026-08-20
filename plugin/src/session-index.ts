@@ -588,6 +588,43 @@ export function sessionIndexMarkRead(sessionKey: string): boolean {
   return result.changes > 0;
 }
 
+/** Mark every unread session in one scope read. The scope mirrors the sidebar's
+ * own: a project (omitted = every project), optionally narrowed to one agent.
+ * Trashed and archived chats are left alone so the number the operator confirms
+ * is the number they can actually see. `dryRun` answers "how many would this
+ * clear" for that confirmation without writing. */
+export function sessionIndexMarkAllRead(opts?: {
+  projectId?: string;
+  agentId?: string;
+  dryRun?: boolean;
+}): { count: number; sessionKeys: string[] } {
+  const conditions: string[] = [
+    "(unread = 1 OR unreadAgentCount > 0)",
+    "isArchived = 0",
+    ACTIVE_SESSION_INDEX_WHERE,
+  ];
+  const bindings: unknown[] = [];
+  if (opts?.projectId) {
+    conditions.push("projectId = ?");
+    bindings.push(opts.projectId);
+  }
+  if (opts?.agentId) {
+    conditions.push("agentId = ?");
+    bindings.push(opts.agentId);
+  }
+  const where = conditions.join(" AND ");
+  const rows = getDb().prepare(
+    `SELECT sessionKey FROM session_index WHERE ${where}`,
+  ).all(...sqlParams(...bindings)) as Array<{ sessionKey: string }>;
+  const sessionKeys = rows.map((row) => String(row.sessionKey));
+  if (opts?.dryRun) return { count: sessionKeys.length, sessionKeys: [] };
+  if (sessionKeys.length === 0) return { count: 0, sessionKeys: [] };
+  getDb().prepare(
+    `UPDATE session_index SET unread = 0, unreadAgentCount = 0 WHERE ${where}`,
+  ).run(...sqlParams(...bindings));
+  return { count: sessionKeys.length, sessionKeys };
+}
+
 /** Called on session_end -- updates duration and final message count. */
 export function sessionIndexOnEnd(params: {
   sessionKey: string;
