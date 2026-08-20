@@ -78,6 +78,16 @@ describe("OAuth refresh exchange failure classification", () => {
       oauthRefreshCredentialRejected: true,
     },
     { diagnostic: { code: "missing_refresh_token" } },
+    {
+      // OpenAI Codex's verbatim dead-refresh-token shape (#480): observed live
+      // on tenant-1a2b3c4e, HTTP 401 with a nested error.code. Classified
+      // transient for eleven days, retried hourly, "retry shortly" guidance.
+      status: 401,
+      error: {
+        message: "Could not validate your refresh token. Please try signing in again.",
+        code: "invalid_refresh_token",
+      },
+    },
   ])("classifies terminal refresh-credential rejection", (error) => {
     expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
   });
@@ -153,6 +163,34 @@ describe("OAuth refresh exchange failure classification", () => {
       expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
     },
   );
+
+  it("treats a Pi credential-exchange invalid_refresh_token code as terminal (#480)", () => {
+    const error = new Error("OpenAI Codex token refresh failed (401)");
+    Object.defineProperty(error, Symbol.for("openclaw.pi-oauth-refresh-failure.v1"), {
+      value: {
+        stage: "credential_exchange",
+        response: "rejected",
+        status: 401,
+        oauthErrorCode: "invalid_refresh_token",
+      },
+    });
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
+  });
+
+  it("keeps the same code non-terminal outside the exchange stage", () => {
+    // The stage gate is the protection against false terminals from
+    // pre/post-exchange failures that merely mention a terminal code.
+    const error = new Error("discovery failed: cached invalid_refresh_token response");
+    Object.defineProperty(error, Symbol.for("openclaw.pi-oauth-refresh-failure.v1"), {
+      value: {
+        stage: "pre_exchange",
+        response: "none",
+        status: 401,
+        oauthErrorCode: "invalid_refresh_token",
+      },
+    });
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(false);
+  });
 
   it("honors validated Pi credential-exchange rejection evidence", () => {
     const error = new Error("provider rejected the exchange");

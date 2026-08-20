@@ -316,6 +316,52 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     });
   });
 
+  it("routes a provider-declared dead refresh token to reconnect-required, not retry (#480)", async () => {
+    const profileId = "openai-codex:default";
+    saveAuthProfileStore(
+      createExpiredOauthStore({
+        profileId,
+        provider: "openai-codex",
+      }),
+      agentDir,
+    );
+    // Verbatim provider answer observed live on tenant-1a2b3c4e: the token is
+    // dead and the provider says to sign in again. Anything but terminal here
+    // pins callers to "temporarily delayed, retry shortly" forever and the
+    // reconnect-required surface never fires.
+    const providerError = Object.assign(
+      new Error("OpenAI Codex token refresh failed (401)"),
+      {
+        status: 401,
+        error: {
+          message: "Could not validate your refresh token. Please try signing in again.",
+          code: "invalid_refresh_token",
+        },
+      },
+    );
+    refreshProviderOAuthCredentialWithPluginMock.mockRejectedValueOnce(providerError);
+
+    const firstError = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((error: unknown) => error);
+
+    expect(firstError).toBeInstanceOf(FailoverError);
+    expect(firstError).toMatchObject({
+      reason: "auth_permanent",
+      code: "oauth_refresh_reconnect_required",
+    });
+    expect((firstError as Error).message).toMatch(/Reconnect this provider account/);
+    expect(
+      ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure,
+    ).toMatchObject({ kind: "terminal" });
+    // auth_permanent is what model-fallback's provider skip and the rotation
+    // whitelist key on; "overloaded" was the mislabel that pinned requests to
+    // the dead profile instead of its healthy siblings.
+    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+  });
+
   it("persists a terminal refresh rejection and suppresses further provider calls", async () => {
     const profileId = "openai-codex:default";
     saveAuthProfileStore(

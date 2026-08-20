@@ -130,6 +130,13 @@ const STRUCTURED_OAUTH_REFRESH_ERROR_CODES = new Set([
 
 const TERMINAL_STRUCTURED_OAUTH_REFRESH_ERROR_CODES = new Set([
   "invalid_grant",
+  // OpenAI Codex answers a dead refresh token with 401 invalid_refresh_token
+  // (#480, observed verbatim on tenant-1a2b3c4e). Absent from this set it
+  // classified transient and retried hourly for eleven days. invalid_token and
+  // authentication_error stay transient DELIBERATELY: on a refresh exchange
+  // they are ambiguous between access-token and client-auth problems, and a
+  // false terminal signs a live account out.
+  "invalid_refresh_token",
   "missing_refresh_token",
   "refresh_not_supported",
   "refresh_token_expired",
