@@ -1,5 +1,6 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
+import { releaseClaimsForTerminalWorker } from "../worker-terminal-release.js";
 import {
   markWorkerEndedFromHook,
   pruneOldTerminalWorkerRuns,
@@ -24,6 +25,14 @@ export function installWorkerLedgerHooks(api: OpenClawPluginApi): void {
     } catch (err) {
       api.logger.warn(`worker-ledger: subagent_ended update failed: ${(err as Error)?.message ?? err}`);
     }
+    // #502: the ledger now has the terminal verdict, so the job layer consumes
+    // it immediately instead of leaving the claim for the fifteen-minute sweep
+    // to mislabel. Ordered after the ledger write and guarded separately: the
+    // release READS the row that call just made, and a release failure must
+    // not cost the ledger its record.
+    void releaseClaimsForTerminalWorker({ workerSessionKey: event?.targetSessionKey }).catch((err) => {
+      api.logger.warn(`worker-ledger: task claim release failed: ${(err as Error)?.message ?? err}`);
+    });
   });
 
   if ((globalThis as any)[PRUNED]) return;

@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { getWorkerRunBySession } from "./worker-ledger.js";
 import type { PluginLogger } from "openclaw/plugin-sdk";
 import {
   appendActivity,
@@ -49,6 +50,36 @@ const POLL_INTERVAL_MS = 30_000;
 // patience window expires.
 const CLAIMED_TIMEOUT_MS = 15 * 60 * 1000;
 const PLANNING_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
+ * Why is this task still claimed? (#502)
+ *
+ * Exported and pure so the choice can be tested at its inputs rather than by
+ * aging a job past the fifteen-minute ceiling -- the branch that matters is
+ * the classification, and driving the whole sweep would test the clock.
+ *
+ * "agent likely died" is a GUESS assembled from liveness signals. The worker
+ * ledger holds the answer whenever the ending was actually observed, so it is
+ * consulted first: a recorded terminal failure earns its own reason carrying
+ * the real error, and only genuine silence keeps the death notice.
+ */
+export function classifyStuckClaim(params: {
+  workerSessionKey?: string | null;
+  mins: number;
+}): { reason: string; classification: "worker-terminal-failure" | "liveness-only" } {
+  const run = params.workerSessionKey ? getWorkerRunBySession(params.workerSessionKey) : null;
+  const terminalError = run?.status === "failed" ? (run.error ?? "").trim() : "";
+  if (terminalError) {
+    return {
+      reason: `Task stuck in claimed for ${params.mins}m after its worker ended: ${terminalError.slice(0, 200)}`,
+      classification: "worker-terminal-failure",
+    };
+  }
+  return {
+    reason: `Task stuck in claimed for ${params.mins}m (agent likely died)`,
+    classification: "liveness-only",
+  };
+}
 const RECENT_ACTIVITY_MS = 5 * 60 * 1000;
 // A worker whose transcript was written within this window is alive --
 // don't reap it as "likely died" even if it hasn't emitted a task_log
@@ -1031,9 +1062,27 @@ export async function checkJob(
     }
 
     const mins = Math.round(age / 60_000);
-    const reason = `Task stuck in claimed for ${mins}m (agent likely died)`;
+    // #502: "likely died" is a GUESS from liveness signals -- activity
+    // recency, transcript mtime, operator engagement. The worker ledger holds
+    // the answer when there is one, so consult it before guessing. A worker
+    // that ended with a recorded terminal failure is a different animal from
+    // a process that vanished: it deserves its own reason on the task, and
+    // the coordinator deserves the real error rather than a death notice.
+    //
+    // With the release path in place this branch should rarely see a
+    // terminalised worker at all; it still can when the ending was never
+    // observed (gateway restart mid-flight, a hook that never fired), which is
+    // exactly when telling the truth matters most.
+    const classified = classifyStuckClaim({ workerSessionKey: task.sessionKey, mins });
+    const reason = classified.reason;
     log.info(
-      { evt: "task-stuck-claimed", job: job.id, task: task.id, ageMin: String(mins) },
+      {
+        evt: "task-stuck-claimed",
+        job: job.id,
+        task: task.id,
+        ageMin: String(mins),
+        classification: classified.classification,
+      },
       reason,
     );
     await resetTask(job, task, tasks, reason, log);
