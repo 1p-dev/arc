@@ -48,12 +48,16 @@ OUT="${TEST_ALL_OUT:-$ROOT/.local/tmp/test-all-$(date -u +%Y%m%dT%H%M%SZ)}"
 WITH_E2E=0
 USE_LOCK=1
 GATE=0
+SKIP_LANES=""
+ONLY_LANES=""
 LIST_ONLY=0
 
 for arg in "$@"; do
   case "$arg" in
     --with-e2e) WITH_E2E=1 ;;
     --gate) GATE=1 ;;
+    --skip=*) SKIP_LANES="${arg#*=}" ;;
+    --lanes=*) ONLY_LANES="${arg#*=}" ;;
     --no-lock) USE_LOCK=0 ;;
     --list) LIST_ONLY=1 ;;
     -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -114,6 +118,24 @@ add_tc tc-searchidx    search-indexer       "npm run typecheck"
 # live in a committed file so "known red" is a stated number someone chose,
 # not folklore -- and a lane that comes in UNDER its baseline says so, because
 # a stale baseline hides regressions just as well as no baseline at all.
+# Lane selection. --lanes=a,b runs only those; --skip=a,b runs all but those.
+# Added 2026-08-21 when the operator ruled that lanes untouched by a diff need
+# not re-run: without it the only way to skip a middle lane was to edit this
+# script, and editing it during a freeze dirties the tree, which makes --gate
+# refuse to start. A run that skips lanes is never gate evidence on its own --
+# the skipped lanes' results must come from a named earlier run, and the
+# verdict has to say which sha each row describes.
+lane_selected() {
+  local name="$1"
+  if [ -n "$ONLY_LANES" ]; then
+    case ",$ONLY_LANES," in *",$name,"*) ;; *) return 1 ;; esac
+  fi
+  if [ -n "$SKIP_LANES" ]; then
+    case ",$SKIP_LANES," in *",$name,"*) return 1 ;; esac
+  fi
+  return 0
+}
+
 BASELINE_FILE="$ROOT/scripts/typecheck-baseline.txt"
 baseline_for() {
   [ -f "$BASELINE_FILE" ] || { echo 0; return; }
@@ -126,6 +148,7 @@ if [ "$LIST_ONLY" = "1" ]; then
   printf '%-20s %-22s %s\n' LANE DIR COMMAND
   for entry in "${LANES[@]}"; do
     IFS=$'\t' read -r n d c <<<"$entry"
+    lane_selected "$n" || { printf '%-20s %-22s %s\n' "$n" "(SKIPPED)" "$c"; continue; }
     printf '%-20s %-22s %s\n' "$n" "$d" "$c"
   done
   for entry in "${TYPECHECKS[@]}"; do
@@ -163,6 +186,7 @@ run_all() {
   fi
   local results=()
   local stopped_early=""
+  skipped_lanes=""
   for entry in "${LANES[@]}"; do
     IFS=$'\t' read -r name dir cmd <<<"$entry"
     # Graceful stop, checked BETWEEN lanes so a finished lane is never lost.
@@ -174,6 +198,11 @@ run_all() {
       stopped_early="$name"
       echo "=== STOPPING before ${name}: sentinel $STOP_FILE ==="
       break
+    fi
+    if ! lane_selected "$name"; then
+      echo "=== ${name} SKIPPED (lane selection) ==="
+      skipped_lanes="${skipped_lanes}${skipped_lanes:+,}${name}"
+      continue
     fi
     echo "=== ${name} START ==="
     ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
@@ -226,6 +255,11 @@ PY
       stopped_early="${stopped_early:-$name}"
       echo "=== STOPPING before ${name}: sentinel $STOP_FILE ==="
       break
+    fi
+    if ! lane_selected "$name"; then
+      echo "=== ${name} SKIPPED (lane selection) ==="
+      skipped_lanes="${skipped_lanes}${skipped_lanes:+,}${name}"
+      continue
     fi
     echo "=== ${name} START ==="
     ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
@@ -290,6 +324,7 @@ PY
     echo "DRIFT: lanes did not all read the same tree -- results are per-lane true, not single-sha"
     drifted=1
   fi
+  [ -n "${skipped_lanes:-}" ] && echo "SKIPPED LANES: ${skipped_lanes} -- their results must come from a named earlier run; this run does not cover them"
   [ -n "${stopped_early:-}" ] && echo "STOPPED EARLY: sentinel honoured before lane ${stopped_early} -- PARTIAL run, not gate evidence"
   # Repeated here on purpose: a reader who scrolled past the header must not be
   # able to bank this as a clean-tree result.
@@ -297,6 +332,10 @@ PY
   if [ "$GATE" = "1" ] && [ "${drifted:-0}" != "0" ]; then
     echo "RESULT: NOT GATE EVIDENCE -- the tree moved during the run (see DRIFT above)"
     return 3
+  fi
+  if [ "$GATE" = "1" ] && [ -n "${skipped_lanes:-}" ]; then
+    echo "RESULT: PARTIAL GATE -- lanes skipped by selection (${skipped_lanes}); combine with a named earlier run and state both shas"
+    return 5
   fi
   if [ "$GATE" = "1" ] && [ -n "${stopped_early:-}" ]; then
     echo "RESULT: NOT GATE EVIDENCE -- run stopped early, lanes were skipped"
