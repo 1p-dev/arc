@@ -180,26 +180,41 @@ describe("ModelInfoModal ignore section tone (operator: red when active)", () =>
   });
 });
 
-describe("ModelInfoModal ignore footer (operator: sticky, with a shadow when it covers content)", () => {
+/** The scrolling body, between the fixed header and the fixed ignore footer. */
+function scrollAreaOf(dialog: HTMLElement): HTMLElement {
+  const el = dialog.querySelector<HTMLElement>(".overflow-y-auto");
+  if (!el) throw new Error("the modal has no scroll area");
+  return el;
+}
+
+describe("ModelInfoModal ignore footer (operator: fixed, with a shadow when content is below)", () => {
   beforeEach(() => {
     routing.getRouting.mockResolvedValue({ table: {}, unavailable: [] });
   });
 
-  it("pins the ignore control to the modal's bottom edge", async () => {
+  it("keeps the ignore control at the bottom edge, outside the scrolling area", async () => {
     render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
     const footer = (await screen.findByText(/Ignore this model in automatic routing/)).closest("div");
-    // Sticky INSIDE the scroll container, so the body passes behind it rather
-    // than under a floating overlay.
-    expect(footer?.className).toContain("sticky");
-    expect(footer?.className).toContain("bottom-0");
+    const dialog = screen.getByRole("dialog");
+
+    // A row of the dialog's flex column rather than a sticky child of the
+    // scroller: when the dialog itself scrolled, the scrollbar ran its whole
+    // height and down the side of this bar, which never moves.
+    expect(footer?.className).toContain("shrink-0");
+    expect(footer?.className).not.toContain("sticky");
     // Opaque while inactive, or the content would show through it.
-    expect(footer?.className).toContain("bg-card/95");
+    expect(footer?.className).toContain("bg-card");
+
+    // The dialog holds its size; the body between the bars is what scrolls.
+    expect(dialog.className).toContain("overflow-hidden");
+    expect(dialog.className).not.toContain("overflow-y-auto");
+    expect(scrollAreaOf(dialog)).toBeTruthy();
   });
 
   it("shows the top shadow only while content is still below it", async () => {
     render(<ModelInfoModal model={MODEL} onClose={vi.fn()} />);
     const footer = (await screen.findByText(/Ignore this model in automatic routing/)).closest("div");
-    const scroller = screen.getByRole("dialog");
+    const scroller = scrollAreaOf(screen.getByRole("dialog"));
 
     // jsdom has no layout, so every metric is 0 -- nothing to scroll past,
     // and the shadow must stay off rather than decorate the edge by default.

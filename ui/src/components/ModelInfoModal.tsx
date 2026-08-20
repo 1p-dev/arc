@@ -220,11 +220,14 @@ export function ModelInfoModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        ref={scrollRef}
-        onScroll={syncContentBelowFooter}
-        className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150"
+        // The body scrolls, not the dialog. When the dialog itself was the
+        // scroll container the scrollbar ran its full height, past the header
+        // and down the side of the Ignore bar -- track alongside two rows that
+        // never move. A flex column with the overflow on the middle child puts
+        // the bar against the content it actually scrolls.
+        className="relative flex w-full max-w-lg max-h-[85vh] flex-col overflow-hidden bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150"
       >
-        <div className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3.5 border-b border-border bg-card/95 backdrop-blur">
+        <div className="flex shrink-0 items-center gap-2 px-5 py-3.5 border-b border-border bg-card">
           <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
             <Info className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
           </span>
@@ -242,7 +245,11 @@ export function ModelInfoModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div
+          ref={scrollRef}
+          onScroll={syncContentBelowFooter}
+          className="min-h-0 flex-1 overflow-y-auto p-5 space-y-4"
+        >
           <div className="flex items-center gap-1.5 flex-wrap">
             <ModelCapabilityBadges
               capabilities={model.capabilities}
@@ -290,25 +297,25 @@ export function ModelInfoModal({
 
           <ProviderUsageMeters provider={model.provider} />
         </div>
-        {/* Pinned to the modal's bottom edge so it stays reachable however far
+        {/* Held at the modal's bottom edge so it stays reachable however far
             the body scrolls -- the usage meters made this modal long enough
-            that the control was scrolling out of sight. Sibling of the sticky
-            header, inside the same scroll container, so content passes behind
-            it rather than under a floating overlay; the inactive background is
-            opaque for that reason, and the top shadow appears only while there
-            is still content below.
+            that the control was scrolling out of sight. It is a flex row of
+            the dialog rather than a sticky child of the scroll area, so the
+            scrollbar stops above it; the top shadow appears only while there
+            is still content below, which is the cue that used to come from
+            content passing behind it.
 
             Ignoring a model is operator intent, so while ACTIVE it carries the
             intent tone from the shared palette -- the same red the row's
             "Ignored" pill uses, for the same fact. Inactive it stays neutral:
             an Ignore affordance is an offer, not a state. */}
         <div
-          className={`sticky bottom-0 z-10 flex flex-col gap-3 border-t px-5 py-3.5 transition-shadow sm:flex-row sm:items-center ${
+          className={`flex shrink-0 flex-col gap-3 border-t px-5 py-3.5 transition-shadow sm:flex-row sm:items-center ${
             contentBelowFooter ? "shadow-[0_-6px_14px_-8px_hsl(var(--foreground)/0.35)]" : ""
           } ${
             ignored
               ? `border-transparent ${availabilityToneClasses("intent")}`
-              : "border-border bg-card/95 backdrop-blur"
+              : "border-border bg-card"
           }`}
         >
           <p
