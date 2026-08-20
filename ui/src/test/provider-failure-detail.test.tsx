@@ -106,7 +106,10 @@ vi.mock("@/components/ui/popover", () => ({
   PopoverContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import {
+  ProvidersSection,
+  TEST_RESULT_LINE_CLASSES,
+} from "@/components/settings/ProvidersSection";
 
 function busyIssue(overrides: Partial<Issue> = {}): Issue {
   return {
@@ -237,6 +240,57 @@ describe("providers: a failing account says it once", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
     expect(screen.queryByText(DETAIL)).not.toBeInTheDocument();
+  });
+
+  // A success and a failure are the same kind of statement in the same place,
+  // so they are one typography with the colour varying. Both assert the SHARED
+  // constant: change it and these move together, or they say so.
+  it("gives the failure line and the success line one typography", async () => {
+    render(<ProvidersSection />);
+    await runFailingTest();
+
+    const failure = screen.getByText("The provider is temporarily overloaded. Retry shortly.");
+    expect(failure.closest("span")?.className).toContain(TEST_RESULT_LINE_CLASSES);
+  });
+
+  it("uses that same typography for a passing test", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [
+              { id: PROFILE_ID, provider: "openai-codex", source: "profile", type: "oauth" },
+            ],
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
+      if (method === "models.list") {
+        return {
+          ok: true,
+          payload: {
+            models: [
+              { id: "gpt-test", provider: "openai-codex", tokenUsage: "low", testModel: true },
+            ],
+          },
+        };
+      }
+      if (method === "providers.probe") {
+        return {
+          ok: true,
+          payload: { result: { status: "ok", model: "openai-codex/gpt-test", latencyMs: 42 } },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(<ProvidersSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Test" }));
+
+    const ok = await screen.findByText(/openai-codex\/gpt-test/);
+    expect(ok.className).toContain(TEST_RESULT_LINE_CLASSES);
   });
 
   it("offers no expander when there is no raw string to show", async () => {

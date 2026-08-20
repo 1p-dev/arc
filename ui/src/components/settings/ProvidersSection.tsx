@@ -296,6 +296,15 @@ function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | und
   return undefined;
 }
 
+/** Every line the Test button produces -- probing, ok, failed, media-only --
+ *  is the same kind of statement in the same place, so it is one typography
+ *  with the colour varying. It used to be four independent choices at 11px,
+ *  which showed the moment the failure line grew to read properly and the
+ *  success line beside it stayed small. Exported so the tests can assert the
+ *  SHARED value rather than a literal: change this and every consumer moves
+ *  together, or the assertions say so. */
+export const TEST_RESULT_LINE_CLASSES = "min-w-0 flex-1 truncate text-xs leading-5";
+
 /** Toast a provider-remove failure. The control-plane write rate limit returns
  *  "rate limit exceeded ... retry after Ns"; surface it instead of failing
  *  silently (the remove looked like a no-op before). */
@@ -1770,15 +1779,17 @@ export function ProvidersSection({
                     <div className="overflow-hidden">
                       <div className="flex items-center gap-2 px-3 py-2 border-t border-border">
                         {test.status === "testing" && (
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <Loader2 className="w-3 h-3 animate-spin text-muted-foreground shrink-0" />
-                            <span className="text-[11px] text-muted-foreground">Testing connection...</span>
+                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
+                            <span className={`${TEST_RESULT_LINE_CLASSES} text-muted-foreground`}>
+                              Testing connection...
+                            </span>
                           </div>
                         )}
                         {test.status === "ok" && (
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <Check className="w-3 h-3 text-green-500 shrink-0" />
-                            <span className="text-[11px] text-green-600 truncate">
+                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                            <Check className="h-3 w-3 shrink-0 text-green-500" />
+                            <span className={`${TEST_RESULT_LINE_CLASSES} text-green-600`}>
                               {test.model} &middot; {test.latencyMs}ms
                             </span>
                           </div>
@@ -1818,7 +1829,7 @@ export function ProvidersSection({
                                     louder, and small red text was the part
                                     that would not read. */}
                                 <span
-                                  className="min-w-0 flex-1 truncate text-xs leading-5 text-muted-foreground"
+                                  className={`${TEST_RESULT_LINE_CLASSES} text-muted-foreground`}
                                   title={message ? `${title}. ${message}` : title}
                                 >
                                   {lead && (
@@ -1860,9 +1871,9 @@ export function ProvidersSection({
                             state and name the real check (verifyHint), rather than
                             implying the credential is verified. */}
                         {test.status === "media" && (
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <ImageIcon className="w-3 h-3 text-sky-500 shrink-0" />
-                            <span className="text-[11px] text-sky-600 truncate">
+                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                            <ImageIcon className="h-3 w-3 shrink-0 text-sky-500" />
+                            <span className={`${TEST_RESULT_LINE_CLASSES} text-sky-600`}>
                               {test.verifyHint ?? "Configured: generate media to verify"}
                             </span>
                           </div>
