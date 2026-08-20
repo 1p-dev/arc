@@ -1,14 +1,5 @@
 export type EmbeddedContextFile = { path: string; content: string };
 
-export type FailoverReason =
-  | "auth"
-  | "auth_permanent"
-  | "format"
-  | "rate_limit"
-  | "overloaded"
-  | "billing"
-  | "timeout"
-  | "model_not_found"
-  | "session_expired"
-  | "context_too_small"
-  | "unknown";
+// Canon fact 2: the reason union is owned by canon/reason-policy.ts together
+// with its operational policy table; re-exported here for existing consumers.
+export type { FailoverReason } from "../../canon/reason-policy.js";

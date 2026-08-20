@@ -1,3 +1,4 @@
+import { isBenchableFailureReason } from "../../canon/reason-policy.js";
 import type { AuthProfileFailureReason } from "../auth-profiles.js";
 import { describeFailoverError } from "../failover-error.js";
 import type { FailoverReason } from "../pi-embedded-helpers.js";
@@ -76,17 +77,14 @@ export function resolveAuthProfileFailureReason(
   failoverReason: FailoverReason | null,
   message?: string,
 ): AuthProfileFailureReason | null {
-  if (
-    !failoverReason ||
-    failoverReason === "timeout" ||
-    failoverReason === "context_too_small" ||
-    failoverReason === "overloaded" ||
-    failoverReason === "model_not_found"
-  ) {
+  // Canon fact 2: which reasons bench a profile is the benchesProfile column
+  // of the canon reason policy; only the message-level transient-throttle
+  // exception stays here, because it needs the message, not the reason.
+  if (!failoverReason || !isBenchableFailureReason(failoverReason)) {
     return null;
   }
   if (failoverReason === "rate_limit" && isTransientProviderLimitMessage(message ?? "")) {
     return null;
   }
-  return failoverReason;
+  return failoverReason as AuthProfileFailureReason;
 }

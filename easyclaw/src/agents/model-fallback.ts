@@ -1,3 +1,4 @@
+import { isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import {
@@ -899,7 +900,9 @@ function resolveCooldownDecision(params: {
       profileIds: params.profileIds,
       now: params.now,
     }) ?? "unknown";
-  const isPersistentAuthIssue = inferredReason === "auth" || inferredReason === "auth_permanent";
+  // Canon fact 2: "skip the provider's whole model family" is the
+  // persistentProviderSkip column of the canon reason policy.
+  const isPersistentAuthIssue = isPersistentProviderAuthReason(inferredReason);
   if (isPersistentAuthIssue) {
     return {
       type: "skip",

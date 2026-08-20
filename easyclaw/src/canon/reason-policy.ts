@@ -1,0 +1,178 @@
+/**
+ * Canon fact 2: the failure-reason vocabulary and its operational policy.
+ *
+ * One table answers, per reason: does this failure move work to a sibling
+ * account, does it bench the failing profile, does it sideline the whole
+ * provider, and how does it interact with cooldown probes. Before this table
+ * those answers lived as independent literal sets in four files (the rotation
+ * whitelist, the bench exclusion list, the model-fallback persistent-skip
+ * check, and the probe predicates), and #483/#484 happened in the gaps
+ * between them: one file threw an account-specific error labeled with a
+ * provider-wide reason, and another file refused to rotate on it.
+ *
+ * Consumers derive from this table; they do not restate it. Five further
+ * partitions of the reason union exist and deliberately stay put for now
+ * (terminal-failure aggregation, system-entry mapping, discord presence, UI
+ * wording, unavailable-reason priority) -- candidates for future columns, see
+ * planning/single-source-of-truth/sections/classification-cooldowns-refresh.md
+ * section 1.1.
+ *
+ * Background: planning/single-source-of-truth/PLAN.md (fact 2).
+ */
+
+/** Canonical router verdict for a provider failure. Owned here; the
+ * pi-embedded-helpers module re-exports it for its existing consumers. */
+export type FailoverReason =
+  | "auth"
+  | "auth_permanent"
+  | "format"
+  | "rate_limit"
+  | "overloaded"
+  | "billing"
+  | "timeout"
+  | "model_not_found"
+  | "session_expired"
+  | "context_too_small"
+  | "unknown";
+
+/** The subset recordable on an auth profile's usage stats: everything except
+ * context_too_small, which is a pre-flight sizing verdict, not a provider
+ * failure. Owned here; auth-profiles/types.ts re-exports it. */
+export type AuthProfileFailureReason = Exclude<FailoverReason, "context_too_small">;
+
+export type ReasonPolicy = {
+  /** THIS ACCOUNT cannot serve the request -- trying a sibling is worth a
+   * round trip. Anything not positively account-specific must surface as
+   * itself instead of burning the operator's remaining accounts. */
+  rotationWorthy: boolean;
+  /** Record the failure on the profile and start its transient backoff.
+   * Provider-side signals (overloaded, timeout) must NOT bench a healthy
+   * account; a genuine rate limit still needs the message-level transient
+   * check in cooldown/failure-signal.ts on top of this column. */
+  benchesProfile: boolean;
+  /** Skip every model of the provider while the reason stands (the
+   * model-fallback walk's persistent-auth rule). */
+  persistentProviderSkip: boolean;
+  /** A cooled account may be probed for recovery on this reason. */
+  probeAllowed: boolean;
+  /** A probe on this reason consumes the one-shot transient probe slot
+   * (billing probes deliberately do not). */
+  probeConsumesSlot: boolean;
+};
+
+export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
+  auth: {
+    rotationWorthy: true,
+    benchesProfile: true,
+    persistentProviderSkip: true,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+  },
+  auth_permanent: {
+    rotationWorthy: true,
+    benchesProfile: true,
+    persistentProviderSkip: true,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+  },
+  billing: {
+    rotationWorthy: true,
+    benchesProfile: true,
+    persistentProviderSkip: false,
+    probeAllowed: true,
+    probeConsumesSlot: false,
+  },
+  rate_limit: {
+    rotationWorthy: true,
+    benchesProfile: true,
+    persistentProviderSkip: false,
+    probeAllowed: true,
+    probeConsumesSlot: true,
+  },
+  overloaded: {
+    rotationWorthy: false,
+    benchesProfile: false,
+    persistentProviderSkip: false,
+    probeAllowed: true,
+    probeConsumesSlot: true,
+  },
+  timeout: {
+    rotationWorthy: false,
+    benchesProfile: false,
+    persistentProviderSkip: false,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+  },
+  format: {
+    rotationWorthy: false,
+    benchesProfile: true,
+    persistentProviderSkip: false,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+  },
+  model_not_found: {
+    rotationWorthy: false,
+    benchesProfile: false,
+    persistentProviderSkip: false,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+  },
+  session_expired: {
+    rotationWorthy: false,
+    benchesProfile: true,
+    persistentProviderSkip: false,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+  },
+  context_too_small: {
+    rotationWorthy: false,
+    benchesProfile: false,
+    persistentProviderSkip: false,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+  },
+  unknown: {
+    rotationWorthy: false,
+    benchesProfile: true,
+    persistentProviderSkip: false,
+    probeAllowed: true,
+    probeConsumesSlot: true,
+  },
+};
+
+function reasonsWhere(column: keyof ReasonPolicy): ReadonlySet<FailoverReason> {
+  return new Set(
+    (Object.keys(REASON_POLICY) as FailoverReason[]).filter(
+      (reason) => REASON_POLICY[reason][column],
+    ),
+  );
+}
+
+/** Failures that move work to a different account of the same provider. */
+export const ROTATE_WORTHY_REASONS: ReadonlySet<FailoverReason> =
+  reasonsWhere("rotationWorthy");
+
+/** Would recording this reason bench the profile? (Reason level only; the
+ * transient-throttle message exception lives in cooldown/failure-signal.ts.) */
+export function isBenchableFailureReason(reason: FailoverReason): boolean {
+  return REASON_POLICY[reason].benchesProfile;
+}
+
+/** The model-fallback walk's rule: skip the provider's whole model family. */
+export function isPersistentProviderAuthReason(
+  reason: FailoverReason | null | undefined,
+): boolean {
+  return reason != null && REASON_POLICY[reason].persistentProviderSkip;
+}
+
+export function shouldAllowCooldownProbeForReason(
+  reason: FailoverReason | null | undefined,
+): boolean {
+  return reason != null && REASON_POLICY[reason].probeAllowed;
+}
+
+export function shouldUseTransientCooldownProbeSlot(
+  reason: FailoverReason | null | undefined,
+): boolean {
+  return reason != null && REASON_POLICY[reason].probeConsumesSlot;
+}

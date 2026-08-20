@@ -1,3 +1,6 @@
+// Canon fact 2: the rotation whitelist is a derived view of the canon reason
+// policy; the rationale lives on the table's rotationWorthy column.
+import { ROTATE_WORTHY_REASONS } from "../../canon/reason-policy.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   type AuthProfileFailureReason,
@@ -11,13 +14,6 @@ import {
   resolveAuthProfileFailureReason,
 } from "./failure-signal.js";
 import { noteGenuineProviderRateLimitAsync } from "./on-failure.js";
-
-const ROTATE_WORTHY_REASONS = new Set<AuthProfileFailureReason>([
-  "auth",
-  "auth_permanent",
-  "billing",
-  "rate_limit",
-]);
 
 export type ProviderAccountFailureVerdict = {
   /** Canonical failover classification used by presentation and model fallback. */
