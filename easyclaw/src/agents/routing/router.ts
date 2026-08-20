@@ -676,6 +676,11 @@ function isConnectedConfigProvider(providerId: string, entry: unknown): boolean 
  * subscription OAuth registers only the auth profile, so filtering on
  * `cfg.models.providers` alone collapses a real connection (2026-07-22).
  *
+ * They are independent as SIGNALS, not as permissions: an explicit
+ * `enabled: false` on the store row is the operator's provider-wide intent and
+ * overrides all three, so a config row or an auth profile cannot resurrect a
+ * provider that has been switched off (see the body).
+ *
  * Catalogue membership deliberately does NOT count: the curated catalogue is
  * broader than any one instance's connections, which is the whole reason a
  * chain can otherwise name a provider that has no credentials.
@@ -689,17 +694,35 @@ function isConnectedConfigProvider(providerId: string, entry: unknown): boolean 
  * for the fallback-chain behaviour it exists to test.
  */
 function connectedProviderIds(cfg: OpenClawConfig): string[] {
+  const storeProviders = readProviders();
+  // An operator's `enabled: false` is INTENT, and its intended effect is
+  // provider-wide. That intent lives in exactly one place -- the providers-store
+  // row -- while this answer is built from three contributions, so the other two
+  // have to honour it explicitly. Without that, a stale config row or a leftover
+  // auth profile silently resurrects a provider the operator switched off, and
+  // the router keeps offering its models (agency-agent#488).
+  //
+  // Absence of a row is NOT a disable. Only an explicit `enabled: false` counts,
+  // because the store is not an allowlist: a config-only instance has no rows at
+  // all, and treating "no row" as "off" would strand every provider it has.
+  const disabled = new Set(
+    storeProviders
+      .filter((provider) => !provider.enabled)
+      .map((provider) => normalizeProviderIdForAuth(provider.id)),
+  );
+  // Normalise only for the membership test; the emitted id stays verbatim so
+  // callers keep matching on the spelling their own source used. This is also
+  // what stops the switch being defeated by an alias (kimi-code -> kimi).
+  const notDisabled = (id: string) => !disabled.has(normalizeProviderIdForAuth(id));
   return [
     ...(isTestHarnessProviderEnabled() ? [TEST_HARNESS_PROVIDER_ID] : []),
     ...Object.entries(cfg.models?.providers ?? {})
-      .filter(([id, entry]) => isConnectedConfigProvider(id, entry))
+      .filter(([id, entry]) => isConnectedConfigProvider(id, entry) && notDisabled(id))
       .map(([id]) => id),
-    ...readProviders()
-      .filter((provider) => provider.enabled)
-      .map((provider) => provider.id),
-    ...Object.values(cfg.auth?.profiles ?? {}).map((profile) =>
-      normalizeProviderIdForAuth(profile.provider),
-    ),
+    ...storeProviders.filter((provider) => provider.enabled).map((provider) => provider.id),
+    ...Object.values(cfg.auth?.profiles ?? {})
+      .map((profile) => normalizeProviderIdForAuth(profile.provider))
+      .filter(notDisabled),
   ].filter((id, index, ids) => id && ids.indexOf(id) === index);
 }
 

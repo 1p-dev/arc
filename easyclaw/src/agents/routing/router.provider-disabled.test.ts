@@ -1,0 +1,164 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { OpenClawConfig } from "../../config/config.js";
+import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
+
+/**
+ * An operator's `enabled: false` on a provider is INTENT, and its intended
+ * effect is provider-wide. That intent lives in exactly one place -- the
+ * providers-store row -- but `connectedProviderIds` builds its answer from
+ * THREE contributions, and the switch used to govern only one of them:
+ *
+ *   1. config `models.providers` rows  -- bypassed the bit entirely
+ *   2. providers-store rows            -- honoured it
+ *   3. `auth.profiles` provider names  -- bypassed the bit entirely
+ *
+ * So a stale config row or a leftover auth profile silently resurrected a
+ * provider the operator had switched off, and the route kept offering its
+ * models. Found by the routing/fallover audit (agency-agent#488); the same
+ * two bypasses are why a catalogue miss could be recorded against a provider
+ * the instance holds no credential for.
+ *
+ * The guard that matters in the other direction is the last test: the store is
+ * NOT an allowlist. A provider with no store row at all is untouched, because
+ * "no row" is absence of intent, not intent to disable.
+ */
+
+const KIMI = "kimi/k3";
+const ZAI = "zai/glm-4.7";
+const ANTHROPIC = "anthropic/claude-opus-5";
+
+function freshStores(): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-provider-disabled-"));
+  setRoutingDbPathForTests(path.join(dir, "routing.db"));
+  setProvidersDbPathForTests(path.join(dir, "providers.db"));
+  flushRouterCaches();
+}
+
+function primeCatalog(): void {
+  // Every model under test is KNOWN to the catalogue, so the catalogue-miss
+  // branch cannot account for a drop and connectivity is what is measured.
+  _routerInternals.primedCatalogForTests = {
+    known: new Set([KIMI, ZAI, ANTHROPIC]),
+    capabilities: new Map(),
+    contextWindows: new Map(),
+    inputs: new Map(),
+    firstModelByProvider: new Map(),
+    signature: "provider-disabled-fixture",
+  };
+}
+
+function chainOf(route: { primary: { provider: string; model: string }; fallbacks: string[] }) {
+  return [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+}
+
+describe("an operator-disabled provider is disabled by every connection signal", () => {
+  beforeEach(() => {
+    setLoggerOverride({ level: "silent" });
+    freshStores();
+    primeCatalog();
+  });
+
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    _routerInternals.primedCatalogForTests = null;
+    flushRouterCaches();
+    setLoggerOverride(null);
+    resetLogger();
+  });
+
+  it("does not let a config row resurrect a disabled provider", () => {
+    upsertProvider({ id: "kimi", type: "kimi", enabled: false, discovery: false });
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+    writeRoutingTable({ default: { models: [KIMI, ANTHROPIC] } });
+
+    // A bare config row with no credential of any kind. `isConnectedConfigProvider`
+    // waves through every provider outside the keyless-curated three, so before
+    // the fix this alone counted as "connected".
+    const cfg = {
+      models: { providers: { kimi: {}, anthropic: { apiKey: "sk-test" } } },
+    } as unknown as OpenClawConfig;
+
+    const route = resolveRoute({ cfg, context: {} });
+
+    expect(chainOf(route)).not.toContain(KIMI);
+    expect(chainOf(route)).toContain(ANTHROPIC);
+    expect(route.dropped).toEqual(
+      expect.arrayContaining([expect.objectContaining({ ref: KIMI, reason: "provider_not_connected" })]),
+    );
+  });
+
+  it("does not let an auth profile resurrect a disabled provider", () => {
+    upsertProvider({ id: "zai", type: "zai", enabled: false, discovery: false });
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+    writeRoutingTable({ default: { models: [ZAI, ANTHROPIC] } });
+
+    // No config row for zai at all -- the auth profile is the only other signal.
+    const cfg = {
+      models: { providers: { anthropic: { apiKey: "sk-test" } } },
+      auth: { profiles: { "zai:default": { provider: "zai" } } },
+    } as unknown as OpenClawConfig;
+
+    const route = resolveRoute({ cfg, context: {} });
+
+    expect(chainOf(route)).not.toContain(ZAI);
+    expect(chainOf(route)).toContain(ANTHROPIC);
+  });
+
+  it("honours the disable across a provider-id alias", () => {
+    // `kimi-code` and `kimi-coding` normalise to `kimi` for auth. A disable
+    // written against the canonical id must still bite an aliased profile,
+    // or the switch is defeated by spelling.
+    upsertProvider({ id: "kimi", type: "kimi", enabled: false, discovery: false });
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+    writeRoutingTable({ default: { models: [KIMI, ANTHROPIC] } });
+
+    const cfg = {
+      models: { providers: { anthropic: { apiKey: "sk-test" } } },
+      auth: { profiles: { "kimi-code:default": { provider: "kimi-code" } } },
+    } as unknown as OpenClawConfig;
+
+    const route = resolveRoute({ cfg, context: {} });
+
+    expect(chainOf(route)).not.toContain(KIMI);
+  });
+
+  it("leaves an ENABLED store provider connected through its config row", () => {
+    upsertProvider({ id: "kimi", type: "kimi", enabled: true, discovery: false });
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+    writeRoutingTable({ default: { models: [KIMI, ANTHROPIC] } });
+
+    const cfg = {
+      models: { providers: { kimi: {}, anthropic: { apiKey: "sk-test" } } },
+    } as unknown as OpenClawConfig;
+
+    const route = resolveRoute({ cfg, context: {} });
+
+    expect(chainOf(route)).toContain(KIMI);
+    expect(chainOf(route)).toContain(ANTHROPIC);
+  });
+
+  it("does NOT treat the providers store as an allowlist", () => {
+    // The regression this guards: filtering on store rows rather than on an
+    // explicit `enabled: false` would strand every provider that has never
+    // been written to the store -- which on a config-only instance is all of
+    // them. No row means no intent, not intent to disable.
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false });
+    writeRoutingTable({ default: { models: [ZAI, ANTHROPIC] } });
+
+    const cfg = {
+      models: { providers: { zai: { apiKey: "sk-test" } } },
+    } as unknown as OpenClawConfig;
+
+    const route = resolveRoute({ cfg, context: {} });
+
+    expect(chainOf(route)).toContain(ZAI);
+    expect(chainOf(route)).not.toContain(ANTHROPIC);
+  });
+});
