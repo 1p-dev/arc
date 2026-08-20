@@ -956,14 +956,14 @@ export function ensureAuthProfileStore(
   if (runtimeStore) {
     // The secrets-runtime snapshot is frozen at activation and provides RESOLVED
     // credentials. But usageStats (cooldown / failover-backoff / disabled windows)
-    // is volatile state the cooldown subsystem writes straight to disk, bypassing
-    // the snapshot -- so reading it off the snapshot yields stale (often boot-time)
-    // cooldowns. Selection would then keep dispatching to a benched account and
-    // never notice when one is cooled OR recovers. Overlay the freshest usageStats
-    // (mtime-cached disk read) so every reader tracks live cooldown state;
-    // credentials still come from the resolved snapshot. usageStats carries no
-    // secrets, so this is safe.
-    overlayFreshUsageStats(runtimeStore, agentDir, options);
+    // and operatorDisabled (the account disable, rulings 19/21) are volatile
+    // state written straight to disk, bypassing the snapshot -- reading them off
+    // the snapshot yields stale values: selection keeps dispatching to a benched
+    // or operator-disabled account, and a CLEARED disable keeps reporting
+    // disabled. Overlay the freshest copies (mtime-cached disk read) so every
+    // reader tracks live availability state; credentials still come from the
+    // resolved snapshot. Neither key carries secrets, so this is safe.
+    overlayFreshAvailabilityState(runtimeStore, agentDir, options);
     return runtimeStore;
   }
 
@@ -981,14 +981,16 @@ export function ensureAuthProfileStore(
 }
 
 /**
- * Overlay the live `usageStats` (cooldown bookkeeping) from disk onto a store
- * served from the frozen secrets-runtime snapshot, so cooldowns written after the
- * snapshot was activated are visible to selection. Mirrors the disk read path's
- * main+per-agent merge so the overlaid stats match what a non-snapshot read would
- * produce. If the disk read fails or the store is currently unreadable, keep the
- * snapshot's usageStats rather than blanking cooldowns.
+ * Overlay the live volatile availability state (`usageStats` cooldown
+ * bookkeeping and `operatorDisabled`, the account disable) from disk onto a
+ * store served from the frozen secrets-runtime snapshot, so state written
+ * after the snapshot was activated -- a new cooldown, a set OR cleared
+ * operator disable -- is visible to selection. Mirrors the disk read path's
+ * main+per-agent merge so the overlaid state matches what a non-snapshot read
+ * would produce. If the disk read fails or the store is currently unreadable,
+ * keep the snapshot's values rather than blanking them.
  */
-function overlayFreshUsageStats(
+function overlayFreshAvailabilityState(
   target: AuthProfileStore,
   agentDir: string | undefined,
   options?: { allowKeychainPrompt?: boolean },
@@ -1002,8 +1004,10 @@ function overlayFreshUsageStats(
       return;
     }
     target.usageStats = fresh.usageStats;
+    target.operatorDisabled = fresh.operatorDisabled;
   } catch {
-    // Keep the snapshot's usageStats on any read failure -- never blank cooldowns.
+    // Keep the snapshot's values on any read failure -- never blank cooldowns
+    // or resurrect/drop a disable from a failed read.
   }
 }
 

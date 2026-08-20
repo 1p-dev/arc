@@ -6,7 +6,11 @@ import { resolveAccountAvailability } from "../../canon/availability.js";
 import { clearOperatorDisable, readOperatorDisable, setOperatorDisable } from "./operator-disable.js";
 import { upsertAuthProfileWithLock } from "./profiles.js";
 import { selectAuthProfile } from "./select.js";
-import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "./store.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  ensureAuthProfileStore,
+  replaceRuntimeAuthProfileStoreSnapshots,
+} from "./store.js";
 import { isProfileInCooldown, markAuthProfileUsed } from "./usage.js";
 
 const PROFILE_ID = "anthropic:work";
@@ -135,6 +139,22 @@ describe("operator disable (rulings 19/21)", () => {
     });
     expect(exhausted.profileId).toBeUndefined();
     expect(exhausted.isProbe).toBe(false);
+  });
+
+  it("stays visible through a frozen runtime snapshot, set and clear alike ({025}'s find)", async () => {
+    const now = Date.now();
+    // Snapshot activated BEFORE any disable exists.
+    replaceRuntimeAuthProfileStoreSnapshots([
+      { agentDir, store: ensureAuthProfileStore(agentDir) },
+    ]);
+
+    await setOperatorDisable({ profileId: PROFILE_ID, agentDir, now });
+    const afterSet = ensureAuthProfileStore(agentDir);
+    expect(isProfileInCooldown(afterSet, PROFILE_ID, now + 1)).toBe(true);
+
+    await clearOperatorDisable({ profileId: PROFILE_ID, agentDir });
+    const afterClear = ensureAuthProfileStore(agentDir);
+    expect(isProfileInCooldown(afterClear, PROFILE_ID, now + 1)).toBe(false);
   });
 
   it("is lifted by a deliberate reconnect of the same account (ruling 21)", async () => {
