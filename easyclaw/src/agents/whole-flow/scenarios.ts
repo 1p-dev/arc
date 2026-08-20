@@ -181,22 +181,18 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     expectStoreUnchanged: true,
 
     // (b) "a subsequent failure starts the ladder at rung one" and (c) "the
-    // maintenance happened at all" are NOT asserted here, and deliberately so.
-    //
-    // Writing them against the store on disk was the obvious move and it is
-    // wrong. `clearExpiredCooldowns` mutates the in-memory store handed to
-    // `resolveAuthProfileOrder` (order.ts:81), and the dispatch path never
-    // persists it: `model-fallback.ts` contains no `saveAuthProfileStore` call
-    // at all. So the reset lives only in whatever store object the caller
-    // happens to hold, and a disk assertion tests persistence that does not
-    // exist rather than the sweep that does.
-    //
-    // Asserting it anyway would have produced a red bar blamed on the sweep,
-    // or worse, a "fix" that added a write nobody asked for. The honest state
-    // is that this needs an observation seam the runner does not have yet.
-    // Raised with {9a2} as seam owner, since whether the half-open reset should
-    // be durable is a design question for the canon migration and not mine to
-    // settle in a test.
+    // maintenance happened at all" are asserted in cooldown-derivation.test.ts,
+    // NOT here -- and the reason is the story of this scenario. Asserting them
+    // against the store on disk failed, because the dispatch path never
+    // persists the sweep's reset; that finding went to the seam owner and came
+    // back as the PLAN 3.6 ruling: the half-open reset is deliberately not
+    // durable, and the availability verdict is a pure derivation from durable
+    // timestamps at read time. So (c) asserts the derivation directly -- an
+    // un-swept store with expired windows derives `available`, no trigger
+    // needed -- and (b) asserts the next-persisted-failure correction in
+    // markAuthProfileFailure: stale counters from an expired cooldown reset to
+    // rung one instead of escalating. Both with contrast cases, so the tests
+    // can tell a conditional reset from an unconditional one.
   },
   {
     name: "shadow-write rail: an injected failure persists nothing",
