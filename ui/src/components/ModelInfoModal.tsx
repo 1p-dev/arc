@@ -6,7 +6,11 @@ import { ModelCapabilityBadges, describeModelCapabilities } from "@/components/M
 import { displayModelName, formatReleaseDate } from "@/components/modelProviders";
 import { formatContextWindow } from "@/components/ModelPickerModal";
 import { Button } from "@/components/ui/button";
+import { useProviderUsage } from "@/gateway/jobsApi";
+import { formatProviderUsageBalance } from "@/gateway/providerUsage";
 import { useRoutingApi, type RoutingUnavailableModel } from "@/gateway/routing";
+import { UsageBar } from "@/components/UsageBar";
+import { availabilityToneClasses } from "@/lib/modelAvailability";
 import type { ModelChoice } from "@/monitors/hooks";
 
 // The one place a model's information is shown IN FULL: identity, window,
@@ -41,6 +45,70 @@ export function ModelInfoButton(props: {
     >
       <Info className="w-4 h-4" strokeWidth={2.25} />
     </button>
+  );
+}
+
+/**
+ * CURRENT usage for the accounts behind this model's provider (operator:
+ * "can those modals also include the current usage meters if available?").
+ *
+ * Deliberately NOT the row's "High usage" / "Average usage" chip: that is a
+ * static RELATIVE COST rating from the catalogue ("burns quota faster than
+ * its siblings"), not consumption. Rendering it as a meter would state a
+ * number we do not have. This reads the same per-account usage snapshots the
+ * header chips and the providers page use -- one source, real windows.
+ *
+ * "If available" is load-bearing: no snapshot, no windows, nothing renders.
+ * An empty meter would read as zero usage, which is a different claim from
+ * "not reported".
+ *
+ * The BAR itself is shared (`components/UsageBar`), so a percentage shows the
+ * same colour here as in the header and the composer panel. This component
+ * owns only the grouping around it: which accounts, their plan and label,
+ * whether the snapshot is stale, and the prepaid balance some providers
+ * report instead of a quota.
+ */
+function ProviderUsageMeters({ provider }: { provider: string }) {
+  const { data } = useProviderUsage();
+  const snapshots = (data?.providers ?? []).filter(
+    (snapshot) => snapshot.provider === provider && (snapshot.windows?.length || snapshot.balance),
+  );
+  if (snapshots.length === 0) {
+    return null;
+  }
+  return (
+    <div className="space-y-3 rounded-lg border border-border bg-muted/30 px-3.5 py-3">
+      <p className="text-xs font-semibold text-foreground">Current usage</p>
+      {snapshots.map((snapshot, index) => (
+        <div key={snapshot.profileId ?? `${snapshot.provider}-${index}`} className="space-y-2">
+          {(snapshot.accountLabel || snapshot.plan) && (
+            <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              {snapshot.accountLabel && <span className="font-medium">{snapshot.accountLabel}</span>}
+              {snapshot.plan && <span>· {snapshot.plan}</span>}
+              {/* Retained from an older observation -- say so rather than
+                  presenting a stale figure as the current one. */}
+              {snapshot.stale && <span>· not refreshed just now</span>}
+            </p>
+          )}
+          {snapshot.windows?.map((window) => (
+            <UsageBar
+              key={window.label}
+              label={window.label}
+              percent={window.usedPercent}
+              resetAt={window.resetAt}
+            />
+          ))}
+          {snapshot.balance && (
+            <p className="text-[11px] text-muted-foreground">
+              {snapshot.balance.label}:{" "}
+              <span className="font-medium text-foreground">
+                {formatProviderUsageBalance(snapshot.balance)}
+              </span>
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -204,8 +272,24 @@ export function ModelInfoModal({
             </div>
           )}
 
-          <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-3 sm:flex-row sm:items-center">
-            <p className="flex-1 text-xs leading-relaxed text-muted-foreground" aria-live="polite">
+          <ProviderUsageMeters provider={model.provider} />
+
+          {/* Ignoring a model is operator intent, so while it is ACTIVE the
+              section carries the intent tone from the shared palette -- the
+              same red the row's "Ignored" pill uses, for the same fact.
+              Inactive it stays neutral: the Ignore affordance is an offer,
+              not a state. */}
+          <div
+            className={`flex flex-col gap-3 rounded-lg border px-3.5 py-3 sm:flex-row sm:items-center ${
+              ignored
+                ? `border-transparent ${availabilityToneClasses("intent")}`
+                : "border-border bg-muted/30"
+            }`}
+          >
+            <p
+              className={`flex-1 text-xs leading-relaxed ${ignored ? "" : "text-muted-foreground"}`}
+              aria-live="polite"
+            >
               {routingStatus === "loading"
                 ? "Checking automatic routing status…"
                 : routingStatus === "error"
