@@ -209,6 +209,90 @@ describe("provider-level aggregation over account verdicts (ruling 23)", () => {
   });
 });
 
+describe("the agent disable arm ({9a2} ruling: distinct arm, ladder, above fault)", () => {
+  afterEach(() => registerAvailabilityFaultHook(null));
+
+  it("reports its own source and who set it, never the operator's", () => {
+    const verdict = resolveAccountAvailability({
+      stats: { usageCooldownUntil: FUTURE, disabledUntil: LATER },
+      provider: "anthropic",
+      agentDisable: { setAt: PAST, until: LATER, by: "main" },
+      now: NOW,
+    });
+    expect(verdict).toEqual({ state: "disabled", source: "agent", until: LATER, by: "main" });
+  });
+
+  it("yields to a standing operator disable (operator > agent)", () => {
+    expect(
+      resolveAccountAvailability({
+        provider: "anthropic",
+        operatorDisable: { setAt: PAST },
+        agentDisable: { setAt: PAST, by: "main" },
+        now: NOW,
+      }),
+    ).toEqual({ state: "disabled", source: "operator" });
+  });
+
+  it("outranks an injected fault: durable truth beats the ephemeral drill (agent > fault)", () => {
+    // Same cleanup contract as the W5 seam block: the hook is a slot, cleared
+    // in afterEach -- a leaked hook silently rewrites every later verdict.
+    registerAvailabilityFaultHook(() => ({ state: "cooled", kind: "usage", until: LATER }));
+    expect(
+      resolveAccountAvailability({
+        provider: "anthropic",
+        agentDisable: { setAt: PAST, by: "main" },
+        now: NOW,
+      }),
+    ).toEqual({ state: "disabled", source: "agent", by: "main" });
+  });
+
+  it("outranks every derived state below it (agent > usage/failure/transient/refresh)", () => {
+    expect(
+      resolveAccountAvailability({
+        stats: {
+          usageCooldownUntil: FUTURE,
+          disabledUntil: LATER,
+          cooldownUntil: FUTURE,
+          oauthRefreshFailure: { kind: "transient", retryAt: FUTURE },
+        },
+        provider: "anthropic",
+        agentDisable: { setAt: PAST, by: "worker-3" },
+        now: NOW,
+      }),
+    ).toEqual({ state: "disabled", source: "agent", by: "worker-3" });
+  });
+
+  it("treats an absent until as standing, and falls through once a timed one expires", () => {
+    expect(
+      resolveAccountAvailability({
+        provider: "anthropic",
+        agentDisable: { setAt: PAST, by: "main" },
+        now: NOW,
+      }),
+    ).toEqual({ state: "disabled", source: "agent", by: "main" });
+    expect(
+      resolveAccountAvailability({
+        stats: { cooldownUntil: FUTURE },
+        provider: "anthropic",
+        agentDisable: { setAt: PAST, until: PAST, by: "main" },
+        now: NOW,
+      }),
+    ).toEqual({ state: "cooled", kind: "transient", until: FUTURE });
+  });
+
+  it("blocks use like any disable", () => {
+    expect(
+      isAccountUsable(
+        resolveAccountAvailability({
+          provider: "anthropic",
+          agentDisable: { setAt: PAST, by: "main" },
+          now: NOW,
+        }),
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("the operator disable arm (rulings 19 + 21)", () => {
   it("outranks every derived state for the reported truth", () => {
     const verdict = resolveAccountAvailability({

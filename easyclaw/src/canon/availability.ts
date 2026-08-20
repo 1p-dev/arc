@@ -57,6 +57,19 @@ export type OperatorDisable = {
   note?: string;
 };
 
+/** Durable AGENT intent: an agent turned this account off ({9a2} ruling,
+ * 2026-08-20). Deliberately its OWN arm and its own store key, never the
+ * operator's: one shared key would let an agent silently re-enable an account
+ * the operator deliberately turned off, and would make the operator-facing
+ * copy ("You turned this account off") a lie. `by` is the agent that set it,
+ * so every surface can say WHO rather than implying the operator did it. */
+export type AgentDisable = {
+  setAt: number;
+  until?: number;
+  note?: string;
+  by: string;
+};
+
 /** The subset of ProfileUsageStats the derivation reads — Picked from the
  * real store types (type-only, so canon stays a runtime leaf) so the shape
  * cannot drift from what the store actually persists. */
@@ -81,9 +94,11 @@ export type AccountAvailability =
     }
   | {
       state: "disabled";
-      source: "operator" | "failure";
+      source: "operator" | "agent" | "failure";
       until?: number;
       reason?: AuthProfileFailureReason | string;
+      /** Only on `source: "agent"`: which agent turned it off. */
+      by?: string;
     };
 
 function activeWindow(until: number | undefined, now: number): number | null {
@@ -157,21 +172,26 @@ export function registerAvailabilityFaultHook(hook: AvailabilityFaultHook | null
  * 1. operator disable — durable intent outranks everything for the REPORTED
  *    truth (W5 coexistence rule 1: a drill must never make an operator
  *    disable read as something else);
- * 2. an injected class-P fault (W5) — outranks derived state only;
- * 3. deliberate usage cooldown — applies even to bypass providers;
- * 4. aggregator bypass — otherwise available regardless of failure windows;
- * 5. automatic failure disable (billing/auth_permanent ladder);
- * 6. transient failure cooldown;
- * 7. transient refresh backoff (#483).
+ * 2. agent disable — durable intent too, so it outranks the ephemeral drill
+ *    by the same rule, and yields only to the operator ({9a2} ruling
+ *    2026-08-20): a drill over an agent-disabled account reports MASKED,
+ *    because that account's reality IS the agent disable;
+ * 3. an injected class-P fault (W5) — outranks derived state only;
+ * 4. deliberate usage cooldown — applies even to bypass providers;
+ * 5. aggregator bypass — otherwise available regardless of failure windows;
+ * 6. automatic failure disable (billing/auth_permanent ladder);
+ * 7. transient failure cooldown;
+ * 8. transient refresh backoff (#483).
  */
 export function resolveAccountAvailability(params: {
   stats?: AvailabilityStats;
   provider?: string;
   profileId?: string;
   operatorDisable?: OperatorDisable;
+  agentDisable?: AgentDisable;
   now: number;
 }): AccountAvailability {
-  const { stats, provider, profileId, operatorDisable, now } = params;
+  const { stats, provider, profileId, operatorDisable, agentDisable, now } = params;
   if (operatorDisable) {
     const until = operatorDisable.until;
     if (until === undefined) {
@@ -182,6 +202,17 @@ export function resolveAccountAvailability(params: {
       return { state: "disabled", source: "operator", until: active };
     }
     // An expired timed disable is spent; fall through to the derived truth.
+  }
+  if (agentDisable) {
+    const until = agentDisable.until;
+    if (until === undefined) {
+      return { state: "disabled", source: "agent", by: agentDisable.by };
+    }
+    const active = activeWindow(until, now);
+    if (active !== null) {
+      return { state: "disabled", source: "agent", until: active, by: agentDisable.by };
+    }
+    // Expires the same way the operator arm does: by derivation, never a sweep.
   }
   const injected = availabilityFaultSlot.hook?.({ provider, profileId });
   if (injected) {
@@ -286,6 +317,14 @@ export function aggregateProviderAvailability(
 /** Is a standing operator disable active at `now`? (Permanent, or timed and
  * unexpired.) A disabled account is unusable AND never an automatic
  * cooldown-probe target — probing cannot heal operator intent. */
+/** Twin of {@link isOperatorDisableActive} for the agent arm. */
+export function isAgentDisableActive(disable: AgentDisable | undefined, now: number): boolean {
+  if (!disable) {
+    return false;
+  }
+  return disable.until === undefined || activeWindow(disable.until, now) !== null;
+}
+
 export function isOperatorDisableActive(
   disable: OperatorDisable | undefined,
   now: number,
