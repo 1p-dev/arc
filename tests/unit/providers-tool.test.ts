@@ -203,6 +203,37 @@ describe("providers tool", () => {
     expect(base).toBe("https://api.z.ai/api/paas/v4");
   });
 
+  // Canon sweep defect 3 (PLAN.md §8): a cooldown lift aimed at ONE account
+  // must clear only that account. The gateway RPC already distinguishes
+  // profileId (one account) from provider (every account of that provider);
+  // the tool only exposed `provider`, so an agent lifting one account either
+  // wiped its siblings' backoff state or, passing the profileId it read from
+  // action=cooldowns into `provider`, silently cleared nothing.
+  it("clear_cooldown with profileId clears exactly that account", async () => {
+    const res = await run({ action: "clear_cooldown", profileId: "openai-codex:abc-123" });
+    expect(res.status).toBe("ok");
+    const clear = requests.find((r) => r.method === "cooldowns.clear");
+    expect(clear, "must call cooldowns.clear").toBeTruthy();
+    expect(clear?.params.profileId).toBe("openai-codex:abc-123");
+    expect(clear?.params).not.toHaveProperty("provider");
+  });
+
+  it("clear_cooldown refuses a profileId-shaped value passed as provider", async () => {
+    // "openai-codex:abc" can never match a provider id in the gateway's
+    // clear-by-provider branch; it would clear nothing while reporting ok.
+    const res = await run({ action: "clear_cooldown", provider: "openai-codex:abc-123" });
+    expect(res.status).toBe("error");
+    expect(requests.find((r) => r.method === "cooldowns.clear")).toBeUndefined();
+  });
+
+  it("clear_cooldown by provider still lifts provider-wide, explicitly", async () => {
+    const res = await run({ action: "clear_cooldown", provider: "openai-codex" });
+    expect(res.status).toBe("ok");
+    const clear = requests.find((r) => r.method === "cooldowns.clear");
+    expect(clear?.params.provider).toBe("openai-codex");
+    expect(String(res.note ?? "")).toContain("EVERY account");
+  });
+
   it("disconnect removes a connected provider via providers.delete (not by editing files)", async () => {
     const res = await run({ action: "disconnect", provider: "anthropic" });
     expect(res.status).toBe("ok");

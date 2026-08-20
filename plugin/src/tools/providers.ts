@@ -117,7 +117,7 @@ export function createProvidersTool() {
     name: "providers",
     label: "Connect AI providers (discover models + link a captured credential)",
     description:
-      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
+      "Connect an AI provider using a permanent native credentialRef returned by secure browser capture. Never accept, request, resolve, or forward a raw key or legacy vault: token. action=list (default): connected providers, individual accounts, failover order, active router issues, and models currently skipped by automatic routing. action=available: every installed provider type plus a custom OpenAI-compatible/Ollama option. action=discover: given baseUrl (+ optional credentialRef, apiType), fetch a custom endpoint's live model list inside the gateway provider boundary and report any matching automatic-routing skips. action=connect: link an existing captured credential. For a known provider pass `provider`; for a custom endpoint pass `name` + `baseUrl`. MULTIPLE ACCOUNTS: use a distinct `label`; the same label replaces only that account binding. action=set_order changes per-provider account priority. action=disconnect removes a connected provider. action=cooldowns lists active cooldowns; action=clear_cooldown lifts one account (profileId from the cooldowns rows) or, given a bare provider id, every account of that provider. OAuth/subscription providers still require Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -129,7 +129,12 @@ export function createProvidersTool() {
         provider: {
           type: "string",
           description:
-            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Links the captured credential to that brand; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included).",
+            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Links the captured credential to that brand; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included). clear_cooldown: the bare provider id, which lifts EVERY account of that provider -- to lift one account, pass profileId instead.",
+        },
+        profileId: {
+          type: "string",
+          description:
+            "clear_cooldown: the exact account to lift, as returned by action=cooldowns (e.g. 'openai-codex:1a2b...'). Clears only that account's cooldown, leaving sibling accounts' backoff intact.",
         },
         order: {
           type: "array",
@@ -488,23 +493,43 @@ export function createProvidersTool() {
             });
             return ok({
               cooldowns,
-              note: "Providers currently on cooldown (over their usage limit, or rate-limited too often). The router routes around them until each `until` passes; lift one early with action=clear_cooldown.",
+              note: "Accounts currently on cooldown (over their usage limit, or rate-limited too often). The router routes around them until each `until` passes; lift one early with action=clear_cooldown + that row's profileId.",
             });
           }
           case "clear_cooldown": {
-            const targetId = typeof params.provider === "string" ? params.provider.trim() : "";
-            if (!targetId) {
+            // One account (profileId) or deliberately the whole provider. The
+            // gateway's clear-by-provider branch wipes every sibling account's
+            // backoff state, so a profileId must never be sent as `provider`:
+            // it matches no provider id and clears nothing while looking ok.
+            const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
+            const providerId = typeof params.provider === "string" ? params.provider.trim() : "";
+            if (!profileId && !providerId) {
               return err(
                 "invalid_params",
-                "clear_cooldown needs `provider` -- the id to lift (see action=cooldowns).",
+                "clear_cooldown needs `profileId` (one account, from action=cooldowns) or `provider` (lifts EVERY account of that provider).",
               );
             }
+            if (!profileId && providerId.includes(":")) {
+              return err(
+                "invalid_params",
+                `'${providerId}' looks like an account id, not a provider id. Pass it as profileId to lift that one account; \`provider\` takes a bare provider id and lifts every account of it.`,
+              );
+            }
+            if (profileId) {
+              await withLoopbackGateway(async (client) =>
+                client.request("cooldowns.clear", { profileId }),
+              );
+              return ok({
+                profileId,
+                note: "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.",
+              });
+            }
             await withLoopbackGateway(async (client) =>
-              client.request("cooldowns.clear", { provider: targetId }),
+              client.request("cooldowns.clear", { provider: providerId }),
             );
             return ok({
-              provider: targetId,
-              note: "Cooldown lifted. The router will route to it again; it re-cools automatically if it is still over its limit.",
+              provider: providerId,
+              note: "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.",
             });
           }
           default:
