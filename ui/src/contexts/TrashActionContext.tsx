@@ -128,15 +128,16 @@ function MinimizedTrashProgress({
   return (
     <ToastCard
       title={destructive ? "Deleting chats" : "Restoring chats"}
+      // Same reasoning as the dialog: no per-chat title. This one is fixed
+      // width so it did not resize, but a name replaced roughly once a second
+      // is a flicker nobody can read, and the count says the same thing
+      // steadily.
       description={(
-        <>
-          <span className="block truncate">“{progress.currentTitle}”</span>
-          <span className="mt-1 block text-xs tabular-nums">
-            {progress.cancelRequested
-              ? "Cancelling after this chat · Keep this tab open"
-              : `${progress.completed} of ${progress.total} complete · Keep this tab open`}
-          </span>
-        </>
+        <span className="block text-xs tabular-nums">
+          {progress.cancelRequested
+            ? "Cancelling after this chat · Keep this tab open"
+            : `${progress.completed} of ${progress.total} complete · Keep this tab open`}
+        </span>
       )}
       icon={destructive ? <Trash2 /> : <RotateCcw />}
       tone={destructive ? "destructive" : "default"}
@@ -328,10 +329,20 @@ export function TrashActionProvider({ children }: { children: ReactNode }) {
             <DialogTitle>
               {progress?.action === "purge" ? "Deleting chats" : "Restoring chats"}
             </DialogTitle>
-            <DialogDescription>
+            {/* Deliberately no per-chat title. It used to name the chat being
+                processed, which re-wrapped this paragraph on every chat and
+                resized the dialog -- so the Cancel button crawled around under
+                the pointer and was hard to hit. Nothing here varies now but
+                two numbers, so the dialog is a fixed size by construction
+                rather than by holding a moving part still. The title was not
+                worth that: at roughly a chat a second it is unreadable, and
+                you cannot act on it -- the count and the bar are the state
+                that matters, and "cancel" does not need to know which chat is
+                in flight. */}
+            <DialogDescription className="min-h-10">
               {progress?.cancelRequested
-                ? `Finishing “${progress.currentTitle}”. Remaining chats will stay in Trash. Keep this tab open.`
-                : `${progress?.completed ?? 0} of ${progress?.total ?? 0} complete. Currently processing “${progress?.currentTitle ?? "Untitled chat"}”. You can minimise this and continue elsewhere in Easy; keep this tab open.`}
+                ? "Finishing the current chat. The rest will stay in Trash; keep this tab open."
+                : `${progress?.completed ?? 0} of ${progress?.total ?? 0} complete. You can minimise this and continue elsewhere in Easy; keep this tab open.`}
             </DialogDescription>
             <Button
               type="button"
@@ -364,7 +375,9 @@ export function TrashActionProvider({ children }: { children: ReactNode }) {
               type="button"
               size="sm"
               variant="outline"
-              className="h-8 px-3 text-xs"
+              // Fixed width so pressing it does not resize the button under
+              // the pointer as the label becomes "Cancelling…".
+              className="h-8 w-28 px-3 text-xs"
               disabled={progress?.cancelRequested}
               onClick={cancelTrashAction}
             >

@@ -631,9 +631,20 @@ describe("Trash page", () => {
     expect(screen.getByRole("button", { name: "Minimise progress" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 
+    // Nothing in the dialog names the chat in flight. A title there re-wrapped
+    // the description on every chat, which resized the dialog and moved Cancel
+    // out from under the pointer mid-run.
+    const dialog = screen.getByRole("dialog", { name: "Deleting chats" });
+    for (const target of targets) {
+      expect(dialog).not.toHaveTextContent(target.title);
+    }
+
     await act(async () => completions[0]?.(1));
     await waitFor(() => expect(progress).toHaveAttribute("aria-valuetext", "1 of 3 items"));
     expect(screen.getByText("1/3")).toBeInTheDocument();
+    for (const target of targets) {
+      expect(dialog).not.toHaveTextContent(target.title);
+    }
 
     await act(async () => completions[1]?.(1));
     await waitFor(() => expect(completions).toHaveLength(3));

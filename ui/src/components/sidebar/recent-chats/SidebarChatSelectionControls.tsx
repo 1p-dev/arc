@@ -207,12 +207,17 @@ export function SidebarChatSelectionControls({
             <DialogTitle>
               {deleteProgress?.action === "purge" ? "Deleting chats" : "Moving chats to Trash"}
             </DialogTitle>
-            <DialogDescription>
+            {/* Deliberately no per-chat title -- see TrashActionContext, which
+                had the same bug: naming the chat in flight re-wrapped this
+                paragraph on every one, resizing the dialog and moving the
+                Cancel button out from under the pointer. The count and the bar
+                are the state worth showing. */}
+            <DialogDescription className="min-h-10">
               {deleteProgress?.preparing
                 ? "Checking the selected linked-chat trees before making changes."
                 : deleteProgress?.cancelRequested
-                  ? `Finishing “${deleteProgress.currentTitle}”. Remaining chats will not be changed.`
-                  : `${deleteProgress?.completed ?? 0} of ${deleteProgress?.total ?? 0} complete. Processing “${deleteProgress?.currentTitle ?? "Untitled chat"}”. Keep this tab open.`}
+                  ? "Finishing the current chat. Remaining chats will not be changed."
+                  : `${deleteProgress?.completed ?? 0} of ${deleteProgress?.total ?? 0} complete. Keep this tab open.`}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -245,6 +250,9 @@ export function SidebarChatSelectionControls({
               type="button"
               size="sm"
               variant="outline"
+              // Fixed width so pressing it does not resize the button under
+              // the pointer as the label becomes "Cancelling…".
+              className="w-28"
               disabled={deleteProgress?.preparing || deleteProgress?.cancelRequested}
               onClick={onCancelDeleteProgress}
             >
@@ -253,7 +261,7 @@ export function SidebarChatSelectionControls({
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   Cancelling…
                 </>
-              ) : "Cancel after this chat"}
+              ) : "Cancel"}
             </Button>
           </DialogFooter>
         </DialogContent>
