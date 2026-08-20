@@ -316,6 +316,50 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     });
   });
 
+  it("lets an interactive Test force a real exchange through an active backoff", async () => {
+    // Operator ruling: the Test button must always skip "retry after" -- a
+    // manual interaction overrides cooldown timers and forces the truth out.
+    const profileId = "openai-codex:default";
+    saveAuthProfileStore(
+      createExpiredOauthStore({
+        profileId,
+        provider: "openai-codex",
+      }),
+      agentDir,
+    );
+    // Background retries put the profile deep in transient backoff.
+    const store = ensureAuthProfileStore(agentDir);
+    refreshProviderOAuthCredentialWithPluginMock.mockRejectedValueOnce(
+      new Error("HTTP 503 from token endpoint"),
+    );
+    await resolveApiKeyForProfile({ store, profileId, agentDir }).catch(() => undefined);
+
+    // A non-interactive caller is deferred, exactly as before.
+    const deferred = await resolveApiKeyForProfile({
+      store: ensureAuthProfileStore(agentDir),
+      profileId,
+      agentDir,
+    }).catch((error: unknown) => error);
+    expect(deferred).toMatchObject({ code: "oauth_refresh_retry_deferred" });
+
+    // The interactive caller attempts a real exchange and succeeds.
+    refreshProviderOAuthCredentialWithPluginMock.mockResolvedValueOnce({
+      access: "forced-access-token",
+      refresh: "forced-refresh-token",
+      expires: Date.now() + 60 * 60_000,
+    });
+    await expect(
+      resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+        force: true,
+      }),
+    ).resolves.toMatchObject({
+      apiKey: "forced-access-token", // secret-scan-ok: synthetic test credential
+    });
+  });
+
   it("routes a provider-declared dead refresh token to reconnect-required, not retry (#480)", async () => {
     const profileId = "openai-codex:default";
     saveAuthProfileStore(

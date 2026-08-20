@@ -877,6 +877,20 @@ async function refreshOAuthProfileOwned(
         // failure gate correctly suppresses this exchange attempt.
         return bootstrapped;
       }
+      // Operator ruling (#480): a forced (manual) attempt overrides cooldown
+      // timers -- it becomes the new reference point, so transient history is
+      // cleared and a failure after it restarts the ladder at rung one.
+      // Terminal history stays: a forced attempt may bypass it for this
+      // exchange, but never downgrades the decision.
+      if (params.force) {
+        const forcedStats = store.usageStats?.[params.profileId];
+        if (forcedStats?.oauthRefreshFailure?.kind === "transient") {
+          store.usageStats![params.profileId] = {
+            ...forcedStats,
+            oauthRefreshFailure: undefined,
+          };
+        }
+      }
       prepared.attempt = beginOAuthRefreshAttempt({
         store,
         profileId: params.profileId,

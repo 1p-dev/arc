@@ -273,6 +273,9 @@ type ResolveApiKeyForProfileParams = {
   store: AuthProfileStore;
   profileId: string;
   agentDir?: string;
+  /** Operator-interactive resolution (a Test button, a doctor command): force
+   * one real exchange through any active backoff instead of deferring. */
+  force?: boolean;
 };
 
 type SecretDefaults = NonNullable<OpenClawConfig["secrets"]>["defaults"];
@@ -342,6 +345,10 @@ type RefreshOAuthTokenParams = {
   profileId: string;
   provider: string;
   agentDir?: string;
+  /** Operator-interactive trigger: bypass the failure gate and reset transient
+   * backoff history, per the #480 ruling that a manual action overrides
+   * cooldown timers. Terminal decisions are still never downgraded. */
+  force?: boolean;
 };
 
 async function refreshOAuthTokenOwned(
@@ -399,6 +406,7 @@ async function refreshOAuthTokenOwned(
         state: store.usageStats?.[params.profileId]?.oauthRefreshFailure,
         credentialHash,
         now,
+        ...(params.force ? { force: true } : {}),
         scope: failureScope,
       });
       if (refreshGate.status === "terminal_suppressed") {
@@ -414,6 +422,14 @@ async function refreshOAuthTokenOwned(
         return false;
       }
 
+      // Forced attempt: clear transient history so escalation restarts from
+      // this attempt's result (see RefreshOAuthTokenParams.force).
+      if (params.force && store.usageStats?.[params.profileId]?.oauthRefreshFailure?.kind === "transient") {
+        store.usageStats[params.profileId] = {
+          ...store.usageStats[params.profileId],
+          oauthRefreshFailure: undefined,
+        };
+      }
       prepared.attempt = beginOAuthRefreshAttempt({
         store,
         profileId: params.profileId,
@@ -1020,6 +1036,7 @@ export async function resolveApiKeyForProfile(
       profileId,
       provider: storedOAuthCred.provider,
       agentDir: params.agentDir,
+      ...(params.force ? { force: true } : {}),
     });
     if (!result) {
       return null;

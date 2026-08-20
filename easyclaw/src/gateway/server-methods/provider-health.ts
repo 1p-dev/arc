@@ -1,4 +1,5 @@
 import { authProfileDisplayName } from "../../agents/auth-profiles/accounts.js";
+import { refreshProviderOAuthProfile } from "../../agents/auth-profiles/provider-refresh.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../../agents/auth-profiles/types.js";
 import { resolveProfilesUnavailableReason } from "../../agents/auth-profiles/usage.js";
@@ -199,6 +200,29 @@ export const providerHealthHandlers: GatewayRequestHandlers = {
         ),
       );
       return;
+    }
+
+    // Operator ruling (#480): an interactive Test always skips "retry after".
+    // When the stored credential cannot serve as-is, force one real exchange
+    // first through the manual path -- it resets transient backoff, and a dead
+    // token reaches its terminal classification (and the reconnect card) in
+    // one click instead of hiding behind a deferred retry.
+    if (
+      profileId &&
+      credential?.type === "oauth" &&
+      typeof credential.expires === "number" &&
+      credential.expires <= Date.now()
+    ) {
+      try {
+        await refreshProviderOAuthProfile({
+          profileId,
+          provider: parsedModel.provider,
+          source: "manual_refresh",
+          force: true,
+        });
+      } catch {
+        // The probe itself reports the resulting state.
+      }
     }
 
     try {
