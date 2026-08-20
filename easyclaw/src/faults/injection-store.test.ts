@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  registerAvailabilityFaultHook,
+  resolveAccountAvailability,
+} from "../canon/availability.js";
+import {
   __testing,
+  availabilityFaultHook,
   clearAllFaults,
   clearFault,
   dispatchFaultHook,
+  installAvailabilityFaultHook,
   listFaults,
   MAX_ACTIVE_FAULTS,
   registerFaultAvailabilityProbe,
@@ -173,6 +179,80 @@ describe("clearing", () => {
     set({ entity: { kind: "provider", provider: "other" } });
     expect(clearFault({ entity: { kind: "provider", provider: "acme" } })).toHaveLength(1);
     expect(listFaults()).toHaveLength(1);
+  });
+});
+
+describe("availabilityFaultHook (class P)", () => {
+  it("declines when nothing is injected", () => {
+    expect(availabilityFaultHook({ provider: "acme", profileId: "acme:work" })).toBeNull();
+  });
+
+  it("answers a TTL-bounded cooled verdict for an injected unavailable", () => {
+    __testing.setNowForTest(() => T0);
+    set({ state: "unavailable", ttlSeconds: 60 });
+    expect(availabilityFaultHook({ provider: "acme" })).toEqual({
+      state: "cooled",
+      kind: "transient",
+      until: T0 + 60_000,
+    });
+  });
+
+  it("projects signed_out the way a real terminal-refresh row projects, bounded by TTL", () => {
+    __testing.setNowForTest(() => T0);
+    set({
+      entity: { kind: "account", profileId: "acme:work" },
+      state: "signed_out",
+      ttlSeconds: 60,
+    });
+    expect(availabilityFaultHook({ profileId: "acme:work" })).toEqual({
+      state: "disabled",
+      source: "failure",
+      reason: "auth_permanent",
+      until: T0 + 60_000,
+    });
+  });
+
+  it("never answers for a class O fault -- the entity must stay a candidate to be dispatched", () => {
+    set({ state: "overloaded" });
+    expect(availabilityFaultHook({ provider: "acme" })).toBeNull();
+  });
+
+  it("prefers the account fault over the provider fault, falling through mixed classes", () => {
+    // Account carries class O (stays candidate here); provider carries class P.
+    set({ entity: { kind: "account", profileId: "acme:work" }, state: "auth" });
+    set({ entity: { kind: "provider", provider: "acme" }, state: "unavailable" });
+    const verdict = availabilityFaultHook({ provider: "acme", profileId: "acme:work" });
+    expect(verdict?.state).toBe("cooled");
+  });
+
+  it("stops answering the moment the fault expires", () => {
+    __testing.setNowForTest(() => T0);
+    set({ state: "unavailable", ttlSeconds: 60 });
+    __testing.setNowForTest(() => T0 + 61_000);
+    expect(availabilityFaultHook({ provider: "acme" })).toBeNull();
+  });
+
+  it("loses to a standing operator disable inside the real canon verdict (rule 1 by arm order)", () => {
+    __testing.setNowForTest(() => T0);
+    installAvailabilityFaultHook();
+    try {
+      set({ entity: { kind: "account", profileId: "acme:work" }, state: "unavailable" });
+      const withDisable = resolveAccountAvailability({
+        profileId: "acme:work",
+        provider: "acme",
+        operatorDisable: { setAt: T0 - 1_000 },
+        now: T0,
+      });
+      expect(withDisable).toEqual({ state: "disabled", source: "operator" });
+      const withoutDisable = resolveAccountAvailability({
+        profileId: "acme:work",
+        provider: "acme",
+        now: T0,
+      });
+      expect(withoutDisable.state).toBe("cooled");
+    } finally {
+      registerAvailabilityFaultHook(null);
+    }
   });
 });
 

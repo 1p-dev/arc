@@ -4,6 +4,7 @@ import { isOperatorDisableActive } from "../../canon/availability.js";
 import {
   clearAllFaults,
   clearFault,
+  installAvailabilityFaultHook,
   installDispatchFaultHook,
   listFaults,
   listRecentFaults,
@@ -44,6 +45,7 @@ function ensureFaultRuntimeWired(): void {
   }
   runtimeWired = true;
   installDispatchFaultHook();
+  installAvailabilityFaultHook();
   registerFaultAvailabilityProbe((entity) => {
     // Only accounts have a durable operator disable today (PLAN 3.6:
     // provider-level disable is unruled). Returning null keeps the mask

@@ -28,6 +28,8 @@
  * accepted and listed here already so the two arms share one vocabulary.
  */
 
+import type { AccountAvailability } from "../canon/availability.js";
+import { registerAvailabilityFaultHook } from "../canon/availability.js";
 import {
   REASON_POLICY,
   type AuthProfileFailureReason,
@@ -355,4 +357,77 @@ export function dispatchFaultHook(input: {
 /** Wire the class O hook into the canon dispatch seam. */
 export function installDispatchFaultHook(): void {
   registerDispatchFaultHook(dispatchFaultHook);
+}
+
+/**
+ * Class P: how an injected predicate state projects into the canon
+ * availability verdict. TTL-bounded always (`until: expiresAt` -- a drill
+ * must end), mapped onto the verdict the REAL degraded state would produce:
+ *
+ * - `unavailable` -> a transient cooldown (sorted last, skipped, recovers);
+ * - `signed_out`  -> the auth_permanent disable a terminal-refresh row
+ *   projects, TTL-bounded rather than standing;
+ * - `invalid`     -> approximated as an auth disable. True credential
+ *   INELIGIBILITY (removal from the candidate set) lives at the eligibility
+ *   predicate, which has no canon seam yet; when it gets one, `invalid`
+ *   moves there and this approximation goes away.
+ *
+ * A class O fault deliberately returns null here: the entity must remain a
+ * CANDIDATE so it can be selected and fail at dispatch -- answering for it
+ * pre-dispatch would collapse the two classes into one and lose exactly the
+ * discovers-and-reacts behaviour class O exists to exercise.
+ *
+ * No provenance field rides the verdict: the availability read path is pure
+ * (no durable writer consumes it), so the spec's injected-provenance rail
+ * does not bind here. If a durable writer ever consumes this verdict, the
+ * field becomes mandatory first (spec section 4, requirement 6).
+ */
+function toAvailabilityVerdict(record: FaultRecord): AccountAvailability | null {
+  if (record.reasonVerdict !== null) {
+    return null;
+  }
+  switch (record.state as PredicateFaultState) {
+    case "unavailable":
+      return { state: "cooled", kind: "transient", until: record.expiresAt };
+    case "signed_out":
+      return {
+        state: "disabled",
+        source: "failure",
+        reason: "auth_permanent",
+        until: record.expiresAt,
+      };
+    case "invalid":
+      return { state: "disabled", source: "failure", reason: "auth", until: record.expiresAt };
+    default:
+      return null;
+  }
+}
+
+/** The class P hook the canon availability verdict consults (between the
+ * operator-disable arm and the derived truth). Account fault first, then the
+ * provider-wide one -- most specific wins, mirroring class O. */
+export function availabilityFaultHook(input: {
+  provider?: string;
+  profileId?: string;
+}): AccountAvailability | null {
+  sweepExpired(deps.now());
+  const candidates = [
+    input.profileId ? state.faults.get(`account:${input.profileId}`) : undefined,
+    input.provider ? state.faults.get(`provider:${input.provider}`) : undefined,
+  ];
+  for (const record of candidates) {
+    if (!record) {
+      continue;
+    }
+    const verdict = toAvailabilityVerdict(record);
+    if (verdict) {
+      return verdict;
+    }
+  }
+  return null;
+}
+
+/** Wire the class P hook into the canon availability verdict. */
+export function installAvailabilityFaultHook(): void {
+  registerAvailabilityFaultHook(availabilityFaultHook);
 }
