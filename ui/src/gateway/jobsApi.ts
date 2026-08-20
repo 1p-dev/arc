@@ -3187,10 +3187,21 @@ export function useProviderHealth(): {
 
   useEffect(() => doFetch(), [doFetch]);
   useVisiblePolling(doFetch, status === "connected", PROVIDER_HEALTH_POLL_INTERVAL_MS);
+  // Revalidate WITHOUT blanking. This signal fires on any credential change --
+  // including a single account's Test -- and it is global, so blanking here
+  // emptied every provider's issues on every surface at once: the account rows,
+  // the dashboard's dead-provider alert and the header alerts all lost their
+  // state and got it back a request later. On the providers page that read as a
+  // card blinking and the list jumping, because an issue line vanishing makes
+  // its card shorter and everything below it moves up.
+  //
+  // The truth being reported had not changed at all -- an exhausted balance is
+  // still exhausted while we re-ask. Keep showing it: the fetch below replaces
+  // the data on success, and `if (payload)` already keeps the previous value
+  // when a refresh fails or is superseded.
   useEffect(
     () =>
       subscribeProviderUsageRefresh(() => {
-        setData(null);
         doFetch(true);
       }),
     [doFetch],
