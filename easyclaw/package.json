@@ -128,6 +128,10 @@
       "types": "./dist/plugin-sdk/test-model.d.ts",
       "default": "./dist/plugin-sdk/test-model.js"
     },
+    "./plugin-sdk/provider-availability": {
+      "types": "./dist/plugin-sdk/provider-availability.d.ts",
+      "default": "./dist/plugin-sdk/provider-availability.js"
+    },
     "./plugin-sdk/session-transcript": {
       "types": "./dist/plugin-sdk/session-transcript.d.ts",
       "default": "./dist/plugin-sdk/session-transcript.js"
