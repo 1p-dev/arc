@@ -2,6 +2,7 @@ import { resolveThinkingDefaultForModel } from "../auto-reply/thinking.shared.js
 import {
   isProviderSwitchedOff,
   resolveOperatorDisabledProviderIds,
+  resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
 import { CURATED, type CuratedModel } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
@@ -18,6 +19,7 @@ import {
 } from "./provider-id.js";
 import { readProviders } from "./providers/store.js";
 import { resolveRoute } from "./routing/router.js";
+import { readUnavailableModels } from "./routing/store.js";
 
 export type ModelRef = {
   provider: string;
@@ -479,6 +481,19 @@ export function readOperatorDisabledProviderIds(): ReadonlySet<string> {
   }
 }
 
+/**
+ * The operator-ignored model set for run-primary admission and write-time pin
+ * refusal (ruling 25), read once per command from the routing store through
+ * the canon derivation. Fail-open on store trouble, like the provider arm.
+ */
+export function readOperatorIgnoredModelKeys(): ReadonlySet<string> {
+  try {
+    return resolveOperatorIgnoredModelKeys(readUnavailableModels());
+  } catch {
+    return new Set();
+  }
+}
+
 /** The one calm sentence for a refused switched-off provider (#488). Every
  * surface that refuses -- the run-primary gate, the session patch, the /model
  * directive, the agent tool relaying the gateway -- says exactly this, so the
@@ -496,9 +511,32 @@ export type ProviderSwitchedOffRefusal = {
   message: string;
 };
 
+/** The one calm sentence for a refused IGNORED model (ruling 25): same voice
+ * and shape as the provider arm's, the remedy by name (the Ignore control on
+ * the model's info panel). */
+export function formatModelIgnoredRefusal(provider: string, model: string): string {
+  return `Model "${provider}/${model}" is ignored. Unignore it from the model's info panel to use it.`;
+}
+
+export type ModelIgnoredRefusal = {
+  kind: "MODEL_IGNORED";
+  /** Provider-qualified model id. */
+  candidate: string;
+  message: string;
+};
+
+/** A write-time pin refusal: the provider arm (#488) or the model arm (ruling
+ * 25). Both carry `candidate` + `message`; renderers need nothing else. */
+export type ModelPinRefusal = ProviderSwitchedOffRefusal | ModelIgnoredRefusal;
+
+export function isModelPinRefusal(refusal: { kind: string }): refusal is ModelPinRefusal {
+  return refusal.kind === "PROVIDER_SWITCHED_OFF" || refusal.kind === "MODEL_IGNORED";
+}
+
 /**
- * The WRITE-TIME twin of the run-primary gate (#488): may this model be PINNED
- * to a session at all? Provider arm only -- agent allowlists are run-time
+ * The WRITE-TIME twin of the run-primary gate (#488, ruling 25): may this
+ * model be PINNED to a session at all? Operator-intent arms only -- the
+ * provider switch, then the model ignore; agent allowlists are run-time
  * concerns the gate still applies -- so a surface can never report "done"
  * about a pin that dispatch will refuse one turn later. Null when admitted.
  */
@@ -507,22 +545,35 @@ export function resolveModelPinRefusal(params: {
   model: string;
   /** Defaults to a fresh store read; tests and batch callers pass the set. */
   disabledProviders?: ReadonlySet<string>;
-}): ProviderSwitchedOffRefusal | null {
+  /** Defaults to a fresh store read; tests and batch callers pass the set. */
+  ignoredModelKeys?: ReadonlySet<string>;
+}): ModelPinRefusal | null {
   const disabled = params.disabledProviders ?? readOperatorDisabledProviderIds();
-  if (!isProviderSwitchedOff(params.provider, disabled, normalizeProviderIdForAuth)) {
-    return null;
+  const candidate = modelKey(params.provider, params.model);
+  if (isProviderSwitchedOff(params.provider, disabled, normalizeProviderIdForAuth)) {
+    return {
+      kind: "PROVIDER_SWITCHED_OFF",
+      provider: params.provider,
+      candidate,
+      message: formatProviderSwitchedOffRefusal(params.provider, params.model),
+    };
   }
-  return {
-    kind: "PROVIDER_SWITCHED_OFF",
-    provider: params.provider,
-    candidate: modelKey(params.provider, params.model),
-    message: formatProviderSwitchedOffRefusal(params.provider, params.model),
-  };
+  const ignored = params.ignoredModelKeys ?? readOperatorIgnoredModelKeys();
+  if (ignored.has(candidate)) {
+    return {
+      kind: "MODEL_IGNORED",
+      candidate,
+      message: formatModelIgnoredRefusal(params.provider, params.model),
+    };
+  }
+  return null;
 }
 
 export type RunPrimaryRefusal =
   /** The operator switched the model's provider off -- intent, calm tone. */
   | "provider_switched_off"
+  /** The operator ignored the model itself (ruling 25) -- intent, calm tone. */
+  | "model_ignored"
   /** Outside this agent's allowlist (catalogue member, not allowed). */
   | "not_allowed"
   /** Not a catalogue member at all. */
@@ -535,16 +586,19 @@ export type RunPrimaryRefusal =
  * independent checks that had to agree is the shape that produced #488;
  * this is the collapse: a control mutation here fails every gate at once.
  *
- * Precedence: the provider arm FIRST (operator intent outranks allowlists --
- * a switched-off provider's model is refused even when allowlisted), then
- * the agent allowlist with its CLI-provider and catalogue-override carve-outs
- * exactly as before. Returns null when admitted.
+ * Precedence: the operator-intent arms FIRST, broadest level first (the
+ * ladder: provider > model) -- intent outranks allowlists, so a switched-off
+ * provider's model or an ignored model is refused even when allowlisted --
+ * then the agent allowlist with its CLI-provider and catalogue-override
+ * carve-outs exactly as before. Returns null when admitted.
  */
 export function resolveRunPrimaryRefusal(params: {
   cfg?: OpenClawConfig;
   provider: string;
   model: string;
   disabledProviders: ReadonlySet<string>;
+  /** Operator-ignored model keys (ruling 25); absent = no model arm. */
+  ignoredModelKeys?: ReadonlySet<string>;
   allowAny: boolean;
   allowedKeys: ReadonlySet<string>;
   /** The model is a catalogue member (drives not_allowed vs not_in_catalog). */
@@ -552,8 +606,14 @@ export function resolveRunPrimaryRefusal(params: {
   /** Explicit-override carve-out: any catalogue member may be requested. */
   allowCatalogModelOverride?: boolean;
 }): RunPrimaryRefusal | null {
-  if (isProviderSwitchedOff(params.provider, params.disabledProviders, normalizeProviderIdForAuth)) {
+  if (
+    isProviderSwitchedOff(params.provider, params.disabledProviders, normalizeProviderIdForAuth)
+  ) {
     return "provider_switched_off";
+  }
+  const key = modelKey(params.provider, params.model);
+  if (params.ignoredModelKeys?.has(key)) {
+    return "model_ignored";
   }
   if (isCliProvider(params.provider, params.cfg)) {
     return null;
@@ -561,7 +621,6 @@ export function resolveRunPrimaryRefusal(params: {
   if (params.allowAny) {
     return null;
   }
-  const key = modelKey(params.provider, params.model);
   if (params.allowedKeys.has(key)) {
     return null;
   }

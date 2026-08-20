@@ -73,8 +73,10 @@ import {
 } from "../agents/model-fallback.js";
 import {
   buildAllowedModelSet,
+  formatModelIgnoredRefusal,
   formatProviderSwitchedOffRefusal,
   readOperatorDisabledProviderIds,
+  readOperatorIgnoredModelKeys,
   resolveRunPrimaryRefusal,
   isCliProvider,
   modelKey,
@@ -91,8 +93,8 @@ import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.j
 import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
-import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
+import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
@@ -120,6 +122,7 @@ import {
   type ThinkLevel,
   type VerboseLevel,
 } from "../auto-reply/thinking.js";
+import { formatDisplacementDetail, shouldAnnounceDisplacement } from "../canon/displacement.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { resolveCommandSecretRefsViaGateway } from "../cli/command-secret-gateway.js";
 import { getAgentRuntimeCommandSecretTargetIds } from "../cli/command-secret-targets.js";
@@ -1444,8 +1447,7 @@ async function agentCommandInternalAdmitted(
           const staleSnapshot =
             skillsSnapshotVersion > 0 &&
             (sessionEntry?.skillsSnapshot?.version ?? 0) < skillsSnapshotVersion;
-          const needsPersistence =
-            isNewSession || !sessionEntry?.skillsSnapshot || staleSnapshot;
+          const needsPersistence = isNewSession || !sessionEntry?.skillsSnapshot || staleSnapshot;
           const skillFilter = resolveAgentSkillsFilter(cfg, sessionAgentId);
           return {
             skillsSnapshot: needsPersistence
@@ -1574,6 +1576,8 @@ async function agentCommandInternalAdmitted(
     // The provider arm of run-primary admission (#488): one store read, one
     // canon derivation, consulted by every gate below through one helper.
     const operatorDisabledProviders = readOperatorDisabledProviderIds();
+    // The model arm (ruling 25): an ignored model never serves, pinned or not.
+    const operatorIgnoredModelKeys = readOperatorIgnoredModelKeys();
 
     if (needsModelCatalog) {
       modelCatalog = await loadModelCatalog({ config: cfg });
@@ -1601,9 +1605,11 @@ async function agentCommandInternalAdmitted(
           provider: normalizedOverride.provider,
           model: normalizedOverride.model,
           disabledProviders: operatorDisabledProviders,
+          ignoredModelKeys: operatorIgnoredModelKeys,
           allowAny: allowAnyModel,
           allowedKeys: allowedModelKeys,
-          inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
+          inCatalog:
+            modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
         });
         if (stickyRefusal) {
           // The operator's own pick is being bypassed for this run: they want
@@ -1613,6 +1619,9 @@ async function agentCommandInternalAdmitted(
           // available candidate (`defaultProvider/defaultModel` is the route's
           // resolved primary after compile drops) or stops there if the chain
           // has none.
+          const stickyIntent =
+            stickyRefusal === "provider_switched_off" || stickyRefusal === "model_ignored";
+          const stickyDetail = formatDisplacementDetail({ reason: stickyRefusal, from: key });
           preDispatchFallbackTransition = {
             fromProvider: normalizedOverride.provider,
             fromModel: normalizedOverride.model,
@@ -1621,12 +1630,19 @@ async function agentCommandInternalAdmitted(
             reason:
               stickyRefusal === "provider_switched_off"
                 ? "Its provider is switched off"
-                : stickyRefusal === "not_allowed"
-                  ? "Not allowed for this agent"
-                  : "Not in the model catalogue",
+                : stickyRefusal === "model_ignored"
+                  ? "Ignored by you"
+                  : stickyRefusal === "not_allowed"
+                    ? "Not allowed for this agent"
+                    : "Not in the model catalogue",
+            // Operator intent reads as a calm substitution (#496) with the
+            // complete second line canon owns (ruling 25); faults keep the
+            // recovery framing.
+            ...(stickyIntent ? { cause: "operator_intent" as const } : {}),
+            ...(stickyDetail ? { detail: stickyDetail } : {}),
             attempt: 1,
           };
-          if (stickyRefusal !== "provider_switched_off") {
+          if (!stickyIntent) {
             // Not allowed / not in the catalogue: the pin cannot ever serve
             // here, so it is cleared (today's behaviour).
             const { updated } = applyModelOverrideToSessionEntry({
@@ -1643,11 +1659,13 @@ async function agentCommandInternalAdmitted(
               });
             }
           }
-          // A switched-off provider is a standing operator state that can be
-          // flipped back: the pin is operator intent and SURVIVES the outage
-          // (disabled is still maintained) -- bypassed for this run, kept in
-          // the store, so re-enabling the provider restores the choice instead
-          // of leaving the session on the default with nothing to go back to.
+          // A switched-off provider or an ignored model (ruling 25) is a
+          // standing operator state that can be flipped back: the pin is
+          // operator intent and SURVIVES the outage (disabled is still
+          // maintained) -- bypassed for this run, kept in the store, so
+          // re-enabling the provider or unignoring the model restores the
+          // choice instead of leaving the session on the default with nothing
+          // to go back to.
         }
       }
     }
@@ -1663,9 +1681,11 @@ async function agentCommandInternalAdmitted(
         provider: normalizedStored.provider,
         model: normalizedStored.model,
         disabledProviders: operatorDisabledProviders,
+        ignoredModelKeys: operatorIgnoredModelKeys,
         allowAny: allowAnyModel,
         allowedKeys: allowedModelKeys,
-        inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
+        inCatalog:
+          modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
       });
       if (!storedRefusal) {
         provider = normalizedStored.provider;
@@ -1696,6 +1716,7 @@ async function agentCommandInternalAdmitted(
         provider: explicitRef.provider,
         model: explicitRef.model,
         disabledProviders: operatorDisabledProviders,
+        ignoredModelKeys: operatorIgnoredModelKeys,
         allowAny: allowAnyModel,
         allowedKeys: allowedModelKeys,
         inCatalog: isCatalogModel ?? false,
@@ -1705,6 +1726,14 @@ async function agentCommandInternalAdmitted(
         // Operator intent, calm tone, and the remedy by name.
         throw new Error(
           formatProviderSwitchedOffRefusal(
+            sanitizeForLog(explicitRef.provider),
+            sanitizeForLog(explicitRef.model),
+          ),
+        );
+      }
+      if (explicitRefusal === "model_ignored") {
+        throw new Error(
+          formatModelIgnoredRefusal(
             sanitizeForLog(explicitRef.provider),
             sanitizeForLog(explicitRef.model),
           ),
@@ -1728,13 +1757,23 @@ async function agentCommandInternalAdmitted(
       const droppedPrimary = route.dropped?.find((dropped) => dropped.wasPrimary === true);
       // Rendered EVERY turn the chain routes around its primary (operator
       // ruling, 2026-08-20: "it should keep warning at every turn like it does
-      // now until you manually change it").
-      if (droppedPrimary) {
+      // now until you manually change it") -- EXCEPT when the primary was
+      // ignored by the operator themselves: on a default selection their own
+      // ignore is not news (ruling 25: "we dont need to see ignored models in
+      // general (hence ignored)"). Canon decides; nothing here re-derives it.
+      if (
+        droppedPrimary &&
+        shouldAnnounceDisplacement({ reason: droppedPrimary.reason, selection: "default" })
+      ) {
         const requested = parseModelRef(droppedPrimary.ref, DEFAULT_PROVIDER) ?? {
           provider: "",
           model: droppedPrimary.ref,
         };
         const cause = routeDropCause(droppedPrimary.reason);
+        const detail = formatDisplacementDetail({
+          reason: droppedPrimary.reason,
+          from: modelKey(requested.provider, requested.model),
+        });
         preDispatchFallbackTransition = {
           fromProvider: requested.provider,
           fromModel: requested.model,
@@ -1742,6 +1781,7 @@ async function agentCommandInternalAdmitted(
           toModel: model,
           reason: formatRouteDropReason(droppedPrimary.reason),
           ...(cause ? { cause } : {}),
+          ...(detail ? { detail } : {}),
           attempt: 1,
         };
       }

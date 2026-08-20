@@ -12,9 +12,9 @@ import { resolveSession } from "../agents/command/session.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
-import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { flagModelUnavailable, writeRoutingTable } from "../agents/routing/store.js";
 import {
   beginVoiceRoutingSession,
@@ -2586,6 +2586,10 @@ describe("agentCommand", () => {
           toProvider: "anthropic",
           toModel: lastRun?.model,
           reason: "Its provider is switched off",
+          // Operator intent: calm framing, and the one complete sentence canon
+          // owns -- never "you've ignored" for a provider switch (ruling 25).
+          cause: "operator_intent",
+          detail: "You've switched off the provider of openai/gpt-4.1-mini",
         });
         // The pin SURVIVES the outage, organically (operator ruling): it is
         // never cleared by a provider-off, so the moment the provider is back
@@ -2626,6 +2630,136 @@ describe("agentCommand", () => {
         );
 
         expectLastRunProviderModel("openai", "gpt-4.1-mini");
+      });
+    });
+  });
+
+  describe("an ignored model is routed around, and that is news only when you chose it (ruling 25)", () => {
+    const catalogue = [
+      { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+      { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+    ];
+
+    // The routing store is pointed at a temp file by seedRoutingDefaultChain;
+    // flag AFTER seeding so the flag lands in the store the router reads.
+    function ignore(modelKey: string) {
+      flagModelUnavailable({ modelKey, reason: "operator_ignored", catalogSignature: "" });
+    }
+
+    afterEach(() => {
+      setProvidersDbPathForTests(null);
+    });
+
+    it("says nothing on a default selection whose chain primary you ignored", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        seedRoutingDefaultChain(["anthropic/claude-opus-4-5", "openai/gpt-4.1-mini"]);
+        ignore("anthropic/claude-opus-4-5");
+        mockConfig(home, store, { models: { "openai/gpt-4.1-mini": {} } });
+
+        await runAgentWithSessionKey("agent:main:subagent:ignored-default-silent");
+
+        // Routed around, served from the next candidate, and no card: the
+        // operator's own ignore is not news ("hence ignored").
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+        expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toBeUndefined();
+      });
+    });
+
+    it("still tells you, with the truthful sentence, when the chain primary's PROVIDER is switched off", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        seedRoutingDefaultChain(["openai/gpt-4.1-mini", "anthropic/claude-opus-4-5"]);
+        setProvidersDbPathForTests(path.join(home, "providers.db"));
+        upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false });
+        upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+        mockConfig(home, store, { models: { "anthropic/claude-opus-4-5": {} } });
+
+        await runAgentWithSessionKey("agent:main:subagent:provider-off-default-card");
+
+        // The operator's live row of 2026-08-20: provider-level cause, and the
+        // card must say so -- not "you've ignored".
+        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toEqual({
+          fromProvider: "openai",
+          fromModel: "gpt-4.1-mini",
+          toProvider: "anthropic",
+          toModel: "claude-opus-4-5",
+          reason: "Switched off by you",
+          cause: "operator_intent",
+          detail: "You've switched off the provider of openai/gpt-4.1-mini",
+          attempt: 1,
+        });
+      });
+    });
+
+    it("routes around a pin on an ignored model, keeps the pin, and says so every turn", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:subagent:ignored-pin";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-ignored-pin",
+            updatedAt: Date.now(),
+            providerOverride: "openai",
+            modelOverride: "gpt-4.1-mini",
+          },
+        });
+        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        ignore("openai/gpt-4.1-mini");
+        mockConfig(home, store, { models: {} });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue as never);
+
+        await agentCommand({ message: "hello", sessionKey }, runtime);
+
+        const lastRun = getLastEmbeddedCall();
+        expect(lastRun?.provider).toBe("anthropic");
+        expect(lastRun?.model).not.toBe("gpt-4.1-mini");
+        expect(lastRun?.preDispatchFallbackTransition).toMatchObject({
+          fromProvider: "openai",
+          fromModel: "gpt-4.1-mini",
+          toProvider: "anthropic",
+          reason: "Ignored by you",
+          cause: "operator_intent",
+          detail: "You've ignored openai/gpt-4.1-mini",
+        });
+        // The pin survives (same logic as a switched-off provider): unignore
+        // the model and the same stored pin serves again.
+        const saved = readSessionStore<{ modelOverride?: string }>(store)[sessionKey];
+        expect(saved?.modelOverride).toBe("gpt-4.1-mini");
+
+        vi.mocked(runEmbeddedPiAgent).mockClear();
+        await agentCommand({ message: "again", sessionKey }, runtime);
+        expect(getLastEmbeddedCall()?.model).not.toBe("gpt-4.1-mini");
+        expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toMatchObject({
+          fromModel: "gpt-4.1-mini",
+          detail: "You've ignored openai/gpt-4.1-mini",
+        });
+      });
+    });
+
+    it("refuses an explicit pick of an ignored model with the calm sentence and the remedy", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        ignore("openai/gpt-4.1-mini");
+        mockConfig(home, store, { models: {} });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue as never);
+
+        await expect(
+          agentCommand(
+            {
+              message: "use the ignored model",
+              sessionKey: "agent:main:subagent:ignored-explicit",
+              provider: "openai",
+              model: "gpt-4.1-mini",
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(
+          'Model "openai/gpt-4.1-mini" is ignored. Unignore it from the model\'s info panel to use it.',
+        );
+        expect(vi.mocked(runEmbeddedPiAgent)).not.toHaveBeenCalled();
       });
     });
   });

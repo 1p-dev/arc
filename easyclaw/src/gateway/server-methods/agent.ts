@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
+import type { ModelPinRefusal } from "../../agents/model-selection.js";
 import {
   normalizeSpawnedRunMetadata,
   resolveIngressWorkspaceOverrideForSpawnedRun,
@@ -31,6 +32,9 @@ import { resolveMessageChannelSelection } from "../../infra/outbound/channel-sel
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { CommandLane } from "../../process/lanes.js";
+import { hasSessionProjectAssignment, setSessionProjectId } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import { resolveInboundSessionProjectId } from "../../routing/bindings.js";
 import {
   classifySessionKeyShape,
   isAcpSessionKey,
@@ -38,13 +42,9 @@ import {
   normalizeAgentId,
   parseAgentSessionKey,
 } from "../../routing/session-key.js";
-import { resolveInboundSessionProjectId } from "../../routing/bindings.js";
-import { hasSessionProjectAssignment, setSessionProjectId } from "../../projects/store.js";
-import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
-import type { ProviderSwitchedOffRefusal } from "../../agents/model-selection.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import {
   announceSessionSettingsChange,
@@ -850,7 +850,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     let sessionEntry: SessionEntry | undefined;
     let sessionOverridesError: ReturnType<typeof errorShape> | undefined;
     let sessionOverridesChanges: SessionSettingsDelta | undefined;
-    let sessionOverridesModelRefused: ModelFitRefusal | ProviderSwitchedOffRefusal | undefined;
+    let sessionOverridesModelRefused: ModelFitRefusal | ModelPinRefusal | undefined;
     let bestEffortDeliver = requestedBestEffortDeliver ?? false;
     let cfgForAgent: ReturnType<typeof loadConfig> | undefined;
     let resolvedSessionKey = requestedSessionKey;

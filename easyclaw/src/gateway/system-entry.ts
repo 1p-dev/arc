@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { isModelPinRefusal, type ModelPinRefusal } from "../agents/model-selection.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import {
@@ -13,7 +14,6 @@ import {
 } from "../config/sessions.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { formatModelFitRefusal, type ModelFitRefusal } from "../sessions/model-fit-check.js";
-import type { ProviderSwitchedOffRefusal } from "../agents/model-selection.js";
 import {
   buildSystemEntryMessage,
   formatSystemEntryText,
@@ -353,8 +353,9 @@ export function appendSystemEntryInSessionLane(
  * the next turn to start. */
 export function appendModelFitRefusalSystemEntry(params: {
   sessionKey: string;
-  /** A context-fit refusal, or the provider arm's (#488) -- one row shape. */
-  refusal: ModelFitRefusal | ProviderSwitchedOffRefusal;
+  /** A context-fit refusal, or a pin refusal (provider arm #488, model arm
+   * ruling 25) -- one row shape. */
+  refusal: ModelFitRefusal | ModelPinRefusal;
   idempotencyKey?: string;
   sessionEntry?: SessionEntry;
   storePath?: string;
@@ -403,20 +404,23 @@ export function appendModelFitRefusalSystemEntry(params: {
       return appendSystemEntryToTranscript({
         transcriptPath,
         type: "model-refused",
-        text:
-          refusal.kind === "PROVIDER_SWITCHED_OFF"
-            ? refusal.message
-            : formatModelFitRefusal(refusal),
+        text: isModelPinRefusal(refusal) ? refusal.message : formatModelFitRefusal(refusal),
         severity: "warn",
         rollupKey: `model-refused:${refusal.candidate}`,
         data:
           refusal.kind === "PROVIDER_SWITCHED_OFF"
-            ? { candidate: refusal.candidate, provider: refusal.provider, reason: "provider_disabled" }
-            : {
+            ? {
                 candidate: refusal.candidate,
-                required: refusal.required,
-                candidateContextWindow: refusal.candidateContextWindow,
-              },
+                provider: refusal.provider,
+                reason: "provider_disabled",
+              }
+            : refusal.kind === "MODEL_IGNORED"
+              ? { candidate: refusal.candidate, reason: "model_ignored" }
+              : {
+                  candidate: refusal.candidate,
+                  required: refusal.required,
+                  candidateContextWindow: refusal.candidateContextWindow,
+                },
         ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
       });
     } catch (error) {

@@ -403,3 +403,25 @@ export function isProviderSwitchedOff(
 ): boolean {
   return disabled.has(normalize(providerId));
 }
+
+/**
+ * The MODEL arm of operator intent (ruling 25): which models has the operator
+ * ignored? Only `operator_ignored` is intent -- the automatic flags
+ * (`not_in_catalog`, `model_not_found`) are faults the chain recovers from on
+ * its own and are never reported as the operator's decision. Keys are the
+ * stored provider-qualified refs (`provider/model`), as the routing store
+ * writes them. ONE derivation for run-primary admission and write-time pin
+ * refusal alike; an ignored model never serves, pinned or not ("hence
+ * ignored").
+ */
+export function resolveOperatorIgnoredModelKeys(
+  rows: ReadonlyArray<{ modelKey: string; reason: string }>,
+): ReadonlySet<string> {
+  const ignored = new Set<string>();
+  for (const row of rows) {
+    if (row.reason === "operator_ignored") {
+      ignored.add(row.modelKey);
+    }
+  }
+  return ignored;
+}

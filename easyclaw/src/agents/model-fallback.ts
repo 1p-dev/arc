@@ -148,11 +148,19 @@ export type ModelFallbackTransition = {
   toModel: string;
   reason: string;
   /**
-   * The replacement was the OPERATOR'S own decision (they ignored the model),
-   * so the transition card reads as a calm substitution rather than recovery
-   * from a fault (#496). Absent = fault framing, which is every other cause.
+   * The replacement was the OPERATOR'S own decision (they ignored the model or
+   * switched its provider off), so the transition card reads as a calm
+   * substitution rather than recovery from a fault (#496). Absent = fault
+   * framing, which is every other cause.
    */
   cause?: "operator_intent";
+  /**
+   * The card's COMPLETE second line for an operator-intent displacement, owned
+   * by canon `formatDisplacementDetail` (ruling 25): "You've ignored <model>" /
+   * "You've switched off the provider of <model>". Capitalised, no trailing
+   * stop. Absent on faults.
+   */
+  detail?: string;
   /** One for the first fallback candidate, two for the next, and so on. */
   attempt: number;
 };
@@ -1531,9 +1539,8 @@ export async function runWithModelFallback<T>(params: {
         // (#497 -- the line read reason=unknown while the walk knew).
         const requestedDisplacedReason = requestedModel
           ? undefined
-          : (attempts.find(
-              (a) => a.provider === params.provider && a.model === params.model,
-            )?.reason ?? (requestedPrimaryDeferredOnFit ? "context_too_small" : undefined));
+          : (attempts.find((a) => a.provider === params.provider && a.model === params.model)
+              ?.reason ?? (requestedPrimaryDeferredOnFit ? "context_too_small" : undefined));
         logModelFallbackDecision({
           decision: "candidate_succeeded",
           runId: params.runId,

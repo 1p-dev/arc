@@ -147,11 +147,16 @@ function buildFallbackTransitionSystemEntry(params: {
   // model fallback" on a deliberate ignore presented a WORKING substitution as
   // an outage. Faults keep the recovery framing byte for byte.
   const intent = transition.cause === "operator_intent";
+  // The second line is a COMPLETE sentence owned by canon (ruling 25), never
+  // composed here from the cause: "you've ignored X" printed for a switched-
+  // off provider was that defect. Rows from before `detail` existed fall back
+  // to the truthful label, which cannot narrate a provider switch as an ignore.
+  const detail = transition.detail?.trim() || `${reason}: ${from}`;
   return buildSystemEntryMessage({
     type: "model-fallback",
     severity: intent ? "info" : "warn",
     text: intent
-      ? `Serving from ${to} — you've ignored ${from}.`
+      ? `Serving from ${to}. ${detail}.`
       : `Attempting model fallback from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
     rollupKey: `${transition.fromProvider}:model-fallback`,
     data: {
@@ -161,6 +166,7 @@ function buildFallbackTransitionSystemEntry(params: {
       toModel: transition.toModel,
       reason,
       ...(transition.cause ? { cause: transition.cause } : {}),
+      ...(transition.detail ? { detail: transition.detail } : {}),
       runId: params.runId,
       attempt: transition.attempt,
     },

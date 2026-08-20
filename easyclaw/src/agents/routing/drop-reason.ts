@@ -1,3 +1,4 @@
+import { isOperatorIntentDisplacement } from "../../canon/displacement.js";
 import type { RouteDroppedModel } from "./router.js";
 
 /**
@@ -31,9 +32,7 @@ const ROUTE_DROP_REASON_TEXT: Record<RouteDroppedModel["reason"], string> = {
  * split is intent-vs-fault, exactly where the availability doctrine keys it.
  */
 export function routeDropCause(reason: RouteDroppedModel["reason"]): "operator_intent" | undefined {
-  return reason === "operator_ignored" || reason === "provider_disabled"
-    ? "operator_intent"
-    : undefined;
+  return isOperatorIntentDisplacement(reason) ? "operator_intent" : undefined;
 }
 
 export function formatRouteDropReason(reason: RouteDroppedModel["reason"]): string {

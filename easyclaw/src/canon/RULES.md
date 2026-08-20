@@ -79,10 +79,11 @@ one owner — surfaces render the verdict, they do not re-derive it.
 
 ## A notice about routing around your intent persists
 
-When the system routes around the operator's own intent -- a pinned model
-whose provider is switched off, an ignored or switched-off chain primary --
-the transition card renders on EVERY turn until the operator changes the
-model themselves. The system never quiets it on their behalf (operator,
+When the system routes around a model the operator CHOSE -- a pinned model
+whose provider is switched off or that they have since ignored -- or around
+a switched-off chain primary, the transition card renders on EVERY turn
+until the operator changes the model themselves. (An ignored model that
+nobody pinned is the exception: see the next section.) The system never quiets it on their behalf (operator,
 2026-08-20: "this keeps the user informed, and allows them to make the
 decision - hiding it will just cause massive confusion, better they correct
 manually"). The pinned choice survives the outage organically: nothing clears
@@ -90,6 +91,32 @@ it and nothing restores it; when the provider returns, the same pin serves
 because it was there all along. A concrete pick pins even when it equals the
 resolved default -- the default is a derivation that moves; the operator's
 choice must not move with it.
+
+## Your own ignore is not news on a default selection
+
+Ruling 25 (operator, 2026-08-20, verbatim): "no, we dont need to see ignored
+models in general (hence ignored)" then "yes, unless you pinned it".
+
+- A chain resolving past an operator-IGNORED model on a default (inherited)
+  selection is SILENT: no card, on any turn. The operator's own ignore is
+  never news, and the picker already shows what serves.
+- The card shows ONLY when the chat is pinned to (or the user explicitly
+  picked) that ignored model and is not getting it: "You've ignored <model>",
+  on every turn until they change the model (the previous section's logic).
+  An ignored model never serves, pinned or not ("hence ignored"): the pin is
+  routed around and KEPT, exactly like a pin on a switched-off provider, and
+  pinning an ignored model is refused at write time in the same calm voice.
+- Unchanged: fault and recovery cards, context-too-small, the provider-level
+  cards, the previous section itself, and the capitalised family for every
+  sentence that still renders. The card's second line is one complete
+  sentence owned by `displacement.ts` ("You've ignored <model>" / "You've
+  switched off the provider of <model>"); no surface composes it from a
+  cause code -- "you've ignored X" printed for a switched-off provider was
+  exactly that defect.
+- Open with the operator (not decided here): whether the chat-input picker
+  hides ignored models, and whether a switched-off provider's displacement on
+  a default selection is also silent. The second is one line in
+  `displacement.ts` either way.
 
 ## Agent tooling
 

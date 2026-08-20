@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -9,6 +8,8 @@ import {
 } from "../../agents/auth-profiles.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../../agents/context-cache.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
+import { flagModelUnavailable, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
@@ -185,6 +186,31 @@ describe("/model chat UX", () => {
     expect(resolved.modelSelection).toBeUndefined();
     expect(resolved.errorText).toContain("Numeric model selection is not supported in chat.");
     expect(resolved.errorText).toContain("Browse: /models or /models <provider>");
+  });
+
+  it("refuses a /model pin on an ignored model with the one calm sentence (ruling 25)", () => {
+    const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "directive-model-ignored-"));
+    setRoutingDbPathForTests(path.join(dbDir, "routing.db"));
+    try {
+      flagModelUnavailable({
+        modelKey: "anthropic/claude-opus-4-5",
+        reason: "operator_ignored",
+        catalogSignature: "",
+      });
+      const resolved = resolveModelSelectionForCommand({
+        command: "/model anthropic/claude-opus-4-5",
+        allowedModelKeys: new Set(["anthropic/claude-opus-4-5"]),
+        allowedModelCatalog: [],
+      });
+
+      expect(resolved.modelSelection).toBeUndefined();
+      expect(resolved.errorText).toBe(
+        'Model "anthropic/claude-opus-4-5" is ignored. Unignore it from the model\'s info panel to use it.',
+      );
+    } finally {
+      setRoutingDbPathForTests(null);
+      fs.rmSync(dbDir, { recursive: true, force: true });
+    }
   });
 
   it("refuses a /model pin on a switched-off provider with the one calm sentence (#488)", () => {

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { isModelPinRefusal } from "../../agents/model-selection.js";
 import {
   abortEmbeddedPiRun,
   isEmbeddedPiRunActive,
@@ -35,7 +36,12 @@ import {
   updateSessionStore,
 } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import {
+  getResourceMonitorSnapshot,
+  isResourceSnapshotStale,
+} from "../../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import {
   isAcpSessionKey,
   isValidAgentId,
@@ -48,12 +54,6 @@ import { announceSessionSettingsChange } from "../../sessions/settings-change.js
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { listActiveSessionRuns } from "../active-session-runs.js";
-import {
-  getResourceMonitorSnapshot,
-  isResourceSnapshotStale,
-} from "../../infra/resource-monitor.js";
-import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
-import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { dropIndexBestEffort, prioritizeSessionLocator } from "../chat-history-index.js";
 import {
   preparePermanentChatDelete,
@@ -66,6 +66,7 @@ import {
   captureChatTrashProof,
   verifyCapturedChatTrashGenerationsAbsent,
 } from "../chat-trash-proof.js";
+import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import type { QueuePauseParams } from "../protocol/index.js";
 import {
@@ -1564,18 +1565,17 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       },
       ...(applied.modelRefused
         ? {
-            modelRefused:
-              applied.modelRefused.kind === "PROVIDER_SWITCHED_OFF"
-                ? {
-                    candidate: applied.modelRefused.candidate,
-                    message: applied.modelRefused.message,
-                  }
-                : {
-                    candidate: applied.modelRefused.candidate,
-                    required: applied.modelRefused.required,
-                    candidateContextWindow: applied.modelRefused.candidateContextWindow,
-                    message: formatModelFitRefusal(applied.modelRefused),
-                  },
+            modelRefused: isModelPinRefusal(applied.modelRefused)
+              ? {
+                  candidate: applied.modelRefused.candidate,
+                  message: applied.modelRefused.message,
+                }
+              : {
+                  candidate: applied.modelRefused.candidate,
+                  required: applied.modelRefused.required,
+                  candidateContextWindow: applied.modelRefused.candidateContextWindow,
+                  message: formatModelFitRefusal(applied.modelRefused),
+                },
           }
         : {}),
     };

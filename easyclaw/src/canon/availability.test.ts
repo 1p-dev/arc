@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
+import type { AuthProfileStore, ProfileUsageStats } from "../agents/auth-profiles/types.js";
 import {
   isProfileInCooldown,
   isProfileInUsageCooldown,
   resolveProfileUnusableUntil,
 } from "../agents/auth-profiles/usage.js";
-import type { AuthProfileStore, ProfileUsageStats } from "../agents/auth-profiles/types.js";
 import {
   aggregateProviderAvailability,
   hasActiveOAuthRefreshBackoff,
@@ -15,6 +15,7 @@ import {
   registerAvailabilityFaultHook,
   resolveAccountAvailability,
   resolveOperatorDisabledProviderIds,
+  resolveOperatorIgnoredModelKeys,
   resolveUnusableUntil,
 } from "./availability.js";
 
@@ -75,9 +76,7 @@ describe("availability parity with the pre-canon predicates", () => {
               expect(verdict.state === "cooled" && verdict.kind === "usage", label).toBe(
                 isProfileInUsageCooldown(store, profileId, NOW),
               );
-              expect(resolveUnusableUntil(stats), label).toBe(
-                resolveProfileUnusableUntil(stats),
-              );
+              expect(resolveUnusableUntil(stats), label).toBe(resolveProfileUnusableUntil(stats));
             }
           }
         }
@@ -88,7 +87,11 @@ describe("availability parity with the pre-canon predicates", () => {
   it("reports the dominant arm with today's precedence", () => {
     expect(
       resolveAccountAvailability({
-        stats: { usageCooldownUntil: FUTURE, disabledUntil: LATER, usageCooldownReason: "weekly-limit" },
+        stats: {
+          usageCooldownUntil: FUTURE,
+          disabledUntil: LATER,
+          usageCooldownReason: "weekly-limit",
+        },
         provider: "anthropic",
         now: NOW,
       }),
@@ -394,5 +397,17 @@ describe("operator-disabled provider ids", () => {
     const disabled = resolveOperatorDisabledProviderIds([{ id: "Kimi", enabled: false }], aliasing);
     expect(isProviderSwitchedOff("kimi-code", disabled, aliasing)).toBe(true);
     expect(isProviderSwitchedOff("KIMI", disabled, aliasing)).toBe(true);
+  });
+});
+
+describe("operator-ignored model keys (ruling 25)", () => {
+  it("only operator_ignored is intent; the automatic flags are faults", () => {
+    const ignored = resolveOperatorIgnoredModelKeys([
+      { modelKey: "xai/grok-4.6", reason: "operator_ignored" },
+      { modelKey: "anthropic/claude-opus-4-5", reason: "model_not_found" },
+      { modelKey: "openai/gpt-5.2", reason: "not_in_catalog" },
+    ]);
+    expect([...ignored]).toEqual(["xai/grok-4.6"]);
+    expect(resolveOperatorIgnoredModelKeys([]).size).toBe(0);
   });
 });

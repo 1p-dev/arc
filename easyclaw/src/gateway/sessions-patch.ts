@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
-  type ProviderSwitchedOffRefusal,
+  type ModelPinRefusal,
   resolveAllowedModelRef,
   resolveDefaultModelForAgent,
   resolveModelPinRefusal,
@@ -104,7 +104,7 @@ export async function applySessionsPatchToStore(params: {
       ok: true;
       entry: SessionEntry;
       changes?: SessionSettingsDelta;
-      modelRefused?: ModelFitRefusal | ProviderSwitchedOffRefusal;
+      modelRefused?: ModelFitRefusal | ModelPinRefusal;
     }
   | { ok: false; error: ErrorShape }
 > {
@@ -131,7 +131,7 @@ export async function applySessionsPatchToStore(params: {
   // Set when a requested model switch was refused by the context-fit guard;
   // the switch is skipped (current model kept) and this is surfaced on the
   // result so the caller can notify without dropping the turn.
-  let modelRefused: ModelFitRefusal | ProviderSwitchedOffRefusal | undefined;
+  let modelRefused: ModelFitRefusal | ModelPinRefusal | undefined;
   let acceptedModelSelection = false;
 
   if ("spawnedBy" in patch) {
@@ -482,8 +482,9 @@ export async function applySessionsPatchToStore(params: {
       // picking the model that was currently the default stored nothing, and
       // the next chain move silently took the session elsewhere.
       const isDefault = false;
-      // The provider arm (#488): a pin on a provider the operator switched off
-      // is refused HERE, at write time, with the same calm sentence the run
+      // The provider arm (#488) and the model arm (ruling 25): a pin on a
+      // provider the operator switched off, or on a model they ignored, is
+      // refused HERE, at write time, with the same calm sentence the run
       // gate uses -- so no surface can report "done" about a pin dispatch
       // will refuse one turn later. Same refuses-but-answers shape as the fit
       // guard below: the refusal rides the result, the turn still runs on the

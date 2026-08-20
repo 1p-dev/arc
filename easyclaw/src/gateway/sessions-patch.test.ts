@@ -1,19 +1,23 @@
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import {
-  resetModelFallbackFixture,
-  seedRoutingDefaultChain,
-} from "../agents/test-helpers/model-fallback-config-fixture.js";
-import { writeRoutingTable } from "../agents/routing/store.js";
-import { afterEach, describe, expect, test } from "vitest";
+  flagModelUnavailable,
+  setRoutingDbPathForTests,
+  writeRoutingTable,
+} from "../agents/routing/store.js";
 import {
   beginVoiceRoutingSession,
   resetVoiceRoutingSessionsForTests,
   shouldVoiceRouteOverrideSessionModel,
 } from "../agents/routing/voice-session.js";
+import {
+  resetModelFallbackFixture,
+  seedRoutingDefaultChain,
+} from "../agents/test-helpers/model-fallback-config-fixture.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";
@@ -292,6 +296,48 @@ describe("gateway sessions patch", () => {
     expect(entry.authProfileOverride).toBeUndefined();
     expect(entry.authProfileOverrideSource).toBeUndefined();
     expect(entry.authProfileOverrideCompactionCount).toBeUndefined();
+  });
+
+  test("refuses a pin on an ignored model at write time, keeping the current model (ruling 25)", async () => {
+    const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "patch-model-ignored-"));
+    setRoutingDbPathForTests(path.join(dbDir, "routing.db"));
+    try {
+      flagModelUnavailable({
+        modelKey: "openai/gpt-5.2",
+        reason: "operator_ignored",
+        catalogSignature: "",
+      });
+      const store: Record<string, SessionEntry> = {
+        "agent:main:main": {
+          sessionId: "sess",
+          updatedAt: 1,
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-5",
+        } as SessionEntry,
+      };
+      const result = await runPatch({
+        store,
+        patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
+        loadGatewayModelCatalog: async () => [
+          { provider: "openai", id: "gpt-5.2", name: "gpt-5.2" },
+        ],
+      });
+      const entry = expectPatchOk(result);
+      // Refuses-but-answers, same shape as the provider arm: the pin is NOT
+      // written ("hence ignored" -- a half-enforced ignore is the mistake the
+      // operator named for providers).
+      expect(entry.providerOverride).toBe("anthropic");
+      expect(entry.modelOverride).toBe("claude-opus-4-5");
+      expect(result.ok && result.modelRefused).toMatchObject({
+        kind: "MODEL_IGNORED",
+        candidate: "openai/gpt-5.2",
+        message:
+          'Model "openai/gpt-5.2" is ignored. Unignore it from the model\'s info panel to use it.',
+      });
+    } finally {
+      setRoutingDbPathForTests(null);
+      fs.rmSync(dbDir, { recursive: true, force: true });
+    }
   });
 
   test("refuses a pin on a switched-off provider at write time, keeping the current model (#488)", async () => {

@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { appendFallbackTransitionSystemEntry } from "./fallback-continuation.js";
@@ -73,6 +73,33 @@ const intentTransition: ModelFallbackTransition = {
   toModel: "grok-4.6",
   reason: "Ignored by you",
   cause: "operator_intent",
+  detail: "You've ignored openai-codex/gpt-5.6-terra",
+  attempt: 1,
+};
+
+// The operator switched a provider off; the pinned model is routed around
+// (ruling 24) and the card must say THAT, not "you've ignored" (ruling 25's
+// one-owner sentence).
+const providerOffTransition: ModelFallbackTransition = {
+  fromProvider: "anthropic",
+  fromModel: "claude-opus-5",
+  toProvider: "moonshot",
+  toModel: "kimi-k3",
+  reason: "Its provider is switched off",
+  cause: "operator_intent",
+  detail: "You've switched off the provider of anthropic/claude-opus-5",
+  attempt: 1,
+};
+
+// A row shaped like the ones written before `detail` existed: intent cause,
+// a non-ignore label, no sentence. Must fall back to the truthful label.
+const legacyIntentTransition: ModelFallbackTransition = {
+  fromProvider: "openai-codex",
+  fromModel: "gpt-5.6-terra",
+  toProvider: "anthropic",
+  toModel: "claude-opus-5",
+  reason: "Switched off by you",
+  cause: "operator_intent",
   attempt: 1,
 };
 
@@ -99,7 +126,7 @@ describe("fallback card framing by cause", () => {
     });
 
     expect(entry.content).toBe(
-      "[system] Serving from xai/grok-4.6 — you've ignored openai-codex/gpt-5.6-terra.",
+      "[system] Serving from xai/grok-4.6. You've ignored openai-codex/gpt-5.6-terra.",
     );
     expect(entry.content).not.toContain("Attempting model fallback");
     expect(entry).toMatchObject({
@@ -112,9 +139,62 @@ describe("fallback card framing by cause", () => {
           toProvider: "xai",
           toModel: "grok-4.6",
           cause: "operator_intent",
+          detail: "You've ignored openai-codex/gpt-5.6-terra",
         },
       },
     });
+  });
+
+  it("says a switched-off provider is a switched-off provider, never an ignore (ruling 25)", () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    const entry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition: providerOffTransition,
+      runId: "run-provider-off",
+      resumeFailedTurn: false,
+      now: 3,
+    });
+
+    expect(entry.content).toBe(
+      "[system] Serving from moonshot/kimi-k3. You've switched off the provider of anthropic/claude-opus-5.",
+    );
+    expect(entry.content).not.toContain("ignored");
+    expect(entry.content).not.toContain("Attempting model fallback");
+    expect(entry).toMatchObject({
+      openclawSystem: {
+        type: "model-fallback",
+        severity: "info",
+        data: {
+          cause: "operator_intent",
+          detail: "You've switched off the provider of anthropic/claude-opus-5",
+        },
+      },
+    });
+  });
+
+  it("falls back to the truthful label for an intent row without a detail sentence", () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    const entry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition: legacyIntentTransition,
+      runId: "run-legacy-intent",
+      resumeFailedTurn: false,
+      now: 3,
+    });
+
+    // The label cannot narrate a provider switch as an ignore; that hard-coded
+    // sentence is the defect this guards against.
+    expect(entry.content).toBe(
+      "[system] Serving from anthropic/claude-opus-5. Switched off by you: openai-codex/gpt-5.6-terra.",
+    );
+    expect(entry.content).not.toContain("ignored");
+    const data = (entry as { openclawSystem?: { data?: Record<string, unknown> } }).openclawSystem
+      ?.data;
+    expect(data && "detail" in data ? data.detail : undefined).toBeUndefined();
   });
 
   it("keeps the recovery framing for a fault, byte for byte", () => {
