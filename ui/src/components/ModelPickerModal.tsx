@@ -7,6 +7,10 @@ import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOl
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import {
+  availabilityPresentation,
+  nearestAvailabilityDeadline,
+} from "@/lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
 // Provider display helpers (shared with ProvidersSection)
@@ -320,6 +324,22 @@ export function ModelPickerModal({
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
   // Row whose full information modal is open (Info button on each row).
   const [infoModel, setInfoModel] = useState<ModelChoice | null>(null);
+  // Availability windows expire by read-side derivation with no gateway event,
+  // so one timer on the nearest deadline re-derives rather than showing a
+  // lapsed cooldown indefinitely (this modal can stay open a long time).
+  const [, setAvailabilityTick] = useState(0);
+  useEffect(() => {
+    const deadline = nearestAvailabilityDeadline(
+      models.map((m) => m.availability),
+      Date.now(),
+    );
+    if (deadline === null) return;
+    const timer = window.setTimeout(
+      () => setAvailabilityTick((t) => t + 1),
+      Math.max(250, deadline - Date.now() + 50),
+    );
+    return () => window.clearTimeout(timer);
+  });
   // Capability filter switches. Each active key requires the model to carry
   // that EXPLICIT grade (agentic/coding/vision/tools native); usage filters
   // OR together within the usage group. Uncurated rows (no grades) only match
@@ -732,6 +752,15 @@ export function ModelPickerModal({
                       const notChat = m.capabilities?.chat === "unsupported";
                       const subscription = isSubscriptionServed(m.provider, providerMetaMap.get(m.provider)?.type);
                       const meta = m;
+                      // Ruling 23: this picker NAMES an off state but never
+                      // enforces it. It configures routing chains and admin
+                      // choices, where picking a model whose accounts are
+                      // currently off is legitimate (turning them back on, or
+                      // configuring ahead of time) -- so `unusable` is
+                      // deliberately not consulted here. The chat composer
+                      // picker, which starts a run right now, is the surface
+                      // that blocks.
+                      const avail = availabilityPresentation(m.availability, Date.now());
                       return (
                         <div key={m.id} className="relative group h-full">
                           {/* The WHOLE card selects the model (click = pick,
@@ -811,6 +840,21 @@ export function ModelPickerModal({
                                     >
                                       {recommendation.label}
                                     </span>
+                                  )}
+                                  {[avail?.chip, avail?.intentChip].map((chip, chipIdx) =>
+                                    chip ? (
+                                      <span
+                                        key={chipIdx}
+                                        title={chip.title}
+                                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 border ${
+                                          chip.tone === "warn"
+                                            ? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                                            : "border-border bg-muted/40 text-muted-foreground"
+                                        }`}
+                                      >
+                                        {chip.text}
+                                      </span>
+                                    ) : null,
                                   )}
                                   <ModelCapabilityBadges
                                     capabilities={m.capabilities}

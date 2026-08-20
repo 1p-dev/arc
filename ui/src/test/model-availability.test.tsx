@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import {
   availabilityPresentation,
@@ -194,5 +195,43 @@ describe("ModelRoutingEditor availability pills", () => {
     expect(screen.queryByText("Ignored")).not.toBeInTheDocument();
     // The provider intent-off marker still rides.
     expect(screen.getByText("Provider off")).toBeInTheDocument();
+  });
+});
+
+describe("ModelPickerModal availability display (admin picker)", () => {
+  const offUntil = Date.now() + 3_600_000;
+  const MODELS: ModelChoice[] = [
+    {
+      id: "claude-opus-5",
+      name: "Claude Opus",
+      provider: "anthropic",
+      availability: {
+        state: "unavailable",
+        level: "account",
+        reason: "account_disabled",
+        source: "operator",
+        until: offUntil,
+      },
+    },
+  ];
+
+  it("names an off state but still lets the operator pick it", () => {
+    const onSelect = vi.fn();
+    render(
+      <ModelPickerModal models={MODELS} onSelect={onSelect} onClose={vi.fn()} />,
+    );
+
+    // The truth is named, in the calm tone (the operator chose this).
+    const chip = screen.getByText(`Off until ${formatAvailabilityUntil(offUntil)}`);
+    expect(chip).toBeInTheDocument();
+    expect(chip.className).toContain("text-muted-foreground");
+
+    // ...and the row is NOT blocked. This picker configures routing chains and
+    // admin choices, where picking a currently-off model is legitimate; only
+    // the chat composer picker, which starts a run now, refuses.
+    const row = screen.getByRole("button", { name: /Use Claude Opus/i });
+    expect(row).not.toBeDisabled();
+    fireEvent.click(row);
+    expect(onSelect).toHaveBeenCalledWith("anthropic/claude-opus-5");
   });
 });
