@@ -73,6 +73,37 @@ describe("SystemNoticeCard model fallback", () => {
     expect(screen.getByText("Provider unavailable (HTTP 503)")).toHaveClass("text-muted-foreground");
   });
 
+  it("frames an operator-intent substitution calmly, with no recovery language", () => {
+    // #496: the operator ignored the model themselves; "Attempting model
+    // fallback" framing presented that working substitution as an outage. The
+    // framing keys on data.cause, not prose, so the card cannot re-alarm a
+    // calm gateway sentence by reconstructing the default prefix.
+    const { container } = render(
+      <SystemNoticeCard
+        system={{
+          type: "model-fallback",
+          severity: "info",
+          data: {
+            fromProvider: "openai-codex",
+            fromModel: "gpt-5.6-terra",
+            toProvider: "xai",
+            toModel: "grok-4.6",
+            reason: "ignored by you",
+            cause: "operator_intent",
+          },
+        }}
+        text="Serving from xai/grok-4.6 — you've ignored openai-codex/gpt-5.6-terra."
+      />,
+    );
+
+    expect(screen.getByText("Serving from xai/grok-4.6")).toBeInTheDocument();
+    expect(screen.getByText("you've ignored openai-codex/gpt-5.6-terra")).toHaveClass(
+      "text-muted-foreground",
+    );
+    expect(container).not.toHaveTextContent(/Attempting model fallback/);
+    expect(container).not.toHaveTextContent(/fell back/);
+  });
+
   it("keeps non-canonical fallback notices visible but hides model-only system entries", () => {
     const { container, rerender } = render(
       <SystemNoticeCard

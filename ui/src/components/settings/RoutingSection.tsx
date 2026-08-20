@@ -75,6 +75,7 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   unparseable: "unparseable ref",
   not_in_catalog: "not in catalogue",
   flagged_unavailable: "flagged unavailable",
+  operator_ignored: "ignored",
   provider_not_connected: "provider not connected",
 };
 
@@ -692,9 +693,10 @@ const MODELS_ASSIST_DEFS = [
     summary:
       "Settings → Agent Models, Default tab: the catch-all model chain editor. The first entry is the " +
       "primary model, the rest are ordered fallbacks tried when a provider fails. Rows carry " +
-      "capability badges plus state pills: amber \"Ignored\" when routing skips the model, calm " +
-      "\"Off\"/\"Provider off\" when the operator turned its accounts or provider off, amber " +
-      "\"Cooling/Locked until\" when its accounts are recovering — each pill's tooltip names the fix. " +
+      "capability badges plus state pills: \"Ignored\" when the operator ignored the model and " +
+      "\"Off\"/\"Provider off\" when they turned its accounts or provider off — both in the " +
+      "red-with-white of operator intent — and amber \"Cooling/Locked until\" when its accounts are " +
+      "recovering on their own — each pill's tooltip names the fix. " +
       "Changes auto-save and the page updates live when routing changes via tools.",
     skills: ["ui-models"],
     panel: MODELS_PANEL,

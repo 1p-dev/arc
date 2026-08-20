@@ -731,7 +731,9 @@ describe("routing store", () => {
     const ignored = resolveRoute({ cfg: {}, context: {} });
     expect(`${ignored.primary.provider}/${ignored.primary.model}`).toBe(SONNET);
     expect(ignored.dropped).toEqual([
-      { ref: GPT, reason: "flagged_unavailable", wasPrimary: true },
+      // The drop carries the operator's own reason, not the generic flag --
+      // presenting a deliberate ignore as "model not found" was #496.
+      { ref: GPT, reason: "operator_ignored", wasPrimary: true },
     ]);
 
     expect(setModelIgnored(GPT, false)).toBe(true);
@@ -891,7 +893,7 @@ describe("quarantine last-resort demotion", () => {
     // An operator ignore is deliberate intent, so it stays a hard block --
     // this is the one case where "quarantined" really does mean unavailable.
     expect(route.fallbacks).toEqual([]);
-    expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable" }]);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "operator_ignored" }]);
     expect(route.restoredQuarantined).toBeUndefined();
   });
 

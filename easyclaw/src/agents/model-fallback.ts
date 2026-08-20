@@ -142,6 +142,12 @@ export type ModelFallbackTransition = {
   toProvider: string;
   toModel: string;
   reason: string;
+  /**
+   * The replacement was the OPERATOR'S own decision (they ignored the model),
+   * so the transition card reads as a calm substitution rather than recovery
+   * from a fault (#496). Absent = fault framing, which is every other cause.
+   */
+  cause?: "operator_intent";
   /** One for the first fallback candidate, two for the next, and so on. */
   attempt: number;
 };

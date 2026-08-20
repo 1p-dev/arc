@@ -718,6 +718,24 @@ export function readRetryableUnavailableModelKeys(): Set<string> {
   return new Set(rows.map((r) => r.model_key));
 }
 
+/**
+ * The subset of flags that are the OPERATOR'S deliberate ignores. The compiler
+ * reads this alongside the full key set so a dropped chain entry can say
+ * "ignored by you" rather than presenting the operator's own decision as a
+ * failure (#496) -- the chain contents are identical either way, only the
+ * reported reason differs.
+ */
+export function readOperatorIgnoredModelKeys(): Set<string> {
+  const s = open();
+  if (!s) {
+    return new Set();
+  }
+  const rows = s.db
+    .prepare(`SELECT model_key FROM routing_unavailable WHERE reason = 'operator_ignored'`)
+    .all() as Array<{ model_key: string }>;
+  return new Set(rows.map((r) => r.model_key));
+}
+
 export function readUnavailableModelKeys(): Set<string> {
   const s = open();
   if (!s) {

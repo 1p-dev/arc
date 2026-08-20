@@ -363,9 +363,9 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
     "Each card shows its sign-in type, default model, account and plan, plus test, refresh, turn-off and remove " +
     "controls. Turning an account off parks it for a chosen time or until it is turned back on: it stays " +
     "connected and signed in, nothing routes to it meanwhile, and reconnecting the account also turns it back " +
-    "on. Its card then reads a calm \"Off\" or \"Off until 14:00\" with a one-click way back — deliberately " +
-    "unlike the amber \"Cooling\" of a rate limit or the red \"Signed out\" of an expired sign-in, because those " +
-    "mean something broke and this means the operator chose it. " +
+    "on. Its card then reads \"Off\" or \"Off until 14:00\" in the red-with-white of operator intent, with a one-click way back — deliberately " +
+    "unlike the amber \"Cooling\" of a rate limit, which is transient and heals itself, or the red \"Signed " +
+    "out\" of an expired sign-in, which means something broke: this means the operator chose it. " +
     "Provider order chooses the implicit default model; account order chooses failover within one provider. " +
     "OAuth is interactive, while API-key and custom-provider lifecycle is available through the provider tools.",
   skills: ["ui-providers"],

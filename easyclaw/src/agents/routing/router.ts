@@ -35,6 +35,7 @@ import {
   getSessionRoute,
   maintainRoutingStore,
   purgeStaleUnavailable,
+  readOperatorIgnoredModelKeys,
   readRetryableUnavailableModelKeys,
   readRoutingTable,
   readUnavailableModelKeys,
@@ -87,7 +88,12 @@ const log = createSubsystemLogger("model-router");
 export type RouteDroppedModel = {
   /** The configured ref as written (unparseable) or normalised "provider/model". */
   ref: string;
-  reason: "unparseable" | "not_in_catalog" | "flagged_unavailable" | "provider_not_connected";
+  reason:
+    | "unparseable"
+    | "not_in_catalog"
+    | "flagged_unavailable"
+    | "operator_ignored"
+    | "provider_not_connected";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
 };
@@ -148,6 +154,12 @@ type CompiledRoutes = {
   unavailable: Set<string>;
   /** Of `unavailable`, the rows worth one more try -- see `appendLastResortQuarantined`. */
   retryableUnavailable: Set<string>;
+  /**
+   * Of `unavailable`, the rows that are the OPERATOR'S deliberate ignores.
+   * Chain contents are identical either way; this only decides whether a drop
+   * reports as the operator's own decision or as a fault (#496).
+   */
+  operatorIgnored: Set<string>;
   /**
    * Connected providers as of this compile, used ONLY to decide whether a
    * catalogue miss is worth recording. Never to shape a chain: that stays at
@@ -365,6 +377,8 @@ function compileChain(params: {
   where: string;
   aliasIndex: ModelAliasIndex;
   unavailable: Set<string>;
+  /** Of `unavailable`, the operator's deliberate ignores -- reason only, never contents. */
+  operatorIgnored?: ReadonlySet<string>;
   /**
    * Gates the PERSISTENT catalogue-miss verdict only, never the chain. Empty
    * means "no connection data", which records as before.
@@ -435,12 +449,14 @@ function compileChain(params: {
       continue;
     }
     if (params.unavailable.has(key)) {
-      // Already flagged (e.g. dispatch said model_not_found); skip quietly --
-      // the flag's own event already announced it. Still recorded in `dropped`
-      // so the route reports the shrink.
+      // Already flagged; skip quietly -- the flag's own event already
+      // announced it. Still recorded in `dropped` so the route reports the
+      // shrink. The REASON distinguishes the operator's own ignore from an
+      // automatic flag: collapsing both to `flagged_unavailable` presented a
+      // deliberate decision as "model not found" (#496).
       dropped.push({
         ref: key,
-        reason: "flagged_unavailable",
+        reason: params.operatorIgnored?.has(key) ? "operator_ignored" : "flagged_unavailable",
         ...(index === 0 ? { wasPrimary: true as const } : {}),
       });
       continue;
@@ -478,6 +494,7 @@ function resolveListRef(params: {
       where: params.where,
       aliasIndex: params.compiled.aliasIndex,
       unavailable: params.compiled.unavailable,
+      operatorIgnored: params.compiled.operatorIgnored,
       connectedProviders: params.compiled.connectedProviders,
     });
     // A role ref is catalogue-derived: curated models the operator doesn't
@@ -491,6 +508,7 @@ function resolveListRef(params: {
     where: params.where,
     aliasIndex: params.compiled.aliasIndex,
     unavailable: params.compiled.unavailable,
+    operatorIgnored: params.compiled.operatorIgnored,
     connectedProviders: params.compiled.connectedProviders,
   });
 }
@@ -547,6 +565,7 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
     aliasIndex,
     unavailable,
     retryableUnavailable: readRetryableUnavailableModelKeys(),
+    operatorIgnored: readOperatorIgnoredModelKeys(),
     connectedProviders: new Set(connectedProviderIds(cfg)),
   };
 
@@ -559,6 +578,7 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
         where: `list "${id}"`,
         aliasIndex,
         unavailable,
+        operatorIgnored: compiled.operatorIgnored,
         connectedProviders: compiled.connectedProviders,
       }),
     );

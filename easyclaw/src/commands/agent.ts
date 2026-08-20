@@ -89,7 +89,8 @@ import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/sessio
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
-import { resolveRoute, type RouteDroppedModel } from "../agents/routing/router.js";
+import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
+import { resolveRoute } from "../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
@@ -719,15 +720,9 @@ function runAgentAttempt(params: {
   });
 }
 
-function formatRouteDropReason(reason: RouteDroppedModel["reason"]): string {
-  const messages: Record<RouteDroppedModel["reason"], string> = {
-    not_in_catalog: "not in the model catalogue",
-    flagged_unavailable: "model not found",
-    unparseable: "invalid model reference",
-    provider_not_connected: "provider not connected",
-  };
-  return messages[reason];
-}
+// Rendering lives beside the reason union (routing/drop-reason.ts) so the
+// vocabulary and its presentation cannot drift apart -- an inline copy here is
+// how an operator's deliberate ignore came to read "model not found" (#496).
 
 async function prepareAgentCommandExecution(
   opts: AgentCommandOpts & { senderIsOwner: boolean },
@@ -1688,12 +1683,14 @@ async function agentCommandInternalAdmitted(
           provider: "",
           model: droppedPrimary.ref,
         };
+        const cause = routeDropCause(droppedPrimary.reason);
         preDispatchFallbackTransition = {
           fromProvider: requested.provider,
           fromModel: requested.model,
           toProvider: provider,
           toModel: model,
           reason: formatRouteDropReason(droppedPrimary.reason),
+          ...(cause ? { cause } : {}),
           attempt: 1,
         };
       }

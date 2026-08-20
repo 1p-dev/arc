@@ -123,10 +123,11 @@ describe("the three availability facts behind one table", () => {
     expect((route.dropped ?? []).map((entry) => entry.ref)).toContain(QUARANTINED);
   });
 
-  it("reports both cases with the SAME drop reason, so only the store distinguishes them", async () => {
-    // This is the point of D7 in one assertion. If a future reader reaches for
-    // `readUnavailableModelKeys` to decide restorability, the route looks
-    // identical in both cases and the operator's block becomes dispatchable.
+  it("reports the operator's ignore and the automatic flag as DIFFERENT drop reasons", async () => {
+    // Until #496 both collapsed to `flagged_unavailable` and only the store
+    // could tell intent from a stale dispatch cache -- which is how a
+    // deliberate ignore came to render as "model not found". The route now
+    // carries the distinction itself; this pair keeps it that way.
     writeRoutingTable({ default: { models: [QUARANTINED, HEALTHY] } });
     setModelIgnored(QUARANTINED, true);
     flushRouterCaches();
@@ -142,7 +143,7 @@ describe("the three availability facts behind one table", () => {
     const reasonFor = (route: typeof ignored) =>
       (route.dropped ?? []).find((entry) => entry.ref === QUARANTINED)?.reason;
 
-    expect(reasonFor(ignored)).toBe("flagged_unavailable");
+    expect(reasonFor(ignored)).toBe("operator_ignored");
     expect(reasonFor(quarantined)).toBe("flagged_unavailable");
   });
 

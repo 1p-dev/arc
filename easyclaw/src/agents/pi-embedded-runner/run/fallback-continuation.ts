@@ -142,10 +142,17 @@ function buildFallbackTransitionSystemEntry(params: {
   const from = formatModelRef(transition.fromProvider, transition.fromModel);
   const to = formatModelRef(transition.toProvider, transition.toModel);
   const reason = transition.reason.trim();
+  // Two framings, keyed on WHY the primary was replaced (#496). The operator's
+  // own decision reads as a calm substitution at info severity; "Attempting
+  // model fallback" on a deliberate ignore presented a WORKING substitution as
+  // an outage. Faults keep the recovery framing byte for byte.
+  const intent = transition.cause === "operator_intent";
   return buildSystemEntryMessage({
     type: "model-fallback",
-    severity: "warn",
-    text: `Attempting model fallback from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
+    severity: intent ? "info" : "warn",
+    text: intent
+      ? `Serving from ${to} — you've ignored ${from}.`
+      : `Attempting model fallback from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
     rollupKey: `${transition.fromProvider}:model-fallback`,
     data: {
       fromProvider: transition.fromProvider,
@@ -153,6 +160,7 @@ function buildFallbackTransitionSystemEntry(params: {
       toProvider: transition.toProvider,
       toModel: transition.toModel,
       reason,
+      ...(transition.cause ? { cause: transition.cause } : {}),
       runId: params.runId,
       attempt: transition.attempt,
     },

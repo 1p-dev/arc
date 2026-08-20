@@ -133,18 +133,19 @@ describe("routing.test simulator", () => {
     expect(simulated.dropped ?? []).toEqual(canonical.dropped ?? []);
   });
 
-  it("keeps the two availability reasons distinguishable", async () => {
+  it("keeps the availability reasons distinguishable", async () => {
     // These are different facts wearing one table: `operator_ignored` is
     // intent and a hard block, `not_in_catalog` is a model the instance cannot
     // dispatch at all. The operator asked WHY, so collapsing them to "missing"
-    // would strip the only actionable half of the answer.
+    // would strip the only actionable half of the answer. (Since #496 the
+    // ignore carries its own reason rather than the generic flag.)
     writeRoutingTable({ default: { models: [KNOWN_A, UNKNOWN, KNOWN_B] } });
     setModelIgnored(KNOWN_A, true);
 
     const simulated = await simulate({ agentId: "simulator-probe" });
     const byRef = new Map((simulated.dropped ?? []).map((entry) => [entry.ref, entry.reason]));
 
-    expect(byRef.get(KNOWN_A)).toBe("flagged_unavailable");
+    expect(byRef.get(KNOWN_A)).toBe("operator_ignored");
     expect(byRef.get(UNKNOWN)).toBe("not_in_catalog");
     expect(chainOf(simulated)).toEqual([KNOWN_B]);
   });

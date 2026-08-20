@@ -970,6 +970,16 @@ function splitModelFallbackNotice(
     .filter(Boolean)
     .join("/");
   const structuredReason = stripLeadingWarningEmoji(readFallbackDataString(data, "reason")).trim();
+  // Operator intent gets calm substitution framing, never recovery language:
+  // "Attempting model fallback" on a model the operator deliberately ignored
+  // presented a working substitution as an outage (#496). Keyed on structured
+  // data, not prose, so a reworded gateway sentence cannot re-alarm the card.
+  if (from && to && readFallbackDataString(data, "cause") === "operator_intent") {
+    return {
+      transition: `Serving from ${to}`,
+      reason: `you've ignored ${from}`,
+    };
+  }
   if (from && to && structuredReason) {
     return {
       transition: `${prefix ?? MODEL_FALLBACK_ATTEMPT_PREFIX}${from} to ${to}`,
