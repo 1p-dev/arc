@@ -30,6 +30,7 @@ import {
   saveAuthProfileStore,
   type AuthProfileStore,
 } from "../auth-profiles.js";
+import { resolveAuthStorePath } from "../auth-profiles/paths.js";
 import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
 import { runWithModelFallback } from "../model-fallback.js";
 import {
@@ -74,6 +75,19 @@ class ProviderShapedError extends Error {
     this.name = "ProviderShapedError";
     this.status = status;
     this.code = code;
+  }
+}
+
+function readStoreBytes(agentDir: string): Buffer | null {
+  // Resolve through the system's own resolver rather than guessing at files in
+  // the agent directory. Under the single-store default the agentDir is IGNORED
+  // by path resolution and everything lands on one canonical HOME-relative
+  // path; guessing at the directory is how this function returned null while
+  // the store sat happily elsewhere.
+  try {
+    return fs.readFileSync(resolveAuthStorePath(agentDir));
+  } catch {
+    return null;
   }
 }
 
@@ -147,10 +161,17 @@ function outcomeForCandidate(steps: TestHarnessStep[] | undefined): { ok: true }
 
 export async function runScenario(scenario: WholeFlowScenario): Promise<ScenarioOutcome> {
   if (scenario.inject?.length) {
+    // Precision matters in a refusal: the injection STORE exists
+    // (src/faults/injection-store.ts, class O implemented) and this suite
+    // consumes its vocabulary. What does not exist yet is the named dispatch
+    // seam that makes a set fault take effect inside the flow -- the one
+    // remaining gate on the W5 spec. Saying "not built" here would send the
+    // reader to build something that already exists.
     throw new Error(
-      `whole-flow: scenario "${scenario.name}" uses inject, which needs W5 (fault injection). ` +
-        `The field is defined so scenarios can be written now; the machinery is not built. ` +
-        `See PLAN.md 3.4.`,
+      `whole-flow: scenario "${scenario.name}" uses inject. The injection store exists, ` +
+        `but the named dispatch seam that makes a fault take effect in the flow is not wired ` +
+        `yet (fault-injection-spec section 10, the one open gate). ` +
+        `When it lands, the runner sets faults via the overlay module API before the flow.`,
     );
   }
   if (scenario.route.length === 0) {
@@ -168,14 +189,28 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   resetModelFallbackFixture();
   seedRoutingDefaultChain(scenario.route);
 
-  // Every scenario gets its own throwaway agent directory. Without one,
-  // `saveAuthProfileStore` writes to the resolved default location, which on a
-  // developer machine is a real auth store: the scenario would both scribble on
-  // real credentials and fail to arrange anything the flow actually reads.
+  // A throwaway agent directory per scenario -- with an honest account of what
+  // it does and does not buy. Under the single-store DEFAULT, path resolution
+  // ignores agentDir entirely and every agent's store is one canonical
+  // HOME-relative file; what actually isolates tests from a developer's real
+  // store is the fake HOME installed by test/setup.ts (`withIsolatedTestHome`)
+  // before any runtime module loads. The directory still matters when
+  // single-store is explicitly opted out, and costs nothing otherwise.
+  //
+  // The corollary is that all scenarios in a process SHARE that canonical
+  // store, so every scenario must write one -- a scenario with no profiles
+  // writes an empty store rather than skipping the save, or it silently
+  // inherits whatever the previous scenario arranged. That inheritance is the
+  // arranged-but-unreached class again, from the other side: state nobody
+  // declared, taking effect invisibly.
   const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "whole-flow-agent-"));
 
-  const store = buildAuthStore(scenario);
-  if (store) saveAuthProfileStore(store, agentDir);
+  const store = buildAuthStore(scenario) ?? ({ version: AUTH_STORE_VERSION, profiles: {} } as unknown as AuthProfileStore);
+  saveAuthProfileStore(store, agentDir);
+
+  // For scenarios asserting the shadow-write rail: the on-disk store as
+  // arranged, byte for byte, before the flow touches anything.
+  const storeBytesBefore = readStoreBytes(agentDir);
 
   const cfg: OpenClawConfig = makeModelFallbackCfg();
   const primary = splitCandidate(scenario.route[0]!);
@@ -234,13 +269,34 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
     );
   }
 
-  let profilesAfter: AuthProfileStore | null = null;
-  if (store) {
-    try {
-      profilesAfter = loadAuthProfileStoreForRuntime(agentDir, { readOnly: true });
-    } catch {
-      profilesAfter = null;
+  if (scenario.expectStoreUnchanged) {
+    // The shadow-write rail as a test (fault-injection-spec section 9): after
+    // the flow ran the full classification and rotation path, the on-disk
+    // store must be BYTE-identical -- no persisted cooldown, no refresh state,
+    // nothing. Compared as bytes rather than as parsed shape, because "parses
+    // to the same object" would wave through exactly the class of stray write
+    // the rail exists to forbid.
+    const after = readStoreBytes(agentDir);
+    if (storeBytesBefore === null || after === null) {
+      throw new Error(
+        `whole-flow: scenario "${scenario.name}" asserts expectStoreUnchanged but the store ` +
+          `could not be read ${storeBytesBefore === null ? "before" : "after"} the flow.`,
+      );
     }
+    if (!storeBytesBefore.equals(after)) {
+      throw new Error(
+        `whole-flow: scenario "${scenario.name}" expected the on-disk auth store to stay ` +
+          `byte-identical across the flow, and it changed (${storeBytesBefore.length} -> ` +
+          `${after.length} bytes). Something on the dispatch path persisted state.`,
+      );
+    }
+  }
+
+  let profilesAfter: AuthProfileStore | null = null;
+  try {
+    profilesAfter = loadAuthProfileStoreForRuntime(agentDir, { readOnly: true });
+  } catch {
+    profilesAfter = null;
   }
 
   return { servedBy, decisions: capture.decisions, attempted, error, profilesAfter };

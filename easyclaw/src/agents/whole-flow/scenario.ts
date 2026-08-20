@@ -26,6 +26,8 @@
  *    onto a shape that never expected it.
  */
 
+import type { FailoverReason } from "../../canon/reason-policy.js";
+import type { FaultEntity, PredicateFaultState } from "../../faults/injection-store.js";
 import type { TestHarnessStep } from "../test-harness/scenario.js";
 
 /**
@@ -62,19 +64,28 @@ export interface ScenarioProfile {
 }
 
 /**
- * A canonical entity state to inject at a canonical seam (PLAN.md 3.4).
+ * A fault to inject before the flow runs (PLAN.md 3.4, fault-injection-spec).
  *
- * Unimplemented until W5. Deliberately typed now, with the canonical vocabulary
- * rather than a parallel set of names, so the scenarios that need it can be
- * written and reviewed before the machinery exists.
+ * The types here are IMPORTED from the injector, not restated. The first
+ * version of this interface invented its own flat enum, which mixed the two
+ * fault classes into one list and said `profile` where the injector says
+ * `account` -- exactly the parallel-vocabulary drift the plan forbids, living
+ * in the very suite meant to guard against it. Consuming `FaultEntity` and the
+ * class vocabularies directly makes that drift impossible rather than merely
+ * caught.
+ *
+ * The two arms mirror the spec's two classes, which never answer for each
+ * other. Class P states an entity the selection layer should refuse before
+ * dispatch. Class O states the canonical outcome a dispatch synthetically
+ * fails with; `failed` is the operator preset for the generic hard failure.
+ *
+ * The injection store exists (`src/faults/injection-store.ts`); what does not
+ * exist yet is the named dispatch seam that makes a fault take effect in the
+ * flow. The runner refuses `inject` until that seam is wired.
  */
-export interface ScenarioInjection {
-  entity: "provider" | "profile" | "model";
-  /** Provider id, profile id or `provider/model` depending on `entity`. */
-  target: string;
-  /** Canonical vocabulary only. No scenario-local state names. */
-  state: "overloaded" | "signed_out" | "failed" | "invalid" | "unavailable";
-}
+export type ScenarioInjection =
+  | { entity: FaultEntity; class: "predicate"; state: PredicateFaultState }
+  | { entity: FaultEntity; class: "outcome"; reason: FailoverReason | "failed" };
 
 /** What a single decision in the candidate walk must look like. */
 export interface DecisionAssertion {
@@ -150,6 +161,14 @@ export interface WholeFlowScenario {
   systemRows?: SystemRowAssertion[];
   /** ASSERT: profile state after the flow, for side effects the walk cannot show. */
   profilesAfter?: ProfileStateAssertion[];
+  /**
+   * ASSERT: the on-disk auth store is BYTE-identical after the flow. This is
+   * the injector's shadow-write rail as a test: an injected failure must run
+   * the full classification and rotation path without persisting anything.
+   * Bytes, not parsed shape -- "parses the same" would wave through exactly
+   * the stray write the rail forbids.
+   */
+  expectStoreUnchanged?: boolean;
   /**
    * ASSERT: the structured shape of a total failure. 3.5 names the
    * single-candidate contract explicitly: it must fail structured with

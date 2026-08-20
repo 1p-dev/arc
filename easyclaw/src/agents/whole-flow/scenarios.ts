@@ -106,7 +106,13 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     status: "expected-fail",
     flipsWhen: "W5 lands the in-memory TTL overlay at the canonical seams and the runner stops refusing `inject`.",
     route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
-    inject: [{ entity: "provider", target: "easy-test-harness", state: "overloaded" }],
+    // Class O: "overloaded" is a canonical failover REASON, an outcome a
+    // dispatch fails with -- not a predicate about the entity. The first
+    // version of the inject type let it sit in the predicate slot; the
+    // imported vocabulary refuses that confusion at compile time.
+    inject: [
+      { entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "overloaded" },
+    ],
     servedBy: "easy-test-harness/beta",
     decisions: [{ decision: "skip_candidate", candidate: "easy-test-harness/alpha", next: "easy-test-harness/beta" }],
   },
@@ -126,7 +132,17 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       { id: "easy-test-harness:out", provider: "easy-test-harness", type: "oauth" },
       { id: "easy-test-harness:ok", provider: "easy-test-harness", type: "oauth" },
     ],
-    inject: [{ entity: "profile", target: "easy-test-harness:out", state: "signed_out" }],
+    // Class P: signed_out is a predicate about the account, refused at
+    // selection before any dispatch. And the injector says "account", not
+    // "profile" -- consuming its entity type is what keeps this suite from
+    // quietly maintaining a second name for the same thing.
+    inject: [
+      {
+        entity: { kind: "account", profileId: "easy-test-harness:out", provider: "easy-test-harness" },
+        class: "predicate",
+        state: "signed_out",
+      },
+    ],
     servedBy: "easy-test-harness/alpha",
   },
   {
@@ -158,6 +174,11 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     ],
     // (a) the next dispatch serves on that profile. This part pins today.
     servedBy: "easy-test-harness/alpha",
+    // The disk half of the non-durability ruling, pinned: a successful dispatch
+    // persists nothing. The sweep's reset is in-memory recompute; the store on
+    // disk does not move. (Also doubles as the clean-flow control for the
+    // byte-identity guard.)
+    expectStoreUnchanged: true,
 
     // (b) "a subsequent failure starts the ladder at rung one" and (c) "the
     // maintenance happened at all" are NOT asserted here, and deliberately so.
@@ -176,5 +197,66 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     // Raised with {9a2} as seam owner, since whether the half-open reset should
     // be durable is a design question for the canon migration and not mine to
     // settle in a test.
+  },
+  {
+    name: "shadow-write rail: an injected failure persists nothing",
+    intent:
+      "fault-injection-spec section 9: after an injected failure has run the full classification " +
+      "and rotation path, the on-disk store is byte-identical. This is the rail that lets a drill " +
+      "run on a live tenant without leaving marks; a stray persisted cooldown would outlive the " +
+      "drill and penalise a healthy profile for a failure that never happened.",
+    status: "expected-fail",
+    flipsWhen: "The named dispatch seam is wired and the runner sets faults via the overlay API.",
+    route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
+    profiles: [
+      { id: "easy-test-harness:a", provider: "easy-test-harness", type: "oauth" },
+      { id: "easy-test-harness:b", provider: "easy-test-harness", type: "oauth" },
+    ],
+    inject: [
+      { entity: { kind: "account", profileId: "easy-test-harness:a", provider: "easy-test-harness" }, class: "outcome", reason: "overloaded" },
+    ],
+    servedBy: "easy-test-harness/alpha",
+    // The disk half of the non-durability ruling, pinned: a successful dispatch
+    // persists nothing. The sweep's reset is in-memory recompute; the store on
+    // disk does not move. (Also doubles as the clean-flow control for the
+    // byte-identity guard.)
+    expectStoreUnchanged: true,
+  },
+
+  {
+    name: "a fault's TTL expires and the entity recovers without anyone clearing it",
+    intent:
+      "fault-injection-spec section 9, TTL expiry mid-flow. The overlay is TTL-bound precisely so " +
+      "a forgotten fault cannot quietly poison a tenant; this asserts the recovery half -- after " +
+      "expiry the entity serves again with no clear call. NOTE for the seam work: this needs the " +
+      "runner to drive TWO dispatches with controlled time between them, which the single-flow " +
+      "runner does not do yet. The scenario states the intent so the runner grows toward it " +
+      "rather than the requirement living in a message thread.",
+    status: "expected-fail",
+    flipsWhen: "Dispatch seam wired AND the runner supports a second dispatch after injected-clock expiry.",
+    route: ["easy-test-harness/alpha"],
+    inject: [
+      { entity: { kind: "provider", provider: "easy-test-harness" }, class: "predicate", state: "unavailable" },
+    ],
+    servedBy: "easy-test-harness/alpha",
+  },
+
+  {
+    name: "an injected reason surfaces as its correct system row",
+    intent:
+      "PLAN.md 3.3 as a per-reason contract, fault-injection-spec section 9 last item: each " +
+      "injected canonical reason must produce the correct system-type row end to end, so a missed " +
+      "port fails a test rather than shipping silently. Ruling 15 (no drill transcript row) is what " +
+      "makes this assertion meaningful: the transcript reads exactly as the real incident would, " +
+      "so the scenario asserts against the behaviour rather than against the drill. One exemplar " +
+      "reason here; the family expands to the vocabulary once the seam lands.",
+    status: "expected-fail",
+    flipsWhen: "Dispatch seam wired; then one scenario per reason in the canonical vocabulary.",
+    route: ["easy-test-harness/alpha"],
+    inject: [
+      { entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "auth" },
+    ],
+    servedBy: null,
+    systemRows: [{ reason: "auth" }],
   },
 ];
