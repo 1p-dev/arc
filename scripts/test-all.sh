@@ -41,14 +41,17 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOCK="$ROOT/.local/scripts/lock.sh"
+DIRTY_NOTE=""
 OUT="${TEST_ALL_OUT:-$ROOT/.local/tmp/test-all-$(date -u +%Y%m%dT%H%M%SZ)}"
 WITH_E2E=0
 USE_LOCK=1
+GATE=0
 LIST_ONLY=0
 
 for arg in "$@"; do
   case "$arg" in
     --with-e2e) WITH_E2E=1 ;;
+    --gate) GATE=1 ;;
     --no-lock) USE_LOCK=0 ;;
     --list) LIST_ONLY=1 ;;
     -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -132,7 +135,30 @@ fi
 
 run_all() {
   mkdir -p "$OUT"
-  echo "test-all: $(git -C "$ROOT" rev-parse --short HEAD) -> $OUT"
+  # vitest reads the WORKING TREE, not the commit. A header naming only a sha
+  # claims more than the run measured whenever anything is uncommitted -- and on
+  # a shared machine that is most of the time. Worse, another session can edit a
+  # file WHILE a lane reads it, so the run is not even reproducible from the
+  # dirty tree afterwards. So the contamination is named in the header, repeated
+  # in the verdict, and in --gate mode refuses to run at all.
+  local sha dirty n
+  sha=$(git -C "$ROOT" rev-parse --short HEAD)
+  dirty=$(git -C "$ROOT" status --porcelain | grep -v "^??" | awk "{print \$2}")
+  n=$(printf "%s" "$dirty" | grep -c . || true)
+  if [ "${n:-0}" -gt 0 ]; then
+    DIRTY_NOTE="tip ${sha} PLUS ${n} uncommitted tracked file(s) -- NOT a reproducible tree"
+    if [ "$GATE" = "1" ]; then
+      echo "test-all: REFUSING to run as a gate: ${DIRTY_NOTE}"
+      echo "$dirty" | sed "s/^/  dirty: /"
+      echo "Gate evidence must be reproducible. Commit, stash, or drop --gate."
+      return 2
+    fi
+    echo "test-all: ${DIRTY_NOTE} -> $OUT"
+    echo "$dirty" | sed "s/^/  dirty: /"
+  else
+    DIRTY_NOTE=""
+    echo "test-all: ${sha} (clean tree) -> $OUT"
+  fi
   local results=()
   for entry in "${LANES[@]}"; do
     IFS=$'\t' read -r name dir cmd <<<"$entry"
@@ -146,13 +172,33 @@ run_all() {
     summary=$(python3 - "$OUT/$name.log" <<'PY'
 import re, sys
 t = open(sys.argv[1], errors="replace").read()
-fl = set(re.findall(r"Test Files\s+(?:(\d+) failed \| )?(\d+) passed(?: \| \d+ skipped)? \((\d+)\)", t))
-ts = set(re.findall(r"Tests\s+(?:(\d+) failed \| )?(\d+) passed(?: \| \d+ skipped)? \((\d+)\)", t))
+# Three bugs lived in this block, every one found by READING output rather
+# than by anything failing:
+#  1. `set(...)` deduplicated summaries, so 54 sub-lanes each reporting
+#     "Test Files 1 passed (1)" collapsed to ONE -- a 52-file undercount in
+#     the channels lane alone (317 reported, 369 real).
+#  2. The pattern required BOTH clauses, so a sub-lane where every file
+#     failed ("Test Files 1 failed (1)", no passed clause) was skipped
+#     entirely: the all-failed case was invisible.
+#  3. Summing every row instead double-counts, because a lane with a single
+#     sub-lane echoes its summary (2612 = 2 x 1306).
+# test-parallel prints one "done" line per sub-lane, which is the honest
+# bound on how many summaries can be real; extras are echoes and arrive last.
+# Validated against three logs with known truth: 369, 254, 1306.
+# Known residual, stated not hidden: a file retried in an isolated sub-lane is
+# counted in both, so `failed` can exceed the number of distinct failing
+# files. The FAIL lines are the true list.
+sublanes = len(re.findall(r"^\[test-parallel\] done ", t, re.M))
+def _rows(label):
+    found = re.findall(rf"^ +{label}\s+(?:(\d+) failed)?(?: \| )?(?:(\d+) passed)?", t, re.M)
+    return [r for r in found if r[0] or r[1]][: max(1, sublanes)]
+fl = _rows("Test Files")
+ts = _rows("Tests")
 if not fl and not ts:
     print("NO-SUMMARY")
 else:
-    fp = sum(int(b) for _, b, _ in fl); ff = sum(int(a or 0) for a, _, _ in fl)
-    tp = sum(int(b) for _, b, _ in ts); tf = sum(int(a or 0) for a, _, _ in ts)
+    fp = sum(int(b) for _, b in fl if b); ff = sum(int(a) for a, _ in fl if a)
+    tp = sum(int(b) for _, b in ts if b); tf = sum(int(a) for a, _ in ts if a)
     zero = len(re.findall(r"\(0 test\)", t))
     print(f"files {fp}/{ff}f tests {tp}/{tf}f" + (f" ZERO-TEST:{zero}" if zero else ""))
 PY
@@ -210,6 +256,9 @@ PY
     esac
   done
   echo "logs: $OUT"
+  # Repeated here on purpose: a reader who scrolled past the header must not be
+  # able to bank this as a clean-tree result.
+  [ -n "${DIRTY_NOTE:-}" ] && echo "TREE: ${DIRTY_NOTE} -- triage only, NOT gate evidence"
   if [ "$failed" != "0" ]; then
     echo "RESULT: NOT CLEAN -- see the lanes above with a non-zero exit or NO-SUMMARY"
     return 1

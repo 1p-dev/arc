@@ -104,7 +104,19 @@ describe("models.list availability annotation (ruling 23)", () => {
 
     const models = await listModels();
     const anthropic = models.find((m) => m.provider === "anthropic");
-    expect(anthropic?.availability).toEqual({ state: "available", providerIntentOff: true });
+    // Supersedes `{ state: "available", providerIntentOff: true }`. 446d9d243
+// retired the providerIntentOff flag when #488 made the provider switch
+// enforceable: "available" was literally true while dispatch still served a
+// switched-off provider, and the flag named that gap. Dispatch now refuses,
+// so "unavailable" is the true word and the gap the flag described cannot
+// occur. Ruling 23 governs VISIBILITY (switched-off models stay listed, never
+// hidden) -- level "provider" IS its "true reason at its level".
+expect(anthropic?.availability).toEqual({
+  state: "unavailable",
+  level: "provider",
+  reason: "provider_disabled",
+  source: "operator",
+});
     const openai = models.find((m) => m.provider === "openai" && m.id === "gpt-test-a");
     expect(openai && "availability" in openai).toBe(false);
   });

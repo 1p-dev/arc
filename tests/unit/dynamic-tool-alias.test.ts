@@ -96,7 +96,10 @@ describe("buildAliasArgs", () => {
 describe("alias target policy (fail-closed)", () => {
   it("allows only the explicit allowlist", () => {
     expect(isAliasableTarget("env_info")).toBe(true);
-    expect(isAliasableTarget("list_flows")).toBe(true);
+    // c43bed287 ("list_flows is not an alias target") removed this from the
+    // allowlist deliberately. Asserted false rather than deleted, so the
+    // removal stays guarded instead of merely un-tested.
+    expect(isAliasableTarget("list_flows")).toBe(false);
     // Not on the allowlist -> no, even though harmless-sounding.
     expect(isAliasableTarget("some_future_tool")).toBe(false);
     expect(isAliasableTarget("")).toBe(false);

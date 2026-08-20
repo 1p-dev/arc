@@ -313,6 +313,10 @@ describe("resolveProviderAuths key normalization", () => {
           provider: "google-gemini-cli",
           token: expectedToken, // secret-scan-ok (test fixture)
           profileId: "google-gemini-cli:default",
+          // #499 (c13763466) added credentialType to the resolved-auth shape.
+          // toEqual ignores undefined properties, which is why only the
+          // token-type cases in this file needed it.
+          credentialType: "token",
         },
       ],
     });
