@@ -12,6 +12,7 @@ import { agentsMonitor, skillsMonitor, memorySystemsMonitor, systemResourcesMoni
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "../gateway/orchestrationEvents";
 import { getModelCatalogRevision } from "../gateway/modelCatalogRevision";
+import type { ModelAvailabilityInfo } from "../lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
 // Generic hook -- works with any ResourceMonitor<T>
@@ -514,6 +515,12 @@ export interface ModelChoice {
   /** From models.list: the gateway has a usable auth source for this provider.
    * Runtime-only providers use this because they have no onboard.status row. */
   connected?: boolean;
+  /** From models.list (ruling 23): why this entry is not freely choosable, at
+   * the level the reason lives (model ignored / accounts off / cooling), plus
+   * the provider intent-off marker. Stamped only when something blocks;
+   * absent = usable-as-today (older gateways too) — show nothing. Rendering
+   * rules live in `@/lib/modelAvailability`. */
+  availability?: ModelAvailabilityInfo;
 }
 
 /** UI mirror of the gateway's catalogue EffortSpec (curated-models.ts). */

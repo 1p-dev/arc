@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import {
   Loader2, Plus, Trash2, Check, GripVertical, RotateCcw,
   ArrowUp, ArrowDown, TriangleAlert,
@@ -17,6 +17,11 @@ import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import type { ModelConfig } from "@/components/model-routing";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
+import {
+  availabilityPresentation,
+  nearestAvailabilityDeadline,
+  type AvailabilityChip,
+} from "@/lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
 // Component
@@ -169,6 +174,39 @@ export function ModelRoutingEditor({
     return parts.length >= 2 ? parts[0] : undefined;
   };
 
+  // Account/provider-level availability chips (ruling 23), from the
+  // models.list annotation the rows already carry. The MODEL level stays the
+  // "Ignored" pill above -- the gateway's routing_unavailable flags are the
+  // authoritative compile-skip signal -- so this renders only the levels that
+  // pill cannot see: every account off or cooling, and the provider
+  // intent-off marker. Same words as the chat picker (shared module).
+  const resolveAvailabilityChips = (id: string): AvailabilityChip[] => {
+    const annotation = resolveModel(id)?.availability;
+    const presentation = availabilityPresentation(annotation, Date.now());
+    if (!presentation) return [];
+    const chips: AvailabilityChip[] = [];
+    if (presentation.chip && annotation?.level !== "model") chips.push(presentation.chip);
+    if (presentation.intentChip) chips.push(presentation.intentChip);
+    return chips;
+  };
+
+  // Timed windows expire by read-side derivation only (no gateway event):
+  // one timer on the nearest deadline re-renders so a lapsed cooldown or
+  // timed disable does not show as standing indefinitely.
+  const [, setAvailabilityTick] = useState(0);
+  useEffect(() => {
+    const deadline = nearestAvailabilityDeadline(
+      connectedModels.map((m) => m.availability),
+      Date.now(),
+    );
+    if (deadline === null) return;
+    const timer = window.setTimeout(
+      () => setAvailabilityTick((t) => t + 1),
+      Math.max(250, deadline - Date.now() + 50),
+    );
+    return () => window.clearTimeout(timer);
+  });
+
   const py = compact ? "py-2" : "py-2.5";
 
   return (
@@ -203,6 +241,7 @@ export function ModelRoutingEditor({
               const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
               const roleGrade = resolveRoleGrade(modelId);
               const ignoredTitle = resolveIgnoredTitle(modelId);
+              const availabilityChips = resolveAvailabilityChips(modelId);
 
               return (
                 <div
@@ -271,6 +310,20 @@ export function ModelRoutingEditor({
                           Ignored
                         </span>
                       )}
+                      {availabilityChips.map((chip) => (
+                        <span
+                          key={chip.text}
+                          title={chip.title}
+                          className={
+                            chip.tone === "warn"
+                              ? "shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-semibold text-amber-600 dark:text-amber-400"
+                              : "shrink-0 inline-flex items-center px-1.5 py-0.5 rounded border border-border bg-muted/40 text-[10px] font-semibold text-muted-foreground"
+                          }
+                        >
+                          {chip.tone === "warn" && <TriangleAlert className="w-3 h-3" />}
+                          {chip.text}
+                        </span>
+                      ))}
                     </div>
                     {/* Badges live on their OWN wrapping row inside the title
                         column: inline they crush the model name in enclosed
