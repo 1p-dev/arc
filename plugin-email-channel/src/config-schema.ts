@@ -6,6 +6,24 @@ export const SecretRefSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("exec"), cmd: z.string().min(1), timeoutMs: z.number().int().positive().optional() }),
 ]);
 
+// The gateway's canonical SecretRef shape ({source, provider?, id}), vault
+// included. The gateway resolves these into plaintext strings in the runtime
+// config snapshot before this plugin's config is consumed, so an account
+// normally sees a string here. The shape stays accepted so a config that
+// reaches this plugin unresolved parses cleanly and fails at account start
+// with a per-account credential message instead of invalidating the whole
+// channel (#501).
+export const GatewaySecretRefSchema = z.object({
+  source: z.enum(["env", "file", "exec", "vault"]),
+  provider: z.string().min(1).optional(),
+  id: z.string().min(1),
+});
+
+// Everything an account password field accepts: a resolved plaintext string
+// (empty string means the gateway disabled an unavailable credential), the
+// plugin's legacy refs, or the gateway's canonical refs.
+export const SecretInputSchema = z.union([z.string(), SecretRefSchema, GatewaySecretRefSchema]);
+
 const RateBucketSchema = z.object({
   count: z.number().int().positive(),
   windowMs: z.number().int().positive(),
@@ -53,7 +71,7 @@ const ImapInboundSchema = z.object({
     port: z.number().int().positive().default(993),
     secure: z.boolean().default(true),
     user: z.string().min(1),
-    pass: SecretRefSchema,
+    pass: SecretInputSchema,
     pollIntervalMs: z.number().int().positive().default(20000),
     useIdle: z.boolean().default(true),
     folder: z.string().min(1).default("INBOX"),
@@ -81,7 +99,7 @@ export const EmailOutboundConfigSchema = z.object({
     port: z.number().int().positive().default(465),
     secure: z.boolean().default(true),
     user: z.string().min(1),
-    pass: SecretRefSchema,
+    pass: SecretInputSchema,
   }),
   replyToMode: z.enum(["thread", "new", "inbound-from"]).default("thread"),
   from: z.string().min(1),
@@ -107,6 +125,14 @@ export const EmailAccountConfigSchema = z.object({
 export const EmailChannelConfigSchema = z.object({
   defaultAccount: z.string().min(1).optional(),
   accounts: z.record(z.string().min(1), EmailAccountConfigSchema),
+});
+
+// Channel-level shape with opaque accounts, for the lenient per-account parse:
+// when the full parse fails, each account is validated on its own so one bad
+// account degrades itself instead of taking the whole channel down (#501).
+export const EmailChannelShellSchema = z.object({
+  defaultAccount: z.string().min(1).optional(),
+  accounts: z.record(z.string().min(1), z.unknown()),
 });
 
 export const OpenClawConfigSliceSchema = z.object({

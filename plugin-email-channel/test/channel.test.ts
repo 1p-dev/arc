@@ -96,8 +96,21 @@ describe("emailChannelPlugin — SDK shape", () => {
       },
     };
 
+    // The lenient parse (#501) degrades the invalid account to a stub instead
+    // of failing the whole channel; the privacy property carries over: nothing
+    // from the raw account config — the exec command especially — may survive
+    // into the public stub or any error text.
+    const stub = emailChannelPlugin.config.resolveAccount(invalid as never, "support");
+    expect(stub.configInvalid).toBe(true);
+    expect(JSON.stringify(stub)).not.toContain(canary);
+    expect(emailChannelPlugin.config.unconfiguredReason?.(stub)).toBe(
+      "Email account configuration is invalid. Check the account settings, then save again.",
+    );
+
+    // A channel-level shape failure still fails whole-channel, still safely.
+    const brokenChannel = { channels: { email: { accounts: canary } } };
     try {
-      emailChannelPlugin.config.resolveAccount(invalid as never, "support");
+      emailChannelPlugin.config.resolveAccount(brokenChannel as never, "support");
       throw new Error("expected invalid email config to fail");
     } catch (error) {
       expect(error).toMatchObject({

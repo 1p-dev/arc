@@ -1,28 +1,43 @@
 import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { EmailChannelConfigSchema } from "./config-schema.js";
-import type { EmailChannelConfig, ResolvedEmailAccount, SecretRef } from "./types.js";
+import { EmailAccountConfigSchema, EmailChannelConfigSchema, EmailChannelShellSchema } from "./config-schema.js";
+import type { EmailChannelConfig, ResolvedEmailAccount, SecretInput, SecretRef } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
 export class SecretResolutionError extends Error {
-  readonly source: SecretRef["type"];
+  readonly source: SecretRef["type"] | "resolved" | "gateway";
 
-  constructor(ref: SecretRef, _reason: string) {
+  constructor(source: SecretRef["type"] | "resolved" | "gateway", _reason: string) {
     // This error reaches channel status and gateway logs. Never include an
     // environment name, file path, exec command, or provider output here.
     super("Email credentials could not be resolved. Check the configured secret, then save the account to retry.");
     this.name = "SecretResolutionError";
-    this.source = ref.type;
+    this.source = source;
   }
 }
 
-export async function resolveSecret(ref: SecretRef): Promise<string> {
+export async function resolveSecret(ref: SecretInput): Promise<string> {
+  if (typeof ref === "string") {
+    // The gateway snapshot resolves canonical refs (vault included) into
+    // plaintext before this plugin sees the config. An empty string is the
+    // gateway's disabled-credential placeholder for an unavailable secret.
+    if (ref === "") {
+      throw new SecretResolutionError("resolved", "gateway disabled an unavailable credential");
+    }
+    return ref;
+  }
+  if ("source" in ref) {
+    // A canonical ref that reached this plugin unresolved: the gateway is the
+    // only component that can materialize it (vault especially), so surface
+    // the safe credential error for this account rather than guessing.
+    throw new SecretResolutionError("gateway", "canonical secret ref was not resolved by the gateway");
+  }
   if (ref.type === "env") {
     const value = process.env[ref.name];
     if (value == null || value === "") {
-      throw new SecretResolutionError(ref, "environment variable not set or empty");
+      throw new SecretResolutionError(ref.type, "environment variable not set or empty");
     }
     return value;
   }
@@ -31,12 +46,12 @@ export async function resolveSecret(ref: SecretRef): Promise<string> {
       const raw = await readFile(ref.path, "utf8");
       const trimmed = raw.replace(/[\r\n]+$/, "");
       if (trimmed === "") {
-        throw new SecretResolutionError(ref, "file is empty");
+        throw new SecretResolutionError(ref.type, "file is empty");
       }
       return trimmed;
     } catch (err) {
       if (err instanceof SecretResolutionError) throw err;
-      throw new SecretResolutionError(ref, (err as Error).message);
+      throw new SecretResolutionError(ref.type, (err as Error).message);
     }
   }
   // exec
@@ -45,21 +60,67 @@ export async function resolveSecret(ref: SecretRef): Promise<string> {
     // Split command by whitespace; callers needing complex quoting should use type=file.
     const parts = ref.cmd.split(/\s+/).filter(Boolean);
     const [cmd, ...args] = parts;
-    if (!cmd) throw new SecretResolutionError(ref, "empty command");
+    if (!cmd) throw new SecretResolutionError(ref.type, "empty command");
     const { stdout } = await execFileAsync(cmd, args, { timeout: timeoutMs, encoding: "utf8" });
     const trimmed = stdout.replace(/[\r\n]+$/, "");
     if (trimmed === "") {
-      throw new SecretResolutionError(ref, "command produced empty output");
+      throw new SecretResolutionError(ref.type, "command produced empty output");
     }
     return trimmed;
   } catch (err) {
     if (err instanceof SecretResolutionError) throw err;
-    throw new SecretResolutionError(ref, (err as Error).message);
+    throw new SecretResolutionError(ref.type, (err as Error).message);
   }
 }
 
 export function parseEmailChannelConfig(raw: unknown): EmailChannelConfig {
   return EmailChannelConfigSchema.parse(raw);
+}
+
+export type LenientEmailChannelConfig = {
+  config: EmailChannelConfig;
+  /**
+   * Accounts excluded from `config.accounts` because their own shape failed
+   * validation. Keyed by account id; carries the address when the raw record
+   * still had a readable one, so status surfaces can label the account.
+   */
+  invalidAccounts: Record<string, { address?: string }>;
+};
+
+/**
+ * Parse the channel config, degrading per account instead of per channel:
+ * a bad account is excluded and reported in `invalidAccounts` while every
+ * valid account keeps working (#501). Throws only when the channel-level
+ * shape itself is broken.
+ */
+export function parseEmailChannelConfigLenient(raw: unknown): LenientEmailChannelConfig {
+  const full = EmailChannelConfigSchema.safeParse(raw);
+  if (full.success) {
+    return { config: full.data, invalidAccounts: {} };
+  }
+  const shell = EmailChannelShellSchema.safeParse(raw);
+  if (!shell.success) {
+    throw full.error;
+  }
+  const accounts: EmailChannelConfig["accounts"] = {};
+  const invalidAccounts: LenientEmailChannelConfig["invalidAccounts"] = {};
+  for (const [accountId, rawAccount] of Object.entries(shell.data.accounts)) {
+    const parsed = EmailAccountConfigSchema.safeParse(rawAccount);
+    if (parsed.success) {
+      accounts[accountId] = parsed.data;
+      continue;
+    }
+    const address =
+      typeof rawAccount === "object" && rawAccount !== null && "address" in rawAccount &&
+      typeof (rawAccount as { address: unknown }).address === "string"
+        ? (rawAccount as { address: string }).address
+        : undefined;
+    invalidAccounts[accountId] = address === undefined ? {} : { address };
+  }
+  return {
+    config: { ...(shell.data.defaultAccount ? { defaultAccount: shell.data.defaultAccount } : {}), accounts },
+    invalidAccounts,
+  };
 }
 
 export async function resolveAccount(
@@ -75,8 +136,11 @@ export async function resolveAccount(
   const outboundPassRef = account.outbound.smtp.pass;
 
   // Resolve both in parallel; inbound may be absent for webhook mode (phase 2).
+  // != null, not truthiness: an empty-string pass is the gateway's
+  // disabled-credential placeholder and must fail resolution cleanly rather
+  // than dial IMAP with a blank password.
   const [inboundPass, outboundPass] = await Promise.all([
-    inboundPassRef ? resolveSecret(inboundPassRef) : Promise.resolve(""),
+    inboundPassRef != null ? resolveSecret(inboundPassRef) : Promise.resolve(""),
     resolveSecret(outboundPassRef),
   ]);
 

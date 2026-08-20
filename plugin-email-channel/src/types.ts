@@ -5,10 +5,14 @@ import type {
   EmailFilterConfigSchema,
   EmailInboundConfigSchema,
   EmailOutboundConfigSchema,
+  GatewaySecretRefSchema,
+  SecretInputSchema,
   SecretRefSchema,
 } from "./config-schema.js";
 
 export type SecretRef = z.infer<typeof SecretRefSchema>;
+export type GatewaySecretRef = z.infer<typeof GatewaySecretRefSchema>;
+export type SecretInput = z.infer<typeof SecretInputSchema>;
 export type EmailAccountConfig = z.infer<typeof EmailAccountConfigSchema>;
 export type EmailChannelConfig = z.infer<typeof EmailChannelConfigSchema>;
 export type EmailFilterConfig = z.infer<typeof EmailFilterConfigSchema>;
@@ -25,6 +29,13 @@ export type ResolvedEmailAccount = {
   filters: EmailFilterConfig;
   bounce: EmailAccountConfig["bounce"];
   preserveSubaddress?: boolean;
+  /**
+   * Set when the account's raw config failed per-account validation and this
+   * is a placeholder resolved from the lenient parse. The account stays
+   * listed so the gateway can surface a per-account "configuration is
+   * invalid" status instead of the whole channel refusing to start (#501).
+   */
+  configInvalid?: true;
   resolvedSecrets: {
     inboundPass: string;
     outboundPass: string;

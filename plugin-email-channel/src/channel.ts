@@ -16,8 +16,9 @@ import type { ChannelPlugin } from "openclaw/plugin-sdk/core";
 import { join } from "node:path";
 import {
   listAccountIds as listEmailAccountIds,
-  parseEmailChannelConfig,
+  parseEmailChannelConfigLenient,
   resolveDefaultAccountId,
+  type LenientEmailChannelConfig,
 } from "./accounts.js";
 import { EmailChannelRuntime, type EmailAccountRuntimeStatus } from "./host-wiring.js";
 import { InMemoryAlertEmitter, type OperatorAlertEmitter } from "./operator-alerts.js";
@@ -41,17 +42,53 @@ export const CHANNEL_ID = "email" as const;
 
 type OpenClawConfigLike = { channels?: { email?: EmailChannelConfig } };
 
-function readEmailConfig(cfg: unknown): EmailChannelConfig {
+const INVALID_ACCOUNT_MESSAGE =
+  "Email account configuration is invalid. Check the account settings, then save again.";
+
+function readEmailConfig(cfg: unknown): LenientEmailChannelConfig {
   const raw = (cfg as OpenClawConfigLike | null)?.channels?.email ?? { accounts: {} };
-  // parseEmailChannelConfig normalises defaults via Zod prefault(); safe on
-  // both live config and already-parsed objects.
+  // The lenient parse normalises defaults via Zod prefault() and degrades per
+  // account: a bad account lands in invalidAccounts with its id, every valid
+  // account keeps working (#501). Only a broken channel-level shape throws.
   try {
-    return parseEmailChannelConfig(raw);
+    return parseEmailChannelConfigLenient(raw);
   } catch {
     throw new Error(
       "Email channel configuration is invalid. Check the account settings, then save again.",
     );
   }
+}
+
+/**
+ * Placeholder for an account whose raw config failed validation. Keeps the
+ * account visible to the gateway so it reports "configuration is invalid" on
+ * that account alone instead of the whole channel refusing to start.
+ */
+function invalidAccountStub(accountId: string, address: string | undefined): ResolvedEmailAccount {
+  return {
+    accountId,
+    address: address ?? "",
+    displayName: address ?? accountId,
+    configInvalid: true,
+    quoteStrip: true,
+    filters: {
+      requireDmarc: "off",
+      rejectAutoSubmitted: true,
+      rejectListUnsubscribe: false,
+      allowFrom: [],
+      blockSubject: [],
+      blockBody: [],
+      attachment: { maxSizeMb: 25, blockExt: [] },
+      rateLimit: {},
+    },
+    bounce: { surfaceToOperator: true, markTaskFailed: true, retainDays: 30 },
+    outbound: {
+      smtp: { host: "", port: 465, secure: true, user: "", pass: "" },
+      replyToMode: "thread",
+      from: "",
+    },
+    resolvedSecrets: { inboundPass: "", outboundPass: "" },
+  };
 }
 
 // Keep this as a named structural adapter while the standalone package's
@@ -262,13 +299,33 @@ export const emailChannelPlugin = {
   },
   config: {
     listAccountIds(cfg: unknown) {
-      return listEmailAccountIds(readEmailConfig(cfg));
+      const parsed = readEmailConfig(cfg);
+      // Invalid accounts stay listed so the gateway resolves their stub,
+      // reports "configuration is invalid" on that account, and starts the
+      // valid ones — instead of the whole channel refusing to start (#501).
+      return [...listEmailAccountIds(parsed.config), ...Object.keys(parsed.invalidAccounts)];
     },
     resolveAccount(cfg: unknown, accountId?: string | null): ResolvedEmailAccount {
       const parsed = readEmailConfig(cfg);
-      const id = accountId ?? resolveDefaultAccountId(parsed);
-      const account = parsed.accounts[id];
-      if (!account) throw new Error(`email account not found: ${id}`);
+      const id =
+        accountId ??
+        (() => {
+          try {
+            return resolveDefaultAccountId(parsed.config);
+          } catch (err) {
+            // Only invalid accounts exist — fall back to one so its status
+            // stays resolvable.
+            const invalidIds = Object.keys(parsed.invalidAccounts);
+            if (invalidIds.length > 0) return invalidIds[0]!;
+            throw err;
+          }
+        })();
+      const account = parsed.config.accounts[id];
+      if (!account) {
+        const invalid = parsed.invalidAccounts[id];
+        if (invalid) return invalidAccountStub(id, invalid.address);
+        throw new Error(`email account not found: ${id}`);
+      }
       // Secrets not resolved here — that happens in EmailChannelRuntime on
       // start(), where async resolution is fine. Sync config adapter returns
       // the rich shape without the passwords.
@@ -286,17 +343,33 @@ export const emailChannelPlugin = {
       };
     },
     defaultAccountId(cfg: unknown) {
-      return resolveDefaultAccountId(readEmailConfig(cfg));
+      const parsed = readEmailConfig(cfg);
+      try {
+        return resolveDefaultAccountId(parsed.config);
+      } catch (err) {
+        // Only invalid accounts exist: keep the binding pointed at one of them
+        // so its "configuration is invalid" status stays reachable.
+        const invalidIds = Object.keys(parsed.invalidAccounts);
+        if (invalidIds.length > 0) return invalidIds[0]!;
+        throw err;
+      }
     },
     isEnabled(account: ResolvedEmailAccount) {
-      return !!account.address;
+      // An invalid account counts as enabled so the gateway walks on to
+      // isConfigured and reports the precise invalid-config reason, not
+      // "disabled".
+      return account.configInvalid ? true : !!account.address;
     },
     isConfigured(account: ResolvedEmailAccount) {
+      if (account.configInvalid) return false;
       // Either direction is sufficient. A relay account may be send-only,
       // while an inbox connected to an agent may deliberately be receive-only.
       const inboundConfigured = account.inbound?.mode === "imap";
       const outboundConfigured = !!(account.outbound?.smtp?.host && account.outbound?.from);
       return inboundConfigured || outboundConfigured;
+    },
+    unconfiguredReason(account: ResolvedEmailAccount) {
+      return account.configInvalid ? INVALID_ACCOUNT_MESSAGE : undefined;
     },
     describeAccount(account: ResolvedEmailAccount) {
       return {
@@ -307,8 +380,8 @@ export const emailChannelPlugin = {
     },
     resolveAllowFrom({ cfg, accountId }: { cfg: unknown; accountId?: string | null }) {
       const parsed = readEmailConfig(cfg);
-      const id = accountId ?? resolveDefaultAccountId(parsed);
-      return parsed.accounts[id]?.filters.allowFrom;
+      const id = accountId ?? resolveDefaultAccountId(parsed.config);
+      return parsed.config.accounts[id]?.filters.allowFrom;
     },
   },
   security: emailSecurity,
@@ -403,7 +476,13 @@ export const emailChannelPlugin = {
     async startAccount(ctx) {
       let rt: EmailChannelRuntime | null = null;
       try {
-        rt = ensureRuntime(readEmailConfig(ctx.cfg));
+        const parsed = readEmailConfig(ctx.cfg);
+        // Backstop: the gateway's isConfigured gate already skips invalid
+        // accounts, but never hand one to the runtime.
+        if (parsed.invalidAccounts[ctx.accountId]) {
+          throw new Error(INVALID_ACCOUNT_MESSAGE);
+        }
+        rt = ensureRuntime(parsed.config);
         const publish = (status: EmailAccountRuntimeStatus) =>
           publishRuntimeStatus(ctx.accountId, status, ctx.setStatus);
         await rt.startAccount(ctx.accountId, publish);

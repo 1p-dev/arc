@@ -512,6 +512,68 @@ function collectIrcAssignments(params: {
   }
 }
 
+// The email channel plugin resolves its own legacy `{type: env|file|exec}`
+// password refs at account start; those shapes do not coerce here and pass
+// through untouched. Canonical SecretRefs (vault included) written by the
+// config writer resolve here like every other channel, before plugin config
+// is consumed (#501).
+function collectEmailAssignments(params: {
+  config: OpenClawConfig;
+  defaults: SecretDefaults | undefined;
+  context: ResolverContext;
+}): void {
+  const channels = params.config.channels as Record<string, unknown> | undefined;
+  const email = channels?.email;
+  if (!isRecord(email)) {
+    return;
+  }
+  const channelEnabled = isEnabledFlag(email);
+  const accounts = email.accounts;
+  if (!isRecord(accounts)) {
+    return;
+  }
+  for (const [accountId, account] of Object.entries(accounts)) {
+    if (!isRecord(account)) {
+      continue;
+    }
+    const enabled = channelEnabled && isEnabledFlag(account);
+    const passSurfaces = [
+      {
+        holder: isRecord(account.inbound) ? account.inbound.imap : undefined,
+        pathSuffix: "inbound.imap.pass",
+      },
+      {
+        holder: isRecord(account.outbound) ? account.outbound.smtp : undefined,
+        pathSuffix: "outbound.smtp.pass",
+      },
+    ];
+    for (const { holder, pathSuffix } of passSurfaces) {
+      if (!isRecord(holder)) {
+        continue;
+      }
+      collectSecretInputAssignment({
+        value: holder.pass,
+        path: `channels.email.accounts.${accountId}.${pathSuffix}`,
+        expected: "string",
+        defaults: params.defaults,
+        context: params.context,
+        active: enabled,
+        inactiveReason: "Email account is disabled.",
+        apply: (value) => {
+          holder.pass = value;
+        },
+        // An unavailable credential blanks the password instead of deleting it:
+        // the email plugin keeps the account parseable and listed, and fails it
+        // at start with a per-account credential message. apply(undefined)
+        // would misreport it as a config-shape error.
+        disable: () => {
+          holder.pass = "";
+        },
+      });
+    }
+  }
+}
+
 function collectBlueBubblesAssignments(params: {
   config: OpenClawConfig;
   defaults: SecretDefaults | undefined;
@@ -1118,6 +1180,7 @@ export function collectChannelConfigAssignments(params: {
   collectDiscordAssignments(params);
   collectIrcAssignments(params);
   collectBlueBubblesAssignments(params);
+  collectEmailAssignments(params);
   collectMattermostAssignments(params);
   collectMatrixAssignments(params);
   collectMSTeamsAssignments(params);
