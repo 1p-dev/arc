@@ -1,3 +1,4 @@
+import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ReasoningLevel, ThinkLevel, VerboseLevel } from "../../../auto-reply/thinking.js";
 import type { ReplyPayload } from "../../../auto-reply/types.js";
@@ -173,6 +174,8 @@ export type RunEmbeddedPiAgentParams = {
   onReasoningEnd?: () => void | Promise<void>;
   onToolResult?: (payload: ReplyPayload) => void | Promise<void>;
   onAgentEvent?: (evt: { stream: string; data: Record<string, unknown> }) => void;
+  /** Fires at session-lane enqueue when this turn must wait for running work (#481). */
+  onQueued?: EnqueueCommandOptions["onQueued"];
   lane?: string;
   enqueue?: typeof enqueueCommand;
   extraSystemPrompt?: string;

@@ -488,6 +488,107 @@ describe("useChatSync", () => {
     expect(JSON.stringify(result.current.messages).match(/visible before acceptance/g)).toHaveLength(1);
   });
 
+  it("shows a queued row waiting behind the running turn, with its position (#481)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:lane-queued-visible";
+    seedPausedQueue(sessionKey, [{ id: "waiting-row", text: "how long will this take?" }]);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue("waiting-row");
+    });
+
+    // The lane accepted the turn but could not start it: one turn running, none
+    // ahead of this one. That is normal waiting, not a delivery problem, so it
+    // must not present as an amber deliveryIssue.
+    act(() => {
+      gateway.emit("chat", {
+        sessionKey,
+        runId: "waiting-row",
+        seq: 0,
+        state: "queued",
+        queuedAhead: 0,
+        activeCount: 1,
+      });
+    });
+
+    await waitFor(() => {
+      const row = result.current.queuedMessages[0];
+      expect(row?.kind === "message" ? row.queuedBehind : undefined).toEqual({ ahead: 0 });
+    });
+    const row = result.current.queuedMessages[0];
+    expect(row?.kind === "message" ? row.deliveryIssue : "unset").toBeUndefined();
+    // A message the user can still take back must offer the affordance.
+    expect(row?.kind === "message" ? row.cancellable : false).toBe(true);
+  });
+
+  it("carries the queue position when other turns are ahead (#481)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:lane-queued-position";
+    seedPausedQueue(sessionKey, [{ id: "third-row", text: "and another thing" }]);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue("third-row");
+    });
+
+    act(() => {
+      gateway.emit("chat", {
+        sessionKey,
+        runId: "third-row",
+        seq: 0,
+        state: "queued",
+        queuedAhead: 2,
+        activeCount: 1,
+      });
+    });
+
+    await waitFor(() => {
+      const row = result.current.queuedMessages[0];
+      expect(row?.kind === "message" ? row.queuedBehind : undefined).toEqual({ ahead: 2 });
+    });
+  });
+
+  it("keeps the rejection cause for a queued event with no lane position (#481)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:lane-queued-legacy";
+    seedPausedQueue(sessionKey, [{ id: "rejected-row", text: "interrupt please" }]);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.queuedCount).toBe(1));
+    await act(async () => {
+      await result.current.sendNowFromQueue("rejected-row");
+    });
+
+    // The pre-existing steer-rejection shape carries no position. It must keep
+    // explaining itself exactly as before rather than silently becoming a
+    // positionless "queued" row.
+    act(() => {
+      gateway.emit("chat", {
+        sessionKey,
+        runId: "rejected-row",
+        seq: 0,
+        state: "queued",
+        reason: "origin_mismatch",
+      });
+    });
+
+    await waitFor(() => {
+      const row = result.current.queuedMessages[0];
+      expect(row?.kind === "message" ? row.deliveryIssue : undefined).toBeTruthy();
+    });
+    const row = result.current.queuedMessages[0];
+    expect(row?.kind === "message" ? row.queuedBehind : "unset").toBeUndefined();
+  });
+
   it("explains an unknown-agent rejection on the queue row itself (#477)", async () => {
     const gateway = new MockGatewayClient();
     gateway.agentResponse = {

@@ -1869,6 +1869,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       const broadcastSteerState = (
         state: "steered" | "queued" | "paused" | "cancelled",
         reason?: string,
+        lane?: { queuedAhead: number; activeCount: number },
       ) => {
         const payload = {
           runId: clientRunId,
@@ -1876,6 +1877,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           seq: 0,
           state,
           ...(reason ? { reason } : {}),
+          ...(lane ? { queuedAhead: lane.queuedAhead, activeCount: lane.activeCount } : {}),
         };
         context.broadcast("chat", payload);
         context.nodeSendToSession(rawSessionKey, "chat", payload);
@@ -1946,6 +1948,18 @@ export const chatHandlers: GatewayRequestHandlers = {
               });
               broadcastSteerState(state);
             },
+          },
+          // The lane accepted this turn but could not start it: tell the client
+          // it is waiting, and where in the queue, instead of leaving it silent
+          // until the wait is already over (#481).
+          onQueued: ({ queuedAhead, activeCount }) => {
+            traceChat("chat.turn.queued", {
+              sessionKey,
+              requestedSessionKey: rawSessionKey,
+              clientId: clientRunId,
+              runId: clientRunId,
+            });
+            broadcastSteerState("queued", undefined, { queuedAhead, activeCount });
           },
           onAgentRunStart: (runId) => {
             agentRunStarted = true;

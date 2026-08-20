@@ -97,6 +97,7 @@ function createDeferredDispatchFollowup(params: {
         runId: params.opts.runId,
         abortSignal: params.opts.abortSignal,
         onAgentRunStart: params.opts.onAgentRunStart,
+        onQueued: params.opts.onQueued,
         settle: (error) => {
           if (settled) {
             return;

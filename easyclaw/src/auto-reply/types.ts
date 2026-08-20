@@ -1,3 +1,4 @@
+import type { EnqueueCommandOptions } from "../process/command-queue.js";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { EmbeddedRunOrigin } from "../agents/pi-embedded-runner/runs.js";
 import type { MidTurnSteerLostReason } from "../agents/steering-pending.js";
@@ -33,6 +34,14 @@ export type GetReplyOptions = {
   images?: ImageContent[];
   /** Notifies when an agent run actually starts (useful for webchat command handling). */
   onAgentRunStart?: (runId: string) => void;
+  /**
+   * Fires when the session lane accepts this turn but cannot start it yet,
+   * carrying how many turns sit ahead and how many are running (#481). It does
+   * NOT fire for a turn that starts immediately -- a false "you are queued" is
+   * the inverse defect of the silence this exists to end. Consumers surface it
+   * as a live "queued behind the running turn" signal.
+   */
+  onQueued?: EnqueueCommandOptions["onQueued"];
   /**
    * Hooks for mid-turn steering (message injected into an already-running
    * turn instead of starting a new run). `onAccepted` fires synchronously

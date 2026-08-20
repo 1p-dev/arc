@@ -1,3 +1,4 @@
+import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { ExecToolDefaults } from "../../../agents/bash-tools.js";
 import type { SkillSnapshot } from "../../../agents/skills.js";
 import type { OpenClawConfig } from "../../../config/config.js";
@@ -82,6 +83,8 @@ export type FollowupRun = {
     runId?: string;
     abortSignal?: AbortSignal;
     onAgentRunStart?: (runId: string) => void;
+    /** Fires when the session lane parks this turn behind running work (#481). */
+    onQueued?: EnqueueCommandOptions["onQueued"];
     /** Set synchronously before the follow-up runner reaches its first await. */
     started?: boolean;
     settle: (error?: unknown) => void;

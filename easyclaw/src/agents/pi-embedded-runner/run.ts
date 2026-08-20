@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/status.js";
+import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import {
@@ -477,6 +478,9 @@ export async function runEmbeddedPiAgent(
   // Every kind of agent work funnels through here — chat, subagent, worker,
   // teammate, cron, engram — so one budget bounds them all.
   const turnClass = turnClassForRun(params.lane, globalLane);
+  // The session lane is where a turn typed during another turn actually waits
+  // (#481). Forward the lane's enqueue-time signal so the surface that sent it
+  // can say so; the lane fires this only when the turn cannot start at once.
   const result = await enqueueSession(async () => {
     const queuedResult = await enqueueGlobal(
       withTurnSlot(
@@ -1441,6 +1445,29 @@ export async function runEmbeddedPiAgent(
             agentDir,
             runId: params.runId,
           });
+          // Both failure paths report through the canon dispatch seam: one
+          // assessment per attempt (central assess-and-log line, provider
+          // classifiers when registered), with the reporter recording the
+          // seam's verdict and refusing durable writes on injected provenance.
+          const reportThroughSeam = async (failure: unknown) => {
+            const assessment = await assessProviderResult({
+              provider,
+              modelId: model.id,
+              profileId: attemptProfileId,
+              phase: "dispatch",
+              error: failure,
+              message:
+                typeof failure === "string"
+                  ? failure
+                  : failure instanceof Error
+                    ? failure.message
+                    : String(failure),
+            });
+            return attemptFailureReporter.report(failure, {
+              verdict: verdictFromAssessment(assessment),
+              injected: Boolean(assessment.injected),
+            });
+          };
           const attempt = await runEmbeddedAttempt({
             sessionId: params.sessionId,
             sessionKey: params.sessionKey,
@@ -2057,7 +2084,7 @@ export async function runEmbeddedPiAgent(
                 },
               };
             }
-            const promptFailureVerdict = await attemptFailureReporter.report(
+            const promptFailureVerdict = await reportThroughSeam(
               normalizedPromptFailover ?? promptError,
             );
             const promptFailoverReason =
@@ -2159,7 +2186,7 @@ export async function runEmbeddedPiAgent(
           }
           const assistantFailureVerdict =
             failoverFailure || timedOut || authFailure || rateLimitFailure || billingFailure
-              ? await attemptFailureReporter.report(
+              ? await reportThroughSeam(
                   lastAssistant?.errorMessage?.trim()
                     ? lastAssistant.errorMessage
                     : new FailoverError(
@@ -2649,6 +2676,6 @@ export async function runEmbeddedPiAgent(
       }
     }
     return queuedResult;
-  });
+  }, { onQueued: params.onQueued });
   return result;
 }

@@ -1,3 +1,4 @@
+import type { EnqueueCommandOptions } from "../../process/command-queue.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ClientToolDefinition } from "../../agents/pi-embedded-runner/run/params.js";
 import type { SpawnedRunMetadata } from "../../agents/spawned-context.js";
@@ -112,6 +113,8 @@ export type AgentCommandOpts = {
   deliveryTargetMode?: ChannelOutboundTargetMode;
   bestEffortDeliver?: boolean;
   abortSignal?: AbortSignal;
+  /** Fires at session-lane enqueue when the turn must wait for running work (#481). */
+  onQueued?: EnqueueCommandOptions["onQueued"];
   lane?: string;
   runId?: string;
   extraSystemPrompt?: string;
