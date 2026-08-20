@@ -55,7 +55,8 @@ export type RouteDroppedModel = {
     | "not_in_catalog"
     | "flagged_unavailable"
     | "operator_ignored"
-    | "provider_not_connected";
+    | "provider_not_connected"
+    | "provider_disabled";
 };
 
 export type ResolvedRoute = {

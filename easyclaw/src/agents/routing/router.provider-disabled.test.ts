@@ -89,8 +89,9 @@ describe("an operator-disabled provider is disabled by every connection signal",
 
     expect(chainOf(route)).not.toContain(KIMI);
     expect(chainOf(route)).toContain(ANTHROPIC);
+    // Intent, reported as intent -- never dressed as a connection problem (#488).
     expect(route.dropped).toEqual(
-      expect.arrayContaining([expect.objectContaining({ ref: KIMI, reason: "provider_not_connected" })]),
+      expect.arrayContaining([expect.objectContaining({ ref: KIMI, reason: "provider_disabled" })]),
     );
   });
 

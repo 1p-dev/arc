@@ -60,6 +60,12 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/test-model.ts"),
       },
       {
+        // The provider arm of operator intent (#488): pure canon derivation +
+        // the alias-aware normaliser, consumed by onboard-auth's projection.
+        find: /^openclaw\/plugin-sdk\/provider-availability$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/provider-availability.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/conversation-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/conversation-runtime.js"),
       },

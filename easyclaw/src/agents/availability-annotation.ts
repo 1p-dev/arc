@@ -18,14 +18,13 @@
  *   (`resolveAccountAvailability`, class-P fault hook included), joined per
  *   provider by canon `aggregateProviderAvailability` -- available while any
  *   account is; otherwise the provider recovers when its first account does.
- * - PROVIDER: the providers.db `enabled` bit. INTERIM ({9a2}'s fact-owner
- *   ruling, D4 window): `enabled=false` is operator intent with intended
- *   provider-wide effect, but the gate is not yet effective for config/auth-
- *   connected providers, so reporting "provider off" as the STATE would call
- *   off a model the router still serves. Until the gate unifies, this arm
- *   contributes only the `providerIntentOff` discrepancy flag -- the defect
- *   made visible -- and `provider_disabled` is never reported as the state.
- *   The flag retires with the D4 fix batch.
+ * - PROVIDER: the providers.db `enabled` bit, through the canon derivation
+ *   (`resolveOperatorDisabledProviderIds`) -- the SAME set route compile and
+ *   run-primary admission consult (#488), so "provider off" reported here is
+ *   exactly what the router and the gates enforce. Reported as the STATE at
+ *   level "provider", source "operator". The former `providerIntentOff`
+ *   discrepancy flag (D4 window: intent set, gate not effective) is retired:
+ *   the claim is simply true now.
  *
  * Precedence is a documented ladder, not code order (the D9 lesson: when two
  * reasons are both true, report the operator's level truthfully):
@@ -33,7 +32,7 @@
  * 1. Operator intent beats automatic verdicts at every level.
  * 2. Among operator intents: provider > account > model -- the broadest
  *    deliberate switch is the governing fact ({90d} confirmed; flipping it
- *    re-enables the most). Provider is unreportable this window (above).
+ *    re-enables the most).
  * 3. Among automatic blockers the arms are AND-composed (all must clear
  *    before the model serves), so the most persistent blocker is reported:
  *    the clockless model flag outranks clocked account states. Accounts
@@ -48,7 +47,9 @@
 import {
   type AccountAvailability,
   aggregateProviderAvailability,
+  isProviderSwitchedOff,
   resolveAccountAvailability,
+  resolveOperatorDisabledProviderIds,
 } from "../canon/availability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
@@ -61,16 +62,19 @@ export type ModelAvailabilityAnnotation = {
   state: "available" | "cooled" | "unavailable";
   /** Present when state is not "available". */
   level?: "model" | "account" | "provider";
-  reason?: "model_ignored" | "model_unavailable" | "account_disabled" | "cooled";
+  reason?:
+    | "model_ignored"
+    | "model_unavailable"
+    | "account_disabled"
+    | "cooled"
+    /** The operator switched the provider off (#488) -- intent, provider-wide,
+     * enforced at route compile and run-primary admission alike. */
+    | "provider_disabled";
   source?: "operator" | "automatic";
   /** Earliest recovery when derivable; absent on operator-permanent and on
    * clockless model flags. Read-side rule everywhere: `until <= now` means
    * NOT blocked, and no event fires at the deadline -- surfaces re-derive. */
   until?: number;
-  /** D4-window compromise: the provider's `enabled=false` intent is set but is
-   * not the effective gate, so the model may still serve. May accompany ANY
-   * state, including "available". Retires when the gate unifies. */
-  providerIntentOff?: true;
 };
 
 type ModelFlag = {
@@ -109,13 +113,9 @@ export function collectModelAvailabilityAnnotations(params?: {
     // Model arm degraded; the other arms still answer.
   }
 
-  const intentOffProviders = new Set<string>();
+  let disabledProviders: ReadonlySet<string> = new Set();
   try {
-    for (const provider of readProviders()) {
-      if (!provider.enabled) {
-        intentOffProviders.add(normalizeProviderId(provider.id));
-      }
-    }
+    disabledProviders = resolveOperatorDisabledProviderIds(readProviders(), normalizeProviderId);
   } catch {
     // Provider arm degraded.
   }
@@ -174,12 +174,19 @@ export function collectModelAvailabilityAnnotations(params?: {
     try {
       const flag = modelFlags.get(modelKey(provider, modelId));
       const account = accountArm(provider);
-      const intentOff = intentOffProviders.has(normalizeProviderId(provider));
-      const flagPart = intentOff ? { providerIntentOff: true as const } : {};
 
       // Ladder rung 1+2: operator intent first, higher level first. The
+      // provider switch is the broadest deliberate act, so it governs; the
       // account arm reports operator-disabled only when EVERY account is
-      // (canon join), which is exactly when the level claim is truthful.
+      // (canon join), which is exactly when that level claim is truthful.
+      if (isProviderSwitchedOff(provider, disabledProviders, normalizeProviderId)) {
+        return {
+          state: "unavailable",
+          level: "provider",
+          reason: "provider_disabled",
+          source: "operator",
+        };
+      }
       if (account?.state === "disabled" && account.source === "operator") {
         return {
           state: "unavailable",
@@ -187,7 +194,6 @@ export function collectModelAvailabilityAnnotations(params?: {
           reason: "account_disabled",
           source: "operator",
           ...(account.until !== undefined ? { until: account.until } : {}),
-          ...flagPart,
         };
       }
       if (flag?.source === "operator") {
@@ -196,7 +202,6 @@ export function collectModelAvailabilityAnnotations(params?: {
           level: "model",
           reason: "model_ignored",
           source: "operator",
-          ...flagPart,
         };
       }
 
@@ -208,7 +213,6 @@ export function collectModelAvailabilityAnnotations(params?: {
           level: "model",
           reason: "model_unavailable",
           source: "automatic",
-          ...flagPart,
         };
       }
       if (account?.state === "cooled") {
@@ -218,7 +222,6 @@ export function collectModelAvailabilityAnnotations(params?: {
           reason: "cooled",
           source: "automatic",
           until: account.until,
-          ...flagPart,
         };
       }
       if (account?.state === "disabled") {
@@ -228,12 +231,7 @@ export function collectModelAvailabilityAnnotations(params?: {
           reason: "account_disabled",
           source: "automatic",
           ...(account.until !== undefined ? { until: account.until } : {}),
-          ...flagPart,
         };
-      }
-
-      if (intentOff) {
-        return { state: "available", providerIntentOff: true };
       }
       return undefined;
     } catch {

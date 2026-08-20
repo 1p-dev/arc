@@ -186,24 +186,38 @@ describe("availability annotation (ruling 23 choosing surfaces)", () => {
     expect(cooledLookup("anthropic", "claude-sonnet-5")?.reason).toBe("cooled");
   });
 
-  it("provider arm (D4 window): enabled=false contributes only the intent flag, never a provider_disabled state", () => {
+  it("provider arm (#488): enabled=false reports provider_disabled/operator and governs every other level", () => {
     upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false });
     const lookup = collectModelAvailabilityAnnotations({ agentDir, now: NOW });
-    // Healthy otherwise: available, discrepancy visible.
+    // The claim is simply true now: the router and the admission gates
+    // enforce the same set this reads, so "provider off" IS the state.
     expect(lookup("anthropic", "claude-opus-5")).toEqual({
-      state: "available",
-      providerIntentOff: true,
+      state: "unavailable",
+      level: "provider",
+      reason: "provider_disabled",
+      source: "operator",
     });
 
-    // The flag rides other states too.
+    // The broadest deliberate switch governs: a model ignore underneath it
+    // does not change the reported level (ladder rung 2).
     setModelIgnored("anthropic/claude-opus-5", true);
     const withIgnore = collectModelAvailabilityAnnotations({ agentDir, now: NOW });
     expect(withIgnore("anthropic", "claude-opus-5")).toEqual({
       state: "unavailable",
+      level: "provider",
+      reason: "provider_disabled",
+      source: "operator",
+    });
+
+    // Switched back on: the model ignore is the governing intent again, and
+    // no flag rides along -- providerIntentOff is retired.
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+    const reEnabled = collectModelAvailabilityAnnotations({ agentDir, now: NOW });
+    expect(reEnabled("anthropic", "claude-opus-5")).toEqual({
+      state: "unavailable",
       level: "model",
       reason: "model_ignored",
       source: "operator",
-      providerIntentOff: true,
     });
   });
 

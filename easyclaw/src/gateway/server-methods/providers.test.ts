@@ -13,7 +13,7 @@ import {
   setProvidersDbPathForTests,
 } from "../../agents/providers/store.js";
 import { ErrorCodes } from "../protocol/index.js";
-import { providerConnectErrorShape, providersHandlers } from "./providers.js";
+import { providerConnectErrorShape, providersHandlers, resolveUpsertEnabled } from "./providers.js";
 
 const flushModelProviderCaches = vi.hoisted(() => vi.fn(() => ({ cleared: [], failed: [] })));
 const authProfiles = vi.hoisted(() => ({
@@ -106,6 +106,31 @@ describe("providers.* handlers", () => {
       enabled: true,
       discovery: true,
     });
+  });
+
+  it("an upsert preserves an existing operator disable unless enabled is stated (#488)", async () => {
+    // Helper contract: new row defaults on; existing bit preserved; explicit wins.
+    expect(resolveUpsertEnabled({ requested: undefined, existing: undefined })).toBe(true);
+    expect(resolveUpsertEnabled({ requested: undefined, existing: false })).toBe(false);
+    expect(resolveUpsertEnabled({ requested: undefined, existing: true })).toBe(true);
+    expect(resolveUpsertEnabled({ requested: true, existing: false })).toBe(true);
+    expect(resolveUpsertEnabled({ requested: false, existing: true })).toBe(false);
+
+    // Through the RPC: the operator switches m5 off, then an edit that omits
+    // `enabled` (a base-URL change, a reconnect) must not turn it back on.
+    await call("providers.set", {
+      provider: { id: "m5", type: "openai_compat", baseUrl: "http://h/v1", enabled: false },
+    }).run();
+    expect(getProvider("m5")?.enabled).toBe(false);
+    await call("providers.set", {
+      provider: { id: "m5", type: "openai_compat", baseUrl: "http://h2/v1" },
+    }).run();
+    expect(getProvider("m5")).toMatchObject({ baseUrl: "http://h2/v1", enabled: false });
+    // Stating it is the deliberate flip.
+    await call("providers.set", {
+      provider: { id: "m5", type: "openai_compat", baseUrl: "http://h2/v1", enabled: true },
+    }).run();
+    expect(getProvider("m5")?.enabled).toBe(true);
   });
 
   it("get returns the stored provider, null for unknown", async () => {

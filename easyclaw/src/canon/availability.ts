@@ -362,3 +362,44 @@ export function isOperatorDisableActive(
   }
   return disable.until === undefined || activeWindow(disable.until, now) !== null;
 }
+
+/**
+ * The PROVIDER arm of operator intent — ruling 22's third level (#488).
+ *
+ * Which providers has the operator switched off? Only an EXPLICIT
+ * `enabled: false` row is intent: absence of a row is not a disable, because
+ * the providers store is not an allowlist (a config-only instance has no rows
+ * at all, and reading "no row" as "off" would strand every provider it has).
+ * The answer is alias-normalised through the caller's provider-id normaliser,
+ * so the switch cannot be defeated by a spelling (kimi-code -> kimi).
+ *
+ * ONE derivation, consumed everywhere the question is asked: route compile
+ * (auto-selection and rules), run-primary admission (explicit, sticky and
+ * pinned picks) and the choosing-surface annotation. The model CATALOGUE
+ * deliberately does NOT consume it: the catalogue stays the VISIBILITY owner
+ * (ruling 23, visible-but-unusable) and admission is the USABILITY owner —
+ * both read this one set, so a switched-off provider's models stay on the
+ * picker, greyed with the true reason, and cannot become a run primary.
+ */
+export function resolveOperatorDisabledProviderIds(
+  rows: ReadonlyArray<{ id: string; enabled: boolean }>,
+  normalize: (id: string) => string,
+): ReadonlySet<string> {
+  const disabled = new Set<string>();
+  for (const row of rows) {
+    if (!row.enabled) {
+      disabled.add(normalize(row.id));
+    }
+  }
+  return disabled;
+}
+
+/** Has the operator switched this provider off? Membership only — the caller
+ * supplies the same normaliser it built the set with. */
+export function isProviderSwitchedOff(
+  providerId: string,
+  disabled: ReadonlySet<string>,
+  normalize: (id: string) => string,
+): boolean {
+  return disabled.has(normalize(providerId));
+}

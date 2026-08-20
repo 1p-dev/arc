@@ -11,8 +11,10 @@ import {
   hasInFlightOAuthRefresh,
   hasTerminalOAuthRefreshEvidence,
   isAccountUsable,
+  isProviderSwitchedOff,
   registerAvailabilityFaultHook,
   resolveAccountAvailability,
+  resolveOperatorDisabledProviderIds,
   resolveUnusableUntil,
 } from "./availability.js";
 
@@ -362,5 +364,35 @@ describe("oauth refresh evidence predicates", () => {
     expect(hasActiveOAuthRefreshBackoff({ kind: "transient" }, NOW)).toBe(false);
     expect(hasActiveOAuthRefreshBackoff({ kind: "terminal" }, NOW)).toBe(false);
     expect(hasActiveOAuthRefreshBackoff(undefined, NOW)).toBe(false);
+  });
+});
+
+// The provider arm of operator intent (#488): one derivation consumed by route
+// compile, run-primary admission and the annotation. Pinned here so a consumer
+// can never re-derive it with a different notion of "off".
+describe("operator-disabled provider ids", () => {
+  const lower = (id: string) => id.trim().toLowerCase();
+
+  it("only an EXPLICIT enabled=false row is intent; absence is not a disable", () => {
+    const disabled = resolveOperatorDisabledProviderIds(
+      [
+        { id: "anthropic", enabled: false },
+        { id: "openai", enabled: true },
+      ],
+      lower,
+    );
+    expect([...disabled]).toEqual(["anthropic"]);
+    expect(isProviderSwitchedOff("anthropic", disabled, lower)).toBe(true);
+    expect(isProviderSwitchedOff("openai", disabled, lower)).toBe(false);
+    // No row at all: the store is not an allowlist.
+    expect(isProviderSwitchedOff("google", disabled, lower)).toBe(false);
+    expect(resolveOperatorDisabledProviderIds([], lower).size).toBe(0);
+  });
+
+  it("is alias-normalised through the caller's normaliser, so a spelling cannot defeat the switch", () => {
+    const aliasing = (id: string) => (id.toLowerCase() === "kimi-code" ? "kimi" : id.toLowerCase());
+    const disabled = resolveOperatorDisabledProviderIds([{ id: "Kimi", enabled: false }], aliasing);
+    expect(isProviderSwitchedOff("kimi-code", disabled, aliasing)).toBe(true);
+    expect(isProviderSwitchedOff("KIMI", disabled, aliasing)).toBe(true);
   });
 });

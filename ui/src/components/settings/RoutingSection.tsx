@@ -77,6 +77,7 @@ const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
   flagged_unavailable: "flagged unavailable",
   operator_ignored: "ignored",
   provider_not_connected: "provider not connected",
+  provider_disabled: "switched off by you",
 };
 
 // Named lists are HIDDEN for now (operator call, 2026-06-12): the gateway

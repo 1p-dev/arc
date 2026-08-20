@@ -1,4 +1,8 @@
 import { resolveThinkingDefaultForModel } from "../auto-reply/thinking.shared.js";
+import {
+  isProviderSwitchedOff,
+  resolveOperatorDisabledProviderIds,
+} from "../canon/availability.js";
 import { CURATED, type CuratedModel } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
@@ -12,6 +16,7 @@ import {
   normalizeProviderId,
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
+import { readProviders } from "./providers/store.js";
 import { resolveRoute } from "./routing/router.js";
 
 export type ModelRef = {
@@ -460,6 +465,70 @@ const CURATED_CONFIGURED_SNAPSHOT: readonly CuratedModel[] = [
   ...CURATED.openai,
   ...CURATED.codex,
 ];
+
+/**
+ * The operator-off provider set for run-primary admission (#488), read once
+ * per command from the providers store through the canon derivation. Fail-
+ * open on store trouble: an unreadable store must never refuse every model.
+ */
+export function readOperatorDisabledProviderIds(): ReadonlySet<string> {
+  try {
+    return resolveOperatorDisabledProviderIds(readProviders(), normalizeProviderIdForAuth);
+  } catch {
+    return new Set();
+  }
+}
+
+export type RunPrimaryRefusal =
+  /** The operator switched the model's provider off -- intent, calm tone. */
+  | "provider_switched_off"
+  /** Outside this agent's allowlist (catalogue member, not allowed). */
+  | "not_allowed"
+  /** Not a catalogue member at all. */
+  | "not_in_catalog";
+
+/**
+ * May this model become the RUN PRIMARY? The ONE admission question, asked
+ * once from one owner wherever a model can be adopted as the primary -- the
+ * sticky session pin, the stored override, the explicit run override. Three
+ * independent checks that had to agree is the shape that produced #488;
+ * this is the collapse: a control mutation here fails every gate at once.
+ *
+ * Precedence: the provider arm FIRST (operator intent outranks allowlists --
+ * a switched-off provider's model is refused even when allowlisted), then
+ * the agent allowlist with its CLI-provider and catalogue-override carve-outs
+ * exactly as before. Returns null when admitted.
+ */
+export function resolveRunPrimaryRefusal(params: {
+  cfg?: OpenClawConfig;
+  provider: string;
+  model: string;
+  disabledProviders: ReadonlySet<string>;
+  allowAny: boolean;
+  allowedKeys: ReadonlySet<string>;
+  /** The model is a catalogue member (drives not_allowed vs not_in_catalog). */
+  inCatalog: boolean;
+  /** Explicit-override carve-out: any catalogue member may be requested. */
+  allowCatalogModelOverride?: boolean;
+}): RunPrimaryRefusal | null {
+  if (isProviderSwitchedOff(params.provider, params.disabledProviders, normalizeProviderIdForAuth)) {
+    return "provider_switched_off";
+  }
+  if (isCliProvider(params.provider, params.cfg)) {
+    return null;
+  }
+  if (params.allowAny) {
+    return null;
+  }
+  const key = modelKey(params.provider, params.model);
+  if (params.allowedKeys.has(key)) {
+    return null;
+  }
+  if (params.allowCatalogModelOverride === true && params.inCatalog) {
+    return null;
+  }
+  return params.inCatalog ? "not_allowed" : "not_in_catalog";
+}
 
 export function buildConfiguredModelCatalog(params: { cfg: OpenClawConfig }): ModelCatalogEntry[] {
   const providers = params.cfg.models?.providers;

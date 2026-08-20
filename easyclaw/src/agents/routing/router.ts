@@ -10,6 +10,10 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import type { ModelInputType } from "../model-catalog.js";
 import {
+  isProviderSwitchedOff,
+  resolveOperatorDisabledProviderIds,
+} from "../../canon/availability.js";
+import {
   buildModelAliasIndex,
   type ModelAliasIndex,
   type ModelRef,
@@ -93,7 +97,10 @@ export type RouteDroppedModel = {
     | "not_in_catalog"
     | "flagged_unavailable"
     | "operator_ignored"
-    | "provider_not_connected";
+    | "provider_not_connected"
+    /** The operator switched the provider off (providers store enabled=false) --
+     * intent, reported as intent and never dressed as a connection problem (#488). */
+    | "provider_disabled";
   /** This was the chain's requested primary, so dropping it changed the model used. */
   wasPrimary?: true;
 };
@@ -713,7 +720,17 @@ function isConnectedConfigProvider(providerId: string, entry: unknown): boolean 
  * resolved chain as "provider not connected", which makes the harness unusable
  * for the fallback-chain behaviour it exists to test.
  */
-function connectedProviderIds(cfg: OpenClawConfig): string[] {
+/**
+ * "Can this instance dispatch to provider X" -- the connected ids, plus the
+ * operator-off set the connected ids were filtered by, so a compile drop can
+ * say WHICH it was (#488: a switched-off provider is intent, not a missing
+ * connection).
+ */
+export function resolveProviderConnectivity(cfg: OpenClawConfig): {
+  ids: string[];
+  /** Providers the operator switched off, normalised for membership. */
+  disabled: ReadonlySet<string>;
+} {
   const storeProviders = readProviders();
   // An operator's `enabled: false` is INTENT, and its intended effect is
   // provider-wide. That intent lives in exactly one place -- the providers-store
@@ -722,19 +739,15 @@ function connectedProviderIds(cfg: OpenClawConfig): string[] {
   // auth profile silently resurrects a provider the operator switched off, and
   // the router keeps offering its models (agency-agent#488).
   //
-  // Absence of a row is NOT a disable. Only an explicit `enabled: false` counts,
-  // because the store is not an allowlist: a config-only instance has no rows at
-  // all, and treating "no row" as "off" would strand every provider it has.
-  const disabled = new Set(
-    storeProviders
-      .filter((provider) => !provider.enabled)
-      .map((provider) => normalizeProviderIdForAuth(provider.id)),
-  );
+  // The derivation itself is the canon's (one owner: absence of a row is NOT a
+  // disable, only an explicit `enabled: false` counts, alias-normalised so the
+  // switch cannot be defeated by a spelling). Route compile, run-primary
+  // admission and the choosing-surface annotation all read that one set.
+  const disabled = resolveOperatorDisabledProviderIds(storeProviders, normalizeProviderIdForAuth);
   // Normalise only for the membership test; the emitted id stays verbatim so
-  // callers keep matching on the spelling their own source used. This is also
-  // what stops the switch being defeated by an alias (kimi-code -> kimi).
-  const notDisabled = (id: string) => !disabled.has(normalizeProviderIdForAuth(id));
-  return [
+  // callers keep matching on the spelling their own source used.
+  const notDisabled = (id: string) => !isProviderSwitchedOff(id, disabled, normalizeProviderIdForAuth);
+  const ids = [
     ...(isTestHarnessProviderEnabled() ? [TEST_HARNESS_PROVIDER_ID] : []),
     ...Object.entries(cfg.models?.providers ?? {})
       .filter(([id, entry]) => isConnectedConfigProvider(id, entry) && notDisabled(id))
@@ -744,6 +757,11 @@ function connectedProviderIds(cfg: OpenClawConfig): string[] {
       .map((profile) => normalizeProviderIdForAuth(profile.provider))
       .filter(notDisabled),
   ].filter((id, index, ids) => id && ids.indexOf(id) === index);
+  return { ids, disabled };
+}
+
+function connectedProviderIds(cfg: OpenClawConfig): string[] {
+  return resolveProviderConnectivity(cfg).ids;
 }
 
 /**
@@ -767,6 +785,9 @@ function connectedProviderIds(cfg: OpenClawConfig): string[] {
 function restrictToConnectedProviders(params: {
   chain: CompiledChain;
   connected: ReadonlySet<string>;
+  /** The operator-off set: a drop for one of these is intent, not a missing
+   * connection, and is reported as `provider_disabled` (#488). */
+  disabled?: ReadonlySet<string>;
   report: boolean;
 }): CompiledChain {
   if (params.connected.size === 0 || params.chain.refs.length === 0) {
@@ -782,9 +803,12 @@ function restrictToConnectedProviders(params: {
       continue;
     }
     if (params.report) {
+      const switchedOff =
+        params.disabled !== undefined &&
+        isProviderSwitchedOff(ref.provider, params.disabled, normalizeProviderIdForAuth);
       dropped.push({
         ref: params.chain.raw[index],
-        reason: "provider_not_connected",
+        reason: switchedOff ? "provider_disabled" : "provider_not_connected",
         ...(index === 0 ? { wasPrimary: true as const } : {}),
       });
     }
@@ -1107,11 +1131,17 @@ function resolveRouteTier(params: {
   // and the catalogue signature, and a provider connect bumps neither, so a
   // compile-time filter would ignore a provider until an unrelated routing
   // write (the same reason the implicit chain is computed per call).
-  let connections: { ids: string[]; set: ReadonlySet<string> } | undefined;
+  let connections:
+    | { ids: string[]; set: ReadonlySet<string>; disabled: ReadonlySet<string> }
+    | undefined;
   const connected = () => {
     if (!connections) {
-      const ids = connectedProviderIds(cfg);
-      connections = { ids, set: new Set(ids) };
+      const connectivity = resolveProviderConnectivity(cfg);
+      connections = {
+        ids: connectivity.ids,
+        set: new Set(connectivity.ids),
+        disabled: connectivity.disabled,
+      };
     }
     return connections;
   };
@@ -1165,6 +1195,7 @@ function resolveRouteTier(params: {
       const chain = restrictToConnectedProviders({
         chain: rule.chain,
         connected: connected().set,
+        disabled: connected().disabled,
         report: !rule.catalogueDerived,
       });
       if (chain.refs.length > 0) {
@@ -1194,7 +1225,12 @@ function resolveRouteTier(params: {
     // it has no credentials for and fail to start (agency-agent#345).
     const chain =
       resolved &&
-      restrictToConnectedProviders({ chain: resolved, connected: connected().set, report: false });
+      restrictToConnectedProviders({
+        chain: resolved,
+        connected: connected().set,
+        disabled: connected().disabled,
+        report: false,
+      });
     if (chain && chain.refs.length > 0) {
       return toResolved({
         chain: withBypassed(chain),
@@ -1212,6 +1248,7 @@ function resolveRouteTier(params: {
     ? restrictToConnectedProviders({
         chain: compiled.defaultChain,
         connected: connected().set,
+        disabled: connected().disabled,
         report: true,
       })
     : null;

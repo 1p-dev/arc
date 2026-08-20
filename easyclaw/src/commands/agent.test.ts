@@ -12,6 +12,7 @@ import { resolveSession } from "../agents/command/session.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { flagModelUnavailable, writeRoutingTable } from "../agents/routing/store.js";
@@ -2509,6 +2510,111 @@ describe("agentCommand", () => {
     } finally {
       parseModelRefSpy.mockRestore();
     }
+  });
+
+  // #488: the provider arm of run-primary admission. All three gates consult
+  // ONE helper (resolveRunPrimaryRefusal), so a switched-off provider's model
+  // is refused as an explicit pick, dropped as a sticky pin, and never adopted
+  // as a stored override -- and an ENABLED provider is untouched by the same
+  // code path. The catalogue still lists the model (visible-but-unusable).
+  describe("a switched-off provider cannot become the run primary (#488)", () => {
+    const catalogue = [
+      { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+      { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+    ];
+
+    function switchOff(home: string, provider: "openai" | "anthropic", enabled: boolean) {
+      setProvidersDbPathForTests(path.join(home, "providers.db"));
+      upsertProvider({ id: provider, type: provider, enabled, discovery: false });
+    }
+
+    afterEach(() => {
+      setProvidersDbPathForTests(null);
+    });
+
+    it("refuses an explicit pick with the calm operator-intent reason and the remedy", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        // allowAny configuration: the allowlist alone would admit anything.
+        mockConfig(home, store, { models: {} });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue as never);
+        switchOff(home, "openai", false);
+
+        await expect(
+          agentCommand(
+            {
+              message: "use the switched-off provider",
+              sessionKey: "agent:main:subagent:provider-off-explicit",
+              provider: "openai",
+              model: "gpt-4.1-mini",
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(
+          'Provider "openai" is switched off. Re-enable it under Settings → Providers to use "openai/gpt-4.1-mini".',
+        );
+        expect(vi.mocked(runEmbeddedPiAgent)).not.toHaveBeenCalled();
+      });
+    });
+
+    it("drops a sticky pin on a switched-off provider and serves the default with the truthful reason", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:subagent:provider-off-sticky";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-provider-off-sticky",
+            updatedAt: Date.now(),
+            providerOverride: "openai",
+            modelOverride: "gpt-4.1-mini",
+          },
+        });
+        mockConfig(home, store, { models: {} });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue as never);
+        switchOff(home, "openai", false);
+
+        await agentCommand({ message: "hello", sessionKey }, runtime);
+
+        // The default served, not the pinned model -- whichever model the
+        // route resolves as default; the property under test is the drop.
+        const lastRun = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
+        expect(lastRun?.provider).toBe("anthropic");
+        expect(lastRun?.model).not.toBe("gpt-4.1-mini");
+        expect(lastRun?.preDispatchFallbackTransition).toMatchObject({
+          fromProvider: "openai",
+          fromModel: "gpt-4.1-mini",
+          toProvider: "anthropic",
+          toModel: lastRun?.model,
+          reason: "its provider is switched off",
+        });
+        // And the pin was cleared, so the next turn does not re-adopt it.
+        const saved = readSessionStore<{ providerOverride?: string; modelOverride?: string }>(
+          store,
+        )[sessionKey];
+        expect(saved?.modelOverride).not.toBe("gpt-4.1-mini");
+      });
+    });
+
+    it("leaves an ENABLED provider's explicit pick untouched through the same gate", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        mockConfig(home, store, { models: {} });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue as never);
+        switchOff(home, "openai", true);
+
+        await agentCommand(
+          {
+            message: "use the enabled provider",
+            sessionKey: "agent:main:subagent:provider-on-explicit",
+            provider: "openai",
+            model: "gpt-4.1-mini",
+          },
+          runtime,
+        );
+
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+      });
+    });
   });
 
   it("keeps stored auth profile overrides during one-off cross-provider runs", async () => {

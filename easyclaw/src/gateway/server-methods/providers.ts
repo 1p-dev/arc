@@ -258,6 +258,25 @@ function resolveProviderTarget(p: {
   return { ok: false, message: "needs an id or a provider" };
 }
 
+/**
+ * What `enabled` does a provider upsert carry? (#488, {e9c}'s writer audit)
+ *
+ * The operator's switch is INTENT and nothing automatic-ish may overwrite it
+ * silently: reconnecting a credential, or editing a base URL, is not "turn
+ * the provider back on". So an existing row's bit is PRESERVED unless the
+ * caller states `enabled` explicitly; only a NEW row defaults to on. Ruling
+ * 21 (a deliberate reconnect lifts a disable) is an ACCOUNT-level rule and
+ * deliberately does not reach the provider switch -- mixing the levels is the
+ * conflation the three-level family exists to prevent. The operator flips the
+ * provider back on deliberately, with the control built for it.
+ */
+export function resolveUpsertEnabled(params: {
+  requested: boolean | undefined;
+  existing: boolean | undefined;
+}): boolean {
+  return params.requested ?? params.existing ?? true;
+}
+
 export const providersHandlers: GatewayRequestHandlers = {
   "providers.list": async ({ params, respond }) => {
     if (!validateProvidersListParams(params)) {
@@ -320,7 +339,10 @@ export const providersHandlers: GatewayRequestHandlers = {
         type: parsed.value.type,
         baseUrl: parsed.value.baseUrl,
         api: parsed.value.api,
-        enabled: parsed.value.enabled ?? true,
+        enabled: resolveUpsertEnabled({
+          requested: parsed.value.enabled,
+          existing: getProvider(parsed.value.id)?.enabled,
+        }),
         discovery,
         meta: parsed.value.meta,
         position: parsed.value.position,
@@ -792,7 +814,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         type: parsed.value.type,
         baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
         api: parsed.value.api ?? known?.api,
-        enabled: parsed.value.enabled ?? true,
+        // Reconnecting never silently re-enables a switched-off provider.
+        enabled: resolveUpsertEnabled({
+          requested: parsed.value.enabled,
+          existing: getProvider(parsed.value.id)?.enabled,
+        }),
         discovery,
         meta: parsed.value.meta,
         position: parsed.value.position,

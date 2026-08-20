@@ -73,6 +73,8 @@ import {
 } from "../agents/model-fallback.js";
 import {
   buildAllowedModelSet,
+  readOperatorDisabledProviderIds,
+  resolveRunPrimaryRefusal,
   isCliProvider,
   modelKey,
   normalizeModelRef,
@@ -1568,6 +1570,9 @@ async function agentCommandInternalAdmitted(
     let allowedModelCatalog: Awaited<ReturnType<typeof loadModelCatalog>> = [];
     let modelCatalog: Awaited<ReturnType<typeof loadModelCatalog>> | null = null;
     let allowAnyModel = false;
+    // The provider arm of run-primary admission (#488): one store read, one
+    // canon derivation, consulted by every gate below through one helper.
+    const operatorDisabledProviders = readOperatorDisabledProviderIds();
 
     if (needsModelCatalog) {
       modelCatalog = await loadModelCatalog({ config: cfg });
@@ -1590,20 +1595,27 @@ async function agentCommandInternalAdmitted(
       if (overrideModel) {
         const normalizedOverride = normalizeModelRef(overrideProvider, overrideModel);
         const key = modelKey(normalizedOverride.provider, normalizedOverride.model);
-        if (
-          !isCliProvider(normalizedOverride.provider, cfg) &&
-          !allowAnyModel &&
-          !allowedModelKeys.has(key)
-        ) {
-          const remainsInCatalog = modelCatalog?.some(
-            (entry) => modelKey(entry.provider, entry.id) === key,
-          );
+        const stickyRefusal = resolveRunPrimaryRefusal({
+          cfg,
+          provider: normalizedOverride.provider,
+          model: normalizedOverride.model,
+          disabledProviders: operatorDisabledProviders,
+          allowAny: allowAnyModel,
+          allowedKeys: allowedModelKeys,
+          inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
+        });
+        if (stickyRefusal) {
           preDispatchFallbackTransition = {
             fromProvider: normalizedOverride.provider,
             fromModel: normalizedOverride.model,
             toProvider: defaultProvider,
             toModel: defaultModel,
-            reason: remainsInCatalog ? "not allowed for this agent" : "not in the model catalogue",
+            reason:
+              stickyRefusal === "provider_switched_off"
+                ? "its provider is switched off"
+                : stickyRefusal === "not_allowed"
+                  ? "not allowed for this agent"
+                  : "not in the model catalogue",
             attempt: 1,
           };
           const { updated } = applyModelOverrideToSessionEntry({
@@ -1629,11 +1641,16 @@ async function agentCommandInternalAdmitted(
       const candidateProvider = storedProviderOverride || defaultProvider;
       const normalizedStored = normalizeModelRef(candidateProvider, storedModelOverride);
       const key = modelKey(normalizedStored.provider, normalizedStored.model);
-      if (
-        isCliProvider(normalizedStored.provider, cfg) ||
-        allowAnyModel ||
-        allowedModelKeys.has(key)
-      ) {
+      const storedRefusal = resolveRunPrimaryRefusal({
+        cfg,
+        provider: normalizedStored.provider,
+        model: normalizedStored.model,
+        disabledProviders: operatorDisabledProviders,
+        allowAny: allowAnyModel,
+        allowedKeys: allowedModelKeys,
+        inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
+      });
+      if (!storedRefusal) {
         provider = normalizedStored.provider;
         model = normalizedStored.model;
       }
@@ -1657,12 +1674,23 @@ async function agentCommandInternalAdmitted(
       const isCatalogModel = modelCatalog?.some(
         (entry) => modelKey(entry.provider, entry.id) === explicitKey,
       );
-      if (
-        !isCliProvider(explicitRef.provider, cfg) &&
-        !allowAnyModel &&
-        !allowedModelKeys.has(explicitKey) &&
-        !(opts.allowCatalogModelOverride === true && isCatalogModel)
-      ) {
+      const explicitRefusal = resolveRunPrimaryRefusal({
+        cfg,
+        provider: explicitRef.provider,
+        model: explicitRef.model,
+        disabledProviders: operatorDisabledProviders,
+        allowAny: allowAnyModel,
+        allowedKeys: allowedModelKeys,
+        inCatalog: isCatalogModel ?? false,
+        allowCatalogModelOverride: opts.allowCatalogModelOverride === true,
+      });
+      if (explicitRefusal === "provider_switched_off") {
+        // Operator intent, calm tone, and the remedy by name.
+        throw new Error(
+          `Provider "${sanitizeForLog(explicitRef.provider)}" is switched off. Re-enable it under Settings → Providers to use "${sanitizeForLog(explicitRef.provider)}/${sanitizeForLog(explicitRef.model)}".`,
+        );
+      }
+      if (explicitRefusal) {
         throw new Error(
           `Model override "${sanitizeForLog(explicitRef.provider)}/${sanitizeForLog(explicitRef.model)}" is not allowed for agent "${sessionAgentId}".`,
         );

@@ -114,6 +114,32 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     writeAuthStore({ profiles });
   };
 
+  it("projects the provider switch per row, alias-normalised once gateway-side (#488)", () => {
+    // anthropic switched off, openai on; kimi switched off under its alias
+    // spelling -- a row for the canonical id must still read as off.
+    makeProvidersDb(dir, [
+      { id: "anthropic", enabled: false },
+      { id: "openai", enabled: true },
+      { id: "kimi-code", enabled: false },
+    ]);
+    writeConfig({ models: {} });
+    writeAuthProfiles({
+      "anthropic:default": { type: "api_key", provider: "anthropic", key: "sk-ant" },
+      "openai:default": { type: "api_key", provider: "openai", key: "sk-oai" },
+      "kimi:default": { type: "api_key", provider: "kimi", key: "sk-kimi" },
+    });
+
+    const status = checkOnboardStatus(dir);
+    const byId = new Map(status.providers.map((row) => [row.id, row]));
+    expect(byId.get("anthropic:default")?.providerSwitchedOff).toBe(true);
+    expect(byId.get("openai:default")?.providerSwitchedOff).toBe(false);
+    expect(byId.get("kimi:default")?.providerSwitchedOff).toBe(true);
+    // Always present: absence must never be read as "on" by a consumer.
+    for (const row of status.providers) {
+      expect(typeof row.providerSwitchedOff).toBe("boolean");
+    }
+  });
+
   it("keeps migrated vault-backed profiles visible without plaintext material", () => {
     writeConfig({ models: {} });
     writeAuthProfiles({
