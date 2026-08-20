@@ -1071,6 +1071,9 @@ export async function runWithModelFallback<T>(params: {
   // union as the honest "come back at" hint -- the first moment ANY account in
   // the chain can serve a turn again.
   const consideredProfileIds = new Set<string>();
+  // The requested primary was deferred on context fit: the one displacement
+  // that produces no attempt and no decision line, so nothing else records it.
+  let requestedPrimaryDeferredOnFit = false;
   const deferredUndersizedCandidates: Array<{
     candidate: ModelCandidate;
     originalIndex: number;
@@ -1241,6 +1244,12 @@ export async function runWithModelFallback<T>(params: {
         })
       ) {
         deferredUndersizedCandidates.push({ candidate, originalIndex });
+        // Deferral is silent by design (ordering, not denial), but it still
+        // DISPLACES the requested primary for any candidate that serves ahead
+        // of it -- remember why, so the success record can say so (#497).
+        if (isRequestedPrimary) {
+          requestedPrimaryDeferredOnFit = true;
+        }
         continue;
       }
     }
@@ -1514,6 +1523,17 @@ export async function runWithModelFallback<T>(params: {
     }
     if ("success" in attemptRun) {
       if (i > 0 || attempts.length > 0 || attemptedDuringCooldown) {
+        // On candidate_succeeded, `reason` answers the operator's actual
+        // question -- why did THIS model serve instead of the one requested --
+        // taken from the requested model's own failed attempt, or from its
+        // fit deferral, which produces no attempt at all. Absent when the
+        // requested model itself served: a late success is not a displacement
+        // (#497 -- the line read reason=unknown while the walk knew).
+        const requestedDisplacedReason = requestedModel
+          ? undefined
+          : (attempts.find(
+              (a) => a.provider === params.provider && a.model === params.model,
+            )?.reason ?? (requestedPrimaryDeferredOnFit ? "context_too_small" : undefined));
         logModelFallbackDecision({
           decision: "candidate_succeeded",
           runId: params.runId,
@@ -1522,6 +1542,7 @@ export async function runWithModelFallback<T>(params: {
           candidate,
           attempt: i + 1,
           total: candidates.length,
+          ...(requestedDisplacedReason ? { reason: requestedDisplacedReason } : {}),
           previousAttempts: attempts,
           isPrimary,
           requestedModelMatched: requestedModel,

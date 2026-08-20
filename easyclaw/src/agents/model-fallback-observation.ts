@@ -39,6 +39,13 @@ export function logModelFallbackDecision(params: {
   candidate: ModelCandidate;
   attempt?: number;
   total?: number;
+  /**
+   * On `candidate_succeeded`: the REQUESTED model's displacement reason (why
+   * the model the caller asked for is not the one that served) -- from its
+   * failed attempt or its fit deferral; absent when the requested model
+   * itself served (#497). On every other decision: the current candidate's
+   * own reason.
+   */
   reason?: FailoverReason | null;
   status?: number;
   code?: string;
