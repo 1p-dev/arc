@@ -166,7 +166,13 @@ PY
     echo "=== ${name} START ==="
     ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
     local rc=$? errs base verdict
-    errs=$(grep -cE "error TS[0-9]+" "$OUT/$name.log" 2>/dev/null || echo 0)
+    # NOT `|| echo 0`: grep -c PRINTS 0 and EXITS 1 when nothing matches, so the
+    # fallback appends a second line and errs becomes "0\n0", which then fails
+    # every integer comparison below with "integer expression expected" -- i.e.
+    # the clean case is the one that breaks. Caught by reading the measurement
+    # output rather than by the script complaining.
+    errs=$(grep -cE "error TS[0-9]+" "$OUT/$name.log" 2>/dev/null)
+    errs=${errs:-0}
     base=$(baseline_for "$name")
     if [ "$errs" -gt "$base" ]; then
       verdict="NEW ERRORS (${errs} > baseline ${base})"

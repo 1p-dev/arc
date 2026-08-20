@@ -11,3 +11,22 @@
 #
 # Populated from a measured run; unmeasured lanes are deliberately absent
 # rather than guessed, so the first run that hits them reports the real count.
+
+tc-easyclaw=0
+tc-ui=0
+tc-plugin=0
+tc-searchidx=0
+tc-email=1
+# tests/ is 2,449 -- and the number is NOT 2,449 type errors in tests/.
+# Measured 2026-08-20: 825 are TS2307 "Cannot find module
+# 'openclaw/plugin-sdk/*'" raised in ../easyclaw/extensions/**, i.e. in files
+# OUTSIDE this package that tsc reaches by following imports. Most of the rest
+# (678 TS7006 implicit-any, 229 TS18046) cascade from those failed resolutions.
+# vitest resolves those bare specifiers through the alias list in
+# tests/vitest.config.ts; tsc has no matching `paths`, so it cannot.
+# So this lane currently measures a module-resolution gap, not the type safety
+# of the tests. The baseline is honest about what was observed and deliberately
+# NOT presented as a clean bar: see agency-agent#506 for the follow-up (mirror
+# the vitest aliases into tsconfig `paths`, then re-baseline against whatever
+# real errors remain).
+tc-tests=2449
