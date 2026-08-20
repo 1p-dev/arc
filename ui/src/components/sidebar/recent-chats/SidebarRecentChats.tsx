@@ -1003,7 +1003,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       {/* Two plain-text controls at the same weight read as one run of words
           when they sit side by side. A short length of the header's own rule
           separates them -- the same dash, in miniature. */}
-      <span aria-hidden="true" className="h-px w-3 shrink-0 bg-sidebar-border" />
+      <span aria-hidden="true" className="h-px w-2 shrink-0 bg-sidebar-border" />
       {unreadToggle}
     </div>
   );
