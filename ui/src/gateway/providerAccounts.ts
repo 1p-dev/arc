@@ -62,6 +62,41 @@ export function isDisableStanding(
  *  - `byProfile`: one account per auth-profile id -- preserves EVERY connected
  *    account so the header can render one chip per account.
  */
+/**
+ * Is every account of this provider switched off by the operator?
+ *
+ * Shared: the header dropdown hides such a provider from the glance, and the
+ * admin model selector's group header labels it "Off". One derivation, because
+ * a header chip disagreeing with the rows beneath it is the same defect as a
+ * chain banner disagreeing with its own list.
+ *
+ * The header is a glance surface, and the operator asked for their own
+ * deliberate offs to stop cluttering it. Only operator intent hides here:
+ * cooldowns and failures keep their chips, because those are information the
+ * operator did not choose and needs to see. This is not the visible-but-
+ * unusable rule being broken -- that rule governs CHOOSING surfaces, where
+ * hiding an option produces "where did my model go".
+ *
+ * Provider-level `enabled=false` deliberately does NOT hide anything here.
+ * During the D4 window that bit is not yet enforced for config/auth-connected
+ * providers, so a provider marked off may still be serving, and hiding it
+ * would leave the operator no way to notice ({9a2}'s fact-owner ruling, in
+ * easyclaw/src/agents/availability-annotation.ts). Hiding is strictly stronger
+ * than greying, so it waits for the truth to catch up.
+ */
+export function allAccountsOperatorDisabled(
+  accounts: ProviderAccountsMap | null,
+  matchesFamily: (provider: string) => boolean,
+  now: number,
+): boolean {
+  if (!accounts) return false;
+  const familyAccounts = Object.values(accounts.byProfile).filter((account) =>
+    matchesFamily(account.provider),
+  );
+  if (familyAccounts.length === 0) return false;
+  return familyAccounts.every((account) => isDisableStanding(account.disabled, now));
+}
+
 export type ProviderAccountsMap = {
   byProvider: Record<string, ProviderAccount>;
   byProfile: Record<string, ProviderAccount>;

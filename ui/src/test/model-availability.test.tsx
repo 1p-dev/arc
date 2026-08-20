@@ -1,6 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+const accounts = vi.hoisted(() => ({ data: null as unknown }));
+vi.mock("@/gateway/jobsApi", () => ({
+  useProviderAccounts: () => ({ data: accounts.data, loading: false, refetch: vi.fn() }),
+  useProviderUsage: () => ({ data: null, loading: false, refreshing: false, error: null, refetch: vi.fn() }),
+}));
+
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import {
@@ -552,5 +558,58 @@ describe("availability tags come first in a tag list", () => {
     );
     // "Primary" is the chain position; it still describes rather than decides.
     expect(tagOrder()).toEqual(["Off", "Primary"]);
+  });
+});
+
+describe("admin picker group header says Off when every account is off", () => {
+  // Operator: "when a provider is off we can show the 'off' label in the
+  // header of the model selector in admin too" -- and, on what "off" means,
+  // "ie, all accounts are off". Same derivation the main header dropdown
+  // uses to drop such a provider from the glance.
+  const MODELS: ModelChoice[] = [
+    { id: "claude-opus-5", name: "Claude Opus", provider: "anthropic" },
+    { id: "claude-fable-5", name: "Claude Fable", provider: "anthropic" },
+  ];
+  // Permanent is `until: null` on the wire, never an absent field:
+  // isDisableStanding tests for null explicitly, so a fixture that omits
+  // `until` describes an account that is NOT disabled.
+  const disabledAt = { setAt: Date.now() - 1000, until: null };
+
+  function headerChips(): string[] {
+    return Array.from(document.body.querySelectorAll("span"))
+      .map((el) => el.textContent?.trim() ?? "")
+      .filter((text) => text === "Off");
+  }
+
+  it("labels the group when every account is operator-off", () => {
+    accounts.data = {
+      byProfile: {
+        "anthropic:work": { provider: "anthropic", disabled: disabledAt },
+        "anthropic:home": { provider: "anthropic", disabled: disabledAt },
+      },
+    };
+    render(<ModelPickerModal models={MODELS} onSelect={vi.fn()} onClose={vi.fn()} />);
+    expect(headerChips()).toHaveLength(1);
+  });
+
+  it("says nothing while ONE account is still on — the provider still serves", () => {
+    accounts.data = {
+      byProfile: {
+        "anthropic:work": { provider: "anthropic", disabled: disabledAt },
+        "anthropic:home": { provider: "anthropic" },
+      },
+    };
+    render(<ModelPickerModal models={MODELS} onSelect={vi.fn()} onClose={vi.fn()} />);
+    expect(headerChips()).toHaveLength(0);
+  });
+
+  it("says nothing when a timed disable has lapsed", () => {
+    accounts.data = {
+      byProfile: {
+        "anthropic:work": { provider: "anthropic", disabled: { setAt: Date.now() - 10_000, until: Date.now() - 1 } },
+      },
+    };
+    render(<ModelPickerModal models={MODELS} onSelect={vi.fn()} onClose={vi.fn()} />);
+    expect(headerChips()).toHaveLength(0);
   });
 });

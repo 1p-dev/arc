@@ -7,6 +7,8 @@ import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOl
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { useProviderAccounts } from "@/gateway/jobsApi";
+import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
 import {
   availabilityPresentation,
   availabilityToneClasses,
@@ -329,6 +331,9 @@ export function ModelPickerModal({
   // Availability windows expire by read-side derivation with no gateway event,
   // so one timer on the nearest deadline re-derives rather than showing a
   // lapsed cooldown indefinitely (this modal can stay open a long time).
+  // Account-level truth for the group headers. Same source the main header
+  // dropdown reads, so the two surfaces cannot disagree about "off".
+  const { data: providerAccounts } = useProviderAccounts();
   const [, setAvailabilityTick] = useState(0);
   useEffect(() => {
     const deadline = nearestAvailabilityDeadline(
@@ -670,6 +675,16 @@ export function ModelPickerModal({
               // Find meta from any raw provider in this group
               const firstProvider = providerModels[0]?.provider;
               const meta = providerMetaMap.get(firstProvider);
+              // "Off" for the whole group means exactly what the operator
+              // said: all accounts are off. The family's raw provider ids come
+              // from the models in it, so an aliased family (google/gemini)
+              // matches on any of them.
+              const familyProviderIds = new Set(providerModels.map((entry) => entry.provider.toLowerCase()));
+              const familyOperatorOff = allAccountsOperatorDisabled(
+                providerAccounts,
+                (provider) => familyProviderIds.has(provider.toLowerCase()),
+                Date.now(),
+              );
               return (
                 <section key={family.id} className="min-w-0">
                   {/*
@@ -700,9 +715,27 @@ export function ModelPickerModal({
                       }
                     />
                     <div className="min-w-0 flex-1">
-                      <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
-                        {family.label}
-                      </h3>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
+                          {family.label}
+                        </h3>
+                        {/* Every account of this provider is switched off by
+                            the operator, so the group says so once instead of
+                            leaving the reader to infer it from five identical
+                            row chips. Same derivation the header dropdown uses
+                            to hide such a provider from the glance, and the
+                            same tone map the rows use -- a group header that
+                            disagreed with its own rows would be the chain
+                            banner's bug in another shape. */}
+                        {familyOperatorOff && (
+                          <span
+                            title="You turned every account of this provider off. Turn them back on in Settings → Providers."
+                            className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md ${availabilityToneClasses("intent")}`}
+                          >
+                            Off
+                          </span>
+                        )}
+                      </div>
                       <div className="flex items-center gap-2 mt-0.5">
                         {meta && (
                           <span className="text-[11px] text-muted-foreground font-semibold">
