@@ -975,9 +975,20 @@ function splitModelFallbackNotice(
   // presented a working substitution as an outage (#496). Keyed on structured
   // data, not prose, so a reworded gateway sentence cannot re-alarm the card.
   if (from && to && readFallbackDataString(data, "cause") === "operator_intent") {
+    // The SENTENCE comes from the gateway (`detail`, owned once in canon), not
+    // from the UI reconstructing prose out of a cause code. The old hard-coded
+    // "you've ignored ${from}" was keyed on cause alone, so a provider-off
+    // displacement -- also operator intent, different reason -- wore the ignore
+    // wording and told the operator something untrue about their own action.
+    //
+    // Rows written before that field fall back to the structured reason, which
+    // stays honest across causes ("Switched off by you: openai-codex/gpt-5.6-terra").
+    // Never reinstate a default sentence here: a row whose cause is intent but
+    // whose reason is something other than an ignore must not be narrated as one.
+    const detail = readFallbackDataString(data, "detail");
     return {
       transition: `Serving from ${to}`,
-      reason: `you've ignored ${from}`,
+      reason: detail || (structuredReason ? `${structuredReason}: ${from}` : from),
     };
   }
   if (from && to && structuredReason) {

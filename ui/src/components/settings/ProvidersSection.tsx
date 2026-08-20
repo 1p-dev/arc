@@ -36,7 +36,8 @@ import { useReorderDrag } from "@/hooks/useReorderDrag";
 import {
   availabilityToneClasses,
   formatAvailabilityUntil,
-  UNAVAILABLE_CONFIG_ROW_CLASSES,
+  GROUP_SWITCHED_OFF_ROW_CLASSES,
+  SWITCHED_OFF_LOGO_CLASSES,
 } from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
 
@@ -1262,11 +1263,14 @@ export function ProvidersSection({
                     >
                       {providerName}
                     </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
                     {providerSwitchedOff && (
-                      /* The same chip the account rows use, not a quieter
-                         cousin: the operator asked for it to carry the weight
-                         it carries one level down, and it is now the ONLY
-                         place the group's off-state is stated. */
+                      /* Sits immediately LEFT of the switch (operator
+                         placement): the state and the control that changes it
+                         read as one unit, rather than the label drifting off
+                         beside the title. Same chip the account rows use --
+                         the weight it carries one level down. */
                       <span
                         className={`flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-xs font-medium ${availabilityToneClasses(
                           "intent",
@@ -1277,7 +1281,6 @@ export function ProvidersSection({
                         Off
                       </span>
                     )}
-                  </div>
                   <Switch
                     checked={!providerSwitchedOff}
                     disabled={switchingProvider === p.provider.toLowerCase()}
@@ -1289,6 +1292,7 @@ export function ProvidersSection({
                         : `Switch ${providerName} off. Its models stay listed but nothing will run on them.`
                     }
                   />
+                  </div>
                 </div>
               )}
               <div
@@ -1307,7 +1311,7 @@ export function ProvidersSection({
                   // from the chip. The border colour is set here and the
                   // neutral one below is skipped, or the two would fight.
                   providerSwitchedOff
-                    ? `border-destructive/60 ${UNAVAILABLE_CONFIG_ROW_CLASSES}`
+                    ? `border-destructive/60 ${GROUP_SWITCHED_OFF_ROW_CLASSES}`
                     : ""
                 } ${
                   groupedWithPrev ? "!mt-0 rounded-t-none border-t-0" : "rounded-t-xl"
@@ -1360,7 +1364,9 @@ export function ProvidersSection({
                     <ProviderLogo
                       providerId={p.provider}
                       name={providerName}
-                      className="h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-xl border border-border"
+                      className={`h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-xl border border-border ${
+                        providerSwitchedOff ? SWITCHED_OFF_LOGO_CLASSES : ""
+                      }`}
                       fallbackClassName={providerColor(p.provider)}
                       fallback={p.source === "env" ? (
                         <Globe className="w-5 h-5 sm:w-6 sm:h-6" />

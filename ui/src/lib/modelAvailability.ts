@@ -96,6 +96,32 @@ export const AVAILABILITY_TONE_CLASSES: Readonly<Record<AvailabilityTone, string
 
 export const UNAVAILABLE_CONFIG_ROW_CLASSES = "bg-muted/40 text-muted-foreground";
 
+/**
+ * The HEAVIER weight, for a whole provider the operator switched off.
+ *
+ * Two weights, deliberately not one. `UNAVAILABLE_CONFIG_ROW_CLASSES` above
+ * means "this entry cannot serve right now" and is worn by single model rows
+ * on the admin picker and the routing chain editor. This one means "the
+ * operator switched this entire group off" -- a broader, deliberate act -- and
+ * is worn by the account cards of a switched-off provider.
+ *
+ * Do NOT simplify these into one constant. Turning the first up to satisfy the
+ * second restyles two surfaces that never asked for it, and makes a model that
+ * happens to be unavailable read exactly as heavy as a provider the operator
+ * deliberately shut down -- two different facts at one weight, which is the
+ * failure this vocabulary exists to prevent.
+ *
+ * Muted tokens again, never `opacity`: the red "Off" chip and the switch that
+ * undoes the state sit INSIDE these cards, and opacity applies to the whole
+ * subtree, so dimming the container would wash out the label saying why and
+ * the control for putting it back.
+ */
+export const GROUP_SWITCHED_OFF_ROW_CLASSES = "bg-muted/70 text-muted-foreground";
+
+/** Mute a brand logo inside a switched-off group. A filter on the `img` alone,
+ * so the mark greys without the cascade reaching the chip beside it. */
+export const SWITCHED_OFF_LOGO_CLASSES = "grayscale opacity-60";
+
 export function availabilityToneClasses(tone: AvailabilityTone): string {
   return AVAILABILITY_TONE_CLASSES[tone];
 }

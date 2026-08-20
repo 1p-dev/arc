@@ -92,6 +92,7 @@ vi.mock("@/components/ui/popover", () => ({
 }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { GROUP_SWITCHED_OFF_ROW_CLASSES } from "@/lib/modelAvailability";
 
 const PROFILE_ID = "openai-codex:default";
 
@@ -378,8 +379,13 @@ describe("providers: the provider-level switch", () => {
     const cards = document.querySelectorAll("div[data-reorder-item]");
     expect(cards.length).toBeGreaterThan(0);
     for (const card of Array.from(cards)) {
-      expect(card.className).toContain("bg-muted/40");
-      expect(card.className).toContain("text-muted-foreground");
+      // Asserted against the exported constant, not its literal value: a
+      // switched-off GROUP wears the heavier of the two weights, and pinning
+      // the class string here would just have to be chased again the next time
+      // the palette moves.
+      for (const cls of GROUP_SWITCHED_OFF_ROW_CLASSES.split(" ")) {
+        expect(card.className).toContain(cls);
+      }
       // Opacity would cascade and wash out the state labels inside.
       expect(card.className).not.toContain("opacity-");
     }

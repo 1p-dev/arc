@@ -90,18 +90,82 @@ describe("SystemNoticeCard model fallback", () => {
             toModel: "grok-4.6",
             reason: "Ignored by you",
             cause: "operator_intent",
+            detail: "You've ignored openai-codex/gpt-5.6-terra",
           },
         }}
-        text="Serving from xai/grok-4.6 — you've ignored openai-codex/gpt-5.6-terra."
+        text="Serving from xai/grok-4.6. You've ignored openai-codex/gpt-5.6-terra."
       />,
     );
 
     expect(screen.getByText("Serving from xai/grok-4.6")).toBeInTheDocument();
-    expect(screen.getByText("you've ignored openai-codex/gpt-5.6-terra")).toHaveClass(
+    expect(screen.getByText("You've ignored openai-codex/gpt-5.6-terra")).toHaveClass(
       "text-muted-foreground",
     );
     expect(container).not.toHaveTextContent(/Attempting model fallback/);
     expect(container).not.toHaveTextContent(/fell back/);
+  });
+
+  it("says the provider was switched off, not that it was ignored", () => {
+    // The defect: the card hard-coded "you've ignored ${from}" behind
+    // `cause === "operator_intent"`, so a PROVIDER-OFF displacement -- also
+    // operator intent -- told the operator they had ignored a model they had
+    // not. The sentence now comes from the gateway, which knows which act it
+    // was. Fixture is {9a2}'s emitted shape, not an invented one.
+    const { container } = render(
+      <SystemNoticeCard
+        system={{
+          type: "model-fallback",
+          severity: "info",
+          data: {
+            fromProvider: "openai-codex",
+            fromModel: "gpt-5.6-terra",
+            toProvider: "anthropic",
+            toModel: "claude-opus-5",
+            reason: "Switched off by you",
+            cause: "operator_intent",
+            detail: "You've switched off the provider of openai-codex/gpt-5.6-terra",
+          },
+        }}
+        text="Serving from anthropic/claude-opus-5. You've switched off the provider of openai-codex/gpt-5.6-terra."
+      />,
+    );
+
+    expect(screen.getByText("Serving from anthropic/claude-opus-5")).toBeInTheDocument();
+    expect(
+      screen.getByText("You've switched off the provider of openai-codex/gpt-5.6-terra"),
+    ).toBeInTheDocument();
+    // The whole point: the ignore wording must not appear for this cause.
+    expect(container).not.toHaveTextContent(/ignored/i);
+  });
+
+  it("falls back honestly on a row written before the detail field existed", () => {
+    // Guards the bug CLASS rather than the instance. An old transcript has no
+    // `detail`; the card must report the structured reason rather than assume
+    // an ignore, because assuming was the original defect. If someone later
+    // "simplifies" this into a default sentence, this test is what stops it.
+    const { container } = render(
+      <SystemNoticeCard
+        system={{
+          type: "model-fallback",
+          severity: "info",
+          data: {
+            fromProvider: "openai-codex",
+            fromModel: "gpt-5.6-terra",
+            toProvider: "anthropic",
+            toModel: "claude-opus-5",
+            reason: "Switched off by you",
+            cause: "operator_intent",
+          },
+        }}
+        text="Serving from anthropic/claude-opus-5."
+      />,
+    );
+
+    expect(screen.getByText("Serving from anthropic/claude-opus-5")).toBeInTheDocument();
+    expect(
+      screen.getByText("Switched off by you: openai-codex/gpt-5.6-terra"),
+    ).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/ignored/i);
   });
 
   it("keeps non-canonical fallback notices visible but hides model-only system entries", () => {
