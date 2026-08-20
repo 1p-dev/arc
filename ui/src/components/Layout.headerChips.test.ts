@@ -709,3 +709,62 @@ describe("formatRemaining (live cooldown countdown)", () => {
     expect(formatRemaining(90_000_000)).toBe("1d 1h");
   });
 });
+
+describe("header chips: the operator's own offs are decluttered", () => {
+  const NOW = 1_800_000_000_000;
+
+  const accountsWith = (
+    entries: Array<[string, { provider: string; disabled?: { until: number | null; setAt: number } }]>,
+  ): ProviderAccountsMap => ({
+    byProfile: Object.fromEntries(
+      entries.map(([profileId, a]) => [
+        profileId,
+        { provider: a.provider, profileSource: "oauth" as const, fetchedAt: 1, disabled: a.disabled },
+      ]),
+    ),
+    byProvider: {},
+    providerIds: [...new Set(entries.map(([, a]) => a.provider))],
+  });
+
+  const chipsFor = (accounts: ProviderAccountsMap, providers: ProviderUsageSnapshot[] = []) =>
+    buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null, now: NOW });
+
+  it("hides a provider whose every account the operator turned off", () => {
+    const chips = chipsFor(
+      accountsWith([
+        ["anthropic:default", { provider: "anthropic", disabled: { until: null, setAt: 1 } }],
+        ["anthropic:work", { provider: "anthropic", disabled: { until: NOW + 60_000, setAt: 1 } }],
+      ]),
+    );
+    expect(chips.filter((c) => c.family === "Claude")).toHaveLength(0);
+  });
+
+  // The case that must NOT hide: the provider can still serve on its other
+  // account, so removing it from the header would hide a working provider.
+  it("keeps a provider that still has one account switched on", () => {
+    const chips = chipsFor(
+      accountsWith([
+        ["anthropic:default", { provider: "anthropic", disabled: { until: null, setAt: 1 } }],
+        ["anthropic:work", { provider: "anthropic" }],
+      ]),
+    );
+    expect(chips.filter((c) => c.family === "Claude")).toHaveLength(2);
+  });
+
+  // Expiry is derivation and nothing sweeps the store, so a lapsed disable
+  // keeps arriving on the wire. Trusting the field's presence would hide a
+  // provider that came back hours ago.
+  it("ignores a disable whose time has passed", () => {
+    const chips = chipsFor(
+      accountsWith([
+        ["anthropic:default", { provider: "anthropic", disabled: { until: NOW - 1, setAt: 1 } }],
+      ]),
+    );
+    expect(chips.filter((c) => c.family === "Claude")).toHaveLength(1);
+  });
+
+  it("leaves a provider with no operator disables alone", () => {
+    const chips = chipsFor(accountsWith([["anthropic:default", { provider: "anthropic" }]]));
+    expect(chips.filter((c) => c.family === "Claude")).toHaveLength(1);
+  });
+});

@@ -23,7 +23,37 @@ export type ProviderAccount = {
   fetchedAt: number;
   /** Raw provider-specific fields (subscription status, billing type, etc.). */
   details?: Record<string, unknown>;
+  /** Standing operator disable for this account, from onboard.status.
+   *  `until` null = until turned back on; otherwise epoch ms. Read it through
+   *  `isDisableStanding` -- never by truthiness. */
+  disabled?: OperatorAccountDisable;
 };
+
+/** Durable operator intent on one account: not to be used, for a time or
+ *  until turned back on. */
+export type OperatorAccountDisable = {
+  until: number | null;
+  setAt: number;
+  note?: string;
+};
+
+/**
+ * Is this disable actually in force?
+ *
+ * THE one owner of the read-side rule, because more than one surface asks:
+ * the provider account row and the header chips. The gateway derives expiry
+ * at read time and never sweeps the stored entry, and no event fires at the
+ * deadline -- so a lapsed disable keeps arriving on the wire, and any caller
+ * testing the field for truthiness would report an account as off hours after
+ * it came back.
+ */
+export function isDisableStanding(
+  disabled: OperatorAccountDisable | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!disabled) return false;
+  return disabled.until === null || disabled.until > now;
+}
 
 /**
  * Signed-in accounts from onboard.status, in two views:
@@ -50,6 +80,7 @@ type OnboardProvider = {
   type?: string;
   account?: ProviderAccount;
   customName?: string;
+  disabled?: OperatorAccountDisable;
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -127,6 +158,7 @@ export async function loadProviderAccounts(
             provider: p.provider,
             profileId: p.id,
             customName: p.customName,
+            disabled: p.disabled,
           };
           // byProfile keeps EVERY account (the per-chip join source).
           byProfile[p.id] = account;

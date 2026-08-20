@@ -34,6 +34,7 @@ import { useReorderDrag } from "@/hooks/useReorderDrag";
 // surface, so it is imported rather than restated -- a 12-hour clock, or any
 // other change, then moves everywhere at once.
 import { availabilityToneClasses, formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { isDisableStanding } from "@/gateway/providerAccounts";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -110,10 +111,7 @@ type ModelEntry = {
  * "Disabled until 14:00" at half past.
  */
 function standingOperatorDisable(p: ProviderInfo): NonNullable<ProviderInfo["disabled"]> | null {
-  const disabled = p.disabled;
-  if (!disabled) return null;
-  if (disabled.until !== null && disabled.until <= Date.now()) return null;
-  return disabled;
+  return isDisableStanding(p.disabled) ? (p.disabled ?? null) : null;
 }
 
 /** The durations the disable menu offers. The operator asked for "2 hours" and

@@ -12,6 +12,7 @@ import {
 } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { UsageBar } from "@/components/UsageBar";
+import { isDisableStanding } from "@/gateway/providerAccounts";
 import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -567,6 +568,36 @@ export type HeaderChip = {
  *
  * Pure (no hooks) so the per-account fan-out can be unit-tested directly.
  */
+/**
+ * Is every account of this provider switched off by the operator?
+ *
+ * The header is a glance surface, and the operator asked for their own
+ * deliberate offs to stop cluttering it. Only operator intent hides here:
+ * cooldowns and failures keep their chips, because those are information the
+ * operator did not choose and needs to see. This is not the visible-but-
+ * unusable rule being broken -- that rule governs CHOOSING surfaces, where
+ * hiding an option produces "where did my model go".
+ *
+ * Provider-level `enabled=false` deliberately does NOT hide anything here.
+ * During the D4 window that bit is not yet enforced for config/auth-connected
+ * providers, so a provider marked off may still be serving, and hiding it
+ * would leave the operator no way to notice ({9a2}'s fact-owner ruling, in
+ * easyclaw/src/agents/availability-annotation.ts). Hiding is strictly stronger
+ * than greying, so it waits for the truth to catch up.
+ */
+function allAccountsOperatorDisabled(
+  accounts: ProviderAccountsMap | null,
+  matchesFamily: (provider: string) => boolean,
+  now: number,
+): boolean {
+  if (!accounts) return false;
+  const familyAccounts = Object.values(accounts.byProfile).filter((account) =>
+    matchesFamily(account.provider),
+  );
+  if (familyAccounts.length === 0) return false;
+  return familyAccounts.every((account) => isDisableStanding(account.disabled, now));
+}
+
 export function buildHeaderChips(args: {
   providers: ProviderUsageSnapshot[];
   accounts: ProviderAccountsMap | null;
@@ -574,12 +605,17 @@ export function buildHeaderChips(args: {
   grokTokens: SessionTokenUsage | null;
   updatedAt?: number;
   refreshing?: boolean;
+  /** Injectable clock: a timed operator disable expires by derivation, so the
+   *  filter below needs a "now" the tests can pin. */
+  now?: number;
 }): HeaderChip[] {
   const { providers, accounts, ollamaTokens, grokTokens, updatedAt, refreshing } = args;
+  const now = args.now ?? Date.now();
 
   const familyChips = (family: "Claude" | "ChatGPT"): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS[family] ?? [];
     const matchesFamily = (provider: string) => ids.includes(provider.toLowerCase());
+    if (allAccountsOperatorDisabled(accounts, matchesFamily, now)) return [];
     const snaps = providers.filter((provider) => matchesFamily(provider.provider));
     const makeChip = (
       snap: ProviderUsageSnapshot | null,
@@ -652,6 +688,9 @@ export function buildHeaderChips(args: {
     // Once onboard.status is available it is authoritative. Do not keep a
     // removed provider visible from a stale usage snapshot.
     if ((accounts && !configured) || (!accounts && !snap)) {
+      return [];
+    }
+    if (allAccountsOperatorDisabled(accounts, (provider) => ids.includes(provider.toLowerCase()), now)) {
       return [];
     }
     const percents = snap?.windows.length ? pickHeaderWindows(snap.windows) : [];
