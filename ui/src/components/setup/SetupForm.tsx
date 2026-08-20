@@ -14,6 +14,20 @@ interface SetupFormProps {
   initialError?: string | null;
 }
 
+/** How often to re-probe while the instance is still waking. */
+const GATEWAY_PROBE_INTERVAL_MS = 10_000;
+
+/**
+ * The last answer the reachability probe gave, at module scope.
+ *
+ * Submitting the form remounts this component, and mount state starting at the
+ * optimistic `true` meant the "still waking up" note vanished and then came
+ * back a moment later when the fresh probe answered -- a flash that shoved
+ * everything under it down the page. Starting from what we already learned
+ * keeps the note still across a remount; the probe below still corrects it.
+ */
+let lastGatewayReachable = true;
+
 export function SetupForm({ initialError }: SetupFormProps) {
   const gateway = useGateway();
   const { status, error } = useGatewayStatus();
@@ -33,7 +47,8 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   // Easy auth now runs in the gateway process. Keep the reachability probe for
   // status messaging, but default to true and never block the login form.
-  const [gatewayReachable, setGatewayReachable] = useState(true);
+  const [gatewayReachable, setGatewayReachable] = useState(() => lastGatewayReachable);
+  const [probeInFlight, setProbeInFlight] = useState(false);
 
   const isConnecting =
     status === "connecting" || status === "challenge" || status === "authenticating";
@@ -44,14 +59,40 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
   const direct = isDirectMode();
 
-  // Probe gateway reachability on mount so we can gate login.
+  // Probe gateway reachability on mount, then keep probing while it is still
+  // waking. The note promises we will keep trying; before this it was a single
+  // mount-time check, so the note sat there unchanged however long the
+  // instance took, and never cleared itself once the instance came up.
   useEffect(() => {
     if (direct) return; // direct mode connects with a gateway token; no Easy auth probe
     let cancelled = false;
-    createEasyAuthApi(apiUrl, () => "")
-      .gatewayStatus()
-      .then((s) => { if (!cancelled) setGatewayReachable(s.gatewayReachable); });
-    return () => { cancelled = true; };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const probe = async () => {
+      setProbeInFlight(true);
+      try {
+        const s = await createEasyAuthApi(apiUrl, () => "").gatewayStatus();
+        if (cancelled) return;
+        lastGatewayReachable = s.gatewayReachable;
+        setGatewayReachable(s.gatewayReachable);
+        // Reachable is the end state for a login page: stop asking.
+        if (!s.gatewayReachable) timer = setTimeout(() => void probe(), GATEWAY_PROBE_INTERVAL_MS);
+      } catch {
+        if (cancelled) return;
+        // A probe that did not come back says the platform did not answer, not
+        // that the instance is down -- so hold the last answer rather than
+        // inventing one, but keep checking so a blip does not end the polling.
+        timer = setTimeout(() => void probe(), GATEWAY_PROBE_INTERVAL_MS);
+      } finally {
+        if (!cancelled) setProbeInFlight(false);
+      }
+    };
+
+    void probe();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [apiUrl, direct]);
 
   async function handleLogin(e: React.FormEvent) {
@@ -283,7 +324,24 @@ export function SetupForm({ initialError }: SetupFormProps) {
             {!direct && !gatewayReachable && (
               <div className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                <span>Your instance is still waking up. You can sign in now and we'll keep trying to connect, it can take up to 10 minutes.</span>
+                <div className="min-w-0 space-y-1.5">
+                  <p>Your instance is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</p>
+                  {/* The note claims we keep trying, so show the trying. Without
+                      this the panel was indistinguishable from a stuck one. */}
+                  <p className="flex items-center gap-1.5 text-xs opacity-80" aria-live="polite">
+                    {probeInFlight ? (
+                      <>
+                        <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+                        Checking your instance&hellip;
+                      </>
+                    ) : (
+                      <>
+                        <Loader2 className="h-3 w-3 shrink-0 opacity-40" aria-hidden="true" />
+                        Checking again every {Math.round(GATEWAY_PROBE_INTERVAL_MS / 1000)} seconds.
+                      </>
+                    )}
+                  </p>
+                </div>
               </div>
             )}
 
