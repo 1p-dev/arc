@@ -1364,6 +1364,15 @@ export function ProvidersSection({
                       <ChevronRight className="mr-1 h-4 w-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-muted-foreground" />
                     </button>
 
+                    {/* Every control in this strip is pinned to h-7 rather than
+                        left to whatever its padding happens to produce. They
+                        used to fall into two heights -- 24px for the ones
+                        carrying text or a tag, 28px for the icon buttons --
+                        which nobody could see until a state tag gained a solid
+                        background and the ragged edge showed. Height is stated
+                        here; a control that needs to be wider (Remove, which
+                        swaps to a "Remove?" label) varies its width, never its
+                        height. */}
                     <div className="flex items-center gap-0.5 shrink-0">
                       {/* MIGRATE: move a legacy env-var credential onto the secure
                           store (auth-profiles + providers.db) -- hot, no restart.
@@ -1372,7 +1381,7 @@ export function ProvidersSection({
                         <button
                           onClick={() => handleMigrate(p)}
                           disabled={migrating === p.id}
-                          className="flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition-colors disabled:opacity-50"
+                          className="flex h-7 items-center gap-1 px-2 rounded text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition-colors disabled:opacity-50"
                           title={
                             p.envSource === "process"
                               ? "This key comes from a container/system env var. Migrate copies it into the secure store (no restart); the env var stays as an inert fallback."
@@ -1400,7 +1409,7 @@ export function ProvidersSection({
                       {operatorDisabled && (
                         <>
                           <span
-                            className={`flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
+                            className={`flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
                             title={
                               (operatorDisabled.until === null
                                 ? "You turned this account off. It stays off until you turn it back on."
@@ -1427,7 +1436,7 @@ export function ProvidersSection({
                           <button
                             onClick={() => void handleReEnableAccount(p)}
                             disabled={disablingAccount === p.id}
-                            className="p-1.5 rounded bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
                             title={`Turn ${providerName} back on`}
                             aria-label={`Turn ${providerName} back on`}
                           >
@@ -1446,7 +1455,7 @@ export function ProvidersSection({
                           way to re-check a credential after reconnect. */}
                       {!operatorDisabled && signedOutAccounts[p.id] && (
                         <span
-                          className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-[hsl(var(--destructive))] bg-[hsl(var(--destructive)/0.12)]"
+                          className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-[hsl(var(--destructive))] bg-[hsl(var(--destructive)/0.12)]"
                           title="This account's sign-in has expired and can no longer refresh itself. Remove and reconnect the account to use it again."
                         >
                           <UserX className="w-3.5 h-3.5 shrink-0" />
@@ -1457,7 +1466,7 @@ export function ProvidersSection({
                         (!signedOutAccounts[p.id] && cooldowns[p.id] ? (
                         <>
                           <span
-                            className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-[hsl(var(--status-warn))] bg-[hsl(var(--status-warn)/0.12)]"
+                            className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-[hsl(var(--status-warn))] bg-[hsl(var(--status-warn)/0.12)]"
                             title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers around ${new Date(
                               cooldowns[p.id].until,
                             ).toLocaleTimeString()}.`}
@@ -1470,7 +1479,7 @@ export function ProvidersSection({
                           <button
                             onClick={() => void handleClearCooldown(p)}
                             disabled={clearingCooldown === p.id}
-                            className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
                             title="Clear cooldown"
                           >
                             {clearingCooldown === p.id ? (
@@ -1485,7 +1494,7 @@ export function ProvidersSection({
                         <button
                           onClick={() => void handleTest(p)}
                           disabled={test.status === "testing"}
-                          className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                          className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
                           title={test.status === "media"
                             ? "Media-only provider -- the chat credential test doesn't apply. The API was not called; verify by generating media."
                             : "Test credential"}
@@ -1510,7 +1519,7 @@ export function ProvidersSection({
                         <button
                           onClick={() => void handleRefresh(p)}
                           disabled={refreshing === p.id}
-                          className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
                           title="Refresh token (re-authenticates if refresh fails)"
                         >
                           {refreshing === p.id ? (
@@ -1534,7 +1543,7 @@ export function ProvidersSection({
                           <PopoverTrigger asChild>
                             <button
                               disabled={disablingAccount === p.id}
-                              className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
                               title={`Turn ${providerName} off for a while`}
                               aria-label={`Turn ${providerName} off`}
                             >
@@ -1567,7 +1576,7 @@ export function ProvidersSection({
                       <button
                         onClick={() => handleRemoveClick(p.id)}
                         disabled={removing === p.id}
-                        className={`p-1.5 rounded transition-colors disabled:opacity-50 ${
+                        className={`inline-flex h-7 items-center justify-center rounded px-1.5 transition-colors disabled:opacity-50 ${
                           confirmRemove === p.id
                             ? "bg-destructive/10 text-destructive"
                             : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
