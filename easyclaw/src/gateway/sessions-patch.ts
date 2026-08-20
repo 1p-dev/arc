@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
+  type ProviderSwitchedOffRefusal,
   resolveAllowedModelRef,
   resolveDefaultModelForAgent,
+  resolveModelPinRefusal,
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
 import { isKnownRole } from "../agents/routing/roles.js";
@@ -102,7 +104,7 @@ export async function applySessionsPatchToStore(params: {
       ok: true;
       entry: SessionEntry;
       changes?: SessionSettingsDelta;
-      modelRefused?: ModelFitRefusal;
+      modelRefused?: ModelFitRefusal | ProviderSwitchedOffRefusal;
     }
   | { ok: false; error: ErrorShape }
 > {
@@ -129,7 +131,7 @@ export async function applySessionsPatchToStore(params: {
   // Set when a requested model switch was refused by the context-fit guard;
   // the switch is skipped (current model kept) and this is surfaced on the
   // result so the caller can notify without dropping the turn.
-  let modelRefused: ModelFitRefusal | undefined;
+  let modelRefused: ModelFitRefusal | ProviderSwitchedOffRefusal | undefined;
   let acceptedModelSelection = false;
 
   if ("spawnedBy" in patch) {
@@ -471,9 +473,30 @@ export async function applySessionsPatchToStore(params: {
       if ("error" in resolved) {
         return invalid(resolved.error);
       }
-      const isDefault =
-        resolved.ref.provider === resolvedDefault.provider &&
-        resolved.ref.model === resolvedDefault.model;
+      // A CONCRETE pick pins, even when it happens to equal the resolved
+      // default ({90d} ruling under the family doctrine, 2026-08-20): the
+      // default is a derivation that moves underneath the session -- a chain
+      // edit, an ignore, a provider flip -- and the operator's explicit choice
+      // must survive that movement. Only the explicit default/clear path
+      // (model: null, handled above) means "follow the chain". Before this,
+      // picking the model that was currently the default stored nothing, and
+      // the next chain move silently took the session elsewhere.
+      const isDefault = false;
+      // The provider arm (#488): a pin on a provider the operator switched off
+      // is refused HERE, at write time, with the same calm sentence the run
+      // gate uses -- so no surface can report "done" about a pin dispatch
+      // will refuse one turn later. Same refuses-but-answers shape as the fit
+      // guard below: the refusal rides the result, the turn still runs on the
+      // current model. Clearing an override back to the default is not a pin.
+      if (!isDefault) {
+        const pinRefusal = resolveModelPinRefusal({
+          provider: resolved.ref.provider,
+          model: resolved.ref.model,
+        });
+        if (pinRefusal) {
+          modelRefused = pinRefusal;
+        }
+      }
       // Context-fit guard (same policy as the inline /model directive path):
       // when an existing conversation no longer fits a candidate model, SKIP
       // the switch and keep the current model rather than hard-failing. A hard
@@ -481,7 +504,7 @@ export async function applySessionsPatchToStore(params: {
       // and was inconsistent with /model (which refuses-but-answers). The
       // refusal is returned on the result so the caller can surface a notice;
       // the turn still runs on the current model.
-      if (existing) {
+      if (existing && !modelRefused) {
         const candidateEntry = catalog.find(
           (entry) => entry.provider === resolved.ref.provider && entry.id === resolved.ref.model,
         );

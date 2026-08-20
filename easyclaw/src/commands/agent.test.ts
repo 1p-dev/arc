@@ -2333,7 +2333,7 @@ describe("agentCommand", () => {
         fromModel: "claude-retired",
         toProvider: "openai",
         toModel: "gpt-4.1-mini",
-        reason: "not in the model catalogue",
+        reason: "Not in the model catalogue",
         attempt: 1,
       });
 
@@ -2385,7 +2385,7 @@ describe("agentCommand", () => {
         fromModel: "claude-opus-4-5",
         toProvider: "openai",
         toModel: "gpt-4.1-mini",
-        reason: "model not found",
+        reason: "Model not found",
         attempt: 1,
       });
       expect(getLastEmbeddedCall()).toMatchObject({
@@ -2585,13 +2585,26 @@ describe("agentCommand", () => {
           fromModel: "gpt-4.1-mini",
           toProvider: "anthropic",
           toModel: lastRun?.model,
-          reason: "its provider is switched off",
+          reason: "Its provider is switched off",
         });
-        // And the pin was cleared, so the next turn does not re-adopt it.
+        // The pin SURVIVES the outage, organically (operator ruling): it is
+        // never cleared by a provider-off, so the moment the provider is back
+        // on the same stored pin serves again -- nothing restores or re-applies.
         const saved = readSessionStore<{ providerOverride?: string; modelOverride?: string }>(
           store,
         )[sessionKey];
-        expect(saved?.modelOverride).not.toBe("gpt-4.1-mini");
+        expect(saved?.modelOverride).toBe("gpt-4.1-mini");
+
+        // Next turn, same standing state: the warning repeats every turn until
+        // the operator changes something (operator ruling, 2026-08-20).
+        vi.mocked(runEmbeddedPiAgent).mockClear();
+        await agentCommand({ message: "again", sessionKey }, runtime);
+        const secondRun = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
+        expect(secondRun?.model).not.toBe("gpt-4.1-mini");
+        expect(secondRun?.preDispatchFallbackTransition).toMatchObject({
+          fromModel: "gpt-4.1-mini",
+          reason: "Its provider is switched off",
+        });
       });
     });
 

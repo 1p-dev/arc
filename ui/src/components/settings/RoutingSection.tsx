@@ -72,12 +72,12 @@ const TASK_OPTIONS = ["job", "flow", "run"];
 
 /** Human labels for route.dropped reasons (Simulate's "Ignored" row). */
 const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
-  unparseable: "unparseable ref",
-  not_in_catalog: "not in catalogue",
-  flagged_unavailable: "flagged unavailable",
-  operator_ignored: "ignored",
-  provider_not_connected: "provider not connected",
-  provider_disabled: "switched off by you",
+  unparseable: "Unparseable ref",
+  not_in_catalog: "Not in catalogue",
+  flagged_unavailable: "Flagged unavailable",
+  operator_ignored: "Ignored",
+  provider_not_connected: "Provider not connected",
+  provider_disabled: "Switched off by you",
 };
 
 // Named lists are HIDDEN for now (operator call, 2026-06-12): the gateway

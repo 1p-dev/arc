@@ -35,6 +35,9 @@ export const formatTag = (tag: string, rich: boolean) => {
   if (tag === "missing") {
     return theme.error(tag);
   }
+  if (tag.startsWith("off:") || tag === "off" || tag === "cooled") {
+    return theme.error(tag);
+  }
   if (tag.startsWith("fallback#")) {
     return theme.warn(tag);
   }

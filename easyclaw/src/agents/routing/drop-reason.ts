@@ -13,13 +13,15 @@ import type { RouteDroppedModel } from "./router.js";
  * is then told "model not found" reads a working fallback as an outage, which
  * is exactly what happened on 2026-08-20 (#496).
  */
+// Sentence-cased as a family (operator, 2026-08-20): these render as the
+// line of a card the operator reads as a message, so they start capitalised.
 const ROUTE_DROP_REASON_TEXT: Record<RouteDroppedModel["reason"], string> = {
-  not_in_catalog: "not in the model catalogue",
-  flagged_unavailable: "model not found",
-  operator_ignored: "ignored by you",
-  unparseable: "invalid model reference",
-  provider_not_connected: "provider not connected",
-  provider_disabled: "switched off by you",
+  not_in_catalog: "Not in the model catalogue",
+  flagged_unavailable: "Model not found",
+  operator_ignored: "Ignored by you",
+  unparseable: "Invalid model reference",
+  provider_not_connected: "Provider not connected",
+  provider_disabled: "Switched off by you",
 };
 
 /**

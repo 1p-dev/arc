@@ -1,6 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
+import type { ModelAvailabilityLookup } from "../../agents/availability-annotation.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import { shouldSuppressBuiltInModel } from "../../agents/model-suppression.js";
 import { resolveModelWithRegistry } from "../../agents/pi-embedded-runner/model.js";
@@ -22,8 +23,22 @@ type RowBuilderContext = {
   availableKeys?: Set<string>;
   configuredByKey: ConfiguredByKey;
   discoveredKeys: Set<string>;
+  /** Availability verdict per entry (#488); absent lookup = untagged rows. */
+  availabilityFor?: ModelAvailabilityLookup;
   filter: RowFilter;
 };
+
+/** The tag a non-available verdict earns on the CLI row (#488). */
+function availabilityTag(
+  lookup: ModelAvailabilityLookup | undefined,
+  provider: string,
+  id: string,
+): string | null {
+  const availability = lookup?.(provider, id);
+  if (!availability || availability.state === "available") return null;
+  if (availability.state === "cooled") return "cooled";
+  return availability.level ? `off:${availability.level}` : "off";
+}
 
 function matchesRowFilter(filter: RowFilter, model: { provider: string; baseUrl?: string }) {
   if (filter.provider && model.provider.toLowerCase() !== filter.provider) {
@@ -42,10 +57,17 @@ function buildRow(params: {
   allowProviderAvailabilityFallback?: boolean;
 }): ModelRow {
   const configured = params.context.configuredByKey.get(params.key);
+  const tags = configured ? Array.from(configured.tags) : [];
+  const offTag = availabilityTag(
+    params.context.availabilityFor,
+    params.model.provider,
+    params.model.id,
+  );
+  if (offTag) tags.push(offTag);
   return toModelRow({
     model: params.model,
     key: params.key,
-    tags: configured ? Array.from(configured.tags) : [],
+    tags,
     aliases: configured?.aliases ?? [],
     availableKeys: params.context.availableKeys,
     cfg: params.context.cfg,

@@ -73,6 +73,7 @@ import {
 } from "../agents/model-fallback.js";
 import {
   buildAllowedModelSet,
+  formatProviderSwitchedOffRefusal,
   readOperatorDisabledProviderIds,
   resolveRunPrimaryRefusal,
   isCliProvider,
@@ -1605,6 +1606,13 @@ async function agentCommandInternalAdmitted(
           inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
         });
         if (stickyRefusal) {
+          // The operator's own pick is being bypassed for this run: they want
+          // to SEE that every time it happens (operator ruling, 2026-08-20 --
+          // "if i select opus 5 and it's been switched off in the meantime, i
+          // expect to see the message"). The run takes the chain's next
+          // available candidate (`defaultProvider/defaultModel` is the route's
+          // resolved primary after compile drops) or stops there if the chain
+          // has none.
           preDispatchFallbackTransition = {
             fromProvider: normalizedOverride.provider,
             fromModel: normalizedOverride.model,
@@ -1612,25 +1620,34 @@ async function agentCommandInternalAdmitted(
             toModel: defaultModel,
             reason:
               stickyRefusal === "provider_switched_off"
-                ? "its provider is switched off"
+                ? "Its provider is switched off"
                 : stickyRefusal === "not_allowed"
-                  ? "not allowed for this agent"
-                  : "not in the model catalogue",
+                  ? "Not allowed for this agent"
+                  : "Not in the model catalogue",
             attempt: 1,
           };
-          const { updated } = applyModelOverrideToSessionEntry({
-            entry,
-            selection: { provider: defaultProvider, model: defaultModel, isDefault: true },
-          });
-          if (updated) {
-            await persistSessionEntry({
-              sessionStore,
-              sessionKey,
-              storePath,
+          if (stickyRefusal !== "provider_switched_off") {
+            // Not allowed / not in the catalogue: the pin cannot ever serve
+            // here, so it is cleared (today's behaviour).
+            const { updated } = applyModelOverrideToSessionEntry({
               entry,
-              generationGuard: sessionGenerationWriteGuard,
+              selection: { provider: defaultProvider, model: defaultModel, isDefault: true },
             });
+            if (updated) {
+              await persistSessionEntry({
+                sessionStore,
+                sessionKey,
+                storePath,
+                entry,
+                generationGuard: sessionGenerationWriteGuard,
+              });
+            }
           }
+          // A switched-off provider is a standing operator state that can be
+          // flipped back: the pin is operator intent and SURVIVES the outage
+          // (disabled is still maintained) -- bypassed for this run, kept in
+          // the store, so re-enabling the provider restores the choice instead
+          // of leaving the session on the default with nothing to go back to.
         }
       }
     }
@@ -1687,7 +1704,10 @@ async function agentCommandInternalAdmitted(
       if (explicitRefusal === "provider_switched_off") {
         // Operator intent, calm tone, and the remedy by name.
         throw new Error(
-          `Provider "${sanitizeForLog(explicitRef.provider)}" is switched off. Re-enable it under Settings → Providers to use "${sanitizeForLog(explicitRef.provider)}/${sanitizeForLog(explicitRef.model)}".`,
+          formatProviderSwitchedOffRefusal(
+            sanitizeForLog(explicitRef.provider),
+            sanitizeForLog(explicitRef.model),
+          ),
         );
       }
       if (explicitRefusal) {
@@ -1706,6 +1726,9 @@ async function agentCommandInternalAdmitted(
       model === defaultModel
     ) {
       const droppedPrimary = route.dropped?.find((dropped) => dropped.wasPrimary === true);
+      // Rendered EVERY turn the chain routes around its primary (operator
+      // ruling, 2026-08-20: "it should keep warning at every turn like it does
+      // now until you manually change it").
       if (droppedPrimary) {
         const requested = parseModelRef(droppedPrimary.ref, DEFAULT_PROVIDER) ?? {
           provider: "",

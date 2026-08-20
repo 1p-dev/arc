@@ -71,7 +71,7 @@ const intentTransition: ModelFallbackTransition = {
   fromModel: "gpt-5.6-terra",
   toProvider: "xai",
   toModel: "grok-4.6",
-  reason: "ignored by you",
+  reason: "Ignored by you",
   cause: "operator_intent",
   attempt: 1,
 };
@@ -81,7 +81,7 @@ const faultTransition: ModelFallbackTransition = {
   fromModel: "grok-4.5",
   toProvider: "openai-codex",
   toModel: "gpt-5.6-terra",
-  reason: "model not found",
+  reason: "Model not found",
   attempt: 1,
 };
 
@@ -130,7 +130,7 @@ describe("fallback card framing by cause", () => {
     });
 
     expect(entry.content).toBe(
-      "[system] Attempting model fallback from xai/grok-4.5 to openai-codex/gpt-5.6-terra (model not found).",
+      "[system] Attempting model fallback from xai/grok-4.5 to openai-codex/gpt-5.6-terra (Model not found).",
     );
     expect(entry.content).not.toContain("Serving from");
     expect(entry).toMatchObject({

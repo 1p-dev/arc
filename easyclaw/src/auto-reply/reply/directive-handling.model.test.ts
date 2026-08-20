@@ -1,3 +1,7 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -181,6 +185,27 @@ describe("/model chat UX", () => {
     expect(resolved.modelSelection).toBeUndefined();
     expect(resolved.errorText).toContain("Numeric model selection is not supported in chat.");
     expect(resolved.errorText).toContain("Browse: /models or /models <provider>");
+  });
+
+  it("refuses a /model pin on a switched-off provider with the one calm sentence (#488)", () => {
+    const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "directive-provider-off-"));
+    setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
+    try {
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false });
+      const resolved = resolveModelSelectionForCommand({
+        command: "/model anthropic/claude-opus-4-5",
+        allowedModelKeys: new Set(["anthropic/claude-opus-4-5"]),
+        allowedModelCatalog: [],
+      });
+
+      expect(resolved.modelSelection).toBeUndefined();
+      expect(resolved.errorText).toBe(
+        'Provider "anthropic" is switched off. Re-enable it under Settings → Providers to use "anthropic/claude-opus-4-5".',
+      );
+    } finally {
+      setProvidersDbPathForTests(null);
+      fs.rmSync(dbDir, { recursive: true, force: true });
+    }
   });
 
   it("refuses image-generation specialists (chat: unsupported) for chat selection", () => {

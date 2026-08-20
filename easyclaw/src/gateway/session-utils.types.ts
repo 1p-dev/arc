@@ -103,14 +103,16 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
     thinkingLevel?: string;
     thinkingLevelIsOverride?: boolean;
   };
-  /** Present when a requested model switch was refused by the context-fit
-   *  guard: the switch was skipped (the session kept its current model) and
-   *  the client should surface this and not leave the picker showing the
-   *  refused model. */
+  /** Present when a requested model switch was refused -- by the context-fit
+   *  guard (`required`/`candidateContextWindow` set) or by the provider arm
+   *  (#488: the operator switched the provider off; only `candidate` and the
+   *  calm `message`). Either way the switch was skipped (the session kept its
+   *  current model) and the client should surface this and not leave the
+   *  picker showing the refused model. */
   modelRefused?: {
     candidate: string;
-    required: number;
-    candidateContextWindow: number;
+    required?: number;
+    candidateContextWindow?: number;
     message: string;
   };
 };

@@ -173,6 +173,10 @@ type CompiledRoutes = {
    * resolution, where a provider connected since this compile is still seen.
    */
   connectedProviders: ReadonlySet<string>;
+  /** Providers the operator switched off, as of this compile (#488): a
+   * dropped ref carrying both an ignore and a provider switch reports the
+   * HIGHER intent, provider_disabled -- the family ladder within intent. */
+  disabledProviders: ReadonlySet<string>;
 };
 
 // ── Catalogue prime (async refresh, sync reads) ─────────────────────────────
@@ -391,6 +395,9 @@ function compileChain(params: {
    * means "no connection data", which records as before.
    */
   connectedProviders?: ReadonlySet<string>;
+  /** The operator-off set, so a flagged ref whose provider is switched off
+   * reports provider_disabled over operator_ignored (ladder: provider > model). */
+  disabledProviders?: ReadonlySet<string>;
 }): CompiledChain {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
@@ -461,9 +468,19 @@ function compileChain(params: {
       // shrink. The REASON distinguishes the operator's own ignore from an
       // automatic flag: collapsing both to `flagged_unavailable` presented a
       // deliberate decision as "model not found" (#496).
+      // Within operator intent the ladder is provider > account > model: a
+      // ref the operator ignored AND whose provider they switched off reports
+      // the switch -- the broadest deliberate act is the governing fact.
+      const switchedOff =
+        params.disabledProviders !== undefined &&
+        isProviderSwitchedOff(resolved.ref.provider, params.disabledProviders, normalizeProviderIdForAuth);
       dropped.push({
         ref: key,
-        reason: params.operatorIgnored?.has(key) ? "operator_ignored" : "flagged_unavailable",
+        reason: switchedOff
+          ? "provider_disabled"
+          : params.operatorIgnored?.has(key)
+            ? "operator_ignored"
+            : "flagged_unavailable",
         ...(index === 0 ? { wasPrimary: true as const } : {}),
       });
       continue;
@@ -503,6 +520,7 @@ function resolveListRef(params: {
       unavailable: params.compiled.unavailable,
       operatorIgnored: params.compiled.operatorIgnored,
       connectedProviders: params.compiled.connectedProviders,
+      disabledProviders: params.compiled.disabledProviders,
     });
     // A role ref is catalogue-derived: curated models the operator doesn't
     // have are EXPECTED filtering, not a configured chain shrinking. Reporting
@@ -517,6 +535,7 @@ function resolveListRef(params: {
     unavailable: params.compiled.unavailable,
     operatorIgnored: params.compiled.operatorIgnored,
     connectedProviders: params.compiled.connectedProviders,
+    disabledProviders: params.compiled.disabledProviders,
   });
 }
 
@@ -573,7 +592,13 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
     unavailable,
     retryableUnavailable: readRetryableUnavailableModelKeys(),
     operatorIgnored: readOperatorIgnoredModelKeys(),
-    connectedProviders: new Set(connectedProviderIds(cfg)),
+    ...(() => {
+      const connectivity = resolveProviderConnectivity(cfg);
+      return {
+        connectedProviders: new Set(connectivity.ids),
+        disabledProviders: connectivity.disabled,
+      };
+    })(),
   };
 
   for (const [id, list] of Object.entries(table.lists ?? {})) {
@@ -587,6 +612,7 @@ function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
         unavailable,
         operatorIgnored: compiled.operatorIgnored,
         connectedProviders: compiled.connectedProviders,
+        disabledProviders: compiled.disabledProviders,
       }),
     );
   }

@@ -98,7 +98,7 @@ const transition: ModelFallbackTransition = {
   fromModel: "grok-4.5",
   toProvider: "openai-codex",
   toModel: "gpt-5.6-terra",
-  reason: "model not found",
+  reason: "Model not found",
   attempt: 1,
 };
 
@@ -193,7 +193,7 @@ describe("fallback continuation", () => {
     expect(entry).toMatchObject({
       role: "user",
       content:
-        "[system] Attempting model fallback from xai/grok-4.5 to openai-codex/gpt-5.6-terra (model not found).",
+        "[system] Attempting model fallback from xai/grok-4.5 to openai-codex/gpt-5.6-terra (Model not found).",
       timestamp: 3,
       idempotencyKey: "run-1:model-fallback",
       provenance: { kind: "internal_system" },
@@ -206,7 +206,7 @@ describe("fallback continuation", () => {
           fromModel: "grok-4.5",
           toProvider: "openai-codex",
           toModel: "gpt-5.6-terra",
-          reason: "model not found",
+          reason: "Model not found",
           runId: "run-1",
         },
       },

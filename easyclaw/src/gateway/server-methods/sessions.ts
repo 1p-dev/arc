@@ -1564,12 +1564,18 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       },
       ...(applied.modelRefused
         ? {
-            modelRefused: {
-              candidate: applied.modelRefused.candidate,
-              required: applied.modelRefused.required,
-              candidateContextWindow: applied.modelRefused.candidateContextWindow,
-              message: formatModelFitRefusal(applied.modelRefused),
-            },
+            modelRefused:
+              applied.modelRefused.kind === "PROVIDER_SWITCHED_OFF"
+                ? {
+                    candidate: applied.modelRefused.candidate,
+                    message: applied.modelRefused.message,
+                  }
+                : {
+                    candidate: applied.modelRefused.candidate,
+                    required: applied.modelRefused.required,
+                    candidateContextWindow: applied.modelRefused.candidateContextWindow,
+                    message: formatModelFitRefusal(applied.modelRefused),
+                  },
           }
         : {}),
     };

@@ -32,7 +32,7 @@ const { flushRouterCaches, markRouteModelUnavailable, primeRouterCatalog, resolv
   await import("./router.js");
 const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } =
   await import("./store.js");
-const { setProvidersDbPathForTests } = await import("../providers/store.js");
+const { setProvidersDbPathForTests, upsertProvider } = await import("../providers/store.js");
 const { formatRouteDropReason } = await import("./drop-reason.js");
 
 const IGNORED = "anthropic/claude-opus-5";
@@ -90,7 +90,7 @@ describe("operator_ignored survives from the store to the presenter", () => {
 
   it("renders the ignore as calm intent, never as a failure", () => {
     const text = formatRouteDropReason("operator_ignored");
-    expect(text).toBe("ignored by you");
+    expect(text).toBe("Ignored by you");
     expect(text).not.toMatch(/not found|fail|error|unavailable/i);
   });
 
@@ -104,6 +104,62 @@ describe("operator_ignored survives from the store to the presenter", () => {
 
     const entry = (route.dropped ?? []).find((row) => row.ref === IGNORED);
     expect(entry?.reason).toBe("flagged_unavailable");
-    expect(formatRouteDropReason("flagged_unavailable")).toBe("model not found");
+    expect(formatRouteDropReason("flagged_unavailable")).toBe("Model not found");
+  });
+});
+
+// Within operator intent the ladder is provider > account > model (#488, live
+// 2026-08-20: terra was ignored AND its provider switched off, and the card
+// said "ignored" -- the lower intent). The drop reason reports the HIGHEST.
+describe("the drop reason follows the intent ladder", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    setLoggerOverride({ level: "silent" });
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "router-drop-ladder-"));
+    setRoutingDbPathForTests(path.join(root, "routing.db"));
+    setProvidersDbPathForTests(path.join(root, "providers.db"));
+    flushRouterCaches();
+    loadModelCatalog.mockReset();
+    loadModelCatalog.mockResolvedValue([
+      { provider: "anthropic", id: "claude-opus-5", contextWindow: 200_000, input: ["text"] },
+      { provider: "openai", id: "gpt-5.4", contextWindow: 200_000, input: ["text"] },
+    ]);
+    await primeRouterCatalog(CFG);
+  });
+
+  afterEach(() => {
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    flushRouterCaches();
+    setLoggerOverride(null);
+    resetLogger();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("an ignored model on a switched-off provider reports provider_disabled; back on, operator_ignored", () => {
+    writeRoutingTable({ default: { models: [IGNORED, SERVING] } });
+    setModelIgnored(IGNORED, true);
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: false, discovery: false });
+    upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false });
+    flushRouterCaches();
+
+    const off = resolveRoute({ cfg: CFG, context: {} });
+    expect(off.dropped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ref: IGNORED, reason: "provider_disabled", wasPrimary: true }),
+      ]),
+    );
+    expect(`${off.primary.provider}/${off.primary.model}`).toBe(SERVING);
+
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false });
+    flushRouterCaches();
+    const on = resolveRoute({ cfg: CFG, context: {} });
+    expect(on.dropped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ref: IGNORED, reason: "operator_ignored", wasPrimary: true }),
+      ]),
+    );
   });
 });

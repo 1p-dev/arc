@@ -39,6 +39,13 @@ const CATALOG = [
     reasoning: false,
     capabilities: { agentic: "limited" },
     tokenUsage: "low",
+    // #488: the operator switched the provider off -- visible, unusable.
+    availability: {
+      state: "unavailable",
+      level: "provider",
+      reason: "provider_disabled",
+      source: "operator",
+    },
   },
   {
     id: "gpt-5.6-terra",
@@ -140,6 +147,44 @@ describe("models list compact/paged", () => {
     const haiku = rows.find((r) => r.startsWith("claude-haiku-4-5"));
     expect(haiku).toContain("agentic:ltd");
     expect(haiku).toContain("200k");
+  });
+
+  it("renders the availability verdict so the agent never reasons from 'available' (#488)", async () => {
+    const result = await list();
+    const rows = result.providers?.[0]?.models as string[];
+    const haiku = rows.find((r) => r.startsWith("claude-haiku-4-5"));
+    expect(haiku).toContain("off:provider");
+    const fable = rows.find((r) => r.startsWith("claude-fable-5"));
+    expect(fable).not.toContain("off:");
+    expect(result.legend).toContain("off:provider=the operator switched this PROVIDER off");
+    // The group header cannot say "connected" while the rows say off: the
+    // provider-level verdict rides the group too (the #502 job agent's
+    // "dropped with provider_disabled even though the catalogue shows
+    // Anthropic connected" contradiction).
+    const anthropicGroup = result.providers?.find((p) => p.provider === "anthropic") as
+      | { connected: boolean; switchedOff?: true }
+      | undefined;
+    expect(anthropicGroup?.switchedOff).toBe(true);
+    const zaiGroup = result.providers?.find((p) => p.provider === "zai") as
+      | { switchedOff?: true }
+      | undefined;
+    expect(zaiGroup?.switchedOff).toBeUndefined();
+
+    type FullEntry = {
+      id: string;
+      availability?: { state?: string; level?: string; reason?: string; source?: string };
+    };
+    const full = await list({ format: "full" });
+    const fullModels = (full.providers?.[0]?.models ?? []) as FullEntry[];
+    const fullHaiku = fullModels.find((m) => m.id === "claude-haiku-4-5");
+    expect(fullHaiku?.availability).toEqual({
+      state: "unavailable",
+      level: "provider",
+      reason: "provider_disabled",
+      source: "operator",
+    });
+    const fullFable = fullModels.find((m) => m.id === "claude-fable-5");
+    expect(fullFable?.availability).toBeUndefined();
   });
 
   it("pages across the flat model list and points at the next page", async () => {

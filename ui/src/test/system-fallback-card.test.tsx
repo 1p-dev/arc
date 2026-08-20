@@ -88,7 +88,7 @@ describe("SystemNoticeCard model fallback", () => {
             fromModel: "gpt-5.6-terra",
             toProvider: "xai",
             toModel: "grok-4.6",
-            reason: "ignored by you",
+            reason: "Ignored by you",
             cause: "operator_intent",
           },
         }}

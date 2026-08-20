@@ -10,6 +10,7 @@ import {
   normalizeProviderIdForAuth,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
+  resolveModelPinRefusal,
 } from "../../agents/model-selection.js";
 import { isCuratedChatUnsupported } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
@@ -483,6 +484,18 @@ export function resolveModelSelectionFromDirective(params: {
 
     if (resolved.selection) {
       modelSelection = resolved.selection;
+    }
+  }
+
+  // The provider arm (#488): a pin on a switched-off provider is refused at
+  // write time with the one calm sentence -- the turn still answers.
+  if (modelSelection) {
+    const pinRefusal = resolveModelPinRefusal({
+      provider: modelSelection.provider,
+      model: modelSelection.model,
+    });
+    if (pinRefusal) {
+      return { errorText: pinRefusal.message };
     }
   }
 

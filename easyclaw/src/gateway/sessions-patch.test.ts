@@ -1,3 +1,8 @@
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
@@ -289,6 +294,75 @@ describe("gateway sessions patch", () => {
     expect(entry.authProfileOverrideCompactionCount).toBeUndefined();
   });
 
+  test("refuses a pin on a switched-off provider at write time, keeping the current model (#488)", async () => {
+    const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), "patch-provider-off-"));
+    setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
+    try {
+      upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false });
+      const store: Record<string, SessionEntry> = {
+        "agent:main:main": {
+          sessionId: "sess",
+          updatedAt: 1,
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-4-5",
+        } as SessionEntry,
+      };
+      const result = await runPatch({
+        store,
+        patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
+        loadGatewayModelCatalog: async () => [
+          { provider: "openai", id: "gpt-5.2", name: "gpt-5.2" },
+        ],
+      });
+      const entry = expectPatchOk(result);
+      // Refuses-but-answers: the refusal rides the result, the pin is NOT written.
+      expect(entry.providerOverride).toBe("anthropic");
+      expect(entry.modelOverride).toBe("claude-opus-4-5");
+      expect(result.ok && result.modelRefused).toMatchObject({
+        kind: "PROVIDER_SWITCHED_OFF",
+        candidate: "openai/gpt-5.2",
+        message:
+          'Provider "openai" is switched off. Re-enable it under Settings → Providers to use "openai/gpt-5.2".',
+      });
+
+      // Switched back on: the same patch is accepted.
+      upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false });
+      const accepted = expectPatchOk(
+        await runPatch({
+          store,
+          patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
+          loadGatewayModelCatalog: async () => [
+            { provider: "openai", id: "gpt-5.2", name: "gpt-5.2" },
+          ],
+        }),
+      );
+      expect(accepted.modelOverride).toBe("gpt-5.2");
+    } finally {
+      setProvidersDbPathForTests(null);
+      fs.rmSync(dbDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a concrete pick pins even when it equals the resolved default (ruling, #488)", async () => {
+    const store: Record<string, SessionEntry> = {
+      "agent:main:main": { sessionId: "sess", updatedAt: 1 } as SessionEntry,
+    };
+    // EMPTY_CFG resolves the platform default; pick exactly that model.
+    const entry = expectPatchOk(
+      await runPatch({
+        store,
+        patch: { key: MAIN_SESSION_KEY, model: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}` },
+        loadGatewayModelCatalog: async () => [
+          { provider: DEFAULT_PROVIDER, id: DEFAULT_MODEL, name: DEFAULT_MODEL },
+        ],
+      }),
+    );
+    // Stored as a pin, not flattened to "no override": the default is a
+    // derivation that can move; the operator's choice must not.
+    expect(entry.providerOverride).toBe(DEFAULT_PROVIDER);
+    expect(entry.modelOverride).toBe(DEFAULT_MODEL);
+  });
+
   test("an accepted same-model patch takes over a live voice call", async () => {
     const store: Record<string, SessionEntry> = {
       [MAIN_SESSION_KEY]: {
@@ -554,9 +628,13 @@ describe("gateway sessions patch", () => {
     });
 
     const entry = await applySubagentModelPatch(cfg);
-    // Selected model matches the target agent default, so no override is stored.
-    expect(entry.providerOverride).toBeUndefined();
-    expect(entry.modelOverride).toBeUndefined();
+    // The subject: the target agent's OWN model is ACCEPTED past the global
+    // allowlist. Before the concrete-pick-pins ruling (#488) the patch was
+    // then flattened to "no override" because it equalled the agent default;
+    // now the pick is stored as a pin -- the default is a derivation that can
+    // move, the operator's choice must not move with it.
+    expect(entry.providerOverride).toBe("synthetic");
+    expect(entry.modelOverride).toBe("hf:moonshotai/Kimi-K2.5");
   });
 
   test("allows target agent subagents.model for subagent session even when missing from global allowlist", async () => {

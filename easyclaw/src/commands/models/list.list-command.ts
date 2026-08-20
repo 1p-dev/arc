@@ -1,4 +1,5 @@
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
+import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { parseModelRef } from "../../agents/model-selection.js";
 import type { RuntimeEnv } from "../../runtime.js";
 import { resolveConfiguredEntries } from "./list.configured.js";
@@ -74,6 +75,10 @@ export async function modelsListCommand(
     availableKeys,
     configuredByKey,
     discoveredKeys,
+    // The availability family's verdict per entry (#488): a switched-off
+    // provider's models stay listed, tagged off:provider -- the same
+    // derivation the router and the admission gates enforce.
+    availabilityFor: collectModelAvailabilityAnnotations(),
     filter: {
       provider: providerFilter,
       local: opts.local,

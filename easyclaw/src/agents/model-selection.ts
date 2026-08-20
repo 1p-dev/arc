@@ -479,6 +479,47 @@ export function readOperatorDisabledProviderIds(): ReadonlySet<string> {
   }
 }
 
+/** The one calm sentence for a refused switched-off provider (#488). Every
+ * surface that refuses -- the run-primary gate, the session patch, the /model
+ * directive, the agent tool relaying the gateway -- says exactly this, so the
+ * operator meets one voice and the remedy by name. Callers pass already-
+ * sanitised ids where the text reaches a log. */
+export function formatProviderSwitchedOffRefusal(provider: string, model: string): string {
+  return `Provider "${provider}" is switched off. Re-enable it under Settings → Providers to use "${provider}/${model}".`;
+}
+
+export type ProviderSwitchedOffRefusal = {
+  kind: "PROVIDER_SWITCHED_OFF";
+  provider: string;
+  /** Provider-qualified model id, e.g. `anthropic/claude-opus-5`. */
+  candidate: string;
+  message: string;
+};
+
+/**
+ * The WRITE-TIME twin of the run-primary gate (#488): may this model be PINNED
+ * to a session at all? Provider arm only -- agent allowlists are run-time
+ * concerns the gate still applies -- so a surface can never report "done"
+ * about a pin that dispatch will refuse one turn later. Null when admitted.
+ */
+export function resolveModelPinRefusal(params: {
+  provider: string;
+  model: string;
+  /** Defaults to a fresh store read; tests and batch callers pass the set. */
+  disabledProviders?: ReadonlySet<string>;
+}): ProviderSwitchedOffRefusal | null {
+  const disabled = params.disabledProviders ?? readOperatorDisabledProviderIds();
+  if (!isProviderSwitchedOff(params.provider, disabled, normalizeProviderIdForAuth)) {
+    return null;
+  }
+  return {
+    kind: "PROVIDER_SWITCHED_OFF",
+    provider: params.provider,
+    candidate: modelKey(params.provider, params.model),
+    message: formatProviderSwitchedOffRefusal(params.provider, params.model),
+  };
+}
+
 export type RunPrimaryRefusal =
   /** The operator switched the model's provider off -- intent, calm tone. */
   | "provider_switched_off"

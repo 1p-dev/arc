@@ -44,6 +44,7 @@ import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
+import type { ProviderSwitchedOffRefusal } from "../../agents/model-selection.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import {
   announceSessionSettingsChange,
@@ -849,7 +850,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     let sessionEntry: SessionEntry | undefined;
     let sessionOverridesError: ReturnType<typeof errorShape> | undefined;
     let sessionOverridesChanges: SessionSettingsDelta | undefined;
-    let sessionOverridesModelRefused: ModelFitRefusal | undefined;
+    let sessionOverridesModelRefused: ModelFitRefusal | ProviderSwitchedOffRefusal | undefined;
     let bestEffortDeliver = requestedBestEffortDeliver ?? false;
     let cfgForAgent: ReturnType<typeof loadConfig> | undefined;
     let resolvedSessionKey = requestedSessionKey;

@@ -10,6 +10,19 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
       request: async (method: string, params: Record<string, unknown>) => {
         requests.push({ method, params });
         if (method === "sessions.patch") {
+          // #488: the gateway refuses a pin on a switched-off provider; the
+          // session keeps its model and the refusal rides the result.
+          if (params.model === "anthropic/claude-off-5") {
+            return {
+              entry: {},
+              resolved: { modelProvider: "anthropic", model: "claude-opus-4-8" },
+              modelRefused: {
+                candidate: "anthropic/claude-off-5",
+                message:
+                  'Provider "anthropic" is switched off. Re-enable it under Settings → Providers to use "anthropic/claude-off-5".',
+              },
+            };
+          }
           const thinkingLevel =
             typeof params.thinkingLevel === "string" ? params.thinkingLevel : "medium";
           return {
@@ -201,6 +214,17 @@ describe("models tool switching", () => {
         manualSelectionAvailable: false,
       },
     });
+  });
+
+  it("relays the gateway's refusal instead of reporting done (#488)", async () => {
+    const result = await run({ action: "switch", model: "anthropic/claude-off-5" });
+
+    expect(result.status).toBe("error");
+    expect(result.error).toBe("switch_refused");
+    expect(result.message).toBe(
+      'Provider "anthropic" is switched off. Re-enable it under Settings → Providers to use "anthropic/claude-off-5".',
+    );
+    expect(result.switched).toBeNull();
   });
 
   it("changes the thinking level without requiring a model change", async () => {

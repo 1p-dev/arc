@@ -77,6 +77,20 @@ VISIBLE and unusable, never hidden. Operator intent reads calm; broken reads
 broken; the two are never the same colour of message. Each state's copy has
 one owner — surfaces render the verdict, they do not re-derive it.
 
+## A notice about routing around your intent persists
+
+When the system routes around the operator's own intent -- a pinned model
+whose provider is switched off, an ignored or switched-off chain primary --
+the transition card renders on EVERY turn until the operator changes the
+model themselves. The system never quiets it on their behalf (operator,
+2026-08-20: "this keeps the user informed, and allows them to make the
+decision - hiding it will just cause massive confusion, better they correct
+manually"). The pinned choice survives the outage organically: nothing clears
+it and nothing restores it; when the provider returns, the same pin serves
+because it was there all along. A concrete pick pins even when it equals the
+resolved default -- the default is a derivation that moves; the operator's
+choice must not move with it.
+
 ## Agent tooling
 
 Agents get READ access to this state (the providers/models tools report the

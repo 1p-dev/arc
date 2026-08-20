@@ -13,6 +13,7 @@ import {
 } from "../config/sessions.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { formatModelFitRefusal, type ModelFitRefusal } from "../sessions/model-fit-check.js";
+import type { ProviderSwitchedOffRefusal } from "../agents/model-selection.js";
 import {
   buildSystemEntryMessage,
   formatSystemEntryText,
@@ -352,7 +353,8 @@ export function appendSystemEntryInSessionLane(
  * the next turn to start. */
 export function appendModelFitRefusalSystemEntry(params: {
   sessionKey: string;
-  refusal: ModelFitRefusal;
+  /** A context-fit refusal, or the provider arm's (#488) -- one row shape. */
+  refusal: ModelFitRefusal | ProviderSwitchedOffRefusal;
   idempotencyKey?: string;
   sessionEntry?: SessionEntry;
   storePath?: string;
@@ -397,17 +399,24 @@ export function appendModelFitRefusalSystemEntry(params: {
         sessionId,
         easySessionVersion: entry.easySessionVersion,
       });
+      const refusal = params.refusal;
       return appendSystemEntryToTranscript({
         transcriptPath,
         type: "model-refused",
-        text: formatModelFitRefusal(params.refusal),
+        text:
+          refusal.kind === "PROVIDER_SWITCHED_OFF"
+            ? refusal.message
+            : formatModelFitRefusal(refusal),
         severity: "warn",
-        rollupKey: `model-refused:${params.refusal.candidate}`,
-        data: {
-          candidate: params.refusal.candidate,
-          required: params.refusal.required,
-          candidateContextWindow: params.refusal.candidateContextWindow,
-        },
+        rollupKey: `model-refused:${refusal.candidate}`,
+        data:
+          refusal.kind === "PROVIDER_SWITCHED_OFF"
+            ? { candidate: refusal.candidate, provider: refusal.provider, reason: "provider_disabled" }
+            : {
+                candidate: refusal.candidate,
+                required: refusal.required,
+                candidateContextWindow: refusal.candidateContextWindow,
+              },
         ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
       });
     } catch (error) {

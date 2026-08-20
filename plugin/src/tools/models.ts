@@ -80,6 +80,17 @@ interface CatalogModel {
   };
   /** Effective instance default after per-model and global configuration. */
   configuredEffort?: string;
+  /** Availability annotation (operator ruling 23 / #488): why this entry
+   *  cannot be picked right now, at the level the reason lives. Absent means
+   *  available. `level: "provider"` + `reason: "provider_disabled"` is the
+   *  operator's switch -- visible here, unusable everywhere. */
+  availability?: {
+    state: "available" | "cooled" | "unavailable";
+    level?: "model" | "account" | "provider";
+    reason?: string;
+    source?: "operator" | "automatic";
+    until?: number;
+  };
 }
 
 interface SessionsPatchPayload {
@@ -91,6 +102,31 @@ interface SessionsPatchPayload {
     thinkingLevel?: string;
     thinkingLevelIsOverride?: boolean;
   };
+  /** The gateway refused the model part of the patch (context fit, or the
+   *  provider is switched off -- #488); the session keeps its previous model
+   *  and the tool must say so instead of reporting done. */
+  modelRefused?: {
+    candidate?: string;
+    message?: string;
+    required?: number;
+    candidateContextWindow?: number;
+  };
+}
+
+/** One flag per availability verdict, rendered in the compact row (#488). */
+function availabilityFlag(availability: CatalogModel["availability"]): string | null {
+  if (!availability || availability.state === "available") return null;
+  if (availability.state === "cooled") return "cooled";
+  switch (availability.level) {
+    case "provider":
+      return "off:provider";
+    case "account":
+      return "off:account";
+    case "model":
+      return "off:model";
+    default:
+      return "off";
+  }
 }
 
 interface ConfigSnapshot {
@@ -192,6 +228,8 @@ function compactModelRow(
   if (m.capabilities?.image === "native") flags.push("image");
   if (routingReason === "operator_ignored") flags.push("route:ignored");
   else if (routingReason) flags.push("route:quarantined");
+  const offFlag = availabilityFlag(m.availability);
+  if (offFlag) flags.push(offFlag);
 
   const name = m.name ?? m.id;
   const parts = [name && name !== m.id ? `${m.id} (${name})` : m.id];
@@ -213,6 +251,9 @@ const COMPACT_LEGEND =
   "inputs · image=GENERATES images. cost=relative within the provider (usage filter values: " +
   "low|average|high). route:ignored=operator ignore; route:quarantined=automatic routing " +
   "currently skips the model after an availability failure. Both remain manually selectable. " +
+  "off:provider=the operator switched this PROVIDER off (no model of it can be picked, pinned or " +
+  "routed -- you cannot change that; point at Settings → Providers) · off:account=every account " +
+  "of the provider is off · off:model=model unavailable · cooled=temporarily cooling. " +
   "format:'full' adds capability grades, accepted effort levels, taglines and input modes.";
 
 function fullModelEntry(
@@ -243,6 +284,11 @@ function fullModelEntry(
     ...(m.effort ? { effort: m.effort } : {}),
     ...(m.configuredEffort ? { configuredEffort: m.configuredEffort } : {}),
     automaticRouting: automaticRoutingStatus(routingReason),
+    // Why this entry cannot be picked right now, at the level the reason
+    // lives (#488); absent means available.
+    ...(m.availability && m.availability.state !== "available"
+      ? { availability: m.availability }
+      : {}),
   };
 }
 
@@ -744,6 +790,12 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       vendor: string | null;
       connected: boolean;
       subscription: boolean;
+      /** The operator switched this PROVIDER off (#488): every model below is
+       *  listed (visible) but none can be picked, pinned or routed. Present
+       *  only when true, so "connected" (a credential exists) can never be
+       *  read as "usable" -- the two fields disagreeing is exactly what sent
+       *  a job agent to escalate on 2026-08-20. */
+      switchedOff?: true;
       models: (string | object)[];
     }
   >();
@@ -763,6 +815,9 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
         models: [],
       };
       groups.set(pid, group);
+    }
+    if (m.availability?.level === "provider" && m.availability.state !== "available") {
+      group.switchedOff = true;
     }
     const routingReason = unavailableByModel.get(catalogRef(m).toLowerCase());
     group.models.push(
@@ -869,6 +924,23 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
     const list = await client.request<{ models?: CatalogModel[] }>("models.list", {});
     return { payload: patched, catalog: Array.isArray(list?.models) ? list.models : [] };
   });
+
+  // The gateway refused the model part (#488 -- the provider is switched off,
+  // or the thread does not fit): the session KEEPS its previous model, so say
+  // exactly that instead of reporting done. The whole finding in one line:
+  // the switch action relays the gateway's refusal instead of reporting done.
+  if (payload?.modelRefused) {
+    return {
+      status: "error",
+      error: "switch_refused",
+      message:
+        payload.modelRefused.message ??
+        `The gateway refused the switch to ${payload.modelRefused.candidate ?? rawModel ?? "that model"}.`,
+      switched: null,
+      previous: previousModel ? { provider: previousProvider, model: previousModel } : null,
+      ...(payload.modelRefused.candidate ? { candidate: payload.modelRefused.candidate } : {}),
+    };
+  }
 
   const resolvedModel = payload?.resolved?.model ?? null;
   const resolvedProvider = payload?.resolved?.modelProvider ?? null;
