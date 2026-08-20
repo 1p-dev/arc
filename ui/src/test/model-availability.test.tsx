@@ -335,3 +335,67 @@ describe("resolveChainEntryState — one source for the rows and the summary abo
     expect(clean).toEqual({ chips: [], blocked: false, cooling: false, summary: undefined });
   });
 });
+
+describe("chain row opens model info (operator: remove the ⓘ, click the row)", () => {
+  const MODELS: ModelChoice[] = [
+    { id: "claude-fable-5", name: "Claude Fable", provider: "anthropic", tagline: "Fast and clever" },
+  ];
+
+  it("opens the modal from the row body, and no ⓘ button remains", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-fable-5"]}
+        onChange={vi.fn()}
+        connectedModels={MODELS}
+      />,
+    );
+
+    // The ⓘ is gone -- the operator asked for it removed, not hidden. Its
+    // accessible name was exactly "Model information"; the row's is
+    // "<model> — model information", so match the old one exactly rather than
+    // by suffix (a loose pattern matches the row and asserts nothing).
+    expect(screen.queryByRole("button", { name: "Model information" })).toBeNull();
+
+    const row = screen.getByRole("button", { name: /Claude Fable — model information/ });
+    fireEvent.click(row);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("keeps a keyboard route now that the ⓘ is gone", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-fable-5"]}
+        onChange={vi.fn()}
+        connectedModels={MODELS}
+      />,
+    );
+
+    const row = screen.getByRole("button", { name: /Claude Fable — model information/ });
+    // Focusable, and Enter activates it -- the ⓘ used to be the only way in
+    // without a mouse, so losing this would be a silent accessibility loss.
+    expect(row).toHaveAttribute("tabIndex", "0");
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("does not hijack the drag handle or the trailing buttons", () => {
+    const onChange = vi.fn();
+    render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-fable-5", "openai/gpt-x"]}
+        onChange={onChange}
+        connectedModels={[...MODELS, { id: "gpt-x", name: "GPT X", provider: "openai" }]}
+      />,
+    );
+
+    // The grip sits OUTSIDE the click region (the operator's "past the
+    // draggable left area"), so it must not open the modal.
+    fireEvent.click(screen.getAllByLabelText(/^Reorder /)[0]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // A trailing action still does its own job rather than opening info.
+    fireEvent.click(screen.getAllByTitle("Move down (lower priority)")[0]);
+    expect(onChange).toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

@@ -3,12 +3,8 @@ import {
   Loader2, Plus, Trash2, Check, GripVertical, RotateCcw,
   ArrowUp, ArrowDown, TriangleAlert,
 } from "lucide-react";
-import {
-  hasWarningCapability,
-  ModelCapabilityBadges,
-  NOT_AGENTIC_INFO,
-} from "@/components/ModelCapabilityBadges";
-import { ModelInfoButton, ModelInfoModal } from "@/components/ModelInfoModal";
+import { ModelCapabilityBadges, NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
+import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { TriangleAlert as RouteWarnIcon } from "lucide-react";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -236,6 +232,30 @@ export function ModelRoutingEditor({
                     <GripVertical className="w-4 h-4" />
                   </div>
 
+                  {/* Everything between the grip and the button strip opens
+                      the model information -- the operator asked for the row
+                      body, not a single small target.
+
+                      A <div role="button"> rather than a native <button>
+                      deliberately: the capability badges inside ARE buttons
+                      (ModelCapabilityBadges), and a button inside a button is
+                      invalid HTML that browsers mis-route clicks through. They
+                      stop propagation and open the same modal, so both paths
+                      agree. Keyboard parity is explicit here because removing
+                      the ⓘ removed the only keyboard route to this modal. */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setInfoModelId(modelId)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setInfoModelId(modelId);
+                      }
+                    }}
+                    aria-label={`${resolveLabel(modelId)} — model information`}
+                    className="flex flex-1 min-w-0 items-center gap-2 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-brand-icon/50"
+                  >
                   <span className={`shrink-0 w-4 text-center text-xs font-semibold tabular-nums ${
                     isPrimary ? "text-primary" : "text-muted-foreground/40"
                   }`}>
@@ -302,14 +322,9 @@ export function ModelRoutingEditor({
                       </div>
                     )}
                   </div>
+                  </div>
 
                   <div className="flex items-center gap-0.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                  {resolveModel(modelId) && (
-                    <ModelInfoButton
-                      onClick={() => setInfoModelId(modelId)}
-                      warning={hasWarningCapability(resolveModel(modelId)?.capabilities)}
-                    />
-                  )}
 
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
