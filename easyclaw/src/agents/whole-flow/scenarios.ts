@@ -202,7 +202,14 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "run on a live tenant without leaving marks; a stray persisted cooldown would outlive the " +
       "drill and penalise a healthy profile for a failure that never happened.",
     status: "expected-fail",
-    flipsWhen: "The named dispatch seam is wired and the runner sets faults via the overlay API.",
+    // Flip conditions are PER-PATH since W4 wiring part 1 (e358bd39a): the
+    // rotation path dispatches through the seam already, and the rail itself
+    // is PROVEN there end to end -- injector-rotation.test.ts drives the real
+    // runWithAuthProfileRotation with a set fault and asserts short-circuit,
+    // rotation to the sibling, and a byte-identical store. THIS scenario stays
+    // expected-fail only because it rides runWithModelFallback, which reaches
+    // the seam with wiring part 2.
+    flipsWhen: "Wiring part 2: the runner attempt boundary routes through attemptProviderDispatch.",
     route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
     profiles: [
       { id: "easy-test-harness:a", provider: "easy-test-harness", type: "oauth" },
