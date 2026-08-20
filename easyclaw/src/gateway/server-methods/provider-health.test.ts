@@ -308,3 +308,54 @@ describe("provider health RPC", () => {
 });
 
 type ProviderIssueLike = { reason: string; title: string; action: string };
+
+describe("fault injection on the health surface", () => {
+  function fault(overrides: Partial<import("../../faults/injection-store.js").FaultRecord> = {}) {
+    return {
+      id: "fault-1",
+      entity: { kind: "account" as const, profileId: "zai:default" },
+      state: "auth",
+      reasonVerdict: "auth" as const,
+      reason: "drill S-A",
+      requestedBy: "device-abc",
+      createdAt: NOW - 1_000,
+      expiresAt: NOW + 60_000,
+      ...overrides,
+    };
+  }
+
+  it("projects an account fault as an issue with source fault_injection", () => {
+    const snapshot = buildProviderHealthSnapshot(store(), NOW, [fault()]);
+    const issue = snapshot.issues.find((entry) => entry.source === "fault_injection");
+    expect(issue).toBeTruthy();
+    expect(issue?.profileId).toBe("zai:default");
+    expect(issue?.until).toBe(NOW + 60_000);
+    expect(issue?.stateReason).toBe("injected:auth");
+  });
+
+  it("lists every active fault at top level, without the requester", () => {
+    const snapshot = buildProviderHealthSnapshot(store(), NOW, [
+      fault(),
+      fault({ id: "fault-2", entity: { kind: "provider", provider: "anthropic" } }),
+    ]);
+    expect(snapshot.faults).toHaveLength(2);
+    for (const entry of snapshot.faults) {
+      expect(entry).not.toHaveProperty("requestedBy");
+    }
+    // The provider-level fault has no account row to attach an issue to.
+    expect(snapshot.issues.filter((entry) => entry.source === "fault_injection")).toHaveLength(1);
+  });
+
+  it("drops an expired fault entirely", () => {
+    const snapshot = buildProviderHealthSnapshot(store(), NOW, [
+      fault({ expiresAt: NOW - 1 }),
+    ]);
+    expect(snapshot.faults).toHaveLength(0);
+    expect(snapshot.issues.every((entry) => entry.source !== "fault_injection")).toBe(true);
+  });
+
+  it("keeps the snapshot shape stable when no faults are passed", () => {
+    const snapshot = buildProviderHealthSnapshot(store(), NOW);
+    expect(snapshot.faults).toEqual([]);
+  });
+});

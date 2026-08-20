@@ -10,6 +10,7 @@ import {
 } from "../../agents/providers/account-probe.js";
 import { presentProviderIssue } from "../../agents/providers/provider-issue.js";
 import { loadConfig } from "../../config/config.js";
+import { listFaults, type FaultRecord } from "../../faults/injection-store.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import type { ProviderIssue } from "../../shared/provider-issue.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -20,11 +21,20 @@ export type ProviderAccountIssue = ProviderIssue & {
   provider: string;
   label: string;
   credentialType: "api_key" | "token" | "oauth";
-  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh";
+  source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh" | "fault_injection";
   until?: number;
   stateReason?: string;
   lastFailureAt?: number;
 };
+
+/** An active fault as the health surface shows it: the full record minus the
+ * requester (that detail stays on the ADMIN faults.list surface). */
+export type ProviderHealthFault = Omit<FaultRecord, "requestedBy">;
+
+function toHealthFault(record: FaultRecord): ProviderHealthFault {
+  const { requestedBy: _requestedBy, ...rest } = record;
+  return rest;
+}
 
 function accountLabel(profileId: string): string {
   const separator = profileId.indexOf(":");
@@ -97,12 +107,50 @@ function resolveActiveState(params: {
   return null;
 }
 
-/** Pure projection of router-owned account state for RPC and unit tests. */
+/**
+ * Pure projection of router-owned account state for RPC and unit tests.
+ *
+ * Active injection faults (W5 drill tooling) ride the same issue pipeline so
+ * every UI derivation shows attention without new plumbing: an account-level
+ * fault becomes an issue with source "fault_injection", and every active fault
+ * appears in the top-level `faults` array so a running drill is loud on the
+ * health surface (operator ruling; the transcript stays undistinguished, the
+ * health surface does not).
+ */
 export function buildProviderHealthSnapshot(
   store: AuthProfileStore,
   now: number = Date.now(),
-): { updatedAt: number; issues: ProviderAccountIssue[] } {
+  faults: FaultRecord[] = [],
+): { updatedAt: number; issues: ProviderAccountIssue[]; faults: ProviderHealthFault[] } {
   const issues: ProviderAccountIssue[] = [];
+  for (const fault of faults) {
+    if (fault.entity.kind !== "account" || fault.expiresAt <= now) {
+      continue;
+    }
+    const profileId = fault.entity.profileId;
+    const credential = store.profiles[profileId]; // secret-scan-ok -- shape only
+    if (!credential) {
+      // A fault on an unknown row still shows in `faults`; there is no
+      // account row to attach an issue to.
+      continue;
+    }
+    const presentation = presentProviderIssue({
+      provider: credential.provider,
+      reason: fault.reasonVerdict ?? "unknown",
+      credentialType: credential.type,
+      activeAccountState: true,
+    });
+    issues.push({
+      ...presentation,
+      profileId,
+      provider: credential.provider,
+      label: authProfileDisplayName(credential) ?? accountLabel(profileId),
+      credentialType: credential.type,
+      source: "fault_injection",
+      until: fault.expiresAt,
+      stateReason: `injected:${fault.state}`,
+    });
+  }
   for (const [profileId, stats] of Object.entries(store.usageStats ?? {})) {
     const credential = store.profiles[profileId]; // secret-scan-ok -- metadata only; no credential value is returned
     if (!credential || !stats) {
@@ -140,7 +188,11 @@ export function buildProviderHealthSnapshot(
     }
     return (a.until ?? Number.MAX_SAFE_INTEGER) - (b.until ?? Number.MAX_SAFE_INTEGER);
   });
-  return { updatedAt: now, issues };
+  return {
+    updatedAt: now,
+    issues,
+    faults: faults.filter((fault) => fault.expiresAt > now).map(toHealthFault),
+  };
 }
 
 function requiredString(value: unknown): string {
@@ -157,7 +209,11 @@ function probeProviderFamily(provider: string): string {
 
 export const providerHealthHandlers: GatewayRequestHandlers = {
   "providers.health": async ({ respond }) => {
-    respond(true, buildProviderHealthSnapshot(loadAuthProfileStoreForRuntime()), undefined);
+    respond(
+      true,
+      buildProviderHealthSnapshot(loadAuthProfileStoreForRuntime(), Date.now(), listFaults()),
+      undefined,
+    );
   },
 
   "providers.probe": async ({ params, respond }) => {
