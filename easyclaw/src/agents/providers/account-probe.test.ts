@@ -114,6 +114,28 @@ describe("probeProviderAccount (slim, #500)", () => {
     expect(completeSimple).not.toHaveBeenCalled();
   });
 
+  it("prepares the model for simple completion, so lazy transports are registered", async () => {
+    // Found live on mai (#500): ollama died with "No API provider registered"
+    // because the slim path skipped the preparation the runner did implicitly.
+    const prepareModelForSimpleCompletion = vi.fn((args: { model: unknown }) => args.model);
+    Object.assign(accountProbeDeps, { prepareModelForSimpleCompletion });
+    await probe();
+    expect(prepareModelForSimpleCompletion).toHaveBeenCalledTimes(1);
+    expect(prepareModelForSimpleCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({ model: MODEL }),
+    );
+  });
+
+  it("dispatches the transport-prepared model, not the raw row", async () => {
+    const swapped = { ...MODEL, api: "openclaw-custom:probe" };
+    Object.assign(accountProbeDeps, {
+      prepareModelForSimpleCompletion: vi.fn(() => swapped),
+    });
+    await probe();
+    const [model] = completeSimple.mock.calls[0];
+    expect(model).toBe(swapped);
+  });
+
   it("probes the plugin-prepared endpoint and credential when a provider rewrites them", async () => {
     prepareProviderRuntimeAuth.mockResolvedValue({
       apiKey: "runtime-key",

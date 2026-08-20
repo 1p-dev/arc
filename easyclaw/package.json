@@ -124,6 +124,10 @@
       "types": "./dist/plugin-sdk/harness-model.d.ts",
       "default": "./dist/plugin-sdk/harness-model.js"
     },
+    "./plugin-sdk/test-model": {
+      "types": "./dist/plugin-sdk/test-model.d.ts",
+      "default": "./dist/plugin-sdk/test-model.js"
+    },
     "./plugin-sdk/session-transcript": {
       "types": "./dist/plugin-sdk/session-transcript.d.ts",
       "default": "./dist/plugin-sdk/session-transcript.js"

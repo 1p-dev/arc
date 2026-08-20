@@ -12,6 +12,7 @@ import { getApiKeyForModel } from "../model-auth.js";
 import { completeSimple } from "../pi-api-registry.js";
 import type { FailoverReason } from "../pi-embedded-helpers/types.js";
 import { resolveModelWithRegistry } from "../pi-embedded-runner/model.js";
+import { prepareModelForSimpleCompletion } from "../simple-completion-transport.js";
 import { discoverAuthStorage, discoverModels } from "../pi-model-discovery.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
@@ -70,6 +71,7 @@ export const accountProbeDeps = {
   resolveModelWithRegistry,
   getApiKeyForModel,
   prepareProviderRuntimeAuth,
+  prepareModelForSimpleCompletion,
   completeSimple,
 };
 
@@ -193,9 +195,17 @@ export async function probeProviderAccount(params: {
           },
         })
       : undefined;
-    const effectiveModel: Model<Api> = prepared?.baseUrl
+    const boundModel: Model<Api> = prepared?.baseUrl
       ? { ...model, baseUrl: prepared.baseUrl }
       : model;
+    // Non-mainstream transports (ollama, anthropic-vertex) register their API
+    // implementation lazily; every direct completeSimple caller must prepare
+    // the model first or dispatch dies with "No API provider registered"
+    // (found live on mai, #500 -- the embedded runner did this implicitly).
+    const effectiveModel = accountProbeDeps.prepareModelForSimpleCompletion({
+      model: boundModel,
+      cfg: params.config,
+    });
     const context: Context = {
       messages: [{ role: "user", content: PROBE_PROMPT, timestamp: Date.now() }],
     };
