@@ -4,8 +4,9 @@ import {
   readMiniMaxCliCredentialsCached,
 } from "../cli-credentials.js";
 import {
+  credentialAccountIdentity,
   provenDifferentAccount,
-  type StoredAccountIdentity,
+  sameKnownAccount,
   storedAccountIdentityForProfile,
 } from "./accounts.js";
 import {
@@ -49,30 +50,8 @@ function shallowEqualOAuthCredentials(a: OAuthCredential | undefined, b: OAuthCr
   );
 }
 
-function credentialIdentity(cred: OAuthCredential): StoredAccountIdentity {
-  const rawAccountId = (cred as { accountId?: unknown }).accountId;
-  const accountId = typeof rawAccountId === "string" ? rawAccountId : undefined;
-  const rawUserId = (cred as { userId?: unknown }).userId;
-  const userId = typeof rawUserId === "string" ? rawUserId : undefined;
-  const rawAccountUserId = (cred as { accountUserId?: unknown }).accountUserId;
-  const accountUserId = typeof rawAccountUserId === "string" ? rawAccountUserId : undefined;
-  return {
-    ...(cred.email ? { email: cred.email } : {}),
-    ...(accountId ? { accountId } : {}),
-    ...(userId ? { userId } : {}),
-    ...(accountUserId ? { accountUserId } : {}),
-  };
-}
-
-function sameKnownAccount(a: StoredAccountIdentity, b: StoredAccountIdentity): boolean {
-  const hasComparableIdentity = Boolean(
-    (a.accountId && b.accountId) ||
-    (a.accountUserId && b.accountUserId) ||
-    (a.userId && b.userId) ||
-    (a.email && b.email),
-  );
-  return hasComparableIdentity && !provenDifferentAccount(a, b);
-}
+// Canon fact 4: the identity projection and the known-account posture are
+// owned by canon/profile-identity.ts (imported via the accounts barrel).
 
 /** Sync external CLI credentials into the store for a given provider. */
 function syncExternalCliCredentialsForProvider(
@@ -95,7 +74,7 @@ function syncExternalCliCredentialsForProvider(
   const tombstone = store.externalCliRemoved?.[profileId];
   let tombstoneCleared = false;
   if (tombstone) {
-    if (!provenDifferentAccount(tombstone, credentialIdentity(creds))) {
+    if (!provenDifferentAccount(tombstone, credentialAccountIdentity(creds))) {
       return false;
     }
     delete store.externalCliRemoved?.[profileId];
@@ -118,7 +97,7 @@ function syncExternalCliCredentialsForProvider(
   // until the operator removes or moves the occupying account.
   if (existingOAuth) {
     const occupant = storedAccountIdentityForProfile(store, profileId);
-    const incoming = credentialIdentity(creds);
+    const incoming = credentialAccountIdentity(creds);
     if (occupant && provenDifferentAccount(occupant, incoming)) {
       if (options.log !== false) {
         log.warn(
