@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { diagnosticLogger as diag } from "../../logging/diagnostic.js";
 import { markSessionTranscriptSeqFullRewrite } from "../../sessions/transcript-seq.js";
 type SessionHeaderEntry = {
   type: "session";
@@ -49,6 +50,43 @@ function preserveExistingUnansweredBranch(sessionManager: SessionManagerInternal
 }
 
 /**
+ * Write a brand-new session's corrected header to disk NOW, instead of leaving
+ * the whole tree for pi to flush when the first assistant message arrives.
+ *
+ * Pi defers every entry of a new session until the first assistant reply. Until
+ * then the transcript file does not exist, so for the whole first turn -- seconds
+ * for a tool call, the entire reply for plain text -- every history read fails
+ * with transcript_not_found, and the user's own row cannot be sequenced (the seq
+ * tracker proves one-line disk appends), so its live push goes out unsequenced
+ * and the browser cannot acknowledge it. Every stuck-"delivering" report of
+ * 2026-08-19..21 was a downstream symptom of this window.
+ *
+ * Flushing the header here turns every later append -- the user row included --
+ * into an ordinary one-line disk append: readable immediately, and sequenced, so
+ * the push itself acknowledges the row. Same bytes in the same order, written
+ * earlier; pi's later first-assistant path becomes a plain append rather than
+ * its exclusive-create, so there is no second header.
+ *
+ * Uses pi's own full-file writer through the same guarded adapter as injected
+ * user-only branches. If that private writer is unavailable (a non-pi double in
+ * tests, or a pinned-pi change), fall back to pi's native deferral -- the
+ * pre-2026-08-21 behaviour -- rather than break every run start; say so once.
+ */
+let warnedMissingWriter = false;
+function flushNewSessionHeader(sessionManager: SessionManagerInternals): void {
+  if (typeof Reflect.get(sessionManager, "_rewriteFile") !== "function") {
+    if (!warnedMissingWriter) {
+      warnedMissingWriter = true;
+      diag.warn(
+        "session-manager-init: SessionManager full-file writer unavailable; new sessions fall back to pi's deferred first flush",
+      );
+    }
+    return;
+  }
+  flushSessionManagerWithoutAssistant(sessionManager as unknown as SessionManager);
+}
+
+/**
  * pi-coding-agent SessionManager persistence quirk:
  * - If the file exists but has no assistant message, SessionManager marks itself `flushed=true`
  *   and will never persist the initial user message.
@@ -93,6 +131,10 @@ export async function prepareSessionManagerForRun(params: {
     }
     sm.sessionId = params.sessionId;
     if (!params.hadSessionFile) {
+      // New session: put the corrected header on disk now (see
+      // flushNewSessionHeader) so the first turn is readable and sequenced
+      // from its first append instead of from its first assistant reply.
+      flushNewSessionHeader(sm);
       return;
     }
     // A user/system-only branch was deliberately persisted before this run.
@@ -102,14 +144,17 @@ export async function prepareSessionManagerForRun(params: {
       preserveExistingUnansweredBranch(sm);
       return;
     }
-    // Remove the pre-created file so pi's exclusive-create first flush ("wx")
-    // can recreate it with header+user+assistant in order.
+    // A pre-created header-only file carries a stale header (the id and cwd
+    // were corrected in memory above). Remove it and rewrite it with the
+    // corrected header now; later appends land on it one line at a time, so
+    // pi's exclusive-create first flush ("wx") is never needed here either.
     await fs.rm(params.sessionFile, { force: true });
     sm.fileEntries = [header];
     sm.byId?.clear?.();
     sm.labelsById?.clear?.();
     sm.leafId = null;
     sm.flushed = false;
+    flushNewSessionHeader(sm);
   }
 }
 
