@@ -439,7 +439,11 @@ export function useSidebarSessions(
       const titlePatch = sidebarTitlePatchFromIndexEvent(event);
       if (titlePatch) patchTitleLocal(titlePatch.sessionKey, titlePatch.title);
     }
-    if (event.type === "session_index.updated" || event.type === "session_index.read") doFetch();
+    if (
+      event.type === "session_index.updated"
+      || event.type === "session_index.read"
+      || event.type === "session_index.read_scope"
+    ) doFetch();
   }, [doFetch, patchTitleLocal]));
 
   // Engram deliberately bypasses generic plugin hooks and their index events.
