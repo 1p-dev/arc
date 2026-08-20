@@ -173,6 +173,15 @@ const entries: SubCliEntry[] = [
     },
   },
   {
+    name: "faults",
+    description: "Inject temporary provider/account/model failure states (admin)",
+    hasSubcommands: true,
+    register: async (program) => {
+      const mod = await import("../faults-cli.js");
+      mod.registerFaultsCli(program);
+    },
+  },
+  {
     name: "hooks",
     description: "Manage internal agent hooks",
     hasSubcommands: true,
