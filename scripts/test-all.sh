@@ -42,6 +42,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOCK="$ROOT/.local/scripts/lock.sh"
 DIRTY_NOTE=""
+STOP_FILE="${TEST_ALL_STOP:-$ROOT/.local/tmp/test-all.stop}"
+drifted=0
 OUT="${TEST_ALL_OUT:-$ROOT/.local/tmp/test-all-$(date -u +%Y%m%dT%H%M%SZ)}"
 WITH_E2E=0
 USE_LOCK=1
@@ -160,8 +162,19 @@ run_all() {
     echo "test-all: ${sha} (clean tree) -> $OUT"
   fi
   local results=()
+  local stopped_early=""
   for entry in "${LANES[@]}"; do
     IFS=$'\t' read -r name dir cmd <<<"$entry"
+    # Graceful stop, checked BETWEEN lanes so a finished lane is never lost.
+    # Tonight this had to be done by killing the loop from outside and watching
+    # for the lane's exit line, which also threw away the summary table. Anyone
+    # can now ask for a clean stop: touch the sentinel and the run ends after
+    # the lane in flight, with its results and the summary intact.
+    if [ -f "$STOP_FILE" ]; then
+      stopped_early="$name"
+      echo "=== STOPPING before ${name}: sentinel $STOP_FILE ==="
+      break
+    fi
     echo "=== ${name} START ==="
     ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
     local rc=$?
@@ -209,6 +222,11 @@ PY
 
   for entry in "${TYPECHECKS[@]}"; do
     IFS=$'\t' read -r name dir cmd <<<"$entry"
+    if [ -f "$STOP_FILE" ]; then
+      stopped_early="${stopped_early:-$name}"
+      echo "=== STOPPING before ${name}: sentinel $STOP_FILE ==="
+      break
+    fi
     echo "=== ${name} START ==="
     ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
     local rc=$? errs base verdict
@@ -256,12 +274,45 @@ PY
     esac
   done
   echo "logs: $OUT"
+  # The launch-time check says what tree we STARTED on. It cannot see a commit
+  # or an edit that lands while lanes are running -- which happened on the
+  # 2026-08-20 gate run, leaving a header that read "(clean tree)" over a tree
+  # that had moved four commits underneath it. A guard that looks once
+  # describes the tree you started with, not the tree you tested.
+  local sha_end dirty_end n_end
+  sha_end=$(git -C "$ROOT" rev-parse --short HEAD)
+  dirty_end=$(git -C "$ROOT" status --porcelain | grep -v "^??" | awk "{print \$2}")
+  n_end=$(printf "%s" "$dirty_end" | grep -c . || true)
+  if [ "$sha_end" != "$sha" ] || [ "${n_end:-0}" -gt 0 ]; then
+    echo "DRIFT: tree at launch ${sha}, at finish ${sha_end}"
+    [ "$sha_end" != "$sha" ] && git -C "$ROOT" log --oneline "${sha}..${sha_end}" | sed "s/^/  commit: /"
+    [ "${n_end:-0}" -gt 0 ] && echo "$dirty_end" | sed "s/^/  dirty at finish: /"
+    echo "DRIFT: lanes did not all read the same tree -- results are per-lane true, not single-sha"
+    drifted=1
+  fi
+  [ -n "${stopped_early:-}" ] && echo "STOPPED EARLY: sentinel honoured before lane ${stopped_early} -- PARTIAL run, not gate evidence"
   # Repeated here on purpose: a reader who scrolled past the header must not be
   # able to bank this as a clean-tree result.
   [ -n "${DIRTY_NOTE:-}" ] && echo "TREE: ${DIRTY_NOTE} -- triage only, NOT gate evidence"
+  if [ "$GATE" = "1" ] && [ "${drifted:-0}" != "0" ]; then
+    echo "RESULT: NOT GATE EVIDENCE -- the tree moved during the run (see DRIFT above)"
+    return 3
+  fi
+  if [ "$GATE" = "1" ] && [ -n "${stopped_early:-}" ]; then
+    echo "RESULT: NOT GATE EVIDENCE -- run stopped early, lanes were skipped"
+    return 3
+  fi
   if [ "$failed" != "0" ]; then
     echo "RESULT: NOT CLEAN -- see the lanes above with a non-zero exit or NO-SUMMARY"
     return 1
+  fi
+  # A stopped run must never say "clean". It skipped lanes; what it did not run
+  # cannot have passed. Caught by testing this very sentinel: the first version
+  # printed "all lanes clean" after running ZERO lanes -- the same defect this
+  # script exists to prevent, written into the fix for it.
+  if [ -n "${stopped_early:-}" ]; then
+    echo "RESULT: PARTIAL -- lanes that RAN are clean; lanes after ${stopped_early} were skipped and are UNKNOWN"
+    return 4
   fi
   echo "RESULT: all lanes clean"
   return 0
