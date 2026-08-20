@@ -1,4 +1,10 @@
-import { isAuthCooldownBypassedProvider } from "../../canon/availability.js";
+import {
+  isAccountUsable,
+  isAuthCooldownBypassedProvider,
+  isUsageCooldownActive,
+  resolveAccountAvailability,
+  resolveUnusableUntil,
+} from "../../canon/availability.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
@@ -42,34 +48,17 @@ function isAuthCooldownBypassedForProvider(provider: string | undefined): boolea
   return isAuthCooldownBypassedProvider(provider);
 }
 
+// Canon availability: the derivation is owned by canon/availability.ts
+// (including the #483 transient-refresh window and the #480 terminal
+// exclusion rationale, which moved there with the data). This wrapper keeps
+// the historical name and signature for existing consumers.
 export function resolveProfileUnusableUntil(
   stats: Pick<
     ProfileUsageStats,
     "cooldownUntil" | "disabledUntil" | "usageCooldownUntil" | "oauthRefreshFailure"
   >,
 ): number | null {
-  const values = [stats.cooldownUntil, stats.disabledUntil, stats.usageCooldownUntil]
-    .filter((value): value is number => typeof value === "number")
-    .filter((value) => Number.isFinite(value) && value > 0);
-  // A transient OAuth-refresh backoff makes the profile unusable until its
-  // retryAt: attempting it earlier only rethrows the deferred-refresh error,
-  // which blocked the whole provider group while healthy siblings sat untried
-  // (#483). Terminal and in_flight states are deliberately excluded here —
-  // terminal projects auth_permanent through its own suppression path (#480),
-  // and in_flight resolves within one exchange.
-  const refresh = stats.oauthRefreshFailure;
-  if (
-    refresh?.kind === "transient" &&
-    typeof refresh.retryAt === "number" &&
-    Number.isFinite(refresh.retryAt) &&
-    refresh.retryAt > 0
-  ) {
-    values.push(refresh.retryAt);
-  }
-  if (values.length === 0) {
-    return null;
-  }
-  return Math.max(...values);
+  return resolveUnusableUntil(stats);
 }
 
 /**
@@ -80,38 +69,19 @@ export function isProfileInCooldown(
   profileId: string,
   now?: number,
 ): boolean {
-  const stats = store.usageStats?.[profileId];
-  const ts = now ?? Date.now();
-  // An operator disable (canon availability, ruling 19) makes the account
-  // unusable to selection regardless of provider bypass or failure state.
-  // Interim placement: the full predicate-to-verdict conversion will let
-  // selection distinguish disabled (never probe) from cooled (probe-able).
-  const operatorDisable = store.operatorDisabled?.[profileId];
-  if (
-    operatorDisable &&
-    (operatorDisable.until === undefined ||
-      (Number.isFinite(operatorDisable.until) && ts < operatorDisable.until))
-  ) {
-    return true;
-  }
-  // A deliberate usage cooldown (meter window at 100% or a genuine rate-limit
-  // burst) sidelines the account even for the aggregators that bypass the
-  // transient failover backoff (operator decision B).
-  if (
-    typeof stats?.usageCooldownUntil === "number" &&
-    Number.isFinite(stats.usageCooldownUntil) &&
-    ts < stats.usageCooldownUntil
-  ) {
-    return true;
-  }
-  if (isAuthCooldownBypassedForProvider(store.profiles[profileId]?.provider)) {
-    return false;
-  }
-  if (!stats) {
-    return false;
-  }
-  const unusableUntil = resolveProfileUnusableUntil(stats);
-  return unusableUntil ? ts < unusableUntil : false;
+  // Canon availability: one verdict answers usability — operator disable
+  // outranks all, deliberate usage cooldowns apply even to bypass providers
+  // (operator decision B), the aggregator bypass hides only failure windows,
+  // and the #483 transient-refresh window counts. The verdict is a pure
+  // derivation; this wrapper keeps the historical name for its ~10 callers.
+  return !isAccountUsable(
+    resolveAccountAvailability({
+      stats: store.usageStats?.[profileId],
+      provider: store.profiles[profileId]?.provider,
+      operatorDisable: store.operatorDisabled?.[profileId],
+      now: now ?? Date.now(),
+    }),
+  );
 }
 
 function isActiveUnusableWindow(until: number | undefined, now: number): boolean {
@@ -135,10 +105,10 @@ export function isProfileInUsageCooldown(
   profileId: string,
   now?: number,
 ): boolean {
-  return isActiveUnusableWindow(
-    store.usageStats?.[profileId]?.usageCooldownUntil,
-    now ?? Date.now(),
-  );
+  // Deliberately the NARROW canon check, not the verdict: an operator disable
+  // outranks the usage arm in the verdict and would mask the coordinator's
+  // "has a usage cooldown already been written" pre-check.
+  return isUsageCooldownActive(store.usageStats?.[profileId], now ?? Date.now());
 }
 
 /**

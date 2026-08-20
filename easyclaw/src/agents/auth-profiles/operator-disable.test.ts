@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveAccountAvailability } from "../../canon/availability.js";
 import { clearOperatorDisable, readOperatorDisable, setOperatorDisable } from "./operator-disable.js";
 import { upsertAuthProfileWithLock } from "./profiles.js";
+import { selectAuthProfile } from "./select.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "./store.js";
 import { isProfileInCooldown, markAuthProfileUsed } from "./usage.js";
 
@@ -91,6 +92,49 @@ describe("operator disable (rulings 19/21)", () => {
     await setOperatorDisable({ profileId: PROFILE_ID, agentDir, now });
     await markAuthProfileUsed({ store: ensureAuthProfileStore(agentDir), profileId: PROFILE_ID, agentDir });
     expect(persistedStore().operatorDisabled?.[PROFILE_ID]).toBeTruthy();
+  });
+
+  it("is never an automatic cooldown-probe target", async () => {
+    const now = Date.now();
+    const future = now + 60_000;
+    const store = {
+      version: 1,
+      profiles: {
+        "anthropic:a": { type: "api_key" as const, provider: "anthropic", key: "k" },
+        "anthropic:b": { type: "api_key" as const, provider: "anthropic", key: "k" },
+      },
+      usageStats: {
+        "anthropic:a": { cooldownUntil: future },
+        "anthropic:b": { cooldownUntil: future },
+      },
+      operatorDisabled: { "anthropic:a": { setAt: now } },
+    };
+    // Both cooled; the pin is disabled — the probe must land on the sibling.
+    const selection = selectAuthProfile({
+      store,
+      provider: "anthropic",
+      preferredProfile: "anthropic:a",
+      allowCooldownProbe: true,
+      now,
+    });
+    expect(selection.allInCooldown).toBe(true);
+    expect(selection.profileId).toBe("anthropic:b");
+
+    // Everything cooled AND disabled — no probe target at all.
+    const exhausted = selectAuthProfile({
+      store: {
+        ...store,
+        operatorDisabled: {
+          "anthropic:a": { setAt: now },
+          "anthropic:b": { setAt: now },
+        },
+      },
+      provider: "anthropic",
+      allowCooldownProbe: true,
+      now,
+    });
+    expect(exhausted.profileId).toBeUndefined();
+    expect(exhausted.isProbe).toBe(false);
   });
 
   it("is lifted by a deliberate reconnect of the same account (ruling 21)", async () => {

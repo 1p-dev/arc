@@ -1,3 +1,4 @@
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
@@ -123,8 +124,21 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
   }
 
   // 3. Every eligible account is cooled. Prefer the pinned one as the probe
-  //    target so a best-effort attempt stays on the user's choice.
-  const probeTarget = preferredEligible ? (preferredProfile as string) : order[0];
+  //    target so a best-effort attempt stays on the user's choice — but an
+  //    operator-DISABLED account is never an automatic probe target: probing
+  //    exists to heal transient state, and it cannot heal operator intent
+  //    (canon availability, ruling 19). The operator's own explicit Test
+  //    takes the isolated-probe path and is unaffected.
+  const probeEligible = order.filter(
+    (id) => !isOperatorDisableActive(store.operatorDisabled?.[id], ts),
+  );
+  if (probeEligible.length === 0) {
+    return { profileId: undefined, allInCooldown: true, isProbe: false, order };
+  }
+  const probeTarget =
+    preferredEligible && probeEligible.includes(preferredProfile as string)
+      ? (preferredProfile as string)
+      : probeEligible[0];
   return {
     profileId: probeTarget,
     allInCooldown: true,

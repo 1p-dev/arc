@@ -185,3 +185,29 @@ export function resolveAccountAvailability(params: {
 export function isAccountUsable(availability: AccountAvailability): boolean {
   return availability.state === "available";
 }
+
+/**
+ * The NARROW deliberate-usage-cooldown check, deliberately NOT the verdict:
+ * the cooldown coordinator pre-checks "has a usage cooldown already been
+ * written for this account", and that answer must not be masked by an
+ * operator disable outranking the usage arm in the verdict.
+ */
+export function isUsageCooldownActive(
+  stats: Pick<AvailabilityStats, "usageCooldownUntil"> | undefined,
+  now: number,
+): boolean {
+  return activeWindow(stats?.usageCooldownUntil, now) !== null;
+}
+
+/** Is a standing operator disable active at `now`? (Permanent, or timed and
+ * unexpired.) A disabled account is unusable AND never an automatic
+ * cooldown-probe target — probing cannot heal operator intent. */
+export function isOperatorDisableActive(
+  disable: OperatorDisable | undefined,
+  now: number,
+): boolean {
+  if (!disable) {
+    return false;
+  }
+  return disable.until === undefined || activeWindow(disable.until, now) !== null;
+}
