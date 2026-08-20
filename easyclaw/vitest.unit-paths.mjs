@@ -16,7 +16,13 @@ export const unitTestAdditionalExcludePatterns = [
   "extensions/**",
   "src/browser/**",
   "src/line/**",
-  "src/agents/**",
+  // `src/agents/**` was excluded here until 2026-08-20. It was never a local
+  // decision: the line arrived with the upstream fork in 1a54da81f and was
+  // inherited unreviewed, which left ~669 test files with no owning lane and
+  // no package script -- reachable only by an ad-hoc path argument that
+  // nothing in the repo named. Per-file runtime measured within 2% of this
+  // lane's own (0.836s vs 0.817s), so there is no cost argument for keeping
+  // them out. See agency-agent#506.
   "src/auto-reply/**",
   "src/commands/**",
 ];
