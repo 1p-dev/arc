@@ -98,8 +98,15 @@ type Deps = {
   availabilityProbe: FaultAvailabilityProbe | null;
 };
 
+/** How a fault stopped applying, for the recent-history ring. */
+export type EndedFaultRecord = FaultRecord & { ended: "expired" | "cleared"; endedAt: number };
+
+/** `faults.list` shows what JUST happened as well as what is happening. */
+export const RECENT_FAULTS_KEPT = 20;
+
 const state = resolveGlobalSingleton(Symbol.for("openclaw.faults.injection-overlay.v1"), () => ({
   faults: new Map<string, FaultRecord>(),
+  recent: [] as EndedFaultRecord[],
   sequence: 0,
 }));
 
@@ -109,6 +116,12 @@ const deps: Deps = { now: () => Date.now(), onExpired: null, availabilityProbe: 
  * disabled entity is reported as masked instead of passing for effective. */
 export function registerFaultAvailabilityProbe(probe: FaultAvailabilityProbe | null): void {
   deps.availabilityProbe = probe;
+}
+
+/** The admin surface installs this so every TTL expiry is reported loudly
+ * (operator ruling: a fault may never end silently). */
+export function registerFaultExpiryReporter(onExpired: Deps["onExpired"]): void {
+  deps.onExpired = onExpired;
 }
 
 export const __testing = {
@@ -121,10 +134,12 @@ export const __testing = {
   /** A restart clears everything because nothing was ever persisted. */
   simulateRestartForTest() {
     state.faults.clear();
+    state.recent.length = 0;
     state.sequence = 0;
   },
   resetForTest() {
     state.faults.clear();
+    state.recent.length = 0;
     state.sequence = 0;
     deps.now = () => Date.now();
     deps.onExpired = null;
@@ -174,10 +189,18 @@ function entityKey(entity: FaultEntity): string {
   }
 }
 
+function recordEnded(record: FaultRecord, ended: "expired" | "cleared", endedAt: number): void {
+  state.recent.push({ ...record, ended, endedAt });
+  if (state.recent.length > RECENT_FAULTS_KEPT) {
+    state.recent.splice(0, state.recent.length - RECENT_FAULTS_KEPT);
+  }
+}
+
 function sweepExpired(now: number): void {
   for (const [key, record] of state.faults) {
     if (record.expiresAt <= now) {
       state.faults.delete(key);
+      recordEnded(record, "expired", now);
       deps.onExpired?.(record, now - record.createdAt);
     }
   }
@@ -249,6 +272,7 @@ export function clearFault(selector: { id?: string; entity?: FaultEntity }): Fau
         : false;
     if (matches) {
       state.faults.delete(key);
+      recordEnded(record, "cleared", deps.now());
       cleared.push(record);
     }
   }
@@ -257,8 +281,18 @@ export function clearFault(selector: { id?: string; entity?: FaultEntity }): Fau
 
 export function clearAllFaults(): FaultRecord[] {
   const cleared = [...state.faults.values()];
+  const now = deps.now();
+  for (const record of cleared) {
+    recordEnded(record, "cleared", now);
+  }
   state.faults.clear();
   return cleared;
+}
+
+/** The last few ended faults (expired or cleared), oldest first. */
+export function listRecentFaults(): EndedFaultRecord[] {
+  sweepExpired(deps.now());
+  return [...state.recent];
 }
 
 /**

@@ -35,6 +35,7 @@ import { doctorHandlers } from "./server-methods/doctor.js";
 import { engramHandlers } from "./server-methods/engram.js";
 import { examplePromptsHandlers } from "./server-methods/example-prompts.js";
 import { execApprovalsHandlers } from "./server-methods/exec-approvals.js";
+import { faultsHandlers } from "./server-methods/faults.js";
 import { healthHandlers } from "./server-methods/health.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { modelsHandlers } from "./server-methods/models.js";
@@ -141,6 +142,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...projectsHandlers,
   ...agentInstructionsHandlers,
   ...cooldownsHandlers,
+  ...faultsHandlers,
   ...configHandlers,
   ...wizardHandlers,
   ...talkHandlers,

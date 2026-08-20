@@ -301,6 +301,15 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Accepts a credential (writes the api_key to auth-profiles) + saves the
     // connection, so it is admin-gated like the other provider mutations.
     "providers.connect",
+    // Fault injection changes live routing behaviour for the whole instance
+    // (an operator drill: set a provider/account/model into a canonical
+    // failure state, in-memory + TTL-bound) -- more than cooldowns.clear's
+    // WRITE-grade reversible lift, so the whole family gates ADMIN, list
+    // included: broad visibility of an active drill rides providers.health
+    // instead. planning/single-source-of-truth/fault-injection-spec.md s6.
+    "faults.set",
+    "faults.clear",
+    "faults.list",
     // API-key lifecycle mutates gateway auth material (creates/revokes
     // credential grants) -- owner/admin territory, same gate as provider writes.
     "apikeys.create",
