@@ -128,13 +128,17 @@ describe("formatAssistantErrorText", () => {
     );
     expect(result).not.toContain(raw);
   });
-  it("replaces a general provider auth error with reconnect guidance", () => {
+  it("replaces a general provider auth error with transient copy, not a reconnect claim", () => {
+    // A bare 401 proves one dispatch failed, not that the sign-in is dead --
+    // and the platform attempts the refresh itself (#498/#499). Reconnect
+    // guidance stays reserved for provider-stated permanence and terminal
+    // refresh evidence.
     const raw = '401 {"error":{"message":"invalid oauth token"}}';
     const result = formatAssistantErrorText(makeAssistantError(raw), {
       provider: "anthropic",
     });
     expect(result).toBe(
-      "Authentication failed for anthropic. Reconnect this provider under Settings → Providers.",
+      "Authentication failed for anthropic; its sign-in refreshes automatically. If this repeats, check Settings → Providers.",
     );
     expect(result).not.toContain(raw);
   });

@@ -71,6 +71,22 @@ export function formatAuthenticationErrorMessage(provider?: string): string {
 }
 
 /**
+ * Auth failure WITHOUT evidence of a dead sign-in (#499): a bare 401-class
+ * rejection -- the live case was a server-invalidated access token whose
+ * refresh chain was fully alive, healed by one refresh. The platform now
+ * attempts that refresh itself (#498), so "Reconnect" here would claim a
+ * remedy the evidence does not support while the real remedy is already
+ * running. Canon doctrine (canon/availability.ts): "Signed out" copy is
+ * earned by terminal evidence alone.
+ */
+export function formatTransientAuthErrorMessage(provider?: string): string {
+  const providerName = provider?.trim();
+  return providerName
+    ? `Authentication failed for ${providerName}; its sign-in refreshes automatically. If this repeats, check Settings → Providers.`
+    : "Provider authentication failed; sign-ins refresh automatically. If this repeats, check Settings → Providers.";
+}
+
+/**
  * Humanise the raw reason a compaction failure carries. The reason nests the
  * provider error verbatim (e.g. "Summarization failed: 429 {rate_limit_error
  * ...}"), so surfacing it directly leaks a JSON blob to the user. Classify it
@@ -743,7 +759,15 @@ export function formatAssistantErrorText(
   }
 
   if (isAuthErrorMessage(raw)) {
-    return formatAuthenticationErrorMessage(opts?.provider ?? msg.provider);
+    // Provider-STATED permanence (revoked/invalid key, permission_error) is
+    // its own terminal evidence and keeps the reconnect claim. The generic
+    // remainder -- bare 401s, "token is expired" -- proves only that one
+    // dispatch failed, so it gets the transient copy (#499). Genuinely
+    // terminal refresh failures never reach this branch: their FailoverError
+    // carries its own honest wording (auth-profiles/oauth.ts).
+    return isAuthPermanentErrorMessage(raw)
+      ? formatAuthenticationErrorMessage(opts?.provider ?? msg.provider)
+      : formatTransientAuthErrorMessage(opts?.provider ?? msg.provider);
   }
 
   const transientCopy = formatRateLimitOrOverloadedErrorCopy(raw);

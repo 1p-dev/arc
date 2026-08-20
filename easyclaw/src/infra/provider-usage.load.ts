@@ -1,4 +1,8 @@
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
+import {
+  hasInFlightOAuthRefresh,
+  hasTerminalOAuthRefreshEvidence,
+} from "../canon/availability.js";
 import { loadConfig, type OpenClawConfig } from "../config/config.js";
 import { resolveProviderUsageSnapshotWithPlugin } from "../plugins/provider-runtime.js";
 import { resolveFetch } from "./fetch.js";
@@ -191,20 +195,31 @@ async function resolveProviderUsageSnapshotRaw(params: {
   timeoutMs: number;
   fetchFn: typeof fetch;
 }): Promise<ProviderUsageSnapshot> {
-  // A connected account whose token couldn't be resolved (signed out / broken
-  // refresh) has an empty token -- render a chip, don't hit the network.
+  // A connected account whose token couldn't be resolved has an empty token --
+  // render a chip, don't hit the network. "Signed out" is a VERDICT and must
+  // be earned (#499): terminal refresh evidence for an oauth chain, or an
+  // expired session credential (no refresh chain exists for it, so expiry IS
+  // terminal). A bare auth-classified resolution failure proves only that one
+  // resolution failed, and NO issue at all proves even less -- absence of
+  // information must not render the strongest claim. The live case: a
+  // server-invalidated access token with a fully live refresh chain read
+  // "Signed out" for 38 minutes while one refresh would have healed it.
   if (!params.auth.token) {
     const issue = params.auth.resolutionIssue;
+    const refresh = params.auth.refreshFailure;
     const signedOut =
-      !issue ||
-      issue.reason === "auth" ||
-      issue.reason === "auth_permanent" ||
-      issue.reason === "session_expired";
+      hasTerminalOAuthRefreshEvidence(refresh) ||
+      (params.auth.credentialType === "token" && issue?.reason === "session_expired");
+    const error = signedOut
+      ? "Signed out"
+      : hasInFlightOAuthRefresh(refresh)
+        ? "Refreshing sign-in"
+        : (issue?.detail ?? issue?.title ?? "Sign-in unavailable");
     return {
       provider: params.auth.provider,
       displayName: PROVIDER_LABELS[params.auth.provider],
       windows: [],
-      error: signedOut ? "Signed out" : (issue.detail ?? issue.title),
+      error,
       ...(issue ? { issue } : {}),
     };
   }

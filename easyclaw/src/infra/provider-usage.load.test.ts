@@ -154,7 +154,11 @@ describe("provider-usage.load", () => {
     expect(byId["anthropic:work"]?.accountLabel).toBe("D2");
   });
 
-  it("renders a signed-out chip for a known account with no resolvable token", async () => {
+  it("does NOT claim Signed out for an unresolvable token with no evidence at all", async () => {
+    // The load-bearing negative (#499): absence of information must never
+    // render the strongest claim. Before the evidence gate, an empty token
+    // with no issue and no refresh state read "Signed out" -- a verdict from
+    // nothing. The chip stays visible and labelled; only the claim softens.
     const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
     const summary = await loadUsageWithAuth(
       loadProviderUsageSummary,
@@ -175,13 +179,105 @@ describe("provider-usage.load", () => {
       provider: "anthropic",
       profileId: "anthropic:work",
       accountLabel: "work@acme.io",
-      error: "Signed out",
-      issue: {
-        reason: "auth",
-        action: "reconnect",
-        attention: true,
-      },
     });
+    expect(summary.providers[0].error).toBeDefined();
+    expect(summary.providers[0].error).not.toBe("Signed out");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("claims Signed out on terminal refresh evidence, and only then", async () => {
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [
+        {
+          provider: "anthropic",
+          token: "",
+          profileId: "anthropic:work",
+          account: { email: "work@acme.io" },
+          credentialType: "oauth",
+          refreshFailure: { kind: "terminal" },
+        },
+      ] as unknown as ProviderAuth[],
+      mockFetch,
+    );
+
+    expect(summary.providers[0]).toMatchObject({ error: "Signed out" });
+  });
+
+  it("renders an in-flight refresh as refreshing, never as a verdict", async () => {
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [
+        {
+          provider: "anthropic",
+          token: "",
+          profileId: "anthropic:work",
+          account: { email: "work@acme.io" },
+          credentialType: "oauth",
+          refreshFailure: { kind: "in_flight" },
+        },
+      ] as unknown as ProviderAuth[],
+      mockFetch,
+    );
+
+    expect(summary.providers[0].error).toBe("Refreshing sign-in");
+    expect(summary.providers[0].error).not.toBe("Signed out");
+  });
+
+  it("renders a bare auth resolution failure with a live chain as transient, not Signed out", async () => {
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [
+        {
+          provider: "anthropic",
+          token: "",
+          profileId: "anthropic:work",
+          account: { email: "work@acme.io" },
+          credentialType: "oauth",
+          refreshFailure: { kind: "transient", retryAt: Date.now() + 60_000 },
+          resolutionIssue: {
+            reason: "auth",
+            severity: "error",
+            title: "Sign-in token rejected",
+            message: "The provider rejected the current token.",
+            attention: true,
+          },
+        },
+      ] as unknown as ProviderAuth[],
+      mockFetch,
+    );
+
+    expect(summary.providers[0].error).not.toBe("Signed out");
+  });
+
+  it("treats an expired SESSION credential as signed out on its own evidence", async () => {
+    // Session-type credentials have no refresh chain: expiry IS terminal for
+    // them, so the claim is earned without oauth refresh evidence.
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [
+        {
+          provider: "kimi-coding",
+          token: "",
+          profileId: "kimi:default",
+          credentialType: "token",
+          resolutionIssue: {
+            reason: "session_expired",
+            severity: "error",
+            title: "Session expired",
+            message: "Sign in again to continue.",
+            attention: true,
+          },
+        },
+      ] as unknown as ProviderAuth[],
+      mockFetch,
+    );
+
+    expect(summary.providers[0]).toMatchObject({ error: "Signed out" });
   });
 
   it("preserves a terminal credential-resolution issue as signed out", async () => {
@@ -194,6 +290,10 @@ describe("provider-usage.load", () => {
           token: "",
           profileId: "anthropic:work",
           account: { email: "work@example.com" },
+          // The one honest witness (#499): in production the terminal throw
+          // and the store latch are stamped together, so the auth carries it.
+          credentialType: "oauth",
+          refreshFailure: { kind: "terminal" },
           resolutionIssue: {
             reason: "auth_permanent",
             severity: "error",
