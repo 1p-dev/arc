@@ -190,6 +190,37 @@ describe("attemptProviderDispatch (the named dispatch seam)", () => {
     });
   });
 
+  it("keeps injected provenance through re-assessment of a marked error (the runner path)", async () => {
+    const calls: LogCall[] = [];
+    const generic = vi.fn();
+    __testing.setDepsForTest({ logger: stubLogger(calls), genericClassify: generic as never });
+    registerDispatchFaultHook(() => ({
+      error: new Error("injected: benched"),
+      assessment: {
+        ...OK,
+        verdict: "auth",
+        profileFailureReason: "auth",
+        shouldRotate: true,
+        injected: { faultId: "drill-9" },
+      },
+    }));
+    const { consultDispatchFault, assessProviderResult } = await import("./provider-result.js");
+    const fault = consultDispatchFault({ provider: "acme", profileId: "acme:a" });
+    expect(fault).toBeTruthy();
+    // The runner surfaces the throw as promptError and re-assesses it: the
+    // marker must return the ORIGINAL assessment, provenance intact, without
+    // touching the generic classifier.
+    const reassessed = await assessProviderResult({
+      provider: "acme",
+      phase: "dispatch",
+      error: fault!.error,
+    });
+    expect(reassessed.injected).toEqual({ faultId: "drill-9" });
+    expect(reassessed.shouldRotate).toBe(true);
+    expect(generic).not.toHaveBeenCalled();
+    expect(calls[0].meta).toMatchObject({ classifier: "fault", fault: "drill-9" });
+  });
+
   it("proceeds for real when the fault hook declines", async () => {
     __testing.setDepsForTest({ logger: stubLogger([]) });
     registerDispatchFaultHook(() => null);

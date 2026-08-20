@@ -7,6 +7,7 @@ import {
   resolveTelegramReactionLevel,
 } from "../../../../extensions/telegram/api.js";
 import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
+import { consultDispatchFault } from "../../../canon/provider-result.js";
 import { recordEngramSessionContextChat } from "../../../chat-catalog/store.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../../config/config.js";
@@ -3775,6 +3776,21 @@ export async function runEmbeddedAttempt(
             resumeFailedTurn: params.resumeFailedTurn,
             session: activeSession,
           });
+
+          // Canon dispatch seam, class O (fault injection): an active fault
+          // short-circuits HERE -- the last point before a provider request
+          // starts -- with a synthetic canonical failure whose assessment
+          // rides ON the error, so it flows the runner's REAL failure path
+          // (promptError -> seam classification -> rotation) while the
+          // injected provenance keeps the durable-write refusal holding.
+          const dispatchFault = consultDispatchFault({
+            provider: params.provider,
+            modelId: params.modelId,
+            profileId: params.authProfileId,
+          });
+          if (dispatchFault) {
+            throw dispatchFault.error;
+          }
 
           // Only pass images option if there are actually images to pass
           // This avoids potential issues with models that don't expect the images parameter

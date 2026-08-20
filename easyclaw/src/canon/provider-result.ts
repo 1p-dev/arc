@@ -119,6 +119,42 @@ const classifierRegistry = resolveGlobalMap<string, ProviderResultClassifier>(
   Symbol.for("openclaw.canon.provider-result-classifiers.v1"),
 );
 
+/** Marker carrying a fault's assessment ON the synthetic error itself, so
+ * injected provenance survives any re-entry into assessProviderResult (the
+ * runner surfaces the throw as promptError and re-assesses it — without the
+ * marker the drill would be re-classified generically and the durable-write
+ * refusal would not hold). */
+const INJECTED_ASSESSMENT = Symbol.for("openclaw.canon.injected-assessment.v1");
+
+function readInjectedAssessment(error: unknown): ProviderResultAssessment | undefined {
+  if (error === null || typeof error !== "object") {
+    return undefined;
+  }
+  const value = (error as Record<PropertyKey, unknown>)[INJECTED_ASSESSMENT];
+  return value ? (value as ProviderResultAssessment) : undefined;
+}
+
+/**
+ * Consult the class-O fault hook for a dispatch about to start. On a fault,
+ * the synthetic error comes back MARKED with its assessment, so callers may
+ * throw it into any failure path and the provenance still reaches the
+ * reporter. Null means no fault: dispatch for real.
+ */
+export function consultDispatchFault(input: {
+  provider: string;
+  modelId?: string;
+  profileId?: string;
+}): { error: unknown; assessment: ProviderResultAssessment } | null {
+  const fault = faultHookSlot.hook?.(input);
+  if (!fault) {
+    return null;
+  }
+  if (fault.error !== null && typeof fault.error === "object") {
+    (fault.error as Record<PropertyKey, unknown>)[INJECTED_ASSESSMENT] = fault.assessment;
+  }
+  return fault;
+}
+
 const faultHookSlot = resolveGlobalSingleton<{ hook: DispatchFaultHook | null }>(
   Symbol.for("openclaw.canon.dispatch-fault-hook.v1"),
   () => ({ hook: null }),
@@ -192,6 +228,11 @@ export function registerDispatchFaultHook(hook: DispatchFaultHook | null): void 
 export async function assessProviderResult(
   input: ProviderResultInput,
 ): Promise<ProviderResultAssessment> {
+  const injected = readInjectedAssessment(input.error);
+  if (injected) {
+    logAssessment(input, injected, "fault");
+    return injected;
+  }
   const own = classifierRegistry.get(input.provider)?.assess(input);
   let assessment: ProviderResultAssessment;
   if (own) {
@@ -264,7 +305,7 @@ export async function attemptProviderDispatch<T>(params: {
   onAssessed?: (assessment: ProviderResultAssessment, error: unknown) => void;
 }): Promise<T> {
   const phase = params.phase ?? "dispatch";
-  const fault = faultHookSlot.hook?.({
+  const fault = consultDispatchFault({
     provider: params.provider,
     modelId: params.modelId,
     profileId: params.profileId,
