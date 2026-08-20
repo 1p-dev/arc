@@ -1636,6 +1636,7 @@ function HeaderStatusIndicator() {
             if (!nextOpen) setDetailsChipKey(null);
           }}
           providerId={detailsChip.account.provider}
+          profileId={detailsChip.account.profileId}
           account={detailsChip.account}
           title={providerPanelLabel(detailsChip.provider?.displayName ?? detailsChip.family)}
           planTier={planTierLabel(detailsChip.account)}

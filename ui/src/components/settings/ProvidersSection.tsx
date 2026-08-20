@@ -1721,6 +1721,7 @@ export function ProvidersSection({
           open={!!detailProvider}
           onOpenChange={(o) => { if (!o) setDetailProvider(null); }}
           providerId={detailProvider.provider}
+          profileId={detailProvider.id}
           title={providerDisplayName(detailProvider.provider)}
           account={detailProvider.account ?? null}
           customName={detailProvider.customName}

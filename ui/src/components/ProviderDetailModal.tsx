@@ -8,7 +8,9 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import type { ProviderAccount } from "@/gateway/jobsApi";
+import { useProviderUsage, type ProviderAccount } from "@/gateway/jobsApi";
+import { formatProviderUsageBalance } from "@/gateway/providerUsage";
+import { UsageBar } from "@/components/UsageBar";
 import { Input } from "@/components/ui/input";
 
 // ---------------------------------------------------------------------------
@@ -225,10 +227,65 @@ function buildCredentialSections(credential?: {
  *
  * The header (logo, title, plan badge) is pinned while the body scrolls.
  */
+/**
+ * Live usage for ONE account, from the snapshot the gateway already publishes
+ * per profile -- no separate derivation.
+ *
+ * Deliberately its own component rather than a block inside the modal: the
+ * hook then runs only when a caller actually passes a profileId, so surfaces
+ * that open this modal without one (and the tests that render it directly)
+ * neither subscribe to usage polling nor need a gateway in scope.
+ *
+ * Absent data renders NOTHING. A provider that reports no quota and no
+ * balance gets no section at all, because an empty meter reads as "zero used"
+ * -- which is a claim, and one we would have no basis for.
+ */
+function AccountUsageSection({ profileId }: { profileId: string }) {
+  const { data } = useProviderUsage();
+  const snapshot = data?.providers?.find((p) => p.profileId === profileId);
+  const windows = snapshot?.windows ?? [];
+  const balance = snapshot?.balance;
+  if (!snapshot || (windows.length === 0 && !balance)) return null;
+
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1.5">
+        Usage
+      </div>
+      <div className="space-y-2.5 rounded-lg border border-border px-3 py-2.5">
+        {windows.map((w, i) => (
+          <UsageBar key={`${w.label}-${i}`} label={w.label} percent={w.usedPercent} resetAt={w.resetAt} />
+        ))}
+        {balance && (
+          <div
+            className={`flex items-center justify-between gap-3 ${
+              windows.length > 0 ? "border-t border-border pt-2.5" : ""
+            }`}
+          >
+            <span className="text-xs font-medium text-foreground">{balance.label}</span>
+            <span className="text-xs font-semibold tabular-nums text-foreground">
+              {formatProviderUsageBalance(balance)}
+            </span>
+          </div>
+        )}
+        {/* Retained figures from the last good read. Saying so beats showing
+            them as current, and beats hiding them: they are still the best
+            answer available to "how much have I used". */}
+        {snapshot.stale && (
+          <p className="text-[10px] text-muted-foreground/60">
+            Last known figures — the most recent refresh didn't get through.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function ProviderDetailModal({
   open,
   onOpenChange,
   providerId,
+  profileId,
   title,
   account,
   planTier,
@@ -240,6 +297,10 @@ export function ProviderDetailModal({
   onOpenChange: (open: boolean) => void;
   /** Gateway provider id, used for the brand logo (e.g. "anthropic"). */
   providerId: string;
+  /** Auth-profile id (`provider:label`). Optional: pass it to show this
+   *  account's live usage. Without it the modal behaves exactly as before,
+   *  which is what keeps callers that have no account context unaffected. */
+  profileId?: string;
   /** Branded title, e.g. "Claude Subscription" or "Google Gemini". */
   title: string;
   /** OAuth account, when the provider has one. */
@@ -376,6 +437,8 @@ export function ProviderDetailModal({
 
         {/* Scrollable body */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+          {/* First in the body: it is what the operator opened this for. */}
+          {profileId && <AccountUsageSection profileId={profileId} />}
           {sections.length === 0 ? (
             <p className="text-xs text-muted-foreground">No additional details available.</p>
           ) : (
