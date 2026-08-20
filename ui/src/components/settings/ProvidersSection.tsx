@@ -33,7 +33,7 @@ import { useReorderDrag } from "@/hooks/useReorderDrag";
 // model-scoped one cannot, but the deadline FORMAT is the same fact on every
 // surface, so it is imported rather than restated -- a 12-hour clock, or any
 // other change, then moves everywhere at once.
-import { formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { availabilityToneClasses, formatAvailabilityUntil } from "@/lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1387,16 +1387,20 @@ export function ProvidersSection({
                         </button>
                       )}
                       {/* An account you turned off reads as OFF, in your own
-                          words -- calm and deliberate, never borrowing the red
-                          of a dead sign-in or the amber of a rate limit, which
-                          both mean "something went wrong". It takes the state
-                          slot outright: showing "Cooling 20m" beside it would
-                          answer a question nobody asked, since nothing is
-                          routing here either way. */}
+                          words, in the strong operator-intent tone (solid
+                          `--destructive` with white text) -- the loudest state
+                          on the row, because it holds until you lift it, while
+                          a rate limit's amber is transient and heals itself.
+                          The colour comes from the shared map so a palette
+                          ruling lands here too; the geometry is this row's.
+                          The tag takes the state slot outright: showing
+                          "Cooling 20m" beside it would answer a question
+                          nobody asked, since nothing is routing here either
+                          way. */}
                       {operatorDisabled && (
                         <>
                           <span
-                            className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-muted-foreground bg-muted"
+                            className={`flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium ${availabilityToneClasses("intent")}`}
                             title={
                               (operatorDisabled.until === null
                                 ? "You turned this account off. It stays off until you turn it back on."
