@@ -209,6 +209,31 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
     capture.stop();
   }
 
+  // Standing guard against the vacuous pass.
+  //
+  // An arrangement that never took effect proves nothing, and it proves nothing
+  // QUIETLY: the scenario runs, the assertions it does make hold, and the bar is
+  // green. If a scenario arranges wire behaviour for a candidate the walk never
+  // reached, the most likely readings are that the route is wrong, that an
+  // earlier candidate short-circuited, or that the scenario has been edited into
+  // meaninglessness. All three should be loud.
+  //
+  // This is the same class {0c7} names for the injector's coexistence rules: a
+  // `faults.set` over an already-disabled account reports MASKED, and a scenario
+  // that exercised a masked fault must fail rather than pass vacuously. When W5
+  // lands, masked injections join this guard rather than getting their own.
+  const arrangedButUnreached = Object.keys(scenario.wire ?? {}).filter(
+    (candidate) => !attempted.includes(candidate),
+  );
+  if (arrangedButUnreached.length > 0) {
+    throw new Error(
+      `whole-flow: scenario "${scenario.name}" arranged wire behaviour for ` +
+        `${arrangedButUnreached.join(", ")}, which the walk never reached. ` +
+        `The arrangement had no effect, so a green result here would be vacuous. ` +
+        `Attempted: ${attempted.join(", ") || "(nothing)"}.`,
+    );
+  }
+
   let profilesAfter: AuthProfileStore | null = null;
   if (store) {
     try {
