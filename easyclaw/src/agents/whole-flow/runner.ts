@@ -1,0 +1,186 @@
+/**
+ * The whole-flow scenario runner (PLAN.md W6).
+ *
+ * Arranges the world a scenario describes, drives one real flow through
+ * `runWithModelFallback`, and returns what came out. Assertions live in the
+ * test file; this module does not assert, so that a scenario can be run for
+ * observation ("what does the platform do today?") as well as for verification.
+ *
+ * Fidelity, stated plainly because it bounds what a green run proves:
+ *
+ * This runner drives the flow through the `run` callback, raising errors shaped
+ * the way providers raise them (status and code on the error), so the platform's
+ * own classification decides the reason. What it does NOT do yet is carry those
+ * failures over real HTTP through the `easy-test-harness` server. That means a
+ * green scenario proves route resolution, candidate walk, profile selection,
+ * classification, fallback decision and served result, but does not prove the
+ * transport layer beneath them.
+ *
+ * The `wire` field is typed as harness steps rather than as a runner-local
+ * shape precisely so that gap can close without touching a single scenario:
+ * when the harness path lands, the same declarations drive it.
+ */
+
+import type { OpenClawConfig } from "../../config/config.js";
+import { saveAuthProfileStore, type AuthProfileStore } from "../auth-profiles.js";
+import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
+import { runWithModelFallback } from "../model-fallback.js";
+import {
+  makeModelFallbackCfg,
+  resetModelFallbackFixture,
+  seedRoutingDefaultChain,
+} from "../test-helpers/model-fallback-config-fixture.js";
+import type { TestHarnessStep } from "../test-harness/scenario.js";
+import { captureDecisions, type CapturedDecision } from "./decisions.js";
+import type { WholeFlowScenario } from "./scenario.js";
+
+export interface ScenarioOutcome {
+  /** `provider/model` that served, or null when the flow failed outright. */
+  servedBy: string | null;
+  /** The candidate walk, in the order it happened. */
+  decisions: CapturedDecision[];
+  /** Every candidate the run callback was actually invoked for, in order. */
+  attempted: string[];
+  /** The error that ended the flow, when it ended in one. */
+  error: (Error & { reason?: string; status?: number; code?: string }) | null;
+}
+
+/** A provider-shaped failure: the error a real SDK raises, not a pre-classified one. */
+class ProviderShapedError extends Error {
+  status?: number;
+  code?: string;
+  constructor(message: string, status?: number, code?: string) {
+    super(message);
+    this.name = "ProviderShapedError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function key(provider: string, model: string): string {
+  return `${provider}/${model}`;
+}
+
+function splitCandidate(candidate: string): { provider: string; model: string } {
+  const at = candidate.indexOf("/");
+  if (at < 0) throw new Error(`whole-flow: candidate "${candidate}" must be provider/model`);
+  return { provider: candidate.slice(0, at), model: candidate.slice(at + 1) };
+}
+
+/**
+ * Turn a scenario's arranged profiles into an auth store on disk.
+ *
+ * Shapes only the fields that drive selection and rotation today. When W3's
+ * reason-policy table lands, several of these become derived and this narrows.
+ */
+function buildAuthStore(scenario: WholeFlowScenario): AuthProfileStore | null {
+  if (!scenario.profiles?.length) return null;
+
+  const profiles: Record<string, unknown> = {};
+  const order: Record<string, string[]> = {};
+  const usageStats: Record<string, unknown> = {};
+
+  for (const profile of scenario.profiles) {
+    profiles[profile.id] = { provider: profile.provider, type: profile.type };
+    (order[profile.provider] ??= []).push(profile.id);
+    if (profile.usage) {
+      usageStats[profile.id] = {
+        errorCount: profile.usage.errorCount ?? 0,
+        lastUsed: profile.usage.lastUsedMs,
+        lastFailureAt: profile.usage.lastFailureAtMs,
+        usageCooldownUntil: profile.usage.cooldownUntilMs,
+        failureCounts: profile.usage.failureCounts,
+      };
+    }
+  }
+
+  return { version: AUTH_STORE_VERSION, profiles, order, usageStats } as unknown as AuthProfileStore;
+}
+
+/**
+ * Reduce a candidate's wire steps to what the run callback should do.
+ *
+ * Only the steps that mean something at this layer are honoured. `stall` and
+ * `disconnect` are transport behaviours with no faithful equivalent here, so
+ * they are refused rather than silently approximated into a plain failure: a
+ * scenario that thinks it is testing a mid-stream disconnect and is actually
+ * testing an immediate error is worse than one that will not run.
+ */
+function outcomeForCandidate(steps: TestHarnessStep[] | undefined): { ok: true } | { ok: false; error: Error } {
+  if (!steps?.length) return { ok: true };
+
+  for (const step of steps) {
+    if (step.type === "fail") {
+      const status = step.status ?? 500;
+      const message = step.message ?? `test-harness failure (status ${status})`;
+      return { ok: false, error: new ProviderShapedError(message, status, step.mode) };
+    }
+    if (step.type === "stall" || step.type === "disconnect" || step.type === "cooldown") {
+      throw new Error(
+        `whole-flow: wire step "${step.type}" needs the harness transport, which this runner does not drive yet. ` +
+          `Remove it or wait for the harness path.`,
+      );
+    }
+  }
+  return { ok: true };
+}
+
+export async function runScenario(scenario: WholeFlowScenario): Promise<ScenarioOutcome> {
+  if (scenario.inject?.length) {
+    throw new Error(
+      `whole-flow: scenario "${scenario.name}" uses inject, which needs W5 (fault injection). ` +
+        `The field is defined so scenarios can be written now; the machinery is not built. ` +
+        `See PLAN.md 3.4.`,
+    );
+  }
+  if (scenario.route.length === 0) {
+    throw new Error(`whole-flow: scenario "${scenario.name}" has an empty route`);
+  }
+
+  // Capture BEFORE arranging. Arrangement can log, and logging is what creates
+  // and caches the logger; a transport registered after that point can miss the
+  // records emitted by the run that follows. Registering first also means the
+  // logger is built with the transport already attached, which removes an
+  // ordering hazard that only shows up when scenarios run in sequence rather
+  // than alone -- the first scenario passed and later ones captured nothing.
+  const capture = captureDecisions();
+
+  resetModelFallbackFixture();
+  seedRoutingDefaultChain(scenario.route);
+
+  const store = buildAuthStore(scenario);
+  if (store) await saveAuthProfileStore(store);
+
+  const cfg: OpenClawConfig = makeModelFallbackCfg();
+  const primary = splitCandidate(scenario.route[0]!);
+  const fallbacks = scenario.route.slice(1);
+
+  const attempted: string[] = [];
+
+  let servedBy: string | null = null;
+  let error: ScenarioOutcome["error"] = null;
+
+  try {
+    await runWithModelFallback<string>({
+      cfg,
+      provider: primary.provider,
+      model: primary.model,
+      fallbacksOverride: fallbacks,
+      run: async (provider: string, model: string) => {
+        const candidate = key(provider, model);
+        attempted.push(candidate);
+        const outcome = outcomeForCandidate(scenario.wire?.[candidate]);
+        if (!outcome.ok) throw outcome.error;
+        servedBy = candidate;
+        return "served";
+      },
+    });
+  } catch (caught) {
+    error = caught as ScenarioOutcome["error"];
+    servedBy = null;
+  } finally {
+    capture.stop();
+  }
+
+  return { servedBy, decisions: capture.decisions, attempted, error };
+}
