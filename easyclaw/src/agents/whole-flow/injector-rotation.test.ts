@@ -19,7 +19,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { runWithAuthProfileRotation } from "../auth-profile-rotation.js";
+import {
+  runWithAuthProfileRotation,
+  type AuthProfileRotationEvent,
+} from "../auth-profile-rotation.js";
+import { __testing as rescueTesting } from "../auth-profiles/oauth-refresh-rescue.js";
 import { saveAuthProfileStore, type AuthProfileStore } from "../auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
 import { resolveAuthStorePath } from "../auth-profiles/paths.js";
@@ -151,5 +155,120 @@ describe("combination C3: an operator disable outranks a drill inside a real tur
     // And the drill still wrote nothing durable, with a disable in play.
     const after = fs.readFileSync(storePath);
     expect(before.equals(after)).toBe(true);
+  });
+});
+
+describe("combination: oauth refresh rescue in the real walk (#498)", () => {
+  const WEEK = 7 * 24 * 60 * 60_000;
+
+  afterEach(() => {
+    rescueTesting.setRefreshForTest(null);
+  });
+
+  /**
+   * The composition twin of the seam test ("oauth refresh rescue at the
+   * rotation seam"): same two shapes, but through a REAL on-disk store, real
+   * selection, real binding resolution and real classification of a
+   * provider-shaped 401 -- only the refresh exchange itself is mocked, at the
+   * module's own testing seam, because that is the one step that would call a
+   * provider. Per the diagnostic-pattern convention: if this fires and the
+   * seam test is green, the composition between store, selection and rescue
+   * broke; both red means the seam moved.
+   */
+  function arrangeOAuthStore(agentDir: string): void {
+    const store = {
+      version: AUTH_STORE_VERSION,
+      profiles: {
+        // The lie shape: a week of claimed validity, a provider that says 401.
+        [`${PROVIDER}:a`]: {
+          provider: PROVIDER, type: "oauth",
+          access: "stale-a", refresh: "alive-a", expires: Date.now() + WEEK,
+        },
+        [`${PROVIDER}:b`]: {
+          provider: PROVIDER, type: "oauth",
+          access: "ok-b", refresh: "alive-b", expires: Date.now() + WEEK,
+        },
+      },
+      order: { [PROVIDER]: [`${PROVIDER}:a`, `${PROVIDER}:b`] },
+    } as unknown as AuthProfileStore;
+    saveAuthProfileStore(store, agentDir);
+  }
+
+  async function driveWith401(agentDir: string) {
+    const events: AuthProfileRotationEvent[] = [];
+    const bindings: Array<{ profileId?: string; apiKey?: string }> = [];
+    const result = await runWithAuthProfileRotation<string>({
+      model: { id: "alpha", provider: PROVIDER } as never,
+      agentDir,
+      attempt: async (binding: { profileId?: string; apiKey?: string }) => {
+        bindings.push({ profileId: binding.profileId, apiKey: binding.apiKey });
+        if (bindings.length === 1) {
+          const err = new Error("401 token expired") as Error & { status?: number };
+          err.status = 401;
+          throw err;
+        }
+        return "served";
+      },
+      fallback: {} as never,
+      onEvent: (event: AuthProfileRotationEvent) => events.push(event),
+    } as never);
+    return { result, events, bindings };
+  }
+
+  it("lie shape: one rescue, the SAME account serves on the refreshed credential, nothing benches", async () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-rotation-"));
+    arrangeOAuthStore(agentDir);
+
+    rescueTesting.setRefreshForTest((async (params: { profileId?: string }) => {
+      // The exchange succeeds: same store shape with a fresh access token.
+      const storePath = resolveAuthStorePath(agentDir);
+      const fresh = JSON.parse(fs.readFileSync(storePath, "utf8"));
+      fresh.profiles[`${PROVIDER}:a`].access = "fresh-a";
+      return {
+        status: "updated",
+        store: fresh,
+        credential: fresh.profiles[params.profileId ?? `${PROVIDER}:a`],
+      };
+    }) as never);
+
+    const { result, events, bindings } = await driveWith401(agentDir);
+
+    expect(result).toBe("served");
+    // Rescue, not rotation: the same profile twice -- and the second attempt
+    // ran on the REFRESHED credential, which is the flow-level proof the
+    // retry resolved against the post-refresh snapshot.
+    expect(bindings.map((b) => b.profileId)).toEqual([`${PROVIDER}:a`, `${PROVIDER}:a`]);
+    expect(bindings[0]?.apiKey).toBe("stale-a");
+    expect(bindings[1]?.apiKey).toBe("fresh-a");
+    expect(events).toEqual([
+      { kind: "refresh_rescue", profileId: `${PROVIDER}:a`, outcome: "refreshed" },
+    ]);
+  });
+
+  it("terminal half: a failed refresh benches and rotates, exactly as pre-rescue", async () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-rotation-"));
+    arrangeOAuthStore(agentDir);
+
+    rescueTesting.setRefreshForTest((async () => ({
+      status: "exchange_failed",
+      diagnostic: { code: "invalid_refresh_token" },
+      message: "OAuth refresh returned an invalid response (code invalid_refresh_token)",
+    })) as never);
+
+    const { result, events, bindings } = await driveWith401(agentDir);
+
+    expect(result).toBe("served");
+    // Rotation: a failed, b served.
+    expect(bindings.map((b) => b.profileId)).toEqual([`${PROVIDER}:a`, `${PROVIDER}:b`]);
+    // The real composition reports BOTH halves: the failed rescue, then the
+    // rotation it earned -- richer than the seam test's mocked wiring, and
+    // exactly what "bench and rotate" should tell the operator.
+    expect(events[0]).toEqual({
+      kind: "refresh_rescue",
+      profileId: `${PROVIDER}:a`,
+      outcome: "refresh_failed",
+    });
+    expect(events[1]).toEqual(expect.objectContaining({ from: `${PROVIDER}:a` }));
+    expect(events).toHaveLength(2);
   });
 });
