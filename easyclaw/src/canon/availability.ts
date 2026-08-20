@@ -29,6 +29,7 @@
 
 import type { OAuthRefreshFailureState, ProfileUsageStats } from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { AuthProfileFailureReason } from "./reason-policy.js";
 
 /**
@@ -127,25 +128,50 @@ export function resolveUnusableUntil(stats: AvailabilityStats): number | null {
 }
 
 /**
- * THE verdict. Pure; injectable `now` used for every window; precedence
- * documented top to bottom:
+ * Class P injection seam (W5): consulted between the operator-disable arm and
+ * the derived truth, so a durable operator disable ALWAYS outranks an injected
+ * fault for the reported verdict (spec §7 coexistence rule 1), while an
+ * injected fault outranks derived state. Clearing or expiring a fault simply
+ * stops the hook answering — the verdict recomputes from durable state, never
+ * restores a cached value (rule 2 is structural here). The injector registers
+ * against this slot the way class O registers against attemptProviderDispatch.
+ */
+export type AvailabilityFaultHook = (input: {
+  provider?: string;
+  profileId?: string;
+}) => AccountAvailability | null;
+
+const availabilityFaultSlot = resolveGlobalSingleton<{ hook: AvailabilityFaultHook | null }>(
+  Symbol.for("openclaw.canon.availability-fault-hook.v1"),
+  () => ({ hook: null }),
+);
+
+export function registerAvailabilityFaultHook(hook: AvailabilityFaultHook | null): void {
+  availabilityFaultSlot.hook = hook;
+}
+
+/**
+ * THE verdict. Pure derivation plus the sanctioned injection port; injectable
+ * `now` used for every window; precedence documented top to bottom:
  *
  * 1. operator disable — durable intent outranks everything for the REPORTED
  *    truth (W5 coexistence rule 1: a drill must never make an operator
  *    disable read as something else);
- * 2. deliberate usage cooldown — applies even to bypass providers;
- * 3. aggregator bypass — otherwise available regardless of failure windows;
- * 4. automatic failure disable (billing/auth_permanent ladder);
- * 5. transient failure cooldown;
- * 6. transient refresh backoff (#483).
+ * 2. an injected class-P fault (W5) — outranks derived state only;
+ * 3. deliberate usage cooldown — applies even to bypass providers;
+ * 4. aggregator bypass — otherwise available regardless of failure windows;
+ * 5. automatic failure disable (billing/auth_permanent ladder);
+ * 6. transient failure cooldown;
+ * 7. transient refresh backoff (#483).
  */
 export function resolveAccountAvailability(params: {
   stats?: AvailabilityStats;
   provider?: string;
+  profileId?: string;
   operatorDisable?: OperatorDisable;
   now: number;
 }): AccountAvailability {
-  const { stats, provider, operatorDisable, now } = params;
+  const { stats, provider, profileId, operatorDisable, now } = params;
   if (operatorDisable) {
     const until = operatorDisable.until;
     if (until === undefined) {
@@ -156,6 +182,10 @@ export function resolveAccountAvailability(params: {
       return { state: "disabled", source: "operator", until: active };
     }
     // An expired timed disable is spent; fall through to the derived truth.
+  }
+  const injected = availabilityFaultSlot.hook?.({ provider, profileId });
+  if (injected) {
+    return injected;
   }
   const usage = activeWindow(stats?.usageCooldownUntil, now);
   if (usage !== null) {

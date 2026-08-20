@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   isProfileInCooldown,
   isProfileInUsageCooldown,
@@ -7,6 +7,7 @@ import {
 import type { AuthProfileStore, ProfileUsageStats } from "../agents/auth-profiles/types.js";
 import {
   isAccountUsable,
+  registerAvailabilityFaultHook,
   resolveAccountAvailability,
   resolveUnusableUntil,
 } from "./availability.js";
@@ -117,6 +118,51 @@ describe("availability parity with the pre-canon predicates", () => {
         now: NOW,
       }).state,
     ).toBe("cooled");
+  });
+});
+
+describe("the class-P injection seam (W5)", () => {
+  afterEach(() => registerAvailabilityFaultHook(null));
+
+  it("lets an injected fault outrank derived state", () => {
+    registerAvailabilityFaultHook(() => ({
+      state: "cooled",
+      kind: "transient",
+      until: FUTURE,
+    }));
+    const verdict = resolveAccountAvailability({
+      stats: {},
+      provider: "anthropic",
+      profileId: "anthropic:default",
+      now: NOW,
+    });
+    expect(verdict).toEqual({ state: "cooled", kind: "transient", until: FUTURE });
+  });
+
+  it("keeps a durable operator disable outranking an injected fault (coexistence rule 1)", () => {
+    registerAvailabilityFaultHook(() => ({
+      state: "cooled",
+      kind: "transient",
+      until: FUTURE,
+    }));
+    const verdict = resolveAccountAvailability({
+      provider: "anthropic",
+      profileId: "anthropic:default",
+      operatorDisable: { setAt: PAST },
+      now: NOW,
+    });
+    expect(verdict).toEqual({ state: "disabled", source: "operator" });
+  });
+
+  it("recomputes from durable state the moment the hook stops answering (rule 2, structural)", () => {
+    registerAvailabilityFaultHook(() => null);
+    const verdict = resolveAccountAvailability({
+      stats: { cooldownUntil: FUTURE },
+      provider: "anthropic",
+      profileId: "anthropic:default",
+      now: NOW,
+    });
+    expect(verdict).toEqual({ state: "cooled", kind: "transient", until: FUTURE });
   });
 });
 
