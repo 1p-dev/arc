@@ -50,6 +50,7 @@ import { getTaggedLogger } from "../log.js";
 import { governorCheck } from "../resource-governor.js";
 import { authoriseRunMutation } from "./task-authorise.js";
 import { markWorkerInFlight } from "./worker-inflight-tracker.js";
+import { providerCapacityHold } from "../provider-capacity.js";
 import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "../worker-ledger.js";
 import {
   classifyFlowdownCompileComplexity,
@@ -248,6 +249,31 @@ export function createTaskSpawnWorkerTool(
         return err(
           "no_session",
           "task_spawn_worker requires the caller's sessionKey to delegate the claim. The plugin tool factory did not capture it.",
+        );
+      }
+
+      // #502 (c1): consult provider capacity before spawning, exactly as
+      // `resumeJob` does. Without this, an awake coordinator re-dispatches
+      // workers into a fully rate-limited instance: each dies on its first
+      // model call, the stale sweep resets the task, and the recovery ladder
+      // spends its attempts on a condition that clears by itself.
+      //
+      // Same semantics as the resume gate, deliberately. A hold WITH a clock
+      // refuses and names the instant, so the coordinator can wait rather than
+      // burn a worker. A hold with NO clock falls through: every account being
+      // unusable for a reason waiting cannot fix (disabled, billing, revoked
+      // auth) belongs in front of the operator through the existing
+      // budget-and-escalate path, not hidden in a silent wait. The gate itself
+      // fails OPEN, so a gate that cannot read the store never stops work.
+      const capacityHold = await providerCapacityHold();
+      if (capacityHold && capacityHold.retryAt !== null) {
+        const retryAtIso = new Date(capacityHold.retryAt).toISOString();
+        const waitMin = Math.max(1, Math.round((capacityHold.retryAt - Date.now()) / 60_000));
+        return err(
+          "provider_capacity",
+          `Every provider is rate-limited; capacity returns at ${retryAtIso} (about ${waitMin}m). ` +
+            `The worker was NOT spawned and the task is untouched -- spawn again after that instant ` +
+            `rather than retrying now, which would fail on its first model call.`,
         );
       }
 
