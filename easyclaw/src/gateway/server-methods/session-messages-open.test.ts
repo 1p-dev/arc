@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   prioritizeSessionLocator: vi.fn(),
   readChatHistoryPage: vi.fn(),
   resolveChatActivitySnapshot: vi.fn(),
+  isSessionWorkInFlight: vi.fn(),
 }));
 
 vi.mock("../chat-history-index.js", () => ({
@@ -21,6 +22,7 @@ vi.mock("./chat-history-page.js", () => ({
 
 vi.mock("./chat.js", () => ({
   resolveChatActivitySnapshot: mocks.resolveChatActivitySnapshot,
+  isSessionWorkInFlight: mocks.isSessionWorkInFlight,
 }));
 
 import {
@@ -33,6 +35,9 @@ beforeEach(() => {
   mocks.prioritizeSessionLocator.mockReset();
   mocks.readChatHistoryPage.mockReset();
   mocks.resolveChatActivitySnapshot.mockReset();
+  // Fail-closed default: leniency for a missing transcript must be opted into
+  // by an explicit true, never inherited from an unset mock.
+  mocks.isSessionWorkInFlight.mockReset().mockResolvedValue(false);
 });
 
 function handlerOptions(
@@ -158,6 +163,9 @@ describe("sessions.messages.open", () => {
     // session, or the flushed outbox row can never observe its echo.
     expect(order).toEqual(["subscribe", "history"]);
     expect(mocks.resolveChatActivitySnapshot).not.toHaveBeenCalled();
+    // Unconditional: with no session at all there is nothing that could be
+    // lost, so this path must not acquire the in-flight gate by accident.
+    expect(mocks.isSessionWorkInFlight).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(
       true,
       {
@@ -190,7 +198,14 @@ describe("sessions.messages.open", () => {
       handlerOptions({ key: "agent:main:empty", limit: 175 }, order, respond),
     );
 
+    // A missing transcript on an IDLE session is a real fault and stays loud.
+    // This is one half of the discriminating pair: same reason code as the
+    // in-flight test below, opposite gate, opposite outcome.
     expect(order).toEqual(["subscribe", "history", "unsubscribe"]);
+    expect(mocks.isSessionWorkInFlight).toHaveBeenCalledWith(
+      "agent:main:empty",
+      expect.anything(),
+    );
     expect(mocks.resolveChatActivitySnapshot).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(false, undefined, error);
   });
@@ -327,5 +342,72 @@ describe("sessions.messages.open", () => {
         message: expect.stringContaining("invalid sessions.messages.open params"),
       }),
     );
+  });
+  it("answers sessionPending when the transcript is missing while work is in flight", async () => {
+    const order: string[] = [];
+    const respond = vi.fn();
+    const error = {
+      code: "INVALID_REQUEST",
+      message: "Could not locate transcript file.",
+      details: { reason: "transcript_not_found" },
+    };
+    mocks.loadSessionEntry.mockReturnValue({
+      canonicalKey: "agent:main:aa:first-turn",
+      entry: { sessionId: "session-first-turn" },
+    });
+    mocks.readChatHistoryPage.mockImplementationOnce(() => {
+      order.push("history");
+      return { ok: false, error };
+    });
+    // A brand-new chat reloaded mid-first-turn: the session exists, its
+    // transcript file is not on disk until that turn flushes.
+    mocks.isSessionWorkInFlight.mockResolvedValue(true);
+
+    await sessionMessagesOpenHandlers["sessions.messages.open"](
+      handlerOptions({ key: "agent:main:aa:first-turn", limit: 175 }, order, respond),
+    );
+
+    // No unsubscribe: keeping the subscription is the point, so the durable
+    // rows reach this tab and its outbox row can retire instead of sitting in
+    // "delivering" for the rest of the turn.
+    expect(order).toEqual(["subscribe", "history"]);
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      {
+        subscribed: true,
+        key: "agent:main:aa:first-turn",
+        sessionPending: true,
+      },
+      undefined,
+    );
+  });
+
+  it("stays loud when the in-flight check itself fails", async () => {
+    const order: string[] = [];
+    const respond = vi.fn();
+    const error = {
+      code: "INVALID_REQUEST",
+      message: "Could not locate transcript file.",
+      details: { reason: "transcript_not_found" },
+    };
+    mocks.loadSessionEntry.mockReturnValue({
+      canonicalKey: "agent:main:unreadable",
+      entry: { sessionId: "session-unreadable" },
+    });
+    mocks.readChatHistoryPage.mockImplementationOnce(() => {
+      order.push("history");
+      return { ok: false, error };
+    });
+    mocks.isSessionWorkInFlight.mockRejectedValue(new Error("session store unreadable"));
+
+    await sessionMessagesOpenHandlers["sessions.messages.open"](
+      handlerOptions({ key: "agent:main:unreadable", limit: 175 }, order, respond),
+    );
+
+    // Fail closed. An unreadable activity snapshot must not buy leniency, or a
+    // broken store would silently render every missing transcript as an empty
+    // chat -- the exact failure this gate exists to prevent.
+    expect(order).toEqual(["subscribe", "history", "unsubscribe"]);
+    expect(respond).toHaveBeenCalledWith(false, undefined, error);
   });
 });

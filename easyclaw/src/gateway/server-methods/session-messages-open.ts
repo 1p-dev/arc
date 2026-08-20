@@ -7,7 +7,7 @@ import {
 } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPage } from "./chat-history-page.js";
-import { resolveChatActivitySnapshot } from "./chat.js";
+import { isSessionWorkInFlight, resolveChatActivitySnapshot } from "./chat.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 type SessionsMessagesOpenParams = {
@@ -67,15 +67,36 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
       const reason = (historyResult.error as {
         details?: { reason?: unknown };
       }).details?.reason;
-      if (reason === "session_not_found") {
-        // A chat URL can be opened before its first send creates the session
-        // (webchat session keys are client-minted). Keep the subscription and
-        // answer with an empty pending snapshot instead of failing: the durable
-        // rows stream to this connection the moment the session starts to
-        // exist. Failing here left the tab with no subscription and no retry,
-        // so the browser outbox row flushed by that first send could never
-        // observe its transcript echo -- it stuck in "delivering" forever and
-        // wedged the send queue.
+      // Two ways a session can legitimately have no readable history yet, both
+      // answered with the same empty pending snapshot: the client keys on the
+      // flag, never on which reason produced it.
+      //
+      // 1. session_not_found -- the chat URL was opened before its first send
+      //    created the session (webchat session keys are client-minted).
+      //    Unconditional: with no session there is nothing that could be lost.
+      // 2. transcript_not_found -- the session exists but its transcript file
+      //    is not on disk yet, which is the state a brand-new chat is in until
+      //    its first turn flushes. GATED on work actually being in flight,
+      //    because the same reason code is also what a genuinely missing or
+      //    unresolvable transcript produces; answering "pending" for that would
+      //    turn a real fault into a silently empty chat. Idle session, or the
+      //    activity read throws -> fall through to the loud error below.
+      //
+      // Either way the subscription is KEPT, which is the point: failing here
+      // left the tab with no subscription and no retry, so a browser outbox row
+      // could never observe its transcript echo -- it stuck in "delivering"
+      // until the turn ended, and the tab spent that turn on the legacy
+      // fallback path instead of this one.
+      let sessionPending = reason === "session_not_found";
+      if (!sessionPending && reason === "transcript_not_found") {
+        try {
+          sessionPending = await isSessionWorkInFlight(canonicalKey, context);
+        } catch {
+          // Fail closed: an unreadable activity snapshot must not buy leniency.
+          sessionPending = false;
+        }
+      }
+      if (sessionPending) {
         respond(
           true,
           { subscribed: true, key: canonicalKey, sessionPending: true },

@@ -958,6 +958,34 @@ function readSessionActivityTailMessages(
   }
 }
 
+/**
+ * Is this session mid-turn -- a run active, a run queued, or a turn accepted
+ * whose run has not registered yet?
+ *
+ * This is the ONE place that answers "is work in flight for this session", and
+ * it exists to discriminate a transient missing transcript from a real one. A
+ * brand-new chat's transcript file is not on disk until its first turn
+ * flushes, so a reload during that turn reads as `transcript_not_found` --
+ * indistinguishable, by reason code alone, from a transcript that is genuinely
+ * gone or unresolvable (the k8s vs bare-metal path hazard). Callers must gate
+ * any "be lenient about a missing transcript" behaviour on this, so leniency
+ * applies only while a turn could still be writing the file, and a missing
+ * transcript on an idle session stays a loud error.
+ *
+ * Deliberately derived from resolveChatActivitySnapshot rather than a private
+ * check, so it inherits the accept -> lifecycle:start spin-up window and stays
+ * correct if that authority changes. Callers must FAIL CLOSED (treat a throw
+ * as "not running"): the snapshot reads the session store and can throw, and
+ * the safe answer is always the loud one.
+ */
+export async function isSessionWorkInFlight(
+  sessionKey: string,
+  context: GatewayRequestContext,
+): Promise<boolean> {
+  const activity = await resolveChatActivitySnapshot(sessionKey, context);
+  return Boolean(activity.activeRunId || activity.queuedRunPending || activity.acceptPending);
+}
+
 export async function resolveChatActivitySnapshot(
   sessionKey: string,
   context: GatewayRequestContext,
