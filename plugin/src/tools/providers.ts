@@ -221,7 +221,7 @@ export function createProvidersTool() {
             });
             return ok({
               ...result,
-              note: "`providers` = connected provider rows. `accounts` = individual credentials, id '<provider>:<label>'. `issues` names active account failures and recovery actions. `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
+              note: "`providers` = connected provider rows. `accounts` = individual credentials, id '<provider>:<label>'. An account the operator has switched OFF carries `disabled` ({until, setAt, note?}); `until: null` means off until they turn it back on, a number means it comes back by itself then. Nothing routes to a disabled account, and that is deliberate operator intent -- not a fault, nothing to repair, and not yours to lift: switching accounts on and off is done by the operator in Settings -> Providers. Report it as off rather than as broken. `issues` names active account failures and recovery actions. `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
             });
           }
           case "available": {

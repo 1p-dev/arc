@@ -11,6 +11,18 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
         if (method === "providers.discover")
           return { result: { reachable: true, status: 200, models: ["glm-4.5", "glm-5"] } };
         if (method === "providers.list") return { providers: [{ id: "anthropic" }] };
+        if (method === "onboard.status")
+          return {
+            providers: [
+              { id: "anthropic:default", provider: "anthropic" },
+              {
+                id: "anthropic:work",
+                provider: "anthropic",
+                disabled: { until: null, setAt: 1_787_200_000_000, note: "on holiday" },
+              },
+            ],
+            accountOrder: { anthropic: ["anthropic:default", "anthropic:work"] },
+          };
         if (method === "routing.get")
           return {
             unavailable: [
@@ -201,6 +213,22 @@ describe("providers tool", () => {
       >
     )?.baseUrl;
     expect(base).toBe("https://api.z.ai/api/paas/v4");
+  });
+
+  // The read half of the account on/off control. The state already reaches the
+  // tool -- onboard.status carries `disabled` per account and `list` returns
+  // those rows -- but nothing NAMED it, so an agent asked "is the work account
+  // on?" had no idea the field existed and would answer from the account list
+  // as though every account were live. Turning one off stays the operator's,
+  // in the UI; seeing that it is off is the agent's job.
+  it("list surfaces a switched-off account so the agent can see it, and names the field", async () => {
+    const res = await run({ action: "list" });
+    expect(res.status).toBe("ok");
+    const accounts = res.accounts as Array<{ id: string; disabled?: { until: number | null } }>;
+    const off = accounts.find((a) => a.id === "anthropic:work");
+    expect(off?.disabled).toMatchObject({ until: null });
+    // Discoverability is the whole fix: an undocumented field is an invisible one.
+    expect(String(res.note ?? "")).toContain("disabled");
   });
 
   // Canon sweep defect 3 (PLAN.md §8): a cooldown lift aimed at ONE account
