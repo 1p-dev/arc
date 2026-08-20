@@ -18,11 +18,9 @@ import type { ModelConfig } from "@/components/model-routing";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
 import {
-  availabilityPresentation,
   availabilityToneClasses,
   nearestAvailabilityDeadline,
-  routingFlagChip,
-  type AvailabilityChip,
+  resolveChainEntryState,
 } from "@/lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
@@ -149,48 +147,16 @@ export function ModelRoutingEditor({
   const resolveModel = (id: string) =>
     connectedModels.find((m) => `${m.provider}/${m.id}` === id || m.id === id);
 
-  // Why the router would skip this row, if it would. ONLY the gateway's
-  // routing_unavailable flags decide — the compiler writes a flag for every
-  // chain entry it drops, so they are the authoritative signal. (A client-side
-  // "not in connectedModels" heuristic was removed here: it false-positived on
-  // alias/bare-id entries the gateway resolves fine.) A bare-id entry is
-  // flagged under the gateway's normalized "provider/id" key, so bare rows
-  // also match a flag by its model segment.
-  // Words and tone come from `@/lib/modelAvailability` (the single owner for
-  // every "you can't use this right now" state), so an operator's own ignore
-  // reads red-on-white here exactly as it does in the chat picker, while the
-  // two automatic reasons read amber.
-  const resolveFlagChip = (id: string): AvailabilityChip | undefined => {
-    const m = resolveModel(id);
-    const keys = m ? [`${m.provider}/${m.id}`, id] : [id];
-    const bare = !id.includes("/");
-    const flagged = unavailableModels?.find(
-      (u) =>
-        keys.includes(u.modelKey) ||
-        (bare && u.modelKey.slice(u.modelKey.indexOf("/") + 1) === id),
-    );
-    return flagged ? routingFlagChip(flagged.reason) : undefined;
-  };
+  // Everything to show beside this row -- the routing store's compile-skip
+  // flag and the account/provider availability -- from the ONE derivation the
+  // Default tab's summary banner also counts through, so a count above the
+  // list can never disagree with the rows in it.
+  const resolveEntryState = (id: string) =>
+    resolveChainEntryState({ ref: id, models: connectedModels, flags: unavailableModels, now: Date.now() });
 
   const resolveProvider = (id: string): string | undefined => {
     const parts = id.split("/");
     return parts.length >= 2 ? parts[0] : undefined;
-  };
-
-  // Account/provider-level availability chips (ruling 23), from the
-  // models.list annotation the rows already carry. The MODEL level stays the
-  // "Ignored" pill above -- the gateway's routing_unavailable flags are the
-  // authoritative compile-skip signal -- so this renders only the levels that
-  // pill cannot see: every account off or cooling, and the provider
-  // intent-off marker. Same words as the chat picker (shared module).
-  const resolveAvailabilityChips = (id: string): AvailabilityChip[] => {
-    const annotation = resolveModel(id)?.availability;
-    const presentation = availabilityPresentation(annotation, Date.now());
-    if (!presentation) return [];
-    const chips: AvailabilityChip[] = [];
-    if (presentation.chip && annotation?.level !== "model") chips.push(presentation.chip);
-    if (presentation.intentChip) chips.push(presentation.intentChip);
-    return chips;
   };
 
   // Timed windows expire by read-side derivation only (no gateway event):
@@ -243,8 +209,7 @@ export function ModelRoutingEditor({
                 reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i;
               const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
               const roleGrade = resolveRoleGrade(modelId);
-              const flagChip = resolveFlagChip(modelId);
-              const availabilityChips = resolveAvailabilityChips(modelId);
+              const entryChips = resolveEntryState(modelId).chips;
 
               return (
                 <div
@@ -304,7 +269,7 @@ export function ModelRoutingEditor({
                           {roleGrade === "unsupported" ? `No ${role}` : `Weak ${role}`}
                         </span>
                       )}
-                      {[...(flagChip ? [flagChip] : []), ...availabilityChips].map((chip, chipIdx) => (
+                      {entryChips.map((chip, chipIdx) => (
                         <span
                           key={chipIdx}
                           title={chip.title}

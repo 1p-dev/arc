@@ -201,6 +201,93 @@ export function routingFlagChip(
   };
 }
 
+/** Minimal shape of a catalogue row this module needs. Structural on purpose:
+ * the module stays free of UI types so anything holding models can use it. */
+export interface AvailabilityModelRow {
+  provider: string;
+  id: string;
+  availability?: ModelAvailabilityInfo;
+}
+
+export interface RoutingFlagRow {
+  modelKey: string;
+  reason: "operator_ignored" | "model_not_found" | "not_in_catalog";
+}
+
+export interface ChainEntryState {
+  /** Everything to render beside the entry, in order. */
+  chips: AvailabilityChip[];
+  /** This entry cannot serve right now -- routing skips it, or nothing behind
+   * it can answer. Recovering cooldowns are NOT blocked. */
+  blocked: boolean;
+  /** Recovering on its own; it will serve again without anyone acting. */
+  cooling: boolean;
+  /** One-word grouping key for a summary line. */
+  summary?: "ignored" | "unavailable" | "off" | "locked" | "cooling";
+}
+
+/**
+ * The state of ONE chain entry, from the two authorities a chain row has: the
+ * routing store's compile-skip flags and the account/provider availability
+ * annotation. This exists so a summary ABOVE a list and the rows IN it cannot
+ * disagree -- the operator caught exactly that (a banner counting only
+ * model-level ignores while four rows showed as unusable), and the only
+ * durable fix is one derivation feeding both, not two that are carefully kept
+ * in step.
+ *
+ * Level split, as elsewhere: the MODEL level belongs to the routing flags
+ * (they are what the compiler actually wrote), so the annotation's model arm
+ * is suppressed here rather than double-reported.
+ */
+export function resolveChainEntryState(params: {
+  ref: string;
+  models: readonly AvailabilityModelRow[];
+  flags?: readonly RoutingFlagRow[];
+  now: number;
+}): ChainEntryState {
+  const { ref, models, flags, now } = params;
+  const model = models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref);
+
+  // A bare-id entry is flagged under the gateway's normalized "provider/id"
+  // key, so bare rows also match a flag by its model segment.
+  const keys = model ? [`${model.provider}/${model.id}`, ref] : [ref];
+  const bare = !ref.includes("/");
+  const flagged = flags?.find(
+    (u) =>
+      keys.includes(u.modelKey) ||
+      (bare && u.modelKey.slice(u.modelKey.indexOf("/") + 1) === ref),
+  );
+
+  const chips: AvailabilityChip[] = [];
+  let summary: ChainEntryState["summary"];
+  let blocked = false;
+  let cooling = false;
+
+  if (flagged) {
+    chips.push(routingFlagChip(flagged.reason));
+    blocked = true;
+    summary = flagged.reason === "operator_ignored" ? "ignored" : "unavailable";
+  }
+
+  const annotation = model?.availability;
+  const presentation = availabilityPresentation(annotation, now);
+  if (presentation?.chip && annotation?.level !== "model") {
+    chips.push(presentation.chip);
+    if (annotation?.state === "cooled") {
+      cooling = true;
+      summary ??= "cooling";
+    } else {
+      blocked = true;
+      summary ??= annotation?.source === "operator" ? "off" : "locked";
+    }
+  }
+  if (presentation?.intentChip) {
+    chips.push(presentation.intentChip);
+  }
+
+  return { chips, blocked, cooling, summary };
+}
+
 /** Earliest future recovery deadline across a set of rows, for the caller's
  * single re-render timer. Null when nothing is pending. */
 export function nearestAvailabilityDeadline(

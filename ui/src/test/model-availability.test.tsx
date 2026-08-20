@@ -7,6 +7,7 @@ import {
   availabilityPresentation,
   formatAvailabilityUntil,
   nearestAvailabilityDeadline,
+  resolveChainEntryState,
   routingFlagChip,
   type ModelAvailabilityInfo,
 } from "@/lib/modelAvailability";
@@ -236,5 +237,101 @@ describe("ModelPickerModal availability display (admin picker)", () => {
     expect(row).not.toBeDisabled();
     fireEvent.click(row);
     expect(onSelect).toHaveBeenCalledWith("anthropic/claude-opus-5");
+  });
+});
+
+describe("resolveChainEntryState — one source for the rows and the summary above them", () => {
+  // The operator's case, exactly: a Default chain whose banner announced "2
+  // models ... are being ignored" over FOUR visibly unusable rows, because the
+  // banner counted route-compile flags and the rows told the whole family
+  // truth. Both now count through this function, so the two cannot drift.
+  const NOW_MS = 1_700_000_000_000;
+  const OFF: ModelAvailabilityInfo = {
+    state: "unavailable",
+    level: "account",
+    reason: "account_disabled",
+    source: "operator",
+  };
+  const MODELS: ModelChoice[] = [
+    { id: "gpt-5.6-terra", name: "Terra", provider: "openai-codex" },
+    { id: "grok-4.6", name: "Grok", provider: "xai" },
+    { id: "claude-opus-5", name: "Opus", provider: "anthropic", availability: OFF },
+    { id: "claude-fable-5", name: "Fable", provider: "anthropic", availability: OFF },
+  ];
+  const FLAGS = [
+    { modelKey: "openai-codex/gpt-5.6-terra", reason: "operator_ignored" as const },
+    { modelKey: "xai/grok-4.6", reason: "operator_ignored" as const },
+  ];
+  const CHAIN = [
+    "openai-codex/gpt-5.6-terra",
+    "xai/grok-4.6",
+    "anthropic/claude-opus-5",
+    "anthropic/claude-fable-5",
+  ];
+
+  const states = () =>
+    CHAIN.map((ref) => resolveChainEntryState({ ref, models: MODELS, flags: FLAGS, now: NOW_MS }));
+
+  it("counts every unusable entry, not just the model-level flags", () => {
+    const blocked = states().filter((s) => s.blocked);
+    expect(blocked).toHaveLength(4); // the operator counted four; so does the banner now
+    expect(blocked.filter((s) => s.summary === "ignored")).toHaveLength(2);
+    expect(blocked.filter((s) => s.summary === "off")).toHaveLength(2);
+  });
+
+  it("gives every counted entry a chip, so the number always matches the rows", () => {
+    for (const state of states()) {
+      expect(state.blocked || state.cooling).toBe(true);
+      expect(state.chips.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("separates a recovering cooldown from a blocker — it will serve again", () => {
+    const cooled = resolveChainEntryState({
+      ref: "anthropic/claude-opus-5",
+      models: [
+        {
+          provider: "anthropic",
+          id: "claude-opus-5",
+          availability: {
+            state: "cooled",
+            level: "account",
+            reason: "cooled",
+            source: "automatic",
+            until: NOW_MS + 60_000,
+          },
+        },
+      ],
+      now: NOW_MS,
+    });
+    expect(cooled.blocked).toBe(false);
+    expect(cooled.cooling).toBe(true);
+    expect(cooled.summary).toBe("cooling");
+  });
+
+  it("reports the model level once — the flag pill owns it, not the annotation", () => {
+    const both = resolveChainEntryState({
+      ref: "xai/grok-4.6",
+      models: [
+        {
+          provider: "xai",
+          id: "grok-4.6",
+          availability: { state: "unavailable", level: "model", reason: "model_ignored", source: "operator" },
+        },
+      ],
+      flags: [{ modelKey: "xai/grok-4.6", reason: "operator_ignored" }],
+      now: NOW_MS,
+    });
+    expect(both.chips).toHaveLength(1);
+    expect(both.chips[0].text).toBe("Ignored");
+  });
+
+  it("says nothing about a healthy entry", () => {
+    const clean = resolveChainEntryState({
+      ref: "anthropic/claude-opus-5",
+      models: [{ provider: "anthropic", id: "claude-opus-5" }],
+      now: NOW_MS,
+    });
+    expect(clean).toEqual({ chips: [], blocked: false, cooling: false, summary: undefined });
   });
 });

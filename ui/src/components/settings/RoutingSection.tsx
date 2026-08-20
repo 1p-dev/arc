@@ -32,6 +32,7 @@ import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
+import { resolveChainEntryState } from "@/lib/modelAvailability";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   listRefModels,
@@ -1016,14 +1017,36 @@ export function RoutingSection() {
   const implicitDefault = defaultRoute
     ? `${defaultRoute.primary.provider}/${defaultRoute.primary.model}`
     : null;
-  // Dropped entries only matter on the Default tab when the default/platform
-  // chain answered -- a session/rule route reporting drops belongs to that
-  // rule's editor, not this banner.
-  const defaultDropped =
-    defaultRoute && (defaultRoute.source === "default" || defaultRoute.source === "platform")
-      ? (defaultRoute.dropped ?? [])
-      : [];
   const effectiveDefaultChainLength = defaultRoute ? defaultRoute.fallbacks.length + 1 : null;
+  // What the operator can SEE on the rows below, counted through the same
+  // derivation those rows render from. The old banner counted only the route
+  // resolution's compile drops, so a chain with two ignored models and two
+  // whose accounts the operator had turned off announced "2" above four
+  // visibly unusable rows. A summary that disagrees with its own list is the
+  // doctrine violation this whole lane exists to prevent.
+  const defaultChainStates = defaultChain.map((ref) => ({
+    ref,
+    ...resolveChainEntryState({ ref, models: connectedModels, flags: unavailable, now: Date.now() }),
+  }));
+  const defaultBlocked = defaultChainStates.filter((entry) => entry.blocked);
+  const defaultCooling = defaultChainStates.filter((entry) => !entry.blocked && entry.cooling);
+  const BLOCKED_REASON_WORDS: Record<string, string> = {
+    ignored: "ignored",
+    unavailable: "unavailable",
+    off: "off (accounts)",
+    locked: "locked out",
+  };
+  // "2 ignored, 2 off (accounts)" -- grouped by level so the number is not
+  // just right but explains itself.
+  const defaultBlockedBreakdown = Object.entries(
+    defaultBlocked.reduce<Record<string, number>>((acc, entry) => {
+      const key = entry.summary ?? "unavailable";
+      acc[key] = (acc[key] ?? 0) + 1;
+      return acc;
+    }, {}),
+  )
+    .map(([key, count]) => `${count} ${BLOCKED_REASON_WORDS[key] ?? key}`)
+    .join(", ");
 
   if (loading) {
     return (
@@ -1058,26 +1081,39 @@ export function RoutingSection() {
       {/* ── Default: the catch-all chain ──────────────────── */}
       {subTab === "default" && (
         <div className="space-y-4">
-          {defaultDropped.length > 0 && (
+          {(defaultBlocked.length > 0 || defaultCooling.length > 0) && (
             <div className="flex items-start gap-2.5 px-4 py-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10">
               <TriangleAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0 space-y-1">
-                <p className="text-sm text-foreground">
-                  <span className="font-semibold">
-                    {defaultDropped.length === 1
-                      ? "One model in this chain is being ignored"
-                      : `${defaultDropped.length} models in this chain are being ignored`}
-                  </span>
-                  {" — routing skips "}
-                  <span className="font-mono">
-                    {defaultDropped.map((d: RouteDroppedModel) => d.ref).join(", ")}
-                  </span>
-                  .
-                </p>
+                {defaultBlocked.length > 0 && (
+                  <p className="text-sm text-foreground">
+                    <span className="font-semibold">
+                      {defaultBlocked.length === 1
+                        ? "One model in this chain won't serve"
+                        : `${defaultBlocked.length} models in this chain won't serve`}
+                    </span>
+                    {` — ${defaultBlockedBreakdown}: `}
+                    <span className="font-mono">
+                      {defaultBlocked.map((entry) => entry.ref).join(", ")}
+                    </span>
+                    .
+                  </p>
+                )}
+                {defaultCooling.length > 0 && (
+                  <p className="text-sm text-foreground">
+                    {defaultCooling.length === 1
+                      ? "One model is cooling down and should come back on its own: "
+                      : `${defaultCooling.length} models are cooling down and should come back on their own: `}
+                    <span className="font-mono">
+                      {defaultCooling.map((entry) => entry.ref).join(", ")}
+                    </span>
+                    .
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   {effectiveDefaultChainLength !== null && effectiveDefaultChainLength <= 1
-                    ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Open model information to unignore an entry, or replace or remove it."
-                    : "They were ignored manually, are not in the model catalogue, or were reported unavailable by their provider. Open model information to unignore an entry, or replace or remove it."}
+                    ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it."
+                    : "Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it."}
                 </p>
               </div>
             </div>
