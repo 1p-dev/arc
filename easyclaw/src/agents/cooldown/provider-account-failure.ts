@@ -65,14 +65,22 @@ export const providerAccountFailureTesting = {
 
 /** Classify a provider failure without mutating account state. */
 export function classifyProviderAccountFailure(error: unknown): ProviderAccountFailureVerdict {
-  const { reason, message } = describeFailoverError(error);
+  const { reason, message, code } = describeFailoverError(error);
   const failoverReason = reason ?? classifyFailoverReason(message) ?? null;
   const profileFailureReason = resolveAuthProfileFailureReason(failoverReason, message);
   const genuineRateLimit = isCooldownWorthyRateLimitClassification(failoverReason, message);
+  // A deferred OAuth refresh is account-scoped by construction — the error
+  // names its profileId — even though it presents as "overloaded". Rotating
+  // to a sibling account is therefore always worth trying; without this, one
+  // profile in transient refresh backoff blocked its whole provider group
+  // while healthy siblings sat untried (#483).
+  const accountScopedRefreshDeferral = code === "oauth_refresh_retry_deferred";
   return {
     failoverReason,
     profileFailureReason,
-    shouldRotate: profileFailureReason !== null && ROTATE_WORTHY_REASONS.has(profileFailureReason),
+    shouldRotate:
+      accountScopedRefreshDeferral ||
+      (profileFailureReason !== null && ROTATE_WORTHY_REASONS.has(profileFailureReason)),
     genuineRateLimit,
     message,
   };

@@ -42,11 +42,29 @@ function isAuthCooldownBypassedForProvider(provider: string | undefined): boolea
 }
 
 export function resolveProfileUnusableUntil(
-  stats: Pick<ProfileUsageStats, "cooldownUntil" | "disabledUntil" | "usageCooldownUntil">,
+  stats: Pick<
+    ProfileUsageStats,
+    "cooldownUntil" | "disabledUntil" | "usageCooldownUntil" | "oauthRefreshFailure"
+  >,
 ): number | null {
   const values = [stats.cooldownUntil, stats.disabledUntil, stats.usageCooldownUntil]
     .filter((value): value is number => typeof value === "number")
     .filter((value) => Number.isFinite(value) && value > 0);
+  // A transient OAuth-refresh backoff makes the profile unusable until its
+  // retryAt: attempting it earlier only rethrows the deferred-refresh error,
+  // which blocked the whole provider group while healthy siblings sat untried
+  // (#483). Terminal and in_flight states are deliberately excluded here —
+  // terminal projects auth_permanent through its own suppression path (#480),
+  // and in_flight resolves within one exchange.
+  const refresh = stats.oauthRefreshFailure;
+  if (
+    refresh?.kind === "transient" &&
+    typeof refresh.retryAt === "number" &&
+    Number.isFinite(refresh.retryAt) &&
+    refresh.retryAt > 0
+  ) {
+    values.push(refresh.retryAt);
+  }
   if (values.length === 0) {
     return null;
   }
@@ -391,8 +409,11 @@ export function clearExpiredCooldowns(store: AuthProfileStore, now?: number): bo
 
     // Reset error counters when ALL cooldowns have expired so the profile gets
     // a fair retry window. Preserves lastFailureAt for the failureWindowMs
-    // decay check in computeNextProfileUsageStats.
-    if (profileMutated && !resolveProfileUnusableUntil(stats)) {
+    // decay check in computeNextProfileUsageStats. Compared against now
+    // because a lingering oauthRefreshFailure record keeps its (possibly
+    // past) retryAt until the next refresh attempt replaces it.
+    const stillUnusableUntil = resolveProfileUnusableUntil(stats);
+    if (profileMutated && (stillUnusableUntil === null || ts >= stillUnusableUntil)) {
       stats.errorCount = 0;
       stats.failureCounts = undefined;
     }

@@ -51,4 +51,74 @@ describe("resolveAuthProfileOrder", () => {
       "groq:easy-infrastructure",
     ]);
   });
+
+  function codexStoreWithRefreshFailure(
+    failure: NonNullable<AuthProfileStore["usageStats"]>[string],
+  ): AuthProfileStore {
+    return {
+      version: 1,
+      profiles: {
+        "openai-codex:dead": { type: "api_key", provider: "openai-codex", key: "sk-dead" },
+        "openai-codex:h2": { type: "api_key", provider: "openai-codex", key: "sk-h2" },
+        "openai-codex:h3": { type: "api_key", provider: "openai-codex", key: "sk-h3" },
+      },
+      usageStats: { "openai-codex:dead": failure },
+      order: { "openai-codex": ["openai-codex:dead", "openai-codex:h2", "openai-codex:h3"] },
+    };
+  }
+
+  it("orders a profile in transient oauth-refresh backoff behind healthy siblings (#483)", () => {
+    const now = Date.now();
+    const store = codexStoreWithRefreshFailure({
+      oauthRefreshFailure: {
+        credentialHash: "hash-dead",
+        kind: "transient",
+        attemptCount: 9,
+        failedAt: now - 60 * 60_000,
+        retryAt: now + 30 * 60_000,
+      },
+    });
+
+    expect(resolveAuthProfileOrder({ store, provider: "openai-codex" })).toEqual([
+      "openai-codex:h2",
+      "openai-codex:h3",
+      "openai-codex:dead",
+    ]);
+  });
+
+  it("keeps the explicit order once the refresh backoff window has passed", () => {
+    const now = Date.now();
+    const store = codexStoreWithRefreshFailure({
+      oauthRefreshFailure: {
+        credentialHash: "hash-dead",
+        kind: "transient",
+        attemptCount: 9,
+        failedAt: now - 2 * 60 * 60_000,
+        retryAt: now - 60 * 60_000,
+      },
+    });
+
+    expect(resolveAuthProfileOrder({ store, provider: "openai-codex" })).toEqual([
+      "openai-codex:dead",
+      "openai-codex:h2",
+      "openai-codex:h3",
+    ]);
+  });
+
+  it("does not reorder on a terminal refresh state — that is the #480 suppression path", () => {
+    const store = codexStoreWithRefreshFailure({
+      oauthRefreshFailure: {
+        credentialHash: "hash-dead",
+        kind: "terminal",
+        attemptCount: 4,
+        failedAt: Date.now() - 60_000,
+      },
+    });
+
+    expect(resolveAuthProfileOrder({ store, provider: "openai-codex" })).toEqual([
+      "openai-codex:dead",
+      "openai-codex:h2",
+      "openai-codex:h3",
+    ]);
+  });
 });

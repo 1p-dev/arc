@@ -9,6 +9,7 @@ import {
 } from "./auth-profile-rotation.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { providerAccountFailureTesting } from "./cooldown/provider-account-failure.js";
+import { FailoverError } from "./failover-error.js";
 
 const loadAuthProfileStoreForRuntime = vi.fn();
 const markAuthProfileFailure = vi.fn(async (_params: { profileId: string; reason: string }) => {});
@@ -114,6 +115,64 @@ describe("runWithAuthProfileRotation", () => {
       provider: "anthropic",
       profileId: "anthropic:one",
     });
+  });
+
+  it("rotates past a profile whose oauth refresh is deferred and serves from the sibling (#483)", async () => {
+    const seen: (string | undefined)[] = [];
+    const result = await runWithAuthProfileRotation({
+      model: MODEL,
+      preferredProfileId: "anthropic:one",
+      fallback: { apiKey: "inherited" },
+      attempt: async (binding) => {
+        seen.push(binding.profileId);
+        if (binding.profileId === "anthropic:one") {
+          throw new FailoverError(
+            "OAuth token refresh for anthropic is temporarily delayed. Retry after 2970 seconds.",
+            {
+              reason: "overloaded",
+              provider: "anthropic",
+              profileId: "anthropic:one",
+              code: "oauth_refresh_retry_deferred",
+              retryAfterMs: 2_970_000,
+            },
+          );
+        }
+        return "summary";
+      },
+    });
+
+    expect(result).toBe("summary");
+    expect(seen).toEqual(["anthropic:one", "anthropic:two"]);
+  });
+
+  it("leads with the healthy sibling when a profile sits in refresh backoff (#483)", async () => {
+    const now = Date.now();
+    const store = makeStore();
+    store.usageStats = {
+      "anthropic:one": {
+        oauthRefreshFailure: {
+          credentialHash: "hash-one",
+          kind: "transient",
+          attemptCount: 9,
+          failedAt: now - 60 * 60_000,
+          retryAt: now + 30 * 60_000,
+        },
+      },
+    };
+    loadAuthProfileStoreForRuntime.mockReturnValue(store);
+
+    const seen: (string | undefined)[] = [];
+    const result = await runWithAuthProfileRotation({
+      model: MODEL,
+      fallback: { apiKey: "inherited" },
+      attempt: async (binding) => {
+        seen.push(binding.profileId);
+        return "summary";
+      },
+    });
+
+    expect(result).toBe("summary");
+    expect(seen).toEqual(["anthropic:two"]);
   });
 
   it("propagates a non-auth failure from the first attempt without burning accounts", async () => {

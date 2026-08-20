@@ -105,6 +105,47 @@ describe("createProviderAccountFailureReporter", () => {
     expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
   });
 
+  it("rotates on a deferred oauth refresh even though it presents as overloaded (#483)", async () => {
+    const verdict = await makeReporter().report(
+      new FailoverError(
+        "OAuth token refresh for openai-codex is temporarily delayed. Retry after 2970 seconds.",
+        {
+          reason: "overloaded",
+          provider: "openai-codex",
+          profileId: "openai-codex:dead",
+          code: "oauth_refresh_retry_deferred",
+          retryAfterMs: 2_970_000,
+        },
+      ),
+    );
+
+    expect(verdict).toMatchObject({
+      failoverReason: "overloaded",
+      shouldRotate: true,
+      genuineRateLimit: false,
+    });
+  });
+
+  it("keeps a terminal refresh rejection on the auth_permanent path (#480 seam)", async () => {
+    const verdict = await makeReporter().report(
+      new FailoverError(
+        "OAuth session for openai-codex can no longer be refreshed. Reconnect this provider account.",
+        {
+          reason: "auth_permanent",
+          provider: "openai-codex",
+          profileId: "openai-codex:dead",
+          code: "oauth_refresh_reconnect_required",
+        },
+      ),
+    );
+
+    expect(verdict).toMatchObject({
+      failoverReason: "auth_permanent",
+      profileFailureReason: "auth_permanent",
+      shouldRotate: true,
+    });
+  });
+
   it("reports one attempt only once", async () => {
     const reporter = makeReporter();
     const first = await reporter.report(new Error("429 rate limit exceeded"));
