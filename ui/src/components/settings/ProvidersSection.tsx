@@ -422,6 +422,8 @@ export function ProvidersSection({
   // Per-provider in-flight MIGRATE (legacy env -> secure store), keyed by ProviderInfo.id.
   const [migrating, setMigrating] = useState<string | null>(null);
   const [modalProviderId, setModalProviderId] = useState<string | undefined>(undefined);
+  // Reconnect intent (#485): the profile row the flow was initiated from.
+  const [modalProfileId, setModalProfileId] = useState<string | undefined>(undefined);
   const [showModal, setShowModal] = useState(false);
   const modalReturnFocusRef = useRef<HTMLElement | null>(null);
   // Display name of the provider picked inside the add-modal, for its title.
@@ -889,17 +891,19 @@ export function ProvidersSection({
     }
   }, [gw]);
 
-  const openModal = useCallback((providerId?: string) => {
+  const openModal = useCallback((providerId?: string, profileId?: string) => {
     modalReturnFocusRef.current = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
     setModalProviderId(providerId);
+    setModalProfileId(profileId);
     setShowModal(true);
   }, []);
 
   const closeModal = useCallback(() => {
     setShowModal(false);
     setModalProviderId(undefined);
+    setModalProfileId(undefined);
     setAddingName(null);
   }, []);
 
@@ -909,7 +913,7 @@ export function ProvidersSection({
   const handleRefresh = useCallback(async (p: ProviderInfo) => {
     // Only OAuth credentials can be refreshed; others go straight to re-auth.
     if (p.type !== "oauth") {
-      openModal(setupIdForProvider(p));
+      openModal(setupIdForProvider(p), p.id);
       return;
     }
 
@@ -952,7 +956,7 @@ export function ProvidersSection({
     setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: "Refresh failed -- re-authenticating...", ok: false } }));
     setTimeout(() => {
       setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; });
-      openModal(setupIdForProvider(p));
+      openModal(setupIdForProvider(p), p.id);
     }, 1500);
   }, [gw, openModal, loadProviders]);
 
@@ -1462,6 +1466,7 @@ export function ProvidersSection({
               onSuccess={handleAddSuccess}
               onSelectedNameChange={setAddingName}
               initialProviderId={modalProviderId}
+              initialProfileId={modalProfileId}
             />
           </div>
         </DialogContent>

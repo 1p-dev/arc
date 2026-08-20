@@ -14,6 +14,7 @@ import { chooseOAuthProfileId } from "../../easyclaw/src/agents/auth-profiles/ac
 
 const paths = vi.hoisted(() => ({ root: "", canonicalDir: "", stateDir: "" }));
 const coreAuth = vi.hoisted(() => ({
+  deleteAuthProfile: vi.fn(),
   loadAuthProfileStore: vi.fn(),
   refreshOAuthProfileWithLock: vi.fn(),
   resolveOAuthProfileCredential: vi.fn(),
@@ -113,6 +114,19 @@ describe("OAuth multi-account connect", () => {
         return { profileId, credential: input.credential, store };
       },
     );
+    // The #485 reconnect helpers read the store and retire through these two.
+    coreAuth.loadAuthProfileStore.mockImplementation(() =>
+      JSON.parse(fs.readFileSync(path.join(paths.canonicalDir, "auth-profiles.json"), "utf-8")),
+    );
+    coreAuth.deleteAuthProfile.mockImplementation(async ({ profileId }: { profileId: string }) => {
+      const storePath = path.join(paths.canonicalDir, "auth-profiles.json");
+      const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+      delete store.profiles[profileId];
+      if (store.usageStats) delete store.usageStats[profileId];
+      if (store.accounts) delete store.accounts[profileId];
+      fs.writeFileSync(storePath, JSON.stringify(store));
+      return { status: "removed" };
+    });
     coreAuth.upsertAuthProfileAccount.mockImplementation(
       async (input: { profileId: string; account: Record<string, unknown> }) => {
         const storePath = path.join(paths.canonicalDir, "auth-profiles.json");
@@ -441,6 +455,192 @@ describe("OAuth multi-account connect", () => {
     expect(reloaded.accounts["xai:user-b"]).toMatchObject({
       userId: "user-b",
       email: "b@example.test", // pii-ok: synthetic fixture
+    });
+  });
+
+  describe("reconnect intent (#485)", () => {
+    function seedStore(store: Record<string, unknown>): string {
+      const storePath = path.join(paths.canonicalDir, "auth-profiles.json");
+      fs.writeFileSync(storePath, JSON.stringify(store));
+      return storePath;
+    }
+    const log = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() });
+
+    function wire(identityByBearer: Record<string, [string, string]>): void {
+      coreAuth.resolveOAuthProfileCredential.mockResolvedValue({ access: "old-access" });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string | URL, init?: RequestInit) => {
+          const target = String(url);
+          if (target === ANTHROPIC_TOKEN_URL) {
+            return new Response(
+              JSON.stringify({
+                access_token: "new-access", // secret-scan-ok: synthetic fixture
+                refresh_token: "new-refresh", // secret-scan-ok: synthetic fixture
+                expires_in: 3600,
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          }
+          if (target === ANTHROPIC_PROFILE_URL) {
+            const found = identityByBearer[bearerOf(init)] ?? identityByBearer["*"];
+            if (!found) throw new Error(`No identity for ${bearerOf(init)}`);
+            return anthropicProfileResponse(found[0], found[1]);
+          }
+          throw new Error(`Unexpected fetch: ${target}`);
+        }),
+      );
+    }
+
+    it("retires a dead origin row and carries its name when the identities differ", async () => {
+      const storePath = seedStore({
+        version: 1,
+        profiles: {
+          "anthropic:d1-dead": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "old-access", // secret-scan-ok: synthetic fixture
+            refresh: "dead-refresh", // secret-scan-ok: synthetic fixture
+            expires: Date.now() - 60_000,
+            metadata: { displayName: "D1" },
+          },
+        },
+        usageStats: {
+          "anthropic:d1-dead": {
+            oauthRefreshFailure: {
+              credentialHash: "h",
+              kind: "terminal",
+              attemptCount: 4,
+              failedAt: Date.now() - 1_000,
+            },
+          },
+        },
+      });
+      wire({ "Bearer old-access": ["one@x.com", "u-old"], "*": ["two@x.com", "u-new"] }); // pii-ok: synthetic
+
+      const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
+        await import("../../plugin/src/onboard-auth.js");
+      const started = await handleOnboardOAuthStart({
+        provider: "anthropic",
+        profileId: "anthropic:d1-dead",
+      });
+      expect(started.ok).toBe(true);
+      if (!started.ok) return;
+      const result = await handleOnboardOAuthCallback({
+        sessionId: started.sessionId,
+        callbackUrl: "test-auth-code",
+        stateDir: paths.stateDir,
+        log: log(),
+      });
+      expect(result).toMatchObject({ ok: true });
+
+      const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+      // The dead origin is gone -- no silent parallel signed-out ghost...
+      expect(store.profiles["anthropic:d1-dead"]).toBeUndefined();
+      // ...the fresh account has its own row (the occupied dead row was NOT
+      // rebound: unproven identity never overwrites)...
+      const fresh = Object.keys(store.profiles).find((id) => id !== "anthropic:d1-dead");
+      expect(fresh).toBeTruthy();
+      // ...and the operator's name followed their intent onto it.
+      expect(store.profiles[fresh!].metadata?.displayName).toBe("D1");
+      expect(coreAuth.deleteAuthProfile).toHaveBeenCalledWith(
+        expect.objectContaining({ profileId: "anthropic:d1-dead" }),
+      );
+    });
+
+    it("never retires a LIVE origin row on an identity mismatch", async () => {
+      const storePath = seedStore({
+        version: 1,
+        profiles: {
+          "anthropic:default": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "old-access", // secret-scan-ok: synthetic fixture
+            refresh: "live-refresh", // secret-scan-ok: synthetic fixture
+            expires: Date.now() + 60_000,
+          },
+        },
+      });
+      wire({ "Bearer old-access": ["one@x.com", "u-old"], "*": ["two@x.com", "u-new"] }); // pii-ok: synthetic
+
+      const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
+        await import("../../plugin/src/onboard-auth.js");
+      const started = await handleOnboardOAuthStart({
+        provider: "anthropic",
+        profileId: "anthropic:default",
+      });
+      expect(started.ok).toBe(true);
+      if (!started.ok) return;
+      await handleOnboardOAuthCallback({
+        sessionId: started.sessionId,
+        callbackUrl: "test-auth-code",
+        stateDir: paths.stateDir,
+        log: log(),
+      });
+
+      const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+      // Signing into a different account from a working row's button must not
+      // delete the working row: both survive.
+      expect(store.profiles["anthropic:default"]).toBeTruthy();
+      expect(Object.keys(store.profiles).length).toBe(2);
+      expect(coreAuth.deleteAuthProfile).not.toHaveBeenCalled();
+    });
+
+    it("rebinds the origin row when the incoming identity provably matches it", async () => {
+      const storePath = seedStore({
+        version: 1,
+        profiles: {
+          "anthropic:d1-dead": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "old-access", // secret-scan-ok: synthetic fixture
+            refresh: "dead-refresh", // secret-scan-ok: synthetic fixture
+            expires: Date.now() - 60_000,
+          },
+        },
+        accounts: {
+          "anthropic:d1-dead": { provider: "anthropic", accountId: "u-old", email: "one@x.com" }, // pii-ok: synthetic
+        },
+        usageStats: {
+          "anthropic:d1-dead": {
+            oauthRefreshFailure: {
+              credentialHash: "h",
+              kind: "terminal",
+              attemptCount: 4,
+              failedAt: Date.now() - 1_000,
+            },
+          },
+        },
+      });
+      // Same account signs back in: every bearer resolves to the SAME identity.
+      wire({ "*": ["one@x.com", "u-old"] }); // pii-ok: synthetic
+
+      const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
+        await import("../../plugin/src/onboard-auth.js");
+      const started = await handleOnboardOAuthStart({
+        provider: "anthropic",
+        profileId: "anthropic:d1-dead",
+      });
+      expect(started.ok).toBe(true);
+      if (!started.ok) return;
+      const result = await handleOnboardOAuthCallback({
+        sessionId: started.sessionId,
+        callbackUrl: "test-auth-code",
+        stateDir: paths.stateDir,
+        log: log(),
+      });
+
+      // The identity scan rebinds THAT row: same profile id, fresh credential.
+      expect(result).toEqual({ ok: true, profileId: "anthropic:d1-dead" });
+      const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+      expect(Object.keys(store.profiles)).toEqual(["anthropic:d1-dead"]);
+      expect(store.profiles["anthropic:d1-dead"].access).toBe("new-access");
+      expect(coreAuth.deleteAuthProfile).not.toHaveBeenCalled();
+      // The intent itself was threaded end to end: allocation saw the origin
+      // row as the preferred id, not the hardcoded provider default.
+      expect(coreAuth.upsertOAuthAccountProfileVaultBacked).toHaveBeenCalledWith(
+        expect.objectContaining({ preferredProfileId: "anthropic:d1-dead" }),
+      );
     });
   });
 });

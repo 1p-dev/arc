@@ -283,6 +283,8 @@ interface Props {
   onSelectedNameChange?: (name: string | null) => void;
   /** Auto-select a provider on mount by its ProviderDef id (e.g. "claude-code", "codex", "openrouter"). */
   initialProviderId?: string;
+  /** Reconnect intent (#485): the profile row the operator initiated from. */
+  initialProfileId?: string;
 }
 
 type Phase =
@@ -342,7 +344,7 @@ type DiscoverResult = {
   error?: string;
 };
 
-export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId }: Props) {
+export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId, initialProfileId }: Props) {
   const gw = useGateway();
   const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
   const projectGuard = useProjectActionGuard();
@@ -719,6 +721,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     try {
       const res = await gw.request("onboard.oauth.start", {
         provider: provider.oauthProvider,
+        // Reconnect intent (#485): lets the callback rebind or retire the
+        // originating row instead of silently creating a parallel profile.
+        ...(initialProfileId ? { profileId: initialProfileId } : {}),
       });
       if (!res.ok) {
         throw new Error(res.error?.message ?? "Failed to start OAuth flow");
@@ -735,7 +740,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw]);
+  }, [gw, initialProfileId]);
 
   // Auto-select on mount when initialProviderId is provided.
   useEffect(() => {
