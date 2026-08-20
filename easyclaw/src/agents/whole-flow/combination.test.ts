@@ -30,6 +30,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../context-cache.js";
 import { MODEL_FIT_DOWNSIZE_MARGIN } from "../../sessions/model-fit-check.js";
 import { formatRouteDropReason, routeDropCause } from "../routing/drop-reason.js";
+import { collectModelAvailabilityAnnotations } from "../availability-annotation.js";
 import { markRouteModelUnavailable, resolveRoute } from "../routing/router.js";
 import { setModelIgnored, writeRoutingTable } from "../routing/store.js";
 import { runWithModelFallback } from "../model-fallback.js";
@@ -261,5 +262,52 @@ describe("combination: availability-state mixes with fallback (group C)", () => 
 
     expect(attempted).toEqual([EXPLICIT]);
     expect(servedModel).toBe("sol-like");
+  });
+});
+
+describe("combination B3: the compiled route and the choosing surface AGREE (ruling 23)", () => {
+  it("an operator ignore: annotated as intent, and absent from the chain entirely", async () => {
+    const cfg = arrange();
+    setModelIgnored(PRIMARY, true);
+
+    const route = resolveRoute({ cfg, context: {} });
+    const annotation = collectModelAvailabilityAnnotations()("easy-test-harness", "alpha");
+
+    // The annotation side: the choosing surface tells the operator this is
+    // THEIR decision, not an outage.
+    expect(annotation, "models.list annotation missing for the ignored model").toBeTruthy();
+    expect(annotation?.reason, "annotation side diverged from the compile").toBe("model_ignored");
+    expect(annotation?.source).toBe("operator");
+
+    // The compile side: intent is a hard block -- not primary, not fallback,
+    // not last resort.
+    const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+    expect(chain, "compile side diverged from the annotation: ignored model still in chain").not.toContain(
+      PRIMARY,
+    );
+  });
+
+  it("an automatic flag: annotated as automatic, and allowed at the BACK only", async () => {
+    const cfg = arrange();
+    markRouteModelUnavailable("easy-test-harness", "alpha");
+
+    const route = resolveRoute({ cfg, context: {} });
+    const annotation = collectModelAvailabilityAnnotations()("easy-test-harness", "alpha");
+
+    expect(annotation?.reason, "annotation side diverged from the compile").toBe("model_unavailable");
+    expect(annotation?.source).toBe("automatic");
+
+    // The agreement for automatic flags is subtler than absence: the model is
+    // NOT preferred (never the primary) but MAY stand at the back as the
+    // documented last resort. Both surfaces telling that same story is the
+    // invariant; an annotation saying unavailable while the compile leads
+    // with the model -- or the compile hiding it while the annotation says
+    // nothing -- is the D-family divergence this test exists to name.
+    expect(`${route.primary.provider}/${route.primary.model}`, "compile side leads with a flagged model").toBe(
+      FALLBACK,
+    );
+    if (route.fallbacks.includes(PRIMARY)) {
+      expect(route.fallbacks[route.fallbacks.length - 1]).toBe(PRIMARY);
+    }
   });
 });

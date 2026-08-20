@@ -272,3 +272,40 @@ describe("combination: oauth refresh rescue in the real walk (#498)", () => {
     expect(events).toHaveLength(2);
   });
 });
+
+describe("combination C2: group exhaustion tells its story", () => {
+  it("every account disabled: zero attempts, an exhausted event, and the caller's own binding", async () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "injector-rotation-"));
+    arrangeStore(agentDir, {
+      operatorDisabled: {
+        [`${PROVIDER}:a`]: { setAt: Date.now(), note: "combination C2" },
+        [`${PROVIDER}:b`]: { setAt: Date.now(), note: "combination C2" },
+      },
+    });
+
+    const events: AuthProfileRotationEvent[] = [];
+    const bindings: Array<string | undefined> = [];
+    const result = await runWithAuthProfileRotation<string>({
+      model: { id: "alpha", provider: PROVIDER } as never,
+      agentDir,
+      attempt: async (binding: { profileId?: string }) => {
+        bindings.push(binding.profileId);
+        return "served-on-fallback-binding";
+      },
+      fallback: {} as never,
+      onEvent: (event: AuthProfileRotationEvent) => events.push(event),
+    } as never);
+
+    // Nothing was ever attempted on an account: durable intent excluded them
+    // all before a single provider call. The reported story says so -- an
+    // exhausted event with tried=0 -- and the flow falls back to the caller's
+    // own binding rather than failing without having asked anything.
+    expect(result).toBe("served-on-fallback-binding");
+    expect(bindings).toEqual([undefined]);
+    const exhausted = events.find((e) => e.kind === "exhausted") as
+      | { kind: "exhausted"; tried: number }
+      | undefined;
+    expect(exhausted, "exhaustion must be reported, not silent").toBeTruthy();
+    expect(exhausted?.tried).toBe(0);
+  });
+});
