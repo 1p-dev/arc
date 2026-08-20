@@ -287,7 +287,10 @@ export const providerHealthHandlers: GatewayRequestHandlers = {
         provider: parsedModel.provider,
         model: parsedModel.model,
         profileId,
-        timeoutMs: 60_000,
+        // Manual Test is interactive: a hanging provider should answer
+        // "timeout" in seconds, not pin "Testing…" for a minute (#500). The
+        // CLI sweep keeps its own tighter budget.
+        timeoutMs: 15_000,
         maxTokens: MIN_PROVIDER_PROBE_OUTPUT_TOKENS, // secret-scan-ok -- numeric output budget
       });
       const issue =

@@ -1,142 +1,148 @@
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { onAgentEvent, resetAgentEventsForTest } from "../../infra/agent-events.js";
+import { __testing as seamTesting } from "../../canon/provider-result.js";
 import { FailoverError } from "../failover-error.js";
-
-const mocks = vi.hoisted(() => ({
-  root: "",
-  runEmbeddedPiAgent: vi.fn(),
-}));
+import { accountProbeDeps, probeProviderAccount } from "./account-probe.js";
 
 vi.mock("../agent-paths.js", () => ({
-  resolveOpenClawAgentDir: () => path.join(mocks.root, "agent"),
-}));
-vi.mock("../agent-scope.js", () => ({
-  resolveDefaultAgentId: () => "main",
-  resolveAgentWorkspaceDir: () => path.join(mocks.root, "workspace"),
-}));
-vi.mock("../workspace.js", () => ({
-  resolveDefaultAgentWorkspaceDir: () => path.join(mocks.root, "workspace-fallback"),
-}));
-vi.mock("../../config/sessions/paths.js", () => ({
-  resolveSessionTranscriptsDirForAgent: () => path.join(mocks.root, "sessions"),
-  resolveSessionTranscriptPath: (sessionId: string) =>
-    path.join(mocks.root, "sessions", `${sessionId}.jsonl`),
-}));
-vi.mock("../pi-embedded.js", () => ({
-  runEmbeddedPiAgent: mocks.runEmbeddedPiAgent,
+  resolveOpenClawAgentDir: () => path.join("/tmp", "probe-test-agent"),
 }));
 
-import { probeProviderAccount } from "./account-probe.js";
+const originalDeps = { ...accountProbeDeps };
+
+const completeSimple = vi.fn();
+const getApiKeyForModel = vi.fn();
+const prepareProviderRuntimeAuth = vi.fn();
+const resolveModelWithRegistry = vi.fn();
+
+const MODEL = { provider: "zai", id: "glm-5.2", api: "openai-completions" };
+
+function stubLogger() {
+  const record = () => () => {};
+  return {
+    subsystem: "canon-classify",
+    isEnabled: () => true,
+    trace: record(),
+    debug: record(),
+    info: record(),
+    warn: record(),
+    error: record(),
+    fatal: record(),
+    raw: () => {},
+    child: () => stubLogger(),
+  } as never;
+}
 
 beforeEach(() => {
-  resetAgentEventsForTest();
-  mocks.root = fs.mkdtempSync(path.join(os.tmpdir(), "provider-account-probe-"));
-  mocks.runEmbeddedPiAgent.mockReset();
-  mocks.runEmbeddedPiAgent.mockResolvedValue({});
+  completeSimple.mockReset().mockResolvedValue({ stopReason: "stop", content: [] });
+  getApiKeyForModel
+    .mockReset()
+    .mockResolvedValue({ apiKey: "resolved-key", profileId: "zai:default", mode: "api-key", source: "test" });
+  prepareProviderRuntimeAuth.mockReset().mockResolvedValue(undefined);
+  resolveModelWithRegistry.mockReset().mockReturnValue(MODEL);
+  Object.assign(accountProbeDeps, {
+    ensureOpenClawModelsJson: vi.fn(),
+    discoverAuthStorage: vi.fn(() => ({}) as never),
+    discoverModels: vi.fn(async () => ({}) as never),
+    resolveModelWithRegistry,
+    getApiKeyForModel,
+    prepareProviderRuntimeAuth,
+    completeSimple,
+  });
+  seamTesting.setDepsForTest({ logger: stubLogger() });
 });
 
 afterEach(() => {
-  resetAgentEventsForTest();
-  fs.rmSync(mocks.root, { recursive: true, force: true });
+  Object.assign(accountProbeDeps, originalDeps);
+  seamTesting.setDepsForTest(null);
+  seamTesting.clearRegistryForTest();
 });
 
-describe("probeProviderAccount", () => {
-  it("isolates the account and raises a too-small output allowance to the portable minimum", async () => {
-    const result = await probeProviderAccount({
-      config: {},
-      provider: "zai",
-      model: "glm-5.2",
-      profileId: "zai:default",
-      timeoutMs: 5_000,
-      maxTokens: 8,
-    });
+function probe(overrides: Partial<Parameters<typeof probeProviderAccount>[0]> = {}) {
+  return probeProviderAccount({
+    config: {},
+    provider: "zai",
+    model: "glm-5.2",
+    profileId: "zai:default",
+    timeoutMs: 5_000,
+    maxTokens: 8,
+    ...overrides,
+  });
+}
 
+describe("probeProviderAccount (slim, #500)", () => {
+  it("makes ONE pinned completion: exact profile, no system prompt, no retries, floored tokens", async () => {
+    const result = await probe();
     expect(result.status).toBe("ok");
-    expect(mocks.runEmbeddedPiAgent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        authProfileId: "zai:default",
-        authProfileProbe: true,
-        disableTools: true,
-        skillsSnapshot: { prompt: "", skills: [], resolvedSkills: [] },
-        provider: "zai",
-        model: "glm-5.2",
-        streamParams: { maxTokens: 16 },
-      }),
+    expect(getApiKeyForModel).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: "zai:default" }),
     );
+    expect(completeSimple).toHaveBeenCalledTimes(1);
+    const [model, context, options] = completeSimple.mock.calls[0];
+    expect(model).toBe(MODEL);
+    expect(context.systemPrompt).toBeUndefined();
+    expect(context.messages).toHaveLength(1);
+    expect(options).toMatchObject({ apiKey: "resolved-key", maxTokens: 16, maxRetries: 0 });
   });
 
-  it("returns the exact router reason as structured data", async () => {
-    mocks.runEmbeddedPiAgent.mockRejectedValue(
+  it("returns the canonical seam verdict as structured data on failure", async () => {
+    completeSimple.mockRejectedValue(
       new FailoverError("429 Insufficient balance. Please recharge.", {
         reason: "billing",
         provider: "zai",
         model: "glm-5.2",
       }),
     );
-
-    const result = await probeProviderAccount({
-      config: {},
-      provider: "zai",
-      model: "glm-5.2",
-      profileId: "zai:default",
-      timeoutMs: 5_000,
-      maxTokens: 8,
-    });
-
+    const result = await probe();
     expect(result).toMatchObject({
       status: "billing",
       reason: "billing",
-      error: "429 Insufficient balance. Please recharge.",
+      error: expect.stringContaining("Insufficient balance"),
     });
   });
 
-  it("closes lifecycle when a directly owned probe handles a thrown failure", async () => {
-    const phases: unknown[] = [];
-    const stop = onAgentEvent((event) => {
-      if (event.runId.startsWith("probe-")) {
-        phases.push(event.data.phase);
-      }
-    });
-    mocks.runEmbeddedPiAgent.mockRejectedValue(
-      new FailoverError("request failed", {
-        reason: "rate_limit",
-        provider: "zai",
-        model: "glm-5.2",
-      }),
-    );
-
-    await probeProviderAccount({
-      config: {},
-      provider: "zai",
-      model: "glm-5.2",
-      timeoutMs: 5_000,
-      maxTokens: 16,
-    });
-    stop();
-
-    expect(phases).toEqual(["error"]);
+  it("fails closed when the completion resolves with an error stop", async () => {
+    completeSimple.mockResolvedValue({ stopReason: "error", errorMessage: "boom", content: [] });
+    const result = await probe();
+    expect(result.status).not.toBe("ok");
+    expect(result.error).toContain("boom");
   });
 
-  it("fails closed when the runner resolves with an error payload", async () => {
-    mocks.runEmbeddedPiAgent.mockResolvedValue({
-      payloads: [{ text: "LLM request timed out.", isError: true }],
-      meta: { stopReason: "timeout" },
-    });
+  it("reports an unknown model as model_not_found without touching the wire", async () => {
+    resolveModelWithRegistry.mockReturnValue(undefined);
+    const result = await probe();
+    expect(result.reason).toBe("model_not_found");
+    expect(completeSimple).not.toHaveBeenCalled();
+  });
 
-    const result = await probeProviderAccount({
-      config: {},
-      provider: "zai",
-      model: "glm-5.2",
-      timeoutMs: 5_000,
-      maxTokens: 8,
+  it("probes the plugin-prepared endpoint and credential when a provider rewrites them", async () => {
+    prepareProviderRuntimeAuth.mockResolvedValue({
+      apiKey: "runtime-key",
+      baseUrl: "https://entitlement.example",
     });
+    await probe();
+    const [model, , options] = completeSimple.mock.calls[0];
+    expect(model.baseUrl).toBe("https://entitlement.example");
+    expect(options.apiKey).toBe("runtime-key");
+  });
 
-    expect(result).toMatchObject({
-      status: "timeout",
-      reason: "timeout",
-    });
+  it("forces the timeout reason when the probe deadline aborts the call", async () => {
+    vi.useFakeTimers();
+    try {
+      completeSimple.mockImplementation(
+        (_model: unknown, _context: unknown, options: { signal: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            options.signal.addEventListener("abort", () =>
+              reject(new Error("This operation was aborted")),
+            );
+          }),
+      );
+      const pending = probe({ timeoutMs: 1_000 });
+      await vi.advanceTimersByTimeAsync(1_100);
+      const result = await pending;
+      expect(result).toMatchObject({ status: "timeout", reason: "timeout" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
