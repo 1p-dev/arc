@@ -186,7 +186,7 @@ describe("the terminal card carries the explainer (operator, 2026-08-20)", () =>
       { ref: "openai-codex/gpt-5.5", outcome: "skipped", reason: "auth" },
     ]);
     expect(result.why).toBe(
-      "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Tried openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
+      "No model could serve this turn. Tried openai-codex/gpt-5.6-terra — signed out, needs reconnecting. Skipped openai-codex/gpt-5.5 — signed out, needs reconnecting. No fallback is configured under Routes, so the chat stopped there. What you can do: add a fallback under Routes so the chat can continue on another model, or reconnect the account under Settings → Providers, or pick another model.",
     );
     // The existing guidance is untouched beside it.
     expect(result.reason).toBe("auth");

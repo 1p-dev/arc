@@ -1066,6 +1066,14 @@ export async function runWithModelFallback<T>(params: {
   ) => Promise<BeforeUndersizedCandidateResult>;
   /** Final caller-owned generation guard, outside candidate error recovery. */
   beforeCandidateDispatch?: (candidate: ModelCandidate) => Promise<void> | void;
+  /**
+   * What the caller already decided before this walk -- route-compile drops in
+   * chain order (ignored by you, switched off by you, flagged unavailable…) --
+   * so the explainer's trace is the turn's WHOLE decision sequence, not just
+   * the candidates this walk touched (operator, 2026-08-20: "we tried 4
+   * providers, and they all failed, here they are").
+   */
+  priorTrace?: ReadonlyArray<TraceStep>;
   /** Include the attempted model change in the fallback candidate's run options. */
   includeFallbackTransition?: boolean;
   run: ModelFallbackRunFn<T>;
@@ -1483,7 +1491,7 @@ export async function runWithModelFallback<T>(params: {
       fallbackTransitionAttempt += 1;
       // The explainer rides the hop: the walk so far (skips and failures, in
       // order) plus this candidate as the one serving, and the composed why.
-      const trace = toFallbackTraceSteps(attempts, candidate);
+      const trace = toFallbackTraceSteps(attempts, candidate, params.priorTrace);
       runOptions = {
         ...(runOptions ?? {}),
         fallbackTransition: {
@@ -1694,6 +1702,7 @@ export async function runWithModelFallback<T>(params: {
     message: rawError,
     attempts,
     fallbackConfigured: hasFallbackCandidates,
+    priorTrace: params.priorTrace,
     availableProviderIds: resolveAvailableProvidersOutsideChain({
       authStore,
       candidates,

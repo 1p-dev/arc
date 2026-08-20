@@ -189,12 +189,15 @@ export function describeTraceReason(
   }
 }
 
-/** One sentence per row: "Tried <ref> — <phrase>." / "Serving from <ref>." */
+/** One sentence per row, by outcome: "Skipped <ref> — <phrase>." (passed over
+ * before dispatch: your setting, a compile drop, a cooldown, a capability),
+ * "Tried <ref> — <phrase>." (dispatched and failed), "Serving from <ref>." */
 export function formatTraceStep(step: TraceStep, opts?: { now?: number }): string {
   if (step.outcome === "served") {
     return `Serving from ${step.ref}.`;
   }
-  return `Tried ${step.ref} — ${describeTraceReason(step.reason, { until: step.until, now: opts?.now })}.`;
+  const verb = step.outcome === "skipped" ? "Skipped" : "Tried";
+  return `${verb} ${step.ref} — ${describeTraceReason(step.reason, { until: step.until, now: opts?.now })}.`;
 }
 
 type RemedyKey =

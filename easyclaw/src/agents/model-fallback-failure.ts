@@ -46,13 +46,22 @@ export type TerminalModelFailurePresentation = {
 export function toFallbackTraceSteps(
   attempts: ReadonlyArray<FallbackAttempt>,
   served?: ModelCandidate,
+  /** What happened BEFORE the walk: compile drops in chain order (ignored by
+   * you, switched off by you, flagged unavailable…). The trace is the turn's
+   * whole decision sequence, so these lead it. */
+  prior?: ReadonlyArray<TraceStep>,
 ): TraceStep[] {
-  const steps: TraceStep[] = attempts.map((attempt) => ({
-    ref: `${attempt.provider}/${attempt.model}`,
-    outcome: attempt.dispatched ? "failed" : "skipped",
-    reason: attempt.reason ?? "unknown",
-    ...(attempt.until !== undefined ? { until: attempt.until } : {}),
-  }));
+  const steps: TraceStep[] = [
+    ...(prior ?? []).map((step) => ({ ...step })),
+    ...attempts.map(
+      (attempt): TraceStep => ({
+        ref: `${attempt.provider}/${attempt.model}`,
+        outcome: attempt.dispatched ? "failed" : "skipped",
+        reason: attempt.reason ?? "unknown",
+        ...(attempt.until !== undefined ? { until: attempt.until } : {}),
+      }),
+    ),
+  ];
   if (served) {
     steps.push({ ref: `${served.provider}/${served.model}`, outcome: "served" });
   }
@@ -187,11 +196,13 @@ export function presentTerminalModelFailure(params: {
   availableProviderIds?: readonly string[];
   /** False when the chain ran with no fallback beyond its primary. */
   fallbackConfigured?: boolean;
+  /** Compile-time skips that preceded the walk, in chain order. */
+  priorTrace?: ReadonlyArray<TraceStep>;
   now?: number;
 }): TerminalModelFailurePresentation {
   const attempts = params.attempts.map((attempt) => ({ ...attempt }));
   const reason = resolveTerminalModelFailureReason(attempts);
-  const trace = toFallbackTraceSteps(attempts);
+  const trace = toFallbackTraceSteps(attempts, undefined, params.priorTrace);
   const why = formatTerminalWalkWhy({
     steps: trace,
     fallbackConfigured: params.fallbackConfigured,
@@ -316,6 +327,8 @@ export function createModelFallbackFailureError(params: {
   availableProviderIds?: readonly string[];
   /** False when the chain ran with no fallback beyond its primary. */
   fallbackConfigured?: boolean;
+  /** Compile-time skips that preceded the walk, in chain order. */
+  priorTrace?: ReadonlyArray<TraceStep>;
   /**
    * Milliseconds until the soonest account cooldown behind this failure expires.
    * Callers pass it when they hold the auth store; it becomes the transport's
@@ -328,6 +341,7 @@ export function createModelFallbackFailureError(params: {
     attempts: params.attempts,
     availableProviderIds: params.availableProviderIds,
     fallbackConfigured: params.fallbackConfigured,
+    priorTrace: params.priorTrace,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   return new ModelFallbackFailureError(params.message, {

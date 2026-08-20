@@ -548,6 +548,8 @@ describe("runWithModelFallback", () => {
       model: "gpt-4.1-mini",
       fallbacksOverride: ["anthropic/claude-haiku-3-5", "google/gemini-2.5-flash"],
       includeFallbackTransition: true,
+      // What the caller decided before the walk leads the trace (compile skips).
+      priorTrace: [{ ref: "xai/grok-4.6", outcome: "skipped", reason: "operator_ignored" }],
       run,
     });
 
@@ -558,13 +560,14 @@ describe("runWithModelFallback", () => {
       toModel: "gemini-2.5-flash",
       attempt: 2,
       trace: [
+        { ref: "xai/grok-4.6", outcome: "skipped", reason: "operator_ignored" },
         { ref: "openai/gpt-4.1-mini", outcome: "failed", reason: "unknown" },
         { ref: "anthropic/claude-haiku-3-5", outcome: "failed", reason: "unknown" },
         { ref: "google/gemini-2.5-flash", outcome: "served" },
       ],
       why:
-        "Tried openai/gpt-4.1-mini — failed. Tried anthropic/claude-haiku-3-5 — failed. " +
-        "Serving from google/gemini-2.5-flash. What you can do: pick another model.",
+        "Skipped xai/grok-4.6 — ignored by you. Tried openai/gpt-4.1-mini — failed. Tried anthropic/claude-haiku-3-5 — failed. " +
+        "Serving from google/gemini-2.5-flash. What you can do: unignore the model from its info panel, or pick another model.",
     });
   });
 

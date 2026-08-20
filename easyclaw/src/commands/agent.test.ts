@@ -2051,6 +2051,8 @@ describe("agentCommand", () => {
       firstError: unknown;
       firstTurnPersisted: boolean;
       chain?: string[];
+      /** Models the operator ignored (flagged after the chain is seeded). */
+      ignore?: string[];
     }) {
       return withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
@@ -2059,6 +2061,9 @@ describe("agentCommand", () => {
         // not leak into this test).
         const chain = params.chain ?? ["xai/grok-4.5", "openai/gpt-5.2"];
         seedRoutingDefaultChain(chain);
+        for (const modelKey of params.ignore ?? []) {
+          flagModelUnavailable({ modelKey, reason: "operator_ignored", catalogSignature: "" });
+        }
         mockConfig(home, store, {
           models: Object.fromEntries(chain.map((model) => [model, {}])),
         });
@@ -2108,6 +2113,35 @@ describe("agentCommand", () => {
         };
       });
     }
+
+    it("tells the whole turn: the model you ignored, the provider that was overloaded, the one that served (operator, 2026-08-20)", async () => {
+      // The operator's drill on mai, verbatim want: "we tried 4 providers, and
+      // they all failed, here they are". The compile skip (ignored grok) must
+      // lead the runtime walk's own failure in the trace and the why.
+      const { calls } = await runFallbackRetry({
+        firstError: new FailoverError("503 overloaded", { reason: "overloaded", status: 503 }),
+        firstTurnPersisted: false,
+        chain: ["xai/grok-4.6", "openai-codex/gpt-5.6-terra", "moonshot/kimi-k3"],
+        ignore: ["xai/grok-4.6"],
+      });
+      expect(calls).toHaveLength(2);
+      // The ignore itself is not news on a default selection (ruling 25).
+      expect(calls[0]?.preDispatchFallbackTransition).toBeUndefined();
+      expect(calls[1]?.fallbackTransition).toMatchObject({
+        fromProvider: "openai-codex",
+        fromModel: "gpt-5.6-terra",
+        toProvider: "moonshot",
+        toModel: "kimi-k3",
+        trace: [
+          { ref: "xai/grok-4.6", outcome: "skipped", reason: "operator_ignored" },
+          { ref: "openai-codex/gpt-5.6-terra", outcome: "failed", reason: "overloaded" },
+          { ref: "moonshot/kimi-k3", outcome: "served" },
+        ],
+        why:
+          "Skipped xai/grok-4.6 — ignored by you. Tried openai-codex/gpt-5.6-terra — provider overloaded. " +
+          "Serving from moonshot/kimi-k3. What you can do: unignore the model from its info panel, or wait for it to recover, or pick another model.",
+      });
+    });
 
     it("continues the failed turn after a post-prompt failover", async () => {
       const { calls, lifecycle } = await runFallbackRetry({
@@ -2357,7 +2391,7 @@ describe("agentCommand", () => {
           { ref: "openai/gpt-4.1-mini", outcome: "served" },
         ],
         why:
-          "You pinned anthropic/claude-retired. Tried anthropic/claude-retired — not in the model catalogue. " +
+          "You pinned anthropic/claude-retired. Skipped anthropic/claude-retired — not in the model catalogue. " +
           "Serving from openai/gpt-4.1-mini. The pin to anthropic/claude-retired has been cleared; the chat now follows the default. " +
           "What you can do: fix or replace the routing entry, or pick another model.",
         attempt: 1,
@@ -2418,7 +2452,7 @@ describe("agentCommand", () => {
           { ref: "openai/gpt-4.1-mini", outcome: "served" },
         ],
         why:
-          "Tried anthropic/claude-opus-4-5 — model not found. Serving from openai/gpt-4.1-mini. " +
+          "Skipped anthropic/claude-opus-4-5 — model not found. Serving from openai/gpt-4.1-mini. " +
           "What you can do: fix or replace the routing entry, or pick another model.",
         attempt: 1,
       });
@@ -2630,7 +2664,7 @@ describe("agentCommand", () => {
             { ref: `anthropic/${lastRun?.model}`, outcome: "served" },
           ],
           why:
-            `You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — provider switched off by you. ` +
+            `You pinned openai/gpt-4.1-mini. Skipped openai/gpt-4.1-mini — provider switched off by you. ` +
             `Serving from anthropic/${lastRun?.model}. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. ` +
             `What you can do: re-enable the provider under Settings → Providers, or pick another model.`,
         });
@@ -2762,7 +2796,7 @@ describe("agentCommand", () => {
             { ref: "anthropic/claude-opus-4-5", outcome: "served" },
           ],
           why:
-            "You pinned openai/gpt-4.1-mini. Tried openai/gpt-4.1-mini — ignored by you. " +
+            "You pinned openai/gpt-4.1-mini. Skipped openai/gpt-4.1-mini — ignored by you. " +
             "Serving from anthropic/claude-opus-4-5. The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. " +
             "What you can do: unignore the model from its info panel, or pick another model.",
         });

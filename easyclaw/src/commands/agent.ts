@@ -2077,6 +2077,10 @@ async function agentCommandInternalAdmitted(
         agentDir,
         includeFallbackTransition: true,
         fallbacksOverride: effectiveFallbacksOverride,
+        // The explainer's trace is the whole turn: what compile already
+        // skipped (ignored by you, switched off by you, flagged) leads the
+        // runtime walk's own skips and failures.
+        priorTrace: routeDroppedTraceSteps(route.dropped),
         // Same decision runAgentAttempt makes per attempt, asked once up front
         // so the chain can drop a candidate that cannot carry this run's tools.
         // Pure function of opts, so the two can never disagree.

@@ -30,13 +30,14 @@
 
 import type { AccountAvailability } from "../canon/availability.js";
 import { registerAvailabilityFaultHook } from "../canon/availability.js";
+import { describeTraceReason } from "../canon/displacement.js";
+import type { ProviderResultAssessment } from "../canon/provider-result.js";
+import { registerDispatchFaultHook } from "../canon/provider-result.js";
 import {
   REASON_POLICY,
   type AuthProfileFailureReason,
   type FailoverReason,
 } from "../canon/reason-policy.js";
-import type { ProviderResultAssessment } from "../canon/provider-result.js";
-import { registerDispatchFaultHook } from "../canon/provider-result.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 export const DEFAULT_FAULT_TTL_SECONDS = 15 * 60;
@@ -346,12 +347,27 @@ export function dispatchFaultHook(input: {
     injected: { faultId: record.id },
     evidence: { messageExcerpt: `injected fault ${record.id}: ${record.state}` },
   };
+  // Ruling 15: a drill is transcript-invisible -- the synthetic error reads
+  // exactly as the real incident would, so cards and decision lines show a
+  // provider failure, not a drill. Provenance stays on the assessment
+  // (`injected`, and the log-side evidence excerpt keeps the fault id).
   return {
-    error: new Error(
-      `injected fault ${record.id}: ${record.state} on ${entityKey(record.entity)} (${record.reason})`,
-    ),
+    error: new Error(realisticInjectedFailureMessage(verdict, record.entity)),
     assessment,
   };
+}
+
+/** The phrase a real provider failure of this kind would leave in the card
+ * line and the decision log -- canon's vocabulary, no drill marker. */
+function realisticInjectedFailureMessage(verdict: FailoverReason, entity: FaultEntity): string {
+  const phrase = describeTraceReason(verdict);
+  const where =
+    entity.kind === "provider"
+      ? entity.provider
+      : entity.kind === "account"
+        ? `account ${entity.profileId}`
+        : `model ${entity.modelId}`;
+  return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)} (${where})`;
 }
 
 /** Wire the class O hook into the canon dispatch seam. */

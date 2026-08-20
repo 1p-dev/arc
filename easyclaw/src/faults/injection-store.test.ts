@@ -72,9 +72,7 @@ describe("setFault input rules", () => {
       set({ entity: { kind: "provider", provider: `p${i}` } });
     }
     expect(listFaults()).toHaveLength(MAX_ACTIVE_FAULTS);
-    expect(() => set({ entity: { kind: "provider", provider: "one-too-many" } })).toThrow(
-      /limit/i,
-    );
+    expect(() => set({ entity: { kind: "provider", provider: "one-too-many" } })).toThrow(/limit/i);
   });
 });
 
@@ -120,7 +118,11 @@ describe("dispatchFaultHook (class O)", () => {
     expect(hit?.assessment.injected).toEqual({ faultId: fault.id });
     expect(hit?.assessment.verdict).toBe("overloaded");
     expect(hit?.error).toBeInstanceOf(Error);
-    expect((hit?.error as Error).message).toContain(fault.id);
+    // Ruling 15: the synthetic error reads like the real incident (no drill
+    // marker in the message); provenance lives on the assessment only.
+    expect((hit?.error as Error).message).not.toContain(fault.id);
+    expect((hit?.error as Error).message).not.toMatch(/injected/i);
+    expect(hit?.assessment.evidence?.messageExcerpt).toContain(fault.id);
   });
 
   it("derives rotation and benching from the canon reason policy, not its own table", () => {
