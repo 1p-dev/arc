@@ -66,6 +66,13 @@ import {
   type ParsedSubagentContext,
 } from "./parsing";
 
+/** The name the router's cards carry, given by the operator: "Call it 'Easy
+ *  Routing'". One constant, so the fallback, refusal and terminal cards cannot
+ *  drift into three names for one family -- and so a card can never be titled
+ *  by whatever string a provider happened to return. Exported for the tests,
+ *  which assert this value rather than a literal. */
+export const ROUTING_CARD_TITLE = "Easy Routing";
+
 /** Renders a parsed subagent-context message as a structured card. */
 export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {
   const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
@@ -646,7 +653,26 @@ const ErrorBubbleCard = ({
       <div className="flex items-start gap-3">
         <WarningSign className="w-9 h-9 shrink-0 -mt-1" />
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold text-foreground break-words">{headline}</div>
+          {/* Same family name as the fallback and refusal cards. This card is
+              the end of the same walk -- the router ran out of models -- so it
+              is titled the same way, above a headline that varies.
+              Muted here, full strength on the strip: this card already has a
+              strong headline for the eyebrow to sit above, and the strip does
+              not. The WORDS are the constant; the weight answers to whatever
+              else is on the card. */}
+          {hasModelFailure && (
+            <div className="text-xs font-semibold text-muted-foreground break-words">
+              {ROUTING_CARD_TITLE}
+            </div>
+          )}
+          <div
+            className={cn(
+              "text-sm font-semibold text-foreground break-words",
+              hasModelFailure && "mt-0.5",
+            )}
+          >
+            {headline}
+          </div>
           {failureHint && (
             <div className="mt-1 text-[12px] text-muted-foreground break-words">{failureHint}</div>
           )}
@@ -953,7 +979,15 @@ const DISK_SAFEGUARD_NOTICE_BODY =
 const GATEWAY_RESTART_NOTICE_TEXT =
   "The gateway restarted mid-response, the agent is aware of the situation";
 
-type ModelFallbackNoticeParts = { transition: string; reason: string };
+type ModelFallbackNoticeParts = {
+  /** The human line: what the router did. */
+  transition: string;
+  /** A gateway-AUTHORED sentence, safe to show. Empty when all we have is the
+   *  provider's own words, which go to `technical` instead. */
+  reason: string;
+  /** The provider's / router's raw string, for the disclosure only. */
+  technical: string;
+};
 
 const MODEL_FALLBACK_ATTEMPT_PREFIX = "Attempting model fallback from ";
 const MODEL_FALLBACK_COMPLETE_PREFIX = "Model fell back from ";
@@ -1003,12 +1037,22 @@ function splitModelFallbackNotice(
     return {
       transition: `Serving from ${to}`,
       reason: detail || (structuredReason ? `${structuredReason}: ${from}` : from),
+      // Nothing demoted on this path: an intent reason is a sentence about the
+      // operator's own action ("Switched off by you: openai-codex/gpt-5.6-terra"),
+      // composed in canon, not a provider fault code.
+      technical: "",
     };
   }
   if (from && to && structuredReason) {
     return {
       transition: `${prefix ?? MODEL_FALLBACK_ATTEMPT_PREFIX}${from} to ${to}`,
-      reason: structuredReason,
+      // The raw reason is DEMOTED, not shown and not dropped. It was rendering
+      // as the line under the title -- close enough to the top of the card that
+      // the operator read it as the heading -- and on a drill it says "injected
+      // fault fault-7: overloaded on account:… (operator fallover drill)". The
+      // card's own sentence is the transition; the fault code is a detail.
+      reason: "",
+      technical: structuredReason,
     };
   }
   if (!prefix) return null;
@@ -1022,7 +1066,9 @@ function splitModelFallbackNotice(
 
   const transition = trimmed.slice(0, reasonStart).trim();
   const reason = stripLeadingWarningEmoji(withoutFinalPeriod.slice(reasonStart + 2, -1)).trim();
-  return transition && reason ? { transition, reason } : null;
+  // Parsed out of gateway prose, so it is the same provider text by another
+  // route -- demoted for the same reason.
+  return transition && reason ? { transition, reason: "", technical: reason } : null;
 }
 
 /** A non-error system entry (model-fallback, gateway-restart, notice): a small
@@ -1053,10 +1099,22 @@ function readTrace(data: Record<string, unknown> | undefined): FallbackTraceRow[
  * appears. When `why` is absent (rows written before the field) the affordance
  * does not appear at all, rather than opening onto a thinner reconstruction.
  */
-const WhyExplainer = ({ data }: { data?: Record<string, unknown> }) => {
+const WhyExplainer = ({
+  data,
+  technical,
+}: {
+  data?: Record<string, unknown>;
+  /** The provider's / router's own words for the failure. Never rendered in the
+   *  card body: it is machine text ("injected fault fault-7: overloaded on
+   *  account:openai-codex:5eed0005 …") and it was leaking into the place a
+   *  reader looks first. It belongs here, behind a disclosure, where someone
+   *  who wants it can find it. */
+  technical?: string;
+}) => {
   const [open, setOpen] = useState(false);
   const why = readFallbackDataString(data, "why");
-  if (!why) return null;
+  const raw = technical?.trim() ?? "";
+  if (!why && !raw) return null;
   const trace = readTrace(data);
   return (
     <div className="mt-1.5">
@@ -1067,13 +1125,19 @@ const WhyExplainer = ({ data }: { data?: Record<string, unknown> }) => {
         className="inline-flex items-center gap-1 text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
       >
         <ChevronRight className={cn("h-3 w-3 transition-transform", open && "rotate-90")} />
-        Why am I seeing this?
+        {/* The label promises only what the panel can deliver. With a composed
+            `why` it answers the question; with nothing but the raw string it
+            would be an instrument that claims an explanation and shows a fault
+            code. */}
+        {why ? "Why am I seeing this?" : "Technical details"}
       </button>
       {open && (
         <div className="mt-1.5 space-y-2 rounded border border-border bg-muted/30 px-2.5 py-2">
-          <p className="break-words whitespace-pre-wrap text-[11px] leading-relaxed text-foreground/80">
-            {why}
-          </p>
+          {why && (
+            <p className="break-words whitespace-pre-wrap text-[11px] leading-relaxed text-foreground/80">
+              {why}
+            </p>
+          )}
           {trace.length > 0 && (
             <ol className="space-y-1">
               {trace.map((row, index) => {
@@ -1102,6 +1166,11 @@ const WhyExplainer = ({ data }: { data?: Record<string, unknown> }) => {
               })}
             </ol>
           )}
+          {raw && (
+            <p className="break-words whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">
+              {raw}
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -1110,13 +1179,21 @@ const WhyExplainer = ({ data }: { data?: Record<string, unknown> }) => {
 
 const SystemNoticeStrip = ({
   severity,
+  title,
   text,
   detail,
   headline = false,
   role,
   explain,
+  technical,
 }: {
   severity: "info" | "warn" | "error";
+  /** Names the FAMILY this card belongs to, not this instance -- "Easy Routing"
+   *  for every card about the router choosing a model. The operator asked for
+   *  it by name after a raw fault string turned up where a title should be:
+   *  "Call it 'Easy Routing'". A constant title is the thing a raw string can
+   *  never displace. */
+  title?: string;
   text: string;
   detail?: string;
   headline?: boolean;
@@ -1124,6 +1201,8 @@ const SystemNoticeStrip = ({
   /** Event data carrying `why` / `trace`; the affordance renders only when
    *  `why` is present. */
   explain?: Record<string, unknown>;
+  /** Machine text for the disclosure -- see WhyExplainer's `technical`. */
+  technical?: string;
 }) => {
   // Same visual language as ErrorBubbleCard: flat card, amber accent edge for
   // anything that needs attention, the solid WarningSign instead of a thin
@@ -1142,27 +1221,29 @@ const SystemNoticeStrip = ({
       ) : (
         <WarningSign className="w-5 h-5 shrink-0" />
       )}
-      {detail ? (
-        <div className="min-w-0">
-          <div
-            className={cn(
-              "break-words whitespace-pre-wrap",
-              headline ? "font-medium text-foreground/90" : "text-foreground/80",
-            )}
-          >
-            {stripLeadingWarningEmoji(text)}
-          </div>
+      {/* One body, not two branches. The title/text/detail rows each render
+          when they have something to say, so adding the family title did not
+          need a third arrangement of the same three lines. */}
+      <div className="min-w-0">
+        {title && (
+          <div className="font-semibold text-foreground break-words">{title}</div>
+        )}
+        <div
+          className={cn(
+            "break-words whitespace-pre-wrap",
+            title && "mt-0.5",
+            headline ? "font-medium text-foreground/90" : "text-foreground/80",
+          )}
+        >
+          {stripLeadingWarningEmoji(text)}
+        </div>
+        {detail && (
           <div className="mt-0.5 break-words whitespace-pre-wrap text-muted-foreground">
             {stripLeadingWarningEmoji(detail)}
           </div>
-          <WhyExplainer data={explain} />
-        </div>
-      ) : (
-        <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">
-          {stripLeadingWarningEmoji(text)}
-          <WhyExplainer data={explain} />
-        </div>
-      )}
+        )}
+        <WhyExplainer data={explain} technical={technical} />
+      </div>
     </div>
   );
 };
@@ -1532,18 +1613,35 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
     return parts ? (
       <SystemNoticeStrip
         severity={system.severity}
+        title={ROUTING_CARD_TITLE}
         text={parts.transition}
-        detail={parts.reason}
+        detail={parts.reason || undefined}
         explain={system.data}
+        technical={parts.technical}
       />
     ) : (
-      <SystemNoticeStrip severity={system.severity} text={text} explain={system.data} />
+      // Unparsed: `text` is the gateway's whole sentence, which is the most
+      // human thing available. The title still belongs -- it is the family's
+      // name, not a summary of this row.
+      <SystemNoticeStrip
+        severity={system.severity}
+        title={ROUTING_CARD_TITLE}
+        text={text}
+        explain={system.data}
+      />
     );
   }
   if (system.type === "model-refused") {
     // Carries `why` but never `trace`: nothing was tried, so there is no walk
     // to show. The explainer renders the sentence alone.
-    return <SystemNoticeStrip severity={system.severity} text={text} explain={system.data} />;
+    return (
+      <SystemNoticeStrip
+        severity={system.severity}
+        title={ROUTING_CARD_TITLE}
+        text={text}
+        explain={system.data}
+      />
+    );
   }
   return null;
 }

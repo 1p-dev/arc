@@ -2,10 +2,13 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
-import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
+import {
+  ROUTING_CARD_TITLE,
+  SystemNoticeCard,
+} from "@/components/assistant-ui/thread/cards";
 
 describe("SystemNoticeCard model fallback", () => {
-  it("puts the fallback reason on a lighter second line without repeating the warning icon", () => {
+  it("keeps the provider's own words out of the card body, behind the disclosure", () => {
     const { container } = render(
       <SystemNoticeCard
         system={{
@@ -23,16 +26,52 @@ describe("SystemNoticeCard model fallback", () => {
       />,
     );
 
+    // The reason used to be the visible second line. On a failover drill that
+    // line reads "injected fault fault-7: overloaded on account:… (operator
+    // fallover drill)", close enough to the top of the card that the operator
+    // read it as the card's title: "it shows ' (operator fallover…' in the
+    // top". It is demoted, not dropped.
     const transition = screen.getByText(
       "Attempting model fallback from openai/gpt-5.6-luna to openai-codex/gpt-5.6-terra",
     );
-    const reason = screen.getByText("API rate limit reached. Please try again later");
-
     expect(transition).toHaveClass("text-foreground/80");
-    expect(reason).toHaveClass("text-muted-foreground");
-    expect(reason.previousElementSibling).toBe(transition);
+    expect(
+      screen.queryByText("API rate limit reached. Please try again later"),
+    ).not.toBeInTheDocument();
+
+    // With no composed `why` the affordance promises only what it holds.
+    fireEvent.click(screen.getByRole("button", { name: /Technical details/ }));
+    expect(
+      screen.getByText("API rate limit reached. Please try again later"),
+    ).toBeInTheDocument();
+
     expect(container).not.toHaveTextContent("⚠️");
-    expect(container.querySelectorAll("svg")).toHaveLength(1);
+    // One warning icon; the disclosure chevron is the second svg.
+    expect(container.querySelectorAll("svg")).toHaveLength(2);
+  });
+
+  // The title names the FAMILY, so no provider string can ever occupy it.
+  it("titles the card Easy Routing", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "model-fallback",
+          severity: "warn",
+          data: {
+            fromProvider: "openai",
+            fromModel: "gpt-5.6-luna",
+            toProvider: "openai-codex",
+            toModel: "gpt-5.6-terra",
+            reason: "injected fault fault-7: overloaded on account:openai-codex:5eed0005 (operator fallover drill)",
+          },
+        }}
+        text="Attempting model fallback from openai/gpt-5.6-luna to openai-codex/gpt-5.6-terra."
+      />,
+    );
+
+    expect(screen.getByText(ROUTING_CARD_TITLE)).toBeInTheDocument();
+    expect(screen.queryByText(/operator fallover drill/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/injected fault/)).not.toBeInTheDocument();
   });
 
   it("uses authoritative metadata while retaining older completed-transition wording", () => {
@@ -56,7 +95,9 @@ describe("SystemNoticeCard model fallback", () => {
     expect(
       screen.getByText("Model fell back from anthropic/claude-a to openai/gpt-b"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Provider unavailable (HTTP 503)")).toHaveClass("text-muted-foreground");
+    expect(screen.queryByText("Provider unavailable (HTTP 503)")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Technical details/ }));
+    expect(screen.getByText("Provider unavailable (HTTP 503)")).toBeInTheDocument();
     expect(screen.queryByText(/stale/i)).not.toBeInTheDocument();
   });
 
@@ -71,7 +112,11 @@ describe("SystemNoticeCard model fallback", () => {
     expect(
       screen.getByText("Attempting model fallback from anthropic/claude-a to openai/gpt-b"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Provider unavailable (HTTP 503)")).toHaveClass("text-muted-foreground");
+    // Parsed out of prose rather than read from data, but it is the same
+    // provider text arriving by another route, so it is demoted the same way.
+    expect(screen.queryByText("Provider unavailable (HTTP 503)")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Technical details/ }));
+    expect(screen.getByText("Provider unavailable (HTTP 503)")).toBeInTheDocument();
   });
 
   it("frames an operator-intent substitution calmly, with no recovery language", () => {
@@ -293,6 +338,17 @@ describe("the explainer (ruling: give the cards an explainer)", () => {
     // Nothing was tried, so there is no walk to show.
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
   });
+
+  it("titles a refusal with the same family name", () => {
+    render(
+      <SystemNoticeCard
+        system={{ type: "model-refused", severity: "warn", data: { why: "Window too small." } }}
+        text="Refused: openai/gpt-small."
+      />,
+    );
+
+    expect(screen.getByText(ROUTING_CARD_TITLE)).toBeInTheDocument();
+  });
 });
 
 describe("the terminal all-models-failed card explains itself too", () => {
@@ -330,6 +386,20 @@ describe("the terminal all-models-failed card explains itself too", () => {
     const rows = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
     // Nothing served, so no row says so -- the walk ends without a winner.
     expect(rows.join(" ")).not.toContain("served");
+  });
+
+  it("carries the family name above its own headline", () => {
+    render(
+      <SystemNoticeCard
+        system={{ type: "auth", severity: "error", data: { modelFailure: MODEL_FAILURE } }}
+        text="Every model in the chain failed."
+      />,
+    );
+
+    expect(screen.getByText(ROUTING_CARD_TITLE)).toBeInTheDocument();
+    // The family name sits ABOVE the headline, not instead of it: the headline
+    // is what varies per turn and is still the sentence being read.
+    expect(screen.getByText("No model could serve this turn")).toBeInTheDocument();
   });
 
   it("offers nothing when the row predates the field", () => {
