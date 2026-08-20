@@ -231,6 +231,25 @@ describe("providers tool", () => {
     expect(String(res.note ?? "")).toContain("disabled");
   });
 
+  // No-false-claims ({a21}'s precedent, operator ruling "readonly agents yes"):
+  // the tool description must state that it cannot switch an account on or
+  // off, so the assistant never offers a capability it does not have. If a
+  // write action is ever added, this test is the deliberate stop sign.
+  it("says plainly that it cannot switch an account on or off", () => {
+    const description = String(
+      (createProvidersTool() as unknown as { description: string }).description,
+    );
+    expect(description).toMatch(/CANNOT change it/);
+    expect(description).toContain("Settings -> Providers");
+    const actions = (
+      createProvidersTool() as unknown as {
+        parameters: { properties: { action: { enum: string[] } } };
+      }
+    ).parameters.properties.action.enum;
+    expect(actions).not.toContain("disable_account");
+    expect(actions).not.toContain("enable_account");
+  });
+
   // Canon sweep defect 3 (PLAN.md §8): a cooldown lift aimed at ONE account
   // must clear only that account. The gateway RPC already distinguishes
   // profileId (one account) from provider (every account of that provider);
