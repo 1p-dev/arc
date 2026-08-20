@@ -37,12 +37,25 @@ export type ProviderAccountFailureReporterParams = {
   now?: () => number;
 };
 
+export type ProviderAccountFailureReportOptions = {
+  /** A verdict already computed at the dispatch seam — recorded verbatim so
+   * one attempt is never classified twice (cooldown/failure-signal.ts rule). */
+  verdict?: ProviderAccountFailureVerdict;
+  /**
+   * The verdict came from an INJECTED fault (canon provider-result
+   * provenance). The reporter returns it for routing decisions but performs
+   * NO durable writes -- a drill must never bench a real account on disk
+   * (fault-injection spec section 7).
+   */
+  injected?: boolean;
+};
+
 export type ProviderAccountFailureReporter = {
   /**
    * Report the first failure from this provider attempt. Later calls return the
    * same verdict and perform no further writes or burst accounting.
    */
-  report(error: unknown): Promise<ProviderAccountFailureVerdict>;
+  report(error: unknown, options?: ProviderAccountFailureReportOptions): Promise<ProviderAccountFailureVerdict>;
 };
 
 const reporterDeps = {
@@ -85,8 +98,13 @@ export function classifyProviderAccountFailure(error: unknown): ProviderAccountF
 async function recordProviderAccountFailure(
   params: ProviderAccountFailureReporterParams,
   error: unknown,
+  options?: ProviderAccountFailureReportOptions,
 ): Promise<ProviderAccountFailureVerdict> {
-  const verdict = classifyProviderAccountFailure(error);
+  const verdict = options?.verdict ?? classifyProviderAccountFailure(error);
+  if (options?.injected) {
+    // The durable-write refusal: an injected verdict routes but never records.
+    return verdict;
+  }
   const profileId = params.profileId;
   if (!profileId) {
     return verdict;
@@ -131,8 +149,8 @@ export function createProviderAccountFailureReporter(
 ): ProviderAccountFailureReporter {
   let reported: Promise<ProviderAccountFailureVerdict> | undefined;
   return {
-    report(error) {
-      reported ??= recordProviderAccountFailure(params, error);
+    report(error, options) {
+      reported ??= recordProviderAccountFailure(params, error, options);
       return reported;
     },
   };

@@ -26,6 +26,11 @@
 // account rotation. Pick by whether the credentials are env vars or profiles.
 
 import type { Api, Model } from "@earendil-works/pi-ai";
+import {
+  attemptProviderDispatch,
+  type ProviderResultAssessment,
+  verdictFromAssessment,
+} from "../canon/provider-result.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { prepareProviderRuntimeAuth } from "../plugins/provider-runtime.runtime.js";
 import {
@@ -339,10 +344,31 @@ export async function runWithAuthProfileRotation<T>(
       runId: params.runId,
       now: params.now,
     });
+    // The attempt runs through the canon dispatch seam: class-O faults
+    // short-circuit here, and a real failure is assessed exactly once -- the
+    // reporter records the seam's verdict instead of classifying again, and
+    // refuses durable writes on injected provenance.
+    let lastAssessment: ProviderResultAssessment | undefined;
     try {
-      return await params.attempt(binding);
+      return await attemptProviderDispatch({
+        provider,
+        modelId: params.model.id,
+        profileId,
+        attempt: () => params.attempt(binding),
+        onAssessed: (assessment) => {
+          lastAssessment = assessment;
+        },
+      });
     } catch (error) {
-      const verdict = await failureReporter.report(error);
+      const verdict = await failureReporter.report(
+        error,
+        lastAssessment
+          ? {
+              verdict: verdictFromAssessment(lastAssessment),
+              injected: Boolean(lastAssessment.injected),
+            }
+          : undefined,
+      );
       if (!verdict.shouldRotate) {
         throw error;
       }

@@ -58,6 +58,11 @@ export type ProviderResultAssessment = {
   profileFailureReason: AuthProfileFailureReason | null;
   /** Whether a sibling account of the same provider is worth trying. */
   shouldRotate: boolean;
+  /** True only for a genuine account limit, never a transient throttle. */
+  genuineRateLimit?: boolean;
+  /** The full failure message, for verdict fidelity in callers' reporters.
+   * The LOG carries only the bounded `evidence.messageExcerpt`. */
+  message?: string;
   /** Structured OAuth refresh code (canon oauth-refresh vocabulary), when applicable. */
   refreshErrorCode?: string;
   retryAfterMs?: number;
@@ -69,6 +74,25 @@ export type ProviderResultAssessment = {
     messageExcerpt?: string;
   };
 };
+
+/** Project an assessment into the account-failure verdict shape consumed by
+ * the one-shot reporter, so a seam caller records the SAME classification it
+ * observed instead of classifying twice (the one-classification rule). */
+export function verdictFromAssessment(assessment: ProviderResultAssessment): {
+  failoverReason: FailoverReason | null;
+  profileFailureReason: AuthProfileFailureReason | null;
+  shouldRotate: boolean;
+  genuineRateLimit: boolean;
+  message: string;
+} {
+  return {
+    failoverReason: assessment.verdict === "ok" ? null : assessment.verdict,
+    profileFailureReason: assessment.profileFailureReason,
+    shouldRotate: assessment.shouldRotate,
+    genuineRateLimit: assessment.genuineRateLimit ?? false,
+    message: assessment.message ?? assessment.evidence.messageExcerpt ?? "",
+  };
+}
 
 /**
  * One provider's classifier. Lives with the provider integration so the
@@ -111,6 +135,7 @@ const deps = {
         failoverReason: FailoverReason | null;
         profileFailureReason: AuthProfileFailureReason | null;
         shouldRotate: boolean;
+        genuineRateLimit: boolean;
         message: string;
       })
     | null,
@@ -177,6 +202,8 @@ export async function assessProviderResult(
       verdict: generic.failoverReason ?? "unknown",
       profileFailureReason: generic.profileFailureReason,
       shouldRotate: generic.shouldRotate,
+      genuineRateLimit: generic.genuineRateLimit,
+      message: generic.message,
       evidence: {
         httpStatus: input.httpStatus,
         providerCode: input.providerCode,

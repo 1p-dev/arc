@@ -80,6 +80,7 @@ describe("assessProviderResult", () => {
         failoverReason: "overloaded",
         profileFailureReason: null,
         shouldRotate: false,
+        genuineRateLimit: false,
         message: "Provider   returned\n503 Service Unavailable",
       }),
     });
@@ -107,6 +108,7 @@ describe("assessProviderResult", () => {
         failoverReason: null,
         profileFailureReason: null,
         shouldRotate: false,
+        genuineRateLimit: false,
         message: "x".repeat(500),
       }),
     });
@@ -136,6 +138,7 @@ describe("attemptProviderDispatch (the named dispatch seam)", () => {
       failoverReason: "rate_limit" as const,
       profileFailureReason: "rate_limit" as const,
       shouldRotate: true,
+      genuineRateLimit: true,
       message: "usage limit exceeded",
     }));
     __testing.setDepsForTest({ logger: stubLogger(calls), genericClassify: generic });
