@@ -28,6 +28,12 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { ASSIST_PILL_CLASS, AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { useReorderDrag } from "@/hooks/useReorderDrag";
+// The choosing surfaces' shared presentation module owns availability copy and
+// tones (ruling 23). This row states an ACCOUNT-scoped sentence the module's
+// model-scoped one cannot, but the deadline FORMAT is the same fact on every
+// surface, so it is imported rather than restated -- a 12-hour clock, or any
+// other change, then moves everywhere at once.
+import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -108,11 +114,6 @@ function standingOperatorDisable(p: ProviderInfo): NonNullable<ProviderInfo["dis
   if (!disabled) return null;
   if (disabled.until !== null && disabled.until <= Date.now()) return null;
   return disabled;
-}
-
-/** Clock time a timed disable ends, e.g. "14:00". */
-function formatDisabledUntil(until: number): string {
-  return new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 /** The durations the disable menu offers. The operator asked for "2 hours" and
@@ -364,8 +365,9 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
     "Each card shows its sign-in type, default model, account and plan, plus test, refresh, turn-off and remove " +
     "controls. Turning an account off parks it for a chosen time or until it is turned back on: it stays " +
     "connected and signed in, nothing routes to it meanwhile, and reconnecting the account also turns it back " +
-    "on. That is deliberately separate from a rate-limit cooldown or an expired sign-in, which the card reports " +
-    "differently. " +
+    "on. Its card then reads a calm \"Off\" or \"Off until 14:00\" with a one-click way back — deliberately " +
+    "unlike the amber \"Cooling\" of a rate limit or the red \"Signed out\" of an expired sign-in, because those " +
+    "mean something broke and this means the operator chose it. " +
     "Provider order chooses the implicit default model; account order chooses failover within one provider. " +
     "OAuth is interactive, while API-key and custom-provider lifecycle is available through the provider tools.",
   skills: ["ui-providers"],
@@ -1078,7 +1080,7 @@ export function ProvidersSection({
         toast.success(
           until === null
             ? `${providerDisplayName(p.provider)} is off until you turn it back on.`
-            : `${providerDisplayName(p.provider)} is off until ${formatDisabledUntil(until)}.`,
+            : `${providerDisplayName(p.provider)} is off until ${formatAvailabilityUntil(until)}.`,
         );
       } catch (err) {
         toast.error(
@@ -1398,7 +1400,7 @@ export function ProvidersSection({
                             title={
                               (operatorDisabled.until === null
                                 ? "You turned this account off. It stays off until you turn it back on."
-                                : `You turned this account off until ${formatDisabledUntil(
+                                : `You turned this account off until ${formatAvailabilityUntil(
                                     operatorDisabled.until,
                                   )}. It comes back on by itself then.`) +
                               " Nothing routes to it meanwhile. Reconnecting the account also turns it back on." +
@@ -1409,7 +1411,7 @@ export function ProvidersSection({
                             <span className="hidden sm:inline">
                               {operatorDisabled.until === null
                                 ? "Off"
-                                : `Off until ${formatDisabledUntil(operatorDisabled.until)}`}
+                                : `Off until ${formatAvailabilityUntil(operatorDisabled.until)}`}
                             </span>
                           </span>
                           {/* One click back on -- the ruled re-enable. */}

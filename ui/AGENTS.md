@@ -96,6 +96,7 @@ src/
 - **Naming**: `use*` for hooks, `*Provider` for context wrappers, `*Page` or just the noun for pages.
 - **State**: server state in React Query, UI state in React Context, form state in React Hook Form.
 - **Utilities**: use the `cn()` helper from `@/lib/utils` for conditional class merging.
+- **Availability copy comes from `@/lib/modelAvailability`, never from your component.** That module owns the words, tones and selectable/unusable rule for every "you can't use this right now" state -- the chat model picker, the routing chain editor and the provider account rows all read from it, so the product says the same thing about the same state everywhere. Import `availabilityPresentation`, `formatAvailabilityUntil` and `nearestAvailabilityDeadline` rather than writing the string yourself; if your surface needs a sentence at a scope the module does not cover, add it there instead of locally. Two rules travel with it: a state the operator chose renders `muted` and a broken one renders `warn` (the tone contract in [ui-design](../dev-skills/ui-design/SKILL.md)), and timed states carry no expiry event, so treat `until <= now` as not blocked and arm one `setTimeout` on `nearestAvailabilityDeadline` instead of polling.
 - **React to a changed input at RENDER time, not in an effect.** A
   `useEffect` that derives state (or a ref) from a changed prop/URL/scope
   lands one committed paint LATE — the user sees a frame of stale UI (stale
