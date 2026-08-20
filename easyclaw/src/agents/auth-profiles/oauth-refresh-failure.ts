@@ -124,6 +124,7 @@ const STRUCTURED_OAUTH_REFRESH_ERROR_CODES = new Set([
   "request_timeout",
   "server_error",
   "temporarily_unavailable",
+  "token_expired",
   "unauthorized_client",
   "unsupported_grant_type",
 ]);
@@ -137,6 +138,10 @@ const TERMINAL_STRUCTURED_OAUTH_REFRESH_ERROR_CODES = new Set([
   // they are ambiguous between access-token and client-auth problems, and a
   // false terminal signs a live account out.
   "invalid_refresh_token",
+  // OpenAI also answers an expired (rather than revoked) refresh token with
+  // 401 token_expired -- captured live from auth.openai.com on 2026-08-20.
+  // Same operator meaning: sign in again.
+  "token_expired",
   "missing_refresh_token",
   "refresh_not_supported",
   "refresh_token_expired",

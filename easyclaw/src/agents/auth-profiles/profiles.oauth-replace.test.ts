@@ -88,6 +88,26 @@ describe("OAuth refresh exchange failure classification", () => {
         code: "invalid_refresh_token",
       },
     },
+    {
+      // OpenAI's OTHER dead-refresh-token vocabulary, captured live from
+      // auth.openai.com on 2026-08-20 during #480 verification: an expired or
+      // unknown refresh token gets 401 token_expired (a revoked one gets
+      // invalid_refresh_token). Same operator meaning: sign in again.
+      status: 401,
+      error: {
+        message: "Could not validate your token. Please try signing in again.",
+        type: "invalid_request_error",
+        param: null,
+        code: "token_expired",
+      },
+    },
+    {
+      // Anthropic's dead-refresh-token shape, verbatim from the 18-19 Aug
+      // incident logs (#444, host.example.com): flat error string, prose in a sibling key.
+      status: 400,
+      error: "invalid_grant",
+      error_description: "Refresh token expired",
+    },
   ])("classifies terminal refresh-credential rejection", (error) => {
     expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
   });
@@ -177,6 +197,19 @@ describe("OAuth refresh exchange failure classification", () => {
     expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
   });
 
+  it("treats a Pi credential-exchange token_expired code as terminal (#480 sweep)", () => {
+    const error = new Error("OpenAI Codex token refresh failed (401)");
+    Object.defineProperty(error, Symbol.for("openclaw.pi-oauth-refresh-failure.v1"), {
+      value: {
+        stage: "credential_exchange",
+        response: "rejected",
+        status: 401,
+        oauthErrorCode: "token_expired",
+      },
+    });
+    expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
+  });
+
   it("keeps the same code non-terminal outside the exchange stage", () => {
     // The stage gate is the protection against false terminals from
     // pre/post-exchange failures that merely mention a terminal code.
@@ -203,6 +236,17 @@ describe("OAuth refresh exchange failure classification", () => {
     });
 
     expect(isTerminalOAuthRefreshExchangeError(error)).toBe(true);
+  });
+
+  it("caps transient backoff at one hour no matter how long it flaps", () => {
+    // The 18-20 Aug incident escalated 58s -> 3512s on a mislabelled dead
+    // token; that stayed within this ladder's cap. The cap is the guarantee
+    // that a genuinely transient flap can never manufacture a multi-hour
+    // outage, so it gets pinned rather than trusted.
+    expect(calculateOAuthRefreshBackoffMs(1)).toBe(60_000);
+    for (const attempt of [4, 5, 12, 99]) {
+      expect(calculateOAuthRefreshBackoffMs(attempt)).toBe(3_600_000);
+    }
   });
 
   it("uses the bounded retry schedule and keeps a terminal decision monotonic", () => {
@@ -471,6 +515,50 @@ describe("refreshOAuthProfileWithLock", () => {
       refresh: "rotated-refresh",
       email: "cli@example.com",
     });
+  });
+
+  it("resets transient backoff history on a forced (operator) attempt", async () => {
+    // Operator ruling (#480 follow-up): a manual interaction overrides any
+    // cooldown timers -- the manual attempt becomes the new reference point,
+    // so a transient failure after it restarts the ladder at rung one instead
+    // of inheriting rung N from the background retries it interrupted.
+    writeOAuthProfile({
+      expires: Date.now() - 60_000,
+      usageStats: {
+        "openai-codex:default": {
+          oauthRefreshFailure: {
+            credentialHash: hashOAuthRefreshCredential({
+              provider: "openai-codex",
+              refresh: "current-refresh",
+            }),
+            kind: "transient",
+            attemptCount: 3,
+            failedAt: Date.now() - 1_000,
+            retryAt: Date.now() + 20 * 60_000,
+          },
+        },
+      },
+    });
+    const exchange = vi.fn(async () => {
+      throw new Error("HTTP 503 from token endpoint");
+    });
+
+    const result = await refreshOAuthProfileWithLock({
+      profileId: "openai-codex:default",
+      provider: "openai-codex",
+      agentDir,
+      force: true,
+      exchange,
+    });
+
+    expect(result.status).toBe("exchange_failed");
+    expect(exchange).toHaveBeenCalledOnce();
+    const state = JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats[
+      "openai-codex:default"
+    ].oauthRefreshFailure;
+    expect(state.kind).toBe("transient");
+    expect(state.attemptCount).toBe(1);
+    expect(state.retryAt - Date.now()).toBeLessThanOrEqual(61_000);
   });
 
   it("announces one terminal event when the provider rejects the refresh credential (#453)", async () => {
