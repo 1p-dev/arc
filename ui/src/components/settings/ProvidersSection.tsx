@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Lightbulb, GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX, SlidersHorizontal } from "lucide-react";
+import { Lightbulb, GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX, SlidersHorizontal, Ban, Power } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
@@ -58,6 +58,11 @@ type ProviderInfo = {
   account?: AccountProfile;
   /** Operator-defined name for this exact provider connection. */
   customName?: string;
+  /** Standing operator disable for this account, from onboard.status. `until`
+   *  null = permanent (until re-enabled); otherwise epoch ms. The gateway
+   *  derives expiry at read time rather than sweeping the store, so a lapsed
+   *  entry can still appear here -- see standingOperatorDisable. */
+  disabled?: { until: number | null; setAt: number; note?: string };
   /** Canonical provider id for env rows (e.g. GEMINI_API_KEY -> "google"). */
   canonicalProvider?: string;
   /** env rows: "config" = openclaw.json env.vars (config-removable); "process" =
@@ -89,6 +94,38 @@ type ModelEntry = {
   /** Curated role grades; chat:"unsupported" rows can't serve a probe turn. */
   capabilities?: Record<string, "native" | "limited" | "unsupported">;
 };
+
+/**
+ * The operator disable this account is actually under, or null.
+ *
+ * A timed disable ends by DERIVATION -- the gateway never sweeps the stored
+ * entry -- so onboard.status can still carry one whose moment has passed. The
+ * row must read a lapsed entry as not disabled, or it would keep claiming
+ * "Disabled until 14:00" at half past.
+ */
+function standingOperatorDisable(p: ProviderInfo): NonNullable<ProviderInfo["disabled"]> | null {
+  const disabled = p.disabled;
+  if (!disabled) return null;
+  if (disabled.until !== null && disabled.until <= Date.now()) return null;
+  return disabled;
+}
+
+/** Clock time a timed disable ends, e.g. "14:00". */
+function formatDisabledUntil(until: number): string {
+  return new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/** The durations the disable menu offers. The operator asked for "2 hours" and
+ *  "permanently" by name; the rest bracket them. `durationMs` omitted =
+ *  permanent, which is how the RPC spells it. All sit inside the gateway's
+ *  1 minute .. 1 year bounds. */
+const DISABLE_DURATIONS: { label: string; durationMs?: number }[] = [
+  { label: "For 1 hour", durationMs: 60 * 60_000 },
+  { label: "For 2 hours", durationMs: 2 * 60 * 60_000 },
+  { label: "For 8 hours", durationMs: 8 * 60 * 60_000 },
+  { label: "For 24 hours", durationMs: 24 * 60 * 60_000 },
+  { label: "Until I turn it back on" },
+];
 
 /** Compact "time left" for a cooldown tag, e.g. "9m", "1h 5m". */
 function formatCooldownRemaining(until: number): string {
@@ -317,12 +354,18 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "OAuth and subscription sign-in or sign-out is interactive in the browser. The assistant can inspect status, " +
+      "OAuth and subscription sign-in or sign-out is interactive in the browser. Turning an account off and back " +
+      "on is the operator's control on the card; the assistant has no tool for it and must not claim otherwise. " +
+      "The assistant can inspect status, " +
       "connect or remove API-key and custom providers, set provider and account order, and fix stale model lists.",
   },
   summary:
     "Settings → Providers shows one card per connected account, with same-provider accounts grouped together. " +
-    "Each card shows its sign-in type, default model, account and plan, plus test, refresh and remove controls. " +
+    "Each card shows its sign-in type, default model, account and plan, plus test, refresh, turn-off and remove " +
+    "controls. Turning an account off parks it for a chosen time or until it is turned back on: it stays " +
+    "connected and signed in, nothing routes to it meanwhile, and reconnecting the account also turns it back " +
+    "on. That is deliberately separate from a rate-limit cooldown or an expired sign-in, which the card reports " +
+    "differently. " +
     "Provider order chooses the implicit default model; account order chooses failover within one provider. " +
     "OAuth is interactive, while API-key and custom-provider lifecycle is available through the provider tools.",
   skills: ["ui-providers"],
@@ -441,6 +484,11 @@ export function ProvidersSection({
     [providerHealth?.issues],
   );
   const [clearingCooldown, setClearingCooldown] = useState<string | null>(null);
+  // Operator disable (canon availability, rulings 19/21): durable intent on the
+  // ACCOUNT row, deliberately NOT a failure state. `disablingAccount` is the
+  // in-flight write; `disableMenuFor` is the open duration popover.
+  const [disablingAccount, setDisablingAccount] = useState<string | null>(null);
+  const [disableMenuFor, setDisableMenuFor] = useState<string | null>(null);
   // A refresh-time auth issue means the stored sign-in can no longer refresh
   // itself. Router health is the provider-agnostic authority; usage remains a
   // compatibility source for providers whose usage reader already surfaced it.
@@ -1001,6 +1049,89 @@ export function ProvidersSection({
     [gw],
   );
 
+  /** Apply a standing disable, or lift it, on one account row locally. Both
+   *  writes broadcast the catalogue change this page already reloads on, so
+   *  this only spares the row a round-trip's worth of stale state. */
+  const applyDisabledLocally = useCallback(
+    (profileId: string, disabled: ProviderInfo["disabled"]) => {
+      setProviders((current) =>
+        current.map((p) => (p.id === profileId ? { ...p, disabled } : p)),
+      );
+    },
+    [],
+  );
+
+  const handleDisableAccount = useCallback(
+    async (p: ProviderInfo, durationMs?: number) => {
+      setDisableMenuFor(null);
+      setDisablingAccount(p.id);
+      try {
+        const res = await gw.request("providers.setAccountDisabled", {
+          profileId: p.id,
+          // Omitted entirely, not sent as undefined: the schema forbids
+          // unknown/extra properties and "permanent" IS the absent duration.
+          ...(durationMs === undefined ? {} : { durationMs }),
+        });
+        if (!res.ok) throw new Error(res.error?.message ?? "request failed");
+        const { until } = res.payload as { until: number | null };
+        applyDisabledLocally(p.id, { until, setAt: Date.now() });
+        toast.success(
+          until === null
+            ? `${providerDisplayName(p.provider)} is off until you turn it back on.`
+            : `${providerDisplayName(p.provider)} is off until ${formatDisabledUntil(until)}.`,
+        );
+      } catch (err) {
+        toast.error(
+          `Couldn't turn off ${providerDisplayName(p.provider)}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      } finally {
+        setDisablingAccount(null);
+      }
+    },
+    [gw, applyDisabledLocally],
+  );
+
+  const handleReEnableAccount = useCallback(
+    async (p: ProviderInfo) => {
+      setDisablingAccount(p.id);
+      try {
+        const res = await gw.request("providers.clearAccountDisabled", { profileId: p.id });
+        if (!res.ok) throw new Error(res.error?.message ?? "request failed");
+        applyDisabledLocally(p.id, undefined);
+        toast.success(`${providerDisplayName(p.provider)} is back on.`);
+      } catch (err) {
+        toast.error(
+          `Couldn't turn ${providerDisplayName(p.provider)} back on: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      } finally {
+        setDisablingAccount(null);
+      }
+    },
+    [gw, applyDisabledLocally],
+  );
+
+  // A timed disable ends by derivation, so nothing tells this page when the
+  // moment arrives: no sweep, no event, and (unlike cooldowns) no poll whose
+  // re-render would incidentally refresh the tag. Without this the row would
+  // still read "Disabled until 14:00" at half past -- exactly the kind of
+  // surface that lies about why an account is off. Re-render once at the
+  // nearest deadline; the effect then re-arms for the one after it.
+  const [disableExpiryTick, setDisableExpiryTick] = useState(0);
+  useEffect(() => {
+    const now = Date.now();
+    const nextExpiry = providers
+      .map((p) => p.disabled?.until)
+      .filter((until): until is number => typeof until === "number" && until > now)
+      .sort((a, b) => a - b)[0];
+    if (nextExpiry === undefined) return;
+    const timer = setTimeout(() => setDisableExpiryTick((n) => n + 1), nextExpiry - now + 1_000);
+    return () => clearTimeout(timer);
+  }, [providers, disableExpiryTick]);
+
   return (
     // No card wrapper: this section IS the Providers page body, so a card here
     // was a container inside the page container. `embedded` now only marks the
@@ -1089,6 +1220,11 @@ export function ProvidersSection({
           {orderedProviders.map((p, i) => {
             const providerName = providerDisplayName(p.provider);
             const test = testResults[p.id] ?? { status: "idle" as const };
+            // Operator intent outranks every failure state for what the row
+            // REPORTS (canon availability precedence): while you have this
+            // account off, "you turned it off" is the honest reason it is not
+            // serving, not whatever the failure bookkeeping also noticed.
+            const operatorDisabled = standingOperatorDisable(p);
             // Accounts of one provider move as ONE unit on cross-provider drags
             // (provider priority), so render them as one segmented card: merged
             // borders, no gap, each segment's bottom border doubling as the
@@ -1248,12 +1384,56 @@ export function ProvidersSection({
                           )}
                         </button>
                       )}
+                      {/* An account you turned off reads as OFF, in your own
+                          words -- calm and deliberate, never borrowing the red
+                          of a dead sign-in or the amber of a rate limit, which
+                          both mean "something went wrong". It takes the state
+                          slot outright: showing "Cooling 20m" beside it would
+                          answer a question nobody asked, since nothing is
+                          routing here either way. */}
+                      {operatorDisabled && (
+                        <>
+                          <span
+                            className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-muted-foreground bg-muted"
+                            title={
+                              (operatorDisabled.until === null
+                                ? "You turned this account off. It stays off until you turn it back on."
+                                : `You turned this account off until ${formatDisabledUntil(
+                                    operatorDisabled.until,
+                                  )}. It comes back on by itself then.`) +
+                              " Nothing routes to it meanwhile. Reconnecting the account also turns it back on." +
+                              (operatorDisabled.note ? ` Note: ${operatorDisabled.note}` : "")
+                            }
+                          >
+                            <Ban className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden sm:inline">
+                              {operatorDisabled.until === null
+                                ? "Off"
+                                : `Off until ${formatDisabledUntil(operatorDisabled.until)}`}
+                            </span>
+                          </span>
+                          {/* One click back on -- the ruled re-enable. */}
+                          <button
+                            onClick={() => void handleReEnableAccount(p)}
+                            disabled={disablingAccount === p.id}
+                            className="p-1.5 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                            title={`Turn ${providerName} back on`}
+                            aria-label={`Turn ${providerName} back on`}
+                          >
+                            {disablingAccount === p.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Power className="w-4 h-4" />
+                            )}
+                          </button>
+                        </>
+                      )}
                       {/* Keep the signed-out state visible, but do not let a
                           cached usage snapshot veto the exact-account probe.
                           providers.probe is pinned to this profile and cannot
                           rotate to a healthy sibling, so Test is now an honest
                           way to re-check a credential after reconnect. */}
-                      {signedOutAccounts[p.id] && (
+                      {!operatorDisabled && signedOutAccounts[p.id] && (
                         <span
                           className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-[hsl(var(--destructive))] bg-[hsl(var(--destructive)/0.12)]"
                           title="This account's sign-in has expired and can no longer refresh itself. Remove and reconnect the account to use it again."
@@ -1262,7 +1442,8 @@ export function ProvidersSection({
                           <span className="hidden sm:inline">Signed out</span>
                         </span>
                       )}
-                      {!signedOutAccounts[p.id] && cooldowns[p.id] ? (
+                      {!operatorDisabled &&
+                        (!signedOutAccounts[p.id] && cooldowns[p.id] ? (
                         <>
                           <span
                             className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-[hsl(var(--status-warn))] bg-[hsl(var(--status-warn)/0.12)]"
@@ -1311,7 +1492,7 @@ export function ProvidersSection({
                           )}
                           <span className="hidden sm:inline text-xs">Test</span>
                         </button>
-                      )}
+                        ))}
 
                       {/* Refresh / Re-auth button -- only for OAuth providers */}
                       {p.type === "oauth" && (
@@ -1327,6 +1508,48 @@ export function ProvidersSection({
                             <RefreshCw className="w-4 h-4" />
                           )}
                         </button>
+                      )}
+
+                      {/* Turn off: park this account without disconnecting it.
+                          Sits beside Remove because both answer "stop using
+                          this", in escalating order -- pause, then delete.
+                          Hidden while it IS off; the tag above owns that
+                          state and its own one-click way back. */}
+                      {!operatorDisabled && p.source === "profile" && (
+                        <Popover
+                          open={disableMenuFor === p.id}
+                          onOpenChange={(open) => setDisableMenuFor(open ? p.id : null)}
+                        >
+                          <PopoverTrigger asChild>
+                            <button
+                              disabled={disablingAccount === p.id}
+                              className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                              title={`Turn ${providerName} off for a while`}
+                              aria-label={`Turn ${providerName} off`}
+                            >
+                              {disablingAccount === p.id ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Ban className="w-4 h-4" />
+                              )}
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent align="end" arrow className="w-60 p-1.5">
+                            <p className="px-2 pb-1.5 pt-1 text-[11px] leading-relaxed text-muted-foreground">
+                              Stop using this account for a while. Your other accounts carry the
+                              work, and it stays connected — nothing is signed out or deleted.
+                            </p>
+                            {DISABLE_DURATIONS.map((option) => (
+                              <button
+                                key={option.label}
+                                onClick={() => void handleDisableAccount(p, option.durationMs)}
+                                className="flex w-full items-center rounded px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+                              >
+                                {option.label}
+                              </button>
+                            ))}
+                          </PopoverContent>
+                        </Popover>
                       )}
 
                       {/* Remove button (two-step) */}
