@@ -75,6 +75,9 @@ export type ModelDefinitionConfig = {
   recommended?: boolean;
   /** Relative token cost WITHIN the provider (subscription burn or API dollars). */
   tokenUsage?: "low" | "average" | "high";
+  /** This row's PURPOSE is failure injection; excluded from the test-model
+   *  derivation. Key owned by canon test-model.ts; set only by fixture rows. */
+  faultInjection?: boolean;
 };
 
 export type ModelProviderConfig = {

@@ -16,7 +16,6 @@ import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
-import { isModelFresh, modelVersion } from "@/components/ModelPickerModal";
 import {
   Dialog,
   DialogContent,
@@ -96,8 +95,9 @@ type ModelEntry = {
   id: string;
   provider: string;
   name?: string;
-  /** Curated relative cost within the provider -- the test prefers "low". */
-  tokenUsage?: "low" | "average" | "high";
+  /** Stamped by models.list: this provider's derived connectivity-test pick
+   *  (canon test-model.ts owns the derivation; at most one row per provider). */
+  testModel?: boolean;
   /** Curated role grades; chat:"unsupported" rows can't serve a probe turn. */
   capabilities?: Record<string, "native" | "limited" | "unsupported">;
 };
@@ -200,13 +200,6 @@ function setupIdForProvider(info: ProviderInfo): string | undefined {
   return PROVIDER_TO_SETUP_ID[info.provider];
 }
 
-/** Preferred test model per provider -- used before auto-selection. Empty on
- *  purpose: pinned ids go stale when providers retire models (a pinned Gemini
- *  id broke the Google test), so the connectivity test relies on pickCheapest
- *  over the live catalogue. Pin here only when auto-selection picks a model a
- *  provider's plans commonly lack. */
-const PROVIDER_TEST_MODEL: Record<string, string> = {};
-
 /** Credential-compatible aliases, tried only when the exact provider has no models. */
 const PROVIDER_FALLBACKS: Record<string, string[]> = {
   google: ["gemini"],
@@ -272,62 +265,23 @@ function maskAccountIdentity(value: string): string {
   return `${value.slice(0, 3)}**${value.slice(-3)}`;
 }
 
-/** Pick the OLDEST model in a pool. The newest ids are the ones most likely
- *  to be missing from a given subscription/account (a plan may not have been
- *  granted the latest model yet), which made the test fail with "model does
- *  not exist" for GPT/Grok. "Oldest" = lowest version parsed from the id
- *  (catalogue is authored newest-first). */
-function pickOldest(matching: ModelEntry[]): ModelEntry | undefined {
-  if (matching.length === 0) return undefined;
-  return matching.reduce((oldest, m) => (modelVersion(m) < modelVersion(oldest) ? m : oldest));
-}
-
-/** A connectivity probe should burn as little budget as possible: prefer the
- *  curated `tokenUsage: "low"` tier (cheapest + fastest within the provider),
- *  then "average", then anything; within a tier take the oldest id (most
- *  likely to exist on every plan). Image/Live specialists (chat:"unsupported")
- *  can't serve the probe turn and are excluded up front. */
-function pickCheapest(matching: ModelEntry[]): ModelEntry | undefined {
-  // chat:"unsupported" rows (image/live specialists) can't serve the "reply OK"
-  // probe, so they are never a valid test target -- not even as a last resort.
-  // An image-only provider (e.g. fal, whose only row is image:"native") has zero
-  // dispatchable rows; return undefined so handleTest shows an image-aware result
-  // instead of probing the image model as chat (which 401s against fal.run).
-  const dispatchable = matching.filter((m) => m.capabilities?.chat !== "unsupported");
-  if (dispatchable.length === 0) return undefined;
-  for (const tier of ["low", "average"] as const) {
-    const inTier = dispatchable.filter((m) => m.tokenUsage === tier);
-    if (inTier.length > 0) return pickOldest(inTier);
-  }
-  return pickOldest(dispatchable);
-}
-
 /** Find a model from the given provider to probe for the connectivity test.
- *  Checks PROVIDER_TEST_MODEL first, then auto-selects the cheapest catalogue
- *  model (see pickCheapest). Filters through the freshness rules first so
- *  outdated/withdrawn models are excluded. */
+ *
+ *  The choice is a catalogue DERIVATION owned server-side (canon
+ *  test-model.ts, #500 operator ruling: lowest cost, quickest, text able, no
+ *  hardcoding): models.list stamps exactly one row per provider with
+ *  `testModel: true`, and this function reads the verdict off the wire. The
+ *  old UI-side pick (tier + oldest-id + chat-capability rules) migrated into
+ *  that derivation, which also excludes fault-injection fixtures -- the
+ *  echo-error pick that made dev-fake Tests fail by design. Only the
+ *  credential-alias fallback chain stays here. */
 function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | undefined {
-  const preferred = PROVIDER_TEST_MODEL[provider];
-  const allProviders = [provider, ...(PROVIDER_FALLBACKS[provider] ?? [])];
-
-  // Try preferred model across the provider and its fallbacks
-  if (preferred) {
-    for (const p of allProviders) {
-      const match = models.find(
-        (m) => m.provider.toLowerCase() === p.toLowerCase() && m.id === preferred,
-      );
-      if (match) return match;
-    }
+  for (const p of [provider, ...(PROVIDER_FALLBACKS[provider] ?? [])]) {
+    const stamped = models.find(
+      (m) => m.provider.toLowerCase() === p.toLowerCase() && m.testModel === true,
+    );
+    if (stamped) return stamped;
   }
-
-  // Auto-select: exact provider first, then fallbacks
-  for (const p of allProviders) {
-    const candidates = models
-      .filter((m) => m.provider.toLowerCase() === p.toLowerCase())
-      .filter(isModelFresh);
-    if (candidates.length > 0) return pickCheapest(candidates);
-  }
-
   return undefined;
 }
 
@@ -850,7 +804,7 @@ export function ProvidersSection({
         // A MEDIA-ONLY provider (e.g. fal) has models, but none are chat-capable,
         // so pickTestModel finds nothing to probe and the API is NOT called.
         // Report the honest "configured" state (not "connected") and name the real
-        // check. Reuses the same chat-capability gate pickCheapest already applies.
+        // check. The server-side derivation applies the same chat-capability gate.
         const providerModels = modelsRef.current.filter(
           (m) => m.provider.toLowerCase() === p.provider.toLowerCase(),
         );

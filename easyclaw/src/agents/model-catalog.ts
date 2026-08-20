@@ -43,6 +43,10 @@ export type ModelCatalogEntry = {
   recommended?: boolean;
   /** Relative token cost WITHIN the provider (subscription burn or API dollars). */
   tokenUsage?: "low" | "average" | "high";
+  /** This row's PURPOSE is failure injection (fixture models like dev-fake
+   *  echo-error); the test-model derivation excludes it. Key owned by canon
+   *  test-model.ts; carried from the model definition in config. */
+  faultInjection?: boolean;
   /** Standard USD price per million tokens for the provider surface. */
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** Per-model effort surface. Stamped once at catalog assembly from the
@@ -242,6 +246,10 @@ function readConfiguredOptInProviderModels(config: OpenClawConfig): ModelCatalog
       const api =
         normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
       const cost = normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
+      const faultInjection =
+        (configuredModel as { faultInjection?: unknown }).faultInjection === true
+          ? true
+          : undefined;
       out.push({
         id,
         name,
@@ -256,6 +264,7 @@ function readConfiguredOptInProviderModels(config: OpenClawConfig): ModelCatalog
         description,
         recommended,
         tokenUsage,
+        faultInjection,
         cost,
       });
     }

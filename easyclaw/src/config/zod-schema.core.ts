@@ -272,6 +272,10 @@ export const ModelDefinitionSchema = z
     recommended: z.boolean().optional(),
     // Relative token cost within the provider (low/average/high).
     tokenUsage: z.enum(["low", "average", "high"]).optional(),
+    // This row's PURPOSE is failure injection (e.g. dev-fake echo-error).
+    // Excluded from the connectivity-test model derivation (canon
+    // test-model.ts owns the key); written only by fixture row definitions.
+    faultInjection: z.boolean().optional(),
   })
   .strict();
 

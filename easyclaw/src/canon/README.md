@@ -18,6 +18,7 @@ directory that fails the build when it drifts.
 | `profile-identity.ts` | Profile-row identity: the account comparators with their deliberate postures (fail-closed reuse, fail-open difference, derived known-account), the profile slug, and the credential identity projection. |
 | `account-name.ts` | The operator-defined account name: the read accessor and the write precedence (a writer that states the key wins; the name follows the operator's slot intent on reconnect). |
 | `channel-ids.ts` | The chat channel-id vocabulary: order, aliases, reserved config keys, and the env-prefix table. |
+| `test-model.ts` | The connectivity-test model: the per-provider derivation (curated tier, lowest known cost, quickest, oldest portable id, text-capable) and the `faultInjection` flag key that keeps failure-purpose fixture rows out of the pick. `models.list` stamps the winner; the UI reads the verdict off the wire. |
 | `config-path.ts` | Where the live config file is: state-dir and config-file names (legacy included) and the resolution order. Out-of-package copies are source-pinned, with known divergences pinned as divergences. |
 | `routing-order-readers.test.ts` | Not a module — the guard pinning the exact population of legacy `agents.defaults.model` readers while the routing store remains the order's owner. |
 

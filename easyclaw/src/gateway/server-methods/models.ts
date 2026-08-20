@@ -9,6 +9,7 @@ import {
 } from "../../agents/model-selection.js";
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
+import { selectProviderTestModel } from "../../canon/test-model.js";
 import { type OpenClawConfig, loadConfig } from "../../config/config.js";
 import {
   ErrorCodes,
@@ -87,6 +88,25 @@ export const modelsHandlers: GatewayRequestHandlers = {
           connectedByProvider.set(entry.provider, false);
         }
       }
+      // The connectivity-test pick is a catalogue DERIVATION, stamped per
+      // provider so clients read a verdict off the wire instead of keeping a
+      // copy of the logic (#500 operator ruling: lowest cost, quickest, text
+      // able, no hardcoding). Same safety contract as `routed`: additive,
+      // fail-open absent, copies never mutate shared catalog entries.
+      const testModelByProvider = (() => {
+        try {
+          const picks = new Map<string, string>();
+          for (const provider of new Set(base.map((entry) => entry.provider))) {
+            const pick = selectProviderTestModel(base, provider);
+            if (pick) {
+              picks.set(provider, pick.id);
+            }
+          }
+          return picks;
+        } catch {
+          return null;
+        }
+      })();
       const models = base.map((entry) => {
         const availability = availabilityFor(entry.provider, entry.id);
         return {
@@ -94,6 +114,7 @@ export const modelsHandlers: GatewayRequestHandlers = {
           connected: connectedByProvider.get(entry.provider) ?? false,
           ...(routedKeys ? { routed: routedKeys.has(modelKey(entry.provider, entry.id)) } : {}),
           ...(availability ? { availability } : {}),
+          ...(testModelByProvider?.get(entry.provider) === entry.id ? { testModel: true } : {}),
         };
       });
       respond(true, { models }, undefined);

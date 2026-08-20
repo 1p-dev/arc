@@ -54,6 +54,12 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/projects.ts"),
       },
       {
+        // A constants surface (the canon fault-injection flag key imported by
+        // the dev-fake catalog); src keeps it honest when the SDK moves.
+        find: /^openclaw\/plugin-sdk\/test-model$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/test-model.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/conversation-runtime$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/conversation-runtime.js"),
       },

@@ -1382,6 +1382,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                         type: "string",
                         enum: ["low", "average", "high"],
                       },
+                      faultInjection: {
+                        type: "boolean",
+                      },
                     },
                     required: ["id", "name"],
                     additionalProperties: false,

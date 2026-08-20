@@ -18,6 +18,8 @@
 // that returns our 400 goes through overflow -> compaction (the desired path);
 // only a BLOCKED model triggers fallback.
 
+import { FAULT_INJECTION_MODEL_FLAG } from "openclaw/plugin-sdk/test-model";
+
 export const DEV_FAKE_PROVIDER_ID = "easy-dev-fake";
 // NOT 18790: that is EasyClaw's own internal bridge port (gateway uses
 // 18789 main + 18790 bridge, see dev-skills/setup/SKILL.md), so defaulting there collides with
@@ -143,6 +145,10 @@ export interface DevFakeModelDef {
   // importable image candidates; these are text chat fixtures, so chat:"native"
   // (and deliberately NO image:"native") keeps them out of that list.
   capabilities: { chat: "native" };
+  // Marks a row whose PURPOSE is failure injection so the connectivity-test
+  // derivation never picks it (#500: echo-error was chosen as "cheapest" and
+  // Tests failed by design of the pick). Key owned by canon test-model.ts.
+  faultInjection?: boolean;
 }
 
 /** Build the openclaw.json model definitions for all fake models. */
@@ -157,6 +163,7 @@ export function buildProviderModelDefs(): DevFakeModelDef[] {
     contextWindow: m.contextWindow,
     maxTokens: m.maxTokens,
     capabilities: { chat: "native" },
+    ...(m.id === "echo-error" ? { [FAULT_INJECTION_MODEL_FLAG]: true } : {}),
   }));
 }
 
