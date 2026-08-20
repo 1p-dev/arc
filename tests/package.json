@@ -10,7 +10,8 @@
     "test:smoke": "vitest run --dir legacy/smoke",
     "test:agent": "vitest run --dir agent",
     "test:e2e": "vitest run --dir legacy/e2e",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "openclaw-test": "file:../openclaw-test"

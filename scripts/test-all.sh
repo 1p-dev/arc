@@ -91,11 +91,41 @@ if [ "$WITH_E2E" = "1" ]; then
   add_lane easyclaw-e2e      easyclaw "pnpm test:e2e"
 fi
 
+# Typechecks are part of "run them all": vitest transpiles without typechecking,
+# so a type error in a package with no typecheck surfaces only if a test happens
+# to execute the broken path. Every package with a tsconfig gets a lane.
+TYPECHECKS=()
+add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
+add_tc tc-easyclaw     easyclaw             "pnpm tsgo"
+add_tc tc-ui           ui                   "npm run typecheck"
+add_tc tc-plugin       plugin               "npm run typecheck"
+add_tc tc-tests        tests                "npm run typecheck"
+add_tc tc-email        plugin-email-channel "npm run typecheck"
+add_tc tc-searchidx    search-indexer       "npm run typecheck"
+
+# Some packages are red before anyone arrives. Failing the whole run on a
+# pre-existing error teaches people to ignore the run, so each package carries
+# an expected error count and a lane fails only when it EXCEEDS it. The counts
+# live in a committed file so "known red" is a stated number someone chose,
+# not folklore -- and a lane that comes in UNDER its baseline says so, because
+# a stale baseline hides regressions just as well as no baseline at all.
+BASELINE_FILE="$ROOT/scripts/typecheck-baseline.txt"
+baseline_for() {
+  [ -f "$BASELINE_FILE" ] || { echo 0; return; }
+  local v
+  v=$(grep -E "^$1=" "$BASELINE_FILE" 2>/dev/null | tail -1 | cut -d= -f2)
+  echo "${v:-0}"
+}
+
 if [ "$LIST_ONLY" = "1" ]; then
   printf '%-20s %-22s %s\n' LANE DIR COMMAND
   for entry in "${LANES[@]}"; do
     IFS=$'\t' read -r n d c <<<"$entry"
     printf '%-20s %-22s %s\n' "$n" "$d" "$c"
+  done
+  for entry in "${TYPECHECKS[@]}"; do
+    IFS=$'\t' read -r n d c <<<"$entry"
+    printf '%-20s %-22s %s (baseline %s)\n' "$n" "$d" "$c" "$(baseline_for "$n")"
   done
   exit 0
 fi
@@ -131,6 +161,26 @@ PY
     results+=("${name}"$'\t'"${rc}"$'\t'"${summary}")
   done
 
+  for entry in "${TYPECHECKS[@]}"; do
+    IFS=$'\t' read -r name dir cmd <<<"$entry"
+    echo "=== ${name} START ==="
+    ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
+    local rc=$? errs base verdict
+    errs=$(grep -cE "error TS[0-9]+" "$OUT/$name.log" 2>/dev/null || echo 0)
+    base=$(baseline_for "$name")
+    if [ "$errs" -gt "$base" ]; then
+      verdict="NEW ERRORS (${errs} > baseline ${base})"
+    elif [ "$errs" -lt "$base" ]; then
+      verdict="improved (${errs} < baseline ${base}) -- lower the baseline"
+    elif [ "$base" != "0" ]; then
+      verdict="known-red, unchanged (${errs} pre-existing)"
+    else
+      verdict="clean"
+    fi
+    echo "=== ${name} exit=${rc} ${verdict} ==="
+    results+=("${name}"$'\t'"${rc}"$'\t'"${verdict}")
+  done
+
   echo
   echo "================ test-all summary ================"
   printf '%-20s %-5s %s\n' LANE EXIT COUNTS
@@ -138,10 +188,20 @@ PY
   for r in "${results[@]}"; do
     IFS=$'\t' read -r n rc s <<<"$r"
     printf '%-20s %-5s %s\n' "$n" "$rc" "$s"
-    # A lane is a problem if it exited non-zero OR printed no summary at all.
-    # The second case is the one a grep-based summariser reports as success.
-    [ "$rc" != "0" ] && failed=1
-    [ "$s" = "NO-SUMMARY" ] && failed=1
+    case "$n" in
+      tc-*)
+        # A known-red typecheck exits non-zero by definition, so its exit code
+        # cannot be the verdict -- only crossing its own baseline is.
+        case "$s" in *"NEW ERRORS"*) failed=1 ;; esac
+        ;;
+      *)
+        # A test lane is a problem if it exited non-zero OR printed no summary
+        # at all. The second case is the one a grep-based summariser reports as
+        # success.
+        [ "$rc" != "0" ] && failed=1
+        [ "$s" = "NO-SUMMARY" ] && failed=1
+        ;;
+    esac
   done
   echo "logs: $OUT"
   if [ "$failed" != "0" ]; then

@@ -1,0 +1,13 @@
+# Expected typecheck error counts per lane, for scripts/test-all.sh.
+#
+# Some packages are red before anyone arrives. Failing the whole run on a
+# pre-existing error teaches people to ignore the run, so each lane fails only
+# when it EXCEEDS its number here. A lane that comes in UNDER its baseline says
+# so and asks for the number to be lowered -- a stale baseline hides
+# regressions exactly as well as no baseline does.
+#
+# A number here is a decision someone made and can be argued with. Absence of a
+# line means 0, i.e. "this package is expected to be clean".
+#
+# Populated from a measured run; unmeasured lanes are deliberately absent
+# rather than guessed, so the first run that hits them reports the real count.

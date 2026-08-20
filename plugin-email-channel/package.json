@@ -27,7 +27,8 @@
     "build": "node scripts/build.mjs",
     "build:dev": "node scripts/build.mjs --dev",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck": "../easyclaw/node_modules/.bin/tsgo -p tsconfig.json"
   },
   "openclaw": {
     "extensions": [
