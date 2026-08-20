@@ -218,6 +218,21 @@ describe("ModelPickerModal availability display (admin picker)", () => {
     },
   ];
 
+  it("greys the card while leaving selection untouched", () => {
+    const onSelect = vi.fn();
+    render(<ModelPickerModal models={MODELS} onSelect={onSelect} onClose={vi.fn()} />);
+
+    const row = screen.getByRole("button", { name: /Use Claude Opus/i });
+    expect(row.className).toContain("bg-muted/40");
+    expect(row.className).toContain("text-muted-foreground");
+    // Muted, not dimmed: opacity would wash out the red label with the row.
+    expect(row.className).not.toContain("opacity-");
+    // Greyed says "not serving right now"; it must not say "not choosable".
+    expect(row).not.toBeDisabled();
+    fireEvent.click(row);
+    expect(onSelect).toHaveBeenCalledWith("anthropic/claude-opus-5");
+  });
+
   it("names an off state but still lets the operator pick it", () => {
     const onSelect = vi.fn();
     render(
@@ -332,7 +347,7 @@ describe("resolveChainEntryState — one source for the rows and the summary abo
       models: [{ provider: "anthropic", id: "claude-opus-5" }],
       now: NOW_MS,
     });
-    expect(clean).toEqual({ chips: [], blocked: false, cooling: false, summary: undefined });
+    expect(clean).toEqual({ chips: [], unavailable: false, blocked: false, cooling: false, summary: undefined });
   });
 });
 
@@ -397,5 +412,91 @@ describe("chain row opens model info (operator: remove the ⓘ, click the row)",
     fireEvent.click(screen.getAllByTitle("Move down (lower priority)")[0]);
     expect(onChange).toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("config surfaces grey an unavailable entry but keep it usable", () => {
+  // Operator, on the admin picker: "Maybe it should be grayed as well though —
+  // when off etc. But still selectable?" And on the routes view: the badges
+  // are right but there is "no graying anywhere". One treatment, both places.
+  const NOW_MS = 1_700_000_000_000;
+
+  it("marks blocked AND recovering entries as unavailable — both stop it serving now", () => {
+    const off = resolveChainEntryState({
+      ref: "anthropic/claude-opus-5",
+      models: [
+        {
+          provider: "anthropic",
+          id: "claude-opus-5",
+          availability: { state: "unavailable", level: "account", reason: "account_disabled", source: "operator" },
+        },
+      ],
+      now: NOW_MS,
+    });
+    expect(off.unavailable).toBe(true);
+    expect(off.blocked).toBe(true);
+
+    const cooling = resolveChainEntryState({
+      ref: "anthropic/claude-opus-5",
+      models: [
+        {
+          provider: "anthropic",
+          id: "claude-opus-5",
+          availability: { state: "cooled", level: "account", reason: "cooled", source: "automatic", until: NOW_MS + 60_000 },
+        },
+      ],
+      now: NOW_MS,
+    });
+    // Greying covers cooling; the chain SUMMARY still does not count it as a
+    // blocker, because it recovers unaided. Two questions, two answers.
+    expect(cooling.unavailable).toBe(true);
+    expect(cooling.blocked).toBe(false);
+  });
+
+  it("does not grey a provider-intent-off model that still serves", () => {
+    const stillServes = resolveChainEntryState({
+      ref: "anthropic/claude-opus-5",
+      models: [
+        {
+          provider: "anthropic",
+          id: "claude-opus-5",
+          availability: { state: "available", providerIntentOff: true },
+        },
+      ],
+      now: NOW_MS,
+    });
+    // The D4 discrepancy chip still shows, but greying would claim the model
+    // cannot answer when it demonstrably can.
+    expect(stillServes.unavailable).toBe(false);
+    expect(stillServes.chips.map((c) => c.text)).toEqual(["Provider off"]);
+  });
+
+  it("greys the routes row, keeps it editable, and does not dim the label chips", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-fable-5"]}
+        onChange={vi.fn()}
+        connectedModels={[
+          {
+            id: "claude-fable-5",
+            name: "Claude Fable",
+            provider: "anthropic",
+            availability: { state: "unavailable", level: "account", reason: "account_disabled", source: "operator" },
+          },
+        ]}
+      />,
+    );
+
+    const chip = screen.getByText("Off");
+    const row = chip.closest(".group");
+    expect(row?.className).toContain("bg-muted/40");
+    expect(row?.className).toContain("text-muted-foreground");
+    // Muting, never opacity: the chip that says WHY must stay legible.
+    expect(row?.className).not.toContain("opacity-");
+    expect(chip.className).toContain("bg-destructive");
+
+    // Still fully editable -- the row's own controls are untouched.
+    expect(screen.getByLabelText(/^Reorder /)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Claude Fable — model information/ })).toBeInTheDocument();
   });
 });

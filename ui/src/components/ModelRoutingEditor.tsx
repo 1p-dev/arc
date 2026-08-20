@@ -17,6 +17,7 @@ import {
   availabilityToneClasses,
   nearestAvailabilityDeadline,
   resolveChainEntryState,
+  UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
@@ -205,7 +206,8 @@ export function ModelRoutingEditor({
                 reorder.overIndex === i && reorder.activeIndex !== null && reorder.activeIndex !== i;
               const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
               const roleGrade = resolveRoleGrade(modelId);
-              const entryChips = resolveEntryState(modelId).chips;
+              const entryState = resolveEntryState(modelId);
+              const entryChips = entryState.chips;
 
               return (
                 <div
@@ -219,6 +221,12 @@ export function ModelRoutingEditor({
                         : isPrimary
                           ? "border-primary/30 bg-primary/[0.06] hover:shadow-sm"
                           : "border-border bg-muted/30 hover:shadow-sm"
+                  } ${
+                    // Greyed while it cannot serve, and still fully editable --
+                    // this is a configuration surface, so the grey informs and
+                    // never blocks. Not applied to a row mid-drag, whose own
+                    // dimming is feedback about the drag rather than state.
+                    entryState.unavailable && !isDraggingThis ? UNAVAILABLE_CONFIG_ROW_CLASSES : ""
                   }`}
                 >
                   {/* Grip is the drag source; the rest of the row stays
@@ -272,7 +280,11 @@ export function ModelRoutingEditor({
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-foreground truncate">
+                      <span
+                        className={`text-sm font-medium truncate ${
+                          entryState.unavailable ? "" : "text-foreground"
+                        }`}
+                      >
                         {resolveLabel(modelId)}
                       </span>
                       {isPrimary && (

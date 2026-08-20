@@ -11,6 +11,7 @@ import {
   availabilityPresentation,
   availabilityToneClasses,
   nearestAvailabilityDeadline,
+  UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
@@ -762,6 +763,11 @@ export function ModelPickerModal({
                       // picker, which starts a run right now, is the surface
                       // that blocks.
                       const avail = availabilityPresentation(m.availability, Date.now());
+                      // Something is standing in the way NOW (off, ignored or
+                      // cooling). The provider intent-off flag alone does not
+                      // count -- that model still serves, and greying it would
+                      // claim otherwise.
+                      const unavailable = !!avail?.chip;
                       return (
                         <div key={m.id} className="relative group h-full">
                           {/* The WHOLE card selects the model (click = pick,
@@ -815,7 +821,15 @@ export function ModelPickerModal({
                                     ? "opacity-60 border-border/60 cursor-not-allowed"
                                     : selected
                                       ? "border-2 border-brand-icon bg-brand-icon/10 shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)] cursor-pointer"
-                                      : "border-border/60 hover:border-brand-icon/40 hover:bg-muted hover:shadow-sm cursor-pointer"
+                                      : unavailable
+                                        // Greyed but fully selectable: this
+                                        // picker configures chains and admin
+                                        // choices, where choosing a currently
+                                        // -off model is legitimate. The grey
+                                        // says "not serving right now", the
+                                        // chips say why, and neither blocks.
+                                        ? `border-border/40 hover:border-brand-icon/40 hover:shadow-sm cursor-pointer ${UNAVAILABLE_CONFIG_ROW_CLASSES}`
+                                        : "border-border/60 hover:border-brand-icon/40 hover:bg-muted hover:shadow-sm cursor-pointer"
                             }`}
                           >
                             <div className="flex items-start gap-3">
@@ -824,7 +838,7 @@ export function ModelPickerModal({
                                   {selected && !tooSmall && (
                                     <Check className="w-4 h-4 text-brand-icon shrink-0" strokeWidth={3} aria-label="selected" />
                                   )}
-                                  <span className={`text-[14px] truncate ${selected && !tooSmall ? "font-bold text-brand-icon" : "font-semibold text-foreground"}`}>
+                                  <span className={`text-[14px] truncate ${selected && !tooSmall ? "font-bold text-brand-icon" : unavailable ? "font-semibold" : "font-semibold text-foreground"}`}>
                                     {displayModelName(m)}
                                   </span>
                                   {/* Bare triangle only for UNCURATED rows (no

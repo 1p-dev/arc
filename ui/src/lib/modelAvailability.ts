@@ -62,6 +62,24 @@ export const AVAILABILITY_TONE_CLASSES: Readonly<Record<AvailabilityTone, string
   automatic: "border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
 });
 
+/**
+ * The greyed treatment for an entry that cannot serve right now, on a
+ * CONFIGURATION surface -- the admin model picker and the routing chain
+ * editor. Those surfaces stay fully usable while greyed: picking or keeping a
+ * currently-off model is legitimate there (you may be about to turn it back
+ * on, or configuring ahead of time), so the grey carries information and never
+ * behaviour. The chat composer picker is the opposite case and blocks instead.
+ *
+ * Muted ground and text, deliberately NOT `opacity`: opacity applies to the
+ * whole subtree and a child cannot exceed its parent, so dimming the row would
+ * wash out the very labels that say WHY it is off -- which is the one thing
+ * the operator asked to be able to read. Chips keep their own colours on top.
+ *
+ * Callers append this to their own layout classes and must not re-assert
+ * `text-foreground` on the label, or the muting stops at the row's edge.
+ */
+export const UNAVAILABLE_CONFIG_ROW_CLASSES = "bg-muted/40 text-muted-foreground";
+
 export function availabilityToneClasses(tone: AvailabilityTone): string {
   return AVAILABILITY_TONE_CLASSES[tone];
 }
@@ -217,6 +235,10 @@ export interface RoutingFlagRow {
 export interface ChainEntryState {
   /** Everything to render beside the entry, in order. */
   chips: AvailabilityChip[];
+  /** Not serving right now, for whatever reason -- blocked OR recovering.
+   * This is the greying test on a config surface; `blocked` is the narrower
+   * "needs you" test the chain summary counts. */
+  unavailable: boolean;
   /** This entry cannot serve right now -- routing skips it, or nothing behind
    * it can answer. Recovering cooldowns are NOT blocked. */
   blocked: boolean;
@@ -285,7 +307,7 @@ export function resolveChainEntryState(params: {
     chips.push(presentation.intentChip);
   }
 
-  return { chips, blocked, cooling, summary };
+  return { chips, unavailable: blocked || cooling, blocked, cooling, summary };
 }
 
 /** Earliest future recovery deadline across a set of rows, for the caller's
