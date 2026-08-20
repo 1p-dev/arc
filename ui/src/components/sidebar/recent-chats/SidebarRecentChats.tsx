@@ -887,45 +887,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     selectionMode,
   ]);
 
-  if (initialLoading) {
-    // Keep the nav (topContent) visible while the first chat fetch is in
-    // flight -- only the list area below it stays blank.
-    return (
-      <div className="flex-1 min-h-0 flex flex-col">
-        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">{topContent}</div>
-      </div>
-    );
-  }
-
-  const agentSwitcher = (
-    <button
-      type="button"
-      data-sidebar-navigation-row
-      disabled={!agentsReady || selectionMode}
-      onClick={() => {
-        // Opening the picker collapses any open nav menu section (the pulse
-        // handles the reverse: a nav toggle collapses this picker).
-        if (!pickingAgent) onPickerActivity?.();
-        setPickingAgent(!pickingAgent);
-      }}
-      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-l-full text-sm font-normal transition-colors disabled:cursor-wait disabled:opacity-60 ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
-      title={selectionMode ? "Cancel selection before switching agents" : `Agent: ${scopeLabel} — tap to switch`}
-      aria-label={`Switch agent (current: ${scopeLabel})`}
-    >
-      {filterAgent ? (
-        <img src={getAgentAvatarUrl(filterAgent)} onError={handleAvatarError(filterAgent)} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" draggable={false} />
-      ) : (
-        <Users className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
-      )}
-      <span className="flex-1 text-left truncate text-sidebar-foreground">{scopeLabel}</span>
-      <ChevronRight className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform ${pickingAgent ? "rotate-90" : ""}`} />
-    </button>
-  );
-
   // "Mark all read" clears exactly the scope the sidebar is showing: the
   // selected project (or every project), narrowed to the selected agent. The
   // dry run gives the confirmation a real number rather than a guess, and the
   // scope-level read event refreshes the list without a refetch per chat.
+  // These sit above the initial-loading return with every other hook: below it
+  // they would be skipped on the first render and change the hook order.
   const markAllReadScope = useMemo(() => ({
     projectId: sidebarAllProjects ? undefined : (lastProjectId ?? undefined),
     agentId: projectSelectedAgentId ?? undefined,
@@ -967,6 +934,41 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       })
       .finally(() => setMarkAllReadBusy(false));
   }, [gw, markAllReadScope]);
+
+  if (initialLoading) {
+    // Keep the nav (topContent) visible while the first chat fetch is in
+    // flight -- only the list area below it stays blank.
+    return (
+      <div className="flex-1 min-h-0 flex flex-col">
+        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">{topContent}</div>
+      </div>
+    );
+  }
+
+  const agentSwitcher = (
+    <button
+      type="button"
+      data-sidebar-navigation-row
+      disabled={!agentsReady || selectionMode}
+      onClick={() => {
+        // Opening the picker collapses any open nav menu section (the pulse
+        // handles the reverse: a nav toggle collapses this picker).
+        if (!pickingAgent) onPickerActivity?.();
+        setPickingAgent(!pickingAgent);
+      }}
+      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-l-full text-sm font-normal transition-colors disabled:cursor-wait disabled:opacity-60 ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
+      title={selectionMode ? "Cancel selection before switching agents" : `Agent: ${scopeLabel} — tap to switch`}
+      aria-label={`Switch agent (current: ${scopeLabel})`}
+    >
+      {filterAgent ? (
+        <img src={getAgentAvatarUrl(filterAgent)} onError={handleAvatarError(filterAgent)} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" draggable={false} />
+      ) : (
+        <Users className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
+      )}
+      <span className="flex-1 text-left truncate text-sidebar-foreground">{scopeLabel}</span>
+      <ChevronRight className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform ${pickingAgent ? "rotate-90" : ""}`} />
+    </button>
+  );
 
   const markAllReadLink = (
     <button
