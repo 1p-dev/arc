@@ -1,9 +1,13 @@
+import { readOperatorDisable } from "../../agents/auth-profiles/operator-disable.js";
+import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import {
   clearAllFaults,
   clearFault,
   installDispatchFaultHook,
   listFaults,
   listRecentFaults,
+  registerFaultAvailabilityProbe,
   registerFaultExpiryReporter,
   setFault,
   type FaultEntity,
@@ -40,6 +44,28 @@ function ensureFaultRuntimeWired(): void {
   }
   runtimeWired = true;
   installDispatchFaultHook();
+  registerFaultAvailabilityProbe((entity) => {
+    // Only accounts have a durable operator disable today (PLAN 3.6:
+    // provider-level disable is unruled). Returning null keeps the mask
+    // check honestly "unknown" for the other kinds instead of claiming
+    // "clear" when nothing was checked.
+    if (entity.kind !== "account") {
+      return null;
+    }
+    try {
+      const disable = readOperatorDisable(loadAuthProfileStoreForRuntime(), entity.profileId);
+      if (isOperatorDisableActive(disable, Date.now())) {
+        return {
+          disabled: true,
+          by: "operator_disable",
+          detail: disable?.until ? `until ${new Date(disable.until).toISOString()}` : "permanent",
+        };
+      }
+      return { disabled: false };
+    } catch {
+      return null;
+    }
+  });
   registerFaultExpiryReporter((record, lifetimeMs) => {
     log.info("fault expired", {
       evt: "fault.expired",

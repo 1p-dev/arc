@@ -1,8 +1,21 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { __testing as storeTesting } from "../../faults/injection-store.js";
 import { resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
 import { __testing as faultsTesting, faultsHandlers } from "./faults.js";
 import type { GatewayRequestHandlerOptions } from "./types.js";
+
+const mocks = vi.hoisted(() => ({
+  loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(() => ({
+    version: 1,
+    profiles: {},
+  })),
+}));
+
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
+  loadAuthProfileStoreForRuntime: mocks.loadAuthProfileStoreForRuntime,
+}));
 
 type Response = { ok: boolean; payload?: unknown; error?: { message?: string } };
 
@@ -40,7 +53,7 @@ describe("scope classification", () => {
 });
 
 describe("faults.set", () => {
-  it("sets a fault and answers with the record including the mask check", async () => {
+  it("reports the mask check as unknown for entity kinds with no durable disable", async () => {
     const res = await call("faults.set", {
       entity: { kind: "provider", provider: "acme" },
       state: "overloaded",
@@ -51,8 +64,37 @@ describe("faults.set", () => {
     expect(fault.state).toBe("overloaded");
     expect(fault.maskCheck).toEqual({
       status: "unknown",
-      why: "no availability probe installed",
+      why: "availability probe returned no verdict",
     });
+  });
+
+  it("reports MASKED when the target account carries a standing operator disable", async () => {
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValueOnce({
+      version: 1,
+      profiles: { "acme:work": { type: "api_key", provider: "acme", key: "test" } },
+      operatorDisabled: { "acme:work": { setAt: Date.now() } },
+    } as unknown as AuthProfileStore);
+    const res = await call("faults.set", {
+      entity: { kind: "account", profileId: "acme:work" },
+      state: "auth",
+      reason: "drill",
+    });
+    const fault = (res.payload as { fault: Record<string, unknown> }).fault;
+    expect(fault.maskCheck).toEqual({
+      status: "masked",
+      by: "operator_disable",
+      detail: "permanent",
+    });
+  });
+
+  it("reports CLEAR for an account with no disable standing", async () => {
+    const res = await call("faults.set", {
+      entity: { kind: "account", profileId: "acme:work" },
+      state: "auth",
+      reason: "drill",
+    });
+    const fault = (res.payload as { fault: Record<string, unknown> }).fault;
+    expect(fault.maskCheck).toEqual({ status: "clear" });
   });
 
   it("records the requester from the connected device identity", async () => {
