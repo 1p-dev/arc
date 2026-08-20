@@ -135,7 +135,16 @@ describe("ProvidersSection credential changes", () => {
         return {
           ok: true,
           payload: {
-            models: [{ id: "gpt-test", provider: "openai-codex", tokenUsage: "low" }],
+            // `testModel: true` is what models.list stamps on the ONE model per
+            // provider the canon derivation nominates for connectivity tests
+            // (#500, 95e738916). `pickTestModel` requires the stamp, so a
+            // fixture without it makes the UI find no model, skip the probe
+            // entirely, and fail these tests for a reason unrelated to what
+            // they assert. The mock has to mirror the payload the contract
+            // now produces.
+            models: [
+              { id: "gpt-test", provider: "openai-codex", tokenUsage: "low", testModel: true },
+            ],
           },
         };
       }
