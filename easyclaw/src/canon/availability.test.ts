@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import {
+  isProfileInCooldown,
+  isProfileInUsageCooldown,
+  resolveProfileUnusableUntil,
+} from "../agents/auth-profiles/usage.js";
+import type { AuthProfileStore, ProfileUsageStats } from "../agents/auth-profiles/types.js";
+import {
+  isAccountUsable,
+  resolveAccountAvailability,
+  resolveUnusableUntil,
+} from "./availability.js";
+
+const NOW = 1_787_200_000_000;
+const PAST = NOW - 60_000;
+const FUTURE = NOW + 60_000;
+const LATER = NOW + 120_000;
+
+// The parity matrix: every combination of the four windows (absent, expired,
+// active) across bypass and ordinary providers, checked against the REAL
+// pre-canon predicates in auth-profiles/usage.ts. This pin is what makes the
+// derivation a legal copy until usage.ts converts to thin wrappers.
+const WINDOW_STATES = [undefined, PAST, FUTURE] as const;
+function refreshState(kind: "transient" | "terminal" | "in_flight", retryAt: number) {
+  // Full OAuthRefreshFailureState shape so the same fixture feeds both the
+  // canon derivation and the pre-canon usage.ts predicates.
+  return { credentialHash: "hash", kind, attemptCount: 1, failedAt: PAST, retryAt };
+}
+
+const REFRESH_STATES = [
+  undefined,
+  refreshState("transient", PAST),
+  refreshState("transient", FUTURE),
+  refreshState("terminal", FUTURE),
+  refreshState("in_flight", FUTURE),
+];
+const PROVIDERS = ["anthropic", "openrouter"] as const;
+
+function storeFor(provider: string, stats: ProfileUsageStats): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: { [`${provider}:default`]: { type: "api_key", provider, key: "k" } },
+    usageStats: { [`${provider}:default`]: stats },
+  };
+}
+
+describe("availability parity with the pre-canon predicates", () => {
+  it("matches isProfileInCooldown / isProfileInUsageCooldown / resolveProfileUnusableUntil over the full window matrix", () => {
+    for (const provider of PROVIDERS) {
+      for (const cooldownUntil of WINDOW_STATES) {
+        for (const disabledUntil of WINDOW_STATES) {
+          for (const usageCooldownUntil of WINDOW_STATES) {
+            for (const oauthRefreshFailure of REFRESH_STATES) {
+              const stats: ProfileUsageStats = {
+                cooldownUntil,
+                disabledUntil,
+                usageCooldownUntil,
+                oauthRefreshFailure,
+              };
+              const label = JSON.stringify({ provider, stats });
+              const store = storeFor(provider, stats);
+              const profileId = `${provider}:default`;
+              const verdict = resolveAccountAvailability({ stats, provider, now: NOW });
+
+              expect(!isAccountUsable(verdict), label).toBe(
+                isProfileInCooldown(store, profileId, NOW),
+              );
+              expect(verdict.state === "cooled" && verdict.kind === "usage", label).toBe(
+                isProfileInUsageCooldown(store, profileId, NOW),
+              );
+              expect(resolveUnusableUntil(stats), label).toBe(
+                resolveProfileUnusableUntil(stats),
+              );
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it("reports the dominant arm with today's precedence", () => {
+    expect(
+      resolveAccountAvailability({
+        stats: { usageCooldownUntil: FUTURE, disabledUntil: LATER, usageCooldownReason: "weekly-limit" },
+        provider: "anthropic",
+        now: NOW,
+      }),
+    ).toEqual({ state: "cooled", kind: "usage", until: FUTURE, reason: "weekly-limit" });
+    expect(
+      resolveAccountAvailability({
+        stats: { disabledUntil: FUTURE, disabledReason: "billing", cooldownUntil: LATER },
+        provider: "anthropic",
+        now: NOW,
+      }),
+    ).toEqual({ state: "disabled", source: "failure", until: FUTURE, reason: "billing" });
+    expect(
+      resolveAccountAvailability({
+        stats: { oauthRefreshFailure: { kind: "transient", retryAt: FUTURE } },
+        provider: "anthropic",
+        now: NOW,
+      }),
+    ).toEqual({ state: "cooled", kind: "refresh", until: FUTURE });
+  });
+
+  it("keeps the aggregator bypass, except for usage cooldowns", () => {
+    expect(
+      resolveAccountAvailability({
+        stats: { disabledUntil: FUTURE, cooldownUntil: FUTURE },
+        provider: "openrouter",
+        now: NOW,
+      }),
+    ).toEqual({ state: "available" });
+    expect(
+      resolveAccountAvailability({
+        stats: { usageCooldownUntil: FUTURE },
+        provider: "openrouter",
+        now: NOW,
+      }).state,
+    ).toBe("cooled");
+  });
+});
+
+describe("the operator disable arm (rulings 19 + 21)", () => {
+  it("outranks every derived state for the reported truth", () => {
+    const verdict = resolveAccountAvailability({
+      stats: { usageCooldownUntil: FUTURE, disabledUntil: LATER },
+      provider: "anthropic",
+      operatorDisable: { setAt: PAST, until: LATER },
+      now: NOW,
+    });
+    expect(verdict).toEqual({ state: "disabled", source: "operator", until: LATER });
+  });
+
+  it("treats an absent until as permanent", () => {
+    expect(
+      resolveAccountAvailability({
+        provider: "anthropic",
+        operatorDisable: { setAt: PAST },
+        now: NOW,
+      }),
+    ).toEqual({ state: "disabled", source: "operator" });
+  });
+
+  it("falls through to the derived truth once a timed disable expires", () => {
+    expect(
+      resolveAccountAvailability({
+        stats: { cooldownUntil: FUTURE },
+        provider: "anthropic",
+        operatorDisable: { setAt: PAST, until: PAST },
+        now: NOW,
+      }),
+    ).toEqual({ state: "cooled", kind: "transient", until: FUTURE });
+  });
+
+  it("applies to bypass providers too", () => {
+    expect(
+      resolveAccountAvailability({
+        provider: "openrouter",
+        operatorDisable: { setAt: PAST },
+        now: NOW,
+      }).state,
+    ).toBe("disabled");
+  });
+});

@@ -1,0 +1,187 @@
+/**
+ * Canon fact: account availability (operator ruling 18 — "pay special
+ * attention to cooldown").
+ *
+ * ONE verdict per account answers "can this profile serve right now, and if
+ * not, why and until when" — over what today is four independent durable
+ * windows (`cooldownUntil`, `disabledUntil`, `usageCooldownUntil`, the
+ * transient `oauthRefreshFailure.retryAt`) read through four predicate
+ * families plus per-surface re-implementations.
+ *
+ * DESIGN CONSTRAINTS (PLAN §3.6, all adopted from verified findings):
+ * - The verdict is a PURE DERIVATION from durable state at read time. No
+ *   write-on-read, ever. The historical half-open counter reset was
+ *   in-memory-only and never persisted, so deriving is the existing
+ *   behavior made official, and a fault-overlay expiry recomputes truth
+ *   instead of restoring a cached verdict.
+ * - The operator disable (ruling 19, per ACCOUNT: "set inactive for 2
+ *   hours" or permanently) is its own state, never written into the
+ *   automatic ladder's `disabledUntil` pair and never stored in the fault
+ *   overlay. An explicit reconnect lifts it (ruling 21), through the same
+ *   deliberate-upsert seam that lifts removal tombstones — automatic
+ *   CLI-sync bootstraps must not.
+ *
+ * Landing plan: this file is the derivation plus its parity pins against
+ * the pre-canon predicates in auth-profiles/usage.ts (the copy is legal
+ * because it is pinned); converting usage.ts's read predicates into thin
+ * wrappers and wiring the operator-disable store key are the next landing.
+ */
+
+import type { OAuthRefreshFailureState, ProfileUsageStats } from "../agents/auth-profiles/types.js";
+import { normalizeProviderId } from "../agents/model-selection.js";
+import type { AuthProfileFailureReason } from "./reason-policy.js";
+
+/**
+ * Providers whose accounts bypass the transient auth-failure cooldowns
+ * (aggregators manage their own upstream pacing). A deliberate USAGE
+ * cooldown still applies to them (operator decision B), and so does an
+ * operator disable. Owned here; auth-profiles/usage.ts derives its private
+ * bypass check from this set.
+ */
+export const AUTH_COOLDOWN_BYPASS_PROVIDERS: ReadonlySet<string> = new Set([
+  "openrouter",
+  "kilocode",
+]);
+
+export function isAuthCooldownBypassedProvider(provider: string | undefined): boolean {
+  return AUTH_COOLDOWN_BYPASS_PROVIDERS.has(normalizeProviderId(provider ?? ""));
+}
+
+/** Durable operator intent: this account is not to be used (ruling 19).
+ * `until` absent = permanent, standing until explicitly re-enabled or the
+ * account is deliberately reconnected (ruling 21). */
+export type OperatorDisable = {
+  setAt: number;
+  until?: number;
+  note?: string;
+};
+
+/** The subset of ProfileUsageStats the derivation reads — Picked from the
+ * real store types (type-only, so canon stays a runtime leaf) so the shape
+ * cannot drift from what the store actually persists. */
+export type AvailabilityStats = Pick<
+  ProfileUsageStats,
+  | "cooldownUntil"
+  | "disabledUntil"
+  | "disabledReason"
+  | "usageCooldownUntil"
+  | "usageCooldownReason"
+> & {
+  oauthRefreshFailure?: Pick<OAuthRefreshFailureState, "kind" | "retryAt">;
+};
+
+export type AccountAvailability =
+  | { state: "available" }
+  | {
+      state: "cooled";
+      kind: "usage" | "transient" | "refresh";
+      until: number;
+      reason?: AuthProfileFailureReason | string;
+    }
+  | {
+      state: "disabled";
+      source: "operator" | "failure";
+      until?: number;
+      reason?: AuthProfileFailureReason | string;
+    };
+
+function activeWindow(until: number | undefined, now: number): number | null {
+  return typeof until === "number" && Number.isFinite(until) && until > 0 && now < until
+    ? until
+    : null;
+}
+
+/** The transient refresh backoff blocks use until retryAt (#483); terminal
+ * and in_flight are deliberately NOT windows here — terminal projects
+ * auth_permanent through its own suppression path (#480), in_flight
+ * resolves within one exchange. */
+function activeRefreshWindow(
+  refresh: AvailabilityStats["oauthRefreshFailure"],
+  now: number,
+): number | null {
+  if (refresh?.kind !== "transient") {
+    return null;
+  }
+  return activeWindow(refresh.retryAt, now);
+}
+
+/**
+ * Raw stats-only unusable horizon: the max of every recorded window (expired
+ * ones included — the caller compares against now), provider bypass NOT
+ * applied — parity twin of usage.ts `resolveProfileUnusableUntil`.
+ */
+export function resolveUnusableUntil(stats: AvailabilityStats): number | null {
+  const values = [stats.cooldownUntil, stats.disabledUntil, stats.usageCooldownUntil]
+    .filter((value): value is number => typeof value === "number")
+    .filter((value) => Number.isFinite(value) && value > 0);
+  const refresh = stats.oauthRefreshFailure;
+  if (
+    refresh?.kind === "transient" &&
+    typeof refresh.retryAt === "number" &&
+    Number.isFinite(refresh.retryAt) &&
+    refresh.retryAt > 0
+  ) {
+    values.push(refresh.retryAt);
+  }
+  return values.length === 0 ? null : Math.max(...values);
+}
+
+/**
+ * THE verdict. Pure; injectable `now` used for every window; precedence
+ * documented top to bottom:
+ *
+ * 1. operator disable — durable intent outranks everything for the REPORTED
+ *    truth (W5 coexistence rule 1: a drill must never make an operator
+ *    disable read as something else);
+ * 2. deliberate usage cooldown — applies even to bypass providers;
+ * 3. aggregator bypass — otherwise available regardless of failure windows;
+ * 4. automatic failure disable (billing/auth_permanent ladder);
+ * 5. transient failure cooldown;
+ * 6. transient refresh backoff (#483).
+ */
+export function resolveAccountAvailability(params: {
+  stats?: AvailabilityStats;
+  provider?: string;
+  operatorDisable?: OperatorDisable;
+  now: number;
+}): AccountAvailability {
+  const { stats, provider, operatorDisable, now } = params;
+  if (operatorDisable) {
+    const until = operatorDisable.until;
+    if (until === undefined) {
+      return { state: "disabled", source: "operator" };
+    }
+    const active = activeWindow(until, now);
+    if (active !== null) {
+      return { state: "disabled", source: "operator", until: active };
+    }
+    // An expired timed disable is spent; fall through to the derived truth.
+  }
+  const usage = activeWindow(stats?.usageCooldownUntil, now);
+  if (usage !== null) {
+    return { state: "cooled", kind: "usage", until: usage, reason: stats?.usageCooldownReason };
+  }
+  if (isAuthCooldownBypassedProvider(provider)) {
+    return { state: "available" };
+  }
+  if (!stats) {
+    return { state: "available" };
+  }
+  const disabled = activeWindow(stats.disabledUntil, now);
+  if (disabled !== null) {
+    return { state: "disabled", source: "failure", until: disabled, reason: stats.disabledReason };
+  }
+  const transient = activeWindow(stats.cooldownUntil, now);
+  if (transient !== null) {
+    return { state: "cooled", kind: "transient", until: transient };
+  }
+  const refresh = activeRefreshWindow(stats.oauthRefreshFailure, now);
+  if (refresh !== null) {
+    return { state: "cooled", kind: "refresh", until: refresh };
+  }
+  return { state: "available" };
+}
+
+export function isAccountUsable(availability: AccountAvailability): boolean {
+  return availability.state === "available";
+}

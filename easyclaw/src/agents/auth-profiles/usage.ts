@@ -1,3 +1,4 @@
+import { isAuthCooldownBypassedProvider } from "../../canon/availability.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
@@ -36,9 +37,9 @@ const FAILURE_REASON_ORDER = new Map<AuthProfileFailureReason, number>(
   FAILURE_REASON_PRIORITY.map((reason, index) => [reason, index]),
 );
 
+// Canon: the bypass vocabulary is owned by canon/availability.ts.
 function isAuthCooldownBypassedForProvider(provider: string | undefined): boolean {
-  const normalized = normalizeProviderId(provider ?? "");
-  return normalized === "openrouter" || normalized === "kilocode";
+  return isAuthCooldownBypassedProvider(provider);
 }
 
 export function resolveProfileUnusableUntil(
