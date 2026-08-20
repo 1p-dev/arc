@@ -13,6 +13,19 @@ export const INSTANCE_UNAVAILABLE: ErrorInfo = {
     "It should connect automatically, but this can take up to 10 minutes. Contact support if it doesn't resolve itself.",
 };
 
+/**
+ * Shown while sign-in is retrying on its own, in place of the alarm above.
+ *
+ * The destructive box was telling someone whose instance was mid-restart that
+ * something had gone wrong, and asking them to contact support about it. This
+ * is the same situation described as what it usually is, and it pairs with
+ * `tone="info"` -- nothing is broken, so it should not read like an alert.
+ */
+export const INSTANCE_RECONNECTING: ErrorInfo = {
+  title: "Your instance may be updating, or restarting",
+  description: "You'll be connected as soon as it is back online.",
+};
+
 const GENERIC_SIGN_IN_FAILED: ErrorInfo = {
   title: "Couldn't sign in",
   description:

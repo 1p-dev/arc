@@ -8,7 +8,13 @@ import { createEasyAuthApi } from "@/gateway/easyAuthApi";
 import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
 import type { GatewayConfig } from "@/gateway/types";
 import { ConnectionStatus } from "./ConnectionStatus";
-import { ErrorDetail } from "./setupErrors";
+import {
+  ErrorDetail,
+  ErrorInfoBox,
+  getErrorInfo,
+  INSTANCE_RECONNECTING,
+  INSTANCE_UNAVAILABLE,
+} from "./setupErrors";
 
 interface SetupFormProps {
   initialError?: string | null;
@@ -17,16 +23,19 @@ interface SetupFormProps {
 /** How often to re-probe while the instance is still waking. */
 const GATEWAY_PROBE_INTERVAL_MS = 10_000;
 
-/** How long an instance may stay unreachable before we say more about why. */
+/** How long to wait before trying a failed sign-in again. */
+const LOGIN_RETRY_INTERVAL_MS = 10_000;
+
+/** How long a retry can run before we explain what is probably going on. */
 const SLOW_CONNECT_NOTICE_MS = 5_000;
 
 /**
- * When we first saw the instance as unreachable, at module scope alongside
- * `lastGatewayReachable`. The delayed notice measures from here so a remount
- * does not restart its clock -- otherwise submitting after a minute of waiting
- * would take the explanation away and make you earn it again.
+ * When the current retry run started, at module scope alongside
+ * `lastGatewayReachable`. The delayed notice measures from here so each
+ * attempt cycling does not restart its clock and keep taking the explanation
+ * away just as it was earned.
  */
-let unreachableSince: number | null = null;
+let retryingSince: number | null = null;
 
 /**
  * The last answer the reachability probe gave, at module scope.
@@ -60,6 +69,9 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // status messaging, but default to true and never block the login form.
   const [gatewayReachable, setGatewayReachable] = useState(() => lastGatewayReachable);
   const [showSlowNotice, setShowSlowNotice] = useState(false);
+  // Bumped after every finished attempt, so the retry effect below re-arms
+  // even when the new error is equivalent to the last one.
+  const [attempt, setAttempt] = useState(0);
 
   const isConnecting =
     status === "connecting" || status === "challenge" || status === "authenticating";
@@ -69,6 +81,18 @@ export function SetupForm({ initialError }: SetupFormProps) {
   }
 
   const direct = isDirectMode();
+
+  const displayError: unknown = loginError ?? error ?? initialError ?? null;
+  const hasError = displayError != null && displayError !== "";
+  // "Temporarily unavailable" is the one failure worth sitting through: the
+  // instance is restarting or updating and will answer on its own. Everything
+  // else (bad password, wrong address) needs a person, so it still stops and
+  // says so rather than hammering an answer that will not change.
+  const errorInfo = hasError ? getErrorInfo(displayError) : null;
+  const retryingConnection = !direct && errorInfo === INSTANCE_UNAVAILABLE;
+  // Spinning covers the whole wait: the request itself, the gateway handshake,
+  // and the pauses between retries.
+  const busy = isLoggingIn || isConnecting || retryingConnection;
 
   // Probe gateway reachability on mount, then keep probing while it is still
   // waking. The note promises we will keep trying; before this it was a single
@@ -84,7 +108,6 @@ export function SetupForm({ initialError }: SetupFormProps) {
         const s = await createEasyAuthApi(apiUrl, () => "").gatewayStatus();
         if (cancelled) return;
         lastGatewayReachable = s.gatewayReachable;
-        unreachableSince = s.gatewayReachable ? null : (unreachableSince ?? Date.now());
         setGatewayReachable(s.gatewayReachable);
         // Reachable is the end state for a login page: stop asking.
         if (!s.gatewayReachable) timer = setTimeout(() => void probe(), GATEWAY_PROBE_INTERVAL_MS);
@@ -104,27 +127,49 @@ export function SetupForm({ initialError }: SetupFormProps) {
     };
   }, [apiUrl, direct]);
 
-  // A short wait is ordinary and needs no explanation. A long one does, so
-  // after a few seconds say what is probably going on -- measured from when
-  // the wait started, not from this mount, so it survives a submit.
+  // A short wait is ordinary and needs no explanation -- the spinning button
+  // is the whole story. Past a few seconds it stops being obvious that
+  // anything is happening, so say what is probably going on. Measured from
+  // when the retrying started, so a cycling attempt does not reset it.
   useEffect(() => {
-    if (direct || gatewayReachable) {
+    if (!retryingConnection) {
+      retryingSince = null;
       setShowSlowNotice(false);
       return;
     }
-    if (unreachableSince === null) unreachableSince = Date.now();
-    const waited = Date.now() - unreachableSince;
+    if (retryingSince === null) retryingSince = Date.now();
+    const waited = Date.now() - retryingSince;
     if (waited >= SLOW_CONNECT_NOTICE_MS) {
       setShowSlowNotice(true);
       return;
     }
     const id = setTimeout(() => setShowSlowNotice(true), SLOW_CONNECT_NOTICE_MS - waited);
     return () => clearTimeout(id);
-  }, [direct, gatewayReachable]);
+  }, [retryingConnection]);
 
-  async function handleLogin(e: React.FormEvent) {
+  // "It should connect automatically" was a claim nothing kept: a failed
+  // sign-in simply stopped, and the instance coming back a minute later did
+  // nothing until the operator clicked again. Try it again on a timer for as
+  // long as the failure is one that time can fix.
+  useEffect(() => {
+    if (!retryingConnection || isLoggingIn) return;
+    const id = setTimeout(() => void runLogin(), LOGIN_RETRY_INTERVAL_MS);
+    return () => clearTimeout(id);
+    // runLogin reads current form state on each call; `attempt` is what makes
+    // this fire again after an attempt that failed the same way as the last.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retryingConnection, isLoggingIn, attempt]);
+
+  function handleLogin(e: React.FormEvent) {
     e.preventDefault();
-    setLoginError(null);
+    void runLogin();
+  }
+
+  async function runLogin() {
+    // The previous error stays on screen for the duration of the attempt.
+    // Clearing it here made the box vanish the instant you pressed the button
+    // and reappear a moment later when the attempt failed again -- a flash
+    // that shoved everything under it down the page on every try.
     setIsLoggingIn(true);
 
     try {
@@ -137,6 +182,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
         setForm(config);
         saveConfig(config);
         gateway.connect(config);
+        setLoginError(null);
       } else {
         const easyAuthApi = createEasyAuthApi(apiUrl, () => "");
         // Send the device identity so Easy auth binds this session to the
@@ -157,6 +203,9 @@ export function SetupForm({ initialError }: SetupFormProps) {
         setForm(config);
         saveConfig(config);
         gateway.connect(config);
+        // The attempt worked, so any error left on screen from an earlier one
+        // is stale. This is the only place it clears.
+        setLoginError(null);
 
         // Nudge the browser's password manager to offer to save these
         // credentials. An SPA login never navigates, so Chromium's heuristic
@@ -176,13 +225,14 @@ export function SetupForm({ initialError }: SetupFormProps) {
       }
     } catch (err) {
       setLoginError(err ?? new Error("Login failed"));
+      // Re-arms the retry effect below: the error object can be equivalent to
+      // the last one, so the attempt count is what tells it a try just ended.
+      setAttempt((n) => n + 1);
     } finally {
       setIsLoggingIn(false);
     }
   }
 
-  const displayError: unknown = loginError ?? error ?? initialError ?? null;
-  const hasError = displayError != null && displayError !== "";
   // Gateway reachability no longer blocks login. If Easy auth can mint a
   // session but the gateway is still waking, we let the user sign in and hand
   // off to the ConnectionManager, which sits on the connecting/retry card until
@@ -244,8 +294,16 @@ export function SetupForm({ initialError }: SetupFormProps) {
             {direct ? (<>
             {/* Direct mode: Gateway URL + Token */}
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">Gateway URL</label>
+              <label htmlFor="gateway-url" className="text-sm font-medium text-foreground">Gateway URL</label>
               <input
+                id="gateway-url"
+                name="gateway-url"
+                type="url"
+                inputMode="url"
+                autoComplete="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 className={inputCls}
                 placeholder="wss://gateway.example.com"
                 value={form.url}
@@ -255,9 +313,20 @@ export function SetupForm({ initialError }: SetupFormProps) {
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">Token</label>
+              <label htmlFor="gateway-token" className="text-sm font-medium text-foreground">Token</label>
               <div className="relative">
+                {/* autoComplete="off": this is a machine credential for one
+                    gateway, not an account password. Left unmarked, it is the
+                    only password-typed field on the form, so a manager offers
+                    to save it as the Easy account's password and then fills it
+                    back into the real password box next visit. */}
                 <input
+                  id="gateway-token"
+                  name="gateway-token"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   className={inputCls + " pr-11 font-mono"}
                   placeholder="Gateway auth token"
                   type={showPassword ? "text" : "password"}
@@ -267,6 +336,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? "Hide token" : "Show token"}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -277,10 +347,18 @@ export function SetupForm({ initialError }: SetupFormProps) {
             {/* Easy auth mode: username and password */}
             <div className="space-y-2">
               <label htmlFor="login-username" className="text-sm font-medium text-foreground">Username</label>
+              {/* A username is a literal string, so the phone's helpful
+                  capital and its autocorrect are both wrong here -- and a
+                  silently altered username misses the saved credential as well
+                  as the login. */}
               <input
                 id="login-username"
                 name="username"
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="next"
                 className={inputCls}
                 placeholder="Enter your username"
                 value={username}
@@ -296,6 +374,10 @@ export function SetupForm({ initialError }: SetupFormProps) {
                   id="login-password"
                   name="password"
                   autoComplete="current-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="go"
                   className={inputCls + " pr-11"}
                   placeholder="Enter your password"
                   type={showPassword ? "text" : "password"}
@@ -305,6 +387,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -326,9 +409,18 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
             {showAdvanced && (
               <div className="space-y-4 pt-1 border-t border-border">
+                {/* autoComplete="off" on both: neither is a personal detail,
+                    and an unmarked text box on a login form is exactly what a
+                    manager fills with a stored name or email. */}
                 <div className="space-y-2 pt-4">
-                  <label className="text-sm font-medium text-foreground">Session Key</label>
+                  <label htmlFor="gateway-session-key" className="text-sm font-medium text-foreground">Session Key</label>
                   <input
+                    id="gateway-session-key"
+                    name="gateway-session-key"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     className="w-full h-11 rounded-lg border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
                     placeholder="team-agent-main"
                     value={form.sessionKey}
@@ -336,8 +428,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-foreground">Language</label>
+                  <label htmlFor="gateway-language" className="text-sm font-medium text-foreground">Language</label>
                   <input
+                    id="gateway-language"
+                    name="gateway-language"
+                    autoComplete="off"
                     className="w-full h-11 rounded-lg border border-border bg-background px-3.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
                     placeholder="English"
                     value={form.language}
@@ -348,44 +443,50 @@ export function SetupForm({ initialError }: SetupFormProps) {
             )}
             </>)}
 
-            {!direct && !gatewayReachable && (
+            {/* Pre-sign-in heads-up only. Once an attempt is under way the
+                button and the box below carry the state, and two things
+                saying "still connecting" is one too many. */}
+            {!direct && !gatewayReachable && !retryingConnection && (
               <div className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                <div className="min-w-0 space-y-1.5">
-                  <p>Your instance is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</p>
-                  {/* Spinning for as long as the note is up, not just while a
-                      probe is in flight: a request that answers in a couple of
-                      hundred milliseconds every ten seconds is invisible, and a
-                      still icon on a panel claiming to be trying reads as
-                      stuck. It stops when the note goes, which is the point it
-                      has something to report. */}
-                  <p className="flex items-center gap-1.5 text-xs opacity-80">
-                    <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
-                    Checking your instance&hellip;
-                  </p>
-                  {showSlowNotice && (
-                    <p
-                      className="text-xs opacity-80 animate-in fade-in duration-700 motion-reduce:animate-none"
-                      aria-live="polite"
-                    >
-                      Your instance may be updating, or restarting. You&rsquo;ll be connected as soon as it is back online.
-                    </p>
-                  )}
-                </div>
+                <span>Your instance is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</span>
               </div>
             )}
 
-            {/* Sign in button */}
+            {/* Sign in button. It keeps spinning through the gaps between
+                retries, not just while a request is in flight: the wait is one
+                continuous act of connecting from where the operator sits, and
+                a button that fell idle every ten seconds would read as having
+                given up. */}
             <button
               type="submit"
-              disabled={isLoggingIn || isConnecting || !canSubmit}
+              disabled={busy || !canSubmit}
               className="w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
-              {(isLoggingIn || isConnecting) && <Loader2 className="w-4 h-4 animate-spin" />}
-              {isLoggingIn ? "Signing in…" : isConnecting ? "Connecting…" : direct ? "Connect" : "Sign in"}
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+              {retryingConnection
+                ? "Connecting…"
+                : isLoggingIn
+                  ? "Signing in…"
+                  : isConnecting
+                    ? "Connecting…"
+                    : direct ? "Connect" : "Sign in"}
             </button>
 
-            {hasError && <ErrorDetail error={displayError} />}
+            {/* While retrying, the spinning button is the status for the first
+                few seconds. Only once the wait is long enough to look stuck
+                does the calm box fade in to explain it -- and it explains
+                rather than alarms: nothing is broken, the instance is just not
+                back yet. Other failures need a person, so they show at once. */}
+            {retryingConnection ? (
+              showSlowNotice && (
+                <div className="animate-in fade-in duration-700 motion-reduce:animate-none">
+                  <ErrorInfoBox info={INSTANCE_RECONNECTING} tone="info" />
+                </div>
+              )
+            ) : hasError ? (
+              <ErrorDetail error={displayError} />
+            ) : null}
 
             {!hasError && status !== "disconnected" && (
               <ConnectionStatus status={status} error={null} />

@@ -1,29 +1,30 @@
 /** @vitest-environment jsdom */
 
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The login form's "your instance is still waking up" note.
+ * Signing in when the instance is mid-restart.
  *
- * It promises that we keep trying to connect, but the reachability probe
- * behind it ran once, on mount: the note never cleared itself when the
- * instance came up, and never showed any sign of still working. Worse, the
- * form remounts on submit, and mount state started at the optimistic
- * "reachable", so the note blinked out and back in on every attempt -- moving
- * the button under it as it went.
+ * The old behaviour: one attempt, then a red "temporarily unavailable" alarm
+ * telling you to contact support, and nothing waiting behind it -- the promise
+ * that it "should connect automatically" was kept by nobody, and the instance
+ * coming back did nothing until you clicked again. Pressing the button also
+ * cleared the box first, so it blinked out and back on every try.
  *
- * These cover the probe's schedule and the note's stability across a remount.
+ * Now: the button keeps spinning, the sign-in retries on a timer, and a calm
+ * explanation fades in once the wait is long enough to look stuck.
  */
 
 const state = vi.hoisted(() => ({
+  login: vi.fn(),
   gatewayStatus: vi.fn(),
-  status: "disconnected" as string,
+  connect: vi.fn(),
 }));
 
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ connect: vi.fn() }),
-  useGatewayStatus: () => ({ status: state.status, error: null }),
+  useGateway: () => ({ connect: state.connect }),
+  useGatewayStatus: () => ({ status: "disconnected", error: null }),
 }));
 
 vi.mock("@/gateway/settings", () => ({
@@ -36,144 +37,137 @@ vi.mock("@/gateway/settings", () => ({
   isDirectMode: () => false,
 }));
 
-vi.mock("@/gateway/easyAuthApi", () => ({
-  createEasyAuthApi: () => ({ gatewayStatus: state.gatewayStatus }),
-}));
+vi.mock("@/gateway/easyAuthApi", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/gateway/easyAuthApi")>();
+  return {
+    ...actual,
+    createEasyAuthApi: () => ({ login: state.login, gatewayStatus: state.gatewayStatus }),
+  };
+});
 
 vi.mock("@/gateway/device-identity", () => ({
   loadOrCreateDeviceIdentity: async () => ({ deviceId: "device-1" }),
 }));
 
+import { EasyAuthNetworkError } from "@/gateway/easyAuthApi";
 import { SetupForm } from "@/components/setup/SetupForm";
 
-const WAKING_NOTE = /Your instance is still waking up/;
-const SLOW_NOTICE = /may be updating, or restarting/;
+const RECONNECTING = /may be updating, or restarting/;
+const ALARM = /temporarily unavailable/;
 
-/** Let the in-flight probe promise settle. */
-async function settle() {
+function unavailable() {
+  return new EasyAuthNetworkError("https://auth.example.test", "Failed to fetch");
+}
+
+/** Fill the form and press Sign in. */
+async function signIn() {
+  fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "hunter2" } });
   await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
+    fireEvent.click(screen.getByRole("button", { name: /Sign in/ }));
   });
+}
+
+function submitButton(): HTMLButtonElement {
+  return screen.getByRole("button", { name: /Sign in|Connecting/ }) as HTMLButtonElement;
+}
+
+function spinning(): boolean {
+  return submitButton().querySelector(".animate-spin") !== null;
 }
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  state.login.mockReset();
+  state.connect.mockReset();
   state.gatewayStatus.mockReset();
-  state.status = "disconnected";
+  state.gatewayStatus.mockResolvedValue({ gatewayReachable: true });
 });
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("login form gateway probe", () => {
-  it("keeps probing while the instance is waking, and clears the note when it comes up", async () => {
-    state.gatewayStatus.mockResolvedValue({ gatewayReachable: false });
+describe("signing in while the instance is unavailable", () => {
+  it("keeps the button spinning and retries on a timer", async () => {
+    state.login.mockRejectedValue(unavailable());
 
     render(<SetupForm />);
-    await settle();
+    await signIn();
 
-    expect(screen.getByText(WAKING_NOTE)).toBeInTheDocument();
-    expect(state.gatewayStatus).toHaveBeenCalledTimes(1);
+    expect(state.login).toHaveBeenCalledTimes(1);
+    // The button does not fall idle between attempts: from where the operator
+    // sits this is one continuous act of connecting.
+    expect(spinning()).toBe(true);
+    expect(submitButton()).toBeDisabled();
 
-    // The note says we keep trying, so a probe must actually be scheduled.
-    state.gatewayStatus.mockResolvedValue({ gatewayReachable: true });
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
-    await settle();
+    expect(state.login).toHaveBeenCalledTimes(2);
+    expect(spinning()).toBe(true);
 
-    expect(state.gatewayStatus).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText(WAKING_NOTE)).not.toBeInTheDocument();
-  });
-
-  it("stops probing once the instance is reachable", async () => {
-    state.gatewayStatus.mockResolvedValue({ gatewayReachable: true });
-
-    render(<SetupForm />);
-    await settle();
-
-    expect(state.gatewayStatus).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      vi.advanceTimersByTime(60_000);
-    });
-    await settle();
-
-    // Reachable is the end state for a login page -- no idle polling.
-    expect(state.gatewayStatus).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps checking after a probe that never answers, without claiming the instance is down", async () => {
-    state.gatewayStatus.mockResolvedValue({ gatewayReachable: true });
-    render(<SetupForm />).unmount();
-    await settle();
-
-    // Now the probe starts failing: a platform blip must not end the polling,
-    // and must not invent a "waking up" diagnosis it did not learn.
-    state.gatewayStatus.mockRejectedValue(new Error("network"));
-    render(<SetupForm />);
-    await settle();
-
-    expect(screen.queryByText(WAKING_NOTE)).not.toBeInTheDocument();
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
-    await settle();
-    expect(state.gatewayStatus).toHaveBeenCalledTimes(3);
+    expect(state.login).toHaveBeenCalledTimes(3);
   });
 
-  it("holds the 'may be updating' line back for a few seconds, then fades it in", async () => {
-    state.gatewayStatus.mockResolvedValue({ gatewayReachable: false });
+  it("stops retrying and connects once the instance answers", async () => {
+    state.login
+      .mockRejectedValueOnce(unavailable())
+      .mockResolvedValue({ gatewayUrl: "wss://gw.example.test", token: "t" });
 
     render(<SetupForm />);
-    await settle();
+    await signIn();
+    expect(state.connect).not.toHaveBeenCalled();
 
-    // A short wait is ordinary; leading with "may be updating, or restarting"
-    // would worry someone whose instance was about to answer anyway.
-    expect(screen.queryByText(SLOW_NOTICE)).not.toBeInTheDocument();
-    // The spinner runs from the start, though -- that is the "still trying".
-    expect(screen.getByText(/Checking your instance/)).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(state.connect).toHaveBeenCalledTimes(1);
+
+    // No further attempts once it is through.
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(state.login).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds the explanation back, then fades in the calm one rather than the alarm", async () => {
+    state.login.mockRejectedValue(unavailable());
+
+    render(<SetupForm />);
+    await signIn();
+
+    // A couple of seconds of spinning is ordinary and explains itself.
+    expect(screen.queryByText(RECONNECTING)).not.toBeInTheDocument();
+    expect(screen.queryByText(ALARM)).not.toBeInTheDocument();
 
     await act(async () => {
       vi.advanceTimersByTime(5_000);
     });
-    expect(screen.getByText(SLOW_NOTICE)).toBeInTheDocument();
+
+    expect(screen.getByText(RECONNECTING)).toBeInTheDocument();
+    // Never the destructive "contact support" box: nothing is broken, and the
+    // instance is coming back on its own.
+    expect(screen.queryByText(ALARM)).not.toBeInTheDocument();
   });
 
-  it("does not make you wait for the explanation again after a remount", async () => {
-    state.gatewayStatus.mockResolvedValue({ gatewayReachable: false });
+  it("still reports a wrong password at once, and does not retry it", async () => {
+    const { EasyAuthHttpError } = await import("@/gateway/easyAuthApi");
+    state.login.mockRejectedValue(new EasyAuthHttpError(401, "Unauthorized", null, "Unauthorized"));
 
-    const first = render(<SetupForm />);
-    await settle();
+    render(<SetupForm />);
+    await signIn();
+
+    expect(screen.getByText(/Invalid username or password/)).toBeInTheDocument();
+    expect(spinning()).toBe(false);
+
+    // Time cannot fix a bad password, so nothing hammers it.
     await act(async () => {
-      vi.advanceTimersByTime(5_000);
+      vi.advanceTimersByTime(30_000);
     });
-    expect(screen.getByText(SLOW_NOTICE)).toBeInTheDocument();
-    first.unmount();
-
-    // Submitting remounts the form. The wait is measured from when it started,
-    // not from this mount, so the explanation is there rather than earned
-    // twice.
-    render(<SetupForm />);
-    await settle();
-    expect(screen.getByText(SLOW_NOTICE)).toBeInTheDocument();
-  });
-
-  it("does not blink the note away when the form remounts", async () => {
-    state.gatewayStatus.mockResolvedValue({ gatewayReachable: false });
-
-    const first = render(<SetupForm />);
-    await settle();
-    expect(screen.getByText(WAKING_NOTE)).toBeInTheDocument();
-    first.unmount();
-
-    // Submitting remounts the form. The note has to be there on the very first
-    // render -- before the fresh probe answers -- or it flashes out and back,
-    // shoving the sign-in button down the page as it returns.
-    render(<SetupForm />);
-    expect(screen.getByText(WAKING_NOTE)).toBeInTheDocument();
-    await settle();
-    expect(screen.getByText(WAKING_NOTE)).toBeInTheDocument();
+    expect(state.login).toHaveBeenCalledTimes(1);
   });
 });
