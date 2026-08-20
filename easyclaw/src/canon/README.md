@@ -1,5 +1,7 @@
 # The canon
 
+Behavioural ruleset for the availability family: [RULES.md](RULES.md).
+
 One file per fact. Each module in this directory is the single owner of one
 fact the platform depends on in the models / providers / accounts / auth
 domain: a vocabulary, a policy table, a comparator family, or a derivation.

@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveAccountAvailability } from "../../canon/availability.js";
 import { clearOperatorDisable, readOperatorDisable, setOperatorDisable } from "./operator-disable.js";
-import { upsertAuthProfileWithLock } from "./profiles.js";
+import { refreshOAuthProfileWithLock, upsertAuthProfileWithLock } from "./profiles.js";
 import { selectAuthProfile } from "./select.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -155,6 +155,58 @@ describe("operator disable (rulings 19/21)", () => {
     await clearOperatorDisable({ profileId: PROFILE_ID, agentDir });
     const afterClear = ensureAuthProfileStore(agentDir);
     expect(isProfileInCooldown(afterClear, PROFILE_ID, now + 1)).toBe(false);
+  });
+
+  it("never blocks background token maintenance, and maintenance never lifts it", async () => {
+    // Canonical ruling: an operator disable stops SERVING, never MAINTENANCE —
+    // background refresh keeps a disabled account healthy so it is not stale
+    // when re-enabled, and only a DELIBERATE reconnect lifts the disable.
+    const now = Date.now();
+    const oauthProfileId = "anthropic:oauth";
+    fs.writeFileSync(
+      authPath,
+      JSON.stringify({
+        version: 1,
+        profiles: {
+          [PROFILE_ID]: { type: "api_key", provider: "anthropic", key: "k" },
+          [oauthProfileId]: {
+            type: "oauth",
+            provider: "anthropic",
+            access: "stale-access",
+            refresh: "stale-refresh",
+            expires: now - 1000,
+          },
+        },
+      }),
+      "utf8",
+    );
+    await setOperatorDisable({ profileId: oauthProfileId, agentDir, now });
+
+    const freshExpiry = now + 3_600_000;
+    const result = await refreshOAuthProfileWithLock({
+      profileId: oauthProfileId,
+      provider: "anthropic",
+      agentDir,
+      exchange: async (credential) => ({
+        access: "fresh-access",
+        refresh: credential.refresh,
+        expires: freshExpiry,
+      }),
+    });
+    expect(result.status).toBe("updated");
+
+    const persisted = persistedStore() as {
+      operatorDisabled?: Record<string, unknown>;
+      profiles?: Record<string, { expires?: number }>;
+    };
+    // Maintenance ran: the credential is fresh.
+    expect(persisted.profiles?.[oauthProfileId]?.expires).toBe(freshExpiry);
+    // Maintenance never lifts the disable (only a deliberate reconnect does).
+    expect(persisted.operatorDisabled?.[oauthProfileId]).toBeTruthy();
+    // And the account stays unselectable for serving throughout.
+    expect(isProfileInCooldown(ensureAuthProfileStore(agentDir), oauthProfileId, now + 1)).toBe(
+      true,
+    );
   });
 
   it("is lifted by a deliberate reconnect of the same account (ruling 21)", async () => {

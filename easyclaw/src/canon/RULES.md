@@ -1,0 +1,90 @@
+# The availability family — canonical rules
+
+The behavioural ruleset for "can this serve, and if not, why" across models,
+accounts and providers. The code owning these rules lives beside this file
+(see [README.md](README.md) for the module inventory); this document is the
+prose contract every surface and session follows, orchestrated or not.
+
+## The three operator levels
+
+"Do not use this" exists at three levels, each an explicit operator act,
+each stored where its domain lives, none confusable with the others:
+
+| Level | Control | Meaning |
+|---|---|---|
+| Account | Turn off on the account row: for a duration ("inactive for 2 hours") or permanently | Permanent means UNTIL RE-ENABLED — never a sentinel date. Durable across restarts. |
+| Model | The ignore control on a model | The model stays visible everywhere and is never auto-selected or served. |
+| Provider | The provider's enabled switch | Operator intent with intended provider-wide effect across every way the provider is connected. |
+
+Automatic states — failure cooldowns, billing/auth lockouts, refresh
+backoffs, usage-meter windows — are a different kind of fact and are never
+presented as, stored with, or cleared like operator intent. Fault-injection
+drills are a third kind: ephemeral by design, never durable, never able to
+masquerade as either.
+
+## The precedence ladder
+
+When several states hold at once, the REPORTED verdict is the highest of:
+
+1. **Operator disable** — durable intent outranks everything, including
+   drills: a drill must never make an operator's off read as something else.
+2. **Agent disable** — a distinct arm with its own store key and a required
+   record of WHICH agent set it. An agent can never re-enable what the
+   operator turned off — that is structural (separate keys), not policy.
+3. **An injected fault (drill)** — outranks derived state only. A drill
+   fired at an account something durable already disables reports MASKED,
+   naming the masking level, so no test passes vacuously.
+4. **Deliberate usage cooldown** (meter at 100%, genuine burst) — applies
+   even to providers that bypass transient cooldowns.
+5. **Automatic failure disable** (billing / permanent-auth ladder).
+6. **Transient failure cooldown.**
+7. **OAuth refresh backoff** (transient only; a terminal refresh failure
+   projects sign-in-required through its own path).
+
+Every verdict is recomputed from durable state at read time. Nothing caches
+a verdict to restore later; expiry of any timed state is derivation, never a
+sweep — so a drill ending, a window lapsing or a snapshot refreshing can
+never fake a re-enable or resurrect a cleared state.
+
+## Disabled is still maintained
+
+An operator disable stops SERVING, never MAINTENANCE: background token
+refresh and the ordinary health mechanics continue for a disabled account so
+it stays healthy and is not stale when wanted back. Maintenance never lifts
+the disable. The disable governs selection surfaces — routing, rotation,
+automatic cooldown probes (a disabled account is never an automatic probe
+target; probing cannot heal intent) — and only those.
+
+## What lifts a disable
+
+- The operator's explicit re-enable (one click). It clears the operator arm
+  AND any agent disable — the operator's intent to use the account beats a
+  standing agent hold.
+- A DELIBERATE reconnect of that account: signing in again is intent to use
+  it. Automatic paths — CLI credential sync, refresh bootstraps, background
+  refresh — never lift a disable, structurally (they do not pass through the
+  deliberate-upsert seam).
+- Removal of the account row (the disable dies with the row).
+- For timed disables: their own expiry, by derivation at read time.
+
+## The surface doctrine
+
+Every choosing surface — the account rows, the chat model picker, the routes
+view, health — shows the TRUE reason at its level: "disabled by you",
+"turned off by agent <name>", "ignored model", "provider off", "cooling
+until <time>", "signed in required". Disabled and ignored entries stay
+VISIBLE and unusable, never hidden. Operator intent reads calm; broken reads
+broken; the two are never the same colour of message. Each state's copy has
+one owner — surfaces render the verdict, they do not re-derive it.
+
+## Agent tooling
+
+Agents get READ access to this state (the providers/models tools report the
+true verdict, including who disabled what), so an agent asked "is the Pro
+account on?" answers truthfully. CHANGING the state stays with the operator
+in the UI; the agent write arm's semantics are settled above and stay
+dormant until the operator turns the capability on. The governing sentence:
+seeing the state and changing it are separate capabilities, and the tool
+must say which one it has — a tool that reports state must state plainly
+that it cannot change it, and a write verb appearing in its actions is a
+deliberate decision, never a drive-by addition.
